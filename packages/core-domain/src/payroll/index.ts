@@ -16,3 +16,4 @@ export * from './penalty-rules';
 export * from './rules-in-use';
 export * from './biometric';
 export * from './statutory-payments';
+export * from './run-changes';

@@ -26,7 +26,13 @@ import { yearOf } from './employees-page';
 import { monthLabel } from './payroll-format';
 import { inForce, stateName } from './payroll-rules-page';
 
-import type { ChartOfAccounts, PayrollRow, PayrollRun, PayrollRunStatus } from '@saha-textile/contracts';
+import type {
+	ChartOfAccounts,
+	PayrollRow,
+	PayrollRun,
+	PayrollRunStatus,
+	PayrollRunView,
+} from '@saha-textile/contracts';
 
 export const PAYROLL_STEPS: readonly PayrollRunStatus[] = ['draft', 'approved', 'posted', 'paid'];
 
@@ -226,6 +232,31 @@ export class PayrollRunPage {
 		return new Intl.ListFormat(this.transloco.getActiveLang(), { type: 'conjunction' }).format(names);
 	}
 
+	/**
+	 * The people a draft that is out of date differs for, each with the net pay it holds and the net pay now: "Priya
+	 * (₹17,820.00 → ₹5,940.00)", or the name alone when the net stays the same.
+	 */
+	outOfDate(run: PayrollRunView): string {
+		const shown = (paise: number | null) => (paise === null ? '—' : this.money(paise));
+		const names = (run.outOfDate ?? []).map((change) =>
+			change.netPaise === change.netNowPaise
+				? change.name
+				: `${change.name} (${shown(change.netPaise)} → ${shown(change.netNowPaise)})`,
+		);
+		return new Intl.ListFormat(this.transloco.getActiveLang(), { type: 'conjunction' }).format(names);
+	}
+
+	/** What holds Approve and Publish: the reasons named above the table, or no one on the run. */
+	held(run: PayrollRunView): boolean {
+		return (
+			!run.rows.length ||
+			!!run.outOfDate ||
+			!!run.statesMissing?.length ||
+			!!run.paidBeyondEmployment?.length ||
+			this.blocked(run)
+		);
+	}
+
 	/** ST1: the States on the run with no payroll rules yet, by name. */
 	statesMissing(run: PayrollRun): string {
 		return (run.statesMissing ?? []).map(stateName).join(', ');
@@ -252,11 +283,12 @@ export class PayrollRunPage {
 		try {
 			await call();
 			this.notifier.showSuccess(this.transloco.translate(saved));
-			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
 			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
+			// Read again after a refusal as well: a draft refused as out of date then says whom it differs for.
+			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		}
 	}
 

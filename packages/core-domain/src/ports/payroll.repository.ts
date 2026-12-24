@@ -34,7 +34,7 @@ export interface EmployeeRepository {
 export interface AttendanceRepository {
 	get(month: string): Promise<Attendance | null>;
 	/** A first save (null) or over the version read; refused with `attendance_changed`. */
-	save(attendance: Attendance, expectedVersion: number | null): Promise<Attendance>;
+	save(attendance: Attendance, expectedVersion: number | null, context?: TransactionContext): Promise<Attendance>;
 }
 
 /** Brief 26 AT: attendance day by day; a day is saved over the version read, refused with `attendance_day_changed`. */

@@ -8,22 +8,25 @@ import {
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
-import type {
-	Attendance,
-	AttendanceLeaveDifference,
-	AttendanceWrite,
-	Employee,
-	EmployeeEdit,
-	EmployeeView,
-	EmployeeWrite,
-	BonusPay,
-	BonusYear,
-	BonusYearRow,
-	IncomeTaxView,
-	PayrollRow,
-	PayrollRun,
-	PayrollStep,
-	PayrollPostingUndo,
+import {
+	PayrollRun as PayrollRunShape,
+	type Attendance,
+	type AttendanceLeaveDifference,
+	type AttendanceWrite,
+	type Employee,
+	type EmployeeEdit,
+	type EmployeeView,
+	type EmployeeWrite,
+	type BonusPay,
+	type BonusYear,
+	type BonusYearRow,
+	type IncomeTaxView,
+	type PayrollRow,
+	type PayrollRun,
+	type PayrollRunChange,
+	type PayrollRunView,
+	type PayrollStep,
+	type PayrollPostingUndo,
 } from '@saha-textile/contracts';
 import {
 	advanceAskedOf,
@@ -54,6 +57,7 @@ import {
 	monthlyTds,
 	monthsAfter,
 	partOfMonth,
+	payrollRunChanges,
 	payslipHeads,
 	proofDue,
 	taxForYear,
@@ -117,6 +121,9 @@ import { applyEdits } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+/** The draft no longer says what it would say if it were prepared now; the people it differs for are named. */
+const prepareAgain = (names: readonly string[]) =>
+	new ConflictException(accountsRefusal('payroll_prepare_again', { names: names.join(', ') }));
 const paise = (inr: number) => Math.round(inr * 100);
 const daysIn = (month: string) => {
 	const [y, m] = month.split('-').map(Number) as [number, number];
@@ -805,8 +812,24 @@ export class PayrollService {
 		return this.runs.list();
 	}
 
-	async getRun(month: string): Promise<PayrollRun | null> {
-		return this.runs.get(month);
+	/**
+	 * A month's run, and on a draft whether what it was worked out from has changed since: its page says so before
+	 * anyone presses Approve.
+	 */
+	async getRun(month: string): Promise<PayrollRunView | null> {
+		const run = await this.runs.get(month);
+		if (!run) return null;
+		if (run.status !== 'draft') return { ...run, outOfDate: null };
+		const sheet = await this.attendance.get(month);
+		// A month whose sheet is no longer locked cannot be worked out: it is locked, then prepared again.
+		if (!sheet?.lockedAt) return { ...run, outOfDate: [] };
+		return { ...run, outOfDate: await this.changesSince(run, sheet, new Date()) };
+	}
+
+	/** What the draft would say if it were prepared now, beside what it says; both read as a saved run is read. */
+	private async changesSince(run: PayrollRun, sheet: Attendance, now: Date): Promise<PayrollRunChange[] | null> {
+		const fresh = await this.workedOut(run.month, sheet, run, now);
+		return payrollRunChanges(PayrollRunShape.parse(run), PayrollRunShape.parse(fresh));
 	}
 
 	/**
@@ -873,6 +896,21 @@ export class PayrollService {
 		if (existing && existing.status !== 'draft') throw refuse('payroll_run_approved');
 		const attendance = await this.attendance.get(month);
 		if (!attendance?.lockedAt) throw refuse('payroll_attendance_not_locked');
+		const run = await this.workedOut(month, attendance, existing, now);
+		return this.save(run, existing ? existing.version : null);
+	}
+
+	/**
+	 * The month's run as its locked sheet and everything else it reads give it at this moment, not saved: what Prepare
+	 * keeps, and what a draft is compared with before it is approved. A draft being worked out again keeps its
+	 * payslips' edits.
+	 */
+	private async workedOut(
+		month: string,
+		attendance: Attendance,
+		existing: PayrollRun | null,
+		now: Date,
+	): Promise<PayrollRun> {
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
 		const { pay: rules, schemes, states, incomeTax, bonus, earnings } = await this.rules.forMonth(month);
 		const off = await this.switchedOff();
@@ -1124,7 +1162,7 @@ export class PayrollService {
 			rows.filter((r) => r.pfEmployeePaise > 0).map((r) => Math.min(r.pfWagesPaise, rules.pfWageCapPaise)),
 			schemes,
 		);
-		const run: PayrollRun = {
+		return {
 			id: existing?.id ?? `pay_${randomUUID()}`,
 			month,
 			status: 'draft',
@@ -1146,7 +1184,6 @@ export class PayrollService {
 			updatedAt: now.toISOString(),
 			version: existing?.version ?? 0,
 		};
-		return this.save(run, existing ? existing.version : null);
 	}
 
 	private async save(run: PayrollRun, version: number | null, context?: Parameters<PayrollRunRepository['save']>[2]) {
@@ -1292,12 +1329,24 @@ export class PayrollService {
 			// Brief 26 PE-D2: an edited payslip with a blocking check is put right before publishing.
 			if (run.rows.some((r) => r.checks?.some((c) => c.blocking)))
 				throw refuse('payroll_payslip_checks_blocking');
+			// Nothing the draft was worked out from may have changed since it was prepared: it is worked out again and
+			// compared, and a draft that would now say anything else is prepared again first.
+			const sheet = await this.attendance.get(month);
+			if (!sheet?.lockedAt) throw refuse('payroll_attendance_not_locked');
+			const changes = await this.changesSince(run, sheet, now);
+			if (changes) throw prepareAgain(changes.map((change) => change.name));
 			// The run takes its Sales commission in the approval's own transaction: each entry it pays is marked paid by
 			// this run over the version read, so an entry reaches payroll once. A second approval, another month's run
 			// prepared on the same entries, or a return since the run was prepared is refused; the run saved over its own
 			// version decides between two approvals at once, and the loser's claims roll back with it.
 			return this.transactions.withTransaction(async (context) => {
 				await this.commission?.claim(run, context);
+				// The sheet is saved over the version just compared: attendance put right at this very moment, which reads
+				// the run as still a draft, either lands first (and this approval is refused) or finds the sheet moved on.
+				await this.attendance.save(sheet, sheet.version, context).catch((error: unknown) => {
+					if (error instanceof Error && error.message === 'attendance_changed') throw prepareAgain([]);
+					throw error;
+				});
 				return this.save(
 					{
 						...run,

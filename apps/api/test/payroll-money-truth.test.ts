@@ -381,7 +381,7 @@ describe('Mark paid clears Salary payable at each location by what Post credited
 		};
 		const payroll = new PayrollService(
 			{ list: async () => STAFF, get: async (id: string) => STAFF.find((e) => e.id === id) ?? null } as never,
-			{ get: async () => attendance } as never,
+			{ get: async () => attendance, save: async (sheet: Attendance) => sheet } as never,
 			runs as never,
 			ledger as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
@@ -581,7 +581,7 @@ describe('a "Tax adjustment" added to a payslip is income tax: it posts to TDS p
 		};
 		const payroll = new PayrollService(
 			people as never,
-			{ get: async () => attendance } as never,
+			{ get: async () => attendance, save: async (sheet: Attendance) => sheet } as never,
 			runs as never,
 			ledger as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,

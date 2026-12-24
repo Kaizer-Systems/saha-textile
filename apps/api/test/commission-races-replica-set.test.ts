@@ -9,14 +9,14 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import type { CommissionEntry, CreditNote, Order, PayrollRun, TaxInvoice } from '@saha-textile/contracts';
-import { SALES_COMMISSION_COUNTS_2026 } from '@saha-textile/core-domain';
+import type { Attendance, CommissionEntry, CreditNote, Employee, Order, TaxInvoice } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CommissionEntriesService } from '../src/commission/commission-entries.service';
 import { CommissionPayrollService } from '../src/commission/commission-payroll.service';
 import { PayrollService } from '../src/payroll/payroll.service';
+import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 
 /**
  * Sales commission raced on the real replica set (Salesman and commission brief; owner's rule "right with any number of
@@ -49,14 +49,35 @@ const SHOP = 'loc_mad';
 const at = '2026-11-02T06:30:00.000Z';
 /** A payroll step as the screen sends it. */
 const stepTo = (to: 'approved' | 'posted', version: number) => ({ to, version, bankLedgerId: null, paidOn: null });
-const ca = { userId: 'adm_ca', permissions: ['accounts.lock'] } as never;
-const SALESMAN = {
+const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'accounts.lock'] } as never;
+const SALESMAN: Employee = {
 	id: 'emp_sohini',
 	name: 'Sohini Pal',
 	code: 'E015',
+	designation: '',
+	department: '',
+	userId: null,
 	locationId: SHOP,
 	joinedOn: '2025-04-01',
 	leftOn: null,
+	pan: '',
+	aadhaar: '',
+	uan: '',
+	esiNumber: '',
+	ptState: '19',
+	taxRegime: 'new',
+	dateOfBirth: null,
+	taxDeclarations: [],
+	bankAccount: '',
+	ifsc: '',
+	pfOn: true,
+	esiOn: true,
+	structure: { basic: 9_000, da: 0, hra: 0, special: 9_000, conveyance: 0, other: 0 },
+	advanceDueINR: 0,
+	advancePerMonthINR: 0,
+	createdAt: at,
+	updatedAt: at,
+	version: 0,
 };
 
 const entry = (id: string, amountINR: number, over: Partial<CommissionEntry> = {}): CommissionEntry => ({
@@ -97,54 +118,15 @@ const entry = (id: string, amountINR: number, over: Partial<CommissionEntry> = {
 	...over,
 });
 
-/** A draft run of one row that pays the entry, as Prepare leaves it. */
-const draftRun = (month: string, paid: CommissionEntry): PayrollRun =>
-	({
-		id: `pay_${month}`,
-		month,
-		status: 'draft',
-		rows: [
-			{
-				employeeId: SALESMAN.id,
-				name: SALESMAN.name,
-				locationId: SHOP,
-				paidDays: 30,
-				grossPaise: 1_804_571,
-				pfWagesPaise: 902_300,
-				pfEmployeePaise: 108_300,
-				pfEmployerPaise: 108_300,
-				epsPaise: 75_200,
-				esiEmployeePaise: 13_500,
-				esiEmployerPaise: 58_500,
-				ptPaise: 13_000,
-				tdsPaise: 0,
-				advancePaise: 0,
-				netPaise: 1_669_771,
-				commission: {
-					earnedPaise: 4_571,
-					duePaise: 4_571,
-					takenBackPaise: 0,
-					deductionPaise: 0,
-					carriedPaise: 0,
-					writtenOffPaise: 0,
-					entries: [{ entryId: paid.id, paise: 4_571 }],
-					takeBacks: [],
-					onHold: [],
-					finalSettlement: false,
-					counts: SALES_COMMISSION_COUNTS_2026,
-					pfWagesPaise: 2_300,
-				},
-			},
-		],
-		rulesFrom: '2026-04-01',
-		voucherId: null,
-		payVoucherId: null,
-		approvedBy: null,
-		approvedAt: null,
-		createdAt: at,
-		updatedAt: at,
-		version: 0,
-	}) as unknown as PayrollRun;
+/** The month's sheet, locked: every day paid. */
+const sheet = (month: string): Attendance => ({
+	month,
+	daysInMonth: 30,
+	rows: [{ employeeId: SALESMAN.id, paidDays: 30, leaveTaken: 0, note: '' }],
+	lockedAt: at,
+	lockedBy: 'adm_clerk',
+	version: 1,
+});
 
 describe.runIf(hasMongoEnv())('sales commission raced on the replica set', () => {
 	const tx = new MongoTransactionManager();
@@ -154,12 +136,12 @@ describe.runIf(hasMongoEnv())('sales commission raced on the replica set', () =>
 	const payrollCopy = () =>
 		new PayrollService(
 			{ list: async () => [SALESMAN], get: async () => SALESMAN } as never,
-			{ get: async () => null } as never,
+			{ get: async (month: string) => sheet(month), save: async (saved: Attendance) => saved } as never,
 			new MongoPayrollRunRepository(),
 			{ chart: async () => ({ groups: [], ledgers: [] }) } as never,
 			new MongoTransactionManager(),
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => ({}) } as never,
+			{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
 			{ list: async () => [] } as never,
 			{ issue: async () => 'PS/26-27/000001' } as never,
 			null,
@@ -255,12 +237,16 @@ describe.runIf(hasMongoEnv())('sales commission raced on the replica set', () =>
 	it('approves a run once when Approve is pressed twice at the same moment, and marks each entry paid once', async () => {
 		const cotton = entry('cotton', 45.71);
 		await repo.insertEntries([cotton]);
-		await new MongoPayrollRunRepository().save(draftRun('2026-11', cotton), null);
+		await payrollCopy().prepare('2026-11');
 		const results = await raceAtOnce(2, () => payrollCopy().step('2026-11', stepTo('approved', 0), ca));
 		expect(results.filter((r) => r.ok)).toHaveLength(1);
 		const [saved] = await repo.entriesForOrder('ord_1');
 		// Paid by the one approval: its version moved once, from the entry as written.
-		expect(saved).toMatchObject({ paidMonth: '2026-11', paidRunId: 'pay_2026-11', version: 1 });
+		expect(saved).toMatchObject({
+			paidMonth: '2026-11',
+			paidRunId: (await new MongoPayrollRunRepository().get('2026-11'))?.id,
+			version: 1,
+		});
 		expect((await new MongoPayrollRunRepository().get('2026-11'))?.status).toBe('approved');
 	});
 
@@ -268,8 +254,8 @@ describe.runIf(hasMongoEnv())('sales commission raced on the replica set', () =>
 		const cotton = entry('cotton', 45.71);
 		await repo.insertEntries([cotton]);
 		const runs = new MongoPayrollRunRepository();
-		await runs.save(draftRun('2026-11', cotton), null);
-		await runs.save(draftRun('2026-12', cotton), null);
+		await payrollCopy().prepare('2026-11');
+		await payrollCopy().prepare('2026-12');
 		const results = await raceAtOnce(2, (index) =>
 			payrollCopy().step(index === 0 ? '2026-11' : '2026-12', stepTo('approved', 0), ca),
 		);
@@ -277,7 +263,7 @@ describe.runIf(hasMongoEnv())('sales commission raced on the replica set', () =>
 		const [saved] = await repo.entriesForOrder('ord_1');
 		const statuses = [(await runs.get('2026-11'))?.status, (await runs.get('2026-12'))?.status];
 		// One run is approved and the entry names it; the other stays a draft, to be prepared again.
-		expect(statuses.sort()).toEqual(['approved', 'draft']);
+		expect([...statuses].sort()).toEqual(['approved', 'draft']);
 		expect(saved?.paidMonth).toBe(statuses[0] === 'approved' ? '2026-11' : '2026-12');
 		expect(saved?.version).toBe(1);
 	});

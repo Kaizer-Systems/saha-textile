@@ -931,6 +931,26 @@ export const PayrollRun = z.object({
 });
 export type PayrollRun = z.infer<typeof PayrollRun>;
 
+/** One person whose payslip would differ if the draft were prepared now: the net pay it holds, and the net pay now. */
+export const PayrollRunChange = z.object({
+	employeeId: Id,
+	name: z.string(),
+	/** Null for someone the draft does not hold yet. */
+	netPaise: z.number().int().nullable(),
+	/** Null for someone the draft holds and a fresh working leaves out. */
+	netNowPaise: z.number().int().nullable(),
+});
+export type PayrollRunChange = z.infer<typeof PayrollRunChange>;
+
+/**
+ * A month's run as its page reads it. `outOfDate`, on a draft: something it was worked out from (the attendance, a
+ * salary, a leaving date, an advance, a declaration, the rules) has changed since it was prepared, with the people it
+ * changes (none when only the run's own figures differ); it is prepared again before it can be approved. Null while
+ * the draft is right, and once the run is approved. Worked out each time it is read, never stored.
+ */
+export const PayrollRunView = PayrollRun.extend({ outOfDate: z.array(PayrollRunChange).nullable() });
+export type PayrollRunView = z.infer<typeof PayrollRunView>;
+
 export const PayrollStep = z.object({
 	to: z.enum(['approved', 'posted', 'paid']),
 	/** Paid: the bank ledger the net pay left from, and the day. */

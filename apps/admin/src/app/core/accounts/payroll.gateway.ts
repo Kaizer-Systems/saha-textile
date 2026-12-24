@@ -30,6 +30,7 @@ import type {
 	PayrollRulesVersion,
 	PayrollRulesWriteInput,
 	PayrollRun,
+	PayrollRunView,
 	PayrollStep,
 	PayslipEditsInputValue,
 	Payslip,
@@ -189,8 +190,8 @@ export class PayrollGateway {
 		return this.http.get<PayrollRun[]>(this.api('runs'));
 	}
 
-	run(month: string): Observable<PayrollRun | null> {
-		return this.http.get<PayrollRun | null>(this.api(`runs/${month}`));
+	run(month: string): Observable<PayrollRunView | null> {
+		return this.http.get<PayrollRunView | null>(this.api(`runs/${month}`));
 	}
 
 	prepare(month: string): Observable<PayrollRun> {

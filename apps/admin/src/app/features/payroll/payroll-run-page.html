@@ -55,7 +55,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="run_approve"
-				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || !!paidBeyond(r) || blocked(r)"
+				[disabled]="busy() || held(r)"
 				(click)="step(r, 'approved')"
 			>
 				{{ 'payroll_approve' | transloco }}
@@ -66,7 +66,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="run_publish"
-				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || !!paidBeyond(r) || blocked(r)"
+				[disabled]="busy() || held(r)"
 				(click)="publish(r)"
 			>
 				{{ 'pe_publish' | transloco }}
@@ -153,7 +153,16 @@
 					</div>
 				</div>
 			</div>
-			@if (r?.statesMissing?.length) {
+			@if (r?.outOfDate) {
+			<!-- Something the draft was worked out from has changed since: it is prepared again before it is approved. -->
+			<div
+				class="alert alert-warning"
+				id="run_out_of_date"
+			>
+				{{ 'payroll_run_out_of_date' | transloco }} @if (outOfDate(r); as names) { {{
+				'payroll_run_out_of_date_people' | transloco: { names } }} }
+			</div>
+			} @if (r?.statesMissing?.length) {
 			<div
 				class="alert alert-warning"
 				id="run_states_missing"

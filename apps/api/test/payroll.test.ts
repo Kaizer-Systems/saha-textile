@@ -639,6 +639,13 @@ describe('the monthly run (S5)', () => {
 	});
 });
 
+type Built = ReturnType<typeof build>;
+/** A person's record saved again with something changed, as its form saves it. */
+const change = (built: Built, id: string, over: Partial<Employee>) => {
+	const e = built.people.get(id) as Employee;
+	return built.employees.save({ ...e, ...over }, e.version);
+};
+
 describe('approving, posting and paying the run (S5)', () => {
 	const prepared = async (options: Options = {}) => {
 		const built = build({ attendance: [S5_ATTENDANCE], ...options });
@@ -669,6 +676,92 @@ describe('approving, posting and paying the run (S5)', () => {
 		const missing = service.step('2026-10', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
 		await expect(missing).rejects.toBeInstanceOf(NotFoundException);
 		await expect(missing).rejects.toMatchObject(refusal('payroll_run_not_found'));
+	});
+
+	it.each([
+		[
+			'paid days lowered on the sheet',
+			({ service }: Built) =>
+				service.saveAttendance(
+					'2026-11',
+					{
+						rows: S5_ATTENDANCE.rows.map((r) =>
+							r.employeeId === 'emp_meera' ? { ...r, paidDays: 10 } : r,
+						),
+						lock: false,
+						version: S5_ATTENDANCE.version,
+					},
+					{ userId: 'adm_clerk', permissions: ['attendance.edit'] } as never,
+				),
+			['Meera'],
+		],
+		['a leaving date', (b: Built) => change(b, 'emp_sudip', { leftOn: '2026-11-05' }), ['Sudip']],
+		[
+			'a salary lowered',
+			(b: Built) =>
+				change(b, 'emp_rahul', {
+					structure: { basic: 7_000, da: 0, hra: 0, special: 7_000, conveyance: 0, other: 0 },
+				}),
+			['Rahul'],
+		],
+		[
+			'an advance given',
+			(b: Built) => change(b, 'emp_meera', { advanceDueINR: 2_000, advancePerMonthINR: 500 }),
+			['Meera'],
+		],
+		['a tax declaration', (b: Built) => change(b, 'emp_sudip', { taxRegime: 'old' }), ['Sudip']],
+		['a scheme ticked off for one person', (b: Built) => change(b, 'emp_priya', { pfOn: false }), ['Priya']],
+	] as [string, (built: Built) => unknown, string[]][])(
+		'refuses a draft prepared before %s, names who it changes, and approves it once prepared again',
+		async (_, changed, names) => {
+			const built = await prepared();
+			const { service } = built;
+			expect((await service.getRun('2026-11'))?.outOfDate).toBeNull();
+			await changed(built);
+			expect((await service.getRun('2026-11'))?.outOfDate?.map((c) => c.name)).toEqual(names);
+			const refused = service.step(
+				'2026-11',
+				{ to: 'approved', version: 0, bankLedgerId: null, paidOn: null },
+				ca,
+			);
+			await expect(refused).rejects.toBeInstanceOf(ConflictException);
+			await expect(refused).rejects.toMatchObject(refusal('payroll_prepare_again'));
+			const again = await service.prepare('2026-11', now);
+			expect((await service.getRun('2026-11'))?.outOfDate).toBeNull();
+			const approve = service.step(
+				'2026-11',
+				{ to: 'approved', version: again.version, bankLedgerId: null, paidOn: null },
+				ca,
+				now,
+			);
+			// A leaving date leaves the locked sheet paying days not worked: that is put right on the sheet first.
+			if (names[0] === 'Sudip' && again.paidBeyondEmployment?.length)
+				await expect(approve).rejects.toMatchObject(refusal('payroll_paid_beyond_employment'));
+			else await expect(approve).resolves.toMatchObject({ status: 'approved' });
+		},
+	);
+
+	it('a change that moves no figure leaves the draft right, and an approved run is never called out of date', async () => {
+		const built = await prepared();
+		await change(built, 'emp_meera', { uan: '100200300400', department: 'Sarees' });
+		expect((await built.service.getRun('2026-11'))?.outOfDate).toBeNull();
+		await built.service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now);
+		await change(built, 'emp_sudip', { leftOn: '2026-11-05' });
+		expect((await built.service.getRun('2026-11'))?.outOfDate).toBeNull();
+		expect(await built.service.getRun('2026-10')).toBeNull();
+	});
+
+	it('attendance put right at the same moment as the approval: one of the two is refused, never both kept', async () => {
+		const { service, attendance, runStore } = await prepared();
+		// The sheet is saved by someone else between the comparison and the approval's own save of it.
+		attendance.save.mockRejectedValueOnce(new Error('attendance_changed'));
+		await expect(
+			service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now),
+		).rejects.toMatchObject(refusal('payroll_prepare_again'));
+		expect(runStore.get('2026-11')?.status).toBe('draft');
+		// The approval saves the sheet over the version it compared, so a later save finds it moved on.
+		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now);
+		expect(attendance.save).toHaveBeenLastCalledWith(S5_ATTENDANCE, S5_ATTENDANCE.version, { session: 'tx' });
 	});
 
 	it('posts one journal per location, making the payroll ledgers it lacks, and takes recovered advances off what is due', async () => {
@@ -745,9 +838,9 @@ describe('approving, posting and paying the run (S5)', () => {
 
 	it('never leaves an advance below nothing, and is posted only by someone who may pay payroll', async () => {
 		const { service, people, employees, ledger } = await prepared();
+		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
 		// Her advance was cut to ₹400 after the run recovered ₹1,000 of it.
 		people.set('emp_priya', { ...(people.get('emp_priya') as Employee), advanceDueINR: 400 });
-		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
 		// Posting is the "Pay payroll" permission's: nobody, and someone who may only approve, post nothing.
 		const approver = { userId: 'adm_owner', permissions: ['payroll.approve'] } as never;
 		for (const who of [undefined, approver])

@@ -101,7 +101,10 @@ function build(options: { employees?: Employee[]; attendance?: Attendance[]; run
 			get: async (id: string) => people.get(id) ?? null,
 			save: async (e: Employee) => e,
 		} as never,
-		{ get: async (month: string) => months.get(month) ?? null } as never,
+		{
+			get: async (month: string) => months.get(month) ?? null,
+			save: async (sheet: Attendance) => sheet,
+		} as never,
 		{
 			list: async () => [...runStore.values()],
 			get: async (month: string) => runStore.get(month) ?? null,

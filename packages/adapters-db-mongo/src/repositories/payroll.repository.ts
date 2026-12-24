@@ -314,10 +314,15 @@ export class MongoAttendanceRepository implements AttendanceRepository {
 		return Attendance.parse({ ...rest, month: _id });
 	}
 
-	async save(attendance: Attendance, expectedVersion: number | null): Promise<Attendance> {
+	async save(
+		attendance: Attendance,
+		expectedVersion: number | null,
+		context?: TransactionContext,
+	): Promise<Attendance> {
 		const { month, ...rest } = attendance;
+		const session = sessionFrom(context) ?? null;
 		if (expectedVersion === null) {
-			await PayrollAttendanceModel.create({ _id: month, ...rest, version: 0 }).catch(
+			await PayrollAttendanceModel.create([{ _id: month, ...rest, version: 0 }], { session }).catch(
 				(error: { code?: number }) => {
 					throw error.code === 11000 ? new Error('attendance_changed', { cause: error }) : error;
 				},
@@ -327,7 +332,9 @@ export class MongoAttendanceRepository implements AttendanceRepository {
 		const result = await PayrollAttendanceModel.updateOne(
 			{ _id: month, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
-		).exec();
+		)
+			.session(session)
+			.exec();
 		if (!result.matchedCount) throw new Error('attendance_changed');
 		return { ...attendance, version: expectedVersion + 1 };
 	}

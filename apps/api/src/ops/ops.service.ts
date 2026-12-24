@@ -44,12 +44,16 @@ export class OpsService {
 		for (const channel of CHANNELS) {
 			const total = await count(channel);
 			if (!total) continue;
-			const [sent, delivered, failed, queued] = await Promise.all([
+			const [sent, delivered, undelivered, refused, queued] = await Promise.all([
 				count(channel, 'sent'),
 				count(channel, 'delivered'),
+				count(channel, 'undelivered'),
 				count(channel, 'failed'),
 				count(channel, 'queued'),
 			]);
+			// A message the provider accepted and then could not deliver counts as failed, beside those it refused, so the
+			// rest (held back by a switch, consent or the plan) stays `suppressed`.
+			const failed = refused + undelivered;
 			channels.push({
 				channel,
 				total,

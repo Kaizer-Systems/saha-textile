@@ -176,6 +176,8 @@ export interface MessageOutboxDoc {
 	claimedAt?: Date;
 	createdAt: Date;
 	sentAt: Date | null;
+	/** When the provider's delivery report that set `delivered` or `undelivered` arrived (database clock). */
+	deliveryReportedAt?: Date | null;
 }
 
 const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
@@ -197,6 +199,7 @@ const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
 		idempotencyKey: { type: String, default: null },
 		claimedAt: { type: Date },
 		sentAt: { type: Date, default: null },
+		deliveryReportedAt: { type: Date, default: null },
 	},
 	{ collection: 'messageOutbox', timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -209,6 +212,11 @@ MessageOutboxSchema.index(
 MessageOutboxSchema.index({ channel: 1, category: 1, createdAt: -1 });
 MessageOutboxSchema.index({ userId: 1, createdAt: -1 });
 MessageOutboxSchema.index({ status: 1, createdAt: -1 });
+/** A delivery report finds its message by the provider's id on its channel (`recordDelivery`). Most rows have none. */
+MessageOutboxSchema.index(
+	{ providerMessageId: 1, channel: 1 },
+	{ partialFilterExpression: { providerMessageId: { $type: 'string' } } },
+);
 
 export const MessageOutboxModel: Model<MessageOutboxDoc> =
 	(models.MessageOutbox as Model<MessageOutboxDoc>) ?? model<MessageOutboxDoc>('MessageOutbox', MessageOutboxSchema);

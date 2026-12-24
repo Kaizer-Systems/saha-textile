@@ -158,18 +158,18 @@ On a server the deploy works `MEILISEARCH_API_KEY` out from the search server's 
 
 ### Messages
 
-| Name                         | Purpose                                                                                                                              | Default                         | Deploy without it? |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- | ------------------ |
-| `NOTIFICATION_PROVIDER`      | `msg91` sends. `console` writes each message to the log                                                                              | `console`                       | No                 |
-| `MSG91_AUTH_KEY`             | The MSG91 account key                                                                                                                | Unset                           | Only when named    |
-| `MSG91_SENDER_ID`            | The SMS sender header                                                                                                                | `SAHAT`                         | Yes                |
-| `MSG91_EMAIL_FROM_ACCOUNT`   | The From address of account messages                                                                                                 | `no-reply@sahatextile.com`      | Yes                |
-| `MSG91_EMAIL_FROM_ORDERS`    | The From address of order messages                                                                                                   | `orders@sahatextile.com`        | Yes                |
-| `MSG91_EMAIL_FROM_SHOP`      | The From address of shop notices                                                                                                     | `notifications@sahatextile.com` | Yes                |
-| `MSG91_EMAIL_FROM_MARKETING` | The From address of offers                                                                                                           | `newsletter@sahatextile.com`    | Yes                |
-| `MSG91_EMAIL_DOMAIN`         | The sending domain registered with MSG91                                                                                             | Unset                           | Yes                |
-| `MSG91_WHATSAPP_NUMBER`      | The WhatsApp sender number                                                                                                           | Unset                           | Yes                |
-| `MSG91_RECEIPT_TOKEN`        | Kept for an address MSG91 would call with delivery receipts. The API has no such address and nothing reads the value; leave it blank | Unset                           | Yes                |
+| Name                         | Purpose                                                                                                                         | Default                         | Deploy without it? |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ |
+| `NOTIFICATION_PROVIDER`      | `msg91` sends. `console` writes each message to the log                                                                         | `console`                       | No                 |
+| `MSG91_AUTH_KEY`             | The MSG91 account key                                                                                                           | Unset                           | Only when named    |
+| `MSG91_SENDER_ID`            | The SMS sender header                                                                                                           | `SAHAT`                         | Yes                |
+| `MSG91_EMAIL_FROM_ACCOUNT`   | The From address of account messages                                                                                            | `no-reply@sahatextile.com`      | Yes                |
+| `MSG91_EMAIL_FROM_ORDERS`    | The From address of order messages                                                                                              | `orders@sahatextile.com`        | Yes                |
+| `MSG91_EMAIL_FROM_SHOP`      | The From address of shop notices                                                                                                | `notifications@sahatextile.com` | Yes                |
+| `MSG91_EMAIL_FROM_MARKETING` | The From address of offers                                                                                                      | `newsletter@sahatextile.com`    | Yes                |
+| `MSG91_EMAIL_DOMAIN`         | The sending domain registered with MSG91                                                                                        | Unset                           | Yes                |
+| `MSG91_WHATSAPP_NUMBER`      | The WhatsApp sender number                                                                                                      | Unset                           | Yes                |
+| `MSG91_RECEIPT_TOKEN`        | The key MSG91 sends with its delivery reports (`POST /notifications/delivery-reports/sms` and `/email`); blank, both answer 404 | Unset                           | Yes                |
 
 `MSG91_AUTH_KEY` is the one name tagged `server-only`: a release on a developer machine may leave it blank.
 

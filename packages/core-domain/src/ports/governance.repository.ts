@@ -2,6 +2,8 @@ import type {
 	AuditLog,
 	AuditLogListQuery,
 	ConsentEvent,
+	DeliveryReport,
+	DeliveryReportChannel,
 	MessageOutboxEntry,
 	NotificationCategory,
 	NotificationChannel,
@@ -119,4 +121,20 @@ export interface MessageOutboxRepository {
 		sentAt?: string | null;
 	}): Promise<void>;
 	list(filter: MessageOutboxFilter): Promise<Paginated<MessageOutboxEntry>>;
+}
+
+/** What one delivery report did: changed the message's row, found it already there, or named no message sent. */
+export type DeliveryRecordOutcome = 'recorded' | 'unchanged' | 'unknown';
+
+/**
+ * Writes a provider's delivery report on the outbox row of the message it names (by channel and the provider's id),
+ * in one conditional write, so the same report twice, or two copies with it at once, change the row once. Only a
+ * message the provider accepted moves: `sent` becomes `delivered` or `undelivered`, and `undelivered` becomes
+ * `delivered` (a later delivery outranks an earlier failure; never the other way), whatever order the reports come
+ * in. A `failed`, `queued` or suppressed row never moves, and the send's attempts are not counted again.
+ *
+ * Its own port, apart from `MessageOutboxRepository`, so that what sends messages does not have to know of reports.
+ */
+export interface MessageDeliveryRecorder {
+	recordDelivery(report: DeliveryReport & { channel: DeliveryReportChannel }): Promise<DeliveryRecordOutcome>;
 }

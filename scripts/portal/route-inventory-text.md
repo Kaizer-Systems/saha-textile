@@ -52,12 +52,14 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 ## Runtime and operations routes
 
 <!-- routes
-file ^(health|ops|critical-css)/
+file ^(health|ops|critical-css|delivery-reports)/
 -->
 
 The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute across every API copy. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
 The `/internal/critical-css` routes are the shop's server only, over the private network: the edge answers 404 for `/internal/` on every public host. They use the shop's own key, `Authorization: Bearer <SHOP_SERVER_TOKEN>`, answer 404 when `SHOP_SERVER_TOKEN` is not set (each shop copy then keeps its own critical CSS), and each address is limited to 1200 requests a minute across every API copy. A shop copy reads a stored answer, offers a page the answer does not cover as a sample, and, when it holds the answer's lease, sends back the answer it worked out.
+
+`POST /notifications/delivery-reports/sms` and `/email` are where the message provider (MSG91) reports what became of each message it accepted. They need no session: the provider sends `MSG91_RECEIPT_TOKEN` in the `x-delivery-report-token` header (or as the address's `token` value), compared in constant time; a missing or wrong key answers 401, and both answer 404 while the setting is blank. The general request limit counts them. Each report changes only the delivery state of the outbox row its message id names; see [Notifications](/backend/notifications#delivery-reports).
 
 ## Sandbox routes
 

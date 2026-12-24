@@ -172,6 +172,9 @@ export function routesInSource(text, file) {
 				summary: (summary?.slice(1).find(Boolean) ?? '').replace(/\\'/g, "'"),
 				opsKey: either('UseGuards').some((decorator) => decorator.argument.includes('OpsTokenGuard')),
 				shopKey: either('UseGuards').some((decorator) => decorator.argument.includes('ShopServerTokenGuard')),
+				receiptKey: either('UseGuards').some((decorator) =>
+					decorator.argument.includes('DeliveryReportTokenGuard'),
+				),
 				identityProbe: own('IdentityProbe').length > 0,
 				isPublic: either('Public').length > 0,
 				roles: either('RequireRoles').length > 0,
@@ -204,6 +207,7 @@ export function readRoutes(root) {
 export function accessOf(route) {
 	if (route.opsKey) return 'Ops key';
 	if (route.shopKey) return 'Shop server key';
+	if (route.receiptKey) return 'Message provider key';
 	if (route.identityProbe) return 'Public (identity probe)';
 	if (route.isPublic) return 'Public';
 	if (route.roles) return 'Staff or admin session';

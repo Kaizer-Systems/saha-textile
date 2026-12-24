@@ -1,22 +1,25 @@
 ---
 title: Notifications
 wide: true
-description: How the system sends email and SMS through NotificationPort - the MSG91 adapter and its stand-ins, what a send checks in order, the switches by channel and by message, one template row per message and channel, consent and hours for offers, the outbox and send-once keys, short links and held offer SMS.
+description: How the system sends email and SMS through NotificationPort - the MSG91 adapter and its stand-ins, what a send checks in order, the switches by channel and by message, one template row per message and channel, consent and hours for offers, the outbox and send-once keys, delivery reports, short links and held offer SMS.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
-search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox
+last_verified: '2026-12-24'
+search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox delivery report webhook undelivered MSG91_RECEIPT_TOKEN
 source_of_truth:
     - packages/core-domain/src/ports/notification.port.ts
     - packages/core-domain/src/ports/governance.repository.ts
     - packages/core-domain/src/ports/held-offer-sms.repository.ts
     - packages/core-domain/src/communications/communication-rules.ts
+    - packages/core-domain/src/communications/delivery-reports.ts
     - packages/core-domain/src/consent
     - packages/core-domain/src/templates/promotional-hours.ts
     - packages/contracts/src/notification.ts
     - packages/contracts/src/communication-use.ts
     - packages/adapters-notifications-msg91/src
     - packages/adapters-db-mongo/src/models/governance.model.ts
+    - packages/adapters-db-mongo/src/repositories/governance.repository.ts
+    - apps/api/src/delivery-reports
     - apps/api/src/infra/notification-factory.ts
     - apps/api/src/infra/console-notification.adapter.ts
     - apps/api/src/infra/unavailable-notification.adapter.ts
@@ -106,16 +109,17 @@ The MSG91 adapter runs these steps for every message. The first that stops the m
 
 ### Statuses
 
-| Status                        | Meaning                                                                                | Counts against the plan |
-| ----------------------------- | -------------------------------------------------------------------------------------- | ----------------------- |
-| `queued`                      | The row is claimed and the send is under way                                           | —                       |
-| `sent`                        | MSG91 accepted the message; `providerMessageId` holds its id                           | Yes                     |
-| `failed`                      | Refused before or by MSG91; `errorMessage` says why                                    | No                      |
-| `suppressed_channel_disabled` | The channel is off for the category                                                    | No                      |
-| `suppressed_use_disabled`     | The message is off on the channel                                                      | No                      |
-| `suppressed_plan_limit`       | The period's plan is used up                                                           | No                      |
-| `suppressed_no_consent`       | A marketing message without consent, outside the hours or without an approved template | No                      |
-| `delivered`                   | Defined for a delivery receipt; see [Limitations](#limitations)                        | —                       |
+| Status                        | Meaning                                                                                  | Counts against the plan |
+| ----------------------------- | ---------------------------------------------------------------------------------------- | ----------------------- |
+| `queued`                      | The row is claimed and the send is under way                                             | —                       |
+| `sent`                        | MSG91 accepted the message; `providerMessageId` holds its id                             | Yes                     |
+| `failed`                      | Refused before or by MSG91; `errorMessage` says why                                      | No                      |
+| `suppressed_channel_disabled` | The channel is off for the category                                                      | No                      |
+| `suppressed_use_disabled`     | The message is off on the channel                                                        | No                      |
+| `suppressed_plan_limit`       | The period's plan is used up                                                             | No                      |
+| `suppressed_no_consent`       | A marketing message without consent, outside the hours or without an approved template   | No                      |
+| `delivered`                   | MSG91's delivery report says the message reached the phone or mailbox                    | Yes                     |
+| `undelivered`                 | Accepted by MSG91, then not taken by the carrier or mail server; `errorMessage` says why | Yes                     |
 
 ## The two levels of switch
 
@@ -155,6 +159,7 @@ Settings › Notifications edits one message with all its channels in one transa
 - **The sender** is `MSG91_SENDER_ID`, the header registered on DLT (`SAHAT`); blank means `SAHAT`.
 - **The number** is sent as digits only, country code first.
 - **Short links.** A DLT variable holds about 30 characters, and a page address is longer. When any variable of the SMS is a whole web address (`https://…`), the send carries `short_url: "1"` and MSG91 puts its short link in place of the address; the customer lands on the shop's page. Every other SMS carries `short_url: "0"`, so a code is never rewritten. The choice is made for each send. Emails keep the full address.
+- **The message's id.** MSG91 answers a send it took with `{ "message": "<id>", "type": "success" }`. The row keeps `message` as `providerMessageId` only when the answer says `success` and the whole value is 24 hexadecimal characters, so the words of another answer are never kept as an id; otherwise the row keeps none. An email row keeps the email answer's `data.unique_id`.
 
 ## WhatsApp
 
@@ -201,6 +206,30 @@ Every part of the system runs as several copies, and a caller may retry. Two mec
 
 The order, gift card and event senders catch a failed send, log the template and channel without the destination, and carry on: a message that cannot go never rolls back the order or the payment it reports.
 
+### Delivery reports
+
+MSG91 says what became of each message it accepted by calling the API, once per message, at one address per channel:
+
+| Method | Path                                    | Reports for    |
+| ------ | --------------------------------------- | -------------- |
+| `POST` | `/notifications/delivery-reports/sms`   | SMS messages   |
+| `POST` | `/notifications/delivery-reports/email` | Email messages |
+
+- **The key.** `MSG91_RECEIPT_TOKEN`, in the `x-delivery-report-token` header, or as the address's `token` value for a webhook that cannot add a header (every log writes it as `{{token}}`). It is compared as a SHA-256 digest in constant time. A missing or wrong key answers 401, the same for both. While the setting is blank both addresses answer 404. A server refuses a weak key at start.
+- **The limit.** These calls are counted by the general request limit, per client address in Redis, shared by every API copy (`RATE_LIMIT_MAX` in each `RATE_LIMIT_WINDOW`). A call past it answers 429.
+- **The body.** JSON: one object, or a list of 1 to 100. Two shapes are read, in order. First the shop's own (`DeliveryReportCall`): `providerMessageId`, `outcome` (`delivered` or `undelivered`) and an optional `reason`, for a webhook whose body is written that way. Then MSG91's fields as `MSG91_DELIVERY_REPORT_FORMAT` in the MSG91 adapter names them: SMS `requestId`, `status` and `failureReason`; email `requestId`, `eventId` and `reason`. A state code may come as a number or as text. A state that is not final (sent on, queued, accepted, opened) is left out. A body in neither shape answers 400 "Not a delivery report", and nothing is written.
+- **What is written.** Each report changes only the outbox row of the message it names, found by channel and `providerMessageId`, in one conditional write: `sent` becomes `delivered` or `undelivered`, and `undelivered` becomes `delivered`. `deliveryReportedAt` takes the time the report arrived, on the database's clock. An undelivered message keeps MSG91's reason in `errorMessage`, emails and phone numbers masked. A `failed`, `queued` or suppressed row never moves, and neither the attempts nor the plan's count change.
+- **Once.** The same report twice, or two copies with it at once, change the row once. Whatever order a delivery and a failure for one message arrive in, the row ends `delivered`. An undelivered message is never sent again under its key: only a `failed` row is tried again.
+- **The answer.** 200 with `{ received }`, the number of final reports the call held. It never says whether a message was found; the API logs how many named none.
+- **The edge.** The addresses come in through the API host's general location, with the site's normal limits. Nothing under `/ops` or `/internal/` opens for them.
+
+Setting the webhooks up at MSG91, per environment:
+
+1. Make the key (`openssl rand -hex 24`) and put it in Infisical's `/api` folder as `MSG91_RECEIPT_TOKEN`; deploy.
+2. SMS: a webhook for the delivery events with codes 1 (delivered) and 2, 9, 16, 17, 20 and 25 (not delivered), method `POST`, address `https://<API host>/notifications/delivery-reports/sms`, the header `x-delivery-report-token` with the key, and a body that keeps `requestId`, `status` and `failureReason`.
+3. Email: a webhook for the events with codes 4 (delivered) and 9 (failed), method `POST`, address `https://<API host>/notifications/delivery-reports/email`, the same header, and a body that keeps `requestId`, `eventId` and `reason`.
+4. Send one message on each channel and read its outbox row: `status` `delivered` and a `deliveryReportedAt` show the report found it.
+
 ### Jobs that send many
 
 A job that sends one kind of message to many people asks `stoppedNow(kind)` first. It reads the same checks as a send, in the same order, and writes nothing: the two switches, a place left in the plan, a disabled template. The back-in-stock job uses it, so while that email is switched off the job tries none, keeps its alerts, and records why it skipped the run.
@@ -231,17 +260,18 @@ These settings belong to the whole company and are not tied to a location. The o
 | `MSG91_EMAIL_FROM_ACCOUNT`, `…_ORDERS`, `…_SHOP`, `…_MARKETING` | The From address of each group                                                                            |
 | `MSG91_EMAIL_DOMAIN`                                            | The sending domain verified at MSG91                                                                      |
 | `MSG91_WHATSAPP_NUMBER`                                         | The WhatsApp number integrated at MSG91                                                                   |
+| `MSG91_RECEIPT_TOKEN`                                           | The key of the delivery-report addresses; blank, they answer 404                                          |
 | `OTP_LOCAL_FIXED_CODE`                                          | A fixed six-digit code for local and test runs; refused in production and with any provider but `console` |
 
 ## Collections
 
-| Collection                    | Holds                                                                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `messageOutbox`               | One row per attempt: channel, category, template key, destination hash, status, provider id, error, the send key (unique where present) |
-| `notificationTemplates`       | One row per message and channel (unique on `key` and `channel`)                                                                         |
-| `notificationChannelSettings` | One row per channel and category: the switch, the plan and its use                                                                      |
-| `communicationSwitches`       | One row per message and channel that someone changed, with who and when                                                                 |
-| `heldOfferSms`                | Offer SMS batched for each number's own window, and what became of each                                                                 |
+| Collection                    | Holds                                                                                                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messageOutbox`               | One row per attempt: channel, category, template key, destination hash, status, provider id, error, the send key (unique where present), when a delivery report arrived |
+| `notificationTemplates`       | One row per message and channel (unique on `key` and `channel`)                                                                                                         |
+| `notificationChannelSettings` | One row per channel and category: the switch, the plan and its use                                                                                                      |
+| `communicationSwitches`       | One row per message and channel that someone changed, with who and when                                                                                                 |
+| `heldOfferSms`                | Offer SMS batched for each number's own window, and what became of each                                                                                                 |
 
 ## Adding a message
 
@@ -256,7 +286,8 @@ Another provider is a new adapter package that implements `NotificationPort` and
 
 ## Limitations
 
-- No route receives MSG91's delivery receipts. The `delivered` status and the `MSG91_RECEIPT_TOKEN` setting are defined, and nothing writes `delivered`: a message's last known state is `sent`.
+- A delivery report finds its message only by the id MSG91's send answer gave it. A report whose id field names another id, a webhook body edited to other field names (unless it is the shop's own shape), and a report that arrives before the send has written `sent`, all leave the row `sent`.
+- A burst of reports past the request limit is answered 429, and those messages stay `sent` unless MSG91 sends the report again.
 - A period's count is not reset by any job, and `autoDisableAtLimit` and `periodResetAt` are stored without being acted on. The limit itself is enforced on every send.
 - `tax_invoice` and `newsletter_issue` have a switch and a template and no sender.
 - `EMAIL_FALLBACK_PROVIDER` and `RESEND_API_KEY` are read into the configuration and no fallback adapter exists: MSG91 is the only provider that sends.

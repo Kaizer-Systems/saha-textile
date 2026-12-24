@@ -1,4 +1,10 @@
-import type { MessageOutboxStatus, NotificationCategory, NotificationChannel } from '@saha-textile/contracts';
+import type {
+	DeliveryReport,
+	DeliveryReportChannel,
+	MessageOutboxStatus,
+	NotificationCategory,
+	NotificationChannel,
+} from '@saha-textile/contracts';
 
 /** One row of a list variable, such as an order email's items (`{{#each items}}`). */
 export type NotificationListRow = Readonly<Record<string, string | number>>;
@@ -109,4 +115,16 @@ export type NotificationStop =
 export interface NotificationSendCheck {
 	/** Null when a message of this kind would be tried now; otherwise why not. */
 	stoppedNow(kind: NotificationKind): Promise<NotificationStop | null>;
+}
+
+/**
+ * Reads the body of a delivery-report call into the shop's own reports (`DeliveryReport`). Each provider's adapter
+ * has one for the shape its provider sends; the route tries the readers it is given in order.
+ */
+export interface DeliveryReportReader {
+	/**
+	 * The reports the body holds for messages on `channel`, or null when the body is not in this reader's shape. A
+	 * report that says nothing final yet (sent on, opened, queued) is left out, so a call can hold none.
+	 */
+	read(channel: DeliveryReportChannel, body: unknown): DeliveryReport[] | null;
 }

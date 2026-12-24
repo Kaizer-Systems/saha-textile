@@ -234,7 +234,7 @@ export const API_TAG_DESCRIPTIONS: ReadonlyArray<ApiTagDescription> = [
 		name: API_TAGS.operations,
 		displayName: 'Operations',
 		description:
-			"The Release Console's operations address, which takes its own key instead of a session and answers 404 when that key is not set: counts it reads, and the background-jobs-paused notice it sets during a Redis move; and, on the API sandbox only, the sandbox's own routes.",
+			"The Release Console's operations address, which takes its own key instead of a session and answers 404 when that key is not set: counts it reads, and the background-jobs-paused notice it sets during a Redis move; the address the message provider posts delivery reports to, behind a key of its own in the same way; and, on the API sandbox only, the sandbox's own routes.",
 	},
 ];
 

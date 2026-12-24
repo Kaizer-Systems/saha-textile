@@ -1,6 +1,8 @@
 import type {
 	AuditLog,
 	AuditLogListQuery,
+	DeliveryReport,
+	DeliveryReportChannel,
 	MessageOutboxEntry,
 	NotificationCategory,
 	NotificationChannel,
@@ -9,6 +11,8 @@ import type {
 } from '@saha-textile/contracts';
 import type {
 	AuditLogRepository,
+	DeliveryRecordOutcome,
+	MessageDeliveryRecorder,
 	MessageOutboxClaim,
 	MessageOutboxFilter,
 	MessageOutboxRepository,
@@ -269,9 +273,10 @@ const toOutboxEntry = (doc: MessageOutboxDoc): MessageOutboxEntry =>
 		attempts: doc.attempts ?? 0,
 		createdAt: iso(doc.createdAt),
 		sentAt: isoOrNull(doc.sentAt),
+		...(doc.deliveryReportedAt ? { deliveryReportedAt: iso(doc.deliveryReportedAt) } : {}),
 	}) as MessageOutboxEntry;
 
-export class MongoMessageOutboxRepository implements MessageOutboxRepository {
+export class MongoMessageOutboxRepository implements MessageOutboxRepository, MessageDeliveryRecorder {
 	async append(
 		entry: MessageOutboxEntry & { idempotencyKey?: string | null },
 		context?: TransactionContext,
@@ -371,6 +376,31 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository {
 				$inc: { attempts: 1 },
 			},
 		).exec();
+	}
+
+	/**
+	 * One conditional write on the row the report names (its channel and the provider's id): `sent` becomes the report's
+	 * outcome, and `undelivered` becomes `delivered`. The time is the database's, never the report's. `errorMessage`
+	 * holds the provider's reason for an undelivered message and is cleared by a delivery. Nothing else of the row
+	 * changes: its send time, provider id and attempts stay as the send left them. A row the write did not change is
+	 * `unchanged` when it exists (already reported, or never accepted by the provider) and `unknown` when no message
+	 * on the channel has that id.
+	 */
+	async recordDelivery(report: DeliveryReport & { channel: DeliveryReportChannel }): Promise<DeliveryRecordOutcome> {
+		const { channel, providerMessageId, outcome } = report;
+		const changed = await MessageOutboxModel.updateOne(
+			{
+				providerMessageId,
+				channel,
+				status: { $in: outcome === 'delivered' ? ['sent', 'undelivered'] : ['sent'] },
+			},
+			{
+				$set: { status: outcome, errorMessage: outcome === 'undelivered' ? report.reason : null },
+				$currentDate: { deliveryReportedAt: true },
+			},
+		).exec();
+		if (changed.modifiedCount === 1) return 'recorded';
+		return (await MessageOutboxModel.exists({ providerMessageId, channel }).exec()) ? 'unchanged' : 'unknown';
 	}
 
 	async list(filter: MessageOutboxFilter): Promise<Paginated<MessageOutboxEntry>> {

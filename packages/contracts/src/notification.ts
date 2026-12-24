@@ -90,11 +90,17 @@ export const NotificationTemplate = z.object({
 });
 export type NotificationTemplate = z.infer<typeof NotificationTemplate>;
 
-/** Delivery lifecycle of one outbound message. */
+/**
+ * Delivery lifecycle of one outbound message. `sent`: the provider accepted it. `delivered` and `undelivered` come
+ * later, from the provider's delivery report: it reached the phone or mailbox, or the carrier or mail server did not
+ * take it. `failed`: the provider never accepted it, so a send under the same key tries again; an `undelivered`
+ * message was accepted and is never sent again under its key.
+ */
 export const MessageOutboxStatus = z.enum([
 	'queued',
 	'sent',
 	'delivered',
+	'undelivered',
 	'failed',
 	'suppressed_channel_disabled',
 	'suppressed_no_consent',
@@ -121,8 +127,57 @@ export const MessageOutboxEntry = z.object({
 	attempts: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime,
 	sentAt: IsoDateTime.nullable().default(null),
+	/** When the provider's delivery report that set `delivered` or `undelivered` arrived (database clock). */
+	deliveryReportedAt: IsoDateTime.nullable().optional(),
 });
 export type MessageOutboxEntry = z.infer<typeof MessageOutboxEntry>;
+
+/** The channels whose delivery reports the API takes: WhatsApp has no delivery report route. */
+export const DeliveryReportChannel = NotificationChannel.extract(['email', 'sms']);
+export type DeliveryReportChannel = z.infer<typeof DeliveryReportChannel>;
+
+/** How a message the provider accepted ended: it reached the person, or the carrier or mail server did not take it. */
+export const DeliveryOutcome = z.enum(['delivered', 'undelivered']);
+export type DeliveryOutcome = z.infer<typeof DeliveryOutcome>;
+
+/**
+ * One delivery report in the shop's own words: the message, by the id the provider's send answer gave it, and how it
+ * ended. `reason` is the provider's words for an undelivered message, cut to 200 characters. A provider whose report
+ * has another shape is read into this one by its adapter.
+ */
+export const DeliveryReport = z.object({
+	providerMessageId: z.string().trim().min(1).max(200),
+	outcome: DeliveryOutcome,
+	reason: z
+		.string()
+		.trim()
+		.transform((text) => text.slice(0, 200) || null)
+		.nullable()
+		.default(null),
+});
+export type DeliveryReport = z.infer<typeof DeliveryReport>;
+
+/** A call in the shop's own shape: one report, or a list of 1 to 100. */
+export const DeliveryReportCall = z.union([DeliveryReport, z.array(DeliveryReport).min(1).max(100)]);
+export type DeliveryReportCall = z.infer<typeof DeliveryReportCall>;
+
+/**
+ * The body `POST /notifications/delivery-reports/:channel` accepts before any provider's format is read: a JSON
+ * object, or a list of 1 to 100 objects (a report per message). Which fields they hold is the reader's business.
+ */
+export const DeliveryReportBody = z.union([
+	z.record(z.string(), z.unknown()),
+	z.array(z.record(z.string(), z.unknown())).min(1).max(100),
+]);
+export type DeliveryReportBody = z.infer<typeof DeliveryReportBody>;
+
+/** The route's path: the channel the reports are about. */
+export const DeliveryReportPath = z.object({ channel: DeliveryReportChannel });
+export type DeliveryReportPath = z.infer<typeof DeliveryReportPath>;
+
+/** The route's answer: how many reports the call held. Whether each named a known message is never said. */
+export const DeliveryReportsReceived = z.object({ received: z.number().int().nonnegative() });
+export type DeliveryReportsReceived = z.infer<typeof DeliveryReportsReceived>;
 
 /** `GET /admin/notifications/usage` response row — usage vs plan per (channel × category). */
 export const NotificationUsageRow = z.object({

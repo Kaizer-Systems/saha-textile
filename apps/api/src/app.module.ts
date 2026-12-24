@@ -36,6 +36,7 @@ import { DocumentsModule } from './documents/documents.module';
 import { ShippingModule } from './shipping/shipping.module';
 import { StoreLocationsModule } from './stores/store-locations.module';
 import { CommunicationsModule } from './communications/communications.module';
+import { DeliveryReportsModule } from './delivery-reports/delivery-reports.module';
 import { LanguagesModule } from './languages/languages.module';
 import { WalletModule } from './wallet/wallet.module';
 import { GiftCardsModule } from './gift-cards/gift-cards.module';
@@ -121,6 +122,8 @@ export class AppModule {
 				StoreLocationsModule,
 				ShippingModule,
 				CommunicationsModule,
+				// Delivery reports from the message provider, behind MSG91_RECEIPT_TOKEN (404 until it is set).
+				DeliveryReportsModule,
 				MailboxesModule,
 				PurchasingModule,
 				CompanyModule,

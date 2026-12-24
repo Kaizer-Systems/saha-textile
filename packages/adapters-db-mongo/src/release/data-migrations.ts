@@ -13,6 +13,7 @@ import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { fillInvoiceCreditDueDays } from '../migrations/invoice-credit-due-days';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
+import { fillMsg91SmsTemplateIds } from '../migrations/msg91-sms-template-ids';
 import { addNewsletterConfirmTemplate } from '../migrations/newsletter-confirm-template';
 import { fillNewsletterConfirmTemplateId } from '../migrations/newsletter-confirm-template-id';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
@@ -562,5 +563,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Supplier papers (24 Dec 2026): a supplier’s bill, a supplier’s credit note and a bill photo are each held once in a register of supplier papers, so the same paper cannot stand as two documents, whichever kind they are (a purchase entry, an expense bill, a GST bill paid from petty cash, a staff claim). Documents written before the register hold no key. This step gives each of them its keys, oldest first: live purchase entries, expense bills that are not cancelled with the credit notes that stand on them, petty cash bills and photos, and the photos of claims that are not rejected. A document whose paper an older one already holds is a paper entered twice: it gets no key and is listed with the document it repeats, for staff to cancel through its own Cancel, Void or undo. Only register rows are written: no document, amount, number, voucher or month changes. Safe to run twice: a document that holds its keys is left as it is, and the papers entered twice are listed again',
 		half: 'expand',
 		up: () => fillSupplierBillRegister(),
+	},
+	{
+		id: '0087-msg91-sms-template-ids',
+		description:
+			'SMS templates (owner, 24 Dec 2026): the 20 SMS approved on the DLT portal on 23 Dec and added to MSG91 since get the template ID MSG91 gave them, so they can be sent; before, each of these messages failed as "Provider template id missing". The 18 MSG91 verified are marked approved; the two offers (sale, new collection) keep waiting until MSG91 verifies them, which it does only inside DLT’s hours for promotional messages. Only the ID and a waiting status are written, on the SMS rows of Settings › Notifications: an ID staff entered, a row given another DLT template and a disabled message stay as they are. The five SMS the DLT portal rejected get nothing. Safe to run twice: a row that has an ID is left alone',
+		half: 'expand',
+		up: () => fillMsg91SmsTemplateIds(),
 	},
 ];

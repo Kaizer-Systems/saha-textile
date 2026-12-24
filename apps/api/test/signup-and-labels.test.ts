@@ -28,6 +28,7 @@ const record = (overrides: Record<string, unknown> = {}) =>
 
 const harness = () => {
 	const pending = {
+		open: vi.fn(async (row: unknown) => row),
 		start: vi.fn(async (row: unknown) => row),
 		findBySessionKey: vi.fn(async () => null as unknown),
 		setFieldValue: vi.fn(async () => 'set' as unknown),
@@ -84,6 +85,9 @@ describe('starting', () => {
 		} as never)) as unknown as Record<string, { value: unknown }>;
 		expect(full['email']?.value).toBe('a@example.test');
 		expect(full['phone']?.value).toBe('+91');
+		// What the form names is all in the record it began, so nothing is written after it.
+		expect(h.pending.setFieldValue).not.toHaveBeenCalled();
+		expect(h.pending.start).not.toHaveBeenCalled();
 		const bare = (await h.service.start({
 			sessionKey: 'k',
 			origin: 'google',
@@ -116,6 +120,47 @@ describe('starting', () => {
 				providerSubject: 'g-1',
 			}),
 		);
+		expect(h.pending.open).not.toHaveBeenCalled();
+	});
+
+	describe('with a sign-up open in this browser', () => {
+		const from = (typed: { email?: string; phone?: string }) =>
+			h.service.start({ sessionKey: 'psk_1', origin: 'password', marketingOptIn: false, ...typed });
+		const proved = field({ value: 'a@example.test', verified: true, sends: 1 });
+
+		it('goes on with it as it stands when it names the same email and phone, or leaves one out', async () => {
+			const open = record({ email: proved });
+			h.pending.open.mockResolvedValue(open);
+			expect(await from({ email: ' A@Example.test ', phone: ' +91 ' })).toBe(open);
+			expect(await from({ email: 'a@example.test' })).toBe(open);
+			expect(await from({ phone: '+91' })).toBe(open);
+			expect(h.pending.setFieldValue).not.toHaveBeenCalled();
+			expect(h.pending.start).not.toHaveBeenCalled();
+		});
+
+		it('sets only the one that differs, so only that one is proved again', async () => {
+			h.pending.open.mockResolvedValue(record({ email: proved }));
+			await from({ email: 'a@example.test', phone: '+9198' });
+			expect(h.pending.setFieldValue.mock.calls).toEqual([['ps1', 'phone', '+9198']]);
+			h.pending.setFieldValue.mockClear();
+			h.pending.setFieldValue.mockResolvedValue(record({ email: field({ value: 'b@example.test' }) }));
+			await from({ email: 'b@example.test', phone: '+91' });
+			expect(h.pending.setFieldValue.mock.calls).toEqual([['ps1', 'email', 'b@example.test']]);
+		});
+
+		it('goes on with a provider’s sign-up for its own address, and begins anew for another', async () => {
+			const google = record({ origin: 'google', email: field({ verified: true, locked: true }) });
+			h.pending.open.mockResolvedValue(google);
+			expect(await from({ email: 'a@example.test' })).toBe(google);
+			expect(await from({ phone: '+91' })).toBe(google);
+			expect(h.pending.start).not.toHaveBeenCalled();
+			expect(await from({ email: 'b@example.test' })).toMatchObject({
+				origin: 'password',
+				email: { value: 'b@example.test', verified: false },
+				provider: null,
+			});
+			expect(h.pending.start).toHaveBeenCalledTimes(1);
+		});
 	});
 });
 
@@ -145,6 +190,13 @@ describe('setting a field', () => {
 });
 
 describe('sending a code', () => {
+	it('sends none for a field that is proved already, and answers that it is', async () => {
+		const proved = record({ email: field({ verified: true, sends: 5 }) });
+		expect(await h.service.requestOtp(proved, 'email', IP)).toBe(proved);
+		expect(h.pending.claimSend).not.toHaveBeenCalled();
+		expect(h.auth.issueOtp).not.toHaveBeenCalled();
+	});
+
 	it('needs a value and budget', async () => {
 		await expect(
 			h.service.requestOtp(record({ email: field({ value: null }) }), 'email', IP),

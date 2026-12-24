@@ -137,6 +137,17 @@ describe('Register code box', () => {
 		screen.form.patchValue({ phone: '9111111111' });
 		expect(screen.codeSentFor('phone')).toBe(false);
 	});
+
+	it('closes when the box it belongs to is emptied', async () => {
+		const { screen } = await render(
+			record({
+				email: fieldState('a@b.co', { codeSent: true }),
+				phone: fieldState('+919000000000', { codeSent: true }),
+			}),
+		);
+		screen.form.patchValue({ email: null, phone: null });
+		expect([screen.codeSentFor('email'), screen.codeSentFor('phone')]).toEqual([false, false]);
+	});
 });
 
 describe('Register.verify', () => {
@@ -259,19 +270,30 @@ describe('Register.useDifferentDetails', () => {
 });
 
 describe('Register empty controls', () => {
-	it('sends empty text for controls that hold nothing', async () => {
+	it('leaves out what is not filled in, whichever field is verified first', async () => {
 		const { screen, gateway } = await render();
 		screen.form.patchValue({ name: null, email: null, phone: '9000000000' });
 		await screen.verify('phone');
-		expect(gateway.startSignup.mock.lastCall).toBeDefined();
-		expect((gateway.startSignup.mock.lastCall as unknown[])[0]).toMatchObject({
-			email: '',
+		expect(gateway.startSignup).toHaveBeenLastCalledWith({
+			email: undefined,
+			phone: '+919000000000',
 			displayName: undefined,
 		});
 		const second = await render();
 		second.screen.form.patchValue({ email: 'a@b.co', phone: null });
 		await second.screen.verify('email');
-		expect((second.gateway.startSignup.mock.lastCall as unknown[])[0]).toMatchObject({ phone: '+91' });
+		expect(second.gateway.startSignup).toHaveBeenLastCalledWith({
+			email: 'a@b.co',
+			phone: undefined,
+			displayName: undefined,
+		});
+	});
+
+	it('leaves out an email that shows an error, so the phone can be verified', async () => {
+		const { screen, gateway } = await render();
+		screen.form.patchValue({ email: 'a@', phone: '9000000000' });
+		await screen.verify('phone');
+		expect(gateway.startSignup).toHaveBeenLastCalledWith(expect.objectContaining({ email: undefined }));
 	});
 
 	it('adopts a record with nothing in it over an empty form', async () => {

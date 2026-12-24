@@ -73,6 +73,17 @@ export class SignupService {
 		return `psk_${randomUUID()}`;
 	}
 
+	/**
+	 * Begins a sign-up, or goes on with the one this browser has open.
+	 *
+	 * The form begins with its first Verify, in whichever tab that is pressed. With one open, only what differs is
+	 * written: another email or phone is a new proof to give, for that field alone, while the same one keeps its proof, the
+	 * codes counted against it and the wait for the next.
+	 *
+	 * A provider's round trip brings its own identity and address, so it always begins anew; and a form that names
+	 * another email than the open Google or Facebook sign-up is another sign-up too, never that identity with a
+	 * different address.
+	 */
 	async start(input: {
 		sessionKey: string;
 		origin: PendingSignup['origin'];
@@ -91,7 +102,7 @@ export class SignupService {
 		identity?: { provider: 'google' | 'facebook'; subject: string };
 	}): Promise<PendingSignup> {
 		const now = Date.now();
-		return this.pending.start({
+		const asked: PendingSignup = {
 			id: `psu_${randomUUID()}`,
 			sessionKey: input.sessionKey,
 			origin: input.origin,
@@ -102,7 +113,7 @@ export class SignupService {
 				sends: 0,
 				lastSentAt: null,
 			},
-			phone: { value: input.phone ?? null, verified: false, locked: false, sends: 0, lastSentAt: null },
+			phone: { value: input.phone?.trim() ?? null, verified: false, locked: false, sends: 0, lastSentAt: null },
 			displayName: input.displayName ?? null,
 			marketingOptIn: input.marketingOptIn,
 			guestCartId: input.guestCartId ?? null,
@@ -111,7 +122,19 @@ export class SignupService {
 			createdAt: new Date(now).toISOString(),
 			expiresAt: new Date(now + SLIDING_TTL_MS).toISOString(),
 			absoluteExpiresAt: new Date(now + ABSOLUTE_TTL_MS).toISOString(),
-		});
+		};
+		if (asked.origin !== 'password') return this.pending.start(asked);
+
+		let record = await this.pending.open(asked);
+		const { email, phone } = asked;
+		if (record.origin !== 'password' && email.value && email.value !== record.email.value)
+			return this.pending.start(asked);
+		for (const [field, value] of [
+			['email', email.value],
+			['phone', phone.value],
+		] as const)
+			if (value && value !== record[field].value) record = await this.setField(record, field, value);
+		return record;
 	}
 
 	/**
@@ -176,13 +199,14 @@ export class SignupService {
 		// not make and cannot re-verify.
 		if (record[field].locked) return record;
 		const value = field === 'email' ? this.auth.normalizeEmail(rawValue) : rawValue.trim();
-		// Nothing written: the record is gone, or a provider locked the field meanwhile. Read again, the answer is
-		// what the server holds now, or that the sign-up has ended.
+		// Nothing written: it holds this value already, a provider locked the field meanwhile, or the record is gone. Read
+		// again, the answer is what the server holds now, or that the sign-up has ended.
 		return (await this.pending.setFieldValue(record.id, field, value)) ?? this.require(record.sessionKey);
 	}
 
 	/**
-	 * Sends a code, or declines to.
+	 * Sends a code, or declines to. A field that is proved already gets none: there is nothing left to prove, and the
+	 * answer shows it as verified.
 	 *
 	 * Signup ALWAYS dispatches when it dispatches at all: ownership is exactly what is in
 	 * question, so there is no account to check against and nothing to save by skipping.
@@ -197,8 +221,9 @@ export class SignupService {
 	 * a code goes to every address alike.
 	 */
 	async requestOtp(record: PendingSignup, field: PendingSignupFieldName, ip: string): Promise<PendingSignup> {
-		const { value, sends, lastSentAt } = record[field];
+		const { value, verified, sends, lastSentAt } = record[field];
 		if (!value) throw new SignupError('otp_invalid');
+		if (verified) return record;
 		if (sends >= MAX_SENDS_PER_FIELD) throw new SignupError('otp_send_limit_reached');
 		if (lastSentAt && Date.now() - Date.parse(lastSentAt) < resendDelaySeconds(sends) * 1000)
 			throw new SignupError('otp_just_sent');

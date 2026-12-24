@@ -54,27 +54,40 @@ export type ProvenSignupValues = { email: string; phone?: string } | { phone: st
 
 export interface PendingSignupRepository {
 	/**
-	 * Creates or REPLACES the pending signup for a browser session.
+	 * The sign-up this browser has open, or `pending` begun when it has none.
 	 *
-	 * Replacing rather than erroring is deliberate: someone who abandons a form and starts over
-	 * should get a clean slate, not a refusal telling them a signup they no longer remember is
-	 * still open. Keyed on the session so a second tab continues one signup instead of racing it.
+	 * What a second tab, or a page that was closed and opened again, begins with: the record comes
+	 * back as it stands, so an address proved in one tab stays proved and a wait for the next code
+	 * goes on. Of `pending`, only the name and the guest bag are written to an open record, and only
+	 * when they are given. Its addresses are not: the caller compares them with what came back and
+	 * sets the ones that differ (`setFieldValue`), which ends the proof of those alone.
 	 *
-	 * One write carries everything the sign-up begins with, a provider's verified identity and the
-	 * address it asserts included, so no provider is ever tied to an address it did not name.
+	 * Two tabs that begin at the same moment get the same record. One past its `expiresAt` is not
+	 * open, whether or not the store has swept it yet.
+	 */
+	open(pending: PendingSignup): Promise<PendingSignup>;
+
+	/**
+	 * Creates the pending signup for a browser session, REPLACING what it had open.
+	 *
+	 * For a sign-up that is another one altogether: a provider's round trip, which brings its own
+	 * identity and address. One write carries everything it begins with, the verified identity and the
+	 * address the provider asserts included, so no provider is ever tied to an address it did not name.
 	 */
 	start(pending: PendingSignup): Promise<PendingSignup>;
 
 	findBySessionKey(sessionKey: string): Promise<PendingSignup | null>;
 
 	/**
-	 * Sets a field's value, clearing its verified flag.
+	 * Sets a field to ANOTHER value, clearing its verified flag.
 	 *
 	 * Clearing is what makes editing safe. Verification is bound to a VALUE, so a changed value
-	 * is unverified by construction — the flag merely records what the server already knows.
+	 * is unverified by construction — the flag merely records what the server already knows. For the
+	 * same reason the value it already holds changes nothing: the proof is about that very value.
 	 *
-	 * Null, with nothing written, when the record is gone or the field is locked: a provider's
-	 * address is never overwritten, also not by a request that read the record before it was locked.
+	 * Null, with nothing written, when the field holds that value already, the record is gone or the
+	 * field is locked: a provider's address is never overwritten, also not by a request that read the
+	 * record before it was locked. The caller reads what is there now.
 	 */
 	setFieldValue(id: string, field: PendingSignupFieldName, value: string): Promise<PendingSignup | null>;
 

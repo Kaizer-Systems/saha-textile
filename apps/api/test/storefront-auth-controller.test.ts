@@ -177,6 +177,15 @@ describe('signup steps', () => {
 		expect(h.signup.start).toHaveBeenLastCalledWith(expect.objectContaining({ guestCartId: null }));
 	});
 
+	it('says in words that the sign-up ended while it was being gone on with, and hands out no key', async () => {
+		h.signup.start.mockRejectedValue(new SignupError('signup_expired'));
+		const answer = reply();
+		expect(
+			await code(h.controller.startSignup({ marketingOptIn: false } as never, request(), answer as never)),
+		).toContain('signup_expired');
+		expect(answer.setCookie).not.toHaveBeenCalled();
+	});
+
 	it('sets a field, sends a code, and verifies it', async () => {
 		expect(await h.controller.updateSignupField({ field: 'email', value: 'x' } as never, request())).toBe('state');
 		expect(await h.controller.requestSignupOtp({ field: 'email' } as never, request())).toBe('state');

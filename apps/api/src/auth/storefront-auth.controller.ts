@@ -294,19 +294,24 @@ export class StorefrontAuthController {
 		if (!limit.allowed) throw tooManyRequests(limit, reply);
 
 		const sessionKey = this.signupKey(request) ?? this.signup.newSessionKey();
-		const record = await this.signup.start({
-			sessionKey,
-			origin: 'password',
-			email: body.email,
-			phone: body.phone,
-			displayName: body.displayName,
-			marketingOptIn: body.marketingOptIn,
-			guestCartId: body.guestCartId ?? null,
-		});
+		try {
+			// A second tab's first Verify goes on with the sign-up the first tab has open.
+			const record = await this.signup.start({
+				sessionKey,
+				origin: 'password',
+				email: body.email,
+				phone: body.phone,
+				displayName: body.displayName,
+				marketingOptIn: body.marketingOptIn,
+				guestCartId: body.guestCartId ?? null,
+			});
 
-		// httpOnly: a script that could read this could resume somebody else's half-finished signup.
-		void reply.setCookie(cookieNames(this.config).signup, sessionKey, sessionCookieOptions(this.config, 1800));
-		return this.signup.toState(record);
+			// httpOnly: a script that could read this could resume somebody else's half-finished signup.
+			void reply.setCookie(cookieNames(this.config).signup, sessionKey, sessionCookieOptions(this.config, 1800));
+			return this.signup.toState(record);
+		} catch (error) {
+			return this.refuse(error);
+		}
 	}
 
 	@Post('signup/field')

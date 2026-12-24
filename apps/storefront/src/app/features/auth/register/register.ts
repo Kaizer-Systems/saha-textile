@@ -8,7 +8,7 @@ import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { StorefrontAuthGateway, type PendingSignupView } from '@core/auth/auth-gateway';
+import { StorefrontAuthGateway, type PendingSignupView, type StartSignupInput } from '@core/auth/auth-gateway';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
@@ -218,7 +218,7 @@ export class Register {
 	/**
 	 * The provider buttons belong on an EMPTY registration page and nowhere else.
 	 *
-	 * Not merely incoherent inside a signup in progress — destructive. `POST /signup/start`
+	 * Not merely incoherent inside a signup in progress — destructive. A provider's round trip
 	 * REPLACES the record for this browser, so a Google click halfway through a signup discards
 	 * whatever has already been proven, including a phone number the person waited for a code on.
 	 *
@@ -425,7 +425,7 @@ export class Register {
 	 * server says a code went out — and goes away again if the person edits the field afterwards,
 	 * because that code was for the old value.
 	 */
-	/** Reopens a verified field for editing. Nothing is sent and the proof stands until Verify. */
+	/** Reopens a verified field for editing. Nothing is sent and the proof stands until another value is verified. */
 	changeField(field: 'email' | 'phone'): void {
 		this.editing[field].set(true);
 	}
@@ -593,10 +593,27 @@ export class Register {
 	}
 
 	/**
+	 * What the first Verify sends: only what is filled in.
+	 *
+	 * The fields are verified one at a time, so the other box is often still empty, or shows an error of
+	 * its own. It is left out then, never sent as empty text or a bare dial code, and its own Verify
+	 * brings it.
+	 */
+	private filledIn(): StartSignupInput {
+		const { email, phone } = this.form.controls;
+		return {
+			email: email.valid ? this.emailValue() : undefined,
+			phone: phone.valid ? this.phoneValue() : undefined,
+			displayName: typedText(this.form.getRawValue().name).trim() || undefined,
+		};
+	}
+
+	/**
 	 * Starts or resumes the signup, then sends a code for one field.
 	 *
-	 * Starting is idempotent per browser: the server keys the pending record on a cookie, so a
-	 * second tab continues the same signup rather than racing it.
+	 * The server keys the pending record on a cookie, so a second tab continues the same signup: the
+	 * email or phone it shares with the first keeps its proof and its wait, and a different one is
+	 * verified anew. A field proved in the other tab comes back verified, and no code is sent.
 	 */
 	async verify(field: 'email' | 'phone'): Promise<void> {
 		const control = this.form.get(field);
@@ -607,18 +624,10 @@ export class Register {
 		this.clearRefusal();
 		try {
 			if (!this.signup()) {
-				this.adopt(
-					await firstValueFrom(
-						this.gateway.startSignup({
-							email: this.emailValue(),
-							phone: this.phoneValue(),
-							displayName: String(this.form.getRawValue().name ?? '') || undefined,
-						}),
-					),
-				);
+				this.adopt(await firstValueFrom(this.gateway.startSignup(this.filledIn())));
 			} else {
-				// Editing clears that field's proof server-side, which is why the value is sent
-				// before the code rather than alongside it.
+				// Another value clears that field's proof server-side, which is why the value is sent
+				// before the code rather than alongside it. The same value keeps it.
 				const value = field === 'email' ? this.emailValue() : this.phoneValue();
 				this.adopt(await firstValueFrom(this.gateway.updateSignupField(field, value)));
 			}

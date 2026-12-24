@@ -56,8 +56,30 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 		expect(found?.email.verified).toBe(false);
 	});
 
+	/** What a second tab begins with: what the first has proved, and what was sent for it, stay as they are. */
+	it('opens the sign-up the browser has, taking only the name and the bag from the new one', async () => {
+		const sentAt = new Date().toISOString();
+		const email = { value: 'a@example.test', verified: true, locked: false, sends: 2, lastSentAt: sentAt };
+		const first = await repository.open(pending({ sessionKey: 'sess_open', email }));
+		expect(first).toMatchObject({ email, displayName: null, guestCartId: null });
+
+		const again = await repository.open(
+			pending({ sessionKey: 'sess_open', displayName: 'Rina', guestCartId: 'cart_1', expiresAt: minutes(16) }),
+		);
+		expect(again).toEqual({ ...first, displayName: 'Rina', guestCartId: 'cart_1' });
+		// Given nothing, both keep what they hold.
+		expect(await repository.open(pending({ sessionKey: 'sess_open' }))).toEqual(again);
+	});
+
+	it('begins a new sign-up when the one the browser has is past its time', async () => {
+		const old = await repository.start(pending({ ...proven, sessionKey: 'sess_late', expiresAt: minutes(-1) }));
+		const next = await repository.open(pending({ sessionKey: 'sess_late' }));
+		expect(next.id).not.toBe(old.id);
+		expect(next).toMatchObject({ email: { value: null, verified: false }, phone: { verified: false } });
+	});
+
 	/**
-	 * Starting over replaces the abandoned attempt rather than colliding with it. Someone who
+	 * Another sign-up replaces the open one rather than colliding with it. Someone who
 	 * walked away from a form should not be refused by their own ghost.
 	 */
 	it('replaces an abandoned attempt for the same session', async () => {
@@ -83,6 +105,12 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 		const edited = await repository.setFieldValue(created.id, 'email', 'b@example.test');
 		expect(edited?.email.value).toBe('b@example.test');
 		expect(edited?.email.verified).toBe(false);
+	});
+
+	it('keeps the proof when the value is set to what it already is', async () => {
+		const created = await repository.start(pending(proven));
+		expect(await repository.setFieldValue(created.id, 'email', 'a@example.test')).toBeNull();
+		expect((await repository.findBySessionKey(created.sessionKey))?.email).toMatchObject(proven.email);
 	});
 
 	/** The proof belongs to the value: a code for the first address says nothing about the second. */

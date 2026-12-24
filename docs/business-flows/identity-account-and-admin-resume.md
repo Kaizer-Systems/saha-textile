@@ -34,6 +34,7 @@ Customers can sign in with a password or a one-time code, using email or phone, 
 Signup creates no customer until both email and phone are verified. The finalisation step reads those values from server-held pending state.
 
 - `GET /auth/storefront/signup` restores the safe projection after a reload.
+- `POST /auth/storefront/signup/start` from a second tab goes on with the signup the browser has open. The same email or phone keeps its proof and its wait; a different one is verified anew.
 - `DELETE /auth/storefront/signup` abandons the signup.
 - Each field shows where its code went and waits out the server's backoff before offering another. A code proves only the value it was sent to, and the codes are limited for each address, each network and the whole shop, whatever the browser's cookie says.
 - **Change** on a verified field reopens it without spending a send.

@@ -222,7 +222,9 @@ The browser's cookie is not what holds these sends to a number, because a new co
 
 Finalisation and `signup/sign-in-existing` spend the record in one write that applies only while each field used is proved and still holds the value that was checked. The account that is made or opened comes from the record that write returned. Finalisation checks ownership before spending the proof, then commits the customer, password credential and provider identity in one transaction. A unique-index race returns `signup_identifier_taken`. A failed guest-cart merge does not undo a successful sign-in.
 
-The finalise request carries no email, phone or provider id. The server uses the values it verified, so a request cannot name someone else's address. A pending record reserves nothing: two people can hold the same address, and the unique index decides at finalisation. Editing a field clears its verified flag in the same write.
+The finalise request carries no email, phone or provider id. The server uses the values it verified, so a request cannot name someone else's address. A pending record reserves nothing: two people can hold the same address, and the unique index decides at finalisation. Setting a field to another value clears its verified flag in the same write; setting the value it already holds changes nothing.
+
+One browser has one sign-up open, however many tabs it has. `signup/start` goes on with the open record (`PendingSignupRepository.open`): only an email or phone that differs is written, and only that one is verified again, while the same one keeps its proof, its counted sends and its wait. A field that is proved is sent no further code. A Google or Facebook round trip begins a record of its own, and so does a form that names another email than the provider gave.
 
 ### Provider tokens
 

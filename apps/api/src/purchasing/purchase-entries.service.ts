@@ -724,7 +724,16 @@ export class PurchaseEntriesService {
 				}
 
 				if (built.order) {
-					const order = built.order;
+					// A-51: the order is read again in this transaction. One cancelled or closed short since the draft was
+					// made waits for no goods, so the entry is not posted against it (nothing read before is trusted here).
+					const order = await this.orders.findById(built.order.id, context);
+					if (!order || (order.status !== 'sent' && order.status !== 'part_received')) {
+						throw refuse(
+							'order_not_open',
+							`${built.order.number} no longer waits for goods. Take it off this entry, then post.`,
+							'purchaseOrderId',
+						);
+					}
 					const arrived = new Map<string, number>();
 					for (const line of postedLines) {
 						if (line.purchaseOrderLineId)

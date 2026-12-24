@@ -76,6 +76,22 @@ export class PurchaseOrdersService {
 		return { ...order, late: purchaseOrderLate({ status: order.status, expectedBy: order.expectedBy, today }) };
 	}
 
+	/**
+	 * A-51: an order that a draft or checked entry still names is not cancelled or closed short: the goods on that
+	 * entry would then be posted against an order that no longer waits for them. Refused in words, naming the bills.
+	 */
+	private async refuseWhileEntriesWait(order: PurchaseOrder, action: 'cancel' | 'close'): Promise<void> {
+		const waiting = await this.entries.waitingOnOrder(order.id);
+		if (!waiting.length) return;
+		const bills = waiting.map((entry) => entry.billNumber).join(', ');
+		throw refuse(
+			'order_has_waiting_entries',
+			`A purchase entry still waits on ${order.number} (bill ${bills}). Post it or delete it before you ${
+				action === 'cancel' ? 'cancel' : 'close'
+			} the order.`,
+		);
+	}
+
 	private async load(id: string): Promise<PurchaseOrder> {
 		const order = await this.orders.findById(id);
 		if (!order) throw missing('Purchase order');
@@ -369,6 +385,7 @@ export class PurchaseOrdersService {
 		if (order.status !== 'sent' && order.status !== 'part_received') {
 			throw refuse('wrong_status', 'Only an order waiting for goods can be closed short.');
 		}
+		await this.refuseWhileEntriesWait(order, 'close');
 		const short = order.lines.reduce((sum, line) => sum + Math.max(0, line.quantity - line.receivedQuantity), 0);
 		const now = new Date().toISOString();
 		const next: PurchaseOrder = {
@@ -402,6 +419,7 @@ export class PurchaseOrdersService {
 		if (order.status === 'cancelled' || order.status === 'closed_short' || order.status === 'received') {
 			throw refuse('wrong_status', 'This order is already closed.');
 		}
+		await this.refuseWhileEntriesWait(order, 'cancel');
 		const now = new Date().toISOString();
 		const next: PurchaseOrder = {
 			...order,

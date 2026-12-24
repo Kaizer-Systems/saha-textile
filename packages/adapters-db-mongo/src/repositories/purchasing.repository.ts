@@ -593,6 +593,19 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		return sameBillByYear(bills, billDate, await supplierInvoiceYears());
 	}
 
+	async waitingOnOrder(
+		purchaseOrderId: string,
+		context?: TransactionContext,
+	): Promise<Array<Pick<PurchaseEntry, 'id' | 'billNumber' | 'status'>>> {
+		const docs = await PurchaseInvoiceModel.find({ purchaseOrderId, status: { $in: ['draft', 'checked'] } })
+			.select({ _id: 1, billNumber: 1, status: 1, createdAt: 1 })
+			.sort({ createdAt: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<Array<{ _id: string; billNumber: string; status: PurchaseEntry['status'] }>>()
+			.exec();
+		return docs.map((doc) => ({ id: doc._id, billNumber: doc.billNumber, status: doc.status }));
+	}
+
 	async findLookalike(
 		supplierId: string,
 		billDate: string,

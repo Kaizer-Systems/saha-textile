@@ -134,6 +134,8 @@ const PurchaseInvoiceSchema = new Schema<AggregateDoc>(
 		 */
 		billYearFrom: { type: String, default: null },
 		dueOn: { type: String, required: true },
+		/** The purchase order the entry was received against (A-51: an order is not closed under a waiting entry). */
+		purchaseOrderId: { type: String, default: null },
 		postRequestKey: { type: String, default: null },
 		version: { type: Number, required: true },
 		createdAt: { type: String, required: true },
@@ -161,6 +163,11 @@ PurchaseInvoiceSchema.index({ status: 1, createdAt: -1 });
 PurchaseInvoiceSchema.index({ status: 1, paymentStatus: 1, dueOn: 1 });
 PurchaseInvoiceSchema.index({ 'lines.variantId': 1, postedAt: -1 });
 PurchaseInvoiceSchema.index({ supplierId: 1, billDate: -1 });
+/** A-51: the entries still waiting on an order, asked before it is cancelled or closed short. */
+PurchaseInvoiceSchema.index(
+	{ purchaseOrderId: 1, status: 1 },
+	{ partialFilterExpression: { purchaseOrderId: { $type: 'string' } } },
+);
 
 export const PurchaseInvoiceModel: Model<AggregateDoc> =
 	(models.PurchaseInvoice as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseInvoice', PurchaseInvoiceSchema);

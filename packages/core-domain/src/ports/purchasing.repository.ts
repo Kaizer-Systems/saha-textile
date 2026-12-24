@@ -199,6 +199,14 @@ export interface PurchaseEntryRepository {
 	forSupplier(supplierId: string): Promise<PurchaseEntry[]>;
 	/** Records a request key so a repeated post never posts twice (idempotency). */
 	claimRequestKey(key: string, entryId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
+	/**
+	 * A-51: the entries still waiting on a purchase order (a draft or a checked entry that names it), oldest first,
+	 * as a refusal names them: an order cannot be cancelled or closed short under them.
+	 */
+	waitingOnOrder(
+		purchaseOrderId: string,
+		context?: TransactionContext,
+	): Promise<Array<Pick<PurchaseEntry, 'id' | 'billNumber' | 'status'>>>;
 }
 
 export interface SupplierPaymentRepository {

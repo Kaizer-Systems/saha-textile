@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
@@ -49,6 +49,7 @@ export class BannerSlotForm implements OnInit {
 	private readonly gateway = inject(ContentBlocksGateway);
 	private readonly media = inject(MediaGateway);
 	private readonly notifications = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly ownerType = input<'home' | 'global'>('home');
 	readonly position = input<'hero' | 'promo_wide' | 'newsletter_popup'>('hero');
@@ -130,9 +131,9 @@ export class BannerSlotForm implements OnInit {
 
 	async save(): Promise<void> {
 		const value = this.form.getRawValue();
-		if (!value.desktop) return this.notifications.showError('Choose a desktop image first.');
+		if (!value.desktop) return this.notifications.showError(this.transloco.translate('banner_need_desktop'));
 		if (this.phoneRequired && !value.phone)
-			return this.notifications.showError('This slot needs a phone image when the art contains text.');
+			return this.notifications.showError(this.transloco.translate('banner_need_phone'));
 		const block: ContentBlockInput = {
 			ownerType: this.ownerType(),
 			ownerId: null,
@@ -154,11 +155,13 @@ export class BannerSlotForm implements OnInit {
 		this.saving.set(true);
 		try {
 			await firstValueFrom(this.gateway.save(block));
-			this.notifications.showSuccess('Banner saved.');
+			this.notifications.showSuccess(this.transloco.translate('banner_saved'));
 			this.saved.emit();
 		} catch (error) {
 			const body = (error as { error?: { message?: string | string[] } }).error;
-			this.notifications.showError([body?.message ?? 'The banner could not be saved.'].flat().join(' '));
+			this.notifications.showError(
+				[body?.message ?? this.transloco.translate('banner_not_saved')].flat().join(' '),
+			);
 		} finally {
 			this.saving.set(false);
 		}
@@ -168,7 +171,7 @@ export class BannerSlotForm implements OnInit {
 		const block = this.existing();
 		if (!block) return;
 		await firstValueFrom(this.gateway.remove(block.key));
-		this.notifications.showSuccess('Banner removed.');
+		this.notifications.showSuccess(this.transloco.translate('banner_removed'));
 		this.saved.emit();
 	}
 }

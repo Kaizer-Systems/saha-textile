@@ -41,18 +41,22 @@ export class ErrorService {
 	private readonly transloco = inject(TranslocoService, { optional: true });
 
 	getClientErrorMessage(error: unknown): string {
+		const transloco = this.transloco;
 		// `navigator` does not exist during SSR, so it is reached only in a browser.
 		if (isPlatformBrowser(this.platformId) && navigator.onLine === false) {
-			return 'No internet connection.';
+			return transloco?.translate('no_internet_connection') ?? 'No internet connection.';
 		}
 
-		const transloco = this.transloco;
 		// A refusal with one set of words for every screen (a location the person can only look at, a figure that
 		// needs every location, a product price or live state they may not change) is shown in the reader's language.
 		const coded = codedRefusalKey(error);
 		if (transloco && coded) return transloco.translate(coded);
 		const message = readApiErrorMessage(error);
-		if (!message) return 'Something went wrong. Please try again.';
+		if (!message)
+			return (
+				transloco?.translate('something_went_wrong_please_try_again') ??
+				'Something went wrong. Please try again.'
+			);
 		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2).
 		return transloco ? booksWords(message, (key, params) => transloco.translate(key, params)) : message;
 	}

@@ -1,6 +1,6 @@
 import { Component, TemplateRef, inject, viewChild, output, input } from '@angular/core';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
 	NgbModal,
 	ModalDismissReasons,
@@ -47,6 +47,7 @@ import type { MediaPurpose } from '@core/media/media.gateway';
 })
 export class MediaModal {
 	private notificationService = inject(NotificationService);
+	private transloco = inject(TranslocoService);
 	private modalService = inject(NgbModal);
 	private uploads = inject(MediaUploadService);
 	private queryClient = inject(QueryClient);
@@ -108,7 +109,7 @@ export class MediaModal {
 	onSelect(event: NgxDropzoneChangeEvent) {
 		if (this.files.length + event.addedFiles.length <= 5) {
 			this.files.push(...event.addedFiles);
-		} else this.notificationService.showError(`You've reached 5 file maximum.`);
+		} else this.notificationService.showError(this.transloco.translate('media_upload_limit'));
 	}
 
 	onRemove(event: File) {
@@ -129,10 +130,14 @@ export class MediaModal {
 				if (status.state === 'ready') {
 					ready += 1;
 					if (status.warnings.includes('aspect_off_target')) {
-						this.notificationService.showSuccess(`${file.name}: not 3:4 — it was letterboxed on white.`);
+						this.notificationService.showSuccess(
+							this.transloco.translate('media_upload_letterboxed', { name: file.name }),
+						);
 					}
 				} else {
-					this.notificationService.showError(`${file.name}: ${status.error ?? 'processing did not finish'}`);
+					this.notificationService.showError(
+						`${file.name}: ${status.error ?? this.transloco.translate('media_upload_unfinished')}`,
+					);
 				}
 			} catch (error) {
 				const message = (error as { error?: { message?: string } }).error?.message ?? (error as Error).message;
@@ -141,7 +146,8 @@ export class MediaModal {
 		}
 		this.uploading = false;
 		this.files = [];
-		if (ready > 0) this.notificationService.showSuccess(`${ready} image(s) ready.`);
+		if (ready > 0)
+			this.notificationService.showSuccess(this.transloco.translate('media_upload_ready', { count: ready }));
 		await this.queryClient.invalidateQueries({ queryKey: ['attachments'] });
 		if (this.selectMedia()) {
 			nav.select('select');

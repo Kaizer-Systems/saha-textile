@@ -71,6 +71,7 @@ const preview = (over: Partial<PaymentRequestPreview> = {}): PaymentRequestPrevi
 	markupPercent: 0,
 	sendTo: { email: 'nandita@example.test', mobile: '+91 9830012345' },
 	smsReachable: true,
+	gatewaySms: true,
 	validDays: 7,
 	foreignLinkHours: 24,
 	currencies: [

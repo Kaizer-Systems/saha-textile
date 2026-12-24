@@ -19,7 +19,7 @@ export interface SendOutcome {
 /**
  * Send as SMS / Send as email (brief pr01, pr02; owner message 18): our own MSG91 message about a
  * payment request, shown exactly before it goes and sent only because staff pressed the button. The
- * SMS goes only to Indian mobile numbers (DLT); either channel follows Settings › Communications.
+ * SMS goes to a mobile in any country (owner, 24 Dec 2026); either channel follows Settings › Communications.
  * The server builds the text and decides whether it can go; this popup shows its answer.
  */
 @Component({

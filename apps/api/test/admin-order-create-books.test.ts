@@ -482,7 +482,8 @@ describe('the checkout quote', () => {
 			NOW,
 		);
 		expect(abroadBilling.invoiceAddress).toEqual({ source: 'delivery', needed: false });
-		expect(abroadBilling.warnings).toEqual(['smsNotIndianMobile']);
+		// Our SMS goes abroad too (owner, 24 Dec 2026): a London mobile brings no warning.
+		expect(abroadBilling.warnings).toEqual([]);
 		const abroad = { delivery: { kind: 'new' as const, address: london as never, saveAs: null } };
 		const given = await harness({ shipping: shippingResult({ zone: 'international' }) }).svc.quote(
 			input(link, { ...abroad, indianInvoiceAddress: kolkata as never }),

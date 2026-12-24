@@ -465,9 +465,24 @@ export interface PaymentRequestStatusReport {
 	auditRecord: Readonly<Record<string, string>>;
 }
 
+/**
+ * Where a gateway's own payment request reaches a contact, known before one is made (owner, 24 Dec 2026: a safeguard
+ * only where the gateway truly requires it). `email` and `sms`: whether the gateway itself emails its request and texts
+ * the mobile. `needs`: what it takes when it reaches neither: an email address (`email`: PayPal Invoicing sends no SMS),
+ * or an email address or an Indian mobile (`emailOrIndianMobile`: CCAvenue's Quick Invoice texts 10-digit Indian mobiles
+ * only). Our own pay-link SMS is not the gateway's: it carries our own link to a mobile in any country.
+ */
+export interface PaymentRequestReach {
+	email: boolean;
+	sms: boolean;
+	needs: 'email' | 'emailOrIndianMobile';
+}
+
 /** A gateway that sends its own payment requests. */
 export interface PaymentRequestPort {
 	readonly gateway: 'ccavenue' | 'paypal';
+	/** How the gateway's own request would reach this contact; a request it reaches by neither way is refused first. */
+	requestReach(customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>): PaymentRequestReach;
 	createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest>;
 	fetchPaymentRequestStatus(gatewayRequestId: string): Promise<PaymentRequestStatusReport>;
 	cancelPaymentRequest(gatewayRequestId: string): Promise<void>;

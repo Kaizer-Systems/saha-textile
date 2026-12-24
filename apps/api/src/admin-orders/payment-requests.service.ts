@@ -21,7 +21,6 @@ import {
 	foreignLinkNote,
 	greetingName,
 	indiaDateTime,
-	isIndianMobile,
 	isRequestActive,
 	messageForm,
 	type NotificationPort,
@@ -30,9 +29,11 @@ import {
 	requestExpiryHours,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
+	type PaymentRequestReach,
 	type PaymentRequestRepository,
 	roundMoney,
 	type ShopDetailsRepository,
+	smsDestination,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -90,6 +91,21 @@ export type LinkEnd = 'paid' | 'cancelled' | 'expired' | 'waiting';
  * database holds only the token's hash, and every answer to staff here carries the link built again (`ourUrl`).
  * The link and its token are never written to the order's history, the audit trail or a log.
  */
+/**
+ * Why a gateway can deliver its own request to nobody, by what it needs (`PaymentRequestPort.requestReach`, owner,
+ * 24 Dec 2026). We send neither gateway a phone for the payment itself; only CCAvenue's own SMS needs one.
+ */
+const UNREACHED: Readonly<Record<PaymentRequestReach['needs'], 'needs_email' | 'needs_email_or_indian_mobile'>> = {
+	email: 'needs_email',
+	emailOrIndianMobile: 'needs_email_or_indian_mobile',
+};
+
+const UNREACHED_WORDS: Readonly<Record<'needs_email' | 'needs_email_or_indian_mobile', string>> = {
+	needs_email: 'This gateway sends its request by email only; the billing contact has no email address',
+	needs_email_or_indian_mobile:
+		'This gateway sends its request by email, or by SMS to an Indian mobile only; the billing contact has neither',
+};
+
 @Injectable()
 export class PaymentRequestsService {
 	constructor(
@@ -144,12 +160,15 @@ export class PaymentRequestsService {
 		const contact = this.contactOf(order);
 		const mobile = contact.mobile ? `+${contact.mobile.countryCallingCode} ${contact.mobile.number}` : null;
 		const known = enabled.some((row) => row.code === code);
+		const port = this.ports.get(gateway);
+		const reach = port?.requestReach(contact) ?? null;
 		let problem: PaymentRequestPreviewProblem | null = null;
 		if (!settings.adminPaymentMethods.paymentLink) problem = 'method_off';
 		else if (!order.balance || dueINR <= 0) problem = 'nothing_due';
 		else if (!known) problem = 'currency_unknown';
-		else if (!this.ports.get(gateway)) problem = 'gateway_not_configured';
+		else if (!reach) problem = 'gateway_not_configured';
 		else if (!contact.email && !contact.mobile) problem = 'no_contact';
+		else if (!reach.email && !reach.sms) problem = UNREACHED[reach.needs];
 		else {
 			// The whole-rupee rule (owner, 19 Dec 2026): a part amount is whole rupees; all that is due goes as it is.
 			const refusal = checkRequestAmount(order.balance, amountINR);
@@ -165,7 +184,9 @@ export class PaymentRequestsService {
 			rateFromINR: conversion?.rateFromINR ?? null,
 			markupPercent: conversion?.markupPercent ?? 0,
 			sendTo: { email: contact.email, mobile },
-			smsReachable: contact.mobile?.countryCallingCode === '91',
+			// Our own SMS carries our own link (sahatextile.com/pay/…) to a mobile in any country (owner, 24 Dec 2026).
+			smsReachable: smsDestination(mobile) !== null,
+			gatewaySms: reach?.sms ?? false,
 			validDays: settings.paymentLinkDays,
 			foreignLinkHours: settings.foreignLinkHours,
 			currencies,
@@ -223,6 +244,12 @@ export class PaymentRequestsService {
 			throw new ConflictException(
 				codedRefusal('no_contact', 'The billing contact has no email or mobile', 'currency'),
 			);
+		}
+		// A request the gateway can deliver to nobody is refused here, before the gateway is asked (owner, 24 Dec 2026).
+		const reach = port.requestReach(contact);
+		if (!reach.email && !reach.sms) {
+			const code = UNREACHED[reach.needs];
+			throw new ConflictException(codedRefusal(code, UNREACHED_WORDS[code], 'currency'));
 		}
 		const conversion =
 			from && gateway === 'paypal' && from.currency === input.currency.toUpperCase()
@@ -568,9 +595,11 @@ export class PaymentRequestsService {
 	}
 
 	/**
-	 * pr01, pr02: the exact message before Send as SMS / Send as email. Our SMS goes only to Indian
-	 * mobile numbers (DLT); either channel can be switched off on Settings › Communications. The link shown is the one
-	 * the send will carry: a request whose link cannot be built again shows the new one it is given when sent.
+	 * pr01, pr02: the exact message before Send as SMS / Send as email. Our SMS goes to a mobile in any country (owner,
+	 * 24 Dec 2026: "the payment link SMS, which is our own domain thing, that could be sent anywhere"), whatever gateway
+	 * the link pays through; a number that cannot take an SMS counts as no mobile. Either channel can be switched off on
+	 * Settings › Communications. The link shown is the one the send will carry: a request whose link cannot be built
+	 * again shows the new one it is given when sent.
 	 */
 	async messagePreview(
 		orderId: string,
@@ -581,8 +610,7 @@ export class PaymentRequestsService {
 		const order = await this.orders.get(orderId);
 		const to = channel === 'sms' ? request.sentTo.mobile : request.sentTo.email;
 		let unavailable: PaymentRequestMessagePreview['unavailable'] = null;
-		if (channel === 'sms' && !to) unavailable = 'no_mobile';
-		else if (channel === 'sms' && !isIndianMobile(to)) unavailable = 'not_indian_mobile';
+		if (channel === 'sms' && !smsDestination(to)) unavailable = 'no_mobile';
 		else if (channel === 'email' && !to) unavailable = 'no_email';
 		else if (!(await this.notifications.isChannelEnabled(channel, 'transactional'))) {
 			unavailable = channel === 'sms' ? 'sms_off' : 'email_off';
@@ -692,6 +720,3 @@ export class PaymentRequestsService {
 		};
 	}
 }
-
-/** Our SMS goes only to Indian mobile numbers (DLT); the rule lives in core with the order messages. */
-export { isIndianMobile };

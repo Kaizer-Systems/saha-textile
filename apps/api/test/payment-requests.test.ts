@@ -1,7 +1,7 @@
 import { Order, OrderSettings, type OrderPayment, type PaymentRequest } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { isIndianMobile, PaymentRequestsService, hashPayToken } from '../src/admin-orders/payment-requests.service';
+import { PaymentRequestsService, hashPayToken } from '../src/admin-orders/payment-requests.service';
 import { cancelClaims } from './payment-request-claims';
 
 const order = Order.parse({
@@ -65,6 +65,7 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 	const sent: Array<{ channel: string; destination: string; templateKey: string }> = [];
 	const ccavenue = {
 		gateway: 'ccavenue',
+		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: { reference: string; amountMinor: number }) => ({
 			gatewayRequestId: `qi_${input.reference}`,
 			url: `https://payit.cc/${requests.length + 1}`,
@@ -288,7 +289,6 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		]);
 		expect(out.request.sends).toMatchObject([{ channel: 'sms', by: 'adm_1' }]);
 		expect(settled).toContain('message');
-		expect(isIndianMobile('+44 20 7946 0000')).toBe(false);
 		// The SMS has no room for the order's lines.
 		expect((sent[0] as unknown as { variables: Record<string, unknown> }).variables).not.toHaveProperty('items');
 	});

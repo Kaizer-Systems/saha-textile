@@ -19,6 +19,7 @@ import {
 	type PaymentIntent,
 	type PaymentReport,
 	type PaymentRequestPort,
+	type PaymentRequestReach,
 	type PaymentRequestStatusReport,
 	type PaymentState,
 	type PaymentStatusQuery,
@@ -353,6 +354,14 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 	}
 
 	/* ------------------------------------------------------------------ invoicing v2 (REST) */
+
+	/**
+	 * PayPal sends its invoice by email only (a recipient's `email_address`), and takes no phone, so a mobile of any
+	 * country is no help and no hindrance: a request needs an email address.
+	 */
+	requestReach(customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>): PaymentRequestReach {
+		return { email: !!customer.email, sms: false, needs: 'email' };
+	}
 
 	async createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest> {
 		if (!input.customer.email)

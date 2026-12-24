@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { smsDestination } from '@saha-textile/core-domain';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -746,9 +747,9 @@ export class Details {
 			: this.t('ord_req_checked_at', { time: this.when(request.lastCheckedAt), gateway });
 	}
 
+	/** Our own SMS carries our own pay link to a mobile in any country (owner, 24 Dec 2026), by core's check. */
 	smsReachable(request: PaymentRequest): boolean {
-		const mobile = (request.sentTo.mobile ?? '').replace(/[\s-]/g, '');
-		return /^(\+?91)?[6-9]\d{9}$/.test(mobile);
+		return smsDestination(request.sentTo.mobile) !== null;
 	}
 
 	/* ------------------------------------------------------------------ payments table (pl02, pl04, od08) */

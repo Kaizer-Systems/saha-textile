@@ -490,6 +490,12 @@ export const PaymentRequestPreviewProblem = z.enum([
 	'gateway_not_configured',
 	'no_contact',
 	'currency_unknown',
+	/**
+	 * The gateway can deliver its own request to nobody here (owner, 24 Dec 2026: a safeguard only where the gateway
+	 * truly needs it): PayPal sends its invoice by email only; CCAvenue sends by email, or by SMS to an Indian mobile only.
+	 */
+	'needs_email',
+	'needs_email_or_indian_mobile',
 ]);
 export type PaymentRequestPreviewProblem = z.infer<typeof PaymentRequestPreviewProblem>;
 
@@ -504,8 +510,10 @@ export const PaymentRequestPreview = z.object({
 	rateFromINR: z.number().positive().nullable(),
 	markupPercent: z.number().nonnegative(),
 	sendTo: z.object({ email: z.string().nullable(), mobile: z.string().nullable() }),
-	/** Our own SMS goes only to Indian mobile numbers (pr01). */
+	/** Whether our own SMS can go to the billing mobile: any country (owner, 24 Dec 2026, replacing pr01's India only). */
 	smsReachable: z.boolean(),
+	/** Whether the gateway itself texts its request to the mobile too (CCAvenue: an Indian mobile only; PayPal: never). */
+	gatewaySms: z.boolean().default(false),
 	validDays: z.number().int().min(1).max(30),
 	/** £ and $ requests: the hours their one price holds (shown, not asked). */
 	foreignLinkHours: z.number().int().min(1).max(72).default(24),
@@ -536,7 +544,11 @@ export type PaymentRequestCheck = z.infer<typeof PaymentRequestCheck>;
 export const PaymentRequestMessagePreview = z.object({
 	channel: z.enum(['sms', 'email']),
 	to: z.string().nullable(),
-	/** Why the button is off (an SMS only goes to Indian mobile numbers; no address on file). */
+	/**
+	 * Why the button is off: no address on file (a number that cannot take an SMS counts as none), or the channel switched
+	 * off. `not_indian_mobile` is no longer given since our SMS goes to any country (owner, 24 Dec 2026); it waits on the
+	 * end-of-project clean-up list.
+	 */
 	unavailable: z.enum(['not_indian_mobile', 'no_mobile', 'no_email', 'sms_off', 'email_off']).nullable(),
 	text: z.string(),
 });

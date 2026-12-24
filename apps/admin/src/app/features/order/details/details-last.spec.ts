@@ -620,6 +620,8 @@ describe('the order page: words', () => {
 		);
 		expect(page.smsReachable(request())).toBe(false);
 		expect(page.smsReachable(request({ sentTo: { mobile: '+91 98000-00000' } }))).toBe(true);
+		// Our own SMS goes abroad too (owner, 24 Dec 2026).
+		expect(page.smsReachable(request({ sentTo: { mobile: '+44 7700900123' } }))).toBe(true);
 	});
 
 	it('says what a gateway payment should bring into a payout, or the payout that paid it (brief 26 revision 8, E3)', () => {

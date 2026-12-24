@@ -7,6 +7,7 @@ import type {
 	PaymentIntent,
 	PaymentReport,
 	PaymentRequestPort,
+	PaymentRequestReach,
 	PaymentRequestStatusReport,
 	PaymentStatusQuery,
 	RefundInput,
@@ -19,7 +20,7 @@ import type { z } from 'zod';
 import { CcavenueCipher } from './ccavenue-cipher';
 import { type CcavenueGatewayOptions, parseCcavenueConfig } from './ccavenue-config';
 import { CcavenueMerchantApi } from './ccavenue-merchant-api';
-import { generateQuickInvoice, quickInvoiceStatus } from './ccavenue-quick-invoice';
+import { generateQuickInvoice, quickInvoiceReach, quickInvoiceStatus } from './ccavenue-quick-invoice';
 import {
 	AttemptId,
 	CallbackForm,
@@ -291,6 +292,11 @@ export class CcavenuePaymentGateway implements PaymentGatewayPort, PaymentReques
 			state: refundState(refund.refund_status),
 			auditRecord: pickAudit(refund, REFUND_RECORD_AUDIT_FIELDS),
 		}));
+	}
+
+	/** CCAvenue emails its quick invoice, and texts it to an Indian mobile only. */
+	requestReach(customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>): PaymentRequestReach {
+		return quickInvoiceReach(customer);
 	}
 
 	/** The gateway's own payment request (Quick Invoice): CCAvenue emails and texts the customer itself. */

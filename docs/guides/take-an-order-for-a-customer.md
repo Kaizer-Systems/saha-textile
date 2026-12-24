@@ -127,7 +127,7 @@ After **Place order and request payment**, the Payments card shows the request w
 | Button                   | What it does                                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | **Copy**                 | Copies the link so you can paste it into a chat.                                                                         |
-| **Send as SMS**          | Sends the shop's own SMS with the link. It goes only when pressed, and only to an Indian mobile number.                  |
+| **Send as SMS**          | Sends the shop's own SMS with the link. It goes only when pressed, to a mobile in any country.                           |
 | **Send as email**        | Sends the shop's own email with the link. It goes only when pressed.                                                     |
 | **Check payment status** | Asks the gateway whether the request is paid. A paid request is recorded at once and the order becomes Placed.           |
 | **Request again**        | After a request expired, failed or was cancelled: makes a new one, priced at today's rate. The shop's link points to it. |

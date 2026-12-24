@@ -7002,6 +7002,8 @@
 	"ord_request_problem_gateway_not_configured": "That gateway isn’t set up on this server yet. Choose another currency.",
 	"ord_request_problem_no_contact": "The billing contact has no email address or mobile number to send the request to.",
 	"ord_request_problem_currency_unknown": "That currency isn’t switched on.",
+	"ord_request_problem_needs_email": "PayPal sends its request by email only, and the billing contact has no email address. Add one to send it.",
+	"ord_request_problem_needs_email_or_indian_mobile": "The INR gateway sends its request by email, or by SMS to an Indian mobile only, and the billing contact has neither. Add an email address to send it.",
 	"ord_request_what_happens": "What happens",
 	"ord_request_what_inr": "The INR gateway emails and texts {{name}} its own payment request, in its own format. We pass the name, email, mobile, amount, order number and how long it is valid.",
 	"ord_request_what_paypal": "PayPal emails {{name}} its own payment request. PayPal sends no SMS, and its email wording can’t be changed.",

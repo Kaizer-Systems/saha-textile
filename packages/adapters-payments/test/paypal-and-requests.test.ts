@@ -513,6 +513,20 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 		).rejects.toThrow('email');
 	});
 
+	it('says its invoice needs an email address, and that a mobile of any country makes no difference', () => {
+		const abroad = { countryCallingCode: '44', number: '7700900123' };
+		expect(gateway({}).requestReach({ email: 'a@b.test', mobile: abroad })).toEqual({
+			email: true,
+			sms: false,
+			needs: 'email',
+		});
+		expect(gateway({}).requestReach({ email: null, mobile: abroad })).toEqual({
+			email: false,
+			sms: false,
+			needs: 'email',
+		});
+	});
+
 	it.each([{}, { detail: {} }, { detail: { metadata: {} } }])(
 		'requires the payer link in the sent invoice %j',
 		async (invoice) => {
@@ -694,6 +708,20 @@ describe('CCAvenue quick invoice (HDFC API § 13, § 15)', () => {
 			state: 'paid',
 			payments: [{ gatewayReference: '313012345678', amountMinor: 2770000 }],
 		});
+	});
+
+	it('says where its quick invoice reaches a contact: email, SMS to an Indian mobile only, or neither', () => {
+		const gateway = testGateway(answering(apiSuccess({})).fetch);
+		const indian = { countryCallingCode: '91', number: '9830012345' };
+		const abroad = { countryCallingCode: '44', number: '7700900123' };
+		expect(gateway.requestReach({ email: 'a@b.test', mobile: indian })).toEqual({
+			email: true,
+			sms: true,
+			needs: 'emailOrIndianMobile',
+		});
+		expect(gateway.requestReach({ email: 'a@b.test', mobile: abroad })).toMatchObject({ email: true, sms: false });
+		expect(gateway.requestReach({ email: null, mobile: abroad })).toMatchObject({ email: false, sms: false });
+		expect(gateway.requestReach({ email: null, mobile: null })).toMatchObject({ email: false, sms: false });
 	});
 
 	it('sends only by email when the number is foreign, and encodes the merchant command', async () => {

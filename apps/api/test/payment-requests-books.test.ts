@@ -63,6 +63,8 @@ interface Options {
 	noNotices?: boolean;
 	noBooks?: boolean;
 	cancelFails?: boolean;
+	/** The request ends while its new link is being stored (another copy cancelled it). */
+	endsOnRekey?: boolean;
 }
 
 function setup(o: Options = {}) {
@@ -81,6 +83,7 @@ function setup(o: Options = {}) {
 	);
 	const port = (gateway: string) => ({
 		gateway,
+		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: { reference: string }) => ({
 			gatewayRequestId: `qi_${input.reference}`,
 			url: `https://pay.example/${requests.length + 1}`,
@@ -132,6 +135,14 @@ function setup(o: Options = {}) {
 			findById: async (id: string) => requests.find((r) => r.id === id) ?? null,
 			findByTokenHash: async () => requests[0] ?? null,
 			...claims,
+			rekeyToken: async (id: string, _old: string, tokenHash: string) => {
+				const at = requests.findIndex((r) => r.id === id);
+				requests[at] = {
+					...(requests[at] as PaymentRequest),
+					tokenHash,
+					...(o.endsOnRekey ? { status: 'cancelled' as const } : {}),
+				};
+			},
 			save: async (request: PaymentRequest) => {
 				const at = requests.findIndex((r) => r.id === request.id);
 				if (at >= 0) requests[at] = request;
@@ -184,6 +195,10 @@ describe('the preview', () => {
 		);
 		const nobody = await setup({ order: orderOf({ buyer: undefined }) }).svc.preview('ord_1', { currency: 'INR' });
 		expect(nobody.problem).toBe('no_contact');
+		const tooMuch = await setup().svc.preview('ord_1', { currency: 'INR', amountINR: 5_000 });
+		expect(tooMuch.problem).toBe('more_than_due');
+		const paise = await setup().svc.preview('ord_1', { currency: 'INR', amountINR: 500.5 });
+		expect(paise.problem).toBe('whole_rupees');
 		const eur = await setup().svc.preview('ord_1', { currency: 'EUR' });
 		expect(eur.currencies.map((c) => c.code)).toEqual(['INR', 'EUR', 'USD']);
 		expect(eur.smsReachable).toBe(false);
@@ -399,12 +414,37 @@ describe('cancelling, the pay page and messages', () => {
 		expect(await paidOrder.svc.payPage('t', NOW)).toMatchObject({ state: 'paid' });
 	});
 
+	it('gives staff each request with its link, and sends the message even where no link can be built', async () => {
+		const { svc, requests } = setup();
+		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
+		expect(svc.withLinks(requests).map((row) => row.ourUrl)).toEqual([request.ourUrl]);
+		expect(request.ourUrl).toMatch(/^https:\/\/shop\.example\/pay\//);
+		const noOrigin = setup({ noOrigin: true });
+		const bare = await noOrigin.svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
+		expect((await noOrigin.svc.messagePreview('ord_1', bare.id, 'email')).unavailable).toBeNull();
+		expect(await noOrigin.svc.sendMessage('ord_1', bare.id, 'email', actor, NOW)).toMatchObject({ status: 'sent' });
+	});
+
+	it('sends nothing when the request ends while its new link is being stored', async () => {
+		const { svc, requests } = setup({ endsOnRekey: true });
+		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
+		requests[0] = { ...request, tokenHash: 'kept-from-before' };
+		expect(await refusal(svc.sendMessage('ord_1', request.id, 'email', actor, NOW))).toBe('request_not_active');
+		expect(requests[0]?.sends).toEqual([]);
+	});
+
 	it('says why a message can’t go, and sends one only while the request is active', async () => {
 		const { svc, requests } = setup();
 		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
 		expect((await svc.messagePreview('ord_1', request.id, 'sms')).unavailable).toBe('no_mobile');
-		requests[0] = { ...request, sentTo: { email: null, mobile: '+1 5550100' } };
-		expect((await svc.messagePreview('ord_1', request.id, 'sms')).unavailable).toBe('not_indian_mobile');
+		// Our own SMS goes to a mobile in any country (owner, 24 Dec 2026); a number that cannot take one counts as none.
+		requests[0] = { ...request, sentTo: { email: null, mobile: '+44 7700900123' } };
+		expect(await svc.messagePreview('ord_1', request.id, 'sms')).toMatchObject({
+			to: '+44 7700900123',
+			unavailable: null,
+		});
+		requests[0] = { ...request, sentTo: { email: null, mobile: '+91 12345' } };
+		expect((await svc.messagePreview('ord_1', request.id, 'sms')).unavailable).toBe('no_mobile');
 		expect((await svc.messagePreview('ord_1', request.id, 'email')).unavailable).toBe('no_email');
 		expect(await refusal(svc.sendMessage('ord_1', request.id, 'email', actor, NOW))).toBe('message_unavailable');
 		requests[0] = { ...request, sentTo: { email: 'a@example.test', mobile: '+91 9830012345' }, ourUrl: null };

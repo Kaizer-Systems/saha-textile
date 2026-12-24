@@ -7002,6 +7002,8 @@
 	"ord_request_problem_gateway_not_configured": "এই সার্ভারে ওই গেটওয়ে এখনও চালু করা হয়নি। অন্য মুদ্রা বেছে নিন।",
 	"ord_request_problem_no_contact": "বিলিংয়ের যোগাযোগে কোনো ইমেল বা মোবাইল নম্বর নেই, তাই অনুরোধ পাঠানো যাবে না।",
 	"ord_request_problem_currency_unknown": "ওই মুদ্রা চালু করা নেই।",
+	"ord_request_problem_needs_email": "PayPal অনুরোধ শুধু ইমেলে পাঠায়, কিন্তু বিলিংয়ের যোগাযোগে কোনো ইমেল নেই। পাঠাতে একটা ইমেল যোগ করুন।",
+	"ord_request_problem_needs_email_or_indian_mobile": "INR গেটওয়ে অনুরোধ পাঠায় ইমেলে, বা SMS-এ শুধু ভারতের মোবাইলে; বিলিংয়ের যোগাযোগে দুটোর কোনোটাই নেই। পাঠাতে একটা ইমেল যোগ করুন।",
 	"ord_request_what_happens": "যা হবে",
 	"ord_request_what_inr": "INR গেটওয়ে নিজের ধরনে {{name}}-কে ইমেল আর SMS-এ পেমেন্টের অনুরোধ পাঠাবে। আমরা দিই নাম, ইমেল, মোবাইল, টাকা, অর্ডার নম্বর আর কত দিন চলবে।",
 	"ord_request_what_paypal": "PayPal নিজেই {{name}}-কে ইমেলে পেমেন্টের অনুরোধ পাঠাবে। PayPal কোনো SMS পাঠায় না, আর ওদের ইমেলের লেখা বদলানো যায় না।",

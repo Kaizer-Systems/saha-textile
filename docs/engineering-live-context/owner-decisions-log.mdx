@@ -3628,6 +3628,45 @@ conflict are rewritten in fuller words and asked again.
   (portal-answers/), outside the layout part. It moves from the Mac with `pnpm portal:answers send`.
 - Words and details: `.claude/ca-live-answers/REQUEST.md` and `HANDOVER.md`.
 
+## Owner decision (2026-12-24) — SMS to every number MSG91 allows; gateways and phone numbers
+
+The owner, 24 Dec 2026 (dictated, answering the India-only audit `.claude/msg91-templates-brief/india-only-audit.md`):
+"You're saying order SMS, payment link SMS, offer SMS, and activation go to every number MSG91 allows. Yes, correct.
+Gift card, send the email and SMS to every number. Cool. SAHAT is used as the sender only for Indian numbers.
+Elsewhere, MSG91's default sender. Yes." On payment links: "the payment link SMS, which is our own domain thing, that
+could be sent anywhere", and "there should be a check that if CC Avenue doesn't support foreign numbers, then an INR
+currency order should have a INR number for sure. And PayPal, if it has similar restrictions, then the similar
+safeguard there. If not, then PayPal can be open to all in terms of at least the uh, phone number thing."
+International SMS is on for the account (Reena, MSG91). Replaces the 23 Dec gift card stopgap above (an Indian
+mobile's SMS only) and the consent build's "for now indian only" activation SMS.
+
+- **One country-blind check.** Core's `smsDestination` (`packages/core-domain/src/orders/order-notices.ts`): `+` and
+  8–15 digits of any country, an Indian number still +91 and 10 digits starting 6–9, and a bare Indian 10-digit mobile
+  still read as +91. Each country's own lengths stay checked where a number is typed (address book, gift card form).
+- **Order SMS** (confirmed, shipped, delivered, cancelled, sold-out refund, refund processed, payment not completed)
+  go to the billing mobile in any country. The split-order parcel SMS still wait on their DLT templates.
+- **Payment-link Send as SMS** goes to any mobile, whatever gateway the link pays through. The admin button is greyed
+  only when the request has ended or there is no mobile; the checkout's "Our SMS goes only to Indian mobile numbers"
+  warning is no longer given. The unused reason, warning and text keys are on the end-of-project clean-up list (IS1–IS3).
+- **Gift cards** send the email and the SMS to every number (`gift_card_received` to the recipient's mobile,
+  `gift_card_reminder` to the holder's account mobile). The shop's "Numbers outside India get no SMS for now" line now
+  reads "They also get an SMS with the link to their card." (en + bn), and "to an Indian mobile" left three more lines.
+- **Activation SMS** goes to a mobile in any country.
+- **Not here:** offer SMS and promotional hours by each country's local time are the next entry.
+- **Sender:** the per-number sender (SAHAT only for +91) was built and then put back the same day: MSG91's current
+  Send SMS API has no `sender` field and the sender belongs to the MSG91 template, so the change waits on MSG91's answer
+  to how a foreign send picks its sender (`.claude/msg91-templates-brief/msg91-intl-sender-research.md`).
+- **Gateways and phone numbers (checked in our adapters and in the HDFC documents we keep; not tried live):** neither
+  gateway requires an Indian phone from us. CCAvenue's hosted checkout lists `billing_tel` as optional, up to 20 digits,
+  and we send none; its Quick Invoice texts only a 10-digit mobile (`customer_mobile_no` Numeric (10)), so a foreign one
+  gets CCAvenue's email instead. What CCAvenue's own page asks the buyer to type is not in the documents. We send PayPal
+  no phone; its invoice goes by email only. So no "INR order needs an Indian number" rule was added. The one true limit is a request the gateway can deliver to
+  nobody: CCAvenue with no email and no Indian mobile, PayPal with no email. Each gateway now says where its own request
+  reaches a contact (`PaymentRequestPort.requestReach`), and the request popup names the missing email before Send
+  (`needs_email`, `needs_email_or_indian_mobile`) instead of the gateway failing. The popup's "and by SMS to …" line now
+  shows only when the gateway itself texts that mobile (before, a rupee request to a foreign mobile said CCAvenue would
+  text it, which CCAvenue never does).
+
 ## Owner decision (2026-12-24) — offer SMS go abroad, each in its own country's sending window
 
 The owner, 24 Dec 2026 (dictated): "Same goes for offer SMS as well, both to Indian and external countries. Each basis

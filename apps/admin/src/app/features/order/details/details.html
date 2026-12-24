@@ -565,7 +565,7 @@
 								class="btn btn-outline btn-sm"
 								[disabled]="lapsed || !smsReachable(request)"
 								[title]="
-									(lapsed ? 'ord_req_ended_send' : smsReachable(request) ? 'ord_send_as_sms' : 'ord_req_sms_india_only')
+									(lapsed ? 'ord_req_ended_send' : smsReachable(request) ? 'ord_send_as_sms' : 'ord_send_unavailable_no_mobile')
 										| transloco
 								"
 								(click)="sendMessage(request, 'sms')"

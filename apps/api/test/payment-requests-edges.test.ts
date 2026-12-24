@@ -38,13 +38,27 @@ interface Options {
 	enabled?: Array<{ code: string; symbol: string }>;
 	shopOrigin?: string | null;
 	requests?: PaymentRequest[];
+	/** Bind a PayPal port too (its invoice goes by email only). */
+	paypal?: boolean;
 }
+
+type Contact = { email: string | null; mobile: { countryCallingCode: string } | null };
 
 function harness(options: Options = {}) {
 	const saved: PaymentRequest[] = [];
+	// As the adapters say (`requestReach`): CCAvenue emails, and texts an Indian mobile only; PayPal emails only.
 	const ccavenue = {
 		gateway: 'ccavenue',
+		requestReach: (contact: Contact) => ({
+			email: !!contact.email,
+			sms: contact.mobile?.countryCallingCode === '91',
+			needs: 'emailOrIndianMobile',
+		}),
 		createPaymentRequest: async () => ({ gatewayRequestId: 'qi_1', url: 'https://payit.cc/1', auditRecord: {} }),
+	};
+	const paypal = {
+		gateway: 'paypal',
+		requestReach: (contact: Contact) => ({ email: !!contact.email, sms: false, needs: 'email' }),
 	};
 	const svc = new PaymentRequestsService(
 		{ get: async () => options.order ?? order(), settle: async () => options.order ?? order() } as never,
@@ -73,7 +87,10 @@ function harness(options: Options = {}) {
 				}),
 		} as never,
 		{ get: async () => null } as never,
-		new Map([['ccavenue', ccavenue]]) as never,
+		new Map<string, unknown>([
+			['ccavenue', ccavenue],
+			...(options.paypal ? [['paypal', paypal] as const] : []),
+		]) as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{
 			media: { shopOrigin: options.shopOrigin === undefined ? 'https://shop.example/' : options.shopOrigin },
@@ -129,14 +146,56 @@ describe('payment request preview: the problems, in order', () => {
 		});
 	});
 
-	it('shows a mobile from the buyer when the billing address has none, and SMS only for an Indian one', async () => {
+	it('shows a mobile from the buyer when the billing address has none, and our SMS goes abroad too', async () => {
 		const abroad = order({
 			buyer: { kind: 'person', name: 'Ananya', mobile: { countryCallingCode: '44', number: '7700900123' } },
 		});
 		expect(await preview({ order: abroad })).toMatchObject({
 			sendTo: { email: null, mobile: '+44 7700900123' },
-			smsReachable: false,
+			smsReachable: true,
 		});
+	});
+});
+
+describe('a request the gateway can deliver to nobody (owner, 24 Dec 2026)', () => {
+	const abroadOnly = order({
+		buyer: { kind: 'person', name: 'Ananya', mobile: { countryCallingCode: '44', number: '7700900123' } },
+	});
+	const indianOnly = order({
+		buyer: { kind: 'person', name: 'Ananya', mobile: { countryCallingCode: '91', number: '9830012345' } },
+	});
+	const both = {
+		enabled: [
+			{ code: 'INR', symbol: '₹' },
+			{ code: 'GBP', symbol: '£' },
+		],
+		paypal: true,
+	};
+	const write = (over: Record<string, unknown> = {}) =>
+		({ currency: 'INR', amountINR: 1000, revision: 0, validDays: null, ...over }) as never;
+	const actor = { id: null, name: null };
+
+	it('names what the gateway needs before Send, while our own SMS still reaches the mobile abroad', async () => {
+		// Rupees: CCAvenue texts an Indian mobile only, so a foreign mobile with no email reaches nobody.
+		expect(await preview({ order: abroadOnly })).toMatchObject({
+			problem: 'needs_email_or_indian_mobile',
+			smsReachable: true,
+			gatewaySms: false,
+		});
+		// An Indian mobile alone will do for CCAvenue, which texts it its request.
+		expect(await preview({ order: indianOnly })).toMatchObject({ problem: null, gatewaySms: true });
+		// Pounds: PayPal emails only, so a mobile of any country is not enough.
+		expect((await preview({ ...both, order: indianOnly }, { currency: 'GBP' })).problem).toBe('needs_email');
+		expect(await preview({ ...both }, { currency: 'GBP' })).toMatchObject({ problem: null, gatewaySms: false });
+	});
+
+	it('refuses to make it, before the gateway is asked', async () => {
+		await expect(harness({ order: abroadOnly }).svc.create('ord_1', write(), actor, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'needs_email_or_indian_mobile' }] },
+		});
+		await expect(
+			harness({ ...both, order: indianOnly }).svc.create('ord_1', write({ currency: 'GBP' }), actor, NOW),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'needs_email' }] } });
 	});
 });
 

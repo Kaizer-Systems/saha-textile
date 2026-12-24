@@ -72,6 +72,7 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 	const told: string[] = [];
 	const paypal = {
 		gateway: 'paypal',
+		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: Record<string, unknown>) => {
 			created.push(input);
 			return {

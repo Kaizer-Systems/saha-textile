@@ -534,7 +534,10 @@ export const AdminCheckoutQuote = z.object({
 	}),
 	/** ₹ → INR gateway; anything else → PayPal. Null when the routing setting has no gateway for it. */
 	gateway: z.enum(['ccavenue', 'razorpay', 'paypal']).nullable(),
-	/** K2: billing in India with a foreign currency. */
+	/**
+	 * K2: billing in India with a foreign currency. `smsNotIndianMobile` is no longer given since our SMS goes to any
+	 * country (owner, 24 Dec 2026); it waits on the end-of-project clean-up list.
+	 */
 	warnings: z.array(z.enum(['indiaBillingForeignCurrency', 'inrGatewayForeignCards', 'smsNotIndianMobile'])),
 	invoiceAddress: z.object({ source: z.string(), needed: z.boolean() }),
 	credit: z

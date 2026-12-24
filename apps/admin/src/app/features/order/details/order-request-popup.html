@@ -157,7 +157,7 @@
 				readonly
 				[value]="preview()?.sendTo?.email ?? preview()?.sendTo?.mobile ?? '—'"
 			/>
-			@if (preview(); as p) { @if (p.gateway === 'ccavenue' && p.sendTo.mobile && p.sendTo.email) {
+			@if (preview(); as p) { @if (p.gatewaySms && p.sendTo.email) {
 			<p class="help-text mb-0">{{ 'ord_request_and_mobile' | transloco: { mobile: p.sendTo.mobile } }}</p>
 			} }
 		</div>

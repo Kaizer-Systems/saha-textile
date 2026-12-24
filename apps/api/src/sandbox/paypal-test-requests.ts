@@ -2,6 +2,7 @@ import type {
 	CreatePaymentRequestInput,
 	CreatedPaymentRequest,
 	PaymentRequestPort,
+	PaymentRequestReach,
 	PaymentRequestStatusReport,
 } from '@saha-textile/core-domain';
 
@@ -15,6 +16,11 @@ import type {
 export class PayPalTestRequests implements PaymentRequestPort {
 	readonly gateway = 'paypal' as const;
 	private readonly made = new Map<string, CreatePaymentRequestInput>();
+
+	/** As PayPal: its invoice goes by email only. */
+	requestReach(customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>): PaymentRequestReach {
+		return { email: !!customer.email, sms: false, needs: 'email' };
+	}
 
 	async createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest> {
 		const gatewayRequestId = `TEST-INV2-${input.reference.replace(/[^A-Za-z0-9]/g, '')}`;

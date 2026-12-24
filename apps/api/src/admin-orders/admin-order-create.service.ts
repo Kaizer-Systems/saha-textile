@@ -1164,7 +1164,6 @@ export class AdminOrderCreateService {
 		) {
 			warnings.push('indiaBillingForeignCurrency');
 		}
-		if (billing.mobile && billing.mobile.countryCallingCode !== '91') warnings.push('smsNotIndianMobile');
 
 		// The customer's wallet (owner, 29 Nov): the person's or the business's own balance (developer, 30 Nov), taken
 		// off when staff leave it ticked.

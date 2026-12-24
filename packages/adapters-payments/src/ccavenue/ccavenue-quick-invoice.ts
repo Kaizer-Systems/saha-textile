@@ -4,6 +4,7 @@ import {
 	PaymentGatewayError,
 	type CreatedPaymentRequest,
 	type CreatePaymentRequestInput,
+	type PaymentRequestReach,
 	type PaymentRequestStatusReport,
 } from '@saha-textile/core-domain';
 
@@ -44,18 +45,28 @@ const amountText = (minor: number): string => (minor / 100).toFixed(2);
 /** CCAvenue's own SMS wording placeholders are its own; ours fills only what is ours. */
 const clip = (text: string, max: number): string => (text.length > max ? text.slice(0, max) : text);
 
+/**
+ * The ten digits CCAvenue texts: `customer_mobile_no` is Numeric (10) (HDFC merchant API, Generate Invoice), so only an
+ * Indian mobile. Any other number gets CCAvenue's email alone.
+ */
+function indianMobileOf(mobile: CreatePaymentRequestInput['customer']['mobile']): string | null {
+	return mobile && mobile.countryCallingCode === '91' && /^[6-9]\d{9}$/.test(mobile.number) ? mobile.number : null;
+}
+
+/** Where CCAvenue's own quick invoice reaches this contact: by email, by SMS to an Indian mobile, or neither. */
+export function quickInvoiceReach(
+	customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>,
+): PaymentRequestReach {
+	return { email: !!customer.email, sms: indianMobileOf(customer.mobile) !== null, needs: 'emailOrIndianMobile' };
+}
+
 export async function generateQuickInvoice(
 	api: CcavenueMerchantApi,
 	input: CreatePaymentRequestInput,
 ): Promise<CreatedPaymentRequest> {
 	if (input.currency !== 'INR')
 		throw new PaymentGatewayError('invalid-request', 'CCAvenue quick invoices are sent in rupees here');
-	const indianMobile =
-		input.customer.mobile &&
-		input.customer.mobile.countryCallingCode === '91' &&
-		/^[6-9]\d{9}$/.test(input.customer.mobile.number)
-			? input.customer.mobile.number
-			: null;
+	const indianMobile = indianMobileOf(input.customer.mobile);
 	const email = input.customer.email;
 	if (!email && !indianMobile)
 		throw new PaymentGatewayError('invalid-request', 'CCAvenue needs an email or an Indian mobile number');

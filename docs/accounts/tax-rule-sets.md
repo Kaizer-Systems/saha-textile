@@ -204,7 +204,7 @@ The sections below list each set's keys. Rates, limits and dates are in the entr
 
 ### RS-RCM: reverse-charge list
 
-One entry per service a self-invoice can be raised for: its SAC, rate, the expense role it posts to, the kinds it applies to, and in `reverseCharge` whose supplies it is for (`supplier`: `unregistered` or `any`), which buyers it leaves out (`exceptBuyers`) and which paper a supply from a supplier with a GSTIN takes (`registeredPaper`: `self_invoice` or `supplier_bill`). Keys: `shop_rent`, `house_rent`, `goods_transport`, `advocate_fees`, `security_services`, `sponsorship`, `director_services`. Publishing checks that each expense role has a ledger in the chart of every kind the entry applies to. See [Self-invoices](./self-invoices.md#the-reverse-charge-list).
+One entry per service a self-invoice can be raised for: its SAC, rate, the expense role it posts to, the kinds it applies to, and in `reverseCharge` whose supplies it is for (`supplier`: `unregistered` or `any`), which buyers it leaves out (`exceptBuyers`) and which paper a supply from a supplier with a GSTIN takes (`registeredPaper`: `self_invoice` or `supplier_bill`). Keys: `shop_rent`, `house_rent`, `goods_transport`, `advocate_fees`, `security_services`, `sponsorship`, `director_services`, and `import_of_services` for a bill from a supplier outside India, which holds no code, rate or role: the bill's own lines give them, and no form offers it. Publishing checks that each expense role has a ledger in the chart of every kind the entry applies to. See [Self-invoices](./self-invoices.md#the-reverse-charge-list).
 
 ### RS-TDS: TDS sections
 

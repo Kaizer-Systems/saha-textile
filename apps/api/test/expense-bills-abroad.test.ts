@@ -1,6 +1,13 @@
-import { ExpenseBill as ExpenseBillSchema, type ExpenseBill, type ExpenseBillWrite } from '@saha-textile/contracts';
+import {
+	ExpenseBill as ExpenseBillSchema,
+	type ExpenseBill,
+	type ExpenseBillWrite,
+	type SelfInvoice,
+} from '@saha-textile/contracts';
+import { entriesInForce, entryInForce, GST_LAW, LAW_YEARS, starterTemplates } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { selfInvoiceData } from '../src/documents/self-invoice-print';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { payingCash } from './cash-memory';
 
@@ -10,6 +17,7 @@ import { payingCash } from './cash-memory';
  */
 
 const now = new Date('2026-11-25T10:00:00.000Z');
+const CA = { userId: 'adm_ca', permissions: [] } as never;
 const refusal = (code: string) => ({ response: { message: code } });
 const DO = {
 	id: 'sup_do',
@@ -40,6 +48,23 @@ const CHART = {
 	groups: [],
 	ledgers: [{ id: 'led_software', name: 'Software and hosting', nature: 'expense', active: true, handPosting: true }],
 };
+/** The reverse-charge list of a version, read by the bill's day as the installed one is. */
+const listOf = (version: number) => {
+	const content = starterTemplates(now.toISOString())
+		.find((template) => template.code === 'RS-RCM')
+		?.versions.find((each) => each.version === version)?.content;
+	if (content?.kind !== 'taxRules') throw new Error('no reverse-charge list');
+	const ref = { setCode: 'RS-RCM', version };
+	return {
+		ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries],
+		rulesOn: async (_code: string, day: string) =>
+			entriesInForce(content.entries, day).map((entry) => ({ entry, ref })),
+		ruleOn: async (_code: string, key: string, day: string) => {
+			const entry = entryInForce(content.entries, key, day);
+			return entry ? { entry, ref } : null;
+		},
+	};
+};
 const write = (over: Partial<ExpenseBillWrite> = {}): ExpenseBillWrite => ({
 	supplierId: 'sup_do',
 	billNumber: 'INV-2026-11-88214',
@@ -62,7 +87,16 @@ const write = (over: Partial<ExpenseBillWrite> = {}): ExpenseBillWrite => ({
 	...over,
 });
 
-function build(options: { selfInvoices?: boolean; stored?: ExpenseBill; invoice?: unknown; suppliers?: boolean } = {}) {
+function build(
+	options: {
+		selfInvoices?: boolean;
+		stored?: ExpenseBill;
+		invoice?: unknown;
+		suppliers?: boolean;
+		/** The version of the reverse-charge list the company has installed. */
+		list?: number;
+	} = {},
+) {
 	const bills = {
 		get: vi.fn(async () => options.stored),
 		save: vi.fn(async (next: ExpenseBill) => next),
@@ -70,9 +104,14 @@ function build(options: { selfInvoices?: boolean; stored?: ExpenseBill; invoice?
 	const ledger = {
 		post: vi.fn(async () => ({ id: 'jv_9' })),
 		voucherByKey: vi.fn(async () => null),
+		reverseByKey: vi.fn(async () => ({ id: 'jv_10' })),
+		undoHold: async () => null,
 		chart: async () => CHART,
 	};
 	const numbers = {
+		registrationAt: async (locationId: string) =>
+			LOCATIONS.find((each) => each.id === locationId)?.gstRegistrationId ?? null,
+		issueMoney: async () => ({ number: 'PV/26-27/000001', paper: 'paymentVoucher', gstRegistrationId: 'reg_wb' }),
 		issue: vi.fn(async (kind: string) => (kind === 'selfInvoice' ? 'SI/26-27/000003' : 'EB/26-27/000041')),
 	};
 	const selfInvoices = {
@@ -80,6 +119,18 @@ function build(options: { selfInvoices?: boolean; stored?: ExpenseBill; invoice?
 		get: vi.fn(async () => options.invoice ?? null),
 		save: vi.fn(async (next: unknown) => next),
 	};
+	/** The register of supplier papers and the tax day of a bill: each has tests of its own. */
+	const register = {
+		paperKeys: async () => [],
+		photoKeys: async () => [],
+		refuseIfSeen: async () => undefined,
+		hold: async () => undefined,
+		release: async () => undefined,
+		rethrow: () => (error: unknown) => {
+			throw error;
+		},
+	};
+	const taxDay = { follow: async () => undefined, inFiledReturn: async () => false };
 	const service = payingCash(
 		new ExpenseBillsService(
 			bills as never,
@@ -101,6 +152,12 @@ function build(options: { selfInvoices?: boolean; stored?: ExpenseBill; invoice?
 							{ code: 'USD', rateFromINR: 0.011876 },
 						],
 					} as never),
+			null,
+			listOf(options.list ?? 3) as never,
+			null,
+			register as never,
+			null,
+			taxDay as never,
 		),
 	);
 	return { service, bills, ledger, numbers, selfInvoices };
@@ -158,9 +215,13 @@ describe('a bill from a supplier outside India', () => {
 			version: 0,
 		});
 		const { service, numbers, selfInvoices, ledger } = build({ stored: draft });
-		const posted = await service.post('eb_do', { userId: 'adm_ca' } as never, now);
+		const posted = await service.post('eb_do', CA, now);
 		// Numbered by the bill's own day, given as a day.
-		expect(numbers.issue).toHaveBeenCalledWith('selfInvoice', { date: '2026-11-01' }, { tx: 1 });
+		expect(numbers.issue).toHaveBeenCalledWith(
+			'selfInvoice',
+			expect.objectContaining({ date: '2026-11-01', gstRegistrationId: 'reg_wb', by: 'adm_ca' }),
+			{ tx: 1 },
+		);
 		expect(ledger.post).toHaveBeenCalledTimes(1);
 		expect(selfInvoices.insert).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -176,7 +237,18 @@ describe('a bill from a supplier outside India', () => {
 				taxableINR: 4_041.6,
 				igstINR: 727.49,
 				totalINR: 4_769.09,
-				rule: expect.objectContaining({ key: 'import_of_services', code: '998315', ratePercent: 18 }),
+				// The reverse-charge list's own entry on the bill's day, by the version installed (R5-32).
+				rule: {
+					templateCode: 'RS-RCM',
+					templateVersion: 3,
+					key: 'import_of_services',
+					name: 'Import of services (supplier outside India)',
+					code: '998315',
+					ratePercent: 18,
+					expenseRole: 'indirect_expenses',
+					source: 'IGST Act s.5(3); Notification 10/2017-Integrated Tax (Rate), entry 1, at the rate of each service',
+				},
+				rateLines: [{ code: '998315', ratePercent: 18, taxableINR: 4_041.6, taxINR: 727.49 }],
 			}),
 			{ tx: 1 },
 		);
@@ -184,6 +256,64 @@ describe('a bill from a supplier outside India', () => {
 			selfInvoiceId: expect.stringMatching(/^si_/),
 			selfInvoiceNumber: 'SI/26-27/000003',
 		});
+	});
+
+	/** The self-invoice a bill of these lines makes when posted; in rupees, so the figures are the lines' own. */
+	const madeBy = async (lines: { sac: string; gstRatePct: number; taxableINR: number }[]) => {
+		const draft = ExpenseBillSchema.parse({
+			...(await build().service.create(
+				write({
+					currency: 'INR',
+					rateINR: null,
+					lines: lines.map((line) => ({ ...write().lines[0], ...line }) as never),
+				}),
+				now,
+			)),
+			id: 'eb_do',
+			version: 0,
+		});
+		const { service, selfInvoices } = build({ stored: draft });
+		await service.post('eb_do', undefined, now);
+		const [invoice] = selfInvoices.insert.mock.calls[0] as unknown as [SelfInvoice];
+		return invoice;
+	};
+
+	it('states a bill at two rates line by line, on the record and on its paper, never all at the highest (R5-32)', async () => {
+		const invoice = await madeBy([
+			{ sac: '998315', gstRatePct: 18, taxableINR: 10_000 },
+			{ sac: '998431', gstRatePct: 5, taxableINR: 10_000 },
+		]);
+		expect(invoice).toMatchObject({
+			taxableINR: 20_000,
+			igstINR: 2_300,
+			rule: { code: '998315, 998431', ratePercent: 0 },
+			rateLines: [
+				{ code: '998315', ratePercent: 18, taxableINR: 10_000, taxINR: 1_800 },
+				{ code: '998431', ratePercent: 5, taxableINR: 10_000, taxINR: 500 },
+			],
+		});
+		const cells = (paper: SelfInvoice) =>
+			selfInvoiceData(paper, { name: 'Saha Textile', lines: [] }).rows?.map((row) => row.cells);
+		expect(cells(invoice)).toMatchObject([
+			{ index: '1', item: 'Import of services (supplier outside India) · IGST 18%', hsn: '998315' },
+			{ index: '2', item: 'Import of services (supplier outside India) · IGST 5%', hsn: '998431' },
+		]);
+		// One rate, or a self-invoice made before it kept its lines: one line, as ever.
+		const one = await madeBy([{ sac: '998315', gstRatePct: 18, taxableINR: 10_000 }]);
+		for (const paper of [one, { ...one, rateLines: undefined }])
+			expect(cells(paper)).toMatchObject([
+				{ index: '1', item: 'Import of services (supplier outside India)', hsn: '998315' },
+			]);
+	});
+
+	it('refuses to post when the list installed has no entry for it, before anything is numbered (R5-32)', async () => {
+		const draft = ExpenseBillSchema.parse({ ...(await build().service.create(write(), now)), id: 'eb_do' });
+		const { service, numbers, ledger } = build({ stored: draft, list: 2 });
+		await expect(service.post('eb_do', undefined, now)).rejects.toMatchObject(
+			refusal('expense_bill_import_rule_missing'),
+		);
+		expect(numbers.issue).not.toHaveBeenCalled();
+		expect(ledger.post).not.toHaveBeenCalled();
 	});
 
 	it('still makes it when the supplier or the location has gone since the draft, and refuses with no self-invoices', async () => {
@@ -220,7 +350,7 @@ describe('a bill from a supplier outside India', () => {
 		});
 		const invoice = { id: 'si_1', status: 'issued', version: 0 };
 		const { service, selfInvoices } = build({ stored: posted, invoice });
-		await service.cancel('eb_do', 'Billed twice', { userId: 'adm_ca' } as never, now);
+		await service.cancel('eb_do', 'Billed twice', CA, now);
 		expect(selfInvoices.save).toHaveBeenCalledWith(
 			expect.objectContaining({
 				id: 'si_1',
@@ -268,7 +398,7 @@ describe('paying a bill from abroad', () => {
 
 	it('settles the US$ 48 at the bill’s rate and books the bank’s cheaper rate as exchange gain', async () => {
 		const { service, ledger } = build({ stored: await posted() });
-		const { bill, voucher } = await service.pay('eb_do', pay(), { userId: 'adm_ca' } as never, now);
+		const { bill, voucher } = await service.pay('eb_do', pay(), CA, now);
 		const lines = (ledger.post.mock.calls[0] as unknown as [{ lines: unknown[] }])[0].lines;
 		expect(lines).toEqual([
 			expect.objectContaining({ ledger: { role: 'creditors_control' }, debitPaise: 404_160 }),
@@ -291,7 +421,7 @@ describe('paying a bill from abroad', () => {
 		const { bill, voucher } = await service.pay(
 			'eb_do',
 			pay({ amountINR: 8_352.52, foreignAmount: 100.03 }),
-			{ userId: 'adm_ca' } as never,
+			CA,
 			now,
 		);
 		expect(voucher.exchangeINR).toBe(-0.01);

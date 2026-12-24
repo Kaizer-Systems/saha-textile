@@ -7,6 +7,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { type ChartGroupSeed, type ChartLedgerSeed, defaultChart } from '../ledger/chart';
+import { IMPORT_OF_SERVICES } from './reverse-charge-rules';
 import {
 	COMMON_EXPENSE_LEDGERS,
 	DUE_DATES,
@@ -139,7 +140,7 @@ const rcmEntry = (
 	name: string,
 	code: string,
 	ratePercent: number,
-	expenseRole: string,
+	expenseRole: string | null,
 	from: string,
 	kinds: BusinessKind[] | null = null,
 ): TaxRuleEntry => ({
@@ -216,8 +217,9 @@ const HOUSE_RENT_FROM = '2022-07-18';
  * RS-RCM v3 (audit NB-09; CA round 4, Z1.7 and Z1.9): adds the rent of a house or flat taken for the business, whoever
  * the landlord is; and says which paper a registered supplier's supply takes (round 2, D6.4): a self-invoice, like every
  * other. If the CA answers that the supplier's own bill is enough, a later version says `supplier_bill`, and nothing
- * else changes. A transporter's bill is asked about on Courier charges as on Freight inward (audit R5-12). Which
- * services are here, from whom and at what rate waits for the CA.
+ * else changes. A transporter's bill is asked about on Courier charges as on Freight inward (audit R5-12), and a service
+ * from a supplier outside India has its own entry, which a bill from abroad reads (audit R5-32). Which services are here,
+ * from whom and at what rate waits for the CA.
  */
 const RCM_ENTRIES_V3: TaxRuleEntry[] = [
 	...RCM_ENTRIES_V2,
@@ -225,6 +227,11 @@ const RCM_ENTRIES_V3: TaxRuleEntry[] = [
 		...rcmEntry('house_rent', 'Rent of a house or flat for the business', '997211', 18, 'rent', HOUSE_RENT_FROM),
 		source: `${RCM_SOURCE}; added by Notification 05/2022-Central Tax (Rate)`,
 		reverseCharge: { supplier: 'any' as const, exceptBuyers: [] },
+	},
+	{
+		// Each service keeps its own code and rate, from its bill, whose voucher books it: none of them stands here.
+		...rcmEntry(IMPORT_OF_SERVICES, 'Import of services (supplier outside India)', '', 0, null, '2017-07-01'),
+		source: 'IGST Act s.5(3); Notification 10/2017-Integrated Tax (Rate), entry 1, at the rate of each service',
 	},
 ]
 	.map((entry) =>
@@ -556,7 +563,7 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 			version(
 				3,
 				{ kind: 'taxRules', list: 'reverseCharge', entries: RCM_ENTRIES_V3 },
-				'Adds the rent of a house or flat for the business, asks about a transporter’s bill on Courier charges too, and says a registered supplier’s supply takes a self-invoice too. Waits for the CA: which services, from whom, at what rate (round 4, Z1.7 and Z1.9) and which papers (round 2, D6.4).',
+				'Adds the rent of a house or flat for the business and services from a supplier outside India, asks about a transporter’s bill on Courier charges too, and says a registered supplier’s supply takes a self-invoice too. Waits for the CA: which services, from whom, at what rate (round 4, Z1.7 and Z1.9) and which papers (round 2, D6.4).',
 				'2026-12-24',
 			),
 		]),

@@ -16,6 +16,8 @@ import {
 import { GST_RETURN_RULES } from '../src/templates/law-packs';
 import {
 	expenseRolesOf,
+	IMPORT_OF_SERVICES,
+	importChoiceOf,
 	ledgersOfRule,
 	rcmChoiceOf,
 	reverseChargeCovers,
@@ -23,7 +25,8 @@ import {
 	selfInvoiceName,
 	supplierBillStandsIn,
 } from '../src/templates/reverse-charge-rules';
-import { entriesInForce } from '../src/templates/rule-lookup';
+import { entriesInForce, entryInForce } from '../src/templates/rule-lookup';
+import { ruleSetProblems } from '../src/templates/rules';
 import { starterTemplates } from '../src/templates/starter';
 
 /**
@@ -32,13 +35,13 @@ import { starterTemplates } from '../src/templates/starter';
  */
 const GSTIN = '19AAACK1234F1Z5';
 const DAY = '2026-06-10';
-const LIST = (() => {
-	const latest = starterTemplates('2026-12-24T00:00:00.000Z')
-		.find((template) => template.code === 'RS-RCM')
-		?.versions.at(-1)?.content;
+const LIBRARY = starterTemplates('2026-12-24T00:00:00.000Z');
+const CONTENT = (() => {
+	const latest = LIBRARY.find((template) => template.code === 'RS-RCM')?.versions.at(-1)?.content;
 	if (latest?.kind !== 'taxRules') throw new Error('no reverse-charge list');
-	return latest.entries;
+	return latest;
 })();
+const LIST = CONTENT.entries;
 const LEDGERS: Record<string, string> = { freight_inward: 'led_freight', legal_fees: 'led_legal', rent: 'led_rent' };
 const choicesOn = (day: string, entries: readonly TaxRuleEntry[] = LIST) =>
 	entriesInForce(entries, day)
@@ -170,6 +173,37 @@ describe('the ledgers a rule’s service is booked to', () => {
 		expect(expenseRolesOf(entry('advocate_fees'))).toEqual(['legal_fees']);
 		expect(expenseRolesOf({ expenseRole: null })).toEqual([]);
 		expect(ledgersOfRule({ expenseRole: null }, books)).toEqual([]);
+	});
+});
+
+describe('a service from a supplier outside India (R5-32)', () => {
+	const entryOn = (day: string) => entryInForce(LIST, IMPORT_OF_SERVICES, day);
+	const row = (code: string, ratePercent: number) => ({ code, ratePercent, taxableINR: 100, taxINR: ratePercent });
+
+	it('is an entry of the list from the first day of GST, and no form offers it', () => {
+		expect(entryOn('2017-06-30')).toBeNull();
+		expect(entryOn('2017-07-01')?.source).toContain('IGST Act s.5(3)');
+		expect(choicesOn(DAY).map((choice) => choice.key)).not.toContain(IMPORT_OF_SERVICES);
+		expect(ruleSetProblems({ code: 'RS-RCM', appliesTo: { all: true, kinds: [] } }, CONTENT, LIBRARY)).toEqual([]);
+	});
+
+	it('is kept with the bill’s codes, and its rate when there is one', () => {
+		const entry = entryOn(DAY) as TaxRuleEntry;
+		const kept = (...lines: ReturnType<typeof row>[]) =>
+			importChoiceOf(entry, { code: 'RS-RCM', version: 3 }, lines);
+		expect(kept(row('998315', 18))).toMatchObject({
+			templateCode: 'RS-RCM',
+			templateVersion: 3,
+			key: IMPORT_OF_SERVICES,
+			code: '998315',
+			ratePercent: 18,
+		});
+		expect(kept(row('998315', 18), row('998315', 5))).toMatchObject({ code: '998315', ratePercent: 0 });
+		expect(kept(row('998315', 18), row('998431', 18), row('', 18))).toMatchObject({
+			code: '998315, 998431',
+			ratePercent: 18,
+		});
+		expect(kept()).toMatchObject({ code: '', ratePercent: 0 });
 	});
 });
 

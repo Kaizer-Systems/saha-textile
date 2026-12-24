@@ -91,6 +91,13 @@
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'si_what' | transloco }}</span>
 							<b>{{ v.rule.name }} · SAC {{ v.rule.code }}</b>
+							<!-- R5-32: a bill from abroad with services at several rates: each with its own rate and tax. -->
+							@if ((v.rateLines?.length ?? 0) > 1) { @for (line of v.rateLines; track $index) {
+							<span class="text-muted d-block">
+								{{ 'si_rate_line' | transloco: { code: line.code || '—', rate: line.ratePercent,
+								taxable: inr(line.taxableINR), tax: inr(line.taxINR) } }}
+							</span>
+							} }
 						</div>
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'si_received_on' | transloco }}</span>

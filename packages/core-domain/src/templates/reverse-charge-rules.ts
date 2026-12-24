@@ -1,4 +1,11 @@
-import type { GstTaxpayerKind, Ledger, RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
+import type {
+	GstTaxpayerKind,
+	Ledger,
+	RcmChoice,
+	SelfInvoice,
+	SelfInvoiceRateLine,
+	TaxRuleEntry,
+} from '@saha-textile/contracts';
 
 import { rolesOf } from '../ledger/roles';
 
@@ -47,6 +54,34 @@ export function rcmChoiceOf(entry: TaxRuleEntry, set: { code: string; version: n
 		source: entry.source,
 		...(supplier ? { supplier } : {}),
 		...(registeredPaper ? { registeredPaper } : {}),
+	};
+}
+
+/** The key of the list's entry for a service bought from a supplier outside India. */
+export const IMPORT_OF_SERVICES = 'import_of_services';
+
+/**
+ * R5-32: that entry as an import's self-invoice keeps it, with the set and version it came from. The entry has no code,
+ * rate or ledger of its own, so no form offers it (`rcmChoiceOf`): the codes are the bill's, the rate is the bill's when it
+ * has only one (each stands in the self-invoice's `rateLines`), and the bill's own voucher books it, so the role is never
+ * posted to.
+ */
+export function importChoiceOf(
+	entry: TaxRuleEntry,
+	set: { code: string; version: number },
+	lines: readonly SelfInvoiceRateLine[],
+): RcmChoice {
+	const codes = [...new Set(lines.map((line) => line.code).filter(Boolean))];
+	const [rate, ...others] = [...new Set(lines.map((line) => line.ratePercent))];
+	return {
+		templateCode: set.code,
+		templateVersion: set.version,
+		key: entry.key,
+		name: entry.name,
+		code: codes.join(', ') || entry.code,
+		ratePercent: rate === undefined || others.length ? entry.ratePercent : rate,
+		expenseRole: entry.expenseRole ?? 'indirect_expenses',
+		source: entry.source,
 	};
 }
 

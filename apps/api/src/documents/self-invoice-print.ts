@@ -32,6 +32,12 @@ export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; li
 	const number = invoice.number ?? 'Draft';
 	const date = longDate(invoice.date ?? invoice.receivedOn);
 	const gstin = invoice.supplierGstin ?? null;
+	const { rule } = invoice;
+	// R5-32: a bill from abroad may hold services at several rates: each stands on a line of its own, with its rate.
+	const several = (invoice.rateLines ?? []).length > 1 ? (invoice.rateLines ?? []) : null;
+	const lines = several
+		? several.map((line) => ({ ...line, item: `${rule.name} · ${taxLabel} ${line.ratePercent}%` }))
+		: [{ item: rule.name, code: rule.code, taxableINR: invoice.taxableINR, taxINR: invoice.taxINR }];
 	return {
 		doc: 'selfInvoice',
 		title: 'Self-invoice',
@@ -52,21 +58,19 @@ export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; li
 			},
 		},
 		taxHeading: taxLabel,
-		rows: [
-			{
-				kind: 'line',
-				depth: 0,
-				cells: {
-					index: '1',
-					item: invoice.rule.name,
-					hsn: invoice.rule.code,
-					qty: '1',
-					rate: money(invoice.taxableINR),
-					taxable: money(invoice.taxableINR),
-					tax: money(invoice.taxINR),
-				},
+		rows: lines.map((line, index) => ({
+			kind: 'line' as const,
+			depth: 0 as const,
+			cells: {
+				index: String(index + 1),
+				item: line.item,
+				hsn: line.code,
+				qty: '1',
+				rate: money(line.taxableINR),
+				taxable: money(line.taxableINR),
+				tax: money(line.taxINR),
 			},
-		],
+		})),
 		totals: {
 			totals: [
 				{ label: 'Taxable value', value: money(invoice.taxableINR) },

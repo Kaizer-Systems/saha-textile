@@ -4,6 +4,7 @@ import {
 	expenseBillPosting,
 	expenseBillTotals,
 	foreignPaymentPosting,
+	importRateLines,
 	inRupees,
 	voucherSettledINR,
 } from '../src/ledger/expense-bills';
@@ -82,6 +83,58 @@ describe('a bill from a supplier outside India', () => {
 			reverseCharge: true,
 		});
 		expect(free.map((row) => row.ledger)).toEqual([{ id: 'led_software' }, { role: 'creditors_control' }]);
+	});
+});
+
+/*
+ * R5-32: hand-worked. ₹10,000 of software at 18% and ₹10,000 of books at 5% are ₹1,800 and ₹500 of IGST, never 18% on all
+ * (₹3,600). To the paisa: ₹333.33 at 18% is ₹59.9994 → ₹60.00; twice is ₹120.00, on ₹666.66.
+ */
+describe('the lines an import’s self-invoice states, one for each code and rate', () => {
+	const of = (sac: string, gstRatePct: number, taxableINR: number) => ({ sac, gstRatePct, taxableINR });
+	it.each([
+		['one service', [of('998315', 18, 4_041.6)], [['998315', 18, 4_041.6, 727.49]]],
+		[
+			'two rates',
+			[of('998315', 18, 10_000), of('998431', 5, 10_000)],
+			[
+				['998315', 18, 10_000, 1_800],
+				['998431', 5, 10_000, 500],
+			],
+		],
+		[
+			'the same code and rate twice',
+			[of('998315', 18, 333.33), of(' 998315', 18, 333.33)],
+			[['998315', 18, 666.66, 120]],
+		],
+		[
+			'one code at two rates, and a line with no tax',
+			[of('998315', 18, 0.03), of('998315', 0, 500), of('', 18, 100)],
+			[
+				['998315', 18, 0.03, 0.01],
+				['998315', 0, 500, 0],
+				['', 18, 100, 18],
+			],
+		],
+		['nothing', [], []],
+	])('%s', (_what, lines, rows) => {
+		const out = importRateLines(lines);
+		expect(out.map((row) => [row.code, row.ratePercent, row.taxableINR, row.taxINR])).toEqual(rows);
+		// They add up to the bill's own figures.
+		const totals = expenseBillTotals(
+			lines.map((line) => ({
+				...line,
+				expenseLedgerId: 'led',
+				what: 'Service',
+				credit: 'claim' as const,
+				blockedClause: '',
+			})),
+			true,
+			true,
+		);
+		const sum = (pick: 'taxableINR' | 'taxINR') => Math.round(out.reduce((s, row) => s + row[pick] * 100, 0));
+		expect(sum('taxableINR')).toBe(Math.round(totals.taxableINR * 100));
+		expect(sum('taxINR')).toBe(Math.round(totals.igstINR * 100));
 	});
 });
 

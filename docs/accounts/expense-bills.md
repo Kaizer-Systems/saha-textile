@@ -104,7 +104,9 @@ ours to pay under reverse charge, always IGST:
   posting debits each expense, input tax under reverse charge (claimable lines) and credits tax payable under reverse
   charge (all of it, blocked tax joining the expense's cost) and the supplier.
 - **The self-invoice.** Posting also issues the self-invoice for the reverse charge (SI number, the bill's day), an
-  import of services on the bill's own voucher (`importOfServices`, `expenseBillId`). GSTR-3B counts it in 3.1(d) and
+  import of services on the bill's own voucher (`importOfServices`, `expenseBillId`), under the reverse-charge list's entry
+  for it on the bill's day, with one line for each service code and rate
+  ([Made by a bill from abroad](./self-invoices.md#made-by-a-bill-from-abroad)). GSTR-3B counts it in 3.1(d) and
   claims it in 4(A)(2). It is paid and cancelled through its bill (`self_invoice_from_bill`), and the supplier's
   statement shows the bill, not the self-invoice. Cancelling the bill cancels its self-invoice.
 - **Paying it.** By a company credit card (Accounts › Banks, kind Credit card) or a bank transfer abroad: the payment

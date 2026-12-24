@@ -36,6 +36,16 @@ export const RcmChoice = z.object({
 });
 export type RcmChoice = z.infer<typeof RcmChoice>;
 
+/** What a self-invoice taxes at one rate under one service code (a bill from abroad may hold several). */
+export const SelfInvoiceRateLine = z.object({
+	/** SAC; empty when the bill's line has none. */
+	code: z.string(),
+	ratePercent: z.number().min(0).max(100),
+	taxableINR: PriceINR,
+	taxINR: PriceINR,
+});
+export type SelfInvoiceRateLine = z.infer<typeof SelfInvoiceRateLine>;
+
 export const SelfInvoice = z.object({
 	id: Id,
 	/** SI/26-27/000002 once issued. */
@@ -93,6 +103,12 @@ export const SelfInvoice = z.object({
 	 * GSTR-3B 4(A)(2) rather than 4(A)(3). Its posting is the bill's voucher.
 	 */
 	importOfServices: z.boolean().optional(),
+	/**
+	 * R5-32: an import's services by code and rate, one line for each, adding up to `taxableINR` and `taxINR`. Worked out
+	 * from the bill's lines as it is posted, and kept as issued on purpose: a posted bill's lines never change. Absent: one
+	 * line, at `rule`'s code and rate.
+	 */
+	rateLines: z.array(SelfInvoiceRateLine).max(50).optional(),
 	expenseBillId: Id.nullable().optional(),
 	/** Revision 10, H6: the files kept with it (the supplier's bill, a statement), shown on its page, never printed. */
 	attachments: z.array(VoucherAttachment).max(20).optional(),

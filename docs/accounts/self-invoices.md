@@ -28,15 +28,16 @@ Some purchases put the GST on the buyer: shop rent from a landlord without GST r
 
 The "What" choices are the [accounts template](./accounts-templates.md) `RS-RCM`, a tax rule set. Each entry has its name, SAC, rate, the role of the expense ledger it posts to, the kinds of company it applies to, and the dates it applies from and to. The form offers the entries in force on the day the supply was received for the company's kind, from the version of `RS-RCM` the company has installed (the newest, on first use).
 
-| Entry                                    | SAC    | Rate | Supplier        | Expense role                             | Applies to                          | From        |
-| ---------------------------------------- | ------ | ---- | --------------- | ---------------------------------------- | ----------------------------------- | ----------- |
-| Rent of the shop (commercial property)   | 997212 | 18%  | without a GSTIN | `rent`                                   | every kind                          | 10 Oct 2024 |
-| Rent of a house or flat for the business | 997211 | 18%  | any             | `rent`                                   | every kind                          | 18 Jul 2022 |
-| Goods transport agency                   | 996511 | 5%   | any             | `freight_inward`, also `courier_charges` | every kind                          | 1 Jul 2017  |
-| Advocate's fees                          | 998212 | 18%  | any             | `legal_fees`                             | every kind                          | 1 Jul 2017  |
-| Security services by a non-company       | 998525 | 18%  | any             | `security_services`                      | every kind                          | 1 Jan 2019  |
-| Sponsorship                              | 998397 | 18%  | any             | `advertising`                            | partnership firm, LLP, companies    | 1 Jul 2017  |
-| A director's services to the company     | 999799 | 18%  | any             | `directors_remuneration`                 | private limited, one person company | 1 Jul 2017  |
+| Entry                                    | SAC        | Rate       | Supplier        | Expense role                             | Applies to                          | From        |
+| ---------------------------------------- | ---------- | ---------- | --------------- | ---------------------------------------- | ----------------------------------- | ----------- |
+| Rent of the shop (commercial property)   | 997212     | 18%        | without a GSTIN | `rent`                                   | every kind                          | 10 Oct 2024 |
+| Rent of a house or flat for the business | 997211     | 18%        | any             | `rent`                                   | every kind                          | 18 Jul 2022 |
+| Goods transport agency                   | 996511     | 5%         | any             | `freight_inward`, also `courier_charges` | every kind                          | 1 Jul 2017  |
+| Advocate's fees                          | 998212     | 18%        | any             | `legal_fees`                             | every kind                          | 1 Jul 2017  |
+| Security services by a non-company       | 998525     | 18%        | any             | `security_services`                      | every kind                          | 1 Jan 2019  |
+| Sponsorship                              | 998397     | 18%        | any             | `advertising`                            | partnership firm, LLP, companies    | 1 Jul 2017  |
+| A director's services to the company     | 999799     | 18%        | any             | `directors_remuneration`                 | private limited, one person company | 1 Jul 2017  |
+| Import of services                       | the bill's | the bill's | outside India   | none                                     | every kind                          | 1 Jul 2017  |
 
 An entry can name more ledgers its service is booked to (`alsoRoles`): a transporter's bill is asked about on Courier charges as on Freight inward, on an expense bill and in petty cash. A line with a service code is matched by that code alone, and a line on which the supplier charged GST is never asked about, so a courier company's bill with its GST asks nothing. A self-invoice posts to the entry's first role. In the editor (Settings › Accounts templates › the rule set) the roles are typed with commas, the first one first.
 
@@ -88,6 +89,13 @@ A bill from a supplier outside India makes its own self-invoice when posted (Exp
 outside India"): an import of services, `importOfServices` and `expenseBillId` set, its posting the bill's voucher. GSTR-3B
 claims it in 4(A)(2) rather than 4(A)(3). Paying or cancelling it here is refused (`self_invoice_from_bill`); its bill
 is paid and cancelled instead, and the supplier's statement leaves it out.
+
+Its rule is the list's `import_of_services` entry in force on the bill's day, with the version of `RS-RCM` it came from.
+That entry holds no code, rate or ledger, so no form offers it: the codes and rates are the bill's own. `rateLines` states
+the services one line for each code and rate, each with its taxable value and tax, adding up to the bill's; the paper and
+the page show them when there is more than one. `rule.ratePercent` is the bill's rate when it has only one, else 0. When
+the version installed has no such entry on that day the bill isn't posted (`expense_bill_import_rule_missing`): install the
+newest Reverse-charge list in Settings › Accounts templates first.
 
 ### Made by a bill under reverse charge
 

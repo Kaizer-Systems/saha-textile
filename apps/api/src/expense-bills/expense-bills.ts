@@ -45,6 +45,7 @@ import {
 	OUTSIDE_INDIA_STATE,
 	type RcmChoice,
 	ReverseChargeRulesQuery,
+	type SelfInvoiceRateLine,
 } from '@saha-textile/contracts';
 import {
 	billLeft,
@@ -65,6 +66,9 @@ import {
 	addDays,
 	expenseBillTotals,
 	foreignPaymentPosting,
+	IMPORT_OF_SERVICES,
+	importChoiceOf,
+	importRateLines,
 	remittanceAnswered,
 	inRupees,
 	inrPerUnitOf,
@@ -195,7 +199,10 @@ export class ExpenseBillsService {
 		 * off without a word. Only a service built by hand can lack it.
 		 */
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries' | 'rulesOn'> | null = null,
+		private readonly templates: Pick<
+			AccountsTemplatesService,
+			'ruleSetEntries' | 'rulesOn' | 'ruleOn'
+		> | null = null,
 		/** NB-16: the home GST registration, for the one rule that says which registration a location falls under. */
 		@Optional()
 		@Inject(GstLocations)
@@ -566,6 +573,7 @@ export class ExpenseBillsService {
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const by = principal?.userId ?? null;
 		await this.reverseChargeAnswered(bill);
+		const imported = bill.reverseCharge && !bill.reverseChargeRule ? await this.importRule(bill) : null;
 		// Read before the transaction (the years are rule data). A draft saved before the register existed claims its
 		// keys here; any other draft holds them already.
 		const billKeys = await this.paperKeys(bill);
@@ -595,8 +603,8 @@ export class ExpenseBillsService {
 			const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
 			const selfInvoice = bill.reverseChargeRule
 				? await this.reverseChargeSelfInvoice(bill, bill.reverseChargeRule, by, mayPostWhenClosed, now, context)
-				: bill.reverseCharge
-					? await this.importSelfInvoice({ ...bill, number }, voucher.id, by, now, context)
+				: imported
+					? await this.importSelfInvoice({ ...bill, number }, imported, voucher.id, by, now, context)
 					: null;
 			// The register names the bill by its EB number from now (same transaction as the number).
 			await this.register.hold(this.holderOf({ ...bill, number }), billKeys, context, now);
@@ -731,12 +739,29 @@ export class ExpenseBillsService {
 	}
 
 	/**
+	 * R5-32: the reverse-charge list's entry for a service from outside India, in force on the bill's day, as the
+	 * self-invoice keeps it, with one line for each service code and rate on the bill. Refused in words when the list the
+	 * company has installed has no such entry that day.
+	 */
+	private async importRule(bill: ExpenseBill): Promise<{ rule: RcmChoice; rateLines: SelfInvoiceRateLine[] }> {
+		if (!this.selfInvoices || !this.templates) throw refuse('self_invoices_unavailable');
+		const hit = await this.templates.ruleOn('RS-RCM', IMPORT_OF_SERVICES, bill.billDate);
+		if (!hit) throw refuse('expense_bill_import_rule_missing');
+		const rateLines = importRateLines(bill.lines);
+		return {
+			rule: importChoiceOf(hit.entry, { code: hit.ref.setCode, version: hit.ref.version }, rateLines),
+			rateLines,
+		};
+	}
+
+	/**
 	 * Revision 10, H2: a bill from a supplier outside India is an import of services. Posting it makes the self-invoice
 	 * under reverse charge (IGST Act s.5(3)), issued the bill's day with its own number; its posting is the bill's own
 	 * voucher, and it is never paid or cancelled by itself.
 	 */
 	private async importSelfInvoice(
 		bill: ExpenseBill & { number: string },
+		imported: { rule: RcmChoice; rateLines: SelfInvoiceRateLine[] },
 		voucherId: string,
 		by: string | null,
 		now: Date,
@@ -747,7 +772,6 @@ export class ExpenseBillsService {
 			this.suppliers.findById(bill.supplierId),
 			this.locations.list().then((rows) => rows.find((l) => l.id === bill.locationId)),
 		]);
-		const first = bill.lines[0] as ExpenseBill['lines'][number];
 		const invoiceId = `si_${randomUUID()}`;
 		// A-02, N4: the self-invoice is made under the GST registration the bill's location falls under by the one
 		// location rule (its own, else the home registration), and numbered in that registration's Self-invoice series.
@@ -767,16 +791,9 @@ export class ExpenseBillsService {
 			supplierName: bill.supplierName,
 			supplierAddress: supplier ? [supplier.address.line, supplier.address.city].filter(Boolean).join(', ') : '',
 			supplierStateCode: supplier?.stateCode ?? OUTSIDE_INDIA_STATE,
-			rule: {
-				templateCode: 'RS-RCM',
-				templateVersion: 1,
-				key: 'import_of_services',
-				name: 'Import of services (supplier outside India)',
-				code: first.sac,
-				ratePercent: Math.max(...bill.lines.map((l) => l.gstRatePct)),
-				expenseRole: 'indirect_expenses',
-				source: 'IGST Act s.5(3); notification 10/2017-Integrated Tax (Rate), entry 1',
-			},
+			// Copied values: the rule and the lines are kept as issued on purpose.
+			rule: imported.rule,
+			rateLines: imported.rateLines,
 			forMonth: bill.billDate.slice(0, 7),
 			receivedOn: bill.billDate,
 			date: bill.billDate,

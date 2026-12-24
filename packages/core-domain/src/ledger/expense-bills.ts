@@ -1,4 +1,4 @@
-import type { ExpenseBillLine, PaymentVoucher } from '@saha-textile/contracts';
+import type { ExpenseBillLine, PaymentVoucher, SelfInvoiceRateLine } from '@saha-textile/contracts';
 
 import { roundMoney } from '../pricing/money';
 
@@ -89,6 +89,28 @@ export function expenseBillTotals(
 		blockedTaxINR: inr(blocked),
 		totalINR: inr(reverseCharge ? taxable : taxable + claim + blocked),
 	};
+}
+
+/**
+ * R5-32: an import's lines by service code and rate, in the bill's order, as its self-invoice states them: each at its own
+ * rate, never the bill's highest. The IGST is each line's own, to the paisa, so the lines add up to the bill's tax.
+ */
+export function importRateLines(
+	lines: readonly Pick<ExpenseBillLine, 'sac' | 'gstRatePct' | 'taxableINR'>[],
+): SelfInvoiceRateLine[] {
+	const by = new Map<string, { code: string; ratePercent: number; taxable: number; tax: number }>();
+	for (const line of lines) {
+		const [code, ratePercent] = [line.sac.trim(), line.gstRatePct];
+		const row = by.get(`${code}|${ratePercent}`) ?? { code, ratePercent, taxable: 0, tax: 0 };
+		row.taxable += paise(line.taxableINR);
+		row.tax += lineTax(line);
+		by.set(`${code}|${ratePercent}`, row);
+	}
+	return [...by.values()].map(({ taxable, tax, ...row }) => ({
+		...row,
+		taxableINR: taxable / 100,
+		taxINR: tax / 100,
+	}));
 }
 
 export interface ExpensePostingLine {

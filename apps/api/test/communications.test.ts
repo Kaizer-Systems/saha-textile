@@ -11,6 +11,14 @@ import { CommunicationsController } from '../src/communications/communications.c
 import { CommunicationsService } from '../src/communications/communications.service';
 import { ConsoleNotificationAdapter } from '../src/infra/console-notification.adapter';
 
+/** Who asks, and from which browser. */
+const by = (requestId: string | null = null) => ({
+	device: 'dev_1',
+	ip: '1.2.3.4',
+	userAgent: undefined,
+	requestId,
+});
+
 /** In-memory switches and audit, and a password check that knows one password. */
 function setup(initial: CommunicationSwitch[] = []) {
 	const rows = new Map(initial.map((row) => [`${row.use}.${row.channel}`, row]));
@@ -63,15 +71,15 @@ describe('Settings › Communications service', () => {
 	it('turns a yellow cell on only with the right password, and audits it', async () => {
 		const { service, audits, rows, confirmCurrentPassword } = setup();
 		const change = { use: 'password_reset', channel: 'sms' as const, on: true };
-		await expect(service.change('admin_1', change, null)).rejects.toBeInstanceOf(ForbiddenException);
-		await expect(service.change('admin_1', { ...change, currentPassword: 'wrong' }, null)).rejects.toThrow(
+		await expect(service.change('admin_1', change, by())).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(service.change('admin_1', { ...change, currentPassword: 'wrong' }, by())).rejects.toThrow(
 			'Invalid credentials',
 		);
 		expect(rows.size).toBe(0);
 		expect(audits).toHaveLength(0);
 
-		await service.change('admin_1', { ...change, currentPassword: 'right-password' }, 'req_1');
-		expect(confirmCurrentPassword).toHaveBeenLastCalledWith('admin_1', 'right-password');
+		await service.change('admin_1', { ...change, currentPassword: 'right-password' }, by('req_1'));
+		expect(confirmCurrentPassword).toHaveBeenLastCalledWith('admin_1', 'right-password', by('req_1'));
 		expect(await cellOf(service, 'password_reset', 'sms')).toMatchObject({ on: true });
 		expect(audits).toHaveLength(1);
 		expect(audits[0]).toMatchObject({
@@ -87,15 +95,15 @@ describe('Settings › Communications service', () => {
 
 	it('turns cells off, and plain cells on, without a password', async () => {
 		const { service, confirmCurrentPassword } = setup();
-		await service.change('admin_1', { use: 'order_shipped', channel: 'sms', on: false }, null);
-		await service.change('admin_1', { use: 'order_shipped', channel: 'sms', on: true }, null);
+		await service.change('admin_1', { use: 'order_shipped', channel: 'sms', on: false }, by());
+		await service.change('admin_1', { use: 'order_shipped', channel: 'sms', on: true }, by());
 		expect(confirmCurrentPassword).not.toHaveBeenCalled();
 		expect(await cellOf(service, 'order_shipped', 'sms')).toMatchObject({ on: true });
 	});
 
 	it('records nothing when a cell already has the asked state', async () => {
 		const { service, audits, rows } = setup();
-		await service.change('admin_1', { use: 'order_shipped', channel: 'email', on: true }, null);
+		await service.change('admin_1', { use: 'order_shipped', channel: 'email', on: true }, by());
 		expect(rows.size).toBe(0);
 		expect(audits).toHaveLength(0);
 	});
@@ -103,23 +111,23 @@ describe('Settings › Communications service', () => {
 	it('refuses red cells even with the password, unavailable cells and unknown messages', async () => {
 		const { service } = setup();
 		const red = { use: 'staff_invitation', channel: 'sms' as const, on: true, currentPassword: 'right-password' };
-		expect(await refusalOf(service.change('admin_1', red, null))).toBe('locked');
+		expect(await refusalOf(service.change('admin_1', red, by()))).toBe('locked');
 		expect(
-			await refusalOf(service.change('admin_1', { use: 'newsletter', channel: 'whatsapp', on: true }, null)),
+			await refusalOf(service.change('admin_1', { use: 'newsletter', channel: 'whatsapp', on: true }, by())),
 		).toBe('unavailable');
 		await expect(
-			service.change('admin_1', { use: 'no_such_message', channel: 'email', on: true }, null),
+			service.change('admin_1', { use: 'no_such_message', channel: 'email', on: true }, by()),
 		).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('keeps email and one phone channel on for the code rows', async () => {
 		const { service } = setup();
 		expect(
-			await refusalOf(service.change('admin_1', { use: 'signin_code', channel: 'email', on: false }, null)),
+			await refusalOf(service.change('admin_1', { use: 'signin_code', channel: 'email', on: false }, by())),
 		).toBe('email_required');
-		await service.change('admin_1', { use: 'signin_code', channel: 'whatsapp', on: false }, null);
+		await service.change('admin_1', { use: 'signin_code', channel: 'whatsapp', on: false }, by());
 		expect(
-			await refusalOf(service.change('admin_1', { use: 'signin_code', channel: 'sms', on: false }, null)),
+			await refusalOf(service.change('admin_1', { use: 'signin_code', channel: 'sms', on: false }, by())),
 		).toBe('phone_channel_required');
 	});
 });

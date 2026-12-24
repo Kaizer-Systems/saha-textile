@@ -39,7 +39,7 @@ import {
 	type SessionListResponse,
 	type SessionRevokeResponse,
 } from '@saha-textile/contracts';
-import { financialYearOfDay, istDay } from '@saha-textile/core-domain';
+import { financialYearOfDay, istDay, rateLimitClientScope } from '@saha-textile/core-domain';
 import type { AuditLogRepository, CompanyRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
 type AdminAuthSessionResponse = { user: AdminUser; session: SessionInfo };
@@ -53,7 +53,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AccessService } from '../access/access.service';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
-import { isKnownDevice, rememberDevice } from './known-device';
+import { isStaffDevice, knownDevice, passwordBudget, passwordTryOf, rememberDevice } from './known-device';
 import { SignInAuditService, type SignInEvent } from './sign-in-audit';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
@@ -114,7 +114,11 @@ export class AdminAuthController {
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 	) {}
 
-	/** N10: one sign-in record for this request. */
+	/**
+	 * N10: one sign-in record for this request. A try that was refused without being checked (past a limit, or a PIN
+	 * from a new device) is recorded once per person, or per network when nobody is known, and window: such tries cost
+	 * whoever sends them nothing, and one row for each would fill a log kept for years.
+	 */
 	private async signIn(
 		request: FastifyRequest,
 		event: SignInEvent,
@@ -122,6 +126,11 @@ export class AdminAuthController {
 		method: 'password' | 'pin' | null,
 		reason?: string,
 	): Promise<void> {
+		const unchecked = event === 'locked' || reason === 'new_device_needs_password';
+		if (unchecked) {
+			const who = userId ?? `network:${rateLimitClientScope(request.ip)}`;
+			if (!(await this.auth.firstRefusalOf(`sign-in:${method}:${reason}:${who}`))) return;
+		}
 		await this.signIns?.record(event, {
 			userId,
 			method,
@@ -173,18 +182,25 @@ export class AdminAuthController {
 		// out of admin by shoppers on the same office address.
 		const typed = body.identifier.toLowerCase();
 		const limit = await this.auth.checkRateLimit('admin_login', { ip: request.ip });
-		if (!limit.allowed) {
+		// The network's limit is for strangers behind it. A browser staff have signed in on has a stricter count of its
+		// own for each of them, so the wrong guesses of others on the same network do not keep them out.
+		const user =
+			limit.allowed || isStaffDevice(request, this.config)
+				? await this.auth.findAuthUserByIdentifier(body.identifier)
+				: null;
+		const device = user ? knownDevice(request, this.config, user.id) : null;
+		if (!limit.allowed && !device) {
 			await this.signIn(request, 'locked', null, 'password', 'too_many_attempts');
 			throw tooManyRequests(limit, reply);
 		}
 
-		const user = await this.auth.findAuthUserByIdentifier(body.identifier);
 		// Counted per ACCOUNT, not per name typed: an account has one budget whether its email, its staff ID or an older
-		// username is used. A name no account answers to is counted under what was typed. The attempt is reserved
+		// username is used. A name no account answers to is counted under what was typed. A browser that has signed in as
+		// this person before has a count of its own, which a stranger's guesses never use up. The attempt is reserved
 		// before the password is looked at, in one atomic step, so guesses sent together get the limit between them;
 		// a correct password gives the whole budget back below.
-		const counted = user?.id ?? typed;
-		const reserved = await this.auth.reserveRateLimitAttempt('admin_login', counted);
+		const budget = passwordBudget(user?.id ?? typed, device);
+		const reserved = await this.auth.reserveRateLimitAttempt(budget.action, budget.identifier);
 		// Spent or not, one password hash is computed, so the answer takes as long either way.
 		const valid = (await this.auth.verifyPassword(user, body.password)) && reserved;
 
@@ -202,9 +218,11 @@ export class AdminAuthController {
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
-		await this.auth.clearRateLimitIdentifier('admin_login', counted);
+		await this.auth.clearRateLimitIdentifier(budget.action, budget.identifier);
+		// The right password ends a PIN lock, this browser's own as well as the shared one.
+		if (device) await this.auth.clearDevicePinTries(user.id, device);
 
-		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
+		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), 'password');
 		await this.signIn(request, 'success', user.id, 'password');
 		rememberDevice(request, reply, this.config, user.id);
 		const { session } = await this.sessions.establish({
@@ -251,7 +269,15 @@ export class AdminAuthController {
 		// per-address five let any five failures lock PIN login for every operator sharing a
 		// carrier-grade NAT address.
 		const limit = await this.auth.checkRateLimit('admin_pin_login', { ip: request.ip });
-		if (!limit.allowed) {
+		const typed = body.identifier.trim().toLowerCase();
+		const found =
+			limit.allowed || isStaffDevice(request, this.config)
+				? await this.auth.findAuthUserByIdentifier(body.identifier)
+				: null;
+		// This browser's own id for the person, when they have signed in on it: its tries are counted apart, so neither
+		// a stranger's wrong PINs nor the network's limit keeps the person out here (see `login`).
+		const device = found ? knownDevice(request, this.config, found.id) : null;
+		if (!limit.allowed && !device) {
 			await this.signIn(request, 'locked', null, 'pin', 'too_many_attempts');
 			throw tooManyRequests(limit, reply);
 		}
@@ -266,14 +292,12 @@ export class AdminAuthController {
 		 * A person learns their PIN is locked from Security Settings after signing in with the password, and from the
 		 * audit trail; they are told PIN use is suspended only after typing the CORRECT PIN.
 		 */
-		const typed = body.identifier.trim().toLowerCase();
-		const found = await this.auth.findAuthUserByIdentifier(body.identifier);
 		const user = found?.status === 'active' ? found : null;
 		// A staff ID is short and guessable, so with a PIN it works only on a device that has signed in as that person
 		// before; anywhere else the password is asked for. The PIN is then not checked and no attempt is counted
 		// against the person, so an outsider who knows a staff ID cannot keep that person's PIN locked.
-		const mayUsePin = !!user && (typed !== user.staffId || isKnownDevice(request, this.config, user.id));
-		const outcome = await this.auth.verifyAdminPin(user, body.pin, mayUsePin);
+		const mayUsePin = !!user && (typed !== user.staffId || device !== null);
+		const outcome = await this.auth.verifyAdminPin(user, body.pin, mayUsePin, device);
 		if (!user || outcome !== 'ok') {
 			if (user && outcome === 'revalidation_required') {
 				// Only reached with the correct PIN: the person may be told why it did not sign them in.
@@ -299,7 +323,7 @@ export class AdminAuthController {
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
-		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
+		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString(), 'pin');
 		await this.signIn(request, 'success', user.id, 'pin');
 		rememberDevice(request, reply, this.config, user.id);
 		const { session } = await this.sessions.establish({
@@ -344,7 +368,7 @@ export class AdminAuthController {
 
 		// Password proof and auditing both live in the service, so setting a PIN and removing
 		// one cannot drift apart on either.
-		await this.security.setPin(principal.userId, body, requestIdOf(request));
+		await this.security.setPin(principal.userId, body, passwordTryOf(request, this.config, principal));
 	}
 
 	/**
@@ -381,7 +405,11 @@ export class AdminAuthController {
 		@Req() request: FastifyRequest,
 	): Promise<void> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
-		await this.security.removePin(principal.userId, body.currentPassword, requestIdOf(request));
+		await this.security.removePin(
+			principal.userId,
+			body.currentPassword,
+			passwordTryOf(request, this.config, principal),
+		);
 	}
 
 	/**
@@ -422,7 +450,7 @@ export class AdminAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
-		await this.security.changePassword(principal.userId, body, requestIdOf(request));
+		await this.security.changePassword(principal.userId, body, passwordTryOf(request, this.config, principal));
 		this.sessions.clearCookies(reply);
 	}
 
@@ -846,13 +874,23 @@ export class AdminAuthController {
 			throw new UnauthorizedException('Account is not active');
 		}
 
+		// This browser signed in as this person, so its tries are its own: guesses made anywhere else, or by others on
+		// the same network, never keep the person from unlocking their screen. Wrong ones are in the audit log like
+		// those of the sign-in page, and count against the network there.
+		const { device } = passwordTryOf(request, this.config, principal);
 		if ('pin' in body) {
-			const limit = await this.auth.checkRateLimit('admin_pin_login', { ip: request.ip });
-			if (!limit.allowed) throw tooManyRequests(limit, reply);
-
 			// The session is this person's own, so there is no name to give away here: the lock and the suspension are
 			// said in words. The attempt is still reserved before the PIN is checked (`verifyAdminPin`).
-			const outcome = await this.auth.verifyAdminPin(user, body.pin);
+			const outcome = await this.auth.verifyAdminPin(user, body.pin, true, device);
+			if (outcome !== 'ok') {
+				await this.signIn(
+					request,
+					outcome === 'locked' ? 'locked' : 'failed',
+					user.id,
+					'pin',
+					{ locked: 'pin_locked', revalidation_required: 'pin_suspended', invalid: 'wrong_pin' }[outcome],
+				);
+			}
 			if (outcome === 'revalidation_required') {
 				throw new UnauthorizedException('PIN use is suspended; sign in with your password to re-enable it');
 			}
@@ -864,18 +902,25 @@ export class AdminAuthController {
 				throw new UnauthorizedException('Invalid credentials');
 			}
 		} else {
-			const limit = await this.auth.checkRateLimit('admin_login', { ip: request.ip });
-			if (!limit.allowed) throw tooManyRequests(limit, reply);
-			// The account's own budget, the one password sign-in counts against, reserved before the password is
-			// checked in one atomic step: a locked session is no way to guess the password past it from many
-			// addresses at once. A spent budget answers as a wrong password does; a right one gives the budget back.
-			const reserved = await this.auth.reserveRateLimitAttempt('admin_login', user.id);
+			// The count this browser signs in with, reserved before the password is checked in one atomic step: a
+			// locked screen is no way to guess the password past it. A spent budget answers as a wrong password does; a
+			// right one gives the budget back.
+			const budget = passwordBudget(user.id, device);
+			const reserved = await this.auth.reserveRateLimitAttempt(budget.action, budget.identifier);
 			const ok = (await this.auth.verifyPassword(user, body.password)) && reserved;
 			if (!ok) {
 				await this.auth.recordRateLimitFailure('admin_login', { ip: request.ip });
+				await this.signIn(
+					request,
+					reserved ? 'failed' : 'locked',
+					user.id,
+					'password',
+					reserved ? 'wrong_password' : 'too_many_attempts',
+				);
 				throw new UnauthorizedException('Invalid credentials');
 			}
-			await this.auth.clearRateLimitIdentifier('admin_login', user.id);
+			await this.auth.clearRateLimitIdentifier(budget.action, budget.identifier);
+			await this.auth.clearDevicePinTries(user.id, device);
 		}
 
 		// Presence is proven: the lock comes down first, so the rotation below counts from now.
@@ -892,5 +937,3 @@ export class AdminAuthController {
 		};
 	}
 }
-
-const requestIdOf = (request: FastifyRequest): string | null => (typeof request.id === 'string' ? request.id : null);

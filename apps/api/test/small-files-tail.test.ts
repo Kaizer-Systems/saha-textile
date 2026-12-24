@@ -128,18 +128,25 @@ describe('settings, sign-in and operations: the last cases', () => {
 		const security = withParts(AdminSecurityService, {
 			requireRecentPasswordProof: proof,
 		});
-		await security.confirmCurrentPassword('adm_1', 'secret-words');
-		expect(proof).toHaveBeenCalledWith('adm_1', 'secret-words');
+		const by = { device: 's1', ip: '1.2.3.4', userAgent: undefined, requestId: null };
+		await security.confirmCurrentPassword('adm_1', 'secret-words', by);
+		expect(proof).toHaveBeenCalledWith('adm_1', 'secret-words', by);
 	});
 
 	it('passes the request’s own id with a communications switch', async () => {
 		const change = vi.fn(async () => ({}));
-		await new CommunicationsController({ change } as never).change(
+		const config = { jwt: {}, cookies: {} } as never;
+		await new CommunicationsController({ change } as never, config).change(
 			{ key: 'order_confirmed', channel: 'email', on: true } as never,
-			{ userId: 'adm_1' } as never,
-			{ id: 'req-42' } as never,
+			{ userId: 'adm_1', sessionId: 's1' } as never,
+			{ id: 'req-42', ip: '1.2.3.4', headers: {}, cookies: {} } as never,
 		);
-		expect(change).toHaveBeenCalledWith('adm_1', expect.anything(), 'req-42');
+		expect(change).toHaveBeenCalledWith('adm_1', expect.anything(), {
+			device: 's1',
+			ip: '1.2.3.4',
+			userAgent: undefined,
+			requestId: 'req-42',
+		});
 	});
 });
 

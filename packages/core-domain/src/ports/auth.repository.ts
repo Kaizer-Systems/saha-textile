@@ -353,7 +353,12 @@ export interface AdminUserAuthRepository {
 	bumpTokenVersion(adminUserId: string, context?: TransactionContext): Promise<number>;
 	/** Invalidates every existing token's cached permission set. */
 	bumpPermissionsVersion(adminUserId: string, context?: TransactionContext): Promise<number>;
-	recordSuccessfulLogin(adminUserId: string, at: string): Promise<void>;
+	/**
+	 * Records the sign-in. A PASSWORD sign-in also ends a PIN lock and a suspended PIN: it is the proof both wait
+	 * for. A PIN sign-in ends neither: it may come from a browser counted apart, while the lock holds off somebody
+	 * else's guesses.
+	 */
+	recordSuccessfulLogin(adminUserId: string, at: string, by: 'password' | 'pin'): Promise<void>;
 	/** Returns the new failure count so the caller can apply lockout policy. */
 	recordFailedPinAttempt(adminUserId: string): Promise<number>;
 	lockPinUntil(adminUserId: string, until: string): Promise<void>;

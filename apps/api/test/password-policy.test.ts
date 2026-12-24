@@ -102,11 +102,19 @@ function buildInviteService() {
 	return { service, consume };
 }
 
+/** The browser the password is typed in. */
+const BY = { device: 'dev_1', ip: '1.2.3.4', userAgent: undefined, requestId: null };
+
 function buildSecurityService() {
 	const setPasswordHash = vi.fn(async () => undefined);
 	const verifyPassword = vi.fn(async () => true);
 	const auth = {
 		verifyPassword,
+		reserveRateLimitAttempt: vi.fn(async () => true),
+		clearRateLimitIdentifier: vi.fn(async () => {}),
+		recordRateLimitFailure: vi.fn(async () => {}),
+		firstRefusalOf: vi.fn(async () => true),
+		clearDevicePinTries: vi.fn(async () => {}),
 		hashPassword: async (value: string) => `argon2(${value})`,
 		adminAuthRepository: {
 			setPasswordHash,
@@ -177,7 +185,7 @@ describe('Security Settings — changePassword', () => {
 		const { service, setPasswordHash } = buildSecurityService();
 
 		await expect(
-			service.changePassword('user_admin', { currentPassword: 'pw', newPassword: WEAK }, null),
+			service.changePassword('user_admin', { currentPassword: 'pw', newPassword: WEAK }, BY),
 		).rejects.toBeInstanceOf(BadRequestException);
 		expect(setPasswordHash).not.toHaveBeenCalled();
 	});
@@ -187,7 +195,7 @@ describe('Security Settings — changePassword', () => {
 		const { service, verifyPassword } = buildSecurityService();
 
 		await service
-			.changePassword('user_admin', { currentPassword: 'pw', newPassword: 'aaaaaaaaaaaa' }, null)
+			.changePassword('user_admin', { currentPassword: 'pw', newPassword: 'aaaaaaaaaaaa' }, BY)
 			.catch(() => undefined);
 		expect(verifyPassword).not.toHaveBeenCalled();
 	});
@@ -195,7 +203,7 @@ describe('Security Settings — changePassword', () => {
 	it('accepts a new password the policy allows', async () => {
 		const { service, setPasswordHash } = buildSecurityService();
 
-		await service.changePassword('user_admin', { currentPassword: 'pw', newPassword: STRONG }, null);
+		await service.changePassword('user_admin', { currentPassword: 'pw', newPassword: STRONG }, BY);
 		expect(setPasswordHash).toHaveBeenCalledWith('user_admin', `argon2(${STRONG})`);
 	});
 });

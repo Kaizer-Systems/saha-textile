@@ -1580,6 +1580,7 @@
 	"pin_removed": "PIN removed",
 	"password_change_signs_out": "Changing your password signs you out of every device, including this one.",
 	"current_password_is_incorrect": "Current password is incorrect",
+	"too_many_tries_wait": "Too many tries. Please wait a few minutes and try again.",
 	"questions_answers": "Questions and answers",
 	"notification_settings": "Notification settings",
 	"provider": "Provider",

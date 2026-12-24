@@ -734,9 +734,11 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			});
 		});
 
-		it('clears PIN trouble on a good login', async () => {
+		it('clears PIN trouble on a password sign-in, and leaves the lock in place on a PIN one', async () => {
 			await repo.lockPinUntil(id, future);
-			await repo.recordSuccessfulLogin(id, at);
+			await repo.recordSuccessfulLogin(id, at, 'pin');
+			expect((await repo.findAuthStateById(id))?.pinLockedUntil).toBe(future);
+			await repo.recordSuccessfulLogin(id, at, 'password');
 			expect((await repo.findAuthStateById(id))?.pinLockedUntil).toBeNull();
 		});
 

@@ -1316,11 +1316,12 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		return doc?.permissionsVersion ?? 0;
 	}
 
-	async recordSuccessfulLogin(adminUserId: string, at: string): Promise<void> {
+	async recordSuccessfulLogin(adminUserId: string, at: string, by: 'password' | 'pin'): Promise<void> {
 		await AdminUserModel.updateOne(
 			{ _id: adminUserId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
 		).exec();
+		if (by === 'pin') return;
 		// A successful password login is exactly the proof a post-reset PIN suspension waits for.
 		await PinCredentialModel.updateOne(
 			{ _id: pinCredentialId(adminUserId) },

@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import type {
 	AdminUser,
 	AdminUserAuthState,
@@ -21,6 +21,7 @@ import {
 	rateLimitClientScope,
 } from '@saha-textile/core-domain';
 import type {
+	AuditLogRepository,
 	AdminUserAuthRepository,
 	AdminUserRepository,
 	AuthPort,
@@ -37,6 +38,7 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { accountLink, type AccountPage } from './account-links';
 import { TokenHasher } from './token-hasher';
 import {
+	AUDIT_LOG_REPOSITORY,
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
 	AUTH_PORT,
@@ -50,6 +52,7 @@ import {
 } from '../infra/tokens';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
+import { tooManyRequests } from './rate-limit-response';
 
 /**
  * How long an account link's row is kept after it stops working (consent brief, 23 Dec 2026): long enough for a late tap
@@ -108,6 +111,8 @@ export class AuthService {
 		@Inject(EMAIL_VERIFICATION_TOKEN_REPOSITORY) private readonly verifications: EmailVerificationTokenRepository,
 		@Inject(AUTH_RATE_LIMIT_REPOSITORY) private readonly rateLimits: AuthRateLimitRepository,
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
+		/** Refused proofs of a signed-in shopper (optional for setups that keep no audit log). */
+		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
 
 	/** Emails match case-insensitively; storing the normalized form keeps lookups exact. */
@@ -204,15 +209,28 @@ export class AuthService {
 	 * majority must not spend it.
 	 */
 	async reserveRateLimitAttempt(action: AuthRateLimitAction, identifier: string): Promise<boolean> {
+		return (await this.takeAttempt(action, identifier)) !== null;
+	}
+
+	/** Which attempt of the window this one is, or null when the budget is spent. */
+	private async takeAttempt(action: AuthRateLimitAction, identifier: string): Promise<number | null> {
 		const rule = AUTH_RATE_LIMIT_POLICY[action].identifier;
-		if (!rule) return true;
+		if (!rule) return 0;
 		const taken = await this.rateLimits.take(
 			this.rateLimitKey('identifier', action, identifier),
 			rule.max,
 			rule.windowSeconds,
 			new Date().toISOString(),
 		);
-		return taken.allowed;
+		return taken.allowed ? taken.count : null;
+	}
+
+	/**
+	 * Whether this refusal is the first of its kind in the window for a person or a network, so the audit log gets one
+	 * row for a run of tries past a limit and not one for each. One atomic step, so it holds on any number of copies.
+	 */
+	firstRefusalOf(what: string): Promise<boolean> {
+		return this.reserveRateLimitAttempt('refusal_record', what);
 	}
 
 	/**
@@ -703,6 +721,12 @@ export class AuthService {
 	 * there is no such account, no PIN, a lock, or the caller says the PIN may not be used here (`mayUsePin` false).
 	 * So how long the answer takes says nothing about whether a sign-in name exists or its PIN is locked.
 	 *
+	 * ## A browser the person has signed in on is counted apart
+	 *
+	 * With `device` (the browser's id for this person, see `known-device.ts`) the attempt is reserved from that
+	 * browser's own five, with a fifteen-minute lock of its own, never from the shared count, and a lock made by a
+	 * stranger's guesses does not hold there. A correct PIN clears that browser's count only.
+	 *
 	 * `revalidation_required` is only ever returned for a CORRECT PIN: a password reset suspended PIN use, and the
 	 * person who proves they know the PIN may be told why it did not sign them in. `locked` is returned when PIN use
 	 * is locked (the PIN is then not checked at all) or when this wrong guess is the one that locked it.
@@ -711,6 +735,7 @@ export class AuthService {
 		user: AdminUserAuthState | null,
 		pin: string,
 		mayUsePin = true,
+		device: string | null = null,
 	): Promise<'ok' | 'locked' | 'revalidation_required' | 'invalid'> {
 		const spendTheSameTime = async () => {
 			await this.auth.verifyPassword(pin, DUMMY_ARGON2_HASH).catch(() => false);
@@ -720,18 +745,21 @@ export class AuthService {
 			return 'invalid';
 		}
 		const now = Date.now();
-		const attempts = await this.adminAuth.reservePinAttempt({
-			adminUserId: user.id,
-			maxAttempts: PIN_MAX_ATTEMPTS,
-			lockUntil: new Date(now + PIN_LOCK_MINUTES * 60 * 1000).toISOString(),
-			now: new Date(now).toISOString(),
-		});
+		const attempts = device
+			? await this.takeDevicePinTry(user.id, device)
+			: await this.adminAuth.reservePinAttempt({
+					adminUserId: user.id,
+					maxAttempts: PIN_MAX_ATTEMPTS,
+					lockUntil: new Date(now + PIN_LOCK_MINUTES * 60 * 1000).toISOString(),
+					now: new Date(now).toISOString(),
+				});
 		if (attempts === null) {
 			await spendTheSameTime();
 			return 'locked';
 		}
 		if (await this.auth.verifyPassword(pin, user.pinHash)) {
-			await this.adminAuth.clearPinLock(user.id);
+			if (device) await this.clearDevicePinTries(user.id, device);
+			else await this.adminAuth.clearPinLock(user.id);
 			return user.pinRevalidationRequiredAt ? 'revalidation_required' : 'ok';
 		}
 		if (attempts >= PIN_MAX_ATTEMPTS) {
@@ -739,6 +767,27 @@ export class AuthService {
 			return 'locked';
 		}
 		return 'invalid';
+	}
+
+	/**
+	 * Which of the browser's own five this PIN try is, or null while PIN use is locked there. The fifth starts the
+	 * lock before the PIN is checked, so the fifteen minutes run from that try however long ago the first one was.
+	 */
+	private async takeDevicePinTry(adminUserId: string, device: string): Promise<number | null> {
+		const counted = `${adminUserId}:${device}`;
+		const lock = this.rateLimitKey('identifier', 'admin_known_device_pin_lock', counted);
+		if ((await this.rateLimits.peek(lock, new Date().toISOString())) > 0) return null;
+		const attempt = await this.takeAttempt('admin_known_device_pin', counted);
+		if (attempt !== null && attempt >= PIN_MAX_ATTEMPTS)
+			await this.reserveRateLimitAttempt('admin_known_device_pin_lock', counted);
+		return attempt;
+	}
+
+	/** Ends a browser's own PIN count and lock: a right PIN, a new PIN or the right password was given there. */
+	async clearDevicePinTries(adminUserId: string, device: string): Promise<void> {
+		const counted = `${adminUserId}:${device}`;
+		await this.clearRateLimitIdentifier('admin_known_device_pin', counted);
+		await this.clearRateLimitIdentifier('admin_known_device_pin_lock', counted);
 	}
 
 	findAuthUserByEmail(email: string): Promise<CustomerAuthState | null> {
@@ -792,22 +841,62 @@ export class AuthService {
 	async assertStepUp(customerId: string, proof: { password?: string; otpCode?: string }): Promise<void> {
 		const state = await this.customerAuth.findAuthStateById(customerId);
 		const stepUpFailed = domainRefusal('step_up_required', 'Confirm it is you');
+		const usesPassword = !!state?.passwordHash;
+		// Nothing was offered to check, so nothing is counted: this is how a screen learns what to ask for.
+		if (!(usesPassword ? proof.password : proof.otpCode)) throw stepUpFailed;
 
-		if (state?.passwordHash) {
-			if (!proof.password) throw stepUpFailed;
-			if (!(await this.verifyPassword(state, proof.password))) throw stepUpFailed;
-			return;
+		// One of the account's tries, taken before anything is looked at: a session left open is no way to guess the
+		// password or a code, however many guesses are sent together. Only somebody signed in here can use the count up,
+		// so a stranger never keeps the shopper from their own settings, and a spent one is said in words.
+		if (!(await this.reserveRateLimitAttempt('step_up', customerId))) {
+			if (await this.firstRefusalOf(`step-up:${customerId}`))
+				await this.recordStepUpRefusal(customerId, 'too_many_attempts');
+			throw tooManyRequests({
+				allowed: false,
+				scope: 'identifier',
+				retryAfterSeconds: AUTH_RATE_LIMIT_POLICY.step_up.identifier?.windowSeconds ?? 0,
+			});
 		}
+		const proved = usesPassword
+			? await this.verifyPassword(state, proof.password as string)
+			: await this.stepUpCodeFits(customerId, proof.otpCode as string);
+		if (!proved) {
+			await this.recordStepUpRefusal(customerId, usesPassword ? 'wrong_password' : 'wrong_code');
+			throw stepUpFailed;
+		}
+		await this.clearRateLimitIdentifier('step_up', customerId);
+	}
 
-		if (!proof.otpCode) throw stepUpFailed;
+	/** Whether a code sent for THIS account fits: an address that moved here may still have one of its last holder. */
+	private async stepUpCodeFits(customerId: string, code: string): Promise<boolean> {
 		const customer = await this.publicCustomer(customerId);
-		for (const destination of [customer.email, customer.phone]) {
-			if (!destination) continue;
-			const verified = await this.verifyOtp({ identifier: destination, purpose: 'step_up', code: proof.otpCode });
-			// Only a code sent for THIS account: an address that moved here may still have one of its last holder.
-			if (verified?.userId === customerId) return;
+		for (const identifier of [customer.email, customer.phone]) {
+			if (!identifier) continue;
+			const verified = await this.verifyOtp({ identifier, purpose: 'step_up', code });
+			if (verified?.userId === customerId) return true;
 		}
-		throw stepUpFailed;
+		return false;
+	}
+
+	/** Somebody signed in to a shopper's account could not prove it is theirs: kept with the account's other security events. */
+	private async recordStepUpRefusal(customerId: string, reason: string): Promise<void> {
+		await this.audit?.append({
+			id: `aud_${randomUUID()}`,
+			actorUserId: customerId,
+			targetUserId: customerId,
+			audience: 'storefront',
+			action: 'customer.step_up.refused',
+			entityType: 'customer',
+			entityId: customerId,
+			severity: 'warn',
+			retentionTier: 'financial_security',
+			diffs: [],
+			metadata: { reason },
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: new Date().toISOString(),
+		});
 	}
 
 	/** Loads the public operator projection for an admin response body. */

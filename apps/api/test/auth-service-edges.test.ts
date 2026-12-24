@@ -43,6 +43,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		giveBack: vi.fn(async () => {}),
 	};
 	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
+	const audit = { append: vi.fn(async (entry: { action: string }) => entry) };
 	const service = new AuthService(
 		{
 			jwt: { refreshSecret: 'refresh-pepper' },
@@ -61,9 +62,11 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		verifications as never,
 		rateLimits as never,
 		notifications as never,
+		audit as never,
 	);
 	return {
 		service,
+		audit,
 		authPort,
 		customerAuth,
 		adminAuth,
@@ -462,6 +465,25 @@ describe('admin PIN', () => {
 		expect(await h.service.verifyAdminPin(user(), '1')).toBe('locked');
 		expect(h.adminAuth.clearPinLock).not.toHaveBeenCalled();
 	});
+
+	it('counts a browser the person has signed in on by itself, with a lock of its own', async () => {
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('ok');
+		// Its count and its lock are cleared; the shared count is neither read nor cleared.
+		expect(h.rateLimits.reset).toHaveBeenCalledTimes(2);
+		h.authPort.verifyPassword.mockResolvedValue(false);
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('invalid');
+		h.rateLimits.take.mockClear();
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 5 });
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('locked');
+		// The fifth try, and the lock it starts.
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(2);
+		h.rateLimits.peek.mockResolvedValue(1);
+		h.authPort.verifyPassword.mockResolvedValue(true);
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('locked');
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(2);
+		expect(h.adminAuth.reservePinAttempt).not.toHaveBeenCalled();
+		expect(h.adminAuth.clearPinLock).not.toHaveBeenCalled();
+	});
 });
 
 describe('lookups', () => {
@@ -523,5 +545,45 @@ describe('step-up', () => {
 		await expect(h.service.assertStepUp('cus_1', { otpCode: '1' })).rejects.toBeInstanceOf(HttpException);
 		h.otps.findActive.mockResolvedValue(sentFor('cus_1'));
 		await expect(h.service.assertStepUp('cus_1', { otpCode: '1' })).resolves.toBeUndefined();
+	});
+
+	it('takes a try before the password is looked at, records a wrong one, and gives them back for a right one', async () => {
+		h.customerAuth.findAuthStateById.mockResolvedValue({ passwordHash: 'h' });
+		// Nothing offered: this is how the screen learns what to ask for, so nothing is counted.
+		await expect(h.service.assertStepUp('cus_1', {})).rejects.toBeInstanceOf(HttpException);
+		expect(h.rateLimits.take).not.toHaveBeenCalled();
+		expect(h.audit.append).not.toHaveBeenCalled();
+		h.authPort.verifyPassword.mockResolvedValueOnce(false);
+		await expect(h.service.assertStepUp('cus_1', { password: 'guess-1' })).rejects.toBeInstanceOf(HttpException);
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(1);
+		expect(h.rateLimits.reset).not.toHaveBeenCalled();
+		expect(h.audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: 'customer.step_up.refused',
+				entityId: 'cus_1',
+				metadata: { reason: 'wrong_password' },
+			}),
+		);
+		expect(JSON.stringify(h.audit.append.mock.calls)).not.toContain('guess-1');
+		await h.service.assertStepUp('cus_1', { password: 'p' });
+		expect(h.rateLimits.reset).toHaveBeenCalledTimes(1);
+	});
+
+	it('looks at nothing once the tries are spent, and writes one row for the window', async () => {
+		h.customerAuth.findAuthStateById.mockResolvedValue({ passwordHash: 'h' });
+		const spent = { allowed: false, count: 10 };
+		// Each refused try asks twice: for a try, and whether it is the window's first refusal.
+		h.rateLimits.take
+			.mockResolvedValueOnce(spent)
+			.mockResolvedValueOnce({ allowed: true, count: 1 })
+			.mockResolvedValue(spent);
+		for (let i = 0; i < 3; i += 1) {
+			const refused = await h.service
+				.assertStepUp('cus_1', { password: 'p' })
+				.catch((caught: unknown) => caught as HttpException);
+			expect((refused as HttpException).getStatus()).toBe(429);
+		}
+		expect(h.authPort.verifyPassword).not.toHaveBeenCalled();
+		expect(h.audit.append).toHaveBeenCalledTimes(1);
 	});
 });

@@ -69,7 +69,7 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 			await me.start(field, mine);
 			const code = codeSentTo(copy.sent, mine);
 
-			const [confirmed] = await raceAtOnce(2, (index) =>
+			const [confirmed] = await raceAtOnce(2, (index): Promise<unknown> =>
 				index === 0 ? copy.contact.confirm(me.id, code, me.ip) : me.start(field, somebodyElses),
 			);
 

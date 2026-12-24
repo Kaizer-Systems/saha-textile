@@ -1580,6 +1580,7 @@
 	"pin_removed": "PIN সরানো হয়েছে",
 	"password_change_signs_out": "পাসওয়ার্ড বদলালে এটি সহ সব ডিভাইস থেকে আপনি লগ আউট হয়ে যাবেন।",
 	"current_password_is_incorrect": "বর্তমান পাসওয়ার্ডটি ঠিক নয়",
+	"too_many_tries_wait": "অনেকবার চেষ্টা করা হয়েছে। কয়েক মিনিট পরে আবার চেষ্টা করুন।",
 	"questions_answers": "প্রশ্ন ও উত্তর",
 	"notification_settings": "নোটিফিকেশনের সেটিংস",
 	"provider": "পরিষেবাদাতা",

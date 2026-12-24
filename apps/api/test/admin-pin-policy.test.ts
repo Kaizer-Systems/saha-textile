@@ -19,6 +19,9 @@ import type { AuthService } from '../src/auth/auth.service';
 const WEAK = '123456';
 const STRONG = '384917';
 
+/** The browser the password is typed in. */
+const BY = { device: 'dev_1', ip: '1.2.3.4', userAgent: undefined, requestId: null };
+
 function buildSecurityService() {
 	const audits: AuditLog[] = [];
 	const setPinHash = vi.fn(async () => undefined);
@@ -27,6 +30,11 @@ function buildSecurityService() {
 
 	const auth = {
 		verifyPassword,
+		reserveRateLimitAttempt: vi.fn(async () => true),
+		clearRateLimitIdentifier: vi.fn(async () => {}),
+		recordRateLimitFailure: vi.fn(async () => {}),
+		firstRefusalOf: vi.fn(async () => true),
+		clearDevicePinTries: vi.fn(async () => {}),
 		hashPassword: async (value: string) => `argon2(${value})`,
 		adminAuthRepository: {
 			setPinHash,
@@ -124,7 +132,7 @@ describe('Security Settings — setPin', () => {
 	it('refuses a weak PIN and writes nothing', async () => {
 		const { service, setPinHash, audits } = buildSecurityService();
 
-		await expect(service.setPin('user_admin', { currentPassword: 'pw', pin: WEAK }, null)).rejects.toBeInstanceOf(
+		await expect(service.setPin('user_admin', { currentPassword: 'pw', pin: WEAK }, BY)).rejects.toBeInstanceOf(
 			BadRequestException,
 		);
 		expect(setPinHash).not.toHaveBeenCalled();
@@ -135,7 +143,7 @@ describe('Security Settings — setPin', () => {
 	it('names the field and a stable machine-readable code, never the PIN', async () => {
 		const { service } = buildSecurityService();
 
-		const error = await service.setPin('user_admin', { currentPassword: 'pw', pin: WEAK }, null).catch((e) => e);
+		const error = await service.setPin('user_admin', { currentPassword: 'pw', pin: WEAK }, BY).catch((e) => e);
 		expect(issuesOf(error)).toEqual([{ path: 'pin', message: expect.any(String), code: 'pin_sequential' }]);
 		expect(JSON.stringify(issuesOf(error))).not.toContain(WEAK);
 	});
@@ -149,14 +157,14 @@ describe('Security Settings — setPin', () => {
 	it('does not verify the password for a PIN that can never be accepted', async () => {
 		const { service, verifyPassword } = buildSecurityService();
 
-		await service.setPin('user_admin', { currentPassword: 'pw', pin: '000000' }, null).catch(() => undefined);
+		await service.setPin('user_admin', { currentPassword: 'pw', pin: '000000' }, BY).catch(() => undefined);
 		expect(verifyPassword).not.toHaveBeenCalled();
 	});
 
 	it('accepts a PIN that no rule refuses', async () => {
 		const { service, setPinHash } = buildSecurityService();
 
-		await service.setPin('adm_admin', { currentPassword: 'pw', pin: STRONG }, null);
+		await service.setPin('adm_admin', { currentPassword: 'pw', pin: STRONG }, BY);
 		expect(setPinHash).toHaveBeenCalledWith('adm_admin', `argon2(${STRONG})`);
 	});
 });

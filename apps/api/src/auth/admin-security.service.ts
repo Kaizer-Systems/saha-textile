@@ -7,12 +7,15 @@ import type {
 	AdminSecuritySettingsResponse,
 	AuditLog,
 } from '@saha-textile/contracts';
-import type { AuditLogRepository } from '@saha-textile/core-domain';
+import { AUTH_RATE_LIMIT_POLICY, type AuditLogRepository } from '@saha-textile/core-domain';
 
 import { AUDIT_LOG_REPOSITORY } from '../infra/tokens';
 import { AuthService } from './auth.service';
+import { labelFromUserAgent } from './device-label';
+import { passwordBudget, type PasswordTry } from './known-device';
 import { assertPasswordAcceptable } from './password-policy';
 import { assertPinAcceptable } from './pin-policy';
+import { tooManyRequests } from './rate-limit-response';
 import { SessionService } from './session.service';
 
 /**
@@ -60,18 +63,20 @@ export class AdminSecurityService {
 	 * account, while an Argon2 verify is deliberately expensive — checking the cheap,
 	 * non-secret condition first keeps a request that cannot succeed from costing a hash.
 	 */
-	async setPin(userId: string, request: AdminPinSetupRequest, requestId: string | null): Promise<void> {
+	async setPin(userId: string, request: AdminPinSetupRequest, by: PasswordTry): Promise<void> {
 		assertPinAcceptable(request.pin);
-		const user = await this.requireRecentPasswordProof(userId, request.currentPassword);
+		const user = await this.requireRecentPasswordProof(userId, request.currentPassword, by);
 		const existed = user.pinHash !== null;
 
 		await this.auth.adminAuthRepository.setPinHash(user.id, await this.auth.hashPassword(request.pin));
+		// A new PIN starts with no wrong tries, in this browser too.
+		await this.auth.clearDevicePinTries(user.id, by.device);
 		if (request.preferredLoginMethod) {
 			await this.auth.adminAuthRepository.setPreferredLoginMethod(user.id, request.preferredLoginMethod);
 		}
 
 		await this.audit.append(
-			this.entry(user.id, existed ? 'admin.security.pin.change' : 'admin.security.pin.set', requestId, [
+			this.entry(user.id, existed ? 'admin.security.pin.change' : 'admin.security.pin.set', by.requestId, [
 				{ field: 'hasPin', before: existed, after: true },
 				...(request.preferredLoginMethod
 					? [{ field: 'preferredLoginMethod', after: request.preferredLoginMethod }]
@@ -87,14 +92,14 @@ export class AdminSecurityService {
 	 * would present an operator with a PIN screen for a credential that no longer exists —
 	 * a login they cannot complete and cannot obviously explain.
 	 */
-	async removePin(userId: string, currentPassword: string, requestId: string | null): Promise<void> {
-		const user = await this.requireRecentPasswordProof(userId, currentPassword);
+	async removePin(userId: string, currentPassword: string, by: PasswordTry): Promise<void> {
+		const user = await this.requireRecentPasswordProof(userId, currentPassword, by);
 
 		await this.auth.adminAuthRepository.setPinHash(user.id, null);
 		await this.auth.adminAuthRepository.setPreferredLoginMethod(user.id, 'password');
 
 		await this.audit.append(
-			this.entry(user.id, 'admin.security.pin.remove', requestId, [
+			this.entry(user.id, 'admin.security.pin.remove', by.requestId, [
 				{ field: 'hasPin', before: user.pinHash !== null, after: false },
 			]),
 		);
@@ -116,19 +121,19 @@ export class AdminSecurityService {
 	async changePassword(
 		userId: string,
 		request: AdminPasswordChangeRequest,
-		requestId: string | null,
+		by: PasswordTry,
 	): Promise<{ revokedSessions: number }> {
 		// Strength before the proof, for the same reason `setPin` checks the PIN first: the
 		// verdict is cheap and reveals nothing about the account, while an Argon2 verify is
 		// deliberately expensive and should not be spent on a request that cannot succeed.
 		assertPasswordAcceptable(request.newPassword);
-		const user = await this.requireRecentPasswordProof(userId, request.currentPassword);
+		const user = await this.requireRecentPasswordProof(userId, request.currentPassword, by);
 
 		await this.auth.adminAuthRepository.setPasswordHash(user.id, await this.auth.hashPassword(request.newPassword));
 		const revokedSessions = await this.sessions.revokeAllForUser(user.id, 'password_changed');
 
 		await this.audit.append(
-			this.entry(user.id, 'admin.security.password.change', requestId, [
+			this.entry(user.id, 'admin.security.password.change', by.requestId, [
 				{ field: 'revokedSessions', after: revokedSessions },
 			]),
 		);
@@ -137,10 +142,11 @@ export class AdminSecurityService {
 
 	/**
 	 * The recent-password proof for another surface's sensitive change (Settings › Communications
-	 * switching on a cell with a warning). Password only, never the PIN; refuses with the same 403.
+	 * switching on a cell with a warning). Password only, never the PIN; refuses with the same 403, and counts the
+	 * try with every other one of this person's.
 	 */
-	async confirmCurrentPassword(userId: string, currentPassword: string): Promise<void> {
-		await this.requireRecentPasswordProof(userId, currentPassword);
+	async confirmCurrentPassword(userId: string, currentPassword: string, by: PasswordTry): Promise<void> {
+		await this.requireRecentPasswordProof(userId, currentPassword, by);
 	}
 
 	/**
@@ -168,13 +174,40 @@ export class AdminSecurityService {
 	 *
 	 * The same reasoning will apply to storefront step-up, email change and set-password when
 	 * those are wired: a proof failure is not a session failure.
+	 *
+	 * ## A screen left open is no way to guess the password
+	 *
+	 * One try is taken before the password is looked at, in one atomic step, from the same count this browser signs in
+	 * and unlocks with, so guesses sent together, here and there, get the limit between them. A right password gives
+	 * the count back. Every wrong one is written to the audit log; past the limit, one row for the window, and the
+	 * person is told to wait (429): they are signed in, so that gives nothing away.
 	 */
-	private async requireRecentPasswordProof(userId: string, currentPassword: string) {
+	private async requireRecentPasswordProof(userId: string, currentPassword: string, by: PasswordTry) {
+		const budget = passwordBudget(userId, by.device);
+		if (!(await this.auth.reserveRateLimitAttempt(budget.action, budget.identifier))) {
+			if (await this.auth.firstRefusalOf(`password:${budget.identifier}`))
+				await this.recordRefusal(userId, 'too_many_attempts', by);
+			throw tooManyRequests({
+				allowed: false,
+				scope: 'identifier',
+				retryAfterSeconds: AUTH_RATE_LIMIT_POLICY[budget.action].identifier?.windowSeconds ?? 0,
+			});
+		}
 		const user = await this.auth.adminAuthRepository.findAuthStateById(userId);
 		if (!user || !(await this.auth.verifyPassword(user, currentPassword))) {
+			await this.auth.recordRateLimitFailure('admin_login', { ip: by.ip });
+			await this.recordRefusal(userId, 'wrong_password', by);
 			throw new ForbiddenException('Invalid credentials');
 		}
+		await this.auth.clearRateLimitIdentifier(budget.action, budget.identifier);
 		return user;
+	}
+
+	private async recordRefusal(userId: string, reason: string, by: PasswordTry): Promise<void> {
+		await this.audit.append({
+			...this.entry(userId, 'admin.security.password.refused', by.requestId, []),
+			metadata: { reason, device: labelFromUserAgent(by.userAgent, null) },
+		});
 	}
 
 	private entry(userId: string, action: string, requestId: string | null, diffs: AuditLog['diffs']): AuditLog {

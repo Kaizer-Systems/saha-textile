@@ -152,10 +152,11 @@ export class CommunicationsSettings {
 		this.ref?.dismiss();
 	}
 
-	/** 403 is the password proof failing; a domain refusal names the rule it broke. */
+	/** 403 is the password proof failing, 429 too many of them; a domain refusal names the rule it broke. */
 	private refusalKey(error: unknown): string {
 		if (!(error instanceof HttpErrorResponse)) return 'comm_error_not_saved';
 		if (error.status === 403) return 'comm_error_invalid_password';
+		if (error.status === 429) return 'too_many_tries_wait';
 		const code: unknown = error.error?.error?.issues?.[0]?.code;
 		return (typeof code === 'string' && REFUSAL_KEYS[code]) || 'comm_error_not_saved';
 	}

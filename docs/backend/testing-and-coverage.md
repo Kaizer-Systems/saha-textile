@@ -21,6 +21,7 @@ source_of_truth:
     - apps/api/test/accuracy/boot.ts
     - playwright.config.ts
     - e2e/stack/run.mjs
+    - e2e/stack/dev-servers.mjs
     - .github/workflows/ci.yml
     - .github/workflows/speed-nightly.yml
     - .github/workflows/speed-release.yml
@@ -167,7 +168,7 @@ pnpm e2e                                               # the suite alone, agains
 | `admin-visual`       | The light and dark comparison, after everything else, when no test is changing data                                                             |
 | `races`              | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                                                           |
 
-The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`. After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
+The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`. After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. A spec whose every case pays, such as `e2e/pay-at-gateway.admin.spec.ts` (the last piece kept for the shopper who pressed Pay, and what a refused Pay says), is listed in that round alone. The steps such specs share, from a shopper's own browser to the payment page's button, are in `e2e/test-gateway.ts`. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
 
 **A case that fails only on CI.** CI's runners share a few slow cores, so a page there takes several times as long to run its scripts, and a race the suite never loses on a fast computer is lost there now and then. `--slow-pages=<rate>` slows the CPU of every page Chrome opens by that rate through the DevTools protocol (`e2e/stack/slow-pages.mjs`, loaded into Playwright's processes only; the stack's servers keep their own speed). It goes with any other flag and with spec paths, so one case can be repeated under it: `pnpm e2e:stack -- --slow-pages=3 e2e/consent.spec.ts --project=desktop --repeat-each=20`. With `E2E_STACK_LOGS` naming a folder, each part of the stack (the API or each copy, the workers, the storefront, the fronts, the admin) also writes what it prints to its own file there; without it that output is thrown away.
 
@@ -239,7 +240,10 @@ CI does not deploy. [Engineering standards](../governance/engineering-standards.
 2. `pnpm typecheck`
 3. `pnpm coverage -- <each workspace you touched>`; none of your files has a missed line.
 4. `pnpm e2e:stack -- <the specs your change touches>`, and `pnpm e2e:stack -- --two-copies` for anything that sends, posts, charges, imports or runs on a timer.
-5. `pnpm --filter @saha-textile/developer-portal validate` when a portal page or one of its sources changed.
+5. `node e2e/stack/dev-servers.mjs` after a change to an app's modules or their imports, once the packages both apps read are built.
+6. `pnpm --filter @saha-textile/developer-portal validate` when a portal page or one of its sources changed.
+
+The browser suite walks production builds, and a unit test loads one file at a time, so neither sees two modules that import each other: the build orders them, while the development server sends each one as the browser asks for it, and the page can stay blank. `e2e/stack/dev-servers.mjs` starts each app's development server on a port of its own (4301 for the admin, 4201 for the shop; `E2E_DEV_ADMIN_PORT` and `E2E_DEV_SHOP_PORT` name others), opens the admin's sign-in page and the shop's home page in Chrome, and fails on an error the page did not catch, an empty page, or a shop page the browser never took over. It needs no database and no API, and takes under a minute.
 
 ## Limitations
 

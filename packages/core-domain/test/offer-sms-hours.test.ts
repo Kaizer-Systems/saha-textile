@@ -256,6 +256,10 @@ describe('the public holiday lists (dated rule data)', () => {
 			missingYear: null,
 		});
 		expect(list('CO', '2027-01-01').missingYear).toBe(2028);
+		// A day asked about beyond the list names the first year without one.
+		const colombia = COUNTRY_HOLIDAYS.filter((one) => one.country === 'CO');
+		expect(smsHolidayList('CO', colombia, TODAY, '2027-12-31').missingYear).toBeNull();
+		expect(smsHolidayList('CO', colombia, TODAY, '2028-01-03').missingYear).toBe(2028);
 		expect(smsHolidayList('ES', [], TODAY)).toEqual({ country: 'ES', years: [], missingYear: 2026 });
 		const mixed: CountryHoliday[] = ['2028-01-01', '2027-01-01'].map((date) => ({
 			country: 'ES',

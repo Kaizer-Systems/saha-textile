@@ -207,6 +207,8 @@ describe('Settings › Offer SMS hours: when offer SMS go to a country', () => {
 		expect(when.holidays).toMatchObject({ country: 'US', missingYear: null });
 		// Christmas Day is a public holiday there.
 		expect(when.nextClosed).toMatchObject({ date: '2026-12-25', reason: 'holiday' });
+		// A day in a year without a list: the answer says so, because SMS would go on that year's holidays.
+		expect((await h.service.when('US', '2028-01-03', NOW)).holidays).toMatchObject({ missingYear: 2028 });
 	});
 
 	it('answers for a country on the default, one with no zone at all, and Kosovo, whose zone is set by hand', async () => {
@@ -287,10 +289,18 @@ describe('Settings › Offer SMS hours: new hours', () => {
 				action: 'offer_sms_hours.added',
 				entityType: 'offer_sms_hours',
 				entityId: 'CO-2027-01-04',
+				diffs: [
+					{ field: 'country', after: 'CO' },
+					{
+						field: 'hours',
+						before: 'Mon Tue Wed Thu Fri 09:00-19:00, Sat 09:00-15:00',
+						after: expect.stringMatching(/^Mon .* \d\d:\d\d-\d\d:\d\d$/),
+					},
+					{ field: 'from', after: '2027-01-04' },
+					{ field: 'to', after: null },
+					{ field: 'noPublicHolidays', before: true, after: write().noPublicHolidays },
+				],
 				metadata: expect.objectContaining({
-					country: 'CO',
-					from: '2027-01-04',
-					before: { key: before?.rule.key, windows: expect.any(Array) },
 					ends: [{ key: before?.rule.key, was: null, to: '2027-01-03' }],
 					source: write().source,
 				}),
@@ -301,8 +311,9 @@ describe('Settings › Offer SMS hours: new hours', () => {
 	it('has no row before it to name when the country and the default had none', async () => {
 		const h = setup();
 		h.rows.splice(0);
-		await h.service.add(write(), ADMINISTRATOR, NOW);
-		expect(h.audit.entries[0]?.metadata).toMatchObject({ before: null });
+		await h.service.add(write({ country: null }), ADMINISTRATOR, NOW);
+		expect(h.audit.entries[0]?.diffs).toContainEqual({ field: 'country', after: 'default' });
+		expect(h.audit.entries[0]?.diffs[1]).toMatchObject({ field: 'hours', before: null });
 	});
 
 	it('refuses India to anyone but an Administrator, a start already taken or past, and nothing is written', async () => {
@@ -345,12 +356,15 @@ describe('Settings › Offer SMS hours: the zone of a country the table has none
 		expect(h.audit.entries[0]).toMatchObject({
 			action: 'offer_sms_hours.zone_set',
 			entityId: 'XK',
-			metadata: { country: 'XK', before: ['Europe/Belgrade'], after: ['Europe/London'] },
+			diffs: [
+				{ field: 'country', after: 'XK' },
+				{ field: 'timeZone', before: 'Europe/Belgrade', after: 'Europe/London' },
+			],
 		});
 		// A country with no row at all gets its first one.
 		h.table.delete('NP');
 		await h.service.setZone({ country: 'NP', zone: 'Asia/Kathmandu' }, MANAGER, NOW);
-		expect(h.audit.entries[1]?.metadata).toMatchObject({ before: [] });
+		expect(h.audit.entries[1]?.diffs[1]).toEqual({ field: 'timeZone', before: null, after: 'Asia/Kathmandu' });
 	});
 
 	it('refuses a name that is no zone, and a country whose zones come from the table', async () => {

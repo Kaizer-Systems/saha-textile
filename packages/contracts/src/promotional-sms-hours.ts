@@ -229,7 +229,7 @@ export type OfferSmsHoursProblem = z.infer<typeof OfferSmsHoursProblem>;
 export const OfferSmsHolidayList = z.object({
 	country: CountryCode,
 	years: z.array(z.object({ year: z.number().int(), dates: z.number().int(), expected: z.number().int() })),
-	/** This year or the next, when the list does not reach it: until it is entered SMS go on its holidays. */
+	/** The first year the list does not reach, up to next year or the day asked about: SMS go on its holidays till then. */
 	missingYear: z.number().int().nullable(),
 });
 export type OfferSmsHolidayList = z.infer<typeof OfferSmsHolidayList>;

@@ -130,11 +130,15 @@ export function planSmsHours(
 	return { problems, rule, ends, removes: replaced?.key ?? null };
 }
 
-/** How far a country's holiday list reaches: the dates of each year from this one, and the first year with none. */
+/**
+ * How far a country's holiday list reaches: the dates of each year from this one, and the first year with none, up to
+ * next year or the year of the day asked about.
+ */
 export function smsHolidayList(
 	country: string,
 	holidays: readonly CountryHoliday[],
 	today: string,
+	asked: string = today,
 ): OfferSmsHolidayList {
 	const year = Number(today.slice(0, 4));
 	const years = new Map<number, { year: number; dates: number; expected: number }>();
@@ -149,7 +153,7 @@ export function smsHolidayList(
 	return {
 		country,
 		years: [...years.values()].sort((a, b) => a.year - b.year),
-		missingYear: reaches < year + 1 ? reaches + 1 : null,
+		missingYear: reaches < Math.max(year + 1, Number(asked.slice(0, 4))) ? reaches + 1 : null,
 	};
 }
 

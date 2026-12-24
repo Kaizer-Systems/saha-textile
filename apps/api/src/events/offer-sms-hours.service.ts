@@ -9,6 +9,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import type {
+	AuditFieldDiff,
 	AuditLog,
 	CountryHoliday,
 	CountryTimeZones,
@@ -22,6 +23,7 @@ import type {
 	OfferSmsZoneWrite,
 	OfferSmsZones,
 	PromotionalSmsHoursRule,
+	SmsSendingWindow,
 } from '@saha-textile/contracts';
 import {
 	type AdminUserRepository,
@@ -71,6 +73,19 @@ const WORDS: Record<SmsHoursPlan['problems'][number], string> = {
 	no_hours_left: 'Nothing is left of these hours inside the default',
 	row_gone: 'Someone else changed these hours first',
 };
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const clock = (minute: number) =>
+	`${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
+/** Hours as the Audit trail says them: "Mon Tue Wed Thu Fri 09:00-19:00, Sat 09:00-15:00". */
+const hoursText = (windows: readonly SmsSendingWindow[]) =>
+	windows
+		.map(
+			({ days, startMinute, endMinute }) =>
+				`${days.map((day) => DAYS[day - 1]).join(' ')} ${clock(startMinute)}-${clock(endMinute)}`,
+		)
+		.join(', ');
 
 /**
  * Settings › Offer SMS hours (brief "SMS countries and offer hours", approved 24 Dec 2026): the dated rows that decide
@@ -176,7 +191,7 @@ export class OfferSmsHoursService {
 			day,
 			...answer,
 			zones: this.zonesFor(zones[0], day, clocks),
-			holidays: answer.noPublicHolidays ? this.holidayList(country, holidays, istDay(now)) : null,
+			holidays: answer.noPublicHolidays ? this.holidayList(country, holidays, istDay(now), day) : null,
 		};
 	}
 
@@ -216,13 +231,24 @@ export class OfferSmsHoursService {
 				if (problem) throw this.refusal(problem);
 				await this.hours.save(plan, actor, now.toISOString(), context);
 				const before = promotionalHoursOn(write.country, plan.rule.from, rules);
-				await this.record(actor, 'offer_sms_hours.added', plan.rule.key, now, context, {
-					country: write.country,
-					from: plan.rule.from,
-					to: plan.rule.to,
-					before: before && { key: before.key, windows: sendingWindowsOn(before, plan.rule.from, rules) },
-					after: { windows: plan.rule.windows, allowed: plan.rule.allowed },
-					noPublicHolidays: plan.rule.noPublicHolidays,
+				const { rule } = plan;
+				const diffs: AuditFieldDiff[] = [
+					{ field: 'country', after: write.country ?? 'default' },
+					{
+						field: 'hours',
+						before: before && hoursText(sendingWindowsOn(before, rule.from, rules)),
+						after: hoursText(rule.windows),
+					},
+					{ field: 'from', after: rule.from },
+					{ field: 'to', after: rule.to },
+					{
+						field: 'noPublicHolidays',
+						before: before && before.noPublicHolidays,
+						after: rule.noPublicHolidays,
+					},
+				];
+				await this.record(actor, 'offer_sms_hours.added', rule.key, now, context, diffs, {
+					allowed: rule.allowed,
 					ends: plan.ends,
 					replaced: plan.removes,
 					source: write.source,
@@ -247,11 +273,11 @@ export class OfferSmsHoursService {
 				throw new ConflictException(
 					codedRefusal('zone_from_table', 'This country’s zones come from the standard table', 'country'),
 				);
-			await this.record(actor, 'offer_sms_hours.zone_set', country, now, context, {
-				country,
-				before: before?.zones ?? [],
-				after: [zone],
-			});
+			const diffs: AuditFieldDiff[] = [
+				{ field: 'country', after: country },
+				{ field: 'timeZone', before: before ? before.zones.join(', ') : null, after: zone },
+			];
+			await this.record(actor, 'offer_sms_hours.zone_set', country, now, context, diffs);
 		});
 		const [row] = await this.zones.zonesOf([country]);
 		return this.zonesFor(row, istDay(now), clocks);
@@ -261,11 +287,17 @@ export class OfferSmsHoursService {
 		return this.access ? this.access.isAdministrator(actor) : false;
 	}
 
-	private holidayList(country: string, holidays: CountryHoliday[], today: string): OfferSmsHolidayList {
+	private holidayList(
+		country: string,
+		holidays: CountryHoliday[],
+		today: string,
+		asked = today,
+	): OfferSmsHolidayList {
 		return smsHolidayList(
 			country,
 			holidays.filter((one) => one.country === country),
 			today,
+			asked,
 		);
 	}
 
@@ -290,7 +322,8 @@ export class OfferSmsHoursService {
 		entityId: string,
 		now: Date,
 		context: TransactionContext,
-		metadata: Record<string, unknown>,
+		diffs: AuditFieldDiff[],
+		metadata: Record<string, unknown> = {},
 	): Promise<void> {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -302,7 +335,7 @@ export class OfferSmsHoursService {
 			entityId,
 			severity: 'info',
 			retentionTier: 'financial_security',
-			diffs: [],
+			diffs,
 			metadata,
 			requestId: null,
 			ipHash: null,

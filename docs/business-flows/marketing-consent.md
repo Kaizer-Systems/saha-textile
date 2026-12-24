@@ -194,12 +194,14 @@ terms row and, when ticked, both offer switches. Staff-created accounts always s
   every field and disables it, shows the address the link came to as Verified, and asks for the terms box, the offers
   box and, if the customer wants, a password typed twice (optional; the same 12-character rule as sign-up). Activate
   Account signs the customer in and lands on the home page with "Your account is ready. Welcome to Saha Textile.". The
-  other address's Verify button shows but cannot be pressed: no code can be sent for an account still waiting.
+  other address shows as staff typed it, with no Verify button: no code can be sent for an account still waiting, so it
+  stays unproven.
 - **The "verify your email" link** (`/auth/verify-email?token=`) has no screen: the page sends the token after it opens
   and lands on the home page with "Your email address is confirmed." (signed in when the account is active).
 - **Any account link that did nothing** lands on the home page with the shop's error toast: "This link has already been
   used.", "This link has expired." or "This link isn't valid.".
-- **Account › Notifications** shows both switches with where they go and since when; each saves at once and says
+- **Account › Notifications** shows both switches with where they go, since when and where each was last set ("on since
+  22 Dec 2026, at sign-up"), read live from the history row the switch follows; each saves at once and says
   "Saved. …". The switch rows are the cookie settings' rows (`cookie-group`, `cookie-switch`).
 - **`/offers?stop=`** (no sign-in) reads the link after it opens, names the part-hidden address, offers "this channel
   only" (picked) or "all offers" when both are on, and stops nothing until Confirm; the done card has Undo, which turns

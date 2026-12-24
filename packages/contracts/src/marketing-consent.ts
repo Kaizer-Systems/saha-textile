@@ -303,11 +303,13 @@ export type TermsAcceptance = z.infer<typeof TermsAcceptance>;
 export const RequestKey = z.uuid();
 export type RequestKey = z.infer<typeof RequestKey>;
 
-/** One switch as the account page shows it: on or off, where it goes, since when. */
+/** One switch as the account page shows it: on or off, where it goes, since when and where it was last set. */
 export const OfferSwitchView = z.object({
 	on: z.boolean(),
 	address: z.string().nullable(),
 	since: IsoDateTime.nullable(),
+	/** The source of the history row that set it ("at sign-up"), read live from the history; null before any change. */
+	source: OfferSource.nullable(),
 });
 export type OfferSwitchView = z.infer<typeof OfferSwitchView>;
 

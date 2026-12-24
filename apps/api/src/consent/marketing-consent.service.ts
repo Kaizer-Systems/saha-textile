@@ -191,12 +191,20 @@ export class MarketingConsentService {
 			this.customer(customerId),
 			this.records.findByCustomer(customerId),
 		]);
-		const view = (channel: OfferChannel) => ({
+		const view = async (channel: OfferChannel) => ({
 			on: record?.[channel].state === 'on',
 			address: MarketingConsentService.addressOf(customer, channel),
 			since: record?.[channel].since ?? null,
+			source: await this.setBy(record?.[channel].eventId),
 		});
-		return { email: view('email'), sms: view('sms') };
+		const [email, sms] = await Promise.all([view('email'), view('sms')]);
+		return { email, sms };
+	}
+
+	/** Where a switch was last set: the source of the history row it follows. */
+	private async setBy(eventId: string | null | undefined): Promise<OfferSource | null> {
+		const event = eventId ? await this.records.findEvent(eventId) : null;
+		return event?.source ?? null;
 	}
 
 	/** One switch, saved at once, in that row's words. */
@@ -351,12 +359,11 @@ export class MarketingConsentService {
 		const record = await this.records.findByCustomer(customerId);
 		const view = async (channel: OfferChannel) => {
 			const sw = record?.[channel];
-			const setBy = sw?.eventId ? await this.records.findEvent(sw.eventId) : null;
 			return {
 				state: sw?.state ?? 'off',
 				address: sw?.address ?? MarketingConsentService.addressOf(customer, channel),
 				since: sw?.since ?? null,
-				source: setBy?.source ?? null,
+				source: await this.setBy(sw?.eventId),
 			};
 		};
 		const history = record

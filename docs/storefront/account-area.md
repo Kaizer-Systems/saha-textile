@@ -189,7 +189,7 @@ Every action opens **Confirm it is you** first. The API decides the proof (`step
 
 ### Notifications
 
-**Offers by email and SMS** shows one row per channel, **Offers by email** and **Offers by SMS**: where it goes and since when it is on or off ("To … · on since 3 Dec 2026"), and a switch. A switch saves at once and says "Saved. You'll get offers by email." or its opposite; a refused change puts the switch back. A channel with no address on the account is disabled. The rules behind the switches are in [Marketing consent](../business-flows/marketing-consent.md).
+**Offers by email and SMS** shows one row per channel, **Offers by email** and **Offers by SMS**: where it goes, since when it is on or off and where that was last set ("To … · on since 3 Dec 2026, at sign-up"), and a switch. A switch saves at once and says "Saved. You'll get offers by email." or its opposite; a refused change puts the switch back. A channel with no address on the account is disabled. The rules behind the switches are in [Marketing consent](../business-flows/marketing-consent.md).
 
 ### My Wallet
 

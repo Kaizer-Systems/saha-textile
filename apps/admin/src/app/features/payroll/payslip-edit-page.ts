@@ -287,6 +287,10 @@ export class PayslipEditPage {
 			rules: v as unknown as Parameters<typeof payslipFromLines>[0]['rules'],
 			ptFor: this.ptFor,
 			tdsPaise: base.tdsPaise,
+			// The year's tax worked again on the pay as edited, by the rules in force.
+			tax: (base.tax?.input && v.incomeTax ? { year: base.tax, rules: v.incomeTax } : null) as Parameters<
+				typeof payslipFromLines
+			>[0]['tax'],
 			advancePaise: base.advancePaise,
 			kept: keptLinesOf(row, base.pfWagesPaise),
 		});

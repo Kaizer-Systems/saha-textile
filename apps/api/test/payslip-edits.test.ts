@@ -81,7 +81,14 @@ const EXTRA = [
 ];
 /** No scheme switched off in Settings › Features. */
 const NONE_OFF: ReadonlySet<SwitchedScheme> = new Set();
-const ctx = { e: PRIYA, month: '2026-11', rules: RULES.pay, stateRules: RULES.states[0] ?? null, off: NONE_OFF };
+const ctx = {
+	e: PRIYA,
+	month: '2026-11',
+	rules: RULES.pay,
+	stateRules: RULES.states[0] ?? null,
+	off: NONE_OFF,
+	incomeTax: RULES.incomeTax,
+};
 const ATTENDANCE: Attendance = {
 	month: '2026-11',
 	daysInMonth: 30,

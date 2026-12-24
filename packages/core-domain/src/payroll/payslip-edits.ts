@@ -2,13 +2,14 @@
  * Payslips edited line by line before publishing (brief 26 PE2; approved 2026-11-26). Pure. A payslip is worked out
  * from its lines: each head earned (by the rules, or typed over), the lines the run worked out beside the heads
  * (arrears, extra-day pay, the welfare fund), lines added in any section, and the deductions worked from them (PF on
- * the PF wages, ESI on the gross, professional tax by the State, TDS and the advance as the run set them) unless typed
- * over themselves. Paise throughout.
+ * the PF wages, ESI on the gross, professional tax by the State, TDS on the year with this pay in it, the advance as
+ * the run set it) unless typed over themselves. Paise throughout.
  */
 
 import type { CommissionEarningCounts } from '@saha-textile/contracts';
 
-import { wagesWithCommission } from './commission-earning';
+import { grossFor, wagesWithCommission } from './commission-earning';
+import { onChangedPay, tdsOfYear, type IncomeTaxRules, type MonthFigures, type TaxYear } from './income-tax';
 import {
 	codeWages,
 	CODE_WAGE_HEADS,
@@ -134,6 +135,7 @@ export const NO_KEPT_LINES: KeptLines = {
 	arrearsPfWagesPaise: 0,
 	extraDayPaise: 0,
 	lwfEmployeePaise: 0,
+	claimsPaise: 0,
 };
 
 /**
@@ -187,9 +189,12 @@ export interface PayslipLines {
 	ptPaise: number;
 	tdsPaise: number;
 	advancePaise: number;
-	/** What the law asks for PF and ESI on the pay as edited, whatever was typed. */
+	/** What the law asks for PF, ESI and TDS on the pay as edited, whatever was typed. */
 	lawPfPaise: number;
 	lawEsiPaise: number;
+	lawTdsPaise: number;
+	/** The year's tax worked with this pay in it, when it is not the pay the run worked it on. */
+	taxYear?: TaxYear;
 	/** Added deductions (after or before tax, tax adjustments), and reimbursements paid beside the wages. */
 	otherDeductionsPaise: number;
 	reimbursementsPaise: number;
@@ -203,21 +208,53 @@ export interface PayslipLines {
 /**
  * PE2: a payslip from its lines. The heads earned are the rules' unless typed over; the run's arrears and extra-day
  * pay stay in the gross and added earnings join it (reimbursements are paid beside it, outside the wages); PF, ESI and
- * professional tax are worked from them as the run works them, TDS and the advance stay as the run set them, each
- * unless typed over, and the run's welfare fund stays off the net.
+ * professional tax are worked from them as the run works them, TDS from the year with this month's pay as edited, the
+ * advance stays as the run set it, each unless typed over, and the run's welfare fund stays off the net.
  */
-export function payslipFromLines(input: {
+export function payslipFromLines(input: PayslipInput): PayslipLines {
+	const lines = worked(input, input.tdsPaise);
+	if (!input.tax) return lines;
+	const was = taxedPay(worked({ ...input, edits: NO_EDITS }, input.tdsPaise), input.kept, NO_EDITS);
+	const now = taxedPay(lines, input.kept, input.edits);
+	if ((Object.keys(was) as (keyof MonthFigures)[]).every((key) => was[key] === now[key])) return lines;
+	const taxYear = onChangedPay(input.tax.year, was, now);
+	const tdsPaise = Math.min(tdsOfYear(taxYear, input.tax.rules), lines.grossPaise);
+	return { ...worked(input, tdsPaise), taxYear };
+}
+
+/** A payslip's pay as the year's tax reads it: no exempt allowance, nor commission the payroll rules leave out. */
+function taxedPay(lines: PayslipLines, kept: KeptLines | undefined, edits: PayslipEdits): MonthFigures {
+	const commission = kept?.commission;
+	return {
+		grossPaise: grossFor('tds', {
+			grossPaise: lines.grossPaise,
+			edits,
+			...(commission ? { commission: { earnedPaise: commission.paise, counts: commission.counts } } : {}),
+		}),
+		pfPaise: lines.pfEmployeePaise,
+		ptPaise: lines.ptPaise,
+		hraPaise: lines.heads.hra,
+		basicDaPaise: lines.heads.basic + lines.heads.da,
+	};
+}
+
+export interface PayslipInput {
 	rulesHeads: Record<WageHead, number>;
 	edits: PayslipEdits;
 	pfOn: boolean;
 	esiOn: boolean;
 	rules: PayrollRules;
 	ptFor: (grossPaise: number) => number;
+	/** The run's own TDS, kept while the pay is the rules'. */
 	tdsPaise: number;
+	/** The year the run worked that TDS on, and the income tax rules: an edited pay is taxed again on them. */
+	tax?: { year: TaxYear; rules: IncomeTaxRules } | null;
 	advancePaise: number;
 	/** Payfix: the run's lines beside the heads; none when absent. */
 	kept?: KeptLines;
-}): PayslipLines {
+}
+
+function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 	const { edits, rules: r } = input;
 	const kept = input.kept ?? NO_KEPT_LINES;
 	const heads = { ...input.rulesHeads };
@@ -261,7 +298,7 @@ export function payslipFromLines(input: {
 				? rupeeUp((esiBase * r.esiEmployeePct) / 100)
 				: 0,
 		pt: ptGrossPaise > 0 ? input.ptFor(ptGrossPaise) : 0,
-		tds: input.tdsPaise,
+		tds: tdsPaise,
 		advance: input.advancePaise,
 	};
 	const take = (k: DeductionKey) => edits.deductions[k] ?? ruled[k];
@@ -289,6 +326,7 @@ export function payslipFromLines(input: {
 		esiEmployerPaise: esiDue ? rupeeUp((esiBase * r.esiEmployerPct) / 100) : 0,
 		lawPfPaise: ruled.pf,
 		lawEsiPaise: ruled.esi,
+		lawTdsPaise: ruled.tds,
 		ptPaise: take('pt'),
 		tdsPaise: take('tds'),
 		advancePaise: take('advance'),
@@ -318,7 +356,7 @@ export interface PayslipCheck {
 
 /**
  * PE-D2: what blocks publishing (net below nothing; deductions above half the wages, Code on Wages s.18; PF or ESI
- * typed below what the law asks; TDS lowered without a reason) and what only warns (a line changed without a reason,
+ * typed below what the law asks; TDS typed below what the year's tax asks without a reason) and what only warns (a line changed without a reason,
  * professional tax off the slab, pay under the State's minimum wage).
  */
 export function payslipChecks(input: {
@@ -339,7 +377,11 @@ export function payslipChecks(input: {
 	// PF or ESI typed below what the law asks on the pay as edited is refused.
 	if (edited.pfEmployeePaise < edited.lawPfPaise) out.push({ code: 'pf_below_law', blocking: true, line: 'pf' });
 	if (edited.esiEmployeePaise < edited.lawEsiPaise) out.push({ code: 'esi_below_law', blocking: true, line: 'esi' });
-	if (edits.deductions.tds !== undefined && edits.deductions.tds < byRules.tdsPaise && !edits.reasons['tds']?.trim())
+	if (
+		edits.deductions.tds !== undefined &&
+		edits.deductions.tds < edited.lawTdsPaise &&
+		!edits.reasons['tds']?.trim()
+	)
 		out.push({ code: 'tds_lowered_without_reason', blocking: true, line: 'tds' });
 	for (const key of [...Object.keys(edits.heads), ...Object.keys(edits.deductions)])
 		if (key !== 'tds' && !edits.reasons[key]?.trim())

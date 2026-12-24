@@ -91,11 +91,13 @@ import {
 	type EmployeeRepository,
 	type IncomeTaxRules,
 	type LocationRepository,
+	type MonthFigures,
 	type PayrollRules,
 	type PayInput,
 	type PayrollRunRepository,
 	type SalaryStructure,
 	type StatutoryFilingRepository,
+	type TaxYearInput,
 	type TransactionContext,
 	type TransactionManagerPort,
 	istDay,
@@ -124,7 +126,7 @@ import { AttendanceDaysService } from './attendance-days';
 import { isCashOrBank } from './money-ledger';
 import { OpeningPayService } from './opening-pay';
 import { PayrollRulesService } from './payroll-rules.service';
-import { applyEdits } from './payslip-edits';
+import { applyEdits, taxKept } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -269,15 +271,6 @@ export function yearToDate(
 	return out;
 }
 
-/** A month's pay figures the year's tax reads: gross, own PF, professional tax, HRA, basic and DA. */
-export interface MonthFigures {
-	grossPaise: number;
-	pfPaise: number;
-	ptPaise: number;
-	hraPaise: number;
-	basicDaPaise: number;
-}
-
 /**
  * TX1: the year's tax for one person and this month's share. The year is what was paid in the earlier months, this
  * month, and a full month for each month left (to March, or to the month they leave), with an earlier employer's
@@ -317,28 +310,27 @@ export function taxWorkingFor(input: {
 	// TX5: the rent city against the version's list; a declaration saved before keeps its yes/no.
 	const metro =
 		declared?.rentCity === undefined ? !!declared?.metroCity : rentCityCounts(declared.rentCity, input.rules);
-	const working = taxForYear(
-		{
-			regime,
-			ageBand: band,
-			salaryPaise: year12((m) => m.grossPaise, input.ytd.grossPaise) + paise(declared?.previousSalaryINR ?? 0),
-			hraPaise: year12((m) => m.hraPaise, input.ytd.hraPaise),
-			basicDaPaise: year12((m) => m.basicDaPaise, input.ytd.basicDaPaise),
-			pfPaise: year12((m) => m.pfPaise, input.ytd.pfPaise),
-			professionalTaxPaise: year12((m) => m.ptPaise, input.ytd.ptPaise),
-			rentPaise: counts((declared?.rentMonthlyINR ?? 0) * 12, !!declared?.proof.rent),
-			metro,
-			s80cPaise: counts(declared?.s80cINR ?? 0, !!declared?.proof.s80c),
-			s80dPaise: counts(declared?.s80dINR ?? 0, !!declared?.proof.s80d),
-			health,
-			homeLoanInterestPaise: counts(declared?.homeLoanInterestINR ?? 0, !!declared?.proof.homeLoan),
-		},
-		input.rules,
-	);
+	const yearInput: TaxYearInput = {
+		regime,
+		ageBand: band,
+		salaryPaise: year12((m) => m.grossPaise, input.ytd.grossPaise) + paise(declared?.previousSalaryINR ?? 0),
+		hraPaise: year12((m) => m.hraPaise, input.ytd.hraPaise),
+		basicDaPaise: year12((m) => m.basicDaPaise, input.ytd.basicDaPaise),
+		pfPaise: year12((m) => m.pfPaise, input.ytd.pfPaise),
+		professionalTaxPaise: year12((m) => m.ptPaise, input.ytd.ptPaise),
+		rentPaise: counts((declared?.rentMonthlyINR ?? 0) * 12, !!declared?.proof.rent),
+		metro,
+		s80cPaise: counts(declared?.s80cINR ?? 0, !!declared?.proof.s80c),
+		s80dPaise: counts(declared?.s80dINR ?? 0, !!declared?.proof.s80d),
+		health,
+		homeLoanInterestPaise: counts(declared?.homeLoanInterestINR ?? 0, !!declared?.proof.homeLoan),
+	};
+	const working = taxForYear(yearInput, input.rules);
 	const deductedBeforePaise = input.ytd.tdsPaise + paise(declared?.previousTdsINR ?? 0);
 	const monthsLeft = after + 1;
 	return {
 		regime,
+		input: yearInput,
 		working,
 		deductedBeforePaise,
 		monthsLeft,
@@ -1077,13 +1069,36 @@ export class PayrollService {
 			const commissionPaise = plan ? commissionEarning(plan) : 0;
 			const commission: PayInput['commission'] =
 				commissionPaise > 0 ? { paise: commissionPaise, counts: earnings.salesCommission } : undefined;
-			const figures = (paidDays: number, earning?: PayInput['commission']): MonthFigures => {
-				const p = monthPay({ ...base, paidDays, tdsPaise: 0, ...(earning ? { commission: earning } : {}) });
-				const headsGross = p.grossPaise - (earning?.paise ?? 0);
+			// SR4: arrears of a revision dated back, for months already paid on the older salary.
+			const owed = owedOf.get(e.id) as Awaited<ReturnType<PayrollService['arrearsFor']>>;
+			// Brief 26 N6: extra working days, each paid from a day's pay (the month's salary over its days).
+			const dayPay = structureTotal(structure) / attendance.daysInMonth;
+			const extraDays = (a.extraDays ?? []).map((x) => ({
+				day: x.day,
+				reason: x.reason,
+				paise: extraDayPaise(x.pay, dayPay, x.share),
+			}));
+			const extraPaise = extraDays.reduce((sum, x) => sum + x.paise, 0);
+			// Paid with this month beside the heads: arrears (XA: extra days topped up ride with them, inside the gross and
+			// never in PF wages) and extra-day pay.
+			const beside: Pick<PayInput, 'arrears' | 'extraPaise'> = {
+				...(owed.paise || owed.extraPaise
+					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
+					: {}),
+				...(extraPaise ? { extraPaise } : {}),
+			};
+			const figures = (
+				paidDays: number,
+				more: Pick<PayInput, 'arrears' | 'extraPaise' | 'commission'> = {},
+			): MonthFigures => {
+				const p = monthPay({ ...base, paidDays, tdsPaise: 0, ...more });
+				const earning = more.commission;
+				const headsGross =
+					p.grossPaise - (earning?.paise ?? 0) - (more.arrears?.grossPaise ?? 0) - (more.extraPaise ?? 0);
 				const h = payslipHeads(structure, attendance.daysInMonth, paidDays, headsGross);
 				return {
-					// Salary for the year's tax only when the rules count it.
-					grossPaise: earning && !earning.counts.tds ? headsGross : p.grossPaise,
+					// Commission is salary for the year's tax only when the rules count it.
+					grossPaise: p.grossPaise - (earning && !earning.counts.tds ? earning.paise : 0),
 					pfPaise: p.pfEmployeePaise,
 					ptPaise: p.ptPaise,
 					hraPaise: h.hra,
@@ -1091,7 +1106,8 @@ export class PayrollService {
 				};
 			};
 			const headsOnly = figures(a.paidDays);
-			const thisMonth = commission ? figures(a.paidDays, commission) : headsOnly;
+			// Everything this month pays is in the year's tax; the months still to come are a full month of the heads.
+			const thisMonth = figures(a.paidDays, { ...beside, ...(commission ? { commission } : {}) });
 			// Brief 26 BN2: the month's wages as the Code defines them, earned and for a full month.
 			const wageHeads = rules.wageHeads ?? CODE_WAGE_HEADS;
 			const earnedHeads = payslipHeads(structure, attendance.daysInMonth, a.paidDays, headsOnly.grossPaise);
@@ -1124,26 +1140,7 @@ export class PayrollService {
 				rules: incomeTax,
 				regime: null,
 			});
-			// SR4: arrears of a revision dated back, for months already paid on the older salary.
-			const owed = owedOf.get(e.id) as Awaited<ReturnType<PayrollService['arrearsFor']>>;
-			// Brief 26 N6: extra working days, each paid from a day's pay (the month's salary over its days).
-			const dayPay = structureTotal(structure) / attendance.daysInMonth;
-			const extraDays = (a.extraDays ?? []).map((x) => ({
-				day: x.day,
-				reason: x.reason,
-				paise: extraDayPaise(x.pay, dayPay, x.share),
-			}));
-			const extraPaise = extraDays.reduce((sum, x) => sum + x.paise, 0);
-			const payInput: PayInput = {
-				...base,
-				paidDays: a.paidDays,
-				tdsPaise: tax.monthPaise,
-				// XA: extra days topped up ride with the arrears, inside the gross and never in PF wages.
-				...(owed.paise || owed.extraPaise
-					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
-					: {}),
-				...(extraPaise ? { extraPaise } : {}),
-			};
+			const payInput: PayInput = { ...base, paidDays: a.paidDays, tdsPaise: tax.monthPaise, ...beside };
 			const pay = monthPay({ ...payInput, ...(commission ? { commission } : {}) });
 			const due = stateRules
 				? stateLwf(month, pay.grossPaise, stateRules)
@@ -1216,28 +1213,11 @@ export class PayrollService {
 				...(owed.extraPaise ? { arrearsExtraPaise: owed.extraPaise, arrearsExtraDays: owed.extraDays } : {}),
 				bonusWagesPaise: wages,
 				bonusPaise: bonus.provision === 'monthly' ? bonusOn(wages, bonus) : 0,
-				tax: {
-					regime: tax.regime,
-					yearSalaryPaise: tax.working.salaryPaise,
-					deductionsPaise:
-						tax.working.hraExemptPaise +
-						tax.working.standardDeductionPaise +
-						tax.working.deductionsPaise +
-						tax.working.professionalTaxPaise,
-					taxablePaise: tax.working.taxablePaise,
-					yearTaxPaise: tax.working.taxPaise,
-					deductedBeforePaise: tax.deductedBeforePaise,
-					monthsLeft: tax.monthsLeft,
-					slabTaxPaise: tax.working.slabTaxPaise,
-					rebatePaise: tax.working.rebatePaise,
-					surchargePaise: tax.working.surchargePaise + tax.working.marginalReliefPaise,
-					marginalReliefPaise: tax.working.marginalReliefPaise,
-					cessPaise: tax.working.cessPaise,
-				},
+				tax: taxKept(tax, incomeTax),
 			};
 			// Brief 26 PE2: a draft worked out again keeps each payslip's edits, applied to the fresh figures.
 			const edits = edited.get(e.id);
-			return [edits ? applyEdits(made, edits, { e, month, rules, stateRules, off }) : made];
+			return [edits ? applyEdits(made, edits, { e, month, rules, stateRules, off, incomeTax }) : made];
 		});
 		const charges = pfEstablishmentCharges(
 			rows.filter((r) => r.pfEmployeePaise > 0).map((r) => Math.min(r.pfWagesPaise, rules.pfWageCapPaise)),

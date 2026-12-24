@@ -274,7 +274,8 @@ describe('an edited payslip keeps the run’s arrears, extra-day pay and welfare
 	it('works from the heads a payslip edited before its PF wages were kept, and gives back what was kept', () => {
 		// No scheme switched off in Settings › Features.
 		const off: ReadonlySet<SwitchedScheme> = new Set();
-		const ctx = { e: PRIYA, month: '2026-11', rules: RULES.pay, stateRules: RULES.states[0] ?? null, off };
+		const { pay: rules, states, incomeTax } = RULES;
+		const ctx = { e: PRIYA, month: '2026-11', rules, stateRules: states[0] ?? null, off, incomeTax };
 		const row: PayrollRow = {
 			employeeId: 'emp_priya',
 			name: 'Priya Test',

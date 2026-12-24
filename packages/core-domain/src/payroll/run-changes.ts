@@ -29,10 +29,12 @@ function said(value: unknown): string {
 
 /**
  * A row as it is compared: without what stays on hold of the person's Sales commission, which the payslip only names
- * and every new sale moves; it changes nothing the run pays or takes.
+ * and every new sale moves, and without what the year's tax was worked from, whose result is compared; neither changes
+ * anything the run pays or takes.
  */
 function comparable(row: PayrollRow): unknown {
-	const { commission, ...rest } = row;
+	const { commission, tax, ...others } = row;
+	const rest = tax ? { ...others, tax: { ...tax, input: undefined } } : others;
 	if (!commission || !(commission.duePaise || commission.takeBacks.length)) return rest;
 	const { onHold: _, ...settled } = commission;
 	return { ...rest, commission: settled };

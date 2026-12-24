@@ -153,12 +153,12 @@ The date of birth gives the old regime's age band (below 60, 60 to 79, 80 and ov
 
 For each person the run projects the financial year (`taxWorkingFor`):
 
-1. **Salary for the year**: what the earlier months of the year paid (the runs here, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus this month, plus a full month for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
+1. **Salary for the year**: what the earlier months of the year paid (the runs here, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus everything this month pays (arrears, extra-day pay and lines added to its payslip included), plus a full month's salary for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
 2. **The year's tax** on that salary, by the regime (`taxForYear`, below).
 3. **Already deducted**: the TDS of those earlier months, plus an earlier employer's.
 4. **This month's TDS**: the year's tax less what was deducted, over the months left with this one, to the whole rupee and never below nothing.
 
-A month with fewer paid days, a revision or a declaration changed mid-year therefore spreads over the months that remain.
+Arrears and other pay of one month are never counted in the months still to come. A month with fewer paid days, a revision or a declaration changed mid-year spreads over the months that remain; in March, or the month a person leaves, all that is left of the year's tax is deducted.
 
 For a person on the new regime paid ₹1,20,000 a month, in April with no earlier employer, by the built-in rule figures:
 

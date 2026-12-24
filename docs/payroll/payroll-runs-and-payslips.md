@@ -150,7 +150,8 @@ What follows from an edit:
 - **ESI** follows the edited gross, under the same coverage rule as the run.
 - **PF and ESI follow the run's switches.** They are worked only for a person whose **PF** or **ESI** tick is on, and never for a scheme in the run's `switchedOff` list. Every payslip of a draft therefore follows the switches as Prepare read them: a switch changed since reaches the draft, edited payslips included, when it is prepared again. A scheme that is switched off raises no `pf_below_law` or `esi_below_law` check.
 - **Professional tax** follows the State's slab for the edited pay. In a State taxed half-yearly or yearly on the period's actual pay, the edited payslip is taxed on what the period paid the person before this month plus the edited pay, and in the leaving month of someone who leaves before the period ends, exactly as the run taxes it. Prepare keeps what the period paid before the month on the row (`ptPeriodBeforePaise`); a month's Sales commission is in that pay only when the payroll rules of its month count it for professional tax.
-- **TDS and the advance** stay as the run set them unless typed over.
+- **TDS** is worked again on the year with this month's pay as edited, never on the months still to come; an edit that leaves the taxed pay alone keeps the run's figure. An **Exempt allowance** is in the gross and is not salary for income tax. The year the run worked on is kept on the row (`tax.input`), so the page shows the same TDS as you type.
+- **The advance** stays as the run set it unless typed over.
 - **The payslip by the rules is kept** on the row (`byRules`) the first time it is edited. Undoing every edit gives the run's figures back, and **Back to the rules** restores a line.
 - **The employer's EPF charges** are worked out again for the run.
 - Each save writes `payroll.payslip.edit` to the audit trail: who, the lines changed, the reasons, the net before and after.

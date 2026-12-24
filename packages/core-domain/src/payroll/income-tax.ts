@@ -6,6 +6,8 @@
  * regime's slabs by age band, ₹50,000 standard deduction and the ₹12,500 rebate up to ₹5 lakh. Money is paise.
  */
 
+import { monthlyTds } from './payroll-rules';
+
 export interface TaxSlab {
 	upToPaise: number | null;
 	ratePct: number;
@@ -269,6 +271,41 @@ export interface TaxYearInput {
 	homeLoanInterestPaise: number;
 }
 
+/** A month's pay figures the year's tax reads: pay taxed as salary, own PF, professional tax, HRA, basic and DA. */
+export interface MonthFigures {
+	grossPaise: number;
+	pfPaise: number;
+	ptPaise: number;
+	hraPaise: number;
+	basicDaPaise: number;
+}
+
+/** The year's tax as a run worked it for a person: what it was worked from, the tax deducted before, the months left. */
+export interface TaxYear {
+	input: TaxYearInput;
+	deductedBeforePaise: number;
+	monthsLeft: number;
+}
+
+/**
+ * The year worked again when this month pays something else than it was worked on (a payslip edited on the draft):
+ * only this month's pay changes, never the months still to come.
+ */
+export function onChangedPay(year: TaxYear, was: MonthFigures, now: MonthFigures): TaxYear {
+	const { input } = year;
+	return {
+		...year,
+		input: {
+			...input,
+			salaryPaise: input.salaryPaise + now.grossPaise - was.grossPaise,
+			hraPaise: input.hraPaise + now.hraPaise - was.hraPaise,
+			basicDaPaise: input.basicDaPaise + now.basicDaPaise - was.basicDaPaise,
+			pfPaise: input.pfPaise + now.pfPaise - was.pfPaise,
+			professionalTaxPaise: input.professionalTaxPaise + now.ptPaise - was.ptPaise,
+		},
+	};
+}
+
 export interface TaxYearWorking {
 	regime: 'new' | 'old';
 	salaryPaise: number;
@@ -364,6 +401,10 @@ export function taxForYear(input: TaxYearInput, rules: IncomeTaxRules): TaxYearW
 		taxPaise: round(tax + surcharge + cess),
 	};
 }
+
+/** This month's TDS on a year as it stands. */
+export const tdsOfYear = (year: TaxYear, rules: IncomeTaxRules): number =>
+	monthlyTds(taxForYear(year.input, rules).taxPaise, year.deductedBeforePaise, year.monthsLeft);
 
 /** The financial year a month falls in: `2027-01` → `2026-27`. */
 export function financialYearOf(month: string): string {

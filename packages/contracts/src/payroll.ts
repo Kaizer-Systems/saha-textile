@@ -700,6 +700,62 @@ export const PayslipCheck = z.object({
 });
 export type PayslipCheck = z.infer<typeof PayslipCheck>;
 
+/** What a year's income tax is worked from (paise a year): see `TaxYearInput` in core. */
+export const PayrollTaxInput = z.object({
+	regime: z.enum(['new', 'old']),
+	ageBand: z.enum(['below_60', '60_to_79', '80_plus']),
+	salaryPaise: z.number(),
+	hraPaise: z.number(),
+	basicDaPaise: z.number(),
+	pfPaise: z.number(),
+	professionalTaxPaise: z.number(),
+	rentPaise: z.number(),
+	metro: z.boolean(),
+	s80cPaise: z.number(),
+	s80dPaise: z.number(),
+	health: z
+		.object({
+			selfPaise: z.number(),
+			selfCheckupPaise: z.number(),
+			selfSenior: z.boolean(),
+			parentsPaise: z.number(),
+			parentsCheckupPaise: z.number(),
+			parentsSenior: z.boolean(),
+			seniorMedicalPaise: z.number(),
+			selfSeniorMedicalPaise: z.number().optional(),
+		})
+		.optional(),
+	homeLoanInterestPaise: z.number(),
+});
+export type PayrollTaxInput = z.infer<typeof PayrollTaxInput>;
+
+/** TX: the year's working behind a month's TDS, kept so a payslip shows what the run used. */
+export const PayrollRowTax = z.object({
+	regime: z.enum(['new', 'old']),
+	yearSalaryPaise: z.number().int(),
+	deductionsPaise: z.number().int(),
+	taxablePaise: z.number().int(),
+	yearTaxPaise: z.number().int(),
+	deductedBeforePaise: z.number().int(),
+	monthsLeft: z.number().int(),
+	/**
+	 * Payroll documents brief PD2 (approved 2 Dec 2026): the parts of the year's tax, so the payslip names them:
+	 * by the slabs, the 87A rebate, the surcharge before and the marginal relief off it, and the cess. Runs made
+	 * before kept none of them.
+	 */
+	slabTaxPaise: z.number().int().optional(),
+	rebatePaise: z.number().int().optional(),
+	surchargePaise: z.number().int().optional(),
+	marginalReliefPaise: z.number().int().optional(),
+	cessPaise: z.number().int().optional(),
+	/**
+	 * What the year was worked from, so a payslip edited on the draft is taxed again on its own pay. Read again from
+	 * the person's record and the earlier runs at each Prepare.
+	 */
+	input: PayrollTaxInput.optional(),
+});
+export type PayrollRowTax = z.infer<typeof PayrollRowTax>;
+
 /** PE2: the payslip as the rules made it, kept once it is edited, for "By the rules" and the publish pop-ups. */
 export const PayslipByRules = z.object({
 	headsPaise: z.record(z.string(), z.number().int()),
@@ -718,6 +774,8 @@ export const PayslipByRules = z.object({
 	 */
 	pfWagesPaise: z.number().int().optional(),
 	epsPaise: z.number().int().optional(),
+	/** The year's working by the rules, given back when the edits are undone. */
+	tax: PayrollRowTax.optional(),
 });
 export type PayslipByRules = z.infer<typeof PayslipByRules>;
 
@@ -876,28 +934,8 @@ export const PayrollRow = z.object({
 	/** BN1: the month's bonus wages and the bonus provided on them (when the Act applies and it is provided monthly). */
 	bonusWagesPaise: z.number().int().optional(),
 	bonusPaise: z.number().int().optional(),
-	/** TX: the year's working behind this month's TDS, kept so a payslip shows what the run used. */
-	tax: z
-		.object({
-			regime: z.enum(['new', 'old']),
-			yearSalaryPaise: z.number().int(),
-			deductionsPaise: z.number().int(),
-			taxablePaise: z.number().int(),
-			yearTaxPaise: z.number().int(),
-			deductedBeforePaise: z.number().int(),
-			monthsLeft: z.number().int(),
-			/**
-			 * Payroll documents brief PD2 (approved 2 Dec 2026): the parts of the year's tax, so the payslip names them:
-			 * by the slabs, the 87A rebate, the surcharge before and the marginal relief off it, and the cess. Runs made
-			 * before kept none of them.
-			 */
-			slabTaxPaise: z.number().int().optional(),
-			rebatePaise: z.number().int().optional(),
-			surchargePaise: z.number().int().optional(),
-			marginalReliefPaise: z.number().int().optional(),
-			cessPaise: z.number().int().optional(),
-		})
-		.optional(),
+	/** TX: the year's working behind this month's TDS (on the pay as edited, for an edited payslip). */
+	tax: PayrollRowTax.optional(),
 });
 export type PayrollRow = z.infer<typeof PayrollRow>;
 

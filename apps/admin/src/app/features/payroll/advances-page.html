@@ -24,6 +24,17 @@
 			>
 				{{ 'payroll_all_advances' | transloco }}
 			</a>
+			@if (owedAfterLeaving(a.employeeId) > 0) {
+			<button
+				*hasPermission="'payroll.post'"
+				type="button"
+				class="btn btn-theme"
+				id="adv_settle"
+				(click)="openSettle(settleModal, a)"
+			>
+				{{ 'payroll_paid_over_settle' | transloco }}
+			</button>
+			} @else if (!person(a.employeeId)?.leftOn) {
 			<button
 				*hasPermission="'payroll.post'"
 				type="button"
@@ -32,8 +43,18 @@
 			>
 				{{ 'payroll_give_advance' | transloco }}
 			</button>
+			}
 		</div>
 	</div>
+	@if (owedAfterLeaving(a.employeeId); as owed) {
+	<div
+		class="alert alert-warning"
+		id="adv_left_owing"
+	>
+		{{ 'payroll_left_owing' | transloco: { name: a.name, date: day(person(a.employeeId)?.leftOn ?? ''), amount:
+		money(owed) } }}
+	</div>
+	}
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -191,8 +212,12 @@
 					<td class="text-nowrap">{{ money(a.perMonthPaise) }}</td>
 					<td>
 						<span class="badge bg-light text-dark border">
-							{{ 'payroll_advance_' + state(a) | transloco }}
+							@if (owedAfterLeaving(a.employeeId); as owed) { {{ 'payroll_paid_over_owes' | transloco: {
+							amount: money(owed) } }} } @else { {{ 'payroll_advance_' + state(a) | transloco }} }
 						</span>
+						@if (owedAfterLeaving(a.employeeId)) {
+						<small class="d-block text-muted">{{ 'payroll_paid_over_has_left' | transloco }}</small>
+						}
 					</td>
 				</tr>
 				} @empty {

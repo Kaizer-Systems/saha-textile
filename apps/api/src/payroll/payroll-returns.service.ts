@@ -21,6 +21,7 @@ import type {
 import {
 	SALARY_HEADS,
 	GST_STATES,
+	broughtInMonths,
 	csvText,
 	ecrFile,
 	financialYearOf,
@@ -168,10 +169,19 @@ export class PayrollReturnsService {
 		if (!first) throw new NotFoundException(accountsRefusal('payslip_not_found'));
 		const year = financialYearOf(month);
 		const fyStart = `${year.slice(0, 4)}-04`;
-		const earlier = (await this.runs.list()).filter((r) => r.month >= fyStart && r.month < month);
+		const runs = await this.runs.list();
+		const earlier = runs.filter((r) => r.month >= fyStart && r.month < month);
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
 		// Owner lock (12 Dec 2026): the State its run saved, else its location's; never a fixed State.
 		const stateOfRow = await this.stateOfRows(rows);
+		// GL-1: the pay brought in from before the books start is part of the year to date.
+		const broughtIn = (employeeId: string) => {
+			const e = people.get(employeeId);
+			if (!e) return [];
+			return broughtInMonths(e, runs)
+				.filter((m) => m.month >= fyStart && m.month < month)
+				.map((m) => m.row);
+		};
 		const page = async (row: PayrollRow) => {
 			const state = stateOfRow(row);
 			// Locations brief §9b: a payslip prints the person's work location.
@@ -185,7 +195,10 @@ export class PayrollReturnsService {
 				month,
 				year,
 				row,
-				earlier: earlier.flatMap((r) => r.rows.filter((x) => x.employeeId === row.employeeId)),
+				earlier: [
+					...broughtIn(row.employeeId),
+					...earlier.flatMap((r) => r.rows.filter((x) => x.employeeId === row.employeeId)),
+				],
 				employee: people.get(row.employeeId) ?? null,
 				locationName: (await this.locations.get(row.locationId))?.name ?? '',
 				stateName: state ? (GST_STATES.find((s) => s.code === state)?.name ?? state) : '',

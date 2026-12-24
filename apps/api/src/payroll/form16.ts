@@ -10,9 +10,11 @@ import {
 	Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { Employee, Form16Year, PayrollRow, PayrollRun } from '@saha-textile/contracts';
+import type { Employee, Form16Year, PayrollRow } from '@saha-textile/contracts';
 import {
 	TDS_DUE_RULE_SET,
+	broughtInMonths,
+	daysOfMonth,
 	financialYearMonths,
 	financialYearOf,
 	grossFor,
@@ -37,11 +39,21 @@ import { NotPlaceBound } from '../locations/place.decorator';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
 
+/** The part of a year (its months) a person was employed: from joining, or the year's first day, to leaving or its last. */
+function employedInYear(e: Pick<Employee, 'joinedOn' | 'leftOn'>, months: readonly string[]) {
+	const first = `${months[0]}-01`;
+	const last = daysOfMonth(months.at(-1) as string).at(-1) as string;
+	return {
+		from: e.joinedOn > first ? e.joinedOn : first,
+		to: e.leftOn && e.leftOn < last ? e.leftOn : last,
+	};
+}
+
 /**
  * Revision 6, C6 (approved 2026-11-29): Form 16 Part B for a person and a year, worked out from the payroll as it was
  * posted: the year's salary and tax as the last month's run worked them, with every month's actual pay, and the TDS
- * deducted in each quarter. It can be made once the person's last month of the year (March, or the month they left) is
- * posted.
+ * deducted in each quarter. Pay brought in from before the books start is this employer's own and counts with it. It
+ * can be made once the person's last month of the year (March, or the month they left) is posted or brought in.
  */
 @Injectable()
 export class Form16Service {
@@ -62,14 +74,16 @@ export class Form16Service {
 		return found;
 	}
 
-	/** The posted or paid runs that paid the person. */
-	private async paid(employeeId: string): Promise<PayrollRun[]> {
-		return (await this.runs.list())
-			.filter(
-				(r) =>
-					(r.status === 'posted' || r.status === 'paid') && r.rows.some((x) => x.employeeId === employeeId),
-			)
-			.sort((a, b) => a.month.localeCompare(b.month));
+	/**
+	 * What this employer paid the person, month by month, oldest first: their rows of the posted and paid runs, and the
+	 * pay brought in from before the books start.
+	 */
+	private async paid(e: Employee): Promise<{ month: string; row: PayrollRow }[]> {
+		const runs = (await this.runs.list()).filter((r) => r.status === 'posted' || r.status === 'paid');
+		const rows = runs.flatMap((r) =>
+			r.rows.filter((x) => x.employeeId === e.id).map((row) => ({ month: r.month, row })),
+		);
+		return [...broughtInMonths(e, runs), ...rows].sort((a, b) => a.month.localeCompare(b.month));
 	}
 
 	/** The person's last month in a year: the year's last month, or the month they left when that falls in it. */
@@ -81,11 +95,11 @@ export class Form16Service {
 	/** The years whose Part B can be made, newest first, with the regime the last month used. */
 	async years(employeeId: string): Promise<Form16Year[]> {
 		const e = await this.employee(employeeId);
-		const runs = await this.paid(e.id);
-		const years = [...new Set(runs.map((r) => financialYearOf(r.month)))].sort().reverse();
+		const paid = await this.paid(e);
+		const years = [...new Set(paid.map((r) => financialYearOf(r.month)))].sort().reverse();
 		return years.flatMap((year) => {
 			const last = this.lastMonth(e, year);
-			const row = runs.find((r) => r.month === last)?.rows.find((x) => x.employeeId === e.id);
+			const row = paid.find((r) => r.month === last)?.row;
 			return row ? [{ year, regime: row.tax?.regime ?? e.taxRegime, lastMonth: last }] : [];
 		});
 	}
@@ -97,10 +111,9 @@ export class Form16Service {
 		const profile = await this.company.getProfile();
 		// V-06 (audit, 12 Dec 2026): a certificate of tax deducted names the deductor's TAN (s.203A); none without it.
 		if (!profile?.tan) throw new BadRequestException(accountsRefusal('form16_tan_missing'));
-		const runs = (await this.paid(e.id)).filter((r) => financialYearOf(r.month) === year);
-		// Every run here paid the person, and the last month's run is among them (the year is ready).
-		const rowOf = (run: PayrollRun) => run.rows.find((x) => x.employeeId === e.id) as PayrollRow;
-		const last = rowOf(runs.find((r) => r.month === ready.lastMonth) as PayrollRun);
+		const paid = (await this.paid(e)).filter((r) => financialYearOf(r.month) === year);
+		// The last month is among them (the year is ready).
+		const last = (paid.find((r) => r.month === ready.lastMonth) as { row: PayrollRow }).row;
 		const heads = last.headsPaise ?? {};
 		const month = {
 			grossPaise: grossFor('tds', last),
@@ -113,8 +126,9 @@ export class Form16Service {
 			employee: e,
 			month: ready.lastMonth,
 			ytd: yearToDate(
-				runs.filter((r) => r.month < ready.lastMonth),
+				[],
 				e.id,
+				paid.filter((r) => r.month < ready.lastMonth),
 			),
 			thisMonth: month,
 			fullMonth: month,
@@ -128,9 +142,7 @@ export class Form16Service {
 		const quarters = periods.map((q) => ({
 			from: q.from,
 			to: q.to,
-			paise: runs
-				.filter((r) => q.months.includes(r.month))
-				.reduce((sum, r) => sum + incomeTaxDeducted(rowOf(r)), 0),
+			paise: paid.filter((r) => q.months.includes(r.month)).reduce((sum, r) => sum + incomeTaxDeducted(r.row), 0),
 		}));
 		const declared = e.taxDeclarations.find((d) => d.year === year);
 		const data = form16Data({
@@ -144,6 +156,7 @@ export class Form16Service {
 			employee: e,
 			employer: { pan: profile.pan, tan: profile.tan },
 			year,
+			employed: employedInYear(e, months),
 			working: tax.working,
 			previousSalaryPaise: paise(declared?.previousSalaryINR ?? 0),
 			previousTdsPaise: paise(declared?.previousTdsINR ?? 0),

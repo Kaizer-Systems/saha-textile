@@ -334,8 +334,22 @@ export interface AdvanceMonth {
 const addMonth = (month: string) => nextMonthDay(month, 1).slice(0, 7);
 
 /**
+ * What a month's pay is asked to recover of an advance, a loan or money paid over: the monthly amount, or everything
+ * still due in the month the person leaves, since no later pay recovers it. The payroll takes no more of it than the
+ * limit on deductions leaves; what is left stays due from them.
+ */
+export function advanceAskedOf(
+	month: string,
+	person: { leftOn: string | null; perMonthPaise: number; duePaise: number },
+): number {
+	const last = person.leftOn?.slice(0, 7) === month;
+	return last ? person.duePaise : Math.min(person.perMonthPaise, person.duePaise);
+}
+
+/**
  * S9: an advance's schedule from the month it was first given: actual recoveries for months with a posted payroll,
- * then the monthly amount planned until nothing is left (at most five years ahead).
+ * then the monthly amount planned until nothing is left (at most five years ahead), or until the month the person
+ * leaves, which is asked for the whole of it.
  */
 export function advanceSchedule(input: {
 	given: readonly { month: string; paise: number }[];
@@ -343,8 +357,15 @@ export function advanceSchedule(input: {
 	/** The last month whose payroll is posted; later months are planned. */
 	postedThrough: string | null;
 	perMonthPaise: number;
+	leftOn?: string | null;
 }): AdvanceMonth[] {
 	if (!input.given.length) return [];
+	const leftOn = input.leftOn ?? null;
+	/** Nothing is planned after the month they leave: they are not paid again. */
+	const planned = (month: string, duePaise: number) =>
+		leftOn && month > leftOn.slice(0, 7)
+			? 0
+			: Math.max(0, advanceAskedOf(month, { leftOn, perMonthPaise: input.perMonthPaise, duePaise }));
 	const out: AdvanceMonth[] = [];
 	let left = 0;
 	let month = input.given.map((g) => g.month).sort()[0] as string;
@@ -352,9 +373,7 @@ export function advanceSchedule(input: {
 		const givenPaise = input.given.filter((g) => g.month === month).reduce((sum, g) => sum + g.paise, 0);
 		left += givenPaise;
 		const posted = input.postedThrough !== null && month <= input.postedThrough;
-		const recoveredPaise = posted
-			? (input.recovered[month] ?? 0)
-			: Math.max(0, Math.min(left, input.perMonthPaise));
+		const recoveredPaise = posted ? (input.recovered[month] ?? 0) : planned(month, left);
 		left -= recoveredPaise;
 		const how = !recoveredPaise ? 'none' : posted ? 'payroll' : 'planned';
 		out.push({ month, givenPaise, recoveredPaise, leftPaise: left, how });

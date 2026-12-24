@@ -122,6 +122,65 @@ export const OpeningLeave = z.object({
 });
 export type OpeningLeave = z.infer<typeof OpeningLeave>;
 
+/**
+ * GL-1: one month a person was paid by this company before these books start, from the payroll kept then: the salary
+ * heads earned, what was deducted, the days paid, and the month's bonus wages with the bonus provided on them (it is in
+ * the opening balance of Bonus payable). Rupees.
+ */
+export const OpeningPayMonth = z
+	.object({
+		month: YearMonth,
+		heads: SalaryStructureWrite,
+		paidDays: z.number().min(0).max(31),
+		pfINR: Rupees.default(0),
+		esiINR: Rupees.default(0),
+		ptINR: Rupees.default(0),
+		tdsINR: Rupees.default(0),
+		bonusWagesINR: Rupees.default(0),
+		bonusProvidedINR: Rupees.default(0),
+	})
+	.refine(
+		(m) =>
+			m.pfINR + m.esiINR + m.ptINR + m.tdsINR <=
+			Object.values(m.heads).reduce((sum, head) => sum + head, 0) + 0.005,
+		{ message: 'opening_pay_over_gross', path: ['tdsINR'] },
+	);
+export type OpeningPayMonth = z.infer<typeof OpeningPayMonth>;
+
+/**
+ * GL-1: what this company paid a person earlier in the financial year its books start in, month by month. It is this
+ * employer's own pay: the year's tax, the TDS still to deduct, Form 16 and the year's bonus count it with the payrolls
+ * run here; a tax declaration's previous employer stays for a real earlier employer. `note` says where it came from.
+ */
+export const OpeningPay = z.object({
+	/** The financial year, `2026-27`. */
+	year: z.string().regex(/^\d{4}-\d{2}$/),
+	months: z
+		.array(OpeningPayMonth)
+		.min(1)
+		.max(12)
+		.refine((months) => new Set(months.map((m) => m.month)).size === months.length, {
+			message: 'opening_pay_month_twice',
+		}),
+	note: z.string().trim().min(3).max(300),
+});
+export type OpeningPay = z.infer<typeof OpeningPay>;
+
+/**
+ * GL-1: what the employee form asks for: the months of the year before the books start (none when they start with the
+ * year, or when the day is not set), and the check against the opening balances: what is brought in for everyone, beside
+ * Salaries and wages and TDS payable as they stood the day before the books start.
+ */
+export const OpeningPaySetup = z.object({
+	booksStartOn: IsoDate.nullable(),
+	year: z.string().nullable(),
+	months: z.array(YearMonth),
+	broughtIn: z.object({ people: z.number().int(), grossPaise: z.number().int(), tdsPaise: z.number().int() }),
+	/** Null for someone who may not see the books. */
+	books: z.object({ salariesPaise: z.number().int(), tdsPayablePaise: z.number().int() }).nullable(),
+});
+export type OpeningPaySetup = z.infer<typeof OpeningPaySetup>;
+
 const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 /** Brief 26 PN2: a person's own shift, when it differs from their store's (a night shift crosses midnight). */
@@ -201,6 +260,8 @@ export const EmployeeWrite = z.object({
 	penaltySet: z.string().trim().max(8).nullable().optional(),
 	/** OB1, OB2: leave on the day the person was added, per type. */
 	openingLeave: z.array(OpeningLeave).max(20).optional(),
+	/** GL-1: pay from this company before these books start, for the year they start in. */
+	openingPay: z.array(OpeningPay).max(5).optional(),
 	/** An advance still to be recovered, and how much a month (S9). */
 	advanceDueINR: z.number().nonnegative().default(0),
 	advancePerMonthINR: z.number().nonnegative().default(0),
@@ -753,6 +814,12 @@ export const PayrollRow = z.object({
 	lwfEmployeePaise: z.number().int().optional(),
 	lwfEmployerPaise: z.number().int().optional(),
 	gratuityPaise: z.number().int().optional(),
+	/**
+	 * Employed for part of the month only: the day they joined, or left, inside it (null for the end that is outside),
+	 * so the run says whose pay is for part of the month. A copy of the employee's dates: read again each time the
+	 * draft is prepared, kept as prepared after.
+	 */
+	employed: z.object({ joinedOn: IsoDate.nullable(), leftOn: IsoDate.nullable() }).optional(),
 	/** S6: each head paid for the days worked, kept so a reprint never changes. */
 	headsPaise: z.record(z.string(), z.number().int()).optional(),
 	/**

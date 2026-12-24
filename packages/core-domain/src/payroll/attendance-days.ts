@@ -64,6 +64,17 @@ export function daysOnRoll(month: string, roll: { joinedOn: string; leftOn: stri
 	return daysOfMonth(month).filter((day) => employedOn(day, roll)).length;
 }
 
+/** The ends of a person's employment that fall inside a month, or null when they were employed all of it. */
+export function partOfMonth(
+	month: string,
+	roll: { joinedOn: string; leftOn: string | null },
+): { joinedOn: string | null; leftOn: string | null } | null {
+	const days = daysOfMonth(month);
+	const joinedOn = days.slice(1).includes(roll.joinedOn) ? roll.joinedOn : null;
+	const leftOn = roll.leftOn && days.slice(0, -1).includes(roll.leftOn) ? roll.leftOn : null;
+	return joinedOn || leftOn ? { joinedOn, leftOn } : null;
+}
+
 export interface StoreCalendar {
 	/** The store's weekly offs in the month. */
 	offDays: string[];

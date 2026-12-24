@@ -739,6 +739,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 				employee: { name: 'Asha Basu', code: 'EMP-0001', designation: 'Store manager', pan: 'ABCPB1234K' },
 				employer: { pan: 'DBYPS6736R', tan: 'CALK12345E' },
 				year: '2026-27',
+				employed: { from: '2026-04-01', to: '2027-03-31' },
 				working: {
 					regime: 'old',
 					salaryPaise: 180_000_000,

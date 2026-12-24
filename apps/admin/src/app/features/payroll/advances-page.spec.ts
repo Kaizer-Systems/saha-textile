@@ -89,7 +89,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { employeeId?: st
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
-				useValue: { permissions: signal(options.permissions ?? ['accounts.index', 'accounts.post']) },
+				useValue: { permissions: signal(options.permissions ?? ['payroll.index', 'payroll.post']) },
 			},
 			{
 				provide: ActivatedRoute,
@@ -136,7 +136,8 @@ const enter = (control: HTMLElement | null, value: string) => {
 	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 };
 const giveButton = (fixture: { nativeElement: HTMLElement }) =>
-	all(fixture, 'button').find((b) => !b.closest('table')) as HTMLButtonElement | undefined;
+	all(fixture, 'button').find((b) => b.textContent?.trim() === 'payroll_give_advance') as
+		HTMLButtonElement | undefined;
 
 describe('an advance’s state', () => {
 	it('is being recovered while something is left, and recovered once nothing is', () => {
@@ -180,6 +181,47 @@ describe('one person’s schedule', () => {
 		expect(rows[1]?.textContent).toContain('payroll_how_payroll');
 		expect(rows[2]?.textContent).toContain('payroll_how_planned');
 		expect(all(fixture, 'a[href="/payroll/advances"]')).toHaveLength(1);
+	});
+});
+
+describe('someone who has left and still owes', () => {
+	const LEFT = { id: 'e1', name: 'Asha Das', leftOn: '2026-10-20', advanceDueINR: 2_500, version: 7 };
+
+	it('says so on their page, and receives it back or writes it off instead of giving another', async () => {
+		const settleOverpayment = vi.fn((_id: string, _write: unknown) => of(SCHEDULE));
+		const { fixture, page, notifier } = await advances(
+			{ employees: vi.fn(() => of([LEFT])), settleOverpayment },
+			{ employeeId: 'e1' },
+		);
+		expect(fixture.nativeElement.querySelector('#adv_left_owing')?.textContent).toContain('payroll_left_owing');
+		expect(giveButton(fixture)).toBeUndefined();
+		(fixture.nativeElement.querySelector('#adv_settle') as HTMLButtonElement).click();
+		expect(page.settling()).toMatchObject({ employeeId: 'e1', name: 'Asha Das' });
+		expect(page.settle().amountINR).toBe(2_500);
+		page.patchSettle({ how: 'written_off', reason: 'Not traceable' });
+		await page.saveSettle();
+		expect(settleOverpayment).toHaveBeenCalledWith(
+			'e1',
+			expect.objectContaining({
+				how: 'written_off',
+				amountINR: 2_500,
+				ledgerId: null,
+				reason: 'Not traceable',
+				version: 7,
+			}),
+		);
+		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_paid_over_settled');
+	});
+
+	it('is marked in the list; someone who left owing nothing is not, and is given no more', async () => {
+		const list = await advances({ employees: vi.fn(() => of([LEFT])) });
+		expect(all(list.fixture, 'tbody tr')[0]?.textContent).toContain('payroll_paid_over_has_left');
+		const clear = await advances(
+			{ employees: vi.fn(() => of([{ ...LEFT, advanceDueINR: 0 }])) },
+			{ employeeId: 'e1' },
+		);
+		expect(clear.fixture.nativeElement.querySelector('#adv_left_owing, #adv_settle')).toBeNull();
+		expect(giveButton(clear.fixture)).toBeUndefined();
 	});
 });
 
@@ -243,7 +285,7 @@ describe('giving an advance', () => {
 		page.patch({ employeeId: 'e1', amountINR: 100, ledgerId: 'hdfc' });
 		await page.give();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_advance_given');
-		const reader = await advances({}, { permissions: ['accounts.index'] });
+		const reader = await advances({}, { permissions: ['payroll.index'] });
 		expect(giveButton(reader.fixture)).toBeUndefined();
 	});
 

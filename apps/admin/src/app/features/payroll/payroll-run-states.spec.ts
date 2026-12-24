@@ -83,7 +83,7 @@ function mount(current: ReturnType<typeof run>) {
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: signal(['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post']),
+					permissions: signal(['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post']),
 				},
 			},
 		],
@@ -128,6 +128,26 @@ describe('the payroll run’s States (ST1)', () => {
 		expect(el(fixture, '#run_states_missing')?.classList.contains('alert-warning')).toBe(true);
 		expect(page.statesMissing(missing as unknown as PayrollRun)).toBe('Karnataka, 99');
 		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
+	});
+
+	it('holds a run that pays days before joining or after leaving, naming who, and marks part-month people', async () => {
+		const wrong = run({
+			rows: [
+				row('e1', { employed: { joinedOn: '2026-11-23', leftOn: null } }),
+				row('e2', { name: 'Rafiq Ali', employed: { joinedOn: null, leftOn: '2026-11-15' } }),
+			],
+			paidBeyondEmployment: ['e2', 'e_gone'],
+		});
+		const { fixture, page } = await opened(wrong);
+		expect(el(fixture, '#run_paid_beyond')?.textContent).toContain('payroll_run_paid_beyond');
+		expect(page.paidBeyond(wrong as unknown as PayrollRun)).toBe('Rafiq Ali');
+		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
+		expect(el<HTMLButtonElement>(fixture, '#run_publish')?.disabled).toBe(true);
+		const [joined, left] = bodyRows(fixture).map((r) => r.querySelector('small')?.textContent?.trim());
+		expect([joined, left]).toEqual(['payroll_joined_on', 'payroll_left_on']);
+		const right = await opened(run({ paidBeyondEmployment: [] }));
+		expect(el(right.fixture, '#run_paid_beyond')).toBeNull();
+		expect(bodyRows(right.fixture)[0]?.querySelector('small')).toBeNull();
 	});
 
 	it('names the schemes the law applies but Features has switched off, and still lets the run approve', async () => {

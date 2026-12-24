@@ -91,6 +91,7 @@ export class PayrollAdvancesService {
 			recovered,
 			postedThrough,
 			perMonthPaise: paise(employee.advancePerMonthINR),
+			leftOn: employee.leftOn ?? null,
 		});
 		return {
 			employeeId: employee.id,
@@ -244,8 +245,9 @@ export class PayrollAdvancesService {
 	}
 
 	/**
-	 * F-20: money paid over to someone who has left, settled: received back into a bank or cash, or written off with its
-	 * reason to "Salary overpaid, written off" (made at first use). Someone still on the roll repays through the payroll
+	 * F-20: what someone who has left still owes (money paid over, or an advance their last pay did not cover), settled:
+	 * received back into a bank or cash, or written off with its reason to "Salary overpaid, written off" (made at
+	 * first use). Someone still on the roll repays through the payroll
 	 * instead (`payroll_overpayment_on_roll`); never more than they still owe.
 	 */
 	async settleOverpayment(
@@ -278,7 +280,7 @@ export class PayrollAdvancesService {
 					{
 						kind: money ? 'receipt' : 'journal',
 						date: write.on,
-						narration: `${employee.name}: salary paid over ${money ? 'received back' : 'written off'} · ${write.reason}`,
+						narration: `${employee.name}: owed after leaving, ${money ? 'received back' : 'written off'} · ${write.reason}`,
 						source: { type: 'payrollOverpaymentSettle', id, number: null },
 						idempotencyKey: `payrollOverpaymentSettle:${id}`,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),

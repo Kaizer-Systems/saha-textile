@@ -27,7 +27,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const ALL = ['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post'];
+const ALL = ['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post'];
 
 const person = (employeeId: string, name: string, providedPaise: number, duePaise: number) => ({
 	employeeId,
@@ -190,7 +190,7 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 	});
 
 	it('offers paying only to someone who may post', async () => {
-		const { fixture } = await opened({}, ['accounts.index', 'accounts.edit']);
+		const { fixture } = await opened({}, ['payroll.index', 'payroll.edit']);
 		expect(el(fixture, '#run_bonus')).not.toBeNull();
 		expect(el(fixture, '#run_bonus_pay')).toBeNull();
 	});

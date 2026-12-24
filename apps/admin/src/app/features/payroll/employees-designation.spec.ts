@@ -79,7 +79,7 @@ async function employees() {
 				useValue: { list: vi.fn(() => of([{ id: 'l1', name: 'Barasat', active: true }])) },
 			},
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.edit']) } },
 			{
 				provide: NgbModal,
 				useValue: {

@@ -61,7 +61,7 @@ const person = (over: Record<string, unknown> = {}) =>
 	}) as unknown as EmployeeView;
 
 async function employees(
-	permissions = ['accounts.index', 'accounts.edit'],
+	permissions = ['payroll.index', 'payroll.edit'],
 	route?: unknown,
 	bare = false,
 	extra: { staff?: EmployeeView[]; gateway?: Record<string, unknown>; locations?: unknown[] } = {},
@@ -151,7 +151,7 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 	});
 
 	it('offers no Revise pay to someone who may not edit', async () => {
-		const { fixture } = await employees(['accounts.index']);
+		const { fixture } = await employees(['payroll.index']);
 		expect(fixture.nativeElement.querySelector('#emp_revise_e1')).toBeNull();
 	});
 
@@ -242,7 +242,7 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		});
 
 		it('offers no letter to someone who may not read the books', async () => {
-			const { fixture } = await employees(['accounts.edit'], undefined, false, { staff: [revised] });
+			const { fixture } = await employees(['payroll.edit'], undefined, false, { staff: [revised] });
 			expect(fixture.nativeElement.querySelector('#emp_letter_e1')).toBeNull();
 		});
 
@@ -587,9 +587,12 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			expect([document.querySelectorAll('.rev-test-modal').length, modal('#emp_no_login')]).toEqual([1, null]);
 		});
 
-		it('says nothing of a login on a new person’s form', async () => {
-			const { fixture, redraw } = await employees();
+		it('says it on a new person’s form too, until a login is picked there', async () => {
+			const { fixture, page, redraw } = await employees();
 			(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+			await redraw();
+			expect(modal('#emp_no_login')?.textContent?.trim()).toBe('payroll_emp_no_login');
+			page.patch({ userId: 'adm_7' });
 			await redraw();
 			expect([document.querySelectorAll('.rev-test-modal').length, modal('#emp_no_login')]).toEqual([1, null]);
 		});

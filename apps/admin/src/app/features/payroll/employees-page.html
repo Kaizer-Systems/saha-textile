@@ -879,6 +879,14 @@
 				</div>
 			</div>
 			<p class="help-text mt-1">{{ 'payroll_pt_person_help' | transloco }}</p>
+			<!-- GL-1: this company's own pay from before the books start, month by month. -->
+			<app-opening-pay-table
+				[setup]="openingPay.data() ?? null"
+				[joinedOn]="f.joinedOn"
+				[leftOn]="f.leftOn ?? null"
+				[value]="f.openingPay"
+				(valueChange)="patch({ openingPay: $event })"
+			/>
 			<h6 class="mt-4 mb-2">{{ 'payroll_tax_title' | transloco: { year: taxYear } }}</h6>
 			<div class="row g-3">
 				<div class="col-md-4">
@@ -1162,7 +1170,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="emp_save"
-				[disabled]="busy() || f.name.trim().length < 2 || !f.locationId"
+				[disabled]="busy() || f.name.trim().length < 2 || !f.locationId || !openingPayReady()"
 				(click)="save()"
 			>
 				{{ 'save' | transloco }}

@@ -3,6 +3,7 @@ export * from './payroll-statutory';
 export * from './state-rules';
 export { PAYROLL_STATES_2026 } from './pt-starting-sets';
 export * from './income-tax';
+export * from './opening-pay';
 export * from './bonus';
 export * from './commission-earning';
 export * from './leave';

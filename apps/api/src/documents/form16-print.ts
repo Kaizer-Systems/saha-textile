@@ -14,6 +14,8 @@ export interface Form16Input {
 	employee: Pick<Employee, 'name' | 'code' | 'designation' | 'pan'>;
 	employer: { pan: string | null; tan: string | null };
 	year: string;
+	/** The days of the year the person was employed here, joining to leaving: the period of employment it certifies. */
+	employed: { from: string; to: string };
 	working: TaxYearWorking;
 	previousSalaryPaise: number;
 	previousTdsPaise: number;
@@ -29,6 +31,14 @@ const money = (paise: number) =>
 /** A month by its name ("April"), as the calendar names it. */
 const monthName = (month: string) =>
 	new Date(`${month}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
+/** A day in full: "15 October 2026". */
+const dayWords = (day: string) =>
+	new Date(`${day}T00:00:00Z`).toLocaleString('en-GB', {
+		day: 'numeric',
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'UTC',
+	});
 /** A return period's words: "April to June", or one month's name. */
 const periodWords = (q: { from: string; to: string }) =>
 	q.from === q.to ? monthName(q.from) : `${monthName(q.from)} to ${monthName(q.to)}`;
@@ -46,6 +56,7 @@ export function form16Data(input: Form16Input): DocumentData {
 	const tds = input.quarters.reduce((sum, q) => sum + q.paise, 0) + input.previousTdsPaise;
 	const balance = w.taxPaise - tds;
 	const rows: Row[] = [
+		{ cells: { label: 'Employed here', value: `${dayWords(input.employed.from)} to ${dayWords(input.employed.to)}` } },
 		row('Gross salary', w.salaryPaise),
 		...(input.previousSalaryPaise ? [row('of which, from an earlier employer', input.previousSalaryPaise)] : []),
 		...less('house rent allowance exempt', w.hraExemptPaise),

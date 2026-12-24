@@ -218,6 +218,14 @@ export class PayrollRunPage {
 		return new Intl.ListFormat(lang, { type: 'conjunction' }).format(names);
 	}
 
+	/** F-20: the people a run pays for days before they joined or after they left, by name; it can't be approved. */
+	paidBeyond(run: PayrollRun): string {
+		const names = (run.paidBeyondEmployment ?? []).flatMap(
+			(id) => run.rows.find((row) => row.employeeId === id)?.name ?? [],
+		);
+		return new Intl.ListFormat(this.transloco.getActiveLang(), { type: 'conjunction' }).format(names);
+	}
+
 	/** ST1: the States on the run with no payroll rules yet, by name. */
 	statesMissing(run: PayrollRun): string {
 		return (run.statesMissing ?? []).map(stateName).join(', ');

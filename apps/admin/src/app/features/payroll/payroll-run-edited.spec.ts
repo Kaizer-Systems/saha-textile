@@ -51,7 +51,7 @@ const run = (over: Record<string, unknown> = {}) => ({
 
 function mount(
 	current: ReturnType<typeof run>,
-	permissions = ['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post'],
+	permissions = ['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post'],
 ) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -145,7 +145,7 @@ describe('an edited payslip on the run (PE1)', () => {
 	it('offers no Edit on a run past draft, nor to someone who may not edit', async () => {
 		const approved = await opened(run({ ...edited(), status: 'approved' }));
 		expect(el(approved.fixture, '#run_edit_e1')).toBeNull();
-		const viewer = await opened(edited(), ['accounts.index']);
+		const viewer = await opened(edited(), ['payroll.index']);
 		expect(el(viewer.fixture, '#run_edit_e1')).toBeNull();
 	});
 });

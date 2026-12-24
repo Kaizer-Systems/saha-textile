@@ -33,7 +33,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const ALL = ['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post'];
+const ALL = ['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post'];
 
 const row = (employeeId: string, over: Record<string, unknown> = {}) => ({
 	employeeId,
@@ -245,10 +245,10 @@ describe('the payroll run page (S5)', () => {
 		expect(page.day('2026-12-01T05:30:00.000Z')).toBeTruthy();
 	});
 
-	it('cannot approve a draft with no one on it, nor without accounts.lock', async () => {
+	it('cannot approve a draft with no one on it, nor without payroll.approve', async () => {
 		const empty = await payroll({ run: vi.fn(() => of(run('draft', { rows: [] }))) });
 		expect((el(empty.fixture, '#run_approve') as HTMLButtonElement).disabled).toBe(true);
-		const accountant = await payroll({}, { permissions: ['accounts.index', 'accounts.edit', 'accounts.post'] });
+		const accountant = await payroll({}, { permissions: ['payroll.index', 'payroll.edit', 'payroll.post'] });
 		expect(el(accountant.fixture, '#run_approve')).toBeNull();
 	});
 

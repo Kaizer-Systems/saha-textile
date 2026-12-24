@@ -134,6 +134,7 @@ describe('people paid for days they were not employed (F-20)', () => {
 				narration: 'Paid over to Sumon for 2027-04, to recover: Paid 30 days, joined on the 23rd',
 				source: { type: 'payrollOverpayment', id: 'adv_over_2027-04_emp_new', number: null },
 				idempotencyKey: 'payrollOverpayment:adv_over_2027-04_emp_new',
+				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { id: 'led_staff_advance' }, locationId: 'loc_shop', debitPaise: 6_000_00 },
 					{ ledger: { id: 'led_salaries' }, locationId: 'loc_shop', creditPaise: 6_000_00 },
@@ -224,7 +225,7 @@ describe('settling what someone who has left owes (F-20)', () => {
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			kind: 'receipt',
 			date: '2027-04-08',
-			narration: 'Ritu: salary paid over received back · Repaid by bank transfer',
+			narration: 'Ritu: owed after leaving, received back · Repaid by bank transfer',
 			lines: [
 				{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', debitPaise: 20_000_00 },
 				{ ledger: { id: 'led_staff_advance' }, locationId: 'loc_bar', creditPaise: 20_000_00 },
@@ -259,7 +260,7 @@ describe('settling what someone who has left owes (F-20)', () => {
 		);
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			kind: 'journal',
-			narration: 'Ritu: salary paid over written off · Not traceable',
+			narration: 'Ritu: owed after leaving, written off · Not traceable',
 		});
 		expect(people.get('emp_e003')?.advanceDueINR).toBe(0);
 	});

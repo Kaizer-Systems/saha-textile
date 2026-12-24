@@ -20,6 +20,7 @@ export type SetupCheck =
 	| 'opening_numbers_not_confirmed'
 	| 'books_start_not_set'
 	| 'books_start_not_confirmed'
+	| 'opening_pay_missing'
 	| 'tax_invoices_off';
 
 export interface SetupFacts {
@@ -62,6 +63,12 @@ export interface SetupFacts {
 	 * day worked out from the books, or set by bringing the books in, waits for that once). Left out: not asked here.
 	 */
 	booksStart?: { on: string | null; confirmed: boolean };
+	/**
+	 * Go-live (GL-1): how many people this company paid earlier in the financial year the books start in, whose pay and
+	 * TDS of those months are not brought in: this year's tax, Form 16 and bonus are short of them until they are. Asked
+	 * during that year only. Left out: not asked here.
+	 */
+	openingPayMissing?: { count: number; year: string };
 	/**
 	 * Owner, 23 Dec 2026 ("Tax invoices are obviously required"): a shop with an active GST registration and Settings ›
 	 * Features › Tax invoices still off cannot invoice, pack or sell at the counter. `registered`: the company has an
@@ -126,6 +133,13 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 			check: 'books_start_not_confirmed',
 			key: 'company',
 			params: { day: facts.booksStart.on },
+			recordId: null,
+		});
+	if (facts.openingPayMissing?.count)
+		items.push({
+			check: 'opening_pay_missing',
+			key: 'payroll',
+			params: { ...facts.openingPayMissing },
 			recordId: null,
 		});
 	if (facts.taxInvoices && facts.taxInvoices.registered && !facts.taxInvoices.on)

@@ -42,15 +42,22 @@ export class PayrollController {
 	@Post('employees')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollEmployeeCreate', summary: 'Add an employee' })
-	createEmployee(@Body(new ZodValidationPipe(EmployeeWrite)) body: EmployeeWrite) {
-		return this.payroll.createEmployee(body);
+	createEmployee(
+		@Body(new ZodValidationPipe(EmployeeWrite)) body: EmployeeWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.createEmployee(body, new Date(), principal);
 	}
 
 	@Put('employees/:id')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollEmployeeUpdate', summary: 'Change an employee (S3, S4)' })
-	updateEmployee(@Param('id') id: string, @Body(new ZodValidationPipe(EmployeeEdit)) body: EmployeeEdit) {
-		return this.payroll.updateEmployee(id, body);
+	updateEmployee(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(EmployeeEdit)) body: EmployeeEdit,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.updateEmployee(id, body, new Date(), principal);
 	}
 
 	@Get('employees/:id/income-tax/:month')

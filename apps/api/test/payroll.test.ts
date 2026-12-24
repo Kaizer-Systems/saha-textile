@@ -391,13 +391,13 @@ describe('attendance (S8)', () => {
 		// The sheet never takes the first lock (the daily attendance's, with its checks): nothing is saved.
 		const unlocked = build({ leaveRecord });
 		await expect(
-			unlocked.service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk, now),
+			unlocked.service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk),
 		).rejects.toMatchObject(refusal('attendance_lock_on_days'));
 		expect(unlocked.attendance.save).not.toHaveBeenCalled();
 		// A month the daily attendance locked, put right by someone who may change days: the answer says what differs.
 		const editor = { userId: 'adm_hr', permissions: ['payroll.edit', 'attendance.edit'] } as never;
 		const { service, attendance } = build({ leaveRecord, attendance: [lockedAttendance(rows)] });
-		const locked = await service.saveAttendance('2026-11', { rows, lock: false, version: 1 }, editor, now);
+		const locked = await service.saveAttendance('2026-11', { rows, lock: false, version: 1 }, editor);
 		expect(locked.leaveDifferences).toEqual([
 			{ employeeId: 'emp_meera', paidDays: 30, expectedPaidDays: 28, leaveTaken: 0, expectedLeaveTaken: 2 },
 			{ employeeId: 'emp_rahul', paidDays: 0, expectedPaidDays: 0, leaveTaken: 1, expectedLeaveTaken: 0 },
@@ -409,19 +409,19 @@ describe('attendance (S8)', () => {
 	it('saves it first, then over its version, and never takes the first lock', async () => {
 		const { service, attendance } = build();
 		const rows = [{ employeeId: 'emp_meera', paidDays: 30, leaveTaken: 0, note: '' }];
-		const first = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk, now);
+		const first = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk);
 		expect(attendance.save).toHaveBeenLastCalledWith(
 			expect.objectContaining({ lockedAt: null, lockedBy: null, version: 0 }),
 			null,
 		);
 		expect(first.version).toBe(0);
-		const again = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk, now);
+		const again = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk);
 		expect(attendance.save).toHaveBeenLastCalledWith(expect.anything(), 0);
 		expect(again).toMatchObject({ lockedAt: null, lockedBy: null, daysInMonth: 30, version: 1 });
 		// Locking is the daily attendance's: asked for here it is refused, whoever asks, and nothing more is saved.
 		for (const who of [clerk, undefined])
 			await expect(
-				service.saveAttendance('2026-11', { rows, lock: true, version: 1 }, who, now),
+				service.saveAttendance('2026-11', { rows, lock: true, version: 1 }, who),
 			).rejects.toMatchObject(refusal('attendance_lock_on_days'));
 		expect(attendance.save).toHaveBeenCalledTimes(2);
 	});
@@ -430,7 +430,7 @@ describe('attendance (S8)', () => {
 		const editor = { userId: 'adm_hr', permissions: ['accounts.edit', 'attendance.edit'] } as never;
 		const rows = [{ employeeId: 'emp_meera', paidDays: 29, leaveTaken: 1, note: 'LOP 1' }];
 		const write = { rows, lock: false, version: 1 };
-		const put = await build({ attendance: [S5_ATTENDANCE] }).service.saveAttendance('2026-11', write, editor, now);
+		const put = await build({ attendance: [S5_ATTENDANCE] }).service.saveAttendance('2026-11', write, editor);
 		expect(put).toMatchObject({ lockedAt: at, lockedBy: 'adm_clerk', rows });
 		expect(put.leaveDifferences).toEqual([
 			{ employeeId: 'emp_meera', paidDays: 29, expectedPaidDays: 30, leaveTaken: 1, expectedLeaveTaken: 0 },

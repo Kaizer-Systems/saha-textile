@@ -26,6 +26,7 @@ import type {
 	PayrollPostingUndo,
 } from '@saha-textile/contracts';
 import {
+	advanceAskedOf,
 	ageBand,
 	arrearsDue,
 	extraDayPaise,
@@ -38,6 +39,7 @@ import {
 	bonusDue,
 	bonusOn,
 	bonusWages,
+	broughtInMonths,
 	CODE_WAGE_HEADS,
 	codeWages,
 	commissionEarning,
@@ -51,6 +53,7 @@ import {
 	monthPay,
 	monthlyTds,
 	monthsAfter,
+	partOfMonth,
 	payslipHeads,
 	proofDue,
 	taxForYear,
@@ -71,6 +74,7 @@ import {
 	settleCommissionRun,
 	wagesWithCommission,
 	type AttendanceRepository,
+	type BroughtInMonth,
 	type CommissionRunPlan,
 	type CompanyRepository,
 	type SwitchedScheme,
@@ -107,6 +111,7 @@ import { TdsService } from '../ledger/tds.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { isCashOrBank } from './money-ledger';
+import { OpeningPayService } from './opening-pay';
 import { PayrollRulesService } from './payroll-rules.service';
 import { applyEdits } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
@@ -189,6 +194,10 @@ export async function payrollLedger(
 	return (await ledger.addLedger(write, by, role ? [role] : [])).id;
 }
 
+/** The brought-in months from one month up to another (not counted). */
+const between = (months: readonly BroughtInMonth[], from: string, before: string) =>
+	months.filter((m) => m.month >= from && m.month < before);
+
 /** One person's pay so far in the financial year, from the runs before this month (TX). */
 export interface YearToDate {
 	grossPaise: number;
@@ -199,9 +208,15 @@ export interface YearToDate {
 	basicDaPaise: number;
 }
 
-export function yearToDate(runs: readonly PayrollRun[], employeeId: string): YearToDate {
+/** GL-1: `broughtIn` is what this company paid them earlier in the year, before the books start: its own pay as well. */
+export function yearToDate(
+	runs: readonly PayrollRun[],
+	employeeId: string,
+	broughtIn: readonly BroughtInMonth[] = [],
+): YearToDate {
 	const out: YearToDate = { grossPaise: 0, tdsPaise: 0, pfPaise: 0, ptPaise: 0, hraPaise: 0, basicDaPaise: 0 };
-	for (const row of runs.flatMap((r) => r.rows).filter((r) => r.employeeId === employeeId)) {
+	const paid = runs.flatMap((r) => r.rows).filter((r) => r.employeeId === employeeId);
+	for (const row of [...broughtIn.map((b) => b.row), ...paid]) {
 		// Sales commission is salary for TDS only when the payroll rules of its month count it (CA X1.2).
 		out.grossPaise += grossFor('tds', row);
 		// Tax taken beside the TDS line (a tax adjustment added to a payslip) is tax deducted so far as well.
@@ -344,6 +359,9 @@ export class PayrollService {
 		@Optional()
 		@Inject(TdsService)
 		private readonly salaryTds: Pick<TdsService, 'salaryTdsPaid'> | null = null,
+		/** GL-1: checks and logs a person's pay from before the books start when their record is saved. */
+		@Inject(OpeningPayService)
+		private readonly openingPay: Pick<OpeningPayService, 'check' | 'log'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -425,8 +443,13 @@ export class PayrollService {
 		if (taken) throw new ConflictException(accountsRefusal('employee_login_taken'));
 	}
 
-	async createEmployee(write: EmployeeWrite, now = new Date()): Promise<Employee> {
+	async createEmployee(
+		write: EmployeeWrite,
+		now = new Date(),
+		principal?: AuthenticatedPrincipal,
+	): Promise<Employee> {
 		await this.loginFree(write.userId, null);
+		await this.openingPay?.check(null, write, principal);
 		const employee: Employee = {
 			...write,
 			ptState: await this.stateOfWork(write.locationId, write.ptState),
@@ -436,17 +459,24 @@ export class PayrollService {
 			version: 0,
 		};
 		await this.keyed(() => this.employees.insert(employee));
+		await this.openingPay?.log(null, employee, principal, now);
 		return employee;
 	}
 
 	/** A masked number sent back unchanged keeps the stored one. */
-	async updateEmployee(id: string, edit: EmployeeEdit, now = new Date()): Promise<Employee> {
+	async updateEmployee(
+		id: string,
+		edit: EmployeeEdit,
+		now = new Date(),
+		principal?: AuthenticatedPrincipal,
+	): Promise<Employee> {
 		const current = await this.employee(id);
 		const { version, ...write } = edit;
 		await this.loginFree(write.userId, id);
+		await this.openingPay?.check(current, write, principal);
 		const keep = (sent: string, stored: string) => (sent.startsWith('••••') ? stored : sent);
 		const ptState = await this.stateOfWork(write.locationId, write.ptState ?? current.ptState);
-		return this.keyed(() =>
+		const saved = await this.keyed(() =>
 			this.employees.save(
 				{
 					...current,
@@ -459,6 +489,8 @@ export class PayrollService {
 				version,
 			),
 		);
+		await this.openingPay?.log(current, saved, principal, now);
+		return saved;
 	}
 
 	/** Who is on the payroll in a month: joined by its end and not gone before it began. */
@@ -516,12 +548,7 @@ export class PayrollService {
 		});
 	}
 
-	async saveAttendance(
-		month: string,
-		write: AttendanceWrite,
-		principal: AuthenticatedPrincipal | undefined,
-		now = new Date(),
-	) {
+	async saveAttendance(month: string, write: AttendanceWrite, principal: AuthenticatedPrincipal | undefined) {
 		const before = await this.attendance.get(month);
 		if (before?.lockedAt) {
 			// AT-D2, as for the days themselves: a locked month changes only by someone with "attendance.edit" and only
@@ -582,7 +609,9 @@ export class PayrollService {
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const { pay: rules, states, incomeTax } = await this.rules.forMonth(month);
 		const fyStart = `${financialYearOf(month).slice(0, 4)}-04`;
-		const earlier = (await this.runs.list()).filter((r) => r.month >= fyStart && r.month < month);
+		const allRuns = await this.runs.list();
+		const earlier = allRuns.filter((r) => r.month >= fyStart && r.month < month);
+		const ytd = yearToDate(earlier, e.id, between(broughtInMonths(e, allRuns), fyStart, month));
 		const stateOf = new Map((await this.locations.list()).map((l) => [l.id, l.stateCode]));
 		const stateRules = stateRulesFor(states, stateOf.get(e.locationId) ?? e.ptState);
 		const structure = {
@@ -618,7 +647,7 @@ export class PayrollService {
 			const t = taxWorkingFor({
 				employee: e,
 				month,
-				ytd: yearToDate(earlier, e.id),
+				ytd,
 				thisMonth: full,
 				fullMonth: full,
 				rules: incomeTax,
@@ -629,7 +658,7 @@ export class PayrollService {
 		const chosen = taxWorkingFor({
 			employee: e,
 			month,
-			ytd: yearToDate(earlier, e.id),
+			ytd,
 			thisMonth: full,
 			fullMonth: full,
 			rules: incomeTax,
@@ -648,14 +677,21 @@ export class PayrollService {
 		};
 	}
 
+	/** The year's rows by month: its posted and paid runs, and the pay brought in from before the books start. */
+	private async bonusRows(year: string): Promise<{ month: string; row: PayrollRow }[]> {
+		const runs = (await this.runs.list()).filter((r) => r.status === 'posted' || r.status === 'paid');
+		const broughtIn = (await this.employees.list()).flatMap((e) => broughtInMonths(e, runs));
+		return [...broughtIn, ...runs.flatMap((r) => r.rows.map((row) => ({ month: r.month, row })))].filter(
+			(r) => financialYearOf(r.month) === year,
+		);
+	}
+
 	/** BN1: the year's bonus per covered person from its posted runs: wages, what was provided, what the Act asks. */
 	async bonusYear(year: string): Promise<BonusYear> {
-		const runs = (await this.runs.list()).filter(
-			(r) => financialYearOf(r.month) === year && (r.status === 'posted' || r.status === 'paid'),
-		);
+		const paidRows = await this.bonusRows(year);
 		const { bonus } = await this.rules.forMonth(`${Number(year.slice(0, 4)) + 1}-03`);
 		const people = new Map<string, BonusYearRow>();
-		for (const row of runs.flatMap((r) => r.rows)) {
+		for (const { row } of paidRows) {
 			const one = people.get(row.employeeId) ?? {
 				employeeId: row.employeeId,
 				name: row.name,
@@ -698,13 +734,10 @@ export class PayrollService {
 		if (!view.rows.length) throw refuse('bonus_nothing');
 		await this.paidFrom(write.bankLedgerId, write.paidOn, now);
 		const by = principal?.userId ?? null;
-		// Each person's last location in the year's posted or paid runs, as the year's bonus reads them.
-		const runs = (await this.runs.list()).filter(
-			(r) => financialYearOf(r.month) === year && (r.status === 'posted' || r.status === 'paid'),
-		);
+		// Each person's last location in the year's rows, as the year's bonus reads them.
 		const lastAt = new Map<string, string>();
-		for (const run of [...runs].sort((a, b) => a.month.localeCompare(b.month)))
-			for (const row of run.rows) lastAt.set(row.employeeId, row.locationId);
+		const oldestFirst = (await this.bonusRows(year)).sort((a, b) => a.month.localeCompare(b.month));
+		for (const { row } of oldestFirst) lastAt.set(row.employeeId, row.locationId);
 		const [expense, payable] = [await this.ledgerFor('bonus', by), await this.ledgerFor('bonusPayable', by)];
 		const lines = view.rows.flatMap((r) => {
 			const locationId = lastAt.get(r.employeeId) as string;
@@ -868,17 +901,24 @@ export class PayrollService {
 			const periodBefore = new Set(stateRules ? ptPeriodMonths(month, stateRules) : []);
 			periodBefore.delete(month);
 			// The pay professional tax is worked on: a month's Sales commission is in it only as that month's rules say.
-			const paidBefore = allRuns
-				.filter((r) => periodBefore.has(r.month))
-				.flatMap((r) => r.rows.filter((x) => x.employeeId === e.id))
-				.reduce((sum, x) => sum + grossFor('pt', x), 0);
+			const before = broughtInMonths(e, allRuns);
+			const paidBefore = [
+				...allRuns
+					.filter((r) => periodBefore.has(r.month))
+					.flatMap((r) => r.rows.filter((x) => x.employeeId === e.id)),
+				...before.filter((b) => periodBefore.has(b.month)).map((b) => b.row),
+			].reduce((sum, x) => sum + grossFor('pt', x), 0);
 			const leaving = e.leftOn?.slice(0, 7) === month;
 			const base = {
 				structure,
 				daysInMonth: attendance.daysInMonth,
 				pfOn: e.pfOn && !off.has('pf'),
 				esiOn: e.esiOn && !off.has('esi'),
-				advanceDuePaise: Math.min(paise(e.advancePerMonthINR), paise(e.advanceDueINR)),
+				advanceDuePaise: advanceAskedOf(month, {
+					leftOn: e.leftOn ?? null,
+					perMonthPaise: paise(e.advancePerMonthINR),
+					duePaise: paise(e.advanceDueINR),
+				}),
 				rules,
 				ptFor: (gross: number) =>
 					stateRules
@@ -932,7 +972,7 @@ export class PayrollService {
 			const tax = taxWorkingFor({
 				employee: e,
 				month,
-				ytd: yearToDate(earlier, e.id),
+				ytd: yearToDate(earlier, e.id, between(before, fyStart, month)),
 				thisMonth,
 				fullMonth: figures(attendance.daysInMonth),
 				rules: incomeTax,
@@ -973,6 +1013,7 @@ export class PayrollService {
 				lwf.employeePaise -
 				pay.advancePaise;
 			const settled = plan ? settleCommissionRun(plan, room) : null;
+			const part = partOfMonth(month, { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null });
 			const onPayslip =
 				!!plan && !!settled && (plan.duePaise > 0 || plan.takeBacks.length > 0 || plan.onHold.length > 0);
 			const made: PayrollRow = {
@@ -984,6 +1025,7 @@ export class PayrollService {
 				// runs' rows, read again each time the draft is prepared).
 				...(stateRules?.ptBasis === 'actual' && paidBefore ? { ptPeriodBeforePaise: paidBefore } : {}),
 				paidDays: a.paidDays,
+				...(part ? { employed: part } : {}),
 				...pay,
 				netPaise: pay.netPaise - lwf.employeePaise - (settled?.deductionPaise ?? 0),
 				lwfEmployeePaise: lwf.employeePaise,

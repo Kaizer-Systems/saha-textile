@@ -84,7 +84,7 @@ async function opened(gateway: Record<string, unknown> = {}) {
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of({ groups: [], ledgers: [] })) } },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index']) } },
 		],
 	});
 	const fixture = TestBed.createComponent(PayrollRunPage);

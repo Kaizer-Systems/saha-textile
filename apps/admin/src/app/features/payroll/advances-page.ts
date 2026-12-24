@@ -45,7 +45,8 @@ export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering
  * Advances and loans (accounts brief S9): everyone given an advance, and one person's schedule (each month's recovery,
  * actual from posted payrolls and planned after). Giving one pays it from cash or bank to Staff advance. Paid over
  * lists everyone a month already run paid for more days than they were employed: the money is recorded for recovery
- * (the payroll takes it back like an advance), and from someone who has left it is received back or written off.
+ * (the payroll takes it back like an advance). What someone who has left still owes, of either, is received back or
+ * written off: the last pay takes the whole balance within the limit on deductions, and nothing follows it.
  */
 @Component({
 	selector: 'app-advances-page',
@@ -99,7 +100,7 @@ export class AdvancesPage {
 	}));
 	readonly recording = signal<PayrollOverpayment | null>(null);
 	readonly record = signal({ amountINR: 0, perMonthINR: 0, note: '' });
-	readonly settling = signal<PayrollOverpayment | null>(null);
+	readonly settling = signal<Pick<PayrollOverpayment, 'employeeId' | 'name'> | null>(null);
 	readonly settle = signal({
 		how: 'collected' as 'collected' | 'written_off',
 		amountINR: 0,
@@ -121,10 +122,15 @@ export class AdvancesPage {
 		return this.employees.data()?.find((e) => e.id === employeeId) ?? null;
 	}
 
-	/** Someone who has left and still owes: their money is received back or written off, never recovered from pay. */
+	/** What someone who has left still owes (an advance, a loan or money paid over): received back or written off. */
+	owedAfterLeaving(employeeId: string): number {
+		const e = this.person(employeeId);
+		return e?.leftOn ? Math.round(e.advanceDueINR * 100) : 0;
+	}
+
+	/** The same for a row of money paid over, once it is recorded. */
 	owes(o: PayrollOverpayment): number {
-		const e = this.person(o.employeeId);
-		return e?.leftOn && o.recordedPaise !== null ? Math.round(e.advanceDueINR * 100) : 0;
+		return o.recordedPaise === null ? 0 : this.owedAfterLeaving(o.employeeId);
 	}
 
 	patchRecord(fields: Partial<ReturnType<AdvancesPage['record']>>): void {
@@ -141,9 +147,10 @@ export class AdvancesPage {
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
-	openSettle(template: TemplateRef<unknown>, o: PayrollOverpayment): void {
+	openSettle(template: TemplateRef<unknown>, o: Pick<PayrollOverpayment, 'employeeId' | 'name'>): void {
 		this.settling.set(o);
-		this.settle.set({ how: 'collected', amountINR: this.owes(o) / 100, on: istToday(), ledgerId: '', reason: '' });
+		const amountINR = this.owedAfterLeaving(o.employeeId) / 100;
+		this.settle.set({ how: 'collected', amountINR, on: istToday(), ledgerId: '', reason: '' });
 		this.modal = this.modals.open(template, { centered: true });
 	}
 

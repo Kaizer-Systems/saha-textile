@@ -27,6 +27,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { currentMonth } from './attendance-page';
+import { OpeningPayTable, openingPayKept, openingPayReady } from './opening-pay-table';
 import { inForce } from './payroll-rules-page';
 import { RevisePayPopup } from './revise-pay-popup';
 
@@ -176,6 +177,15 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		...(e.penaltySet !== undefined ? { penaltySet: e.penaltySet } : {}),
 		...(e.shiftKey ? { shiftKey: e.shiftKey } : {}),
 		...(e.openingLeave?.length ? { openingLeave: e.openingLeave.map((o) => ({ ...o })) } : {}),
+		// GL-1: pay from before the books start, carried as saved.
+		...(e.openingPay?.length
+			? {
+					openingPay: e.openingPay.map((o) => ({
+						...o,
+						months: o.months.map((m) => ({ ...m, heads: { ...m.heads } })),
+					})),
+				}
+			: {}),
 	};
 }
 
@@ -193,6 +203,7 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		HasPermissionDirective,
 		TitleCaseDirective,
 		Select2,
+		OpeningPayTable,
 	],
 	templateUrl: './employees-page.html',
 })
@@ -270,6 +281,13 @@ export class EmployeesPage {
 			}),
 		];
 	});
+	/** GL-1: the months before the books start to bring this company's own pay in for, read when the form is opened. */
+	readonly openingPay = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.openingPay,
+		queryFn: () => firstValueFrom(this.gateway.openingPay()),
+		enabled: this.formOpened(),
+	}));
+	readonly openingPayReady = computed(() => openingPayReady(this.form().openingPay));
 	/** TX1: this financial year, its declaration in the form, and the saved year worked both ways. */
 	readonly taxYear = yearOf(currentMonth());
 	readonly metroBefore = METRO_BEFORE;
@@ -746,12 +764,17 @@ export class EmployeesPage {
 		if (row) this.setOpening(key, 'credited', row.workedOut);
 	}
 
-	/** Every type's opening leave as shown, the untouched ones at their worked-out figures. */
+	/**
+	 * Every type's opening leave as shown, the untouched ones at their worked-out figures; and the pay from before the
+	 * books start, its empty months left out (sent whenever it was opened with some, so clearing it is saved too).
+	 */
 	private withOpening(): EmployeeWriteInput {
+		const { openingPay, ...rest } = this.form();
+		const form = openingPay ? { ...rest, openingPay: openingPayKept(openingPay) } : rest;
 		const rows = this.openingRows();
-		if (!rows.length) return this.form();
+		if (!rows.length) return form;
 		return {
-			...this.form(),
+			...form,
 			openingLeave: rows.map((r) => ({
 				typeKey: r.key,
 				asOf: r.asOf,

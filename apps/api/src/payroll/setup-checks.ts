@@ -2,7 +2,10 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
 import {
 	NumberingSettingsUnreadableError,
+	financialYearOf,
 	locationsNeedingBank,
+	monthsBeforeBooks,
+	openingPayMissing,
 	rowsNeedingBank,
 	setupItems,
 	type BankRepository,
@@ -49,6 +52,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	opening_numbers_not_confirmed: () => ['/setting/document-numbering'],
 	books_start_not_set: () => ['/setting/company'],
 	books_start_not_confirmed: () => ['/setting/company'],
+	opening_pay_missing: () => ['/payroll/employees'],
 	tax_invoices_off: () => ['/setting/features'],
 };
 
@@ -70,7 +74,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
  * order things were set up in: a location or store without a bank account, a store without its GST registration,
  * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, the
  * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, the
- * day the books start not set or not confirmed by a person, and Tax invoices still switched off in a shop that has an
+ * day the books start not set or not confirmed by a person, the pay of this year's months before the books start not
+ * brought in for someone, and Tax invoices still switched off in a shop that has an
  * active GST registration (owner, 23 Dec 2026).
  */
 @Injectable()
@@ -162,6 +167,10 @@ export class SetupChecksService {
 		const openingNumbersConfirmed = await this.openingNumbersConfirmed();
 		const taxInvoices = await this.taxInvoices();
 		const booksStart = await this.booksStart();
+		// GL-1: asked while the financial year the books start in runs; those months are part of its tax and Form 16.
+		const before = monthsBeforeBooks(booksStart?.on ?? null);
+		const payMissing = people.filter((e) => openingPayMissing(booksStart?.on ?? null, e)).length;
+		const askPay = before.year !== null && before.year === financialYearOf(today.slice(0, 7));
 		return setupItems({
 			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
 			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
@@ -182,6 +191,7 @@ export class SetupChecksService {
 			...(openingNumbersConfirmed === undefined ? {} : { openingNumbersConfirmed }),
 			...(taxInvoices === undefined ? {} : { taxInvoices }),
 			...(booksStart === undefined ? {} : { booksStart }),
+			...(askPay ? { openingPayMissing: { count: payMissing, year: before.year as string } } : {}),
 		});
 	}
 

@@ -26,6 +26,7 @@ import type {
 	IncrementRowPreview,
 	IncrementRowResult,
 	IncrementRowsInputValue,
+	OpeningPaySetup,
 	PayrollRulesVersion,
 	PayrollRulesWriteInput,
 	PayrollRun,
@@ -51,6 +52,7 @@ export const PAYROLL_KEYS = {
 	employees: ['payroll', 'employees'] as const,
 	logins: ['payroll', 'employees', 'logins'] as const,
 	overpayments: ['payroll', 'overpayments'] as const,
+	openingPay: ['payroll', 'opening-pay'] as const,
 	attendance: (month: string) => ['payroll', 'attendance', month] as const,
 	runs: ['payroll', 'runs'] as const,
 	run: (month: string) => ['payroll', 'run', month] as const,
@@ -78,6 +80,11 @@ export class PayrollGateway {
 	/** The logins an employee can be linked to, each with the employee it is linked to already (the form's Login list). */
 	employeeLogins(): Observable<EmployeeLoginChoice[]> {
 		return this.http.get<EmployeeLoginChoice[]>(this.api('employees/logins'), QUIET);
+	}
+
+	/** GL-1: the months before the books start to bring pay in for, and what is brought in beside the opening balances. */
+	openingPay(): Observable<OpeningPaySetup> {
+		return this.http.get<OpeningPaySetup>(this.api('opening-pay'), QUIET);
 	}
 
 	createEmployee(write: EmployeeWriteInput): Observable<EmployeeView> {

@@ -49,6 +49,7 @@ import { PayrollSetupController } from './payroll-setup.controller';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
 import { IncrementsController, IncrementsService } from './increments';
+import { OpeningPayController, OpeningPayService } from './opening-pay';
 import { PayrollDraftsService } from './payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from './payslip-edits';
 import { SetupChecksService } from './setup-checks';
@@ -92,6 +93,7 @@ export { employeeStoreFor };
 	controllers: [
 		PayrollController,
 		EmployeeLoginsController,
+		OpeningPayController,
 		PayrollSetupController,
 		AttendanceDaysController,
 		AttendanceCalendarsController,
@@ -106,6 +108,7 @@ export { employeeStoreFor };
 	],
 	providers: [
 		PayrollService,
+		OpeningPayService,
 		PayrollRulesService,
 		SalaryTemplatesService,
 		PayrollReturnsService,

@@ -55,7 +55,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="run_approve"
-				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || blocked(r)"
+				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || !!paidBeyond(r) || blocked(r)"
 				(click)="step(r, 'approved')"
 			>
 				{{ 'payroll_approve' | transloco }}
@@ -66,7 +66,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="run_publish"
-				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || blocked(r)"
+				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || !!paidBeyond(r) || blocked(r)"
 				(click)="publish(r)"
 			>
 				{{ 'pe_publish' | transloco }}
@@ -160,6 +160,20 @@
 			>
 				{{ 'payroll_state_missing' | transloco: { states: statesMissing(r) } }}
 			</div>
+			} @if (r && paidBeyond(r); as names) {
+			<!-- Paid for days before joining or after leaving: the run waits until the month's attendance is right. -->
+			<div
+				class="alert alert-warning"
+				id="run_paid_beyond"
+			>
+				{{ 'payroll_run_paid_beyond' | transloco: { names } }}
+				<a
+					routerLink="/payroll/attendance"
+					class="alert-link"
+				>
+					{{ 'payroll_attendance' | transloco }}
+				</a>
+			</div>
 			} @if (r?.schemesOff?.length) {
 			<!-- Owner, 2 Dec 2026: payroll follows the Feature switches; a switched-off scheme the law applies is named. -->
 			<div
@@ -214,6 +228,14 @@
 										>
 											{{ row.name }}
 										</a>
+										@if (row.employed; as e) {
+										<!-- Employed for a part of the month: the pay is for the days from joining to leaving. -->
+										<small class="d-block text-muted">
+											@if (e.joinedOn) { {{ 'payroll_joined_on' | transloco: { date:
+											day(e.joinedOn) } }} } @if (e.joinedOn && e.leftOn) { · } @if (e.leftOn) {
+											{{ 'payroll_left_on' | transloco: { date: day(e.leftOn) } }} }
+										</small>
+										}
 									</td>
 									<td class="text-nowrap">{{ locationName(row.locationId) }}</td>
 									<td class="text-nowrap">{{ row.stateCode ? stateName(row.stateCode) : '—' }}</td>

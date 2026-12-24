@@ -135,7 +135,7 @@ async function employees(gateway: Record<string, unknown> = {}) {
 				useValue: { list: vi.fn(() => of([{ id: 'l1', name: 'Barasat', active: true }])) },
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.edit']) } },
 			{
 				provide: NgbModal,
 				useValue: {

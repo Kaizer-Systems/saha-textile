@@ -109,7 +109,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { permissions?: s
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
-				useValue: { permissions: signal(options.permissions ?? ['accounts.index', 'accounts.edit']) },
+				useValue: { permissions: signal(options.permissions ?? ['payroll.index', 'payroll.edit']) },
 			},
 			{
 				provide: NgbModal,
@@ -208,7 +208,7 @@ describe('the employees page (S3)', () => {
 	it('says when there is no one, and offers no changes to someone who may not edit', async () => {
 		const empty = await employees({ employees: vi.fn(() => of([])) });
 		expect(el(empty.fixture, 'tbody td[colspan]')).not.toBeNull();
-		const reader = await employees({}, { permissions: ['accounts.index'] });
+		const reader = await employees({}, { permissions: ['payroll.index'] });
 		expect(el(reader.fixture, '#emp_add')).toBeNull();
 		expect(all(reader.fixture, 'button[title="edit"]')).toHaveLength(0);
 	});

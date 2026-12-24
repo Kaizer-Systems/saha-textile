@@ -100,7 +100,7 @@ async function opened(current: ReturnType<typeof run>, options: Options = {}) {
 				provide: AuthStore,
 				useValue: {
 					permissions: signal(
-						options.permissions ?? ['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post'],
+						options.permissions ?? ['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post'],
 					),
 				},
 			},
@@ -242,7 +242,7 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		expect(el<HTMLButtonElement>(empty.fixture, '#run_publish')?.disabled).toBe(true);
 		const missing = await opened(run({ statesMissing: ['27'] }));
 		expect(el<HTMLButtonElement>(missing.fixture, '#run_publish')?.disabled).toBe(true);
-		const editor = await opened(run(), { permissions: ['accounts.index', 'accounts.edit'] });
+		const editor = await opened(run(), { permissions: ['payroll.index', 'payroll.edit'] });
 		expect(el(editor.fixture, '#run_publish')).toBeNull();
 		const approved = await opened(run({ status: 'approved' }));
 		expect(el(approved.fixture, '#run_publish')).toBeNull();
@@ -320,10 +320,11 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		expect([notifier.showSuccess.mock.calls.length, page.busy()]).toEqual([0, false]);
 	});
 
-	it('offers Approve and Publish only to someone who may both lock and post, held while a payslip has a blocking check', async () => {
-		const lockOnly = await opened(run(), { permissions: ['accounts.index', 'accounts.lock'] });
-		expect([el(lockOnly.fixture, '#run_approve'), el(lockOnly.fixture, '#run_publish')]).toEqual([null, null]);
-		const postOnly = await opened(run(), { permissions: ['accounts.index', 'accounts.post'] });
+	it('offers Approve to who may approve, Publish to who may post as well, held while a payslip has a blocking check', async () => {
+		const approver = await opened(run(), { permissions: ['payroll.index', 'payroll.approve'] });
+		expect(el(approver.fixture, '#run_approve')).not.toBeNull();
+		expect(el(approver.fixture, '#run_publish')).toBeNull();
+		const postOnly = await opened(run(), { permissions: ['payroll.index', 'payroll.post'] });
 		expect([el(postOnly.fixture, '#run_approve'), el(postOnly.fixture, '#run_publish')]).toEqual([null, null]);
 		const checked = run({
 			rows: [

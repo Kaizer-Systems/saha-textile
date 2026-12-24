@@ -45,6 +45,7 @@ describe('the Part B print', () => {
 		employee: { name: 'Dev Roy', code: 'EMP-9', designation: 'Cashier', pan: 'ABCPR1234Z' },
 		employer: { pan: null, tan: null },
 		year: '2026-27',
+		employed: { from: '2026-04-01', to: '2027-03-31' },
 		previousSalaryPaise: 0,
 		previousTdsPaise: 0,
 		quarters: quarters(),
@@ -59,6 +60,7 @@ describe('the Part B print', () => {
 			quarters: quarters(100, 100, 100, 100),
 		});
 		expect(labels(data)).toEqual([
+			'Employed here',
 			'Gross salary',
 			'of which, from an earlier employer',
 			'Taxable income',
@@ -118,6 +120,8 @@ const employee = (patch: Record<string, unknown> = {}) => ({
 	pan: 'ABCPB1234A',
 	taxRegime: 'old',
 	dateOfBirth: '1985-06-12',
+	locationId: 'loc_1',
+	joinedOn: '2020-04-01',
 	leftOn: null,
 	taxDeclarations: [{ year: '2026-27', regime: 'old', previousSalaryINR: 1_000, previousTdsINR: 10, proof: {} }],
 	...patch,
@@ -186,6 +190,48 @@ describe('the years a person’s Part B can be made for', () => {
 });
 
 describe('making a Part B', () => {
+	it('counts pay brought in from before the books start as this employer’s own, by month and by quarter (GL-1)', async () => {
+		const month = (m: string, tdsINR: number) => ({
+			month: m,
+			heads: { basic: 50_000, da: 0, hra: 25_000, special: 25_000, conveyance: 0, other: 0 },
+			paidDays: 30,
+			pfINR: 0,
+			esiINR: 0,
+			ptINR: 200,
+			tdsINR,
+			bonusWagesINR: 0,
+			bonusProvidedINR: 0,
+		});
+		const openingPay = [
+			{ year: '2026-27', months: [month('2026-06', 900), month('2026-04', 700)], note: 'The old payroll' },
+		];
+		const { service, rendered } = build({
+			employee: employee({ joinedOn: '2026-04-10', leftOn: '2026-09-15', taxDeclarations: [], openingPay }),
+			// June was also run here: that run's row counts, and the month brought in for it does not.
+			runs: [run('2026-06'), run('2026-09')],
+		});
+		await service.pdf('emp_1', '2026-27');
+		const cells = Object.fromEntries(
+			((rendered[0]?.[1] as DocumentData).payTables?.taxWorking?.rows ?? []).map((r) => [
+				r.cells['label'],
+				r.cells['value'],
+			]),
+		);
+		expect(cells).toMatchObject({
+			'Employed here': '10 April 2026 to 15 September 2026',
+			'Gross salary': '₹3,00,000.00',
+			'TDS, April to June': '₹1,700.00',
+			'TDS, July to September': '₹1,000.00',
+			'TDS for the year': '₹2,700.00',
+		});
+		expect(Object.keys(cells)).not.toContain('of which, from an earlier employer');
+		// Left before these books began: their year is ready from the months brought in alone.
+		const left = build({
+			employee: employee({ leftOn: '2026-06-30', taxDeclarations: [], openingPay }),
+		});
+		expect(await left.service.years('emp_1')).toEqual([{ year: '2026-27', regime: 'old', lastMonth: '2026-06' }]);
+	});
+
 	it('works the year from every month paid, the TDS by quarter and the earlier employer’s figures', async () => {
 		const { service, rendered, sellerOf } = build({
 			runs: [
@@ -264,7 +310,7 @@ describe('making a Part B', () => {
 });
 
 describe('the Form 16 routes', () => {
-	it('hand each call to the service behind accounts.index, and send the PDF', async () => {
+	it('hand each call to the service behind payroll.index, and send the PDF', async () => {
 		const form16 = {
 			years: vi.fn(async () => 'years'),
 			pdf: vi.fn(async () => ({ fileName: 'f.pdf', data: new Uint8Array([37]) })),
@@ -287,6 +333,6 @@ describe('the Form 16 routes', () => {
 			true,
 		]);
 		const perm = (m: keyof Form16Controller) => new Reflector().get(PERMISSIONS_KEY, Form16Controller.prototype[m]);
-		expect([perm('years'), perm('pdf')]).toEqual([['accounts.index'], ['accounts.index']]);
+		expect([perm('years'), perm('pdf')]).toEqual([['payroll.index'], ['payroll.index']]);
 	});
 });

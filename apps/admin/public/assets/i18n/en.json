@@ -515,6 +515,8 @@
 	"store_front": "Store Front",
 	"themes": "Themes",
 	"theme_options": "Theme Options",
+	"theme_options_not_saved": "Nothing on this page is saved. These boxes came with the theme and hold its sample values; the shop does not read them.",
+	"settings_general_not_saved": "Only Online payment gateways is saved from this page. The other tabs came with the theme: nothing typed there is saved, and the shop does not read it.",
 	"settings": "Settings",
 	"create": "Create",
 	"show": "Show",

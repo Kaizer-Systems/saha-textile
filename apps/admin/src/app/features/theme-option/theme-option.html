@@ -7,6 +7,13 @@
 		[formGroup]="form"
 		(ngSubmit)="submit()"
 	>
+		<div
+			class="alert alert-warning"
+			id="theme_options_not_saved"
+			role="status"
+		>
+			{{ 'theme_options_not_saved' | transloco }}
+		</div>
 		<div class="vertical-tabs">
 			<div class="row">
 				<div class="col-xl-3 col-lg-4">
@@ -2855,6 +2862,7 @@
 		</div>
 		<app-button
 			[id]="'theme-option'"
+			[disabled]="true"
 			*hasPermission="'theme_option.edit'"
 		>
 			{{ 'submit' | transloco }}

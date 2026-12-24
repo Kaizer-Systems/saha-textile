@@ -151,14 +151,16 @@ wave_stage() {
 }
 
 # A standby has copied the main (Redis with standbys, owner pick R3-D a): its replication link is up, within
-# HEALTH_TIMEOUT seconds. The main itself has nothing to copy.
+# HEALTH_TIMEOUT seconds. The main itself has nothing to copy, whichever copy that is now: one that the layout starts as
+# a standby is a standby from its first moment, and says it is the master only once the Sentinels have made it the main.
 redis_synced() {
-	local deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180}))
+	local said deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180}))
 	[[ "$(layout_value "$RELEASE" REDIS_REPLICA)" == *--replicaof* ]] || return 0
 	while ((SECONDS < deadline)); do
-		compose_for "$RELEASE" exec -T redis sh -c \
+		said="$(compose_for "$RELEASE" exec -T redis sh -c \
 			'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning INFO replication' |
-			tr -d '\r' | grep -q '^master_link_status:up$' && return 0
+			tr -d '\r')" || said=''
+		if grep -qxE 'master_link_status:up|role:master' <<<"$said"; then return 0; fi
 		sleep 2
 	done
 	return 1
@@ -294,6 +296,11 @@ wave_live() {
 		ln -sfn "$(readlink "$CURRENT")" "$PREVIOUS"
 	fi
 	ln -sfn "$RELEASE" "$CURRENT"
+	# Every copy of Redis has its new password by now (this wave runs after every data wave).
+	if [[ -e "$DATA_BEFORE/redis-password" || -e "$DATA_BEFORE/redis-sentinel-password" ]]; then
+		sentinel_signs_in "$RELEASE" always ||
+			warn "Redis's Sentinel did not sign in with the new password: it tries again within ten minutes."
+	fi
 	# Only once live, as in deploy.sh: until then a server that stops comes back with the old release (bin/boot.sh).
 	rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 	rm -f "$SWITCHED"

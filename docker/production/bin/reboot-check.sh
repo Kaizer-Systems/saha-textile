@@ -26,6 +26,8 @@ RELEASE="${1:?Usage: reboot-check.sh <release-folder>}"
 # too old, or was never made, is reported the way a failed one is. Whatever it finds, the reboot rule below goes on.
 bash "$(dirname "${BASH_SOURCE[0]}")/backup-check.sh" "$RELEASE" || true
 [[ ! -f "$SAHA_TEXTILE_ROOT/status/last-boot-failed" ]] || bash "$(dirname "${BASH_SOURCE[0]}")/boot.sh" --check || true
+# Its Sentinel, where it has one, sees every copy of Redis (lib.sh).
+sentinel_signs_in "$RELEASE" if-down || say "Redis's Sentinel did not answer."
 FLAG="${REBOOT_FLAG:-/var/run/reboot-required}"
 WAIT_DAYS=7
 SLOT_MINUTES=20

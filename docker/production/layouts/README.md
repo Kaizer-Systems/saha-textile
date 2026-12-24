@@ -92,7 +92,12 @@ standby within 30 seconds, and the apps follow it.
   restarts. A deploy restarts no running data service, and the waves go one server at a time under the change lock.
 - **Secrets.** The Sentinel's password comes from `/api REDIS_SENTINEL_PASSWORD` into `secrets/redis-sentinel-password` on
   the Sentinels' servers; a layout with standbys and no such password is refused. Changing the Redis password also
-  changes the standbys' `masterauth`; the Sentinels' `auth-pass` and the Sentinel password itself are changed by hand over SSH (`docs/deployment/deploy-and-recovery.md`, "Redis Sentinels: the two steps done by hand").
+  changes the standbys' `masterauth`, and once the release is live each Sentinel signs in to every copy with the new one.
+  The Sentinel password changes with a restart of each Sentinel in its server's data wave: a Sentinel takes its passwords
+  from the server's files at every start. Every ten minutes a Sentinel that holds a copy for down signs in again
+  (`bin/reboot-check.sh`). Change the two passwords in two deploys: with three copies of Redis and the third one leading,
+  one deploy for both can make the Sentinels move the main while the passwords change.
+- **After a failure** the promoted standby stays the main; nothing moves it back, and deploys go on as before.
 - **Memory.** A standby is counted like the main; a Sentinel 16 MB.
 - **Backups.** The nightly Redis backup reads the main only: a server whose Redis is a standby saves no Redis.
 - Several Redis copies never move with the move action: add a standby on the new server, then remove the old one.

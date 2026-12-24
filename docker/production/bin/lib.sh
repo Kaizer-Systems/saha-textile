@@ -598,7 +598,7 @@ ensure_layout_search_key() {
 DATA_SECRET_FILES='mongo-keyfile mongo-root-username mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml'
 DATA_SECRETS="$SAHA_TEXTILE_ROOT/data-secrets"
 # The order changes are made in: the administrator first, because every later step logs in with it.
-ROTATION_ORDER='mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml mongo-keyfile'
+ROTATION_ORDER='mongo-root-password mongo-app-password mongo-monitor-password redis-password redis-sentinel-password meilisearch.toml mongo-keyfile'
 
 # ---- Who may read each secret file ----------------------------------------------------------------
 # Compose mounts a secret as the file itself (outside swarm its uid and mode settings do nothing), and the scaler its
@@ -696,6 +696,31 @@ change_redis_password() {
 	' <"$current"
 }
 
+# True when <release> runs Redis on this server: one may hold the third Sentinel, with the password's file, and no Redis.
+redis_here() {
+	[[ "$(release_services "$1")" == *' redis '* ]]
+}
+
+# This server's Sentinel signs in again to every Redis copy, with the password in the server's file. <when> `always`, or
+# `if-down`: only when it holds a copy for down. A Sentinel keeps the links it has when a password changes, so it goes on
+# watching; but one it opens with another password than the copy has then is refused for as long as it stays open, and
+# that copy is neither a standby nor a main to it. So it signs in once every copy has the new password (deploy-wave.sh
+# live), and looks again every ten minutes (reboot-check.sh). Setting the password makes it open every link anew.
+sentinel_signs_in() {
+	local release="$1" when="$2"
+	[[ -n "$(layout_value "$release" SENTINEL_PORT)" ]] || return 0
+	exec_one "$release" redis-sentinel sh -c '
+		REDISCLI_AUTH="$(cat /run/secrets/redis-sentinel-password)"
+		export REDISCLI_AUTH
+		ask() { redis-cli -p "$SENTINEL_PORT" --no-auth-warning "$@"; }
+		if [ "$1" = if-down ]; then
+			seen="$(ask SENTINEL MASTER saha-textile && ask SENTINEL REPLICAS saha-textile)" || exit 1
+			printf "%s\n" "$seen" | tr "," "\n" | grep -qx s_down || exit 0
+		fi
+		printf "%s" "$(cat /run/secrets/sentinel-redis-password)" | ask -x SENTINEL SET saha-textile auth-pass | grep -qx OK
+	' sh "$when"
+}
+
 # Restarts one data service and waits until it is healthy again.
 restart_data_service() {
 	local release="$1" service="$2" container
@@ -721,8 +746,12 @@ rotate_data_secrets() {
 			say 'The database administrator password could not be changed.'
 			return 1
 		} ;;
-		redis-password) change_redis_password "$release" "$before/$name" || {
+		redis-password) if redis_here "$release" && ! change_redis_password "$release" "$before/$name"; then
 			say 'The Redis password could not be changed.'
+			return 1
+		fi ;;
+		redis-sentinel-password) restart_data_service "$release" redis-sentinel || {
+			say "Redis's Sentinel did not come back with its new password."
 			return 1
 		} ;;
 		meilisearch.toml) restart_data_service "$release" meilisearch || {
@@ -755,7 +784,8 @@ restore_data_secrets() {
 		put_data_secret "$before/$name" "$name"
 		case "$name" in
 		mongo-root-password) (change_root_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
-		redis-password) (change_redis_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
+		redis-password) (! redis_here "$release" || change_redis_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
+		redis-sentinel-password) (restart_data_service "$release" redis-sentinel) || failed+=" $name" ;;
 		meilisearch.toml) (restart_data_service "$release" meilisearch) || failed+=" $name" ;;
 		esac
 		say "data-secrets/$name put back"

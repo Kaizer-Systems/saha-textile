@@ -193,16 +193,24 @@ export function gmroi(margin: number, averageStockAtCost: number): number | null
 	return ratio(margin, averageStockAtCost);
 }
 
-/** Stretches of days with nothing in stock, from a day-by-day balance. */
+/** Days with stock and days sold out in a day-by-day balance; a day before the first stock came (null) is neither. */
+export function stockDays(balances: ReadonlyArray<number | null>): { inStock: number; soldOut: number } {
+	const known = balances.filter((balance) => balance !== null);
+	const inStock = known.filter((balance) => balance > 0).length;
+	return { inStock, soldOut: known.length - inStock };
+}
+
+/** Stretches of sold-out days, from a day-by-day balance. */
 export function stockOutRuns(
 	days: readonly string[],
-	balances: readonly number[],
+	balances: ReadonlyArray<number | null>,
 ): Array<{ from: string; to: string }> {
 	const runs: Array<{ from: string; to: string }> = [];
 	let start: string | null = null;
 	let previous = '';
 	days.forEach((day, index) => {
-		const out = itemAt(balances, index) <= 0;
+		const balance = itemAt(balances, index);
+		const out = balance !== null && balance <= 0;
 		if (out && start === null) start = day;
 		if (!out && start !== null) {
 			runs.push({ from: start, to: previous });

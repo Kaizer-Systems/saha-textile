@@ -1458,7 +1458,10 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			});
 			expect(balances.get(`${P}v1`)).toEqual([6, 0, 0]);
 			expect(balances.get(`${P}v4`)).toEqual([2, 2, 2]);
-			expect(balances.get(`${P}none`)).toEqual([0, 0, 0]);
+			// Never in stock at all, and not in stock yet on the first of two days.
+			expect(balances.get(`${P}none`)).toEqual([null, null, null]);
+			const first = await repo.balances([`${P}v4`], { from: '2031-02-04', to: '2031-02-05' });
+			expect(first.get(`${P}v4`)).toEqual([null, 2]);
 			const opening = await repo.openingStock('2031-03-01');
 			expect(opening.get(`${P}v1`)).toBe(6);
 			const received = await repo.received({ from: '2031-02-01', to: '2031-02-28' });

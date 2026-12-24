@@ -130,13 +130,14 @@ describe('restock and stock-outs', () => {
 					new Map([
 						['v1', line],
 						['v2', new Array<number>(days).fill(0)],
-						['v4', line],
+						// First came in on the 11th day and has sold out once since: the days before are no gap.
+						['v4', line.map((balance, index) => (index < 10 ? null : index === 10 ? 1 : balance))],
 					]),
 			),
 		});
 		const out = await service(repo).stock.stockOuts(OWNER);
 		expect(out.from).toBe('2026-09-01');
-		expect(out.items.map((entry) => entry.variantId)).toEqual(['v1', 'v4']);
+		expect(out.items.map((entry) => entry.variantId)).toEqual(['v1']);
 		expect(out.items[0]?.runs).toHaveLength(2);
 		expect(out.items[0]?.missedSales).toBeCloseTo((2 * 3000) / 88, 1);
 	});
@@ -300,7 +301,8 @@ describe('stock health', () => {
 			balances: vi.fn(
 				async () =>
 					new Map([
-						['v1', [0, ...new Array<number>(28).fill(1)]],
+						// Came in on the 2nd, sold out on the 3rd.
+						['v1', [null, 1, 0, ...new Array<number>(26).fill(1)]],
 						['v2', [1]],
 						['v3', new Array<number>(29).fill(0)],
 					]),
@@ -308,7 +310,7 @@ describe('stock health', () => {
 		});
 		const out = await service(repo).stock.missed(OWNER, q());
 		expect(out.rows).toEqual([
-			{ kindId: 'kind-a', label: { en: 'L:kind-a' }, value: Math.round((2900 / 28) * 100) / 100 },
+			{ kindId: 'kind-a', label: { en: 'L:kind-a' }, value: Math.round((2900 / 27) * 100) / 100 },
 			{ kindId: 'unlabelled', label: 'unlabelled', value: 0 },
 		]);
 	});

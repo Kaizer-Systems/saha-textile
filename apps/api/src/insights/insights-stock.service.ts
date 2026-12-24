@@ -29,6 +29,7 @@ import {
 	mean,
 	restockAdvice,
 	sellThrough,
+	stockDays,
 	stockOutRuns,
 	tidy,
 	weekStart,
@@ -167,8 +168,7 @@ export class InsightsStockService {
 		for (const row of rows) sales.set(row.variantId, (sales.get(row.variantId) ?? 0) + row.sales);
 		const top = stock
 			.filter((item) => sales.has(item.variantId))
-			.sort((a, b) => (sales.get(b.variantId) as number) - (sales.get(a.variantId) as number))
-			.slice(0, 40);
+			.sort((a, b) => (sales.get(b.variantId) as number) - (sales.get(a.variantId) as number));
 		const balances = await this.repo.balances(
 			top.map((item) => item.variantId),
 			range,
@@ -176,17 +176,16 @@ export class InsightsStockService {
 		const days = eachDay(range);
 		const items = top
 			.map((item) => {
-				const line = balances.get(item.variantId) as number[];
+				const line = balances.get(item.variantId) as Array<number | null>;
 				const runs = stockOutRuns(days, line);
-				const inStockDays = line.filter((balance) => balance > 0).length;
-				const outDays = days.length - inStockDays;
-				const perDay = inStockDays ? (sales.get(item.variantId) as number) / inStockDays : 0;
+				const { inStock, soldOut } = stockDays(line);
+				const perDay = inStock ? (sales.get(item.variantId) as number) / inStock : 0;
 				return {
 					productId: item.productId,
 					variantId: item.variantId,
 					title: item.title,
 					runs,
-					missedSales: tidy(outDays * perDay),
+					missedSales: tidy(soldOut * perDay),
 				};
 			})
 			.filter((item) => item.runs.length >= 2)
@@ -416,7 +415,7 @@ export class InsightsStockService {
 		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.onSale()]);
 		const sales = new Map<string, number>();
 		for (const row of rows) sales.set(row.variantId, (sales.get(row.variantId) ?? 0) + row.sales);
-		const top = stock.filter((item) => sales.has(item.variantId)).slice(0, 300);
+		const top = stock.filter((item) => sales.has(item.variantId));
 		const balances = await this.repo.balances(
 			top.map((item) => item.variantId),
 			range,
@@ -425,9 +424,8 @@ export class InsightsStockService {
 		for (const item of top) {
 			const kind = kindOf(item, viewer.settings.kindLevel);
 			if (!kind) continue;
-			const line = balances.get(item.variantId) as number[];
-			const inStock = line.filter((balance) => balance > 0).length;
-			const missed = inStock ? ((line.length - inStock) * (sales.get(item.variantId) as number)) / inStock : 0;
+			const { inStock, soldOut } = stockDays(balances.get(item.variantId) as Array<number | null>);
+			const missed = inStock ? (soldOut * (sales.get(item.variantId) as number)) / inStock : 0;
 			kinds.set(kind, (kinds.get(kind) ?? 0) + missed);
 		}
 		const labels = await this.kindLabels([...kinds.keys()]);
@@ -490,7 +488,7 @@ export class InsightsStockService {
 				soldBy: chosen.soldBy,
 			},
 			days: eachDay(range),
-			stock: balances.get(chosen.variantId) as number[],
+			stock: (balances.get(chosen.variantId) as Array<number | null>).map((balance) => balance ?? 0),
 			reorderPoint: advice.reorderPoint,
 			safetyStock: tidy(advice.safetyStock),
 			leadDays,

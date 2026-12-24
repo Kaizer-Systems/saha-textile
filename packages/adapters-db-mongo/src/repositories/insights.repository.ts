@@ -1565,7 +1565,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		});
 	}
 
-	async balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, number[]>> {
+	async balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, Array<number | null>>> {
 		const days = eachDay(range);
 		const [opening, count] = await Promise.all([
 			this.openingFor([...variantIds], range.from),
@@ -1590,9 +1590,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 			byDay.set(indiaDay(move.createdAt), count(move.variantId, move.balanceAfter));
 			closing.set(move.variantId, byDay);
 		}
-		const out = new Map<string, number[]>();
+		const out = new Map<string, Array<number | null>>();
 		for (const id of variantIds) {
-			let balance = opening.get(id) ?? 0;
+			// Null until the first movement of all: a saree is not sold out before it first came in.
+			let balance = opening.get(id) ?? null;
 			const byDay = closing.get(id);
 			out.set(
 				id,
@@ -1645,7 +1646,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 	async reorderHistory(variantId: string, range: InsightRange): Promise<{ orders: string[]; arrivals: string[] }> {
 		const [orders, arrivals] = await Promise.all([
 			PurchaseOrderModel.find(
-				{ 'lines.variantId': variantId, status: { $ne: 'cancelled' } },
+				{ 'lines.variantId': variantId, status: { $nin: ['draft', 'cancelled'] } },
 				{ createdAt: 1, sentAt: 1 },
 				{ strictQuery: false },
 			)

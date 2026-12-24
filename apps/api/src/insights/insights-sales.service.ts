@@ -65,6 +65,7 @@ import {
 	rfmSegments,
 	seasonalEstimate,
 	seasonsWithin,
+	stockDays,
 	type ShippingRuleRepository,
 	tidy,
 	weekStart,
@@ -978,15 +979,15 @@ export class InsightsSalesService {
 		]);
 		const latePieces = new Map(lateRows.map((row) => [String(row.key), row.sums.pieces]));
 		// Days sold out: each live variant's days at zero in the range, for the products asked about.
-		const variants = stock.filter((item) => item.onSale && ids.has(item.productId)).slice(0, 200);
+		const variants = stock.filter((item) => item.onSale && ids.has(item.productId));
 		const balances = await this.repo.balances(
 			variants.map((item) => item.variantId),
 			range,
 		);
 		const outDays = new Map<string, number>();
 		for (const item of variants) {
-			const days = (balances.get(item.variantId) as number[]).filter((balance) => balance <= 0).length;
-			outDays.set(item.productId, (outDays.get(item.productId) ?? 0) + days);
+			const { soldOut } = stockDays(balances.get(item.variantId) as Array<number | null>);
+			outDays.set(item.productId, (outDays.get(item.productId) ?? 0) + soldOut);
 		}
 		const candidates = [...ids].map((productId) => ({
 			productId,

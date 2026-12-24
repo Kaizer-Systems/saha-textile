@@ -199,8 +199,11 @@ export interface InsightsRepository {
 	attributes(): Promise<Array<{ code: string; name: I18nString }>>;
 
 	stock(): Promise<InsightStockItem[]>;
-	/** Closing balance per day for each variant, from the stock ledger, in pieces or metres of fabric. */
-	balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, number[]>>;
+	/**
+	 * Closing balance per day for each variant, from the stock ledger, in pieces or metres of fabric. Null for the days
+	 * before its first stock movement: it was not sold out then, it was not there yet.
+	 */
+	balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, Array<number | null>>>;
 	/** Each variant's stock at the start of a day, from the stock ledger, in pieces or metres of fabric. */
 	openingStock(day: string): Promise<Map<string, number>>;
 	/** Pieces, or metres of fabric, received into stock per variant within a range (purchases and opening stock). */

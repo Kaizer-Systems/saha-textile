@@ -16913,7 +16913,7 @@
 	"ins_d19_title": "Sales missed while sold out",
 	"ins_d19_read": "Roughly how much each kind would have sold on the days it was sold out.",
 	"ins_d19_act": "This is the cost of running out. Compare it with the cost of holding a bit more stock.",
-	"ins_d19_how": "Missed ≈ days sold out × that saree's average daily sales while in stock.\nSold-out days come from the stock ledger's running balance.",
+	"ins_d19_how": "Missed ≈ days sold out × that saree's average daily sales while in stock.\nSold-out days come from the stock ledger's running balance. Days before a saree first came in don't count.",
 	"ins_d20_title": "Customer groups",
 	"ins_d20_read": "Customers sorted into six groups by how recently, how often and how much they buy. Box size is how many people. Point at a box for what to do with that group.",
 	"ins_d20_act": "Right-click a group to see its customers or export it for a message.",

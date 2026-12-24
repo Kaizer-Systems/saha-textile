@@ -27,6 +27,7 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { CashModule } from '../cash/cash.module';
+import { CatalogModule } from '../catalog/catalog.module';
 import { CommissionModule } from '../commission/commission.module';
 import { MoneyHeldModule } from '../admin-orders/money-held.module';
 import { DisputesModule } from '../disputes/disputes.module';
@@ -89,6 +90,8 @@ export { employeeStoreFor };
 		AccountsTemplatesModule,
 		// Order to Invoice round 4: the worklist's Orders rows (money held, orders waiting for a manager).
 		MoneyHeldModule,
+		// The worklist's live products whose HSN gives no GST rate.
+		CatalogModule,
 	],
 	controllers: [
 		PayrollController,

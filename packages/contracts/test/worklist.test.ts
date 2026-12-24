@@ -56,6 +56,7 @@ describe('the worklist', () => {
 			'refund_waiting',
 			'bank_below_zero',
 			'reversal_waiting',
+			'hsn_no_rate',
 		]);
 	});
 

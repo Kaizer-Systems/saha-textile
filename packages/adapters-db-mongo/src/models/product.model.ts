@@ -163,6 +163,8 @@ ProductSchema.index({ status: 1, featured: 1, createdAt: -1 });
 ProductSchema.index({ status: 1, onSale: 1, createdAt: -1 });
 ProductSchema.index({ status: 1, insightBadges: 1, createdAt: -1 });
 ProductSchema.index({ status: 1, slug: 1 });
+// The Worklist reads which HSN codes are on sale from the index alone, then the few products under one with no GST rate.
+ProductSchema.index({ status: 1, hsnCode: 1 });
 // Retention job: find discontinued products whose window has elapsed and that still hold rich data.
 ProductSchema.index({ status: 1, 'lifecycle.discontinuedAt': 1 });
 

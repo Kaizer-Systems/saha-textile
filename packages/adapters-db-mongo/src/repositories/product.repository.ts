@@ -9,7 +9,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { toProduct } from '../mappers';
-import { type ProductDoc, ProductModel } from '../models/index';
+import { type ProductDoc, ProductModel, ProductVariantModel } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
 
 function escapeRegex(input: string): string {
@@ -124,6 +124,38 @@ export class MongoProductRepository implements ProductRepository {
 
 	async listByMainCategory(categoryId: string): Promise<Product[]> {
 		const docs = await ProductModel.find({ 'categoryIds.0': categoryId }).lean<ProductDoc[]>().exec();
+		return docs.map(toProduct);
+	}
+
+	async liveHsnCodes(): Promise<string[]> {
+		const own = await ProductModel.distinct('hsnCode', { ...statusClause('public'), hsnCode: { $type: 'string' } });
+		const variants = await ProductVariantModel.distinct('taxProfile.hsnCode', {
+			'taxProfile.hsnCode': { $type: 'string' },
+		});
+		return [...new Set([...own, ...variants])].filter((code): code is string => !!code);
+	}
+
+	async listLiveUnderHsn(filter: {
+		codes: readonly string[];
+		categoryIds: readonly string[];
+		limit: number;
+	}): Promise<Product[]> {
+		const byVariant = await ProductVariantModel.distinct('productId', {
+			'taxProfile.hsnCode': { $in: filter.codes, $type: 'string' },
+		});
+		const docs = await ProductModel.find({
+			...statusClause('public'),
+			type: { $ne: 'bundle' },
+			$or: [
+				{ hsnCode: { $in: filter.codes } },
+				{ hsnCode: null, 'categoryIds.0': { $in: filter.categoryIds } },
+				{ _id: { $in: byVariant } },
+			],
+		})
+			.sort({ _id: 1 })
+			.limit(filter.limit)
+			.lean<ProductDoc[]>()
+			.exec();
 		return docs.map(toProduct);
 	}
 

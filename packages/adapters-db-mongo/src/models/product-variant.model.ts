@@ -112,6 +112,11 @@ ProductVariantSchema.index({ productId: 1, status: 1 });
 ProductVariantSchema.index({ status: 1, updatedAt: -1 });
 /** The admin home page's stock report: lowest stock first, read in index order. */
 ProductVariantSchema.index({ status: 1, 'stock.tracked': 1, 'stock.quantity': 1, _id: 1 });
+/** The few variants with an HSN of their own (most follow their product): the Worklist's codes with no GST rate. */
+ProductVariantSchema.index(
+	{ 'taxProfile.hsnCode': 1 },
+	{ partialFilterExpression: { 'taxProfile.hsnCode': { $type: 'string' } } },
+);
 
 export const ProductVariantModel: Model<ProductVariantDoc> =
 	(models.ProductVariant as Model<ProductVariantDoc>) ??

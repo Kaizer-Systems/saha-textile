@@ -438,6 +438,18 @@ export const CategoryHsnImpact = z.object({
 });
 export type CategoryHsnImpact = z.infer<typeof CategoryHsnImpact>;
 
+/** A category's own HSN with no GST rate today: how many products take it from the category, and how many are on sale. */
+export const HsnWithoutRateNote = z.object({
+	hsn: z.string(),
+	products: z.number().int().nonnegative(),
+	live: z.number().int().nonnegative(),
+});
+export type HsnWithoutRateNote = z.infer<typeof HsnWithoutRateNote>;
+
+/** What a category's save answers. `hsnWithoutRate` warns; the category is saved. */
+export const AdminCategorySaved = z.object({ id: z.string(), hsnWithoutRate: HsnWithoutRateNote.optional() });
+export type AdminCategorySaved = z.infer<typeof AdminCategorySaved>;
+
 const CategoryImageRow = z.object({ id: z.string(), url: z.string() });
 
 export const AdminCategoryRow = z.object({

@@ -194,6 +194,16 @@ const GAP_TABS: Readonly<Record<string, string>> = {
 	lead_time: 'shipping',
 	faq_question: 'faq',
 	faq_answer: 'faq',
+	hsn: 'setup',
+	hsn_rate: 'setup',
+	hsn_rate_variant: 'inventory',
+};
+
+/** The field a gap is put right in, where it has another name than the gap: the product's HSN, and a variant's own. */
+const GAP_FIELDS: Readonly<Record<string, string>> = {
+	hsn: 'hsn_code',
+	hsn_rate: 'hsn_code',
+	hsn_rate_variant: 'hsn',
 };
 
 const blankToNull = (value: unknown): number | null =>
@@ -1376,7 +1386,8 @@ export class FormProduct implements DraftMarks {
 		const key = field.split(':')[0] as string;
 		this.nav()?.select(GAP_TABS[key] ?? 'inventory');
 		// The fields sit at the top of the tab, the alert at the bottom: bring the field into view, cursor in it (ib-off).
-		revealOpened(this.document, `#${key}, [formcontrolname="${key}"], [formarrayname="${key}"]`);
+		const name = GAP_FIELDS[key] ?? key;
+		revealOpened(this.document, `#${name}, [formcontrolname="${name}"], [formarrayname="${name}"]`);
 	}
 
 	gapLabels(): string[] {

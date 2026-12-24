@@ -25,6 +25,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	minimumWageShortfall,
+	namedSkus,
 	ruleFor,
 	stateRulesFor,
 	type AdjustmentRequestRepository,
@@ -63,6 +64,7 @@ import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
 import { LedgerService } from '../ledger/ledger.service';
+import { HsnRateCheck } from '../catalog/hsn-rate-check.service';
 import { listReach } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 import { WithinReach } from '../locations/place.decorator';
@@ -189,6 +191,8 @@ export class WorklistService {
 		@Optional()
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'reversalsWaiting'> | null = null,
+		/** Live products whose HSN gives no GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'liveWithoutRate'> | null = null,
 	) {}
 
 	/**
@@ -282,6 +286,22 @@ export class WorklistService {
 			askedBy: null,
 			since: v.day,
 			open: { path: ['/accounts/vouchers', v.id], query: {} },
+			answerable: false,
+		}));
+	}
+
+	/** Live products whose HSN gives no GST rate today, opened at the code. A rate can end after a product went live. */
+	private async unratedRows(now: Date): Promise<WorklistRow[]> {
+		const unrated = (await this.hsnRates?.liveWithoutRate(WorklistService.SHORT_ROWS, now)) ?? [];
+		return unrated.map(({ product, hsn, skus, onVariant }) => ({
+			id: `hsn_no_rate:${product.id}`,
+			kind: 'hsn_no_rate',
+			needs: 'fix',
+			area: 'accounts',
+			params: { title: product.title.en, sku: namedSkus(skus), hsn },
+			askedBy: null,
+			since: product.lifecycle.liveAt ?? now.toISOString(),
+			open: { path: ['/product/edit', product.id], query: { tab: onVariant ? 'inventory' : 'setup' } },
 			answerable: false,
 		}));
 	}
@@ -487,6 +507,13 @@ export class WorklistService {
 			out.push(
 				...(await this.reversalRows(principal, today).catch((error: unknown) => {
 					this.logger.warn(`Reversal rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('product.edit') && this.hsnRates)
+			out.push(
+				...(await this.unratedRows(now).catch((error: unknown) => {
+					this.logger.warn(`Product rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

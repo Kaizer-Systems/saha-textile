@@ -54,6 +54,8 @@ export const WorklistKind = z.enum([
 	'bank_below_zero',
 	// Audit IB-3: a voucher whose "Reverse on" day has gone by and whose reversal the books have not taken.
 	'reversal_waiting',
+	// A live product whose HSN gives no GST rate today: it would sell, and its tax invoice could not be made.
+	'hsn_no_rate',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

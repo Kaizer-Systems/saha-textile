@@ -1,6 +1,7 @@
 import type { GoLiveGap, Product, ProductVariant } from '@saha-textile/contracts';
 
 import { PUBLISH_REQUIRED_ROLES } from '../media/seeded-roles';
+import { type HsnRatesOnDay, hsnsWithoutRate, namedSkus, skusWithoutHsn } from './hsn';
 
 /** The asset's own alt text per language, or null when the asset is not in the library. */
 export type AssetAlt = (assetId: string) => Readonly<Record<string, string>> | null;
@@ -18,6 +19,8 @@ export interface GoLiveInput {
 	 * (its variants, itself or its category) can't go live; left out, HSN isn't checked.
 	 */
 	categoryHsn?: string | null;
+	/** The GST rates of the day. Given, a code with no rate at a variant's price is a gap that names the variant. */
+	hsnRates?: HsnRatesOnDay | null;
 	/** The product's own FAQ questions, checked only while its FAQ is switched on. */
 	faq?: readonly { question: Readonly<Record<string, string>>; answer: Readonly<Record<string, string>> }[];
 }
@@ -54,6 +57,7 @@ export function goLiveGaps({
 	primaryRoles,
 	faq = [],
 	categoryHsn,
+	hsnRates,
 }: GoLiveInput): GoLiveGap[] {
 	const gaps: GoLiveGap[] = [
 		...text('title', product.title, locales),
@@ -93,14 +97,14 @@ export function goLiveGaps({
 	const priced = product.type === 'bundle' || variants.some((row) => row.priceINR > 0);
 	if (!priced) gaps.push({ field: 'price', locale: null });
 	// Brief 26 B8: the HSN sets the tax rate and goes on every invoice: a variant's own, the product's, or its category's.
-	if (
-		categoryHsn !== undefined &&
-		product.type !== 'bundle' &&
-		!product.hsnCode &&
-		!categoryHsn &&
-		variants.some((row) => !row.taxProfile?.hsnCode)
-	)
-		gaps.push({ field: 'hsn', locale: null });
+	if (categoryHsn !== undefined) {
+		if (skusWithoutHsn(product, variants, categoryHsn).length) gaps.push({ field: 'hsn', locale: null });
+		// A code the day's rates don't know (a slip in typing) would be sold, and refused only by its tax invoice.
+		for (const row of hsnRates ? hsnsWithoutRate(product, variants, categoryHsn, hsnRates) : []) {
+			const where = row.onVariant ? 'hsn_rate_variant' : 'hsn_rate';
+			gaps.push({ field: `${where}:${row.hsn}:(${namedSkus(row.skus)})`, locale: null });
+		}
+	}
 	const primary = productGallery(product)[0];
 	if (!primary) gaps.push({ field: 'primary_image', locale: null });
 	else {

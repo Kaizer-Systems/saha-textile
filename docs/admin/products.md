@@ -19,6 +19,8 @@ source_of_truth:
     - packages/contracts/src/product-options.ts
     - packages/contracts/src/free-with.ts
     - packages/core-domain/src/catalog/go-live.ts
+    - packages/core-domain/src/catalog/hsn.ts
+    - apps/api/src/catalog/hsn-rate-check.service.ts
     - packages/core-domain/src/catalog/variant-matrix.ts
     - packages/core-domain/src/catalog/product-visibility.ts
 ---
@@ -240,6 +242,20 @@ The HSN code decides the GST rate and is printed on every invoice. A line's code
 - The HSN field shows where its code comes from: "From Tant (5208)" when it follows the category, or that it is the product's own code and what the category has.
 - Changing the main category refills the HSN from the chosen category. When that replaces a different code, the popup **Category changed: check the HSN** offers **Put back** the old code, **Enter manually**, or **Keep** the category's. It also names the change to "Can be returned", which follows the chosen category again. Nothing is saved until the form is saved.
 - A product with no code on any of the three levels cannot go live.
+- A code needs a GST rate today, at every price of the variants sold under it, or the tax invoice could not be made after the customer has paid. The code is the one a variant is really sold under: its own, else the product's, else the category's. Its MRP and its selling price are both read, per piece or per metre as the invoice reads them. A company whose every active GSTIN is under composition issues bills of supply, which need no rate, so nothing is asked of it.
+
+| The code the variant is sold under                                          | Go Live                                                    | Saving a live product                                                  | [Worklist](./worklist.md)            |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------ |
+| Has a rate at every price                                                   | Allowed                                                    | Saved                                                                  | No row                               |
+| The product's own or the category's, with no rate                           | Refused, naming the code and the SKUs; opens the HSN field | Refused (`product_hsn_no_rate`)                                        | A row that opens the HSN field's tab |
+| The variant's own, with no rate                                             | Refused, naming the variant; opens the Inventory tab       | Refused (`product_hsn_no_rate`)                                        | A row that opens the Inventory tab   |
+| Has a rate at some of the prices only                                       | Refused, naming the variants at the other prices           | Refused (`product_hsn_no_rate`)                                        | A row naming them                    |
+| Had a rate until yesterday                                                  | Refused                                                    | Refused until the code is put right                                    | A row, from the day the rate ended   |
+| None on any level                                                           | Refused                                                    | Refused when the save takes the last code away (`product_hsn_missing`) | No row                               |
+| No rate, on a product that is not live, or that the save takes off the shop | Refused at Go Live                                         | Saved                                                                  | No row                               |
+| A set, which has no code of its own                                         | Not asked: each piece is checked as a product of its own   | Saved                                                                  | The piece's own row                  |
+
+The check has a limit: the rate list holds the textile chapters 50 to 63 by their first two digits, so a slip in the later digits (5299 for 5208) still finds a rate and passes.
 
 A category's own HSN and what changing it does to its products are on [Catalogue setup](./catalogue-setup.md#categories).
 
@@ -294,6 +310,7 @@ Go Live is one check, run by the form's button, the list's switch and the bulk a
 | At least one category                                                                                  |                |
 | A price above zero on at least one variant                                                             |                |
 | An HSN code on the product, on each variant, or on the main category                                   |                |
+| A GST rate today for the code each variant is sold under, at its prices                                |                |
 | A primary image, with its sizes made by the image worker                                               |                |
 | Alt text for the primary image, the product's own or the photo's                                       | Every language |
 
@@ -342,6 +359,8 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `403 product_price_not_allowed`                                                | The save would change a price without `product.price`                                                                                                                      |
 | `403 product_publish_not_allowed`                                              | The save would change the status or Show on shop without `product.publish`                                                                                                 |
+| `400 product_hsn_no_rate`                                                      | A live product's save would leave a variant under a code with no GST rate today; `params` name the code and the variant                                                    |
+| `400 product_hsn_missing`                                                      | A live product's save would leave a variant with no code on any level                                                                                                      |
 | `400` "A discontinued product cannot be edited here"                           | Saving a discontinued product                                                                                                                                              |
 | `400` "A discontinued product cannot go live"                                  | Go Live on a discontinued product                                                                                                                                          |
 | `400` "Use Go Live, which checks that the product is ready"                    | Sending status `live` for a product that is not live                                                                                                                       |

@@ -59,6 +59,7 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import { productReadModel, skuView } from './catalog-read-model';
+import { HsnRateCheck } from './hsn-rate-check.service';
 import { priceNotAllowed, type ProductRights, publishNotAllowed } from './product-rights';
 import { applyProductContent, syncVariantRows } from './product-content';
 import type { BundleReader } from './bundles/bundle-reader';
@@ -144,6 +145,8 @@ export class CatalogService {
 		private readonly bundleRepo: ProductBundleRepository | null = null,
 		/** Every API copy starts its Trending lists afresh when a product comes onto or leaves the shop. */
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
+		/** Whether a live product's HSN gives a GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'refuseUnratedSave'> | null = null,
 	) {}
 
 	/** A product came onto the shop or left it: the Trending lists every copy keeps may hold it, or miss it. */
@@ -749,6 +752,20 @@ export class CatalogService {
 		if (renamed && (await this.products.findBySlug(next.slug, 'admin'))) {
 			throw new BadRequestException('That address is already taken');
 		}
+		// What is on sale must be able to go on a tax invoice: a code with no GST rate is refused here, not after a sale.
+		if (next.status === 'live')
+			await this.hsnRates?.refuseUnratedSave(
+				{
+					product,
+					variants: [...rows.values()],
+					categoryHsn: (await this.mainCategoryOf(product))?.hsnCode ?? null,
+				},
+				{
+					product: next,
+					variants: priced,
+					categoryHsn: (await this.mainCategoryOf(next))?.hsnCode ?? null,
+				},
+			);
 		await this.inTransaction(async () => {
 			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
 			await this.products.save(next);

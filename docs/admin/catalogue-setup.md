@@ -16,6 +16,7 @@ source_of_truth:
     - apps/admin/src/app/data-access/services/tag.service.ts
     - apps/api/src/catalog/admin-taxonomy.controller.ts
     - apps/api/src/catalog/taxonomy.service.ts
+    - apps/api/src/catalog/hsn-rate-check.service.ts
     - apps/api/src/catalog/admin-addon-templates.controller.ts
     - apps/api/src/catalog/admin-redirects.controller.ts
     - apps/api/src/catalog/catalog.service.ts
@@ -51,6 +52,8 @@ A category belongs to one parent, or to none for a top-level category. It may al
 | **SEO title**, **SEO description** | Per language.                                                                                                                                                                                       |
 
 Changing a saved category's HSN asks **Also update the products?**. The answer comes from `GET /admin/catalog/categories/:id/hsn-impact`: the count of products that follow the category's code, and the list of products that carry their own code and stay as they are. Choosing **Update** sets the new code on the products whose main category is this one and whose HSN is empty or the category's old code.
+
+A category is saved with any HSN, and warns when the code has no GST rate today: the answer's `hsnWithoutRate` gives the code, how many products take it from this category, and how many of those are live. Those products can't be invoiced until the code is put right, so the live ones are listed on the [Worklist](./worklist.md) and the others can't go live ([HSN and GST](./products.md#hsn-and-gst)).
 
 ### What a save does
 

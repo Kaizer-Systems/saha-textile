@@ -12,11 +12,13 @@ import { placeRefusalKey } from '@shared/util/place-refusal';
 /**
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
  * rules (a price changed without Change prices; a product put live, taken off the shop or hidden without its
- * permission). The place guard's refusals are found by `placeRefusalKey`.
+ * permission) and its check that a live product can still be invoiced (a code with no GST rate, or none). The place guard's refusals are found by `placeRefusalKey`.
  */
 const CODED_WORDS: Readonly<Record<string, string>> = {
 	product_price_not_allowed: 'prod_problem_product_price_not_allowed',
 	product_publish_not_allowed: 'prod_problem_product_publish_not_allowed',
+	product_hsn_no_rate: 'prod_problem_product_hsn_no_rate',
+	product_hsn_missing: 'prod_problem_product_hsn_missing',
 };
 
 /** The word key of a refusal that has the same words on every screen; null for any other failure. */
@@ -50,7 +52,7 @@ export class ErrorService {
 		// A refusal with one set of words for every screen (a location the person can only look at, a figure that
 		// needs every location, a product price or live state they may not change) is shown in the reader's language.
 		const coded = codedRefusalKey(error);
-		if (transloco && coded) return transloco.translate(coded);
+		if (transloco && coded) return transloco.translate(coded, apiIssueParams(error));
 		const message = readApiErrorMessage(error);
 		if (!message)
 			return (

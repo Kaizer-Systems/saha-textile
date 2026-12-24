@@ -60,6 +60,17 @@ export interface ProductRepository {
 	listWithVideos(): Promise<Product[]>;
 	/** Every product, any status, whose main (first) category is this one (F03 HSN refill, PD3). */
 	listByMainCategory(categoryId: string): Promise<Product[]>;
+	/** The HSN codes live products hold themselves, and those any variant holds of its own, each once. */
+	liveHsnCodes(): Promise<string[]>;
+	/**
+	 * Live products, sets left out, that may be sold under one of these HSN codes: their own, one of their variants', or,
+	 * with none of their own, their main category's (`categoryIds`: the categories that hold one). In id order.
+	 */
+	listLiveUnderHsn(filter: {
+		codes: readonly string[];
+		categoryIds: readonly string[];
+		limit: number;
+	}): Promise<Product[]>;
 	/** Replaces the weekly badges: every other product loses them. */
 	setInsightBadges(input: { bestseller: readonly string[]; trending: readonly string[] }): Promise<void>;
 }

@@ -388,9 +388,17 @@ export class FormCategory {
 
 	private send(body: AdminCategoryWrite) {
 		this.categoryService.saveCategory(this.id ?? null, body).subscribe({
-			next: () => {
+			next: ({ hsnWithoutRate }) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['categories'] });
 				this.notifier.showSuccess(this.transloco.translate('saved'));
+				// Saved, but its products can't be invoiced under this code: said now, not at the first sale.
+				if (hsnWithoutRate)
+					this.notifier.showWarning(
+						this.transloco.translate(
+							hsnWithoutRate.products ? 'category_hsn_no_rate' : 'category_hsn_no_rate_none',
+							hsnWithoutRate,
+						),
+					);
 				void this.router.navigateByUrl('/category');
 			},
 			error: () => this.notifier.showError(this.transloco.translate('category_rejected')),

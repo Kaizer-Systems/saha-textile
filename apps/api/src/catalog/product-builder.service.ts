@@ -23,6 +23,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { CatalogService } from './catalog.service';
+import { HsnRateCheck } from './hsn-rate-check.service';
 import { LanguageStore } from '../languages/language-store';
 import type { BundleReader } from './bundles/bundle-reader';
 import {
@@ -62,6 +63,8 @@ export class ProductBuilderService {
 		@Inject(BUNDLE_PRICE_METHOD_REPOSITORY)
 		private readonly methods: BundlePriceMethodRepository | null = null,
 		@Optional() @Inject(BUNDLE_READER) private readonly reader: BundleReader | null = null,
+		/** Whether each variant's HSN gives a GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'ratesToday'> | null = null,
 	) {}
 
 	/** A new product starts disabled with one base row. The form finishes it. */
@@ -178,6 +181,7 @@ export class ProductBuilderService {
 			faq: product.faqEnabled ? await this.catalog.productFaq(product.id) : [],
 			// Brief 26 B8: an empty product HSN follows its main category's.
 			categoryHsn: (await this.catalog.mainCategoryOf(product))?.hsnCode ?? null,
+			hsnRates: await this.hsnRates?.ratesToday(),
 		});
 		return gaps;
 	}

@@ -20,6 +20,7 @@ import { CatalogSearchController } from './catalog-search.controller';
 import { CatalogService } from './catalog.service';
 import { CategoriesController } from './categories.controller';
 import { ContentService } from './content.service';
+import { HsnRateCheck } from './hsn-rate-check.service';
 import { LegacyAddressesService } from './legacy-addresses.service';
 import { ProductBuilderService } from './product-builder.service';
 import { ProductsController } from './products.controller';
@@ -33,7 +34,8 @@ import { ShareSettingsService } from './share-settings.service';
 import { TaxonomyService } from './taxonomy.service';
 
 @Module({
-	// AccountsTemplatesModule: the bundle checks' GST bands from RS-HSN-RATES (owner lock 12 Dec 2026).
+	// AccountsTemplatesModule: the bundle checks' GST bands, and whether a product's HSN has a GST rate today, from
+	// RS-HSN-RATES (owner lock 12 Dec 2026).
 	imports: [AuthModule, BlogModule, AccountsTemplatesModule],
 	controllers: [
 		ProductsController,
@@ -65,6 +67,7 @@ import { TaxonomyService } from './taxonomy.service';
 		CatalogPublicService,
 		CatalogRateLimit,
 		ContentService,
+		HsnRateCheck,
 		LegacyAddressesService,
 		RecentPurchasesService,
 		SearchInsightsService,
@@ -72,6 +75,7 @@ import { TaxonomyService } from './taxonomy.service';
 		SearchVocabularyService,
 		ShareSettingsService,
 	],
-	exports: [CatalogPublicService, CatalogRateLimit, CatalogService, ProductBuilderService],
+	// HsnRateCheck: the Worklist's live products whose HSN has no GST rate.
+	exports: [CatalogPublicService, CatalogRateLimit, CatalogService, HsnRateCheck, ProductBuilderService],
 })
 export class CatalogModule {}

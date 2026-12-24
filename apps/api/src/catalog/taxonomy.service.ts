@@ -14,6 +14,7 @@ import {
 	Category,
 	CategoryPlacement,
 	type AdminAttributeWrite,
+	type AdminCategorySaved,
 	type AdminCategoryWrite,
 	type CategoryHsnImpact,
 	type Product,
@@ -29,6 +30,7 @@ import type {
 import { SearchVocabularyService } from './search-vocabulary.service';
 import { CatalogPublicService } from './catalog-public.service';
 import { CatalogService } from './catalog.service';
+import { HsnRateCheck } from './hsn-rate-check.service';
 import {
 	ATTRIBUTE_DEFINITION_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
@@ -89,6 +91,8 @@ export class TaxonomyService {
 		@Optional()
 		@Inject(SEARCH_OUTBOX)
 		private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
+		/** Whether the category's HSN gives a GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'categoryNote'> | null = null,
 	) {}
 
 	async listCategories(): Promise<AdminCategoryRow[]> {
@@ -160,7 +164,11 @@ export class TaxonomyService {
 		};
 	}
 
-	async saveCategory(id: string | null, body: AdminCategoryWrite, actorUserId: string | null) {
+	async saveCategory(
+		id: string | null,
+		body: AdminCategoryWrite,
+		actorUserId: string | null,
+	): Promise<AdminCategorySaved> {
 		// A search word or "show first" category reaches the categories under it through the tree.
 		this.vocabulary?.invalidate();
 		if (!body.name['en']?.trim()) throw new BadRequestException('A category needs an English name');
@@ -226,7 +234,8 @@ export class TaxonomyService {
 				? { returnableFrom: existing.returnable, returnableTo: category.returnable }
 				: {}),
 		});
-		return { id: categoryId };
+		const hsnWithoutRate = await this.hsnRates?.categoryNote(category);
+		return { id: categoryId, ...(hsnWithoutRate ? { hsnWithoutRate } : {}) };
 	}
 
 	/** Every product filed under the category (any status), read a page at a time. */

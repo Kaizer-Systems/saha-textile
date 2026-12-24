@@ -869,18 +869,6 @@ export class MongoPaymentAttemptRepository implements PaymentAttemptRepository {
 		return docs.map((doc) => PaymentAttempt.parse(fromDoc(doc)));
 	}
 
-	async claim(attempt: PaymentAttempt): Promise<boolean> {
-		const { _id, ...rest } = toDoc(PaymentAttempt.parse(attempt));
-		const result = await PaymentAttemptModel.updateOne({ _id }, { $setOnInsert: rest }, { upsert: true })
-			.exec()
-			.catch((error: unknown) => {
-				// Two upserts of one id at the same instant: the database lets the other one in.
-				if ((error as { code?: number }).code !== 11000) throw error;
-				return null;
-			});
-		return result?.upsertedCount === 1;
-	}
-
 	async save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt> {
 		const parsed = PaymentAttempt.parse(attempt);
 		const { _id, ...rest } = toDoc(parsed);

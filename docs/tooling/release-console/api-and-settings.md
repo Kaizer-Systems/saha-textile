@@ -3,7 +3,7 @@ title: Console API and settings
 description: Reference for the Release Console's own API; how it is served, who may call a route, the session and confirm headers, the three answers of a vendor read, an index of every route group with the page that documents it, the content security policy and every setting the API reads.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console api routes session header x-console-session x-console-confirm cors content security policy csp settings environment variables CONSOLE_API_PORT CONSOLE_ORIGIN CONSOLE_DATA_DIR CONSOLE_KEYS_FILE CONSOLE_RUNNER_URL CONSOLE_COLLECT vendor answer not connected
 source_of_truth:
     - apps/release-console-api/src/main.ts

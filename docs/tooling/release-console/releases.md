@@ -3,7 +3,7 @@ title: Releases, approvals and rollback
 description: How Ship › Release works in the Release Console; Live deploy on this computer and on a server, deploys in waves, deploying with blank values, approving a deploy, reading a failed release, the reachable check, rolling back and the release calendar.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console live deploy deploy.yml local pipeline approve reject rollback deploy an older version release tag waves allow blank may-deploy-blank reachable origin pulls what changed release calendar approvals ship page
 source_of_truth:
     - apps/release-console/src/app/screens/server-deploy-screen.ts
@@ -147,7 +147,7 @@ The list of Ship screens follows.
 
 ## When a release fails
 
-When a run fails, Live deploy and Release steps read the failed job's log: a release step's name and message, the server's refusal, or its `FAILED:` line.
+When a run fails, Live deploy and Release steps read the failed job's log: a release step's name and message, the server's refusal, or its `FAILED:` line. A server where a restore has not finished refuses a deploy and a rollback, and says so.
 
 ### The reachable check
 

@@ -3,7 +3,7 @@ title: Alerts and push notifications
 description: The alert rules the Release Console judges on this Mac and on servers, the Watch › Problems › Alerts screen, acknowledging and snoozing, and push notifications; every kind that is pushed, its level, quiet hours, each device's choice and what lock screens show.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console alerts rules firing acknowledge snooze told deliveries push notifications web push vapid quiet hours critical warning info what gets pushed show server and container names inbox attention
 source_of_truth:
     - apps/release-console-api/src/local/local-alerts.ts
@@ -37,14 +37,14 @@ An alert is in one of three states on the screen: **open**, **seen** (acknowledg
 
 The console checks these on every 5-second reading while it runs. They are not checked with `CONSOLE_COLLECT=off`.
 
-| Rule             | Label                 | Watches                | Fires when                                                                         | Level                              |
-| ---------------- | --------------------- | ---------------------- | ---------------------------------------------------------------------------------- | ---------------------------------- |
-| `disk`           | Start-up disk filling | This Mac               | Over 85% used                                                                      | Amber; red over 95%                |
-| `container-down` | A container stopped   | Docker on this Mac     | A stack container stops or fails its health check for 30 s while the stack runs    | Red                                |
-| `helper-down`    | Mac helper silent     | The console            | No answer for 1 minute                                                             | Red                                |
-| `run-failed`     | Local run failed      | Live deploy            | The latest local pipeline run failed                                               | Amber                              |
-| `key-expiring`   | Key expiring          | Connections            | A linked key expires within 14 days, has expired, or fails its check               | Amber; red when expired or failing |
-| `errors-rising`  | Errors rising         | The edge's request log | Server errors over 5% of requests for 5 minutes, once at least 20 requests came in | Amber; red over 20%                |
+| Rule             | Label                 | Watches                                                                                                                                                       | Fires when                                                                         | Level                              |
+| ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------- |
+| `disk`           | Start-up disk filling | This Mac                                                                                                                                                      | Over 85% used                                                                      | Amber; red over 95%                |
+| `container-down` | Critical              | A container is down or restarting in a loop, or a part did not come back after its server restarted (from its agent; once per failure, while under a day old) |
+| `helper-down`    | Mac helper silent     | The console                                                                                                                                                   | No answer for 1 minute                                                             | Red                                |
+| `run-failed`     | Local run failed      | Live deploy                                                                                                                                                   | The latest local pipeline run failed                                               | Amber                              |
+| `key-expiring`   | Key expiring          | Connections                                                                                                                                                   | A linked key expires within 14 days, has expired, or fails its check               | Amber; red when expired or failing |
+| `errors-rising`  | Errors rising         | The edge's request log                                                                                                                                        | Server errors over 5% of requests for 5 minutes, once at least 20 requests came in | Amber; red over 20%                |
 
 ### Rules for servers
 

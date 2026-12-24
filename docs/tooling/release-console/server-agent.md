@@ -33,7 +33,7 @@ The agent only reads and sends. It opens no port, takes no command, joins no sta
 | The host's cgroup tree, mounted read-only                    | Each container's own CPU, memory, limit and disk counters                                                                                                    |
 | An empty volume of its own on Docker's data disk             | Only that disk's size and free space                                                                                                                         |
 | The host's `/etc/os-release`, mounted read-only              | The system's name and version                                                                                                                                |
-| The host's `/opt/saha-textile/status`, mounted read-only     | The nightly backup's last success and last failure, and the clock (`clock.json`)                                                                             |
+| The host's `/opt/saha-textile/status`, mounted read-only     | The nightly backup's last success and last failure, the parts that are not back after a restart (`last-boot-failed`), and the clock (`clock.json`)           |
 | The host's `/opt/saha-textile/scaler/out`, mounted read-only | The scaler's `state.json`                                                                                                                                    |
 | Docker's socket, read-only                                   | Six GET calls built into the agent and nothing else                                                                                                          |
 

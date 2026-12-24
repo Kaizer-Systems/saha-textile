@@ -3,7 +3,7 @@ title: Servers
 description: Creating a server from the Release Console step by step, the tools server and a layout's servers, what first boot sets up, the observer login, deploy tokens, the DNS switch, destroying a server, and reaching a server over SSH, SFTP or a phone.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console create droplet server digitalocean first boot tunnel access ssh list origin pulls cloud firewall dns switch destroy observer deploy token renew token finish setup tools server layout server warp cloudflare one client recovery console sftp
 source_of_truth:
     - apps/release-console/src/app/screens/do-create.ts
@@ -139,6 +139,7 @@ Each layout server also has its own first boot from the command line, `pnpm layo
 - SSH listens on `127.0.0.1` and the private address only.
 - Every server that runs MongoDB turns Transparent Huge Pages on at each boot before Docker starts, as MongoDB 8.0 and later ask (`enabled always`, `defrag defer+madvise`, `max_ptes_none 0`). It also sets `vm.swappiness 1`, zone reclaim off and a 16 KiB readahead. Redis turns THP off for its own process.
 - Production backs up every night at 02:30 IST (`saha-textile-backup.timer`). A failure writes `status/last-backup-failed`, which the server's agent reports and the console pushes.
+- After every start of the server `saha-textile-boot.service` brings every part of the live release back and checks it. A part that is not back is written to `status/last-boot-failed`, which the agent reports and the console pushes ([After a server restarts](../../deployment/deploy-and-recovery.md#after-a-server-restarts)).
 
 ## After the create
 
@@ -146,13 +147,13 @@ Each layout server also has its own first boot from the command line, `pnpm layo
 
 Each server gets a read-only **observer** login: an ed25519 key made beside the deploy key in `~/.release-console/servers/<project>-<environment>/`, forced on the server to `observe.sh`, and its own Access service token (`<server> observer`) kept beside the key with mode 600. The Mac helper sends only the requests `observe.sh` answers:
 
-| Request          | Answers                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `containers`     | Every container: service, state, health and figures                                                                            |
-| `logs <service>` | Up to 500 recent lines of one service, 60 minutes at most, optionally errors only. The lines are masked where they are written |
-| `releases`       | The live release, the one before it and every release kept                                                                     |
-| `disk`           | The root disk and Docker's own use                                                                                             |
-| `db-report`      | Database figures, index use and the slowest queries, every value in a query shown as `?`, through the read-only monitor login  |
+| Request          | Answers                                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `containers`     | Every container: service, state, health and figures                                                                                 |
+| `logs <service>` | Up to 500 recent lines of one service, 60 minutes at most, optionally errors only. Every line is masked before it leaves the server |
+| `releases`       | The live release, the one before it and every release kept                                                                          |
+| `disk`           | The root disk and Docker's own use                                                                                                  |
+| `db-report`      | Database figures, index use and the slowest queries, every value in a query shown as `?`, through the read-only monitor login       |
 
 Each answers one JSON document. The script only reads: no restart, no exec, and no file outside the releases' own record files.
 

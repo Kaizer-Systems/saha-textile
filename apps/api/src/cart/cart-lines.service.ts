@@ -12,21 +12,25 @@ import {
 	type CatalogProductPage,
 	GIFT_CARD_PRODUCT_ID,
 	type GiftCardChoice,
+	type Order,
 	type UpdateCartLineRequest,
 } from '@saha-textile/contracts';
 import {
+	type AdminOrderRepository,
 	type CartRepository,
 	type PricedCartLine,
 	cartLineTotalINR,
 	cartQuantityProblem,
+	piecesKeptFor,
 	priceCartLine,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
 import { catalogLocale } from '../catalog/catalog-locale';
+import type { StockReach } from '../catalog/catalog-read-model';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
-import { CART_REPOSITORY } from '../infra/tokens';
+import { ADMIN_ORDER_REPOSITORY, CART_REPOSITORY } from '../infra/tokens';
 import { CartService, lineKey } from './cart.service';
 
 export interface CartOwner {
@@ -46,6 +50,9 @@ const UNSELLABLE = new Set<CartViewLine['problem']>(['unavailable', 'out_of_stoc
 /**
  * The shopper's own cart, always priced here. The browser sends choices, never prices: every read
  * re-prices each line from the live product, so a changed price or sold-out size shows at once.
+ *
+ * A shopper back from the payment page finds the pieces their own unpaid order keeps still in stock (OD1: the hold is
+ * theirs), while the bag line is as it was. Everyone else, and every product page, reads them as sold.
  */
 @Injectable()
 export class CartLinesService {
@@ -55,10 +62,15 @@ export class CartLinesService {
 		private readonly catalog: CatalogPublicService,
 		/** Gift cards (brief "Gift cards", 7 Dec 2026): a card in the bag is priced by its own rules, not the catalogue. */
 		private readonly giftCards: GiftCardCatalogueService,
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'listKeepingPieces'>,
 	) {}
 
-	async current(owner: CartOwner): Promise<CartView> {
-		return this.view(await this.find(owner));
+	/**
+	 * The bag as it is now. `keeping` is the shopper's own unpaid order whose pieces count as free: left out, the newest
+	 * one that keeps pieces for this bag; null, none (the checkout decides which order Pay goes back to).
+	 */
+	async current(owner: CartOwner, keeping?: Order | null): Promise<CartView> {
+		return this.view(await this.find(owner), keeping);
 	}
 
 	async add(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
@@ -191,8 +203,17 @@ export class CartLinesService {
 		return priced.line;
 	}
 
-	private async view(cart: Cart | null): Promise<CartView> {
-		const lines = await Promise.all((cart?.lines ?? []).map((line) => this.lineView(line)));
+	/** The stock this bag is read against: the website's, with the pieces the shopper's own unpaid order keeps for it. */
+	private async reachOf(cart: Cart | null, keeping?: Order | null): Promise<StockReach> {
+		if (!cart?.userId || !cart.lines.length) return 'website';
+		const own = keeping === undefined ? await this.orders.listKeepingPieces(cart.userId) : keeping ? [keeping] : [];
+		const kept = own.map((order) => piecesKeptFor(order, cart.lines)).find((pieces) => pieces.length);
+		return kept ? { kept } : 'website';
+	}
+
+	private async view(cart: Cart | null, keeping?: Order | null): Promise<CartView> {
+		const reach = await this.reachOf(cart, keeping);
+		const lines = await Promise.all((cart?.lines ?? []).map((line) => this.lineView(line, reach)));
 		return CartView.parse({
 			id: cart?.id ?? null,
 			currency: 'INR',
@@ -239,9 +260,9 @@ export class CartLinesService {
 		};
 	}
 
-	private async lineView(line: CartLine): Promise<CartViewLine> {
+	private async lineView(line: CartLine, reach: StockReach): Promise<CartViewLine> {
 		if (line.giftCard) return this.giftCardView(line, line.giftCard);
-		const read = await this.catalog.cartRead(line.productId);
+		const read = await this.catalog.cartRead(line.productId, reach);
 		const page = read?.page;
 		const priced = page ? priceCartLine(page, line) : null;
 		const identity = {

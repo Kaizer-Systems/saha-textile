@@ -94,6 +94,8 @@ The cart routes are public, so a guest can shop, and they carry `@BindsToPerson(
 
 The same cart is read again at checkout, where the API prices and validates every line again. See [Checkout](/business-flows/checkout).
 
+Pieces the shopper's own unpaid order keeps count as in stock in their bag while the bag line is as it was, so going back from the payment page doesn't mark their own piece as sold ([The pieces the shopper already holds](./checkout.md#the-pieces-the-shopper-already-holds)). A guest's bag has no such order and reads the stock as it is.
+
 ## Account-bound actions
 
 | Action              | Guest behaviour                                                                                              | After sign-in                                                               |

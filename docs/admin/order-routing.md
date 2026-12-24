@@ -86,11 +86,11 @@ An order has three sarees, one of each of three items. Barasat warehouse holds t
 
 ### When routing runs
 
-| Moment                                          | What happens                                                                                                                                                                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The shop's Pay, and Place order on Create order | `OrderStock.route` applies the plan inside the transaction that saves the order, before any piece is kept. Each piece is then kept at the place it goes from, and only while that place itself holds it free. |
-| The cart on Create order                        | `POST /admin/orders/cart/places` returns the plan the cart would get at this moment and changes no cart or order. It has no delivery address, so "near the buyer" cannot count; Place order makes the plan again.       |
-| The Ships from card                             | The card works the plan out again for the order as it stands, counting the order's own kept pieces as free for itself.                                                                                        |
+| Moment                                          | What happens                                                                                                                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The shop's Pay, and Place order on Create order | `OrderStock.route` applies the plan inside the transaction that saves the order, before any piece is kept. Each piece is then kept at the place it goes from, and only while that place itself holds it free.     |
+| The cart on Create order                        | `POST /admin/orders/cart/places` returns the plan the cart would get at this moment and changes no cart or order. It has no delivery address, so "near the buyer" cannot count; Place order makes the plan again. |
+| The Ships from card                             | The card works the plan out again for the order as it stands, counting the order's own kept pieces as free for itself.                                                                                            |
 
 Every plan is made on stock that has a place. Pieces entered before the business had a warehouse have none, so whatever reads the split by location first puts them at the default stock location. The very first order after the first warehouse is made is therefore planned like any other, on every API copy, and stays Not assigned only when no location can send it whole.
 

@@ -316,6 +316,19 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return doc ? toOrder(doc) : null;
 	}
 
+	async listKeepingPieces(customerId: string): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			'buyer.customerId': customerId,
+			channel: 'shop',
+			status: 'awaiting_payment',
+			'lines.held': true,
+		})
+			.sort({ createdAt: -1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
 	async create(
 		order: Order,
 		idempotencyKey: string | null,

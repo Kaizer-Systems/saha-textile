@@ -75,7 +75,11 @@ function harness(
 		{} as never,
 		{ findById: async () => ({ id: 'cus_1', addresses: [] }) } as never,
 		{ findByCode: async () => null } as never,
-		{ countPlacedByCustomer: async () => 1 } as never,
+		{
+			countPlacedByCustomer: async () => 1,
+			findByCheckoutKey: async () => null,
+			listKeepingPieces: async () => [],
+		} as never,
 		{ get: async () => OrderSettings.parse({}) } as never,
 		{
 			getSettings: async () => ({

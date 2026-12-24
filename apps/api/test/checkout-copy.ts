@@ -17,6 +17,7 @@ import {
 
 import type { AddressBookService } from '../src/addresses/address-book.service';
 import type { OrderStock } from '../src/admin-orders/order-stock';
+import type { CartLinesService } from '../src/cart/cart-lines.service';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
 import type { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
@@ -106,12 +107,14 @@ export function checkoutCopy(
 		/** The real address check, and the customers whose saved addresses it is given. */
 		addressBook?: Pick<AddressBookService, 'check' | 'add'>;
 		customers?: Pick<CustomerRepository, 'findById'>;
+		/** The real bag; left out, the one line above, always as many as asked for. */
+		cart?: Pick<CartLinesService, 'current'>;
 		/** The real payments; left out, a payment only starts, and an order with nothing due is placed. */
 		payments?: ShopPaymentsService;
 	},
 ): ShopCheckoutService {
 	return new ShopCheckoutService(
-		{
+		(options.cart ?? {
 			current: async () => ({
 				id: 'cart_1',
 				currency: 'INR',
@@ -119,7 +122,7 @@ export function checkoutCopy(
 				subtotalINR: 0,
 				count: 1,
 			}),
-		} as never,
+		}) as never,
 		(options.addressBook ?? {
 			// The address check's answer for an address in West Bengal, from the country data.
 			check: async (input: ReturnType<typeof address>) => ({

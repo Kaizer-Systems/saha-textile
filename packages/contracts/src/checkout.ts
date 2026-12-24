@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { PostalAddressInput } from './address-book';
 import { Id, PriceINR } from './common';
+import { CartLineProblem } from './cart';
 import { AppliedCoupon, CouponRefusal } from './coupon';
 import { CartGiftCard, CheckoutGiftCards } from './gift-cards';
 import { Gstin } from './gst';
@@ -126,6 +127,10 @@ export const CheckoutQuote = z.object({
 			unitPrice: z.number().nonnegative(),
 			lineTotal: z.number().nonnegative(),
 			couponAmount: z.number().nonnegative(),
+			/** What is wrong with the line at this moment, in the bag's own words; `limited` alone does not stop Pay. */
+			problem: CartLineProblem.nullable().optional(),
+			/** How many there are for this shopper; null when it is made to order. */
+			available: z.number().nullable().optional(),
 			/** Shown under the line with a Remove button when the piece can't go to the delivery country. */
 			cannotShipReason: z.string().nullable(),
 			/** A gift card line: "Gift card · ₹5,000 for Riya, sends 21 Oct" and its design. */

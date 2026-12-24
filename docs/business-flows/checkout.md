@@ -239,6 +239,21 @@ A saved address is checked again each time it is used, by the same check a typed
 - Once that order is cancelled, the same checkout makes a new order. A placed order's lines leave the bag, so goods put in the bag again are new lines with a new key: a shopper may buy the same goods again.
 - A checkout changed in any way (an address corrected, a line added, another currency, business details) has another key and makes its own order. The earlier order stays open until it is paid or the unpaid sweep cancels it, unless it holds a coupon the new one needs: then the new order [takes its place](#when-the-shoppers-own-order-holds-the-coupon).
 
+### The pieces the shopper already holds
+
+Pay takes an order's pieces out of stock for 15 minutes, so to everyone else they are sold. They are the shopper's own, though: after **Back** from the payment page, the bag and the quote count them as free for that shopper, or a one-of-a-kind piece would read "This item is out of stock" to the person holding it.
+
+| Where                                   | The shopper's own pieces count as free when                                                                                                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The bag (`CartLinesService`)            | An order of this shopper, made in the shop and waiting for payment, still keeps pieces for a bag line with the same variation and the same quantity (`piecesKeptFor` in core)                                                        |
+| The quote and Pay (`endsWithItsPieces`) | Pay would end with that order's pieces: this same checkout made the order, so Pay goes back to it, or the order holds a coupon this checkout uses, so the new order [takes its place](#when-the-shoppers-own-order-holds-the-coupon) |
+
+- Pressing Pay again opens a new attempt on the same order. There is one order and one hold, however many times or in however many tabs Pay is pressed.
+- A guest, another shopper and every product page read the stock as it is, without these pieces.
+- Changing the checkout (another address, more of the piece) makes it another order, for which the pieces are not free.
+- When the 15 minutes have ended, the pieces are ordinary stock again. Pay keeps them again while they are free; once sold, the line says so.
+- The quote is priced as a person. For an order made as a business, Pay stays on, and it goes back to that order once the same business details are typed.
+
 Each press of Pay is its own attempt at the gateway. When two gateway pages of the one order are both paid, the second payment is kept on the order as money paid ahead and the order is marked for review with the reason `paidTwice`, for staff to refund.
 
 Two more reasons mark an order for review when a gateway says a payment is made (both show under Needs attention on the order page):
@@ -297,4 +312,5 @@ The popups list ₹, £, US$ and € where the shop offers them; **More currenci
 3. Check canonical INR inputs before converted values.
 4. Check the currency's stored rate and the markup.
 5. Check the zone's rule set and its version.
-6. After a gateway return, read the attempt (`GET /storefront/checkout/attempts/:attemptId`) before the page.
+6. When a piece reads out of stock to the shopper who just pressed Pay, look for their order that waits for payment and compare its lines with the bag's: line id, variation and quantity.
+7. After a gateway return, read the attempt (`GET /storefront/checkout/attempts/:attemptId`) before the page.

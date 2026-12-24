@@ -7,6 +7,7 @@ import {
 	sellingPriceINR,
 	websiteFreeToSell,
 	type CardPrice,
+	type KeptPiece,
 } from '@saha-textile/core-domain';
 
 export interface PricedRow {
@@ -28,13 +29,25 @@ export function freeToSellOf(row: ProductVariant): number {
 
 /**
  * Whose free stock a read counts (§2, decision 4): the website's (the shop, its cart and checkout), or every location's
- * (an admin order or a counter sale, which may be sent or sold from any location, as before).
+ * (an admin order or a counter sale, which may be sent or sold from any location, as before). `kept` is the website's
+ * for one shopper: the pieces their own unpaid order keeps are free for them, and for nobody else.
  */
-export type StockReach = 'website' | 'everywhere';
+export type StockReach = 'website' | 'everywhere' | { kept: readonly KeptPiece[] };
 
-/** The variants as a read counts their stock: for every location, nothing is kept off the website. */
+/** The variants of one product as a read counts their stock: for every location, nothing is kept off the website. */
 export function stockFor(rows: readonly ProductVariant[], reach: StockReach): ProductVariant[] {
 	if (reach === 'website') return [...rows];
+	if (reach !== 'everywhere') {
+		const base = rows.find((row) => row.isBaseVariant) ?? rows[0];
+		return rows.map((row) => {
+			const own = reach.kept
+				.filter((piece) => piece.productId === row.productId)
+				.filter((piece) => (piece.variationId ?? base?.id) === row.id)
+				.reduce((sum, piece) => sum + piece.quantity, 0);
+			if (!own) return row;
+			return { ...row, stock: { ...row.stock, reserved: Math.max(0, (row.stock.reserved ?? 0) - own) } };
+		});
+	}
 	return rows.map(({ stock: { offWebsite: _kept, ...stock }, ...row }) => ({ ...row, stock }));
 }
 

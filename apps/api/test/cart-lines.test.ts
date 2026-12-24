@@ -76,7 +76,9 @@ const harness = () => {
 		catalog,
 		ownership,
 		giftCards,
-		service: new CartLinesService(carts as never, ownership, catalog as never, giftCards as never),
+		service: new CartLinesService(carts as never, ownership, catalog as never, giftCards as never, {
+			listKeepingPieces: async () => [],
+		}),
 	};
 };
 

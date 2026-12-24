@@ -162,6 +162,8 @@ function harness(options: Options = {}) {
 		{ findByCode: async () => null } as never,
 		{
 			findByIdempotencyKey: async () => null,
+			findByCheckoutKey: async () => null,
+			listKeepingPieces: async () => [],
 			findById: async () => null,
 			countPlacedByCustomer: async () => 1,
 			create: async (order: Order) => (made.push(order), order),

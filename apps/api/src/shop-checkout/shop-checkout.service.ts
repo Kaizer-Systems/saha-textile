@@ -21,6 +21,7 @@ import {
 	type CheckoutRequest,
 	type Customer,
 	type Order,
+	type OrderBuyer,
 	type OrderGiftCard,
 	type OrderLine,
 	type OrderPayment,
@@ -49,6 +50,7 @@ import {
 	CouponUsedUpError,
 	type AdminOrderRepository,
 	type BusinessBuyerDetails,
+	type CheckoutSeenBuyer,
 	type CouponContext,
 	type CouponDefinition,
 	type CouponRepository,
@@ -200,7 +202,7 @@ export class ShopCheckoutService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<CheckoutQuote> {
-		return (await this.build(input, principal, now)).quote;
+		return (await this.priced(input, principal, now)).quote;
 	}
 
 	/**
@@ -232,14 +234,12 @@ export class ShopCheckoutService {
 	): Promise<CheckoutHandoff> {
 		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
 		const key = `shop:${principal.userId}:${input.idempotencyKey}`;
-		const checkoutKey = valueOf(
-			checkoutOrderKeyText(
-				principal.userId,
-				input.seen,
-				input.buyer.kind === 'business'
-					? { businessName: input.buyer.businessName, gstin: input.buyer.gstin, taxId: input.buyer.taxId }
-					: { businessName: null, gstin: null, taxId: null },
-			),
+		const checkoutKey = checkoutKeyOf(
+			principal.userId,
+			input.seen,
+			input.buyer.kind === 'business'
+				? { businessName: input.buyer.businessName, gstin: input.buyer.gstin, taxId: input.buyer.taxId }
+				: { businessName: null, gstin: null, taxId: null },
 		);
 		const existing =
 			(await this.orders.findByIdempotencyKey(key)) ?? (await this.orders.findByCheckoutKey(checkoutKey));
@@ -323,7 +323,7 @@ export class ShopCheckoutService {
 		principal: AuthenticatedPrincipal,
 		now: Date,
 	): Promise<FreeOrder | null> {
-		const { quote, customer } = await this.build(input, principal, now);
+		const { quote, customer } = await this.priced(input, principal, now);
 		if (quote.seen !== input.seen) {
 			// Pieces that are gone are said as that, whatever else moved with them.
 			if (couponId === null) return null;
@@ -402,7 +402,7 @@ export class ShopCheckoutService {
 		locale: string,
 		now: Date,
 	): Promise<Order> {
-		const built = await this.build(input, principal, now);
+		const built = await this.priced(input, principal, now);
 		const { quote } = built;
 		if (quote.payBlocked) {
 			throw new ConflictException(
@@ -725,15 +725,49 @@ export class ShopCheckoutService {
 		});
 	}
 
-	private async build(
+	/**
+	 * The checkout priced now. The pieces the shopper's own unpaid order keeps are free for them when Pay ends with
+	 * that order's pieces (`endsWithItsPieces`), so a one-of-a-kind piece does not read as sold to the shopper who holds
+	 * it. For any other checkout, and any other shopper, they are sold.
+	 */
+	private async priced(
 		input: CheckoutRequest,
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 	): Promise<Built> {
+		const own = principal?.audience === 'storefront' ? await this.orders.listKeepingPieces(principal.userId) : [];
+		for (const order of own) {
+			const built = await this.build(input, principal, now, order);
+			if (await this.endsWithItsPieces(order, built)) return built;
+		}
+		return this.build(input, principal, now, null);
+	}
+
+	/**
+	 * Whether Pay for this checkout ends with the pieces that unpaid order keeps:
+	 *
+	 * - this very checkout made it, so Pay goes back to it (OD1: its 15 minutes are the shopper's);
+	 * - it holds a coupon this checkout uses, so this one takes its place (`takingCoupons`).
+	 */
+	private async endsWithItsPieces(order: Order, { quote, customer }: Built): Promise<boolean> {
+		if (quote.coupons.some((row) => order.coupons.some((held) => held.couponId === row.couponId))) return true;
+		// The business details are typed again after Back and priced nowhere, so the order's own are taken: Pay goes back
+		// to it once they are typed as they were.
+		const key = checkoutKeyOf(customer.id, quote.seen, order.buyer as OrderBuyer);
+		return (await this.orders.findByCheckoutKey(key))?.id === order.id;
+	}
+
+	private async build(
+		input: CheckoutRequest,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+		/** The shopper's own unpaid order whose pieces count as free; null: none. */
+		keeping: Order | null,
+	): Promise<Built> {
 		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
 		const customer = await this.customers.findById(principal.userId);
 		if (!customer) throw new UnauthorizedException('Account not found');
-		const view = await this.cart.current({ principal });
+		const view = await this.cart.current({ principal }, keeping);
 		const settings = await this.settings.get();
 		const shippingSettings = (await this.shippingRules.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
 		const delivery = await this.address(input.delivery, customer, 'delivery');
@@ -1039,6 +1073,8 @@ export class ShopCheckoutService {
 					unitPrice: convert(line.unitPriceINR),
 					lineTotal: convert(line.lineTotalINR),
 					couponAmount: convert(couponByLine.get(line.id) ?? 0),
+					problem: line.problem,
+					available: line.available,
 					cannotShipReason: cannotShip.get(index) ?? null,
 				})),
 				...cards.map((line) => ({
@@ -1048,6 +1084,8 @@ export class ShopCheckoutService {
 					unitPrice: cardPrice(line),
 					lineTotal: cardPrice(line),
 					couponAmount: 0,
+					problem: line.problem,
+					available: null,
 					cannotShipReason: null,
 					giftCard: line.giftCard,
 				})),
@@ -1162,6 +1200,11 @@ function amountChanged(input: CheckoutPlace, quote: CheckoutQuote): ConflictExce
 			inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
 		}),
 	);
+}
+
+/** What names a shop order by the checkout that made it, as it is kept beside the order (`checkoutKey`). */
+function checkoutKeyOf(customerId: string, seen: string, buyer: CheckoutSeenBuyer): string {
+	return valueOf(checkoutOrderKeyText(customerId, seen, buyer));
 }
 
 /** Pay stops: the order this press goes on with waits for payment no longer. Named when a newer one has its coupon. */

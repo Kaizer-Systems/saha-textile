@@ -138,6 +138,8 @@ function harness(options: Options = {}) {
 				lookups += 1;
 				return options.findExisting ? options.findExisting(lookups) : (options.existing ?? null);
 			},
+			findByCheckoutKey: async () => null,
+			listKeepingPieces: async () => [],
 			findById: async () => (options.current === undefined ? null : options.current),
 			countPlacedByCustomer: async () => 0,
 			create: options.create ?? (async (order: Order) => order),

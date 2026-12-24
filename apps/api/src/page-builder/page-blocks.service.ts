@@ -12,6 +12,7 @@ import {
 	registeredPageTypes,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -86,11 +87,9 @@ export class PageBlocksService {
 		if (!(await this.blocks.find(id))) throw new NotFoundException('No such block');
 		const uses = (await this.linkedUses()).get(id) ?? 0;
 		if (uses > 0) {
-			throw new ConflictException({
-				message: 'Layouts are linked to this block',
-				code: 'block_in_use',
-				linkedUses: uses,
-			});
+			throw new ConflictException(
+				codedRefusal('block_in_use', 'Layouts are linked to this block', 'block', { linkedUses: uses }),
+			);
 		}
 		await this.blocks.remove(id);
 		await this.record(actor, 'page_block.delete', id, {});

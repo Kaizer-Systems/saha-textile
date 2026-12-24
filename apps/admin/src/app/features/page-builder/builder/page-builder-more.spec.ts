@@ -223,11 +223,11 @@ describe('Go Live: going (E2, E5, SG-18)', () => {
 		await c.go();
 		expect(modal.close).toHaveBeenCalledWith({ kind: 'moved_on' });
 		gateway.goLive.mockReturnValueOnce(
-			throwError(() => ({ status: 400, error: { code: 'x', message: 'A link went' } })) as never,
+			throwError(() => ({ status: 400, error: { issues: [{ code: 'link_gone', message: 'x' }] } })) as never,
 		);
 		await c.go();
 		expect(c.view()?.layoutName).toBe('Fresh');
-		expect(c.error()).toBe('A link went');
+		expect(c.error()).toBe('pb_go_live_held');
 		gateway.goLive.mockReturnValueOnce(throwError(() => ({ status: 400 })) as never);
 		gateway.goLiveView.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await c.go();

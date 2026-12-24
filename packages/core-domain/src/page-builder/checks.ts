@@ -18,6 +18,8 @@ export type LayoutProblem =
 	| { kind: 'phone_picture'; sectionId: string; piece: string; picture: number }
 	| { kind: 'shape'; sectionId: string; piece: string; picture: number; band: 'desktop' | 'phone' }
 	| { kind: 'link_gone'; sectionId: string; piece: string; picture: number; href: string }
+	/** Drawn from a saved block that was deleted: it would go live as it was last drawn, and no change reaches it. */
+	| { kind: 'block_gone'; sectionId: string; type: PageSection['type'] }
 	| { kind: 'page_settings'; locale: string; field: string }
 	| { kind: 'budget'; measure: string; value: number; limit: number }
 	| WordsProblem;

@@ -11,6 +11,7 @@ import { lastValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { type AdminLayoutView, type PageSection, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
+import { apiIssueParams } from '@core/purchasing/purchasing-format';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 
 import {
@@ -398,12 +399,12 @@ export class PbBuilder {
 			this.forgetInTab();
 		} catch (error) {
 			const status = (error as { status?: number }).status;
-			const body = (error as { error?: { error?: Record<string, unknown> } }).error?.error ?? {};
+			const values = apiIssueParams(error);
 			if (status === 409) {
 				this.saveState.set('conflict');
 				this.blocker.set({
-					name: (body['savedBy'] as string) ?? null,
-					at: (body['savedAt'] as string) ?? null,
+					name: String(values['savedBy'] ?? '') || null,
+					at: String(values['savedAt'] ?? '') || null,
 				});
 				return;
 			}
@@ -416,8 +417,8 @@ export class PbBuilder {
 			if (status === 423) {
 				this.saveState.set('locked');
 				this.blocker.set({
-					name: (body['holderName'] as string) ?? null,
-					at: (body['since'] as string) ?? null,
+					name: String(values['holderName'] ?? '') || null,
+					at: String(values['since'] ?? '') || null,
 				});
 				return;
 			}

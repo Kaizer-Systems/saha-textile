@@ -15,6 +15,7 @@ import {
 	type LayoutProblemView,
 	PageBuilderGateway,
 } from '@core/page-builder/page-builder.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 
 /** What the popup answers: went (live, scheduled or waiting), a problem to go to, or a review asked. */
@@ -26,6 +27,12 @@ export type GoLiveOutcome =
 
 /** Problems that belong to a language (words and the page's search settings), by language. */
 const WORDS = new Set(['words', 'page_settings']);
+/** The refusals of Go Live that no check shows, in words of their own. */
+const GO_LIVE_REFUSALS: Readonly<Record<string, string>> = {
+	starts_in_past: 'pb_go_live_starts_in_past',
+	ends_before_start: 'pb_go_live_ends_before_start',
+	hand_back_refused: 'pb_go_live_hand_back',
+};
 /** Problems about pictures (E1's second and third lines). */
 const PICTURES = new Set(['picture_missing', 'picture_not_ready', 'shape']);
 
@@ -87,9 +94,11 @@ export class PbGoLive {
 	/** SG-1: lines of words over a picture that don't reach AA, per screen band. */
 	readonly wordProblems = computed(() => this.problems().filter((problem) => problem.kind === 'words_unreadable'));
 	readonly budgetProblems = computed(() => this.problems().filter((problem) => problem.kind === 'budget'));
-	/** Sections the page type does not take, repeated ids, an empty layout. */
+	/** Sections the page type does not take, repeated ids, a section whose saved block is gone, an empty layout. */
 	readonly layoutProblems = computed(() =>
-		this.problems().filter((problem) => ['empty', 'not_allowed', 'duplicate_id'].includes(problem.kind)),
+		this.problems().filter((problem) =>
+			['empty', 'not_allowed', 'duplicate_id', 'block_gone'].includes(problem.kind),
+		),
 	);
 
 	readonly fromIso = computed(() => (this.when() === 'at' ? istInputToUtc(this.fromLocal()) : null));
@@ -210,9 +219,9 @@ export class PbGoLive {
 				this.modal.close({ kind: 'moved_on' } satisfies GoLiveOutcome);
 				return;
 			}
-			// Something changed meanwhile (a link went off the shop): show the checks again.
+			// Something changed meanwhile (a link went off the shop): show the checks again, each in its own words.
 			if (status === 400) await this.refresh();
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.error.set(this.transloco.translate(this.refusalKey(error)));
 		} finally {
 			this.busy.set(false);
 			this.asking.set(false);
@@ -229,6 +238,13 @@ export class PbGoLive {
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/** Why Go Live was refused: the time, the layout to go back to, or what the checks above now show. */
+	private refusalKey(error: unknown): string {
+		const code = apiIssues(error)[0]?.code;
+		if (!code) return 'pb_action_failed';
+		return GO_LIVE_REFUSALS[code] ?? 'pb_go_live_held';
 	}
 
 	private async refresh(): Promise<void> {

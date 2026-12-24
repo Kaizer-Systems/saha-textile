@@ -110,6 +110,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[]; bare?: 
 							totalINR: 2500 * Math.floor((Date.parse(to) - Date.parse(from)) / 3_600_000),
 						}),
 				},
+		{ isAdministrator: async (id: string | null) => id !== null && options.superAdmin === true },
 	);
 	const filledSettings = () =>
 		store.repo.saveSettings(
@@ -240,10 +241,22 @@ describe('Go Live checks: the remaining cases', () => {
 			{ ...letter, block: { id: 'blk_puja', linked: true } },
 			{ ...row('row_1'), block: { id: 'blk_gone', linked: true } },
 		] as PageSection[];
-		const { id } = await h.layout('Puja', sections);
-		expect((await h.goLive.view(id, OWNER, T0)).linkedBlocks).toEqual([
-			{ blockId: 'blk_puja', name: 'Durga Puja promo', layouts: ['Puja'] },
+		const { id, draft } = await h.layout('Puja', sections);
+		const view = await h.goLive.view(id, OWNER, T0);
+		expect(view.linkedBlocks).toEqual([{ blockId: 'blk_puja', name: 'Durga Puja promo', layouts: ['Puja'] }]);
+		// The deleted one is named and holds Go Live, which says so section by section.
+		expect(view.problems.filter((problem) => problem.kind === 'block_gone')).toEqual([
+			{ kind: 'block_gone', sectionId: 'row_1', type: row('row_1').type },
 		]);
+		const refused = await h.goLive.goLive('adm_1', id, request(draft), OWNER, T0).catch((error: unknown) => error);
+		expect(refused).toMatchObject({
+			status: 400,
+			response: {
+				issues: expect.arrayContaining([
+					expect.objectContaining({ code: 'block_gone', path: ['sections', 'row_1'] }),
+				]),
+			},
+		});
 	});
 });
 
@@ -286,12 +299,12 @@ describe('Go Live: the remaining cases', () => {
 			await expect(
 				h.goLive.goLive('adm_1', next.id, request(next.draft, { until, handBackTo }), OWNER, T0),
 			).rejects.toMatchObject({
-				response: { code: 'hand_back_refused' },
+				response: { issues: [{ code: 'hand_back_refused' }] },
 			});
 		}
 		await expect(
 			h.goLive.goLive('adm_1', shown.id, request(shown.draft, { until, handBackTo: shown.id }), OWNER, T0),
-		).rejects.toMatchObject({ response: { code: 'hand_back_refused' } });
+		).rejects.toMatchObject({ response: { issues: [{ code: 'hand_back_refused' }] } });
 	});
 });
 

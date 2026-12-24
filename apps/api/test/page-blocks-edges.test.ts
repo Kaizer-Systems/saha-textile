@@ -93,7 +93,9 @@ describe('saved page blocks: the remaining cases', () => {
 	it('deletes a block nobody links, and refuses one that does not exist or is linked', async () => {
 		const { service, blocks } = await setup();
 		await expect(service.remove('adm_1', 'blk_none')).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service.remove('adm_1', 'blk_used')).rejects.toMatchObject({ response: { code: 'block_in_use' } });
+		await expect(service.remove('adm_1', 'blk_used')).rejects.toMatchObject({
+			response: { issues: [{ code: 'block_in_use' }] },
+		});
 		await service.remove('adm_1', 'blk_free');
 		expect(blocks.has('blk_free')).toBe(false);
 	});

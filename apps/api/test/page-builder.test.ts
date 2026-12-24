@@ -204,7 +204,10 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 			.catch(() => null);
 		await expect(
 			service.saveDraft(null, layout.layout.id, { sections: [], expectedDraftId: first.draft?.id ?? null }),
-		).rejects.toMatchObject({ status: 409, response: { code: 'layout_moved_on', savedBy: 'Moulik' } });
+		).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'layout_moved_on', params: { savedBy: 'Moulik' } }] },
+		});
 	});
 
 	it('lists what holds Go Live, with the pictures’ real state and shape', async () => {
@@ -495,7 +498,10 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 		});
 		await expect(
 			service.saveDraft('adm_2', id, { sections: [letter], expectedDraftId: null }, later),
-		).rejects.toMatchObject({ status: 423, response: { code: 'layout_locked', holderName: 'Moulik' } });
+		).rejects.toMatchObject({
+			status: 423,
+			response: { issues: [{ code: 'layout_locked', params: { holderName: 'Moulik' } }] },
+		});
 		expect((await service.layoutView(id, 'adm_2', later)).lock).toMatchObject({ holderId: 'adm_1', mine: false });
 		// The holder saves; after two minutes without a beat the other admin may take it.
 		await service.saveDraft('adm_1', id, { sections: [letter], expectedDraftId: null }, later);
@@ -553,7 +559,7 @@ describe('saved blocks (SG-5, P7)', () => {
 		expect((await service.list())[0]).toMatchObject({ linkedUses: 1, updatedByName: 'Moulik' });
 		await expect(service.remove('adm_1', made.block.id)).rejects.toMatchObject({
 			status: 409,
-			response: { code: 'block_in_use', linkedUses: 1 },
+			response: { issues: [{ code: 'block_in_use', params: { linkedUses: 1 } }] },
 		});
 		const changed = await service.update('adm_1', made.block.id, {
 			name: 'Join us',

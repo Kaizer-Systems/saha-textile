@@ -99,6 +99,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[] } = {}) 
 					totalINR: 2500 * Math.floor((Date.parse(to) - Date.parse(from)) / 3_600_000),
 				}),
 		},
+		{ isAdministrator: async (id: string | null) => id !== null && options.superAdmin === true },
 	);
 	const filledSettings = () =>
 		store.repo.saveSettings(
@@ -200,7 +201,16 @@ describe('Go Live (E2, Q10 A)', () => {
 		// The main heading is still empty in both languages.
 		await expect(h.goLive.goLive('adm_1', id, now, OWNER, T0)).rejects.toMatchObject({
 			status: 400,
-			response: { code: 'go_live_refused' },
+			response: {
+				issues: expect.arrayContaining([
+					{
+						path: ['layout'],
+						message: expect.any(String),
+						code: 'page_settings',
+						params: { locale: 'bn', field: 'heading' },
+					},
+				]),
+			},
 		});
 	});
 
@@ -287,7 +297,7 @@ describe('Go Live (E2, Q10 A)', () => {
 				OWNER,
 				T0,
 			),
-		).rejects.toMatchObject({ response: { code: 'starts_in_past' } });
+		).rejects.toMatchObject({ response: { issues: [{ code: 'starts_in_past', path: 'from' }] } });
 		// Cancel the switch still to come; the one showing cannot be cancelled.
 		const cancelled = await h.goLive.cancelSwitch('adm_1', 'home', { revisionId: winter.draft, from }, T0);
 		expect(cancelled.schedule.map((entry) => entry.layoutId)).toEqual([today.id, today.id]);
@@ -472,7 +482,7 @@ describe('export, import and sales by schedule (SG-22, SG-23)', () => {
 			h.goLive.import('adm_1', 'home', { ...file, pageType: 'about_us' }, later(2)),
 		).rejects.toMatchObject({
 			status: 400,
-			response: { code: 'import_other_page' },
+			response: { issues: [{ code: 'import_other_page' }] },
 		});
 	});
 

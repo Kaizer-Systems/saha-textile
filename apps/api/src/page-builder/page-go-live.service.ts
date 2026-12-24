@@ -46,6 +46,7 @@ import {
 	layoutLinks,
 	layoutSummary,
 	linkProblems,
+	goneBlockProblems,
 	linkedBlockIds,
 	liveEntry,
 	livePeriods,
@@ -73,6 +74,7 @@ import {
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
 import { AccessService } from '../access/access.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
 import { PageBuilderService, drawsBuilder } from './page-builder.service';
 
@@ -82,6 +84,29 @@ const WHOLE_PAGE = 'page';
 export const GO_LIVE_PERMISSION = 'page_builder.go_live';
 
 const same = (a: readonly PageSection[], b: readonly PageSection[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * What holds a Go Live, one issue for each problem: its kind is the code, its section (or the language of the page's
+ * own words) the path, and where in the section the values. The filter passes issues on and drops anything else.
+ */
+const goLiveRefusal = (problems: readonly LayoutProblem[]) => ({
+	message: 'Validation failed',
+	issues: problems.map((problem) => {
+		const { kind, ...at } = problem;
+		const params = Object.fromEntries(
+			Object.entries(at).filter(
+				(entry): entry is [string, string | number] =>
+					typeof entry[1] === 'string' || typeof entry[1] === 'number',
+			),
+		);
+		return {
+			path: 'sectionId' in problem ? ['sections', problem.sectionId] : ['layout'],
+			message: 'Something holds this layout’s Go Live',
+			code: kind,
+			params,
+		};
+	}),
+});
 
 /** Problems that only wait for time: a picture still being made (E5), or its word spots being measured (SG-1). */
 const waits = (problem: LayoutProblem): boolean =>
@@ -151,7 +176,13 @@ export class PageGoLiveService {
 		return live;
 	}
 
-	/** Everything that holds a revision's Go Live: the builder's list, links, the main heading and the budget. */
+	/** Asked at Go Live and again when one waiting for its pictures goes: a block can be deleted in between. */
+	private async goneBlocks(sections: readonly PageSection[]): Promise<LayoutProblem[]> {
+		if (!linkedBlockIds(sections).length) return [];
+		return goneBlockProblems(sections, new Set((await this.blocks.list()).map((block) => block.id)));
+	}
+
+	/** Everything that holds a revision's Go Live: the builder's list, links, gone blocks, the main heading, the budget. */
 	async problems(pageType: PageTypeKey, sections: readonly PageSection[], now: Date): Promise<LayoutProblem[]> {
 		const rules = pageTypeRules(pageType);
 		if (!rules) return [];
@@ -169,6 +200,7 @@ export class PageGoLiveService {
 				: [];
 		return [
 			...(await this.builder.problemsFor(pageType, sections)),
+			...(await this.goneBlocks(sections)),
 			...linkProblems(links, locales, (path) => live.has(path)),
 			...heading,
 			...budgetProblems(budgetLines(sections, rules)),
@@ -275,11 +307,9 @@ export class PageGoLiveService {
 		if (!(await this.canGoLive(permissions, layout.pageType)))
 			throw new ForbiddenException('Only the owner and super admins go live');
 		if (!layout.draftRevisionId || layout.draftRevisionId !== request.expectedDraftId) {
-			throw new ConflictException({
-				message: 'This layout was saved again since you checked it',
-				code: 'layout_moved_on',
-				draftRevisionId: layout.draftRevisionId,
-			});
+			throw new ConflictException(
+				codedRefusal('layout_moved_on', 'This layout was saved again since you checked it', 'expectedDraftId'),
+			);
 		}
 		const draft = await this.layouts.revision(layout.draftRevisionId);
 		if (!draft) throw new NotFoundException('No such draft');
@@ -287,7 +317,7 @@ export class PageGoLiveService {
 		const problems = await this.problems(layout.pageType, sections, now);
 		const blocking = problems.filter((problem) => !(request.whenReady && waits(problem)));
 		if (blocking.length) {
-			throw new BadRequestException({ message: 'Go Live waits', code: 'go_live_refused', problems: blocking });
+			throw new BadRequestException(goLiveRefusal(blocking));
 		}
 		// Linked blocks drawn in: that content is a revision of its own, and it is what goes live.
 		let revisionId = draft.id;
@@ -299,7 +329,10 @@ export class PageGoLiveService {
 				by: actor,
 				at: now.toISOString(),
 			});
-			if (!saved) throw new ConflictException({ message: 'Saved again meanwhile', code: 'layout_moved_on' });
+			if (!saved)
+				throw new ConflictException(
+					codedRefusal('layout_moved_on', 'Saved again meanwhile', 'expectedDraftId'),
+				);
 			revisionId = saved.id;
 		}
 		const entry: ScheduleEntry = {
@@ -313,7 +346,9 @@ export class PageGoLiveService {
 		const page = await this.layouts.page(layout.pageType, WHOLE_PAGE);
 		const planned = scheduleWithGoLive({ schedule: page?.schedule ?? [], entry, handBack, now });
 		if (typeof planned === 'string') {
-			throw new BadRequestException({ message: 'That time cannot be used', code: planned });
+			throw new BadRequestException(
+				codedRefusal(planned, 'That time cannot be used', planned === 'starts_in_past' ? 'from' : 'until'),
+			);
 		}
 		if (problems.some(waits)) {
 			const waiting: PendingGoLive = { entry, handBack, requestedAt: now.toISOString() };
@@ -374,7 +409,9 @@ export class PageGoLiveService {
 		if (!request.until || !request.handBackTo) return null;
 		const other = await this.layouts.layout(request.handBackTo);
 		if (!other || other.pageType !== layout.pageType || !other.lastLiveRevisionId || other.id === layout.id) {
-			throw new BadRequestException({ message: 'That layout cannot take over', code: 'hand_back_refused' });
+			throw new BadRequestException(
+				codedRefusal('hand_back_refused', 'That layout cannot take over', 'handBackTo'),
+			);
 		}
 		return { revisionId: other.lastLiveRevisionId, layoutId: other.id };
 	}
@@ -568,7 +605,9 @@ export class PageGoLiveService {
 	async import(actor: string | null, type: string, file: LayoutExport, now = new Date()): Promise<AdminLayoutView> {
 		const pageType = this.requireType(type);
 		if (file.pageType !== pageType) {
-			throw new BadRequestException({ message: 'That file is for another page', code: 'import_other_page' });
+			throw new BadRequestException(
+				codedRefusal('import_other_page', 'That file is for another page', 'pageType'),
+			);
 		}
 		const created = await this.builder.createLayout(
 			actor,

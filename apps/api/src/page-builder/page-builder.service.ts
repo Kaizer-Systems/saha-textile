@@ -69,6 +69,7 @@ import {
 	type StoragePort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -532,12 +533,10 @@ export class PageBuilderService {
 		const held = await this.layouts.currentLock(id, new Date(now.getTime() - LOCK_MS).toISOString());
 		if (held && held.holder !== actor) {
 			throw new HttpException(
-				{
-					message: 'Someone else is editing this layout',
-					code: 'layout_locked',
-					holderName: await this.adminName(held.holder),
+				codedRefusal('layout_locked', 'Someone else is editing this layout', 'layout', {
+					holderName: (await this.adminName(held.holder)) ?? '',
 					since: held.since,
-				},
+				}),
 				HttpStatus.LOCKED,
 			);
 		}
@@ -550,13 +549,14 @@ export class PageBuilderService {
 		});
 		if (!saved) {
 			const current = await this.requireLayout(id);
-			throw new ConflictException({
-				message: 'This layout was saved by someone else since you opened it',
-				code: 'layout_moved_on',
-				savedBy: await this.adminName(current.updatedBy),
-				savedAt: current.updatedAt,
-				draftRevisionId: current.draftRevisionId,
-			});
+			throw new ConflictException(
+				codedRefusal(
+					'layout_moved_on',
+					'This layout was saved by someone else since you opened it',
+					'expectedDraftId',
+					{ savedBy: (await this.adminName(current.updatedBy)) ?? '', savedAt: current.updatedAt },
+				),
+			);
 		}
 		await this.record(actor, 'page_layout.save_draft', layout.id, { revision: saved.number });
 		return this.layoutView(id, actor, now);

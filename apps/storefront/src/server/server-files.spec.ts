@@ -434,13 +434,15 @@ describe('preview middleware (Page Builder step 6)', () => {
 	});
 
 	it('swaps a code for a session cookie on this language’s preview path, then drops the code', async () => {
-		h3.getQuery.mockReturnValue({ code });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: true, json: async () => ({ token: 't'.repeat(43) }) })),
 		);
 		expect(await run(event(`/bn/__preview/home?code=${code}`))).toBe(true);
-		expect(fetch).toHaveBeenCalledWith('https://api.test/storefront/preview/exchange', expect.anything());
+		expect(fetch).toHaveBeenCalledWith(
+			'https://api.test/storefront/preview/exchange',
+			expect.objectContaining({ body: JSON.stringify({ code }) }),
+		);
 		expect(h3.setCookie).toHaveBeenCalledWith(expect.anything(), 'st_preview', 't'.repeat(43), {
 			path: '/bn/__preview',
 			httpOnly: true,
@@ -461,15 +463,14 @@ describe('preview middleware (Page Builder step 6)', () => {
 	});
 
 	it('answers 404 to a refused code, and to a visit without a session', async () => {
-		h3.getQuery.mockReturnValue({ code });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: false })),
 		);
 		// Sent and handled, never thrown: the development server stops on what a middleware throws.
+		expect(await run(event(`/en/__preview/home?code=${code}`))).toBe(true);
 		expect(await run(event('/en/__preview/home'))).toBe(true);
-		h3.getQuery.mockReturnValue({});
-		expect(await run(event('/en/__preview/home'))).toBe(true);
+		expect(fetch).toHaveBeenCalledOnce();
 		expect(h3.setCookie).not.toHaveBeenCalled();
 		expect(h3.setResponseStatus.mock.calls.map((call) => call.slice(1))).toEqual([
 			[404, 'No such preview'],

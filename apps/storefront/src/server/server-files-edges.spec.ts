@@ -7,7 +7,6 @@ import seoFiles from './middleware/seo-files';
 
 const h3 = vi.hoisted(() => ({
 	getCookie: vi.fn(() => undefined as string | undefined),
-	getQuery: vi.fn((): Record<string, unknown> => ({})),
 	getRequestURL: vi.fn(() => ({
 		protocol: 'https:',
 		origin: 'https://origin.test',
@@ -77,12 +76,16 @@ describe('preview middleware: the remaining cases', () => {
 
 	it('reads the address the visitor asked for, lets no one frame it without an admin, and treats an API that is away as a refusal', async () => {
 		process.env['DEPLOY_ENV'] = 'production';
-		h3.getQuery.mockReturnValue({ code });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => Promise.reject(new Error('down'))),
 		);
-		expect(await run(event('/index.html', { originalUrl: '/en/__preview/home' }))).toBe(true);
+		// As on the development server: Vite's own middleware has rewritten the address, and the code is only here.
+		expect(await run(event('/index.html', { originalUrl: `/en/__preview/home?code=${code}` }))).toBe(true);
+		expect(fetch).toHaveBeenCalledWith(
+			'https://api.test/storefront/preview/exchange',
+			expect.objectContaining({ body: JSON.stringify({ code }) }),
+		);
 		expect(h3.setResponseStatus).toHaveBeenCalledWith(expect.anything(), 404, 'No such preview');
 		expect(h3.setResponseHeaders).toHaveBeenCalledWith(
 			expect.anything(),

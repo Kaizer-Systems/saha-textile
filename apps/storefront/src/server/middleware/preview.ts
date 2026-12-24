@@ -1,7 +1,6 @@
 import {
 	defineEventHandler,
 	getCookie,
-	getQuery,
 	getRequestURL,
 	send,
 	sendRedirect,
@@ -30,7 +29,7 @@ export const PREVIEW_COOKIE = 'st_preview';
 export default defineEventHandler(async (event) => {
 	const req = event.node.req;
 	const full = 'originalUrl' in req && typeof req.originalUrl === 'string' ? req.originalUrl : event.path;
-	const path = full.split('?')[0];
+	const [path, query] = full.split('?');
 	const match = PREVIEW_PATH.exec(path);
 	if (!match) return;
 
@@ -57,8 +56,10 @@ export default defineEventHandler(async (event) => {
 		return true;
 	};
 
-	const code = getQuery(event)['code'];
-	if (typeof code === 'string' && code.length >= 32) {
+	// Read from the address the visitor asked for: Vite's own middleware has turned `event.path` into `/index.html` by
+	// now, without the code.
+	const code = new URLSearchParams(query).get('code');
+	if (code && code.length >= 32) {
 		const answer = await fetch(`${serverApiUrl()}/storefront/preview/exchange`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },

@@ -148,27 +148,27 @@ On-demand media jobs: `process`, `reprocess`, `replace`, `cut`, `drop-cut`, `del
 
 Every worker start registers the schedules again (idempotently) in the `Asia/Kolkata` time zone:
 
-| Job                    | Schedule         | Work                                                                                |
-| ---------------------- | ---------------- | ----------------------------------------------------------------------------------- |
-| `search-outbox`        | Every 30 seconds | Sends waiting search changes to the index                                           |
-| `page-go-live-waiting` | Every minute     | Page Builder Go Lives waiting for pictures                                          |
-| `insights-refresh`     | Every 2 minutes  | Rewrites the Insights daily summaries of orders changed since the last run          |
-| `reprocess-stale`      | Every 15 minutes | Finishes reprocessing after an image size ladder edit                               |
-| `stock-alerts`         | Every 15 minutes | Sends back-in-stock alerts                                                          |
-| `fx-fetch-due`         | Every 15 minutes | Fetches the day's exchange rates when the time set in Admin › Currencies has passed |
-| `zip-sweep`            | Every hour       | Deletes `.zip` downloads past 24 hours, and cancelled or failed ones                |
-| `insights-nightly`     | 02:30 daily      | Works out the last 35 days of Insights summaries again and drops deleted orders     |
-| `search-check`         | 03:00 daily      | Compares the database with the search index and queues any difference               |
-| `gc`                   | 03:30 daily      | Media garbage collection                                                            |
-| `trash-purge`          | 03:45 daily      | Deletes what has been in the Media page's Trash for 30 days                         |
-| `upload-sweep`         | 03:50 daily      | Removes uploads still waiting for their bytes a day after they started              |
-| `cut-sweep`            | 03:52 daily      | Deletes swatch cuts nothing uses, made over a day ago                               |
-| `kept-files-sweep`     | 03:55 daily      | Deletes files kept after a Replace once their 7 days are over                       |
-| `youtube-refresh`      | 00:00 daily      | Refreshes the YouTube rail                                                          |
-| `spaces-check`         | 04:15 daily      | Finds pictures the website uses with files gone, and files no record knows          |
-| `page-builder-nightly` | 04:30 daily      | Page Builder nightly check and History upkeep                                       |
-| `weekly-insight`       | Monday 04:00     | The weekly insight                                                                  |
-| `product-videos-check` | Monday 04:30     | Product video check                                                                 |
+| Job                    | Schedule         | Work                                                                                           |
+| ---------------------- | ---------------- | ---------------------------------------------------------------------------------------------- |
+| `search-outbox`        | Every 30 seconds | Works out the stock of sets whose pieces moved, then sends waiting search changes to the index |
+| `page-go-live-waiting` | Every minute     | Page Builder Go Lives waiting for pictures                                                     |
+| `insights-refresh`     | Every 2 minutes  | Rewrites the Insights daily summaries of orders changed since the last run                     |
+| `reprocess-stale`      | Every 15 minutes | Finishes reprocessing after an image size ladder edit                                          |
+| `stock-alerts`         | Every 15 minutes | Sends back-in-stock alerts                                                                     |
+| `fx-fetch-due`         | Every 15 minutes | Fetches the day's exchange rates when the time set in Admin › Currencies has passed            |
+| `zip-sweep`            | Every hour       | Deletes `.zip` downloads past 24 hours, and cancelled or failed ones                           |
+| `insights-nightly`     | 02:30 daily      | Works out the last 35 days of Insights summaries again and drops deleted orders                |
+| `search-check`         | 03:00 daily      | Compares the database with the search index and queues any difference                          |
+| `gc`                   | 03:30 daily      | Media garbage collection                                                                       |
+| `trash-purge`          | 03:45 daily      | Deletes what has been in the Media page's Trash for 30 days                                    |
+| `upload-sweep`         | 03:50 daily      | Removes uploads still waiting for their bytes a day after they started                         |
+| `cut-sweep`            | 03:52 daily      | Deletes swatch cuts nothing uses, made over a day ago                                          |
+| `kept-files-sweep`     | 03:55 daily      | Deletes files kept after a Replace once their 7 days are over                                  |
+| `youtube-refresh`      | 00:00 daily      | Refreshes the YouTube rail                                                                     |
+| `spaces-check`         | 04:15 daily      | Finds pictures the website uses with files gone, and files no record knows                     |
+| `page-builder-nightly` | 04:30 daily      | Page Builder nightly check and History upkeep                                                  |
+| `weekly-insight`       | Monday 04:00     | The weekly insight                                                                             |
+| `product-videos-check` | Monday 04:30     | Product video check                                                                            |
 
 At start the worker also replays search changes taken while the index was being built or switched.
 

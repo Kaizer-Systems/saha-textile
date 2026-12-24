@@ -114,13 +114,21 @@ export interface ProductBundleRepository {
 	listByProductIds(productIds: readonly string[]): Promise<ProductBundle[]>;
 	/** Every bundle that holds this product as a piece or an extra: "Used in", and stock refresh on a stock move. */
 	listContaining(productId: string): Promise<ProductBundle[]>;
+	/** Every bundle with a level filled from one of these categories (its pieces are read live, so none is listed). */
+	listFilledFrom(categoryIds: readonly string[]): Promise<ProductBundle[]>;
 	/** How many bundles price themselves with this method (the method list's "Used by"). */
 	countUsingMethod(methodId: string): Promise<number>;
 	/** True when the product is backed by a bundle — the nesting guard. */
 	isBundleProduct(productId: string): Promise<boolean>;
 	save(bundle: ProductBundle, context?: TransactionContext): Promise<ProductBundle>;
-	/** Saves only the worked-out stock (V3), so a stock move never rewrites the set. */
-	saveStock(productId: string, stock: NonNullable<ProductBundle['stock']>): Promise<void>;
+	/** The bundle of this product, any status, with the revision its worked-out stock is saved against. */
+	readForStock(productId: string): Promise<{ bundle: ProductBundle; stockRevision: number } | null>;
+	/**
+	 * Saves only the worked-out stock (V3), so a stock move never rewrites the set, and only while the bundle still has
+	 * the revision it was read with; answers whether it did. Two copies working one set out at once therefore never
+	 * leave the older answer: the one refused reads the pieces again.
+	 */
+	saveStock(productId: string, stock: NonNullable<ProductBundle['stock']>, stockRevision: number): Promise<boolean>;
 	deleteById(bundleId: string, context?: TransactionContext): Promise<void>;
 }
 

@@ -103,6 +103,7 @@ import { fetchRatesIfDue } from '../fx/fx-fetch';
 import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
+import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
@@ -213,6 +214,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		() => languages.content(),
 		storedSynonyms(new MongoSearchTermRepository()),
 	);
+
+	const syncBundleStock = composeBundleStockSync();
 
 	// Folder downloads as .zip (media step 5).
 	const zipRecords = new MongoMediaZipRepository();
@@ -420,6 +423,11 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		'search-outbox': async () => {
+			// Sets first: a piece sold changes the stock of every set holding it, and the sets then go to search too.
+			const sets = await syncBundleStock();
+			if (sets.pieces) logger.log(`Set stock: ${sets.sets} sets worked out after ${sets.pieces} products moved`);
+			for (const { productId, error } of sets.failed)
+				logger.warn(`Set stock: the sets holding ${productId} wait for the next pass (${error})`);
 			const result = await drainSearchQueue(search);
 			if (result.indexed + result.removed + result.failed > 0) {
 				logger.log(

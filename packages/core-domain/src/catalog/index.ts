@@ -17,6 +17,7 @@ export * from './review-author';
 export * from './search-terms';
 export * from './ist-time';
 export * from './search-sync';
+export * from './bundle-stock-sync';
 export * from './language-rules';
 export * from './photo-header';
 export * from './set-price';

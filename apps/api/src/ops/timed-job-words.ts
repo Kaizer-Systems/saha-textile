@@ -74,7 +74,7 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	},
 	'worker-search-outbox': {
 		title: 'Search changes',
-		about: 'Sends product changes that could not reach the search at once',
+		about: 'Works out the stock of sets whose pieces sold, and sends product changes that wait to the search',
 	},
 	'worker-page-go-live-waiting': {
 		title: 'Page Builder pages waiting to go live',

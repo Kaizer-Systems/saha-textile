@@ -18,20 +18,20 @@ import {
 	StockMovementRefusedError,
 	type InventoryCostLayerRepository,
 	type ProductVariantRepository,
+	type StockMovedQueue,
 	type StockMovementPort,
 	type TransactionContext,
 	websiteFreeToSell,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import {
-	BUNDLE_STOCK,
 	COMPANY_REPOSITORY,
 	GEO_DATA_PORT,
 	INVENTORY_COST_LAYER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	SEARCH_OUTBOX,
 	STOCK_MOVEMENT,
 } from '../infra/tokens';
 import { OrderRoutingService } from '../routing/order-routing.service';
@@ -80,7 +80,8 @@ export function takeKept(
  * pieces from the moment it is saved, paid or not, until a line is removed or the order cancelled).
  * Kept pieces leave free-to-sell at once, so a one-of-a-kind saree can't sell in the shop meanwhile;
  * at Shipped they leave on-hand, drawn from the oldest cost layers. Made-to-order lines have no stock
- * to keep. Every move is a stock ledger row with the order number, inside the caller's transaction.
+ * to keep. Every move is a stock ledger row with the order number, inside the caller's transaction, and
+ * asks there for the sets holding its pieces to be worked out again.
  */
 @Injectable()
 export class OrderStock {
@@ -88,7 +89,10 @@ export class OrderStock {
 		@Inject(STOCK_MOVEMENT) private readonly stock: StockMovementPort,
 		@Inject(PRODUCT_VARIANT_REPOSITORY) private readonly variants: ProductVariantRepository,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY) private readonly layers: InventoryCostLayerRepository,
-		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
+		/** The search change queue: what follows a piece's stock (its search entry, the sets holding it). */
+		@Optional()
+		@Inject(SEARCH_OUTBOX)
+		private readonly moved: Pick<StockMovedQueue, 'requestStockMoved'> | null = null,
 		// Named outright: a `| null` type is recorded as Object, which Nest can't resolve, so routing never ran (found
 		// 25 Nov 2026 by the accounts run for each kind of business).
 		@Optional() @Inject(OrderRoutingService) private readonly routing: OrderRoutingService | null = null,
@@ -331,15 +335,11 @@ export class OrderStock {
 		guardLocation = false,
 		on?: string,
 	): Promise<void> {
-		// Bundles holding these pieces work out their stock again once the order's transaction has settled (V3).
-		if (this.bundleStock && lines.length) {
-			const ids = lines.map((line) => line.productId);
-			setTimeout(() => void this.bundleStock?.refreshContaining(ids), 1500).unref();
-		}
 		// Released and sold where the order's own ledger rows kept them, never at whichever location is the default by
 		// then (relayed by the droplet scaling chat, 19 Dec 2026): a cancel after the default changed must not leave the
 		// old warehouse holding pieces the new one shows as reserved below nought.
 		const kept = kind === 'reserve' ? null : await this.keptAt(order, context);
+		const productIds = new Set<string>();
 		for (const line of lines) {
 			// A set's own line has no stock: its pieces, free items and extras are held one by one (brief E08).
 			if (line.madeToOrder || line.role === 'bundle') continue;
@@ -353,7 +353,12 @@ export class OrderStock {
 				: [{ locationId: from, quantity: line.quantity }];
 			for (const part of parts)
 				await this.movePart(kind, order, line, variantId, part, actorId, context, at, guardLocation, on);
+			productIds.add(line.productId);
 		}
+		// The stock of every set holding one of these pieces (V3), and the pieces' own search entries, are copies that
+		// follow this move by a queued refresh. The request is written in the move's own transaction, so they commit or
+		// fail together and a copy that stops right after the commit loses nothing; the worker does the work.
+		if (productIds.size) await this.moved?.requestStockMoved([...productIds], new Date(), context);
 	}
 
 	/** What the order still keeps, per variant and location, from its own stock ledger rows. */

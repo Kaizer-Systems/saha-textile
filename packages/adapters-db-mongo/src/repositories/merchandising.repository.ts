@@ -245,6 +245,16 @@ export class MongoProductBundleRepository implements ProductBundleRepository {
 		return docs.map(toBundle);
 	}
 
+	async listFilledFrom(categoryIds: readonly string[]): Promise<ProductBundle[]> {
+		if (categoryIds.length === 0) return [];
+		const docs = await ProductBundleModel.find({
+			levels: { $elemMatch: { 'source.kind': 'category', 'source.categoryId': { $in: [...categoryIds] } } },
+		})
+			.lean<ProductBundleDoc[]>()
+			.exec();
+		return docs.map(toBundle);
+	}
+
 	async countUsingMethod(methodId: string): Promise<number> {
 		return ProductBundleModel.countDocuments({ methodId }).exec();
 	}
@@ -263,14 +273,32 @@ export class MongoProductBundleRepository implements ProductBundleRepository {
 		const { id, createdAt: _created, updatedAt: _updated, ...rest } = bundle as ProductBundle & { id: string };
 		await ProductBundleModel.findByIdAndUpdate(
 			id,
-			{ $set: { ...rest, memberIds: memberIdsOf(bundle), methodId: bundle.pricing.methodId } },
+			{
+				$set: { ...rest, memberIds: memberIdsOf(bundle), methodId: bundle.pricing.methodId },
+				// A stock worked out from the set as it was before this save is refused, and worked out again.
+				$inc: { stockRevision: 1 },
+			},
 			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom(context) },
 		).exec();
 		return bundle;
 	}
 
-	async saveStock(productId: string, stock: NonNullable<ProductBundle['stock']>): Promise<void> {
-		await ProductBundleModel.updateOne({ productId }, { $set: { stock } }).exec();
+	async readForStock(productId: string): Promise<{ bundle: ProductBundle; stockRevision: number } | null> {
+		const doc = await ProductBundleModel.findOne({ productId }).lean<ProductBundleDoc>().exec();
+		return doc ? { bundle: toBundle(doc), stockRevision: doc.stockRevision ?? 0 } : null;
+	}
+
+	async saveStock(
+		productId: string,
+		stock: NonNullable<ProductBundle['stock']>,
+		stockRevision: number,
+	): Promise<boolean> {
+		const saved = await ProductBundleModel.updateOne(
+			// `null` also finds a row from before the revision was kept.
+			{ productId, stockRevision: stockRevision === 0 ? { $in: [0, null] } : stockRevision },
+			{ $set: { stock }, $inc: { stockRevision: 1 } },
+		).exec();
+		return saved.matchedCount === 1;
 	}
 
 	async deleteById(bundleId: string, context?: TransactionContext): Promise<void> {

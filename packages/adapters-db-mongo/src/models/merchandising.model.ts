@@ -21,6 +21,8 @@ export interface ProductBundleDoc {
 	styledPhoto: unknown;
 	dearerReason: string | null;
 	stock: unknown;
+	/** Moves with every save of the set or of its worked-out stock; absent on rows from before it was kept (0). */
+	stockRevision?: number;
 	/** Product ids of every piece and extra, for "Used in" and stock refreshes. */
 	memberIds: string[];
 	methodId: string | null;
@@ -40,6 +42,7 @@ const ProductBundleSchema = new Schema<ProductBundleDoc>(
 		styledPhoto: { type: Schema.Types.Mixed, default: null },
 		dearerReason: { type: String, default: null },
 		stock: { type: Schema.Types.Mixed, default: null },
+		stockRevision: { type: Number, default: 0 },
 		memberIds: { type: [String], default: [] },
 		methodId: { type: String, default: null },
 		status: { type: String, enum: CatalogStatus.options, default: 'draft' },
@@ -54,6 +57,8 @@ const ProductBundleSchema = new Schema<ProductBundleDoc>(
  */
 ProductBundleSchema.index({ productId: 1 }, { unique: true });
 ProductBundleSchema.index({ memberIds: 1 });
+/** The sets a category fills, when a piece of it moves stock. */
+ProductBundleSchema.index({ 'levels.source.categoryId': 1 });
 ProductBundleSchema.index({ methodId: 1 });
 
 export const ProductBundleModel: Model<ProductBundleDoc> =

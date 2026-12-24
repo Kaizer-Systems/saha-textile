@@ -136,12 +136,14 @@ describe.runIf(hasMongoEnv())('e-documents and bundles: the remaining reads and 
 			pricing: { methodId: 'bpm_fixed_price' },
 		});
 		expect((await bundles.listByProductIds([`${P}set`])).length).toBe(1);
-		await bundles.saveStock(`${P}set`, {
-			setsPossible: 2,
-			state: 'low_stock',
-			soldOutPieces: [],
-			soldOutChoices: [],
-		} as never);
+		const stock = { setsPossible: 2, state: 'low_stock', soldOutPieces: [], soldOutChoices: [] } as never;
+		// A row from before the revision was kept reads as 0; a stock worked out from an older read is refused.
+		expect(await bundles.readForStock(`${P}none`)).toBeNull();
+		expect((await bundles.readForStock(`${P}set`))?.stockRevision).toBe(0);
+		expect(await bundles.saveStock(`${P}set`, stock, 0)).toBe(true);
+		expect(await bundles.saveStock(`${P}set`, stock, 0)).toBe(false);
+		expect((await bundles.readForStock(`${P}set`))?.stockRevision).toBe(1);
+		expect(await bundles.listFilledFrom([])).toEqual([]);
 		expect(
 			(await ProductBundleModel.findById(`${P}bundle`).lean<{ stock?: { setsPossible: number } }>().exec())?.stock
 				?.setsPossible,

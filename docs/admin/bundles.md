@@ -29,7 +29,7 @@ Sets are built on Products › Bundles (`/product/bundles`) and priced with the 
 - **Levels:** each level takes N of its items (`take`); one item means a fixed piece, more means the shopper chooses. A level is filled from listed items or from a category (with a limit). Each item has a quantity (tenths of a metre for fabric), a pinned size or "shopper chooses", and its **Price in this set**.
 - **Extras:** optional pieces at their own price or free.
 - **Pricing:** a price method from **Products › Bundle price methods** (database records made in the method builder; five are seeded) plus the set's own If/Then rules, how they combine, and rounding. Core `quoteBundle` prices every choice the same way in the admin preview, the shop and checkout.
-- **Stock:** `setsPossible` is worked out from the pieces' stock and refreshed on every stock move.
+- **Stock:** `setsPossible` is worked out from the pieces' stock, kept on the set, and refreshed on every stock move. An order that keeps, releases or sells a piece asks for it in its own transaction, on the search change queue; the worker works out every set the piece is in, sets with a level filled from the piece's category included, within its next pass (every 30 seconds). A purchase, a count, a location's change and the product form refresh their sets right after their own save. The figure is saved against the set's `stockRevision`, so an older one never replaces a newer one.
 
 ## The Bundles list and the builder
 

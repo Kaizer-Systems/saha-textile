@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Order } from '@saha-textile/contracts';
+import type { StockMovedQueue } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OrderStock } from '../src/admin-orders/order-stock';
@@ -32,7 +33,7 @@ function helper(options: {
 	stocks?: Record<string, unknown>;
 	consume?: () => Promise<Array<{ quantity: number; unitCostINR: number }>>;
 	move?: () => Promise<void>;
-	bundleStock?: { refreshContaining: (ids: string[]) => Promise<void> } | null;
+	moved?: Pick<StockMovedQueue, 'requestStockMoved'>;
 	routing?: boolean;
 	baseRows?: Array<{ id: string; isBaseVariant: boolean }>;
 }) {
@@ -47,7 +48,7 @@ function helper(options: {
 			listForProduct: async () => options.baseRows ?? [{ id: 'v_base', isBaseVariant: true }],
 		} as never,
 		{ consumeFifo: options.consume ?? (async () => []) } as never,
-		(options.bundleStock ?? null) as never,
+		options.moved ?? null,
 		options.routing ? ({ get: async () => ({ assign: 'auto' }) } as never) : null,
 		options.routing ? ({ list: async () => [] } as never) : null,
 	);
@@ -109,21 +110,22 @@ describe('order stock: the remaining cases', () => {
 		expect(await helper({ stocks }).unavailableLines(order(lines))).toEqual(['a', 'b', 'SKU-NO-ID', 'e', 'f']);
 	});
 
-	it('refreshes the sets holding moved pieces after the order settles, and lets an unexpected stock failure through', async () => {
-		vi.useFakeTimers();
-		const refreshContaining = vi.fn(async () => undefined);
-		const moved = order([line({ lineId: 'a', held: true })]);
-		await helper({ bundleStock: { refreshContaining } }).reserve(
-			moved,
-			moved.lines,
-			null,
-			{} as never,
-			'2026-11-20',
-		);
-		vi.advanceTimersByTime(1600);
-		expect(refreshContaining).toHaveBeenCalledWith(['p1']);
-		await helper({ bundleStock: { refreshContaining } }).reserve(moved, [], null, {} as never, '2026-11-20');
-		vi.useRealTimers();
+	it('asks, in the order’s transaction, for the sets holding moved pieces, and lets an unexpected stock failure through', async () => {
+		const requestStockMoved = vi.fn(async () => undefined);
+		const context = { session: 'the order’s' };
+		const moved = order([
+			line({ lineId: 'a', held: true }),
+			line({ lineId: 'b', held: true }),
+			line({ lineId: 'c', productId: 'p_made', madeToOrder: true }),
+		]);
+		await helper({ moved: { requestStockMoved } }).reserve(moved, moved.lines, null, context, '2026-11-20');
+		// Each product once; a made-to-order line moved nothing.
+		expect(requestStockMoved.mock.calls).toEqual([[['p1'], expect.any(Date), context]]);
+		await helper({ moved: { requestStockMoved } }).reserve(moved, [], null, context, '2026-11-20');
+		expect(requestStockMoved).toHaveBeenCalledTimes(1);
+		// Without its request the move does not stand: they commit or fail together.
+		const refused = helper({ moved: { requestStockMoved: async () => Promise.reject(new Error('no queue')) } });
+		await expect(refused.reserve(moved, moved.lines, null, context, '2026-11-20')).rejects.toThrow('no queue');
 		const broken = helper({ move: async () => Promise.reject(new Error('database down')) });
 		await expect(broken.reserve(moved, moved.lines, null, {} as never, '2026-11-20')).rejects.toThrow(
 			'database down',

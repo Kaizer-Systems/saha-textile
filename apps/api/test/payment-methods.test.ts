@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PAYMENT_METHOD_REPOSITORY } from '../src/infra/tokens';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
-import { PaymentMethodsService, SEEDS } from '../src/payment-methods/payment-methods.service';
+import { EVERYONE_SETS_UP, PaymentMethodsService, SEEDS } from '../src/payment-methods/payment-methods.service';
 
 /** Brief 26 revision 9: Settings › Payment methods, set up by staff (owner, 30 Nov 2026). */
 
@@ -447,26 +447,68 @@ describe('adding and changing rows', () => {
 
 	it('gives a row its own bank from a later day, and refuses what F2 rules out', async () => {
 		const { service, current } = await seeded({ audit: false });
-		await service.setBank('pm_card', { bankAccountId: 'bank_hdfc', from: '2026-11-30', version: 0 }, 'adm_1', NOW);
-		await service.setBank('pm_card', { bankAccountId: 'bank_sbi', from: '2026-12-15', version: 1 }, 'adm_1', NOW);
+		await service.setBank(
+			'pm_card',
+			{ bankAccountId: 'bank_hdfc', from: '2026-11-30', version: 0 },
+			'adm_1',
+			NOW,
+			EVERYONE_SETS_UP,
+		);
+		await service.setBank(
+			'pm_card',
+			{ bankAccountId: 'bank_sbi', from: '2026-12-15', version: 1 },
+			'adm_1',
+			NOW,
+			EVERYONE_SETS_UP,
+		);
 		expect(current().find((r) => r.id === 'pm_card')?.paysInto).toEqual([
 			{ bankAccountId: 'bank_hdfc', from: '2026-11-30' },
 			{ bankAccountId: 'bank_sbi', from: '2026-12-15' },
 		]);
 		await expect(
-			service.setBank('pm_card', { bankAccountId: 'bank_hdfc', from: '2026-12-01', version: 2 }, null, NOW),
+			service.setBank(
+				'pm_card',
+				{ bankAccountId: 'bank_hdfc', from: '2026-12-01', version: 2 },
+				null,
+				NOW,
+				EVERYONE_SETS_UP,
+			),
 		).rejects.toThrow();
 		await expect(
-			service.setBank('pm_gateways', { bankAccountId: 'bank_hdfc', from: '2026-12-31', version: 0 }, null, NOW),
+			service.setBank(
+				'pm_gateways',
+				{ bankAccountId: 'bank_hdfc', from: '2026-12-31', version: 0 },
+				null,
+				NOW,
+				EVERYONE_SETS_UP,
+			),
 		).rejects.toThrow();
 		await expect(
-			service.setBank('pm_cash', { bankAccountId: 'bank_hdfc', from: '2026-12-31', version: 0 }, null, NOW),
+			service.setBank(
+				'pm_cash',
+				{ bankAccountId: 'bank_hdfc', from: '2026-12-31', version: 0 },
+				null,
+				NOW,
+				EVERYONE_SETS_UP,
+			),
 		).rejects.toThrow();
 		await expect(
-			service.setBank('pm_upi', { bankAccountId: 'bank_old', from: '2026-12-31', version: 0 }, null, NOW),
+			service.setBank(
+				'pm_upi',
+				{ bankAccountId: 'bank_old', from: '2026-12-31', version: 0 },
+				null,
+				NOW,
+				EVERYONE_SETS_UP,
+			),
 		).rejects.toThrow();
 		await expect(
-			service.setBank('pm_upi', { bankAccountId: 'bank_none', from: '2026-12-31', version: 0 }, null, NOW),
+			service.setBank(
+				'pm_upi',
+				{ bankAccountId: 'bank_none', from: '2026-12-31', version: 0 },
+				null,
+				NOW,
+				EVERYONE_SETS_UP,
+			),
 		).rejects.toThrow();
 		const gatewayRow = await seeded();
 		const rows = gatewayRow.current().map((r) => (r.id === 'pm_card' ? { ...r, gateway: 'paypal' as const } : r));
@@ -476,6 +518,7 @@ describe('adding and changing rows', () => {
 				{ bankAccountId: 'bank_hdfc', from: '2026-12-31', version: 0 },
 				null,
 				NOW,
+				EVERYONE_SETS_UP,
 			),
 		).rejects.toThrow();
 	});
@@ -486,13 +529,15 @@ describe('adding and changing rows', () => {
 		const pine = current().find((r) => r.name.en === 'Pine Labs') as PaymentMethodNode;
 		await service.add(add({ parentId: pine.id, name: { en: 'Plutus 1', bn: '' } }), null, NOW);
 		const plutus = current().find((r) => r.name.en === 'Plutus 1') as PaymentMethodNode;
-		await service.clearBank(plutus.id, 0, null, NOW);
+		await service.clearBank(plutus.id, 0, null, NOW, EVERYONE_SETS_UP);
 		expect(current().find((r) => r.id === plutus.id)?.paysInto).toEqual([]);
-		await expect(service.clearBank(pine.id, 0, null, NOW)).rejects.toThrow();
+		await expect(service.clearBank(pine.id, 0, null, NOW, EVERYONE_SETS_UP)).rejects.toThrow();
 		await service.edit(pine.id, { ...add({ on: false, firstBank: null }), version: 0 }, null, NOW);
-		await service.clearBank(pine.id, 1, null, NOW);
+		await service.clearBank(pine.id, 1, null, NOW, EVERYONE_SETS_UP);
 		const used = current().map((r) => (r.id === 'pm_card' ? { ...r, used: true } : r));
-		await expect(setup({ rows: used }).service.clearBank('pm_card', 0, null, NOW)).rejects.toThrow();
+		await expect(
+			setup({ rows: used }).service.clearBank('pm_card', 0, null, NOW, EVERYONE_SETS_UP),
+		).rejects.toThrow();
 	});
 
 	it('removes an unused row staff added, never a set-up one, a used one or one with rows inside', async () => {
@@ -501,12 +546,12 @@ describe('adding and changing rows', () => {
 		const pine = current().find((r) => r.name.en === 'Pine Labs') as PaymentMethodNode;
 		await service.add(add({ parentId: pine.id, name: { en: 'Plutus 1', bn: '' } }), null, NOW);
 		const plutus = current().find((r) => r.name.en === 'Plutus 1') as PaymentMethodNode;
-		await expect(service.remove('pm_card', null, NOW)).rejects.toThrow();
-		await expect(service.remove('pm_upi_invoice', null, NOW)).rejects.toThrow();
-		await expect(service.remove(pine.id, null, NOW)).rejects.toThrow();
+		await expect(service.remove('pm_card', null, NOW, EVERYONE_SETS_UP)).rejects.toThrow();
+		await expect(service.remove('pm_upi_invoice', null, NOW, EVERYONE_SETS_UP)).rejects.toThrow();
+		await expect(service.remove(pine.id, null, NOW, EVERYONE_SETS_UP)).rejects.toThrow();
 		const used = current().map((r) => (r.id === plutus.id ? { ...r, used: true } : r));
-		await expect(setup({ rows: used }).service.remove(plutus.id, null, NOW)).rejects.toThrow();
-		await service.remove(plutus.id, 'adm_1', NOW);
+		await expect(setup({ rows: used }).service.remove(plutus.id, null, NOW, EVERYONE_SETS_UP)).rejects.toThrow();
+		await service.remove(plutus.id, 'adm_1', NOW, EVERYONE_SETS_UP);
 		expect(current().some((r) => r.id === plutus.id)).toBe(false);
 	});
 });

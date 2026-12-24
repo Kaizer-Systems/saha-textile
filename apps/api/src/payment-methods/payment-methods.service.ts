@@ -614,8 +614,8 @@ export class PaymentMethodsService {
 		who: PaymentMethodsWho,
 	): void {
 		if (who.full) return;
-		if (!input.parentId || (current && !current.parentId)) throw refuse('payment_method_owner_only');
-		if (current && !this.atOwnStores(rows, current.id, who)) throw refuse('payment_method_not_your_store');
+		if (!input.parentId) throw refuse('payment_method_owner_only');
+		if (current) this.mayChange(rows, current, who);
 		const parent = rows.find((row) => row.id === input.parentId);
 		const staysPut = !!current && current.parentId === input.parentId;
 		if (parent?.parentId && !staysPut && !this.atOwnStores(rows, parent.id, who))
@@ -623,6 +623,17 @@ export class PaymentMethodsService {
 		const place = input.usedAt;
 		if (place && (place.online || place.locationIds.some((locationId) => !who.locationIds.includes(locationId))))
 			throw refuse('payment_method_not_your_store');
+	}
+
+	/**
+	 * L3: a row that is there already is changed only by someone who sets up every one of its stores; a method, and a
+	 * row marked Online or shared with another store, only by an owner or admin. Every change to a row asks this: its
+	 * name and place, its bank, and removing it.
+	 */
+	private mayChange(rows: readonly PaymentMethodNode[], current: PaymentMethodNode, who: PaymentMethodsWho): void {
+		if (who.full) return;
+		if (!current.parentId) throw refuse('payment_method_owner_only');
+		if (!this.atOwnStores(rows, current.id, who)) throw refuse('payment_method_not_your_store');
 	}
 
 	/** Q-d: one default per method per store, so the rows that were the default there stop being it. */
@@ -702,15 +713,20 @@ export class PaymentMethodsService {
 		};
 	}
 
-	/** F2 Pays into › Choose its own, from a day; payments before it keep theirs (revision 8's rule). */
+	/**
+	 * F2 Pays into › Choose its own, from a day; payments before it keep theirs (revision 8's rule). `who` is always
+	 * said: where money goes is never changed for a person nobody named.
+	 */
 	async setBank(
 		id: string,
 		input: PaymentMethodBankWrite,
 		by: string | null,
-		now = new Date(),
+		now: Date,
+		who: PaymentMethodsWho,
 	): Promise<PaymentMethodsView> {
 		const rows = await this.rows(undefined, now);
 		const current = this.found(rows, id);
+		this.mayChange(rows, current, who);
 		if (current.gateway || current.kind === 'gateway') throw refuse('payment_method_gateway_elsewhere');
 		if (!kindNeedsBank(current.kind)) throw refuse('payment_method_needs_no_bank');
 		const account = (await this.banks.list()).find((bank) => bank.id === input.bankAccountId);
@@ -720,26 +736,34 @@ export class PaymentMethodsService {
 		const next = { ...current, paysInto: [...current.paysInto, { bankAccountId: account.id, from: input.from }] };
 		await this.save({ ...next, updatedAt: now.toISOString(), updatedBy: by }, input.version);
 		await this.record(by, 'paymentMethod.bank', id, { bankAccountId: account.id, from: input.from });
-		return this.view(now);
+		return this.view(now, who);
 	}
 
 	/** F2 Pays into › back to the level above: only while no payment used the row. */
-	async clearBank(id: string, version: number, by: string | null, now = new Date()): Promise<PaymentMethodsView> {
+	async clearBank(
+		id: string,
+		version: number,
+		by: string | null,
+		now: Date,
+		who: PaymentMethodsWho,
+	): Promise<PaymentMethodsView> {
 		const rows = await this.rows(undefined, now);
 		const current = this.found(rows, id);
+		this.mayChange(rows, current, who);
 		if (current.used) throw refuse('payment_method_bank_in_use');
 		const next = { ...current, paysInto: [], updatedAt: now.toISOString(), updatedBy: by };
 		if (next.on && kindNeedsBank(current.kind) && !(current.parentId && bankHolder(rows, current.parentId)))
 			throw refuse('payment_method_needs_bank');
 		await this.save(next, version);
 		await this.record(by, 'paymentMethod.bankCleared', id, {});
-		return this.view(now);
+		return this.view(now, who);
 	}
 
 	/** A row no payment used, with nothing inside, that staff added: removed for good. */
-	async remove(id: string, by: string | null, now = new Date()): Promise<PaymentMethodsView> {
+	async remove(id: string, by: string | null, now: Date, who: PaymentMethodsWho): Promise<PaymentMethodsView> {
 		const rows = await this.rows(undefined, now);
 		const current = this.found(rows, id);
+		this.mayChange(rows, current, who);
 		if (current.systemKey || SEEDS.some((seed) => seed.id === id)) throw refuse('payment_method_set_up');
 		if (current.used) throw refuse('payment_method_used');
 		if (rows.some((row) => row.parentId === id)) throw refuse('payment_method_has_rows');
@@ -748,7 +772,7 @@ export class PaymentMethodsService {
 			name: current.name.en,
 			path: chainOf(rows, id).map((r) => r.name.en),
 		});
-		return this.view(now);
+		return this.view(now, who);
 	}
 
 	private found(rows: readonly PaymentMethodNode[], id: string): PaymentMethodNode {

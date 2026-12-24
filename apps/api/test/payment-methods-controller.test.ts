@@ -50,9 +50,17 @@ describe('the payment methods routes', () => {
 		expect(await routes.setBank('pm_1', { bankAccountId: 'b', from: '2026-11-30', version: 0 }, person)).toBe(
 			'bank',
 		);
+		const mine = { full: false, locationIds: ['loc_b'] };
+		expect(service.setBank).toHaveBeenCalledWith(
+			'pm_1',
+			{ bankAccountId: 'b', from: '2026-11-30', version: 0 },
+			'adm_1',
+			expect.any(Date),
+			mine,
+		);
 		expect(await routes.clearBank('pm_1', { version: 3 }, person)).toBe('cleared');
-		expect(service.clearBank).toHaveBeenCalledWith('pm_1', 3, 'adm_1');
+		expect(service.clearBank).toHaveBeenCalledWith('pm_1', 3, 'adm_1', expect.any(Date), mine);
 		expect(await routes.remove('pm_1', person)).toBe('removed');
-		expect(service.remove).toHaveBeenCalledWith('pm_1', 'adm_1');
+		expect(service.remove).toHaveBeenCalledWith('pm_1', 'adm_1', expect.any(Date), mine);
 	});
 });

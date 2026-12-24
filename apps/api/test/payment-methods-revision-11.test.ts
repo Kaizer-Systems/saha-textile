@@ -117,6 +117,9 @@ function setup(
 			rows = rows.map((r) => (r.id === row.id ? { ...row, version: version + 1 } : r));
 			return row;
 		}),
+		remove: vi.fn(async (id: string) => {
+			rows = rows.filter((r) => r.id !== id);
+		}),
 	};
 	const scopes = {
 		chip: vi.fn(async () => options.chip ?? { maySeeAll: true, choices: [] }),
@@ -125,7 +128,7 @@ function setup(
 	const audit = { append: vi.fn(async () => undefined) };
 	const service = new PaymentMethodsService(
 		repo as never,
-		{ list: async () => [] } as never,
+		{ list: async () => [{ id: 'bank_sbi', ledgerId: 'led_sbi', shortName: 'SBI', active: true }] } as never,
 		{ list: async () => LOCATIONS } as never,
 		{ get: async () => ({}) } as never,
 		{ ensureRoleLedger: async () => 'led_x', chart: async () => CHART } as never,
@@ -261,6 +264,41 @@ describe('who sets up (L3)', () => {
 		);
 		await service.edit('pm_p2', { ...add({ parentId: 'pm_card', terminalId: '8813' }), version: 4 }, null, NOW);
 		expect(current().find((r) => r.id === 'pm_p2')?.parentId).toBe('pm_card');
+	});
+
+	it('lets a store manager change the bank of, or remove, only a row at their own stores, and answers with their own view', async () => {
+		const behala = { full: false, locationIds: ['loc_b'] };
+		const { service, current, audit } = setup();
+		await service.add(add({}), 'adm_meera', NOW, behala);
+		const mine = current().find((r) => r.name.en === 'Plutus 3') as PaymentMethodNode;
+		audit.append.mockClear();
+		const before = JSON.stringify(current());
+		const bank = (version: number) => ({ bankAccountId: 'bank_sbi', from: '2026-12-01', version });
+		// The method itself; a row shared with another store; another store's machine; a row used online.
+		for (const [id, why] of [
+			['pm_card', 'payment_method_owner_only'],
+			['pm_pine', 'payment_method_not_your_store'],
+			['pm_p1', 'payment_method_not_your_store'],
+			['pm_inv', 'payment_method_not_your_store'],
+		] as const) {
+			await expect(service.setBank(id, bank(0), 'adm_meera', NOW, behala)).rejects.toThrow(why);
+			await expect(service.clearBank(id, 0, 'adm_meera', NOW, behala)).rejects.toThrow(why);
+			await expect(service.remove(id, 'adm_meera', NOW, behala)).rejects.toThrow(why);
+		}
+		expect(JSON.stringify(current())).toBe(before);
+		expect(audit.append).not.toHaveBeenCalled();
+		// Their own machine: changed, and the answer holds the methods and their own rows only.
+		const own = ['pm_card', 'pm_p2', mine.id, 'pm_upi'];
+		const set = await service.setBank(mine.id, bank(0), 'adm_meera', NOW, behala);
+		expect(set.scoped).toBe(true);
+		expect(set.rows.map((r) => r.id)).toEqual(own);
+		expect(set.rows.find((r) => r.id === mine.id)?.bank).toBeNull(); // from 1 December, not today
+		expect((await service.clearBank(mine.id, 1, 'adm_meera', NOW, behala)).rows.map((r) => r.id)).toEqual(own);
+		expect((await service.remove(mine.id, 'adm_meera', NOW, behala)).rows.map((r) => r.id)).toEqual([
+			'pm_card',
+			'pm_p2',
+			'pm_upi',
+		]);
 	});
 });
 

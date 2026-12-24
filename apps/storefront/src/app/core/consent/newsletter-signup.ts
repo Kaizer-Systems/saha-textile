@@ -6,8 +6,10 @@ import { firstValueFrom } from 'rxjs';
 import { refusalCode } from '@core/auth/refusal-code';
 import { AuthStore } from '@core/state/auth.store';
 
-import { consentLocale, newRequestKey } from './consent-words';
+import { consentLocale, NEWSLETTER_WORDS_DATE, newRequestKey } from './consent-words';
 import { OffersGateway } from './offers.gateway';
+
+import type { NewsletterPlace, NewsletterSectionRef } from '@saha-textile/contracts';
 
 /** The status line under the box: a key and its values. */
 export interface NewsletterNotice {
@@ -32,7 +34,9 @@ const REFUSAL_WORDS: Readonly<Record<string, string>> = {
  * Signed in, email offers turn on at once for the account's own (proven) email, with no confirmation email and no
  * welcome coupon.
  *
- * The box's words are saved with the API's newest `newsletter_box` wording (the request leaves the date out).
+ * A join names the words the person saw, so the API saves those and no others: the place (box or popup) with the
+ * version of its own words, or, for a box staff wrote in Page Builder, the published page and section it stands in. The
+ * words themselves are never sent: the API finds them.
  */
 @Injectable({ providedIn: 'root' })
 export class NewsletterSignup {
@@ -40,8 +44,15 @@ export class NewsletterSignup {
 	private readonly auth = inject(AuthStore);
 	private readonly transloco = inject(TranslocoService);
 
-	/** Joins with the typed address (a guest) or the account's own email (signed in). Null: nothing to send. */
-	async join(typed: string): Promise<NewsletterNotice | null> {
+	/**
+	 * Joins with the typed address (a guest) or the account's own email (signed in). `section` is the box's place on a
+	 * Page Builder page, when staff wrote its words. Null: nothing to send.
+	 */
+	async join(
+		typed: string,
+		place: NewsletterPlace,
+		section: NewsletterSectionRef | null = null,
+	): Promise<NewsletterNotice | null> {
 		const email = typed.trim();
 		const signedIn = this.auth.isAuthenticated();
 		if (!signedIn && !email) return null;
@@ -49,6 +60,8 @@ export class NewsletterSignup {
 			const result = await firstValueFrom(
 				this.gateway.subscribe({
 					...(signedIn ? {} : { email }),
+					place,
+					...(section ? { section } : { wording: { date: NEWSLETTER_WORDS_DATE[place] } }),
 					locale: consentLocale(this.transloco.getActiveLang()),
 					requestKey: newRequestKey(),
 				}),

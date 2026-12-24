@@ -18,7 +18,10 @@
 <!-- Page Builder: with the builder's switch on and a layout live, the page is drawn from it; otherwise (and as the
      fallback and safe mode) the fixed page below. -->
 @if (builderSections(); as sections) {
-<app-page-layout [sections]="sections" />
+<app-page-layout
+	[sections]="sections"
+	[revisionId]="builderRevision()"
+/>
 } @else {
 
 <!-- ===== HERO: auto-scrolling carousel of Denver full-width banners ===== -->

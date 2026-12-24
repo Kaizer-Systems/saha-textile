@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CONSENT_WORDINGS, type ConsentWordingKey } from '@saha-textile/contracts';
+import { CONSENT_WORDINGS, type ConsentWordingKey, titleAndLine } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
 	ACCOUNT_LINK_REFUSALS,
+	NEWSLETTER_WORDS_DATE,
 	accountLinkWords,
 	consentLocale,
 	newRequestKey,
@@ -19,7 +20,7 @@ const catalogue = (lang: 'en' | 'bn') =>
 		string
 	>;
 
-/** The shop key that shows each consent text. The newsletter box's words are not shown (see the build notes). */
+/** The shop key that shows each consent text. */
 const SHOWN_AS: Partial<Record<ConsentWordingKey, string>> = {
 	offers_box: 'ofr_box',
 	account_email: 'ofr_account_email',
@@ -33,6 +34,12 @@ const SHOWN_AS: Partial<Record<ConsentWordingKey, string>> = {
 	turn_back_on: 'ofr_turn_back_on',
 };
 
+/** The title and the line each newsletter place shows. */
+const NEWSLETTER_SHOWN_AS = {
+	newsletter_box: ['newsletter_section_title', 'newsletter_section_subtitle'],
+	newsletter_popup: ['newsletter_popup_title', 'newsletter_popup_body'],
+} as const;
+
 describe('the consent words the shop shows are the ones the API keeps', () => {
 	it.each(['en', 'bn'] as const)(
 		'%s: each key shows the newest version of its consent text, word for word',
@@ -44,6 +51,35 @@ describe('the consent words the shop shows are the ones the API keeps', () => {
 			}
 		},
 	);
+
+	it.each(['en', 'bn'] as const)(
+		'%s: the newsletter box and the popup show their own title and line, in the version a join names',
+		(lang) => {
+			const words = catalogue(lang);
+			for (const place of ['newsletter_box', 'newsletter_popup'] as const) {
+				const newest = CONSENT_WORDINGS[place].at(-1);
+				const [title, line] = NEWSLETTER_SHOWN_AS[place];
+				expect(newest?.text[lang], place).toBe(titleAndLine(words[title] as string, words[line] as string));
+				expect(newest?.text[lang], place).toBe(`${words[title]}\n${words[line]}`);
+				expect(NEWSLETTER_WORDS_DATE[place]).toBe(newest?.date);
+			}
+		},
+	);
+
+	it('has a shop text for every consent key', () => {
+		expect([...Object.keys(SHOWN_AS), ...Object.keys(NEWSLETTER_SHOWN_AS)].sort()).toEqual(
+			Object.keys(CONSENT_WORDINGS).sort(),
+		);
+	});
+
+	it.each([
+		['the home page', 'features/home/home.html', NEWSLETTER_SHOWN_AS.newsletter_box],
+		['the offers link page', 'features/page/offers-links/offers-links.html', NEWSLETTER_SHOWN_AS.newsletter_box],
+		['the popup', 'shared/ui/modal/newsletter-modal/newsletter-modal.html', NEWSLETTER_SHOWN_AS.newsletter_popup],
+	])('%s draws those very keys', (_page, file, keys) => {
+		const template = readFileSync(join(__dirname, '../..', file), 'utf8');
+		for (const key of keys) expect(template).toContain(`'${key}' | transloco`);
+	});
 });
 
 describe('consent helpers', () => {

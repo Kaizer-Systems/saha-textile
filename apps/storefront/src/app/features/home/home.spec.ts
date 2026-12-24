@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
@@ -257,10 +260,15 @@ describe('Home and the Page Builder switch', () => {
 	it('draws the live layout only when the API answers one with sections', () => {
 		const { page } = render();
 		expect(page.builderSections()).toBeNull();
+		expect(page.builderRevision()).toBeNull();
 		layoutData.set({ pageType: 'home', revisionId: null, sections: [], refreshAt: null });
 		expect(page.builderSections()).toBeNull();
 		const sections = [{ id: 'news', type: 'newsletter' }];
 		layoutData.set({ pageType: 'home', revisionId: 'rev_1', sections, refreshAt: null });
 		expect(page.builderSections()).toEqual(sections);
+		expect(page.builderRevision()).toBe('rev_1');
+		// The page hands it on, so a join in the newsletter strip names the words that strip showed.
+		const template = readFileSync(join(__dirname, 'home.html'), 'utf8');
+		expect(template).toMatch(/<app-page-layout\s+\[sections\]="sections"\s+\[revisionId\]="builderRevision\(\)"/);
 	});
 });

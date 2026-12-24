@@ -161,6 +161,8 @@ export class Home {
 		const layout = this.layoutQuery.data();
 		return layout?.revisionId && layout.sections.length ? layout.sections : null;
 	});
+	/** The revision those sections come from: a join in the newsletter strip names it. */
+	readonly builderRevision = computed(() => this.layoutQuery.data()?.revisionId ?? null);
 	/** Home's own settings from Page Builder (P3): they apply to the fixed page too. */
 	readonly pageSettings = computed(() => this.layoutQuery.data()?.settings ?? null);
 

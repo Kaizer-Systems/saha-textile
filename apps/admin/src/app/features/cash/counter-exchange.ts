@@ -9,7 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { COUNTER_KEYS, CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
-import { apiProblem, openPdf, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, openPdf, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
@@ -186,7 +186,7 @@ export class CounterExchangePage {
 			const { orderId } = await firstValueFrom(this.gateway.find(typed));
 			await this.router.navigate(['/cash/exchange', orderId]);
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
 		}
 	}
 
@@ -299,7 +299,7 @@ export class CounterExchangePage {
 			this.pickedSalesman.set(undefined);
 			await this.router.navigate(['/cash/exchange']);
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
 		} finally {
 			this.busy.set(false);
 		}

@@ -39,6 +39,7 @@ import { AdminCartService } from '../admin-orders/admin-cart.service';
 import { historyEntry, metaOf } from '../admin-orders/admin-orders.service';
 import { OrderStock } from '../admin-orders/order-stock';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { CashService } from '../cash/cash.service';
 import { CommissionEntriesService } from '../commission/commission-entries.service';
 import { paidByOf } from '../commission/commission-sale';
@@ -210,6 +211,12 @@ export class CounterSalesService {
 			CommissionEntriesService,
 			'salesmanAt' | 'withCategories' | 'ready' | 'decide' | 'earn'
 		> | null = null,
+		/**
+		 * A-65: the buyer's cash of the day, at every place, against the income-tax limit. The app always wires it (a
+		 * missing provider stops the start); a service built by hand judges this bill's own cash alone.
+		 */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
 	) {}
 
 	/**
@@ -246,6 +253,8 @@ export class CounterSalesService {
 		now = new Date(),
 		/** The credit note of an exchange this sale is the "going out" half of (P3, P4). */
 		exchangeOf: string | null = null,
+		/** The part of an exchange's cash that is its credit note's money: it goes round the till, and nobody hands it over. */
+		fromCreditINR = 0,
 	): Promise<CounterSale> {
 		const access = await this.cash.access(principal);
 		if (!access.all && !access.locationIds.includes(write.locationId))
@@ -286,8 +295,10 @@ export class CounterSalesService {
 		const cashINR = round2(
 			write.payments.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.amountINR, 0),
 		);
+		/** A-65: cash the buyer hands over now, which is what the income-tax limit is about. */
+		const receivedINR = Math.max(0, round2(cashINR - fromCreditINR));
 		const cashLimit = await this.templates.limitOn('cash_receipt_one_person', istDay(now));
-		if (cashLimit !== null && cashINR >= cashLimit)
+		if (cashLimit !== null && receivedINR >= cashLimit)
 			throw new BadRequestException(accountsRefusal('cash_receipt_over_limit', { limitINR: cashLimit }));
 		if (cashINR > 0 && write.cashHandedINR < cashINR) throw refuse('cash_handed_short');
 		const tillLedger = cashINR > 0 ? await this.openTill(write.locationId) : null;
@@ -382,7 +393,18 @@ export class CounterSalesService {
 			updatedAt: at,
 			shipsFromLocationId: write.locationId,
 		} as unknown as Omit<Order, 'id' | 'orderNumber'>;
+		const buyerOfCash = {
+			customerId: customer?.id ?? null,
+			businessId: null,
+			gstin: write.buyer.gstin || null,
+			mobile: write.buyer.phone || null,
+		};
 		const sell = async (context: TransactionContext) => {
+			// A-65: this bill's cash beside the same buyer's other cash today, added up in the sale's own transaction.
+			await this.cashReceipts?.refuseOver(
+				{ day: istDay(now), orderId: null, buyer: buyerOfCash, cashINR: receivedINR },
+				context,
+			);
 			const orderNumber = await this.numbers.orderNumber(context, now);
 			// Whether commission is worked out for this bill is read inside the transaction, never before it.
 			const decision = await commission.decide(salesman, write.locationId, context);

@@ -67,7 +67,7 @@ A counter sells only what its store holds. The scan, the cards, the variant list
 "What this changes" lists the tax invoice, the pieces leaving the store, the cash line and the books lines before anything is taken. Taking it:
 
 - prices the lines again and refuses a total that changed meanwhile. The bill is a whole rupee ([Checkout](../business-flows/checkout.md#whole-rupees)): when a length of fabric leaves paise, the totals show a **Round off** row between CGST + SGST and Total, and the payments add up to the whole-rupee total;
-- refuses cash from one person at or over the limit of the limits rule set's `cash_receipt_one_person` entry in force that day (the income-tax limit on cash received), and cash handed over below the cash part;
+- refuses cash from one person at or over the limit of the limits rule set's `cash_receipt_one_person` entry in force that day (the income-tax limit on cash received), adding what the same buyer paid in cash that day at any store ([Cash from one buyer](./cash.md#cash-from-one-buyer)), and cash handed over below the cash part;
 - makes the order (channel `counter`, status delivered), reserves and sells the stock at the store only while the store itself holds it free (the move is guarded on the store's own share, so two counters can't sell its last piece), issues the tax invoice, and records a receipt per payment: cash into the store's day-sheet box ledger, a UPI or card payment into the clearing of the level that holds its machine's or QR code's bank, else the shared `upi_card_clearing` ledger, each posted in the same transaction; a payment keeps its method, instrument and printed name, and the rows are marked used;
 - prints the invoice from `GET /admin/counter/sales/:orderId/print`, behind the counter's own permission so a cashier prints what they sold.
 
@@ -75,7 +75,7 @@ A counter sells only what its store holds. The scan, the cards, the variant list
 
 Cash › Exchange at the counter finds a counter bill by its order number or the tax invoice number on the roll. **Coming back** takes a quantity of each line still returnable, back to stock or kept as damaged, with the reason. **Going out instead** is scanned by SKU; left empty, it is a plain return.
 
-One transaction then: the return is recorded, received and checked, its credit note is made and issued against the bill, the credit note is paid back in cash from the store's till, and the new items are a new counter sale paid with that cash first. The till's sheet therefore shows two lines (the refund out, the sale in) that net to the difference. Money given back is always cash from the till; a difference the buyer pays may be cash, UPI or card.
+One transaction then: the return is recorded, received and checked, its credit note is made and issued against the bill, the new items are a new counter sale paid first with the credit note's money, and the credit note is paid back in cash from the store's till. The till's sheet therefore shows two lines (the sale in, the refund out) that net to the difference, and the till only has to hold what is really handed back. Money given back is always cash from the till; a difference the buyer pays may be cash, UPI or card.
 
 The page opens with `cash.count`; the exchange itself needs `order.return` as well, and `refund.action` when the difference goes back to the buyer. Someone without `refund.action` can still do an exchange where the buyer pays the difference or nothing is owed either way.
 

@@ -12070,6 +12070,7 @@
 	"counter_problem_counter_code_unknown": "এই SKU-র কোনো আইটেম নেই।",
 	"counter_problem_counter_sale_not_found": "এই কাউন্টার বিক্রিটি পাওয়া যায়নি।",
 	"counter_problem_cash_receipt_over_limit": "একজনের কাছ থেকে নগদ {{limit}}-এর নিচে রাখতে হবে (নগদ নেওয়ার আয়কর সীমা)। বাকিটা UPI, কার্ড বা ব্যাংকে নিন।",
+	"counter_problem_cash_receipt_over_limit_day": "এই ক্রেতা আজ আগেই নগদে {{taken}} দিয়েছেন, আর একজনের কাছ থেকে দিনে নগদ {{limit}}-এর নিচে রাখতে হবে (নগদ নেওয়ার আয়কর সীমা)। বাকিটা UPI, কার্ড বা ব্যাংকে নিন।",
 	"counter_problem_cash_handed_short": "ক্রেতার দেওয়া নগদ বিলের নগদ অংশের চেয়ে কম।",
 	"counter_problem_location_unknown": "এই দোকান চালু নেই।",
 	"counter_problem_tax_invoices_off": "সেটিংসে ট্যাক্স ইনভয়েস বন্ধ, তাই কাউন্টারে বিক্রি করা যাবে না।",

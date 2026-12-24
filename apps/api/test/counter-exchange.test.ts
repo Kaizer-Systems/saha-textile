@@ -112,7 +112,7 @@ function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: num
 	return { service, returns, sales, steps };
 }
 
-const principal = { userId: 'adm_priya' } as never;
+const principal = { userId: 'adm_priya', permissions: ['refund.action'] } as never;
 const write = (patch: Record<string, unknown> = {}) =>
 	({
 		back: [{ lineId: 'a', quantity: 1, goes: 'stock' }],
@@ -122,6 +122,7 @@ const write = (patch: Record<string, unknown> = {}) =>
 		reference: '',
 		expectedBackINR: 1250,
 		expectedOutINR: 650,
+		salesmanEmployeeId: 'emp_1',
 		...patch,
 	}) as never;
 
@@ -137,7 +138,7 @@ describe('an exchange at the counter (P3)', () => {
 			differenceINR: -600,
 			sale: { orderId: 'ord_new', invoiceNumber: 'TI/26-27/000154' },
 		});
-		expect(steps).toEqual(['till', 'start', 'received', 'check', 'draft', 'issue', 'refund', 'sell']);
+		expect(steps).toEqual(['till', 'start', 'received', 'check', 'draft', 'issue', 'sell', 'refund']);
 		expect(returns.start).toHaveBeenCalledWith(
 			'ord_c',
 			expect.objectContaining({
@@ -165,6 +166,7 @@ describe('an exchange at the counter (P3)', () => {
 			principal,
 			NOW,
 			'cn_1',
+			650,
 		);
 	});
 
@@ -206,6 +208,7 @@ describe('an exchange at the counter (P3)', () => {
 			undefined,
 			NOW,
 			'cn_1',
+			650,
 		);
 		// Even money by card: nothing is owed, so the credit's cash pays it all.
 		const even = setup({ backINR: 1250 });
@@ -215,6 +218,7 @@ describe('an exchange at the counter (P3)', () => {
 			principal,
 			NOW,
 			'cn_1',
+			1250,
 		);
 	});
 
@@ -229,6 +233,7 @@ describe('an exchange at the counter (P3)', () => {
 			principal,
 			NOW,
 			'cn_1',
+			1250,
 		);
 		// A bill with no day of its own reads today's limit.
 		await service.bill('ord_c', principal, NOW);

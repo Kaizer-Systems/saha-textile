@@ -12070,6 +12070,7 @@
 	"counter_problem_counter_code_unknown": "No item has that SKU.",
 	"counter_problem_counter_sale_not_found": "That counter sale wasn’t found.",
 	"counter_problem_cash_receipt_over_limit": "Cash from one person must stay under {{limit}}, the income-tax limit on cash received. Take the rest by UPI, card or bank.",
+	"counter_problem_cash_receipt_over_limit_day": "This buyer has already paid {{taken}} in cash today, and cash from one person in a day must stay under {{limit}} (the income-tax limit on cash received). Take the rest by UPI, card or bank.",
 	"counter_problem_cash_handed_short": "The cash handed over is less than the cash part of the bill.",
 	"counter_problem_location_unknown": "That store isn’t active.",
 	"counter_problem_tax_invoices_off": "Tax invoices are switched off in Settings, so the counter can’t sell.",

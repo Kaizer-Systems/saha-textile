@@ -183,13 +183,6 @@ export class CounterExchangeService {
 						{ permission: 'refund.action' },
 					),
 				);
-			// The credit note is paid back in cash from the till; the new sale takes that cash first.
-			await this.returns.refund(
-				note.id,
-				{ how: 'by_hand', method: 'cash', ledgerId: till, reference: `CASH ${note.number}` },
-				actorId,
-				now,
-			);
 			let sale = null;
 			if (write.out.length) {
 				// The new bill's salesman: the one picked, else the old bill's. A bill with neither is refused here as the
@@ -220,8 +213,17 @@ export class CounterExchangeService {
 					principal,
 					now,
 					note.id,
+					fromCredit,
 				);
 			}
+			// The credit note is paid back in cash from the till, after the new sale has put its cash in: the credit note's
+			// money goes round the till, so the till only has to hold what is really handed back.
+			await this.returns.refund(
+				note.id,
+				{ how: 'by_hand', method: 'cash', ledgerId: till, reference: `CASH ${note.number}` },
+				actorId,
+				now,
+			);
 			return {
 				creditNoteId: note.id,
 				creditNoteNumber: note.number as string,

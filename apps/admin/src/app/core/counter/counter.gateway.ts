@@ -1,6 +1,7 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { cashProblemKey } from '@core/cash/cash.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
@@ -128,6 +129,13 @@ export function counterProblemKey(
 	values: Readonly<Record<string, string | number>> = {},
 ): { key: string; params: Record<string, string> } {
 	const limit = values['limitINR'];
+	const taken = values['takenINR'];
+	// The same buyer has paid cash today already: the refusal says how much, so the till knows what is left.
+	if (message === 'cash_receipt_over_limit' && typeof limit === 'number' && typeof taken === 'number' && taken > 0)
+		return {
+			key: 'counter_problem_cash_receipt_over_limit_day',
+			params: { limit: rupeeWords(limit), taken: rupeeWords(taken) },
+		};
 	if (message === 'counter_address_needed' && typeof limit !== 'number')
 		return { key: 'counter_problem_counter_address_needed_gstin', params: {} };
 	if (COUNTER_CODES.has(message))
@@ -136,6 +144,8 @@ export function counterProblemKey(
 			params: typeof limit === 'number' ? { limit: rupeeWords(limit) } : {},
 		};
 	if (CASH_WORDED.has(message)) return { key: `cash_problem_${message}`, params: {} };
+	// The till can't hand back more than it holds: the cash screens' own words, with their figures.
+	if (message.startsWith('cash_box_')) return cashProblemKey(message, values);
 	const [code, what = '', sku = ''] = message.split(':');
 	if (code === 'counter_line_problem') return { key: `counter_problem_line_${what}`, params: { sku } };
 	// A return refused (an exchange's "coming back" half) says so in the returns screens' own words.

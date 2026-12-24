@@ -281,7 +281,7 @@ The trial balance on a year's last day reads the books before its closing: the v
 moved the year's profit (read from the year-close record, while it stands) is left out there as the closing entries
 are, so the day never shows the year's income and expense beside a capital that already holds the profit. The export
 (`trial_balance_csv`) and Reports › Trial balance (`GET /admin/accounts/trial-balance?on=&locationId=`, with
-`beforeClosing`) read the same figures.
+`beforeClosing`) read the same figures, and the page says above the table that they are the books before closing.
 
 ## The capital account on the balance sheet
 

@@ -92,7 +92,9 @@ GSTR-2B is the portal's statement of the credit your suppliers have reported. Ma
     | **Only in our books** | The supplier has not filed it.                      | Ask the supplier. The bill waits for a later 2B.      |
     | **Supplier notes**    | A supplier's credit or debit note.                  | It changes the credit by its own amount.              |
 
-4. In the column **On the portal (IMS)**, record what you did with each line on the portal: **Accepted**, **Pending**, **Rejected** or **Credit held**.
+    A line that says **Amends** takes the place of an earlier bill or note: only the difference from what was taken before counts. A line that says **From GSTR-2B of** an earlier month was left with nothing recorded there: decide it here.
+
+4. In the column **On the portal (IMS)**, record what you did with each line on the portal: **Accepted**, **Pending**, **Rejected** or **Credit held**. A supplier's credit note shows the bill it is on and the credit claimed on that bill. When you accepted it on the portal for less than its whole tax, press the pencil beside **Takes back** and type the amount you stated there.
 5. Read the line **Credit for GSTR-3B (4A):** under the table. That is the credit the month's GSTR-3B takes.
 
 Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
@@ -101,9 +103,9 @@ Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
 
 GSTR-3B takes its sales from the filed GSTR-1 and its credit from the accepted lines of GSTR-2B. The month's GSTR-1 must be marked filed first.
 
-1. On the calendar find the month's **GSTR-3B** row and press **Prepare from the books**.
+1. On the calendar find the month's **GSTR-3B** row and press **Prepare from the books**. On a GSTIN's first GSTR-3B in the app, press **Record it** on the card **Credit it starts from** and copy the electronic credit ledger's balance after the last return filed outside the app from the portal; the return is prepared again from it.
 2. Read the tables. Each row says where its figure **Comes from** and whether it **Can change here**. The link **GSTR-2B accepted lines** on the credit row opens the input credit check.
-3. To change a figure that allows it, press **Change** on its row, type the amounts and the **Reason (kept with the return)**, and press **Save and prepare again**. Your changes are listed under **Changes made here** and can be removed while the return is open.
+3. To change a figure that allows it, press **Change** on its row, type the amounts and the **Reason (kept with the return)**, and press **Save and prepare again**. Credit taken back (4B) and credit claimed again (4D(1)) also ask why it is or was taken back, which decides its row. The interest in 5.1 is a suggestion: its **Change** says how it was counted. Your changes are listed under **Changes made here** and can be removed while the return is open.
 4. Read the **Set-off (CGST Act s.49)** table: output tax, the credit used against it, the amount **To pay in cash**, reverse charge (always paid in cash) and the **Credit carried forward**.
 5. Press **Send for approval**. The status becomes **Waiting for the CA**.
 6. The approver presses **Approve (CA)**.
@@ -169,6 +171,8 @@ The calendar lists exactly the returns each GSTIN files, from the terms on **Set
 | "The ARN is 10 to 20 letters and digits."                                                               | The ARN typed has the wrong shape.                                                                           | Copy it from the portal's acknowledgement.                                                    |
 | "This isn't a GSTR-2B file from the portal (JSON)." / "This 2B is for another GSTIN."                   | The wrong file was chosen.                                                                                   | Download the month's 2B for this GSTIN again.                                                 |
 | "That month's GSTR-3B is filed, so its 2B can't change."                                                | The month is closed for input credit.                                                                        | Take the change up in a later month.                                                          |
+| "This is the first GSTR-3B made here for this GSTIN. …" above the tables                                | Nobody recorded what the portal's credit ledger held before this return.                                     | **Record it** on the card **Credit it starts from**.                                          |
+| "The portal keeps a supplier's credit note pending for a limited time, and it is over…"                 | The note was kept pending in an earlier period already.                                                      | Accept or reject it, on the portal and here.                                                  |
 | "The CA must approve the return first."                                                                 | **Post the set-off** was pressed on a return that is not approved.                                           | Get the approval.                                                                             |
 | "The challan number is 6 to 20 letters and digits."                                                     | The CPIN or CIN typed has the wrong shape.                                                                   | Copy it from the challan.                                                                     |
 | "This GSTIN has no location in Settings › Locations to post at."                                        | No location is linked to the registration, so the entries have nowhere to post.                              | Link a location to the registration in **Settings › Locations**.                              |

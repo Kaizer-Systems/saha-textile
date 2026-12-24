@@ -16,6 +16,7 @@ source_of_truth:
     - apps/api/src/ledger/tds.service.ts
     - apps/api/src/ledger/tds-rule-uses.ts
     - packages/adapters-db-mongo/src/migrations/accounts-once-keys.ts
+    - packages/adapters-db-mongo/src/migrations/tds-deductions-tied.ts
     - apps/admin/src/app/features/accounts/tds-deduct.ts
     - apps/admin/src/app/features/accounts/tds-payable-page.ts
     - apps/admin/src/app/features/business/business-receipt-popup.ts
@@ -192,7 +193,7 @@ The API then:
 3. refuses an amount above what the month and section still owe (`tds_challan_over_due`, with the amount owed): the month's deductions that stand and its salary TDS, less the challans that stand (`tdsOwedPaise`);
 4. refuses a challan while Settings › Company has no TAN (`tds_tan_missing`), unless every deduction it pays is under an entry paid by the deductor's PAN (`tds.tanNeeded` is false). Salary TDS always needs the TAN;
 5. posts a payment voucher on the day paid: TDS payable Dr, the bank Cr, with source `tdsChallan` and the CIN as its number, at the default stock location;
-6. saves the challan (`tdsChallans`) in the same transaction and ties the month's deductions of the section to it, oldest first, as far as the month's challans reach (`deductionsToTie`). A deduction the remaining money cannot cover in full waits for the next challan;
+6. saves the challan (`tdsChallans`) in the same transaction and works out again which challan pays each of the month's deductions of the section ([the challan of a deduction](#the-challan-of-a-deduction)); what is owed is checked once more on the figures the transaction itself reads;
 7. writes `tds.challan.record` to the edit log.
 
 Interest paid on the same challan for paying late is sent as `interestINR`. It is debited to **Interest on late statutory payments** (role `late_payment_interest`, under Indirect expenses, made at first use) and the bank pays both sums. The amount is the one the challan shows; the app does not work it out. The rates the law sets are kept as dated entries of `RS-TDS` (`interest_late_payment`, `interest_late_deduction`) for the accountant to read.
@@ -212,13 +213,24 @@ A challan stands once for its month, section and CIN. The CIN is compared by its
 
 The rule is a unique index on `tdsChallans` (`month`, `code`, `cinKey`) over the challans that are not undone, listed in `once-per.ts`. Release step `0056-accounts-once-keys` gives each earlier challan its `cinKey`, names any month and section that holds a CIN twice for a person to undo the extra one, and builds the index once none does ([Release steps](../deployment/release-steps.md)).
 
+### The challan of a deduction
+
+The 26Q names the challan that paid each deduction. A month and section's standing challans pay its deductions oldest first, the first paid challan first (core `challanTies`):
+
+- a deduction already matched keeps its challan;
+- a reversed deduction frees what its challan held for it;
+- a deduction paid from the last of one challan and the first of the next is named by the one that completed it;
+- a deduction the money left over can't cover in full waits, with those after it, for the next challan.
+
+The match runs in the transaction of whatever changes the month: a challan recorded or undone, a deduction kept with a payment or reversed with it. `TdsRepository.claimMonth` reads the month's deductions and challans inside that transaction and writes to each deduction read, so two changes at the same moment take turns. `challanId` on the deduction is the result. Release step `0090-tds-deductions-tied-to-challans` works the match out once for the months already there.
+
 ### Undoing a challan
 
 A challan recorded wrongly is undone on Accounts › **TDS payable**: **Undo** beside the challan, with a reason (`POST /admin/accounts/tds/challans/:id/undo`, `accounts.edit`). Its voucher can't be edited or reversed on Accounts › Vouchers.
 
 1. The payment is turned round by a linked reversal, dated today unless another day is sent, keyed so a second press posts nothing.
 2. The challan takes its `undone` mark (who, when, why and the reversing entry), only while nobody has undone it. An undone challan pays nothing and stays on record.
-3. The deductions tied to it are free again, so the month shows as due and the right challan can be recorded.
+3. The deductions it paid are free again: another challan of the month with money left takes them, and otherwise the month shows as due and the right challan can be recorded.
 
 It is refused when an accepted bank line is matched to the payment (`undo_bank_matched`), when dated after today (`undo_in_future`) and before the challan's own day. The edit log keeps `tds.challan.undo`. The posting's key follows the challan's own id, so the undo turns round exactly the entry that challan posted.
 
@@ -228,11 +240,11 @@ TDS may be deducted while the company has no TAN. The quote says so with `tanMis
 
 ## The 26Q working
 
-The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section, base, rate, tax and the payment's number. **Quarter** offers the return periods of this income-tax year and the one before, and opens on the one today falls in. **Export** saves the table as `26Q-<quarter>.csv`.
+The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section, base, rate, tax, the payment's number and the challan that paid it (its CIN and day; "Not paid by a challan yet" while none covers it). **Quarter** offers the return periods of this income-tax year and the one before, and opens on the one today falls in. **Export** saves the table as `26Q-<quarter>.csv`.
 
 `2026-Q3` means the third return period of the income-tax year that starts in 2026. Neither the year nor the periods are written in code or in the browser: the year is the `income_tax_year_start` entry of `RS-YEARS`, and `tdsReturnPeriods` reads the months each `TDS-RETURN` entry of `RS-TDS-DUE` closes on and cuts the year's months into periods. `GET /admin/accounts/tds/quarters` gives the page the periods to offer, each with its name, its first and last day and whether today falls in it. A quarter the rules do not give is refused (`tds_quarter_unknown`).
 
-Each row carries the `challanId` it was tied to, so the return's challan column can be filled.
+Each row carries its challan's CIN and day paid (`challan`), read from the challan each time, for the return's challan column. The export has both.
 
 ## TDS that customers deduct
 

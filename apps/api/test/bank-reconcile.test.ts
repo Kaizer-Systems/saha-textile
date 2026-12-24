@@ -83,10 +83,20 @@ function build(
 		}),
 		line: async (id: string) => store.get(id) ?? null,
 		saveLine: vi.fn(async (next: BankLine) => void store.set(next.id, next)),
-		inPeriod: async (accountId: string, from: string, to: string) =>
+		inPeriod: async (accountId: string, from: string, to: string, open = false) =>
 			[...store.values()]
 				.filter((l) => l.bankAccountId === accountId && l.date >= from && l.date <= to)
+				.filter((l) => !open || l.status !== 'accepted')
 				.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)),
+		statementTo: async (accountId: string, day: string) => {
+			const upTo = [...store.values()].filter((l) => l.bankAccountId === accountId && l.date <= day);
+			return {
+				netPaise: upTo.reduce((sum, l) => sum + l.inPaise - l.outPaise, 0),
+				clearedIds: new Set(
+					upTo.filter((l) => l.status === 'accepted').flatMap((l) => l.match?.voucherIds ?? []),
+				),
+			};
+		},
 		earliestLine: async (accountId: string) =>
 			[...store.values()]
 				.filter((l) => l.bankAccountId === accountId)

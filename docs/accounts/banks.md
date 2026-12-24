@@ -93,7 +93,7 @@ The reconciliation statement (`/accounts/banks/:id/brs`, from Reconcile) goes, a
 | Less: bank charges still to be entered                               | Lines the bank-charges rule would make an entry for (a split line counts as money out)                                   |
 | Difference already there when the statements start                   | The first import's opening less the books before its first day (the account's opening voucher counts as the books' side) |
 
-The result is checked against the statements' own balance (the first import's opening plus every line to the day): a tick when they agree, otherwise the difference to look into. PDF prints the page through the browser. `GET /admin/accounts/banks/:id/brs?asAt=` (`accounts.index`).
+The result is checked against the statements' own balance (the first import's opening plus every line to the day): a tick when they agree, otherwise the difference to look into. Every line counts, however many the account has: the database adds up the lines to the day and names the entries the accepted ones hold (`statementTo`), and only the lines still to match are read one by one. Reconcile reads every line of the period chosen in the same way. PDF prints the page through the browser. `GET /admin/accounts/banks/:id/brs?asAt=` (`accounts.index`).
 
 ## API
 

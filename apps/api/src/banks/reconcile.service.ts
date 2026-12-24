@@ -398,9 +398,12 @@ export class ReconcileService implements OnModuleInit {
 		return found;
 	}
 
-	/** Every line of the period and the suggestion for each one not matched yet, in date order. */
-	private async suggestions(account: BankAccount, period: ReconcilePeriod) {
-		const lines = await this.repo.inPeriod(account.id, period.from, period.to);
+	/**
+	 * Every line of the period and the suggestion for each one not matched yet, in date order; `openOnly` reads just the
+	 * lines still to match.
+	 */
+	private async suggestions(account: BankAccount, period: ReconcilePeriod, openOnly = false) {
+		const lines = await this.repo.inPeriod(account.id, period.from, period.to, openOnly);
 		const open = lines.filter((line) => line.status !== 'accepted');
 		const amounts = new Set(open.map((line) => line.inPaise || line.outPaise));
 		const [entries, held, rules] = await Promise.all([
@@ -631,7 +634,8 @@ export class ReconcileService implements OnModuleInit {
 	 * BA9: the bank reconciliation statement as at a day. From the balance in the books: entries not yet through the
 	 * bank (paid out, or paid in), statement lines not yet in the books (money in, money out, bank charges), and any
 	 * difference already there when the first imported statement starts; together they give the bank's balance, checked
-	 * against the statements' own (their opening plus every line to the day).
+	 * against the statements' own (their opening plus every line to the day). The lines are added up where they are kept,
+	 * and only those still to match are read, so the statement holds however many lines the account has.
 	 */
 	async brs(id: string, asAt: string): Promise<Brs> {
 		const account = await this.account(id);
@@ -647,8 +651,9 @@ export class ReconcileService implements OnModuleInit {
 				startsOn: first?.date ?? null,
 			};
 		const start = first.date;
-		const [{ lines, found }, entries, before, opening] = await Promise.all([
-			this.suggestions(account, { from: start, to: asAt }),
+		const [{ lines: open, found }, statement, entries, before, opening] = await Promise.all([
+			this.suggestions(account, { from: start, to: asAt }, true),
+			this.repo.statementTo(id, asAt),
 			this.entries(account, start, asAt),
 			this.books.balanceBefore(account.ledgerId, start, EVERY_PLACE),
 			this.repo.importById(first.importId),
@@ -660,13 +665,9 @@ export class ReconcileService implements OnModuleInit {
 			bookBefore += openingEntry.inPaise - openingEntry.outPaise;
 			entries.delete(openingEntry.voucherId);
 		}
-		const cleared = new Set(
-			lines.flatMap((line) =>
-				line.status === 'accepted' ? (line.match as NonNullable<BankLine['match']>).voucherIds : [],
-			),
+		const outstanding = [...entries.values()].filter(
+			(e) => !statement.clearedIds.has(e.voucherId) && (e.inPaise || e.outPaise),
 		);
-		const outstanding = [...entries.values()].filter((e) => !cleared.has(e.voucherId) && (e.inPaise || e.outPaise));
-		const open = lines.filter((line) => line.status !== 'accepted');
 		const isCharge = (line: BankLine) => {
 			const suggestion = found.get(line.id);
 			// A split line (D4) pays an entry of the books too, so it is money out, not a charge.
@@ -706,7 +707,7 @@ export class ReconcileService implements OnModuleInit {
 			bookPaise,
 			rows,
 			computedPaise: rows.reduce((sum, row) => sum + row.paise, bookPaise),
-			statementPaise: lines.reduce((sum, line) => sum + line.inPaise - line.outPaise, statementOpening),
+			statementPaise: statementOpening + statement.netPaise,
 			startsOn: start,
 		};
 	}

@@ -4,7 +4,7 @@ wide: true
 description: Settings › Notification settings and Settings › Communications as one subject, covering the messages the shop sends, the template of each message on each channel, the three levels of switch, the plan limit, and what decides whether one message goes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: notifications notification settings communications email sms whatsapp msg91 template dlt template id kill switch channel transactional marketing plan limit message outbox suppressed
 source_of_truth:
     - apps/admin/src/app/features/setting/notification-settings
@@ -141,6 +141,7 @@ The screen lists these messages, in this order. The last column is the row of th
 | `order_cancelled`           | Orders  | Order cancelled                                   |
 | `refund_processed`          | Orders  | Refund processed                                  |
 | `tax_invoice`               | Orders  | Tax invoice                                       |
+| `payment_reminder`          | Orders  | Payment reminder for an invoice on credit         |
 | `order_payment_link`        | Orders  | Payment request (sent only when staff press Send) |
 | `order_extra_delivery`      | Orders  | None                                              |
 | `payment_receipt`           | Orders  | Payment received (receipt)                        |

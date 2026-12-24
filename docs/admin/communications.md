@@ -24,7 +24,7 @@ Reading needs `setting.index`; changing a switch needs `setting.edit`. The route
 
 ## The list of messages
 
-`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-five messages: nine in **account and security**, twelve in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds, the tax invoice and the payment reminder for an invoice on credit, which is email only and starts switched off), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code sends; the admin only switches channels on and off. Each cell has:
+`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-five messages: nine in **account and security**, twelve in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds, the tax invoice, whose email starts switched off, and the payment reminder for an invoice on credit, which is email only and starts switched off), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code sends; the admin only switches channels on and off. Each cell has:
 
 | Field       | Meaning                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |

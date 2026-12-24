@@ -101,13 +101,19 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{ key: 'order_delivered', group: 'orders', cells: all() },
 	{ key: 'order_cancelled', group: 'orders', cells: all() },
 	{ key: 'refund_processed', group: 'orders', cells: all() },
+	// "Send tax invoice" on an order. Its email starts off: MSG91 is still approving version 1.1 of the template, which
+	// words an invoice on credit (what is due, and by when); version 1.0 knows nothing of either. Switched on once it is.
 	{
 		key: 'tax_invoice',
 		group: 'orders',
-		cells: { email: ON, sms: warning('comm_reason_sms_no_file'), whatsapp: ON },
+		cells: {
+			email: { available: true, on: false, risk: 'none' },
+			sms: warning('comm_reason_sms_no_file'),
+			whatsapp: ON,
+		},
 	},
-	// Order to Invoice brief, picture 18: reminders for a tax invoice on credit, by email with the invoice attached.
-	// Off until the owner switches it on: its email template waits for his approval (templates brief, item l).
+	// Reminders for a tax invoice on credit, by email with the invoice attached. Off until MSG91 has approved the email's
+	// template; then switched on here.
 	{
 		key: 'payment_reminder',
 		group: 'orders',

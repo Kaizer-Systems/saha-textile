@@ -77,36 +77,46 @@
 					</tr>
 				</thead>
 				<tbody>
-					@for (row of rows(); track $index) {
+					@for (row of rows(); track $index; let at = $index) {
 					<tr>
 						<td>{{ row.trackingNumber }}</td>
 						<td>
 							@if (row.orderId) {
 							<a [routerLink]="['/order/details', row.orderId]">{{ row.parcelNumber }}</a>
-							} @else {
+							@if (repeatOf(at); as again) {
+							<small class="d-block text-danger">
+								@if (again.expenseBillId) { {{ 'bp_also_on' | transloco }}
+								<a [routerLink]="['/expense-bills', again.expenseBillId]">
+									{{ again.number ?? again.billNumber }}
+								</a>
+								} @else { {{ 'bp_twice_here' | transloco }} }
+							</small>
+							} } @if (takesReason(row, at)) {
 							<select
 								class="form-select form-select-sm w-auto"
-								[attr.aria-label]="'bp_reason_pick' | transloco"
+								[attr.aria-label]="(row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco"
 								[disabled]="!canEdit() || busy()"
-								[ngModel]="reasonOf(row)"
-								(ngModelChange)="giveReason(row, $event)"
+								[ngModel]="reasonOf(row, at)"
+								(ngModelChange)="giveReason(row, at, $event)"
 							>
-								<option value="">{{ 'bp_reason_pick' | transloco }}</option>
+								<option value="">
+									{{ (row.shipmentId ? 'bp_reason_again' : 'bp_reason_pick') | transloco }}
+								</option>
 								@for (reason of reasons; track reason) {
 								<option [value]="reason">{{ 'bp_reason_' + reason | transloco }}</option>
 								}
 							</select>
-							@if (reasonOf(row) === 'other') {
+							@if (reasonOf(row, at) === 'other') {
 							<input
 								class="form-control form-control-sm mt-1"
 								maxlength="200"
 								[attr.aria-label]="'bp_note_placeholder' | transloco"
 								[placeholder]="'bp_note_placeholder' | transloco"
 								[disabled]="!canEdit() || busy()"
-								[ngModel]="noteOf(row)"
-								(ngModelChange)="setNote(row, $event)"
-								(blur)="saveNote(row)"
-								(keydown.enter)="saveNote(row)"
+								[ngModel]="noteOf(row, at)"
+								(ngModelChange)="setNote(row, at, $event)"
+								(blur)="saveNote(row, at)"
+								(keydown.enter)="saveNote(row, at)"
 							/>
 							} }
 						</td>
@@ -116,13 +126,17 @@
 							{{ row.chargedINR === null ? '—' : money(row.chargedINR) }}
 						</td>
 						<td>
-							@switch (status(row)) { @case ('matched') {
+							@switch (status(row, at)) { @case ('matched') {
 							<div class="status-success">
 								<span>{{ 'bp_matched' | transloco }}</span>
 							</div>
 							} @case ('reason') {
 							<div class="status-pending">
 								<span>{{ 'bp_reason_given' | transloco }}</span>
+							</div>
+							} @case ('repeated') {
+							<div class="status-danger">
+								<span>{{ 'bp_repeated' | transloco }}</span>
 							</div>
 							} @default {
 							<div class="status-danger">

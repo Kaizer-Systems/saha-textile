@@ -45,6 +45,7 @@ const month = (patch: Partial<ShippingMonthView> = {}): ShippingMonthView => ({
 			rows: 12,
 			matched: 10,
 			withReason: 2,
+			repeated: 0,
 		},
 		{
 			expenseBillId: 'eb_2',
@@ -57,6 +58,7 @@ const month = (patch: Partial<ShippingMonthView> = {}): ShippingMonthView => ({
 			rows: 0,
 			matched: 0,
 			withReason: 0,
+			repeated: 0,
 		},
 	],
 	parcels: [

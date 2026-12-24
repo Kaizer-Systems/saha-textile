@@ -56,6 +56,11 @@
 							<small class="d-block text-content mt-1">
 								{{ 'my_order_list_split' | transloco: split }}
 							</small>
+							} @if (order.replacedByOrder; as newer) {
+							<!-- Unpaid, and the shopper's newer order took its place: said here, so it never reads as a payment that failed. -->
+							<small class="d-block text-content mt-1">
+								{{ 'my_order_list_replaced' | transloco: { order: newer } }}
+							</small>
 							}
 							<app-order-progress
 								class="mo-progress"

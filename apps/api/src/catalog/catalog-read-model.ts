@@ -30,7 +30,7 @@ export function freeToSellOf(row: ProductVariant): number {
 /**
  * Whose free stock a read counts (§2, decision 4): the website's (the shop, its cart and checkout), or every location's
  * (an admin order or a counter sale, which may be sent or sold from any location, as before). `kept` is the website's
- * for one shopper: the pieces their own unpaid order keeps are free for them, and for nobody else.
+ * for one shopper: the pieces their own unpaid orders keep are free for them, and for nobody else.
  */
 export type StockReach = 'website' | 'everywhere' | { kept: readonly KeptPiece[] };
 

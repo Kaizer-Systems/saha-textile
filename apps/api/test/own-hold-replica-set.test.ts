@@ -20,7 +20,14 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { type CartLine, CheckoutPlace, Coupon, type ProductVariant } from '@saha-textile/contracts';
+import {
+	type CartLine,
+	CheckoutPlace,
+	type Order,
+	type PaymentAttempt,
+	type ProductVariant,
+} from '@saha-textile/contracts';
+import { piecesKept, replacedByNewerOrder } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -28,6 +35,7 @@ import { OrderStock } from '../src/admin-orders/order-stock';
 import { CartLinesService } from '../src/cart/cart-lines.service';
 import { pricedRow, type StockReach, stockFor } from '../src/catalog/catalog-read-model';
 import { LocationStockMovement } from '../src/infra/location-stock-movement';
+import { shopOrderView } from '../src/orders/shop-order-view';
 import { NOW, address, checkoutCopy, request, shopper, type World } from './checkout-copy';
 import { Bank, paymentsCopy } from './payments-copy';
 
@@ -39,7 +47,9 @@ import { Bank, paymentsCopy } from './payments-copy';
  *   same order with a new attempt; one order, one hold, however many tabs press at once;
  * - another shopper reads "out of stock" meanwhile, in the bag and at the checkout;
  * - a hold that ended is taken again while the piece is free; sold meanwhile, the bag line says so;
- * - a changed checkout reads the piece as sold, unless the order holds a coupon it uses: then it takes its place.
+ * - a changed checkout takes the unpaid order's place and its piece in one step, which no other shopper gets in between;
+ * - an order that is paid, or may be, is named instead and left as it is, and so is one staff made;
+ * - money that still lands on the replaced order goes back in full, and that order stays cancelled.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/own-hold-replica-set.test.ts
  */
@@ -58,7 +68,6 @@ function hasMongoEnv(): boolean {
 const [ASMA, RIYA] = ['cus_asma', 'cus_riya'];
 const VARIANT = 'var_1';
 const PRODUCT = 'prd_1';
-const CODE = 'WELCOME500';
 const PLACE = {
 	id: 'loc_main',
 	name: 'Main warehouse',
@@ -93,6 +102,8 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 	const world: World = { unitPriceINR: 10_000, quantity: 1, deliveryINR: 200, coupon: null };
 	let bank: Bank;
 	let bagLine: CartLine;
+	/** Free pieces a catalogue read that is behind still answers with, so Pay goes on to the stock itself; null: as it is. */
+	let behind: number | null = null;
 
 	const stock = () => {
 		const service = new OrderStock(
@@ -126,7 +137,9 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 					const row = (await ProductVariantModel.findById(VARIANT)
 						.lean()
 						.exec()) as unknown as ProductVariant;
-					const [seen] = stockFor([{ ...row, id: VARIANT }], reach ?? 'website') as [ProductVariant];
+					const stockNow = behind === null ? row.stock : { ...row.stock, quantity: behind, reserved: 0 };
+					const read = { ...row, id: VARIANT, stock: stockNow };
+					const [seen] = stockFor([read], reach ?? 'website') as [ProductVariant];
 					const { quantity, buyable } = pricedRow(seen, false);
 					return {
 						slug: 'kanjivaram-saree',
@@ -160,24 +173,18 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 			cart: bag(),
 		});
 	const lineOf = async (customer: string) => (await bag().current({ principal: shopper(customer) })).lines[0];
-	const asked = (city: string, codes: string[]) =>
-		request({ couponCodes: codes, delivery: { kind: 'new', address: address(city), saveAs: null } });
-	const quote = (customer: string, at = NOW, city = 'Kolkata', codes: string[] = []) =>
-		checkout().quote(asked(city, codes), shopper(customer), at);
+	const asked = (city: string) =>
+		request({ couponCodes: [], delivery: { kind: 'new', address: address(city), saveAs: null } });
+	const quote = (customer: string, at = NOW, city = 'Kolkata') =>
+		checkout().quote(asked(city), shopper(customer), at);
 	/** The page as it shows now, and its Pay. */
-	const page = async (
-		customer: string,
-		at = NOW,
-		city = 'Kolkata',
-		codes: string[] = [],
-		buyer: object = { kind: 'personal' },
-	) => {
-		const shown = await quote(customer, at, city, codes);
+	const page = async (customer: string, at = NOW, city = 'Kolkata', buyer: object = { kind: 'personal' }) => {
+		const shown = await quote(customer, at, city);
 		let press = 0;
 		return () =>
 			checkout().place(
 				CheckoutPlace.parse({
-					...asked(city, codes),
+					...asked(city),
 					buyer,
 					expected: { total: shown.totals.total, walletTakes: 0 },
 					seen: shown.seen,
@@ -190,12 +197,32 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 	};
 	const reserved = async () =>
 		(await LocationStockModel.findOne({}).lean<{ reserved: number }>().exec())?.reserved ?? 0;
+	const issueOf = (error: unknown) =>
+		(error as { getResponse?: () => { issues?: Array<{ code: string; params?: object }> } }).getResponse?.()
+			.issues?.[0];
 	const refused = async (press: Promise<unknown>) =>
 		press.then(
 			() => null,
-			(error: { getResponse?: () => { issues?: Array<{ code: string; params?: object }> } }) =>
-				error.getResponse?.().issues?.[0],
+			(error: unknown) => issueOf(error),
 		);
+	const attemptOf = async (orderId: string) =>
+		(await new MongoPaymentAttemptRepository().listByOrder(orderId)).at(-1) as PaymentAttempt;
+	/** The gateway tells the shop an attempt was paid, as its return or its notice does. */
+	const paidLate = async (orderId: string, at: Date) => {
+		const attempt = await attemptOf(orderId);
+		bank.says.set(attempt.id, { state: 'captured' });
+		return payments().settle(attempt, undefined, at);
+	};
+	const stored = async (id: string) => (await orders.findById(id)) as Order;
+	/** The one order that isn't cancelled holds the one piece: the end of every case where nobody paid. */
+	const heldOnlyBy = async (orderId: string) => {
+		const open = await OrderModel.find({ status: { $ne: 'cancelled' } })
+			.lean<Array<{ _id: string }>>()
+			.exec();
+		expect(open.map((order) => String(order._id))).toEqual([orderId]);
+		expect(piecesKept([await stored(orderId)])).toEqual([{ productId: PRODUCT, variationId: null, quantity: 1 }]);
+		expect(await reserved()).toBe(1);
+	};
 	const soldElsewhere = async () => {
 		await LocationStockModel.updateOne({}, { $set: { onHand: 0 } }).exec();
 		await ProductVariantModel.updateOne({}, { $set: { 'stock.quantity': 0 } }).exec();
@@ -210,6 +237,7 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 	}, 180_000);
 
 	beforeEach(async () => {
+		behind = null;
 		bank = new Bank();
 		bagLine = {
 			id: 'line_1',
@@ -241,7 +269,7 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 			reserved: 0,
 			updatedAt: NOW.toISOString(),
 		} as never);
-	});
+	}, 120_000);
 
 	afterAll(async () => {
 		await getMongoose().connection.db?.dropDatabase();
@@ -274,16 +302,17 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 
 	it('goes back to a business’s order once its details are typed again', { timeout: 120_000 }, async () => {
 		const business = { kind: 'business', businessName: 'Rang Mahal ', gstin: null, taxId: null };
-		const first = await (await page(ASMA, NOW, 'Kolkata', [], business))();
+		const first = await (await page(ASMA, NOW, 'Kolkata', business))();
 
 		// The page prices as a person whatever is typed; Pay carries the business.
 		expect((await quote(ASMA, minutes(2))).payBlocked).toBeNull();
 		const again = { ...business, businessName: 'Rang Mahal' };
-		expect((await (await page(ASMA, minutes(2), 'Kolkata', [], again))()).orderId).toBe(first.orderId);
+		expect((await (await page(ASMA, minutes(2), 'Kolkata', again))()).orderId).toBe(first.orderId);
 
-		// Paid for as a person instead, it is another order, and the piece is on this one.
-		expect(await refused((await page(ASMA, minutes(3)))())).toMatchObject({ code: 'out_of_stock' });
-		expect(await OrderModel.countDocuments({})).toBe(1);
+		// Paid for as a person instead, it is another order, which takes this one's place.
+		const person = await (await page(ASMA, minutes(3)))();
+		expect(person.orderId).not.toBe(first.orderId);
+		await heldOnlyBy(person.orderId);
 	});
 
 	it('stays one order and one hold when two tabs press Pay again at once', { timeout: 120_000 }, async () => {
@@ -318,45 +347,139 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 		expect((await quote(ASMA, minutes(34))).lines[0]).toMatchObject({ problem: 'out_of_stock' });
 	});
 
-	it('reads the piece as sold for a changed checkout', { timeout: 120_000 }, async () => {
+	it('gives the piece to the shopper’s changed checkout, in one step', { timeout: 120_000 }, async () => {
 		const first = await (await page(ASMA))();
 
-		// Another address: it would be a second order for the one piece.
-		const elsewhere = await quote(ASMA, minutes(2), 'Howrah');
-		expect(elsewhere.payBlocked).toBe('lineProblem');
-		expect(elsewhere.lines[0]).toMatchObject({ problem: 'out_of_stock' });
+		// Another address: the piece is still theirs to see and to pay for.
+		const shown = await quote(ASMA, minutes(2), 'Howrah');
+		expect(shown.payBlocked).toBeNull();
+		expect(shown.lines[0]).toMatchObject({ problem: null, available: 1 });
+		const second = await (await page(ASMA, minutes(2), 'Howrah'))();
 
-		// More of it than the order keeps: the line is no longer the one the order was made from.
-		bagLine = { ...bagLine, quantity: 2 };
-		expect(await lineOf(ASMA)).toMatchObject({ problem: 'out_of_stock' });
-		expect((await orders.findById(first.orderId))?.status).toBe('awaiting_payment');
-		expect(await reserved()).toBe(1);
+		await heldOnlyBy(second.orderId);
+		const [earlier, newer] = [await stored(first.orderId), await stored(second.orderId)];
+		expect(newer.addresses?.delivery.city).toBe('Howrah');
+		// Each order's history names the other, and the shopper reads it was replaced, not that they failed to pay.
+		expect(replacedByNewerOrder(earlier)).toEqual({ orderNumber: second.orderNumber, coupon: null });
+		expect(newer.history[0]).toMatchObject({ kind: 'created', detail: { replaces: first.orderNumber } });
+		expect(shopOrderView(earlier)).toMatchObject({
+			status: 'cancelled',
+			cancelReason: null,
+			replacedByOrder: second.orderNumber,
+		});
+
+		// Back to the first address: the same rule the other way round.
+		const third = await (await page(ASMA, minutes(4)))();
+		await heldOnlyBy(third.orderId);
+		expect(replacedByNewerOrder(await stored(second.orderId))?.orderNumber).toBe(third.orderNumber);
 	});
 
-	it('gives the piece to a changed checkout that takes the coupon over', { timeout: 120_000 }, async () => {
-		await coupons.save(
-			Coupon.parse({
-				id: 'cpn_welcome',
-				code: CODE,
-				title: 'Welcome',
-				kind: 'amountOff',
-				value: 500,
-				usesPerCustomer: 1,
-				totalUses: 1,
+	it('changes nothing when the shopper wants more than there is', { timeout: 120_000 }, async () => {
+		const first = await (await page(ASMA))();
+
+		bagLine = { ...bagLine, quantity: 2 };
+		expect(await lineOf(ASMA)).toMatchObject({ problem: 'limited', available: 1 });
+		expect(await refused((await page(ASMA, minutes(2)))())).toMatchObject({ code: 'out_of_stock' });
+		await heldOnlyBy(first.orderId);
+	});
+
+	it('goes back to an order whose hold ended, though a newer one has the piece', { timeout: 120_000 }, async () => {
+		const first = await (await page(ASMA))();
+		await payments().sweep(minutes(16));
+		const second = await (await page(ASMA, minutes(17), 'Howrah'))();
+		expect((await stored(first.orderId)).status).toBe('awaiting_payment');
+
+		const again = await (await page(ASMA, minutes(19)))();
+
+		expect(again.orderId).toBe(first.orderId);
+		await heldOnlyBy(first.orderId);
+		expect((await stored(first.orderId)).history.at(-1)).toMatchObject({
+			kind: 'payment',
+			detail: { replaces: second.orderNumber },
+		});
+	});
+
+	it('ends with one order when two tabs change it in two ways at once', { timeout: 120_000 }, async () => {
+		const first = await (await page(ASMA))();
+		const tabs = [await page(ASMA, minutes(2), 'Howrah'), await page(ASMA, minutes(2), 'Siliguri')];
+
+		const two = await raceAtOnce(2, (index: number) => (tabs[index] as () => Promise<unknown>)());
+
+		// A tab that lost its place is told which order has the piece; none fails in any other way.
+		for (const result of two)
+			if (!result.ok) expect(issueOf(result.error)).toMatchObject({ code: 'piece_order_being_paid' });
+		const open = await OrderModel.find({ status: 'awaiting_payment' }).lean<Array<{ _id: string }>>().exec();
+		expect(open).toHaveLength(1);
+		expect(open[0]?._id).not.toBe(first.orderId);
+		await heldOnlyBy(String(open[0]?._id));
+	});
+
+	it('never lets another shopper have the piece in between', { timeout: 120_000 }, async () => {
+		const first = await (await page(ASMA))();
+		const changed = await page(ASMA, minutes(2), 'Howrah');
+		// Riya's read still says one is free, so her Pay goes on to the stock itself: only that can stop her.
+		behind = 1;
+		const riya = await page(RIYA, minutes(2));
+
+		const [asma, other] = await raceAtOnce<unknown>(2, (index: number) => (index === 0 ? changed() : riya()));
+
+		expect(asma?.ok).toBe(true);
+		expect(other?.ok).toBe(false);
+		expect(issueOf((other as { error: unknown }).error)).toMatchObject({ code: 'out_of_stock' });
+		const mine = ((asma as { value: unknown }).value as { orderId: string }).orderId;
+		expect(mine).not.toBe(first.orderId);
+		await heldOnlyBy(mine);
+	});
+
+	it('gives back money that lands on the replaced order', { timeout: 120_000 }, async () => {
+		const first = await (await page(ASMA))();
+		const second = await (await page(ASMA, minutes(2), 'Howrah'))();
+
+		// Its payment page was still open, and was paid; the gateway says so twice (the return and the notice).
+		await paidLate(first.orderId, minutes(3));
+		await paidLate(first.orderId, minutes(3));
+
+		expect((await stored(first.orderId)).status).toBe('cancelled');
+		expect(bank.refunds).toHaveLength(1);
+		await heldOnlyBy(second.orderId);
+
+		await paidLate(second.orderId, minutes(4));
+		expect((await stored(second.orderId)).status).toBe('placed');
+		expect(bank.refunds).toHaveLength(1);
+	});
+
+	it.each([
+		['the gateway says it is paid', { state: 'captured' as const }],
+		['its bank is still deciding', { state: 'pending' as const }],
+		['the gateway gives no answer', new Error('timeout')],
+	])('names the first order and leaves it alone when %s', { timeout: 120_000 }, async (_when, said) => {
+		const first = await (await page(ASMA))();
+		const press = await page(ASMA, minutes(2), 'Howrah');
+		bank.says.set((await attemptOf(first.orderId)).id, said);
+
+		expect(await refused(press())).toEqual(
+			expect.objectContaining({
+				code: 'piece_order_being_paid',
+				params: { orderNumber: first.orderNumber },
 			}),
-			null,
 		);
-		const first = await (await page(ASMA, NOW, 'Kolkata', [CODE]))();
+		expect((await stored(first.orderId)).status).not.toBe('cancelled');
+		await heldOnlyBy(first.orderId);
+	});
 
-		const press = await page(ASMA, minutes(2), 'Howrah', [CODE]);
-		const second = await press();
+	it('names an order staff made for the shopper, and never cancels it', { timeout: 120_000 }, async () => {
+		const first = await (await page(ASMA))();
+		const press = await page(ASMA, minutes(2), 'Howrah');
+		await OrderModel.updateOne({ _id: first.orderId }, { $set: { channel: 'admin' } }).exec();
+		// The shop never takes that order's place, so its piece reads as sold and Pay is off.
+		expect(await refused(press())).toMatchObject({ code: 'pay_blocked' });
+		// A read that is behind goes on to the stock itself, which has none.
+		behind = 1;
 
-		expect(second.orderId).not.toBe(first.orderId);
-		expect((await orders.findById(first.orderId))?.status).toBe('cancelled');
-		expect((await orders.findById(second.orderId))?.status).toBe('awaiting_payment');
-		expect(await reserved()).toBe(1);
-		expect(
-			(await CouponUseModel.find({}).lean<Array<{ orderId: string }>>().exec()).map((use) => use.orderId),
-		).toEqual([second.orderId]);
+		expect(await refused(press())).toMatchObject({
+			code: 'piece_on_waiting_order',
+			params: { orderNumber: first.orderNumber },
+		});
+		await heldOnlyBy(first.orderId);
 	});
 });

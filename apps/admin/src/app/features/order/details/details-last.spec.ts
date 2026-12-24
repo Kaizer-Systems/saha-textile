@@ -545,9 +545,15 @@ describe('the order page: words', () => {
 		});
 		// A person's "not paid" isn't the sweep's.
 		expect(entry('status', { reason: 'notPaid' }).text).toBe('');
-		// The shopper checked out again: the newer order is named.
+		// The shopper checked out again: the newer order is named, and it names this one. The coupon is said when it moved.
 		expect(entry('status', { reason: 'notPaid', replacedBy: 'ST/26-27/0002' }).text).toBe(
+			'ord_hist_cancel_replaced_by(ST/26-27/0002)',
+		);
+		expect(entry('status', { reason: 'notPaid', replacedBy: 'ST/26-27/0002', coupon: 'PUJA500' }).text).toBe(
 			'ord_hist_cancel_replaced(ST/26-27/0002)',
+		);
+		expect(entry('created', { channel: 'shop', replaces: 'ST/26-27/0001' }).text).toBe(
+			'ord_history_created · ord_hist_replaces(ST/26-27/0001)',
 		);
 		expect(entry('status', { reason: 'soldOutBeforePayment', soldOutLines: 'l2' }).text).toBe(
 			'ord_hist_sold_before_payment(Cotton)',

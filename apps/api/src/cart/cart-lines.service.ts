@@ -12,7 +12,6 @@ import {
 	type CatalogProductPage,
 	GIFT_CARD_PRODUCT_ID,
 	type GiftCardChoice,
-	type Order,
 	type UpdateCartLineRequest,
 } from '@saha-textile/contracts';
 import {
@@ -21,7 +20,7 @@ import {
 	type PricedCartLine,
 	cartLineTotalINR,
 	cartQuantityProblem,
-	piecesKeptFor,
+	piecesKept,
 	priceCartLine,
 } from '@saha-textile/core-domain';
 
@@ -51,8 +50,9 @@ const UNSELLABLE = new Set<CartViewLine['problem']>(['unavailable', 'out_of_stoc
  * The shopper's own cart, always priced here. The browser sends choices, never prices: every read
  * re-prices each line from the live product, so a changed price or sold-out size shows at once.
  *
- * A shopper back from the payment page finds the pieces their own unpaid order keeps still in stock (OD1: the hold is
- * theirs), while the bag line is as it was. Everyone else, and every product page, reads them as sold.
+ * The pieces a shopper's own unpaid orders keep are free for them (OD1: the hold is theirs), so after Back from the
+ * payment page their bag still sells them, changed or not: Pay goes back to that order or takes its place. Everyone
+ * else, and every product page, reads them as sold.
  */
 @Injectable()
 export class CartLinesService {
@@ -65,12 +65,8 @@ export class CartLinesService {
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'listKeepingPieces'>,
 	) {}
 
-	/**
-	 * The bag as it is now. `keeping` is the shopper's own unpaid order whose pieces count as free: left out, the newest
-	 * one that keeps pieces for this bag; null, none (the checkout decides which order Pay goes back to).
-	 */
-	async current(owner: CartOwner, keeping?: Order | null): Promise<CartView> {
-		return this.view(await this.find(owner), keeping);
+	async current(owner: CartOwner): Promise<CartView> {
+		return this.view(await this.find(owner), await this.reachOf(owner));
 	}
 
 	async add(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
@@ -85,7 +81,8 @@ export class CartLinesService {
 			bundle: input.bundle ?? null,
 			free: input.free ?? [],
 		};
-		const priced = await this.price(line);
+		const reach = await this.reachOf(owner);
+		const priced = await this.price(line, reach);
 		line.addons = savedChoices(priced);
 		line.variationId = pricedVariation(priced);
 		const same = cart.lines.find((row) => lineKey(row) === lineKey(line));
@@ -94,7 +91,7 @@ export class CartLinesService {
 		assertStock(priced, quantity);
 		if (same) same.quantity = quantity;
 		else cart.lines.push(line);
-		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
+		return { view: await this.view(await this.carts.save(cart), reach), guestTokenRaw };
 	}
 
 	/**
@@ -126,7 +123,7 @@ export class CartLinesService {
 			free: [],
 			giftCard: choice,
 		});
-		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
+		return { view: await this.view(await this.carts.save(cart), await this.reachOf(owner)), guestTokenRaw };
 	}
 
 	/** Sets a line's quantity, and its choices when an edit sends them. Equal lines become one. */
@@ -140,7 +137,7 @@ export class CartLinesService {
 				throw new BadRequestException({
 					issues: [{ path: 'quantity', message: 'One gift card a line', code: 'gift_card_one_per_line' }],
 				});
-			return this.view(cart);
+			return this.view(cart, await this.reachOf(owner));
 		}
 		const next: CartLine = {
 			...line,
@@ -150,7 +147,8 @@ export class CartLinesService {
 			bundle: input.bundle ?? line.bundle ?? null,
 			free: input.free ?? line.free ?? [],
 		};
-		const priced = await this.price(next);
+		const reach = await this.reachOf(owner);
+		const priced = await this.price(next, reach);
 		next.addons = savedChoices(priced);
 		next.variationId = pricedVariation(priced);
 		const twin = cart.lines.find((row) => row.id !== lineId && lineKey(row) === lineKey(next));
@@ -158,14 +156,14 @@ export class CartLinesService {
 		assertQuantity(priced, next.quantity);
 		assertStock(priced, next.quantity);
 		cart.lines = cart.lines.filter((row) => row.id !== twin?.id).map((row) => (row.id === lineId ? next : row));
-		return this.view(await this.carts.save(cart));
+		return this.view(await this.carts.save(cart), reach);
 	}
 
 	async remove(lineId: string, owner: CartOwner): Promise<CartView> {
 		const cart = await this.find(owner);
 		if (!cart?.lines.some((row) => row.id === lineId)) throw new NotFoundException('Cart not found');
 		cart.lines = cart.lines.filter((row) => row.id !== lineId);
-		return this.view(await this.carts.save(cart));
+		return this.view(await this.carts.save(cart), await this.reachOf(owner));
 	}
 
 	private async find(owner: CartOwner): Promise<Cart | null> {
@@ -191,8 +189,8 @@ export class CartLinesService {
 		};
 	}
 
-	private async price(line: CartLine): Promise<PricedCartLine> {
-		const read = await this.catalog.cartRead(line.productId);
+	private async price(line: CartLine, reach: StockReach): Promise<PricedCartLine> {
+		const read = await this.catalog.cartRead(line.productId, reach);
 		if (!read?.page) throw new NotFoundException('Product not found');
 		const priced = priceCartLine(read.page, line);
 		if (!priced.ok) {
@@ -203,16 +201,18 @@ export class CartLinesService {
 		return priced.line;
 	}
 
-	/** The stock this bag is read against: the website's, with the pieces the shopper's own unpaid order keeps for it. */
-	private async reachOf(cart: Cart | null, keeping?: Order | null): Promise<StockReach> {
-		if (!cart?.userId || !cart.lines.length) return 'website';
-		const own = keeping === undefined ? await this.orders.listKeepingPieces(cart.userId) : keeping ? [keeping] : [];
-		const kept = own.map((order) => piecesKeptFor(order, cart.lines)).find((pieces) => pieces.length);
-		return kept ? { kept } : 'website';
+	/**
+	 * The stock a bag is read against: the website's, with the pieces its shopper's own unpaid orders keep. An order staff
+	 * made for them is not one of those: Pay never goes back to it or takes its place.
+	 */
+	private async reachOf({ principal }: CartOwner): Promise<StockReach> {
+		if (principal?.audience !== 'storefront') return 'website';
+		const waiting = await this.orders.listKeepingPieces(principal.userId);
+		const kept = piecesKept(waiting.filter((order) => order.channel === 'shop'));
+		return kept.length ? { kept } : 'website';
 	}
 
-	private async view(cart: Cart | null, keeping?: Order | null): Promise<CartView> {
-		const reach = await this.reachOf(cart, keeping);
+	private async view(cart: Cart | null, reach: StockReach): Promise<CartView> {
 		const lines = await Promise.all((cart?.lines ?? []).map((line) => this.lineView(line, reach)));
 		return CartView.parse({
 			id: cart?.id ?? null,

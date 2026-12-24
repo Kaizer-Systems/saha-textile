@@ -71,6 +71,11 @@ export const ShopOrderSummary = z.object({
 		.object({ shipped: z.number().int().nonnegative(), total: z.number().int().nonnegative() })
 		.nullable()
 		.default(null),
+	/**
+	 * The number of the shopper's newer order that took this unpaid one's place, when they changed the checkout and paid
+	 * for the same pieces again (owner, 2026-12-24); null for every other order.
+	 */
+	replacedByOrder: z.string().nullable().default(null),
 });
 export type ShopOrderSummary = z.infer<typeof ShopOrderSummary>;
 
@@ -106,7 +111,8 @@ export const ShopOrderView = ShopOrderSummary.extend({
 		.default(null),
 	/**
 	 * Why the shop cancelled the order itself (owner, 2026-11-27): not paid in time, or a payment that came in after the
-	 * pieces had sold and went back in full. Null for an order that isn't cancelled, or that a person cancelled.
+	 * pieces had sold and went back in full. Null for an order that isn't cancelled, that a person cancelled, or that a
+	 * newer order replaced (`replacedByOrder`).
 	 */
 	cancelReason: z.enum(['notPaid', 'soldOutBeforePayment']).nullable().default(null),
 	/** The titles of the lines that sold before the payment came in, named beside the refund. */

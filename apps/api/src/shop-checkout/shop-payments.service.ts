@@ -131,32 +131,44 @@ const lastCancel = (order: Order) =>
 
 /**
  * Cancelled by the sweep because it was not paid in time (owner, 2026-11-27), not by a person. An order whose place the
- * shopper's newer order took (`replacedBy`) is not one of these: its coupon went to the newer order, so a payment that
- * still lands on it is given back and never opens it again.
+ * shopper's newer order took (`replacedByNewerOrder`) is not one of these: its pieces and its coupon went to the newer order, so a
+ * payment that still lands on it is given back and never opens it again.
  */
 export function cancelledAsUnpaid(order: Order): boolean {
 	const last = lastCancel(order);
 	return last?.detail['reason'] === 'notPaid' && last.detail['auto'] === true;
 }
 
-/** The number of the shopper's newer order that took this one's place and its coupon; null for every other order. */
-export function replacedBy(order: Order): string | null {
-	const number = lastCancel(order)?.detail['replacedBy'];
-	return typeof number === 'string' ? number : null;
+/** The coupons an unpaid order hands to the newer one that takes its place, as one text for the history; null for none. */
+function sharedCoupons(order: Pick<Order, 'coupons'>, codes: readonly string[]): string | null {
+	const asked = new Set(codes.map((code) => code.trim().toUpperCase()));
+	return (
+		order.coupons
+			.map((row) => row.code)
+			.filter((code) => asked.has(code.toUpperCase()))
+			.join(', ') || null
+	);
 }
 
-/** The codes on an order, as one text for a message. */
-export const couponCodesOf = (order: Pick<Order, 'coupons'>): string => order.coupons.map((row) => row.code).join(', ');
-
-/** Pay's refusal when the coupon is on another order of the shopper that is paid, or may be at this moment. */
-export function couponOrderBeingPaid(coupon: string, orderNumber: string): ConflictException {
+/**
+ * Pay's refusal when another order of the shopper has what this checkout needs, and is paid or may be at this moment.
+ * It names that order, and the coupon when that is what was needed: without it this checkout can be paid for as well.
+ */
+export function ownOrderBeingPaid(orderNumber: string, coupon: string | null): ConflictException {
 	return new ConflictException(
-		codedRefusal(
-			'coupon_order_being_paid',
-			'That coupon is on another of your orders, which is being paid',
-			'request',
-			{ coupon, orderNumber },
-		),
+		coupon
+			? codedRefusal(
+					'coupon_order_being_paid',
+					'That coupon is on another of your orders, which is being paid',
+					'request',
+					{ coupon, orderNumber },
+				)
+			: codedRefusal(
+					'piece_order_being_paid',
+					'A piece in your bag is on another of your orders, which is being paid',
+					'request',
+					{ orderNumber },
+				),
 	);
 }
 
@@ -169,7 +181,7 @@ export interface FreeOrder {
 	attempts: number;
 }
 
-/** How the shopper's earlier order stands, asked when it holds a coupon their new order needs. */
+/** How the shopper's earlier order stands, asked when it holds a piece or a coupon their new order needs. */
 export type EarlierOrder =
 	| FreeOrder
 	/** Paid, or money for it may be on its way: it is left alone. */
@@ -179,13 +191,13 @@ export type EarlierOrder =
 
 /**
  * Thrown inside the new order's step when the earlier order moved after it was judged: the step is undone, and Pay judges
- * the order again. It is also the refusal, when that finds it paid or being paid.
+ * the order again. An order that keeps moving is named as one being paid.
  */
 export class EarlierOrderMoved extends ConflictException {
 	readonly orderId: string;
 
 	constructor(order: Order) {
-		super(couponOrderBeingPaid(couponCodesOf(order), order.orderNumber).getResponse());
+		super(ownOrderBeingPaid(order.orderNumber, null).getResponse());
 		this.orderId = order.id;
 	}
 }
@@ -1307,8 +1319,8 @@ export class ShopPaymentsService {
 	/* ------------------------------------------------------------------ a newer order takes its place */
 
 	/**
-	 * How the shopper's own earlier shop order stands, when it holds the coupon their new order needs (Back from the
-	 * payment page, another address, Pay again). Its gateways are asked about every attempt first, as the sweep asks
+	 * How the shopper's own earlier shop order stands, when it holds a piece or a coupon their new order needs (Back from
+	 * the payment page, another address, Pay again; owner, 2026-12-24). Its gateways are asked about every attempt first, as the sweep asks
 	 * before it cancels, and a payment one of them has settles the order. It is `free` only with no money on it and
 	 * none that may be on its way. Asked outside any transaction; `replaceWithin` checks nothing moved since.
 	 */
@@ -1345,14 +1357,14 @@ export class ShopPaymentsService {
 
 	/**
 	 * The shopper's new order takes the place of an earlier one found `free`, inside the new order's own transaction:
-	 * the earlier order is cancelled as not paid, naming the new one, and its pieces and coupon use are free for it.
+	 * the earlier order is cancelled as not paid, naming the new one, and its pieces and coupon uses are free for it.
 	 * Undone with `EarlierOrderMoved` when it was paid, pressed again or changed since; a write to it at this very
 	 * moment makes the database run the whole step again, which then sees it. A payment that still lands on it later is
-	 * refunded (`cancelledAsUnpaid`), so the coupon is used once.
+	 * refunded (`cancelledAsUnpaid`), so the piece is sold once and the coupon used once.
 	 */
 	async replaceWithin(
 		earlier: FreeOrder,
-		newOrderNumber: string,
+		by: { orderNumber: string; couponCodes: readonly string[] },
 		context: TransactionContext,
 		now: Date,
 	): Promise<void> {
@@ -1360,7 +1372,13 @@ export class ShopPaymentsService {
 		const attempts = await this.attempts.listByOrder(current.id);
 		if (current.revision !== earlier.order.revision || attempts.length !== earlier.attempts)
 			throw new EarlierOrderMoved(current);
-		await this.cancelWithin(current, { reason: 'notPaid', replacedBy: newOrderNumber }, context, now);
+		const coupon = sharedCoupons(current, by.couponCodes);
+		await this.cancelWithin(
+			current,
+			{ reason: 'notPaid', replacedBy: by.orderNumber, ...(coupon ? { coupon } : {}) },
+			context,
+			now,
+		);
 	}
 
 	/**

@@ -21,7 +21,6 @@ import {
 	type CheckoutRequest,
 	type Customer,
 	type Order,
-	type OrderBuyer,
 	type OrderGiftCard,
 	type OrderLine,
 	type OrderPayment,
@@ -43,6 +42,7 @@ import {
 	isCompleteIndianAddress,
 	derivePaymentStatus,
 	orderBalance,
+	replacedByNewerOrder,
 	roundMoney,
 	wholeRupees,
 	warnIndiaBillingForeignCurrency,
@@ -50,7 +50,6 @@ import {
 	CouponUsedUpError,
 	type AdminOrderRepository,
 	type BusinessBuyerDetails,
-	type CheckoutSeenBuyer,
 	type CouponContext,
 	type CouponDefinition,
 	type CouponRepository,
@@ -96,10 +95,8 @@ import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.se
 import {
 	EarlierOrderMoved,
 	ShopPaymentsService,
-	couponCodesOf,
-	couponOrderBeingPaid,
 	gatewayForNewPayment,
-	replacedBy,
+	ownOrderBeingPaid,
 	type FreeOrder,
 } from './shop-payments.service';
 
@@ -202,7 +199,7 @@ export class ShopCheckoutService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<CheckoutQuote> {
-		return (await this.priced(input, principal, now)).quote;
+		return (await this.build(input, principal, now)).quote;
 	}
 
 	/**
@@ -223,8 +220,8 @@ export class ShopCheckoutService {
 	 * (`ShopPaymentsService.record`).
 	 *
 	 * A checkout changed in any way (an address corrected, a line added, another currency) has another key and makes
-	 * its own order; the earlier one stays open until it is paid or the unpaid sweep cancels it. When the earlier one
-	 * holds a coupon this one needs, this one takes its place instead (`takingCoupons`).
+	 * its own order. When the earlier one, unpaid, holds the last pieces or a coupon this one needs, this one takes its
+	 * place (`takingOver`); otherwise it stays open until it is paid or the unpaid sweep cancels it.
 	 */
 	async place(
 		input: CheckoutPlace,
@@ -234,12 +231,14 @@ export class ShopCheckoutService {
 	): Promise<CheckoutHandoff> {
 		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
 		const key = `shop:${principal.userId}:${input.idempotencyKey}`;
-		const checkoutKey = checkoutKeyOf(
-			principal.userId,
-			input.seen,
-			input.buyer.kind === 'business'
-				? { businessName: input.buyer.businessName, gstin: input.buyer.gstin, taxId: input.buyer.taxId }
-				: { businessName: null, gstin: null, taxId: null },
+		const checkoutKey = valueOf(
+			checkoutOrderKeyText(
+				principal.userId,
+				input.seen,
+				input.buyer.kind === 'business'
+					? { businessName: input.buyer.businessName, gstin: input.buyer.gstin, taxId: input.buyer.taxId }
+					: { businessName: null, gstin: null, taxId: null },
+			),
 		);
 		const existing =
 			(await this.orders.findByIdempotencyKey(key)) ?? (await this.orders.findByCheckoutKey(checkoutKey));
@@ -265,27 +264,30 @@ export class ShopCheckoutService {
 	}
 
 	/**
-	 * A step of Pay that takes the order's coupon uses (B-11). A limit reached meanwhile undoes the step:
+	 * A step of Pay that keeps the order's pieces and takes its coupon uses (B-11). When one of them is not to be had, the
+	 * step is undone, and the shopper's own unpaid orders are asked for it (owner, 2026-12-24): they went back from the
+	 * payment page and changed something.
 	 *
-	 * - another shopper took the last use: Pay shows the price as it is now;
-	 * - the shopper's own earlier order holds the use and nobody has paid it (they went back from the payment page and
-	 *   changed something): the step runs again with that order, whose place this one takes in the same transaction;
-	 * - that order is being paid, or staff made it: Pay names it and changes nothing;
-	 * - none of these: the use came back in between, and the step is tried again.
-	 *
-	 * The pieces are kept before the coupon is taken, so an earlier order that holds both can stop the step at the
-	 * pieces first. With a coupon typed, too few free pieces ask the same question; without an answer they are sold.
+	 * - One of them has it and nobody has paid that order: the step runs again with it, and this order takes its place
+	 *   in the same transaction.
+	 * - That order is paid, or may be at this moment, or staff made it: Pay names it and changes nothing.
+	 * - None has it: the pieces are sold, or another shopper took the coupon's last use and Pay shows the price as it is
+	 *   now. A use that came back in between is tried again.
 	 *
 	 * An earlier order that moved after it was judged is judged again. Two tabs doing this at once end with one order
-	 * holding the use, because both write the earlier order.
+	 * holding the piece and the use, because both write the earlier order.
 	 */
-	private async takingCoupons<T>(
+	private async takingOver<T>(
 		step: (earlier: readonly FreeOrder[]) => Promise<T>,
 		input: CheckoutPlace,
 		principal: AuthenticatedPrincipal,
 		now: Date,
+		/** The order this step is for, when it is made already: it never takes its own place. */
+		own: string | null = null,
 	): Promise<T> {
 		let earlier: FreeOrder[] = [];
+		/** The coupon that was short last; null when it was a piece. */
+		let coupon: string | null = null;
 		for (let retry = 0; ; retry += 1) {
 			try {
 				return await step(earlier);
@@ -293,69 +295,66 @@ export class ShopCheckoutService {
 				if (retry >= 4) throw error;
 				if (error instanceof EarlierOrderMoved) {
 					const again = await this.payments.earlier(error.orderId, now);
-					if (again.kind === 'beingPaid') throw error;
+					if (again.kind === 'beingPaid') throw ownOrderBeingPaid(again.order.orderNumber, coupon);
 					earlier = earlier.filter((one) => one.order.id !== error.orderId);
 					if (again.kind === 'free') earlier.push(again);
 					continue;
 				}
-				const tooFewPieces = input.couponCodes.length > 0 && isOutOfStock(error);
-				if (!tooFewPieces && !(error instanceof CouponUsedUpError)) throw error;
-				const free = await this.holderOf(
-					error instanceof CouponUsedUpError ? error.couponId : null,
-					input,
-					principal,
+				let holders: Order[];
+				if (error instanceof CouponUsedUpError) {
+					coupon = await this.codeOf(error.couponId, input, principal, now);
+					const buyer = couponBuyerKey({ userId: principal.userId });
+					const ids = await this.coupons.heldUses(error.couponId, buyer);
+					holders = (await Promise.all(ids.map((id) => this.orders.findById(id)))).flatMap(
+						(order) => order ?? [],
+					);
+				} else {
+					const sku = shortSku(error);
+					if (sku === null) throw error;
+					coupon = null;
+					holders = (await this.orders.listKeepingPieces(principal.userId)).filter((order) =>
+						order.lines.some((line) => line.held && line.sku === sku),
+					);
+				}
+				const asked = new Set([own, ...earlier.map((one) => one.order.id)]);
+				const free = await this.firstFree(
+					holders.filter((order) => !asked.has(order.id)),
+					coupon,
 					now,
 				);
-				const known = earlier.some((one) => one.order.id === free?.order.id);
-				if (tooFewPieces && (!free || known)) throw error;
-				if (free && !known) earlier = [...earlier, free];
+				if (free) earlier = [...earlier, free];
+				else if (coupon === null) throw error;
 			}
 		}
 	}
 
-	/**
-	 * The shopper's own unpaid order that holds this coupon (null: any coupon of this checkout), for the new one to take
-	 * the place of; or Pay's refusal.
-	 */
-	private async holderOf(
-		couponId: string | null,
+	/** The code of a coupon that is used up, while the checkout is still what the shopper saw; else Pay shows it anew. */
+	private async codeOf(
+		couponId: string,
 		input: CheckoutPlace,
 		principal: AuthenticatedPrincipal,
 		now: Date,
-	): Promise<FreeOrder | null> {
-		const { quote, customer } = await this.priced(input, principal, now);
-		if (quote.seen !== input.seen) {
-			// Pieces that are gone are said as that, whatever else moved with them.
-			if (couponId === null) return null;
-			throw amountChanged(input, quote);
-		}
-		// The page still offers the coupon, because it leaves out what this shopper's own waiting orders hold. Two
-		// orders of one shopper never share a use: one of those gives its use up, or is named.
-		const buyer = couponBuyerKey({ userId: customer.id });
-		const holders: Array<{ code: string; orderId: string }> = [];
-		for (const row of quote.coupons)
-			if (couponId === null || row.couponId === couponId)
-				for (const orderId of await this.coupons.heldUses(row.couponId, buyer))
-					holders.push({ code: row.code, orderId });
+	): Promise<string> {
+		const { quote } = await this.build(input, principal, now);
+		// The page still offers a coupon the shopper's own waiting orders hold. Two orders of one shopper never share a
+		// use: one of those gives its use up, or is named.
+		const row = quote.coupons.find((applied) => applied.couponId === couponId);
+		if (!row || quote.seen !== input.seen) throw amountChanged(input, quote);
+		return row.code;
+	}
+
+	/** The first of the shopper's own orders that a newer one may take the place of; or Pay's refusal, naming one. */
+	private async firstFree(holders: readonly Order[], coupon: string | null, now: Date): Promise<FreeOrder | null> {
 		let refused: ConflictException | null = null;
-		for (const { code, orderId } of holders) {
-			const holder = await this.orders.findById(orderId);
-			if (!holder) continue;
+		for (const holder of holders) {
 			if (holder.channel !== 'shop') {
 				// Staff made it for the shopper: the shop never cancels it.
-				refused ??= new ConflictException(
-					codedRefusal(
-						'coupon_on_waiting_order',
-						'That coupon is on another of your orders, which waits for payment',
-						'request',
-						{ coupon: code, orderNumber: holder.orderNumber },
-					),
-				);
+				refused ??= ownOrderWaiting(holder.orderNumber, coupon);
 				continue;
 			}
-			const earlier = await this.payments.earlier(orderId, now);
+			const earlier = await this.payments.earlier(holder.id, now);
 			if (earlier.kind === 'free') return earlier;
-			if (earlier.kind === 'beingPaid') refused ??= couponOrderBeingPaid(code, holder.orderNumber);
+			if (earlier.kind === 'beingPaid') refused ??= ownOrderBeingPaid(holder.orderNumber, coupon);
 		}
 		if (refused) throw refused;
 		return null;
@@ -371,7 +370,13 @@ export class ShopCheckoutService {
 		if (holdIsLive(order.holdUntil, now) && order.lines.some((line) => line.held)) return order;
 		const at = now.toISOString();
 		const holdAgain = async (context: TransactionContext, earlier: readonly FreeOrder[]) => {
-			for (const one of earlier) await this.payments.replaceWithin(one, order.orderNumber, context, now);
+			for (const one of earlier)
+				await this.payments.replaceWithin(
+					one,
+					{ orderNumber: order.orderNumber, couponCodes: input.couponCodes },
+					context,
+					now,
+				);
 			const current = (await this.orders.findById(order.id)) ?? order;
 			const held = current.lines.some((line) => line.held);
 			const placed = held ? current : await this.stock.keepAgain(current, null, context, at);
@@ -380,18 +385,22 @@ export class ShopCheckoutService {
 				holdUntil: holdUntilFrom(now),
 				lastPayAt: at,
 				lines: placed.lines.map((line) => ({ ...line, held: keepsStock(line) })),
-				history: [...current.history, historyEntry(SHOPPER, at, 'payment', { detail: { hold: 'set' } })],
+				history: [
+					...current.history,
+					historyEntry(SHOPPER, at, 'payment', { detail: { hold: 'set', ...inPlaceOf(earlier) } }),
+				],
 			};
 			const saved = await this.orders.update(next, current.revision, context, metaOf(next));
 			// Its coupon uses went back with its pieces when the hold ended; one it still has is left as it is.
 			await takeCouponUses(this.coupons, saved, context);
 			return saved;
 		};
-		return this.takingCoupons(
+		return this.takingOver(
 			(earlier) => this.transactions.withTransaction((context) => holdAgain(context, earlier)),
 			input,
 			principal,
 			now,
+			order.id,
 		);
 	}
 
@@ -402,7 +411,7 @@ export class ShopCheckoutService {
 		locale: string,
 		now: Date,
 	): Promise<Order> {
-		const built = await this.priced(input, principal, now);
+		const built = await this.build(input, principal, now);
 		const { quote } = built;
 		if (quote.payBlocked) {
 			throw new ConflictException(
@@ -466,7 +475,7 @@ export class ShopCheckoutService {
 			quote.currency === 'INR'
 				? round2(amountINR)
 				: round2(amountINR * built.conversion.rateFromINR * (1 + built.conversion.markupPercent / 100));
-		const base: Omit<Order, 'id' | 'orderNumber'> = {
+		const base: Omit<Order, 'id' | 'orderNumber' | 'history'> = {
 			userId: built.customer.id,
 			currency: quote.currency,
 			locale,
@@ -542,7 +551,6 @@ export class ShopCheckoutService {
 			eWayBill: null,
 			packTicks: [],
 			parcelState: null,
-			history: [historyEntry(actor, at, 'created', { detail: { channel: 'shop', currency: quote.currency } })],
 			revision: 0,
 			createdAt: at,
 			updatedAt: at,
@@ -552,7 +560,13 @@ export class ShopCheckoutService {
 				const make = async (context: TransactionContext, earlier: readonly FreeOrder[]) => {
 					const orderNumber = await this.numbers.orderNumber(context, now);
 					// The shopper's earlier order lets go first, so its pieces are free for this one to keep.
-					for (const one of earlier) await this.payments.replaceWithin(one, orderNumber, context, now);
+					for (const one of earlier)
+						await this.payments.replaceWithin(
+							one,
+							{ orderNumber, couponCodes: input.couponCodes },
+							context,
+							now,
+						);
 					// Where it goes from (accounts brief M2; Order to Invoice brief: one place, or two by itself), before its
 					// pieces are kept there.
 					const order: Order = await this.stock.route(
@@ -561,6 +575,11 @@ export class ShopCheckoutService {
 							id: `ord_${randomUUID()}`,
 							orderNumber,
 							lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+							history: [
+								historyEntry(actor, at, 'created', {
+									detail: { channel: 'shop', currency: quote.currency, ...inPlaceOf(earlier) },
+								}),
+							],
 						},
 						context,
 					);
@@ -619,7 +638,7 @@ export class ShopCheckoutService {
 					};
 					return this.orders.update(withShare, created.revision, context, metaOf(withShare));
 				};
-				const made = await this.takingCoupons(
+				const made = await this.takingOver(
 					(earlier) => this.transactions.withTransaction((context) => make(context, earlier)),
 					input,
 					principal,
@@ -725,49 +744,15 @@ export class ShopCheckoutService {
 		});
 	}
 
-	/**
-	 * The checkout priced now. The pieces the shopper's own unpaid order keeps are free for them when Pay ends with
-	 * that order's pieces (`endsWithItsPieces`), so a one-of-a-kind piece does not read as sold to the shopper who holds
-	 * it. For any other checkout, and any other shopper, they are sold.
-	 */
-	private async priced(
-		input: CheckoutRequest,
-		principal: AuthenticatedPrincipal | undefined,
-		now: Date,
-	): Promise<Built> {
-		const own = principal?.audience === 'storefront' ? await this.orders.listKeepingPieces(principal.userId) : [];
-		for (const order of own) {
-			const built = await this.build(input, principal, now, order);
-			if (await this.endsWithItsPieces(order, built)) return built;
-		}
-		return this.build(input, principal, now, null);
-	}
-
-	/**
-	 * Whether Pay for this checkout ends with the pieces that unpaid order keeps:
-	 *
-	 * - this very checkout made it, so Pay goes back to it (OD1: its 15 minutes are the shopper's);
-	 * - it holds a coupon this checkout uses, so this one takes its place (`takingCoupons`).
-	 */
-	private async endsWithItsPieces(order: Order, { quote, customer }: Built): Promise<boolean> {
-		if (quote.coupons.some((row) => order.coupons.some((held) => held.couponId === row.couponId))) return true;
-		// The business details are typed again after Back and priced nowhere, so the order's own are taken: Pay goes back
-		// to it once they are typed as they were.
-		const key = checkoutKeyOf(customer.id, quote.seen, order.buyer as OrderBuyer);
-		return (await this.orders.findByCheckoutKey(key))?.id === order.id;
-	}
-
 	private async build(
 		input: CheckoutRequest,
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
-		/** The shopper's own unpaid order whose pieces count as free; null: none. */
-		keeping: Order | null,
 	): Promise<Built> {
 		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
 		const customer = await this.customers.findById(principal.userId);
 		if (!customer) throw new UnauthorizedException('Account not found');
-		const view = await this.cart.current({ principal }, keeping);
+		const view = await this.cart.current({ principal });
 		const settings = await this.settings.get();
 		const shippingSettings = (await this.shippingRules.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
 		const delivery = await this.address(input.delivery, customer, 'delivery');
@@ -911,7 +896,7 @@ export class ShopCheckoutService {
 			definitions.push(coupon);
 			// What this shopper's own orders hold while they wait for payment is left out, of their uses and of all: the
 			// order may be this very checkout's, priced again after Back. Pay takes the use for real, counting them all
-			// (`takingCoupons`).
+			// (`takingOver`).
 			const buyerKey = couponBuyerKey({ userId: customer.id });
 			const held = (await this.coupons.heldUses(coupon.id, buyerKey)).length;
 			contexts.set(coupon.id, {
@@ -1202,16 +1187,34 @@ function amountChanged(input: CheckoutPlace, quote: CheckoutQuote): ConflictExce
 	);
 }
 
-/** What names a shop order by the checkout that made it, as it is kept beside the order (`checkoutKey`). */
-function checkoutKeyOf(customerId: string, seen: string, buyer: CheckoutSeenBuyer): string {
-	return valueOf(checkoutOrderKeyText(customerId, seen, buyer));
+/** What the new order's history says of the orders it took the place of; their own history names this one. */
+function inPlaceOf(earlier: readonly FreeOrder[]): { replaces?: string } {
+	return earlier.length ? { replaces: earlier.map((one) => one.order.orderNumber).join(', ') } : {};
 }
 
-/** Pay stops: the order this press goes on with waits for payment no longer. Named when a newer one has its coupon. */
+/** Pay's refusal when an order staff made for the shopper has the piece or the coupon, and waits for payment. */
+function ownOrderWaiting(orderNumber: string, coupon: string | null): ConflictException {
+	return new ConflictException(
+		coupon
+			? codedRefusal(
+					'coupon_on_waiting_order',
+					'That coupon is on another of your orders, which waits for payment',
+					'request',
+					{ coupon, orderNumber },
+				)
+			: codedRefusal(
+					'piece_on_waiting_order',
+					'A piece in your bag is on another of your orders, which waits for payment',
+					'request',
+					{ orderNumber },
+				),
+	);
+}
+
+/** Pay stops: the order this press goes on with waits for payment no longer. Named when a newer one took its place. */
 function notPayable(order: Order): ConflictException {
-	const newer = replacedBy(order);
-	// Only a coupon ever moves an order's place to a newer one, so a replaced order always names one.
-	if (newer) return couponOrderBeingPaid(couponCodesOf(order), newer);
+	const newer = replacedByNewerOrder(order);
+	if (newer) return ownOrderBeingPaid(newer.orderNumber, newer.coupon);
 	return new ConflictException(
 		codedRefusal('order_not_payable', 'This order is no longer waiting for payment', 'pay', {
 			status: order.status,
@@ -1220,12 +1223,11 @@ function notPayable(order: Order): ConflictException {
 	);
 }
 
-/** The refusal `OrderStock.reserve` makes when a line's pieces are not free. */
-function isOutOfStock(error: unknown): boolean {
-	return (
-		error instanceof ConflictException &&
-		(error.getResponse() as { issues?: CodedRefusalIssue[] }).issues?.[0]?.code === 'out_of_stock'
-	);
+/** The item `OrderStock.reserve` had too few free pieces of; null for every other error. */
+function shortSku(error: unknown): string | null {
+	if (!(error instanceof ConflictException)) return null;
+	const issue = (error.getResponse() as { issues?: CodedRefusalIssue[] }).issues?.[0];
+	return issue?.code === 'out_of_stock' ? String(issue.params?.['sku']) : null;
 }
 
 /** Pay's answer for an order with no gateway step to take: the shop shows it as placed. */

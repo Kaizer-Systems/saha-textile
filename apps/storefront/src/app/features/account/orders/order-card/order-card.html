@@ -58,6 +58,9 @@
 		} @if (o.split; as split) {
 		<!-- OD11: a split order says how many of its items have shipped. -->
 		<span class="st-order-card-since">{{ 'my_order_list_split' | transloco: split }}</span>
+		} @if (o.replacedByOrder; as newer) {
+		<!-- Unpaid, and the shopper's newer order took its place. -->
+		<span class="st-order-card-since">{{ 'my_order_list_replaced' | transloco: { order: newer } }}</span>
 		}
 	</span>
 	<app-order-progress

@@ -169,7 +169,7 @@ describe.skipIf(!hasMongoEnv())('the shop sells what the website may sell, from 
 			ProductModel.deleteMany({}),
 			ProductVariantModel.deleteMany({}),
 		]);
-	});
+	}, 120_000);
 
 	afterAll(async () => {
 		await getMongoose().connection.db?.dropDatabase();

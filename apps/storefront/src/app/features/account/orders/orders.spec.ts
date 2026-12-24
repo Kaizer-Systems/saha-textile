@@ -31,6 +31,7 @@ const summary = (over: Partial<ShopOrderSummary>): ShopOrderSummary => ({
 	thumbs: [],
 	statusAt: null,
 	split: null,
+	replacedByOrder: null,
 	...over,
 });
 const t = (key: string, params?: Record<string, unknown>) => `${key}${params ? JSON.stringify(params) : ''}`;

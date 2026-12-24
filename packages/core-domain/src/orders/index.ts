@@ -26,3 +26,4 @@ export * from './account-hold';
 export * from './shipped-on';
 export * from './checkout-seen';
 export * from './kept-pieces';
+export * from './replaced-order';

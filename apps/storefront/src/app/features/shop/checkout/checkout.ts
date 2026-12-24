@@ -86,6 +86,14 @@ export function refusalParams<Value extends string | number = number>(error: unk
 	return payload?.issues?.[0]?.params ?? {};
 }
 
+/** Pay's refusals that name another order of the shopper, which has the piece or the coupon this checkout needs. */
+const OWN_ORDER_REFUSALS = new Set([
+	'coupon_on_waiting_order',
+	'coupon_order_being_paid',
+	'piece_on_waiting_order',
+	'piece_order_being_paid',
+]);
+
 /** "new" or a saved address's server id. */
 type Choice = 'new' | string;
 
@@ -687,21 +695,11 @@ export class Checkout {
 				await this.quote.refetch();
 				return;
 			}
-			if (code === 'coupon_on_waiting_order') {
-				// The shopper's own earlier order holds the coupon until it is paid or let go: nothing was charged.
+			if (OWN_ORDER_REFUSALS.has(code)) {
+				// Another order of the shopper has the piece or the coupon, and is paid, may be, or waits for payment:
+				// nothing was charged here. It is named, and the bag and the price are read again.
 				const { coupon, orderNumber } = refusalParams<string>(error);
-				this.error.set(
-					this.transloco.translate('chk_coupon_on_waiting_order', { code: coupon, order: orderNumber }),
-				);
-				return;
-			}
-			if (code === 'coupon_order_being_paid') {
-				// That order may be paid already, and the bag's pieces with it: nothing was charged here, and the bag and
-				// the price are read again.
-				const { coupon, orderNumber } = refusalParams<string>(error);
-				this.error.set(
-					this.transloco.translate('chk_coupon_order_being_paid', { code: coupon, order: orderNumber }),
-				);
+				this.error.set(this.transloco.translate(`chk_${code}`, { code: coupon, order: orderNumber }));
 				this.cartFacade.getCartItems();
 				await this.quote.refetch();
 				return;

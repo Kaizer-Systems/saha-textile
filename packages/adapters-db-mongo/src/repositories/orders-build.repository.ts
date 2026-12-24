@@ -319,7 +319,6 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	async listKeepingPieces(customerId: string): Promise<Order[]> {
 		const docs = await OrderModel.find({
 			'buyer.customerId': customerId,
-			channel: 'shop',
 			status: 'awaiting_payment',
 			'lines.held': true,
 		})

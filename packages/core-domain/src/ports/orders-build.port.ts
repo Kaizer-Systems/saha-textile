@@ -111,7 +111,7 @@ export interface AdminOrderRepository {
 	 * for payment, or placed already while its lines are still leaving the bag.
 	 */
 	findByCheckoutKey(key: string): Promise<Order | null>;
-	/** The customer's own shop orders that wait for payment and still keep pieces in stock (OD1), newest first. */
+	/** The customer's orders that wait for payment and still keep pieces in stock (OD1), newest first; staff's too. */
 	listKeepingPieces(customerId: string): Promise<Order[]>;
 	/** Saves a new order; refuses a number that already exists (stripped form included). */
 	create(

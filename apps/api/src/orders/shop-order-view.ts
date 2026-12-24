@@ -14,6 +14,7 @@ import {
 	type LineTrailRow,
 	lineTrail,
 	piecesOf,
+	replacedByNewerOrder,
 	replacedByOrders,
 	roundMoney,
 	shipmentProgress,
@@ -116,6 +117,7 @@ export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = 
 		thumbs: thumbs(order),
 		statusAt: order.statusTimeline.findLast((event) => event.status === order.status)?.at ?? null,
 		split: split ? { shipped: progress.shippedItems, total: progress.orderItems } : null,
+		replacedByOrder: replacedByNewerOrder(order)?.orderNumber ?? null,
 	};
 }
 
@@ -149,7 +151,7 @@ function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 's
 	}
 	// A payment that landed after the cancel was given back: "nothing was charged" would no longer be true.
 	const givenBack = order.history.some((entry) => entry.kind === 'payment' && 'refund' in entry.detail);
-	const notPaid = cancel?.detail['reason'] === 'notPaid' && !givenBack;
+	const notPaid = cancel?.detail['reason'] === 'notPaid' && !replacedByNewerOrder(order) && !givenBack;
 	return { cancelReason: notPaid ? 'notPaid' : null, soldTitles: [] };
 }
 

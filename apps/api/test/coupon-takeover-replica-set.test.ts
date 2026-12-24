@@ -22,19 +22,21 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import { CheckoutPlace, Coupon, OrderPayment, type Order, type PaymentAttempt } from '@saha-textile/contracts';
+import { replacedByNewerOrder } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { OrderStock } from '../src/admin-orders/order-stock';
 import { LocationStockMovement } from '../src/infra/location-stock-movement';
-import { cancelledAsUnpaid, replacedBy } from '../src/shop-checkout/shop-payments.service';
+import { cancelledAsUnpaid } from '../src/shop-checkout/shop-payments.service';
 import { NOW, address, checkoutCopy, request, shopper, type World } from './checkout-copy';
 import { Bank, paymentsCopy } from './payments-copy';
 
 /**
  * A shopper goes back from the payment page, changes the address and pays again with the coupon their first order still
  * holds, on the real replica set: the real checkout, payments, order steps, coupon store, routing and stock. The
- * coupon may be used once, and of the shop's three pieces the bag holds two, so two orders can't both keep theirs.
+ * coupon may be used once; the bag holds two pieces and the shop has pieces to spare, so it is the coupon that two orders
+ * can't share. With three pieces the first order holds both, and the new one still takes its place in one step.
  *
  * - the new order takes the first one's place in one step: the coupon and the pieces;
  * - pieces that went to someone else meanwhile stop it, and the first order stays as it was;
@@ -86,6 +88,11 @@ describe.skipIf(!hasMongoEnv())('a coupon follows the shopper’s new order (rep
 	const attempts = new MongoPaymentAttemptRepository();
 	const world: World = { unitPriceINR: 10_000, quantity: 2, deliveryINR: 200, coupon: null };
 	let bank: Bank;
+	/** The shop has this many pieces, on the product's row and on the shelf. */
+	const pieces = async (count: number) => {
+		await LocationStockModel.updateOne({}, { $set: { onHand: count } }).exec();
+		await ProductVariantModel.updateOne({}, { $set: { 'stock.quantity': count } }).exec();
+	};
 
 	/** One API copy's order stock over the shared rows. */
 	const stock = () => {
@@ -213,51 +220,58 @@ describe.skipIf(!hasMongoEnv())('a coupon follows the shopper’s new order (rep
 			_id: VARIANT,
 			productId: PRODUCT,
 			sku: 'KS-1',
-			stock: { tracked: true, quantity: 3, held: 0, reserved: 0, offWebsite: 0 },
+			stock: { tracked: true, quantity: 5, held: 0, reserved: 0, offWebsite: 0 },
 		} as never);
 		await LocationStockModel.collection.insertOne({
 			_id: `${VARIANT}:${PLACE.id}`,
 			variantId: VARIANT,
 			productId: PRODUCT,
 			locationId: PLACE.id,
-			onHand: 3,
+			onHand: 5,
 			held: 0,
 			reserved: 0,
 			updatedAt: NOW.toISOString(),
 		} as never);
-	});
+	}, 120_000);
 
 	afterAll(async () => {
 		await getMongoose().connection.db?.dropDatabase();
 		await disconnectMongo();
 	}, 180_000);
 
-	it('moves the coupon and the pieces to the new order in one step', { timeout: 120_000 }, async () => {
-		const first = await pay('Kolkata', NOW);
+	it.each([
+		['with pieces to spare', 5],
+		['when the first order has its last pieces too', 3],
+	])(
+		'moves the coupon and the pieces to the new order in one step %s',
+		{ timeout: 120_000 },
+		async (_when, count) => {
+			await pieces(count);
+			const first = await pay('Kolkata', NOW);
 
-		const second = await pay('Howrah');
+			const second = await pay('Howrah');
 
-		await oneOrderHasBoth(second.orderId, true);
-		const earlier = await stored(first.orderId);
-		expect(earlier).toMatchObject({ status: 'cancelled', holdUntil: null });
-		expect(earlier.lines.every((line) => !line.held)).toBe(true);
-		expect(replacedBy(earlier)).toBe(second.orderNumber);
-		expect(cancelledAsUnpaid(earlier)).toBe(false);
-		expect((await stored(second.orderId)).addresses?.delivery.city).toBe('Howrah');
+			await oneOrderHasBoth(second.orderId, true);
+			const earlier = await stored(first.orderId);
+			expect(earlier).toMatchObject({ status: 'cancelled', holdUntil: null });
+			expect(earlier.lines.every((line) => !line.held)).toBe(true);
+			expect(replacedByNewerOrder(earlier)).toEqual({ orderNumber: second.orderNumber, coupon: CODE });
+			expect(cancelledAsUnpaid(earlier)).toBe(false);
+			expect((await stored(second.orderId)).addresses?.delivery.city).toBe('Howrah');
 
-		// The first request sent again names the order that has the coupon now.
-		expect(await refused(pay('Kolkata', NOW))).toMatchObject({
-			code: 'coupon_order_being_paid',
-			params: { coupon: CODE, orderNumber: second.orderNumber },
-		});
-	});
+			// The first request sent again names the order that has the coupon now.
+			expect(await refused(pay('Kolkata', NOW))).toMatchObject({
+				code: 'coupon_order_being_paid',
+				params: { coupon: CODE, orderNumber: second.orderNumber },
+			});
+		},
+	);
 
 	it('leaves the first order as it was when the pieces went to someone else', { timeout: 120_000 }, async () => {
 		const first = await pay('Kolkata', NOW);
 		const press = await page('Howrah');
-		// A store sold the third piece and miscounted one of the others: even with the first order's own, one is free.
-		await LocationStockModel.updateOne({}, { $set: { onHand: 1 } }).exec();
-		await ProductVariantModel.updateOne({}, { $set: { 'stock.quantity': 1 } }).exec();
+		// Stores sold the others and miscounted one: even with the first order's own, one is free.
+		await pieces(1);
 
 		expect(await refused(press())).toMatchObject({ code: 'out_of_stock' });
 		expect((await stored(first.orderId)).status).toBe('awaiting_payment');

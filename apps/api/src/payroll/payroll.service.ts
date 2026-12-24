@@ -1170,6 +1170,7 @@ export class PayrollService {
 				...(stateRules?.ptBasis === 'actual' && paidBefore ? { ptPeriodBeforePaise: paidBefore } : {}),
 				paidDays: a.paidDays,
 				...(part ? { employed: part } : {}),
+				monthSalaryPaise: structureTotal(structure),
 				...pay,
 				netPaise:
 					pay.netPaise - lwf.employeePaise - (settled?.deductionPaise ?? 0) + claimsOn({ claims: paidBack }),

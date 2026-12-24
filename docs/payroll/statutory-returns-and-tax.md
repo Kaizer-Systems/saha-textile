@@ -93,7 +93,7 @@ The administration charges and EDLI are worked once for the run and kept on it (
 
 ## ESI
 
-A person pays ESI in a month when their **ESI** tick is on and the month's own pay is within the ESI limit (built-in ₹21,000). The month's own pay is the gross without arrears, extra-day pay and Sales commission, so none of those takes anyone out of ESI. The employee's rate (0.75%) and the employer's (3.25%) are worked on the wages and each rounded **up** to the whole rupee. The wages are the gross; Sales commission is in them only as the rules version says.
+A person pays ESI in a month when their **ESI** tick is on and their full month's salary is within the ESI limit (built-in ₹21,000). It is the salary in force for the month, not what the days paid came to: someone above the limit who joins, leaves or takes unpaid leave in the month pays no ESI. Arrears, extra-day pay and Sales commission take nobody out of ESI. The employee's rate (0.75%) and the employer's (3.25%) are worked on the wages and each rounded **up** to the whole rupee. The wages are the gross; Sales commission is in them only as the rules version says.
 
 **The ESIC file** (`ESIC-<month>.csv`) has a row per person who pays ESI: IP Number, IP Name, the days wages were paid for, Total Monthly Wages, the reason code for zero working days and the Last Working Day. A person who left in the month carries reason code 2 and their last day.
 
@@ -162,17 +162,18 @@ Arrears and other pay of one month are never counted in the months still to come
 
 For a person on the new regime paid ₹1,20,000 a month, in April with no earlier employer, by the built-in rule figures:
 
-| Step                                                                                   | Working                                                                     | Amount     |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------- |
-| Salary for the year                                                                    | April, and eleven full months to March                                      | ₹14,40,000 |
-| Less standard deduction                                                                |                                                                             | ₹75,000    |
-| Taxable income                                                                         |                                                                             | ₹13,65,000 |
-| Tax by slabs                                                                           | ₹20,000 + ₹40,000 + 15% of ₹1,65,000                                        | ₹84,750    |
-| Rebate                                                                                 | None: the income is above the limit and the tax is under the income over it |            |
-| Cess                                                                                   | 4% of ₹84,750                                                               | ₹3,390     |
-| Tax for the year                                                                       |                                                                             | ₹88,140    |
-| **April's TDS**                                                                        | ₹88,140 over 12 months                                                      | **₹7,345** |
-| Sales commission is salary for the year only when the rules version counts it for TDS. |
+| Step                    | Working                                                                     | Amount     |
+| ----------------------- | --------------------------------------------------------------------------- | ---------- |
+| Salary for the year     | April, and eleven full months to March                                      | ₹14,40,000 |
+| Less standard deduction |                                                                             | ₹75,000    |
+| Taxable income          |                                                                             | ₹13,65,000 |
+| Tax by slabs            | ₹20,000 + ₹40,000 + 15% of ₹1,65,000                                        | ₹84,750    |
+| Rebate                  | None: the income is above the limit and the tax is under the income over it |            |
+| Cess                    | 4% of ₹84,750                                                               | ₹3,390     |
+| Tax for the year        |                                                                             | ₹88,140    |
+| **April's TDS**         | ₹88,140 over 12 months                                                      | **₹7,345** |
+
+Sales commission is salary for the year only when the rules version counts it for TDS.
 
 | Step                       | New regime                                                                      | Old regime                                                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

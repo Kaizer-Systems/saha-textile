@@ -934,6 +934,11 @@ export const PayrollRow = z.object({
 	/** BN1: the month's bonus wages and the bonus provided on them (when the Act applies and it is provided monthly). */
 	bonusWagesPaise: z.number().int().optional(),
 	bonusPaise: z.number().int().optional(),
+	/**
+	 * The full month's salary in force (paise), which ESI cover was judged on: kept so an edited payslip is judged as
+	 * the run judged it. Read again from the person's record at each Prepare.
+	 */
+	monthSalaryPaise: z.number().int().optional(),
 	/** TX: the year's working behind this month's TDS (on the pay as edited, for an edited payslip). */
 	tax: PayrollRowTax.optional(),
 });

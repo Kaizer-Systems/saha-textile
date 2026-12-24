@@ -14,6 +14,7 @@ import {
 	codeWages,
 	CODE_WAGE_HEADS,
 	BASIC_DA_HEADS,
+	esiCovers,
 	type PayrollRules,
 	type SalaryStructure,
 	type WageHead,
@@ -56,6 +57,11 @@ export interface KeptLines {
 	arrearsPfWagesPaise: number;
 	extraDayPaise: number;
 	lwfEmployeePaise: number;
+	/**
+	 * The full month's salary the run judged ESI cover on: an edit of one payslip never takes a person in or out of it.
+	 * Without it (a payslip kept before), the pay as edited is judged.
+	 */
+	monthSalaryPaise?: number;
 	/** The run's own PF wages (rounded as it rounds them, arrears' in them), kept while no head is typed over. */
 	pfWagesPaise?: number;
 	/** Staff expense claims paid back with this salary: beside the wages, in the net and in nothing else. */
@@ -150,6 +156,7 @@ export function keptLinesOf(
 		extraDayPaise?: number;
 		lwfEmployeePaise?: number;
 		claims?: readonly { paise: number }[];
+		monthSalaryPaise?: number;
 		commission?: { earnedPaise: number; deductionPaise: number; counts: CommissionEarningCounts };
 	},
 	pfWagesPaise: number | undefined,
@@ -169,6 +176,7 @@ export function keptLinesOf(
 		extraDayPaise: row.extraDayPaise ?? 0,
 		lwfEmployeePaise: row.lwfEmployeePaise ?? 0,
 		claimsPaise: claimsOn(row),
+		...(row.monthSalaryPaise === undefined ? {} : { monthSalaryPaise: row.monthSalaryPaise }),
 		...(pfWagesPaise === undefined ? {} : { pfWagesPaise }),
 	};
 }
@@ -261,7 +269,7 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 	for (const h of HEADS) if (edits.heads[h] !== undefined) heads[h] = edits.heads[h] as number;
 	const added = (kinds: readonly AddedLineKind[]) =>
 		edits.added.filter((l) => kinds.includes(l.kind)).reduce((sum, l) => sum + l.paise, 0);
-	// The pay without the run's arrears, extra-day pay and commission: what ESI coverage is judged on, as in the run.
+	// The pay without the run's arrears, extra-day pay and commission.
 	const headsPaise = HEADS.reduce((sum, h) => sum + heads[h], 0);
 	const ownPaise = headsPaise + added(EARNING_KINDS);
 	const commission = kept.commission?.paise ?? 0;
@@ -294,7 +302,7 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 	const ruled = {
 		pf: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
 		esi:
-			input.esiOn && grossPaise > 0 && ownPaise <= r.esiGrossLimitPaise
+			input.esiOn && grossPaise > 0 && esiCovers(kept.monthSalaryPaise ?? ownPaise, r)
 				? rupeeUp((esiBase * r.esiEmployeePct) / 100)
 				: 0,
 		pt: ptGrossPaise > 0 ? input.ptFor(ptGrossPaise) : 0,

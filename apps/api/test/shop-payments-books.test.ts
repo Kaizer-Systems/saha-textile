@@ -1,7 +1,7 @@
-import type { Order } from '@saha-textile/contracts';
+import { PaymentRoutingSettings, type Order } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { harness, makeOrder } from './shop-payments-harness';
+import { harness, makeOrder, watchedVouchers } from './shop-payments-harness';
 
 /**
  * Shop payments: every path the other tests leave, and a captured payment posted to the books in the same transaction
@@ -18,12 +18,18 @@ describe('starting a payment', () => {
 		});
 		// Brief 26 revision 8 (E2): keys alone aren't enough; the gateway needs a bank to pay into.
 		const unbanked = harness();
-		(unbanked.service as unknown as { routing: unknown }).routing = { gatewayReady: async () => false };
+		(unbanked.service as unknown as { routing: unknown }).routing = {
+			gatewayReady: async () => false,
+			current: async () => PaymentRoutingSettings.parse({}),
+		};
 		await expect(unbanked.service.start(unbanked.orders.get('ord_1') as Order, 'en', NOW)).rejects.toMatchObject({
 			response: { issues: [expect.objectContaining({ code: 'pay_blocked' })] },
 		});
 		const banked = harness();
-		(banked.service as unknown as { routing: unknown }).routing = { gatewayReady: async () => true };
+		(banked.service as unknown as { routing: unknown }).routing = {
+			gatewayReady: async () => true,
+			current: async () => PaymentRoutingSettings.parse({}),
+		};
 		await expect(banked.service.start(banked.orders.get('ord_1') as Order, 'en', NOW)).resolves.toBeTruthy();
 		const broken = harness({
 			gateways: (g) => ({
@@ -203,7 +209,8 @@ describe('settling an attempt', () => {
 		const h = harness({ status: null });
 		(h.service as unknown as { routing: unknown }).routing = {
 			gatewayReady: async () => true,
-			current: async () => ({ expectedCharges: { ccavenue: agreed, razorpay: agreed } }),
+			current: async () =>
+				PaymentRoutingSettings.parse({ expectedCharges: { ccavenue: agreed, razorpay: agreed } }),
 			// RS-HSN-RATES' rate for a payment fee, used only where no rate is agreed.
 			feeGstRate: async () => 18,
 		};
@@ -242,7 +249,7 @@ describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
 		const asked: unknown[][] = [];
 		const h = harness({
 			order: makeOrder({ currency: 'USD' }),
-			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+			refundVouchers: watchedVouchers(asked),
 		});
 		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
 		expect(attempt.gateway).toBe('paypal');
@@ -262,7 +269,7 @@ describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
 		let cancelled = false;
 		const h = harness({
 			order: makeOrder({ currency: 'USD' }),
-			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+			refundVouchers: watchedVouchers(asked),
 			// Found by the two-copy race (19 Dec): the cancel commits after paid() read the order as awaiting payment.
 			atTransaction: (orders) => {
 				if (cancelled) return;
@@ -325,7 +332,7 @@ describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
 		const h = harness({
 			order: makeOrder({ currency: 'USD', held: false, holdUntil: null }),
 			soldOut: ['l1'],
-			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+			refundVouchers: watchedVouchers(asked),
 		});
 		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
 		await h.service.settle(attempt, undefined, NOW);
@@ -337,7 +344,7 @@ describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
 		const h = harness({
 			order: makeOrder({ currency: 'USD', held: false, holdUntil: null }),
 			soldOut: ['l1'],
-			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+			refundVouchers: watchedVouchers(asked),
 			beforeKeep: (orders) => orders.set('ord_1', { ...(orders.get('ord_1') as Order), status: 'placed' }),
 		});
 		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
@@ -442,7 +449,11 @@ describe('refunds when the pieces can’t be kept', () => {
 		const duplicate = harness({
 			gateways: (g) => ({
 				...g,
-				inr: { ...(g.inr as object), refundPayment: async () => ({ outcome: 'duplicate' }) },
+				inr: {
+					...(g.inr as object),
+					refundPayment: async () => ({ outcome: 'duplicate' }),
+					fetchRefunds: async () => [{ refundReference: 'RST26114821901' }],
+				},
 			}),
 		});
 		await cancelledOrder(duplicate);
@@ -614,7 +625,7 @@ describe('the remaining paths', () => {
 		await noBag.service.settle(await start(noBag), undefined, NOW);
 		const other = makeOrder();
 		const elsewhere = harness({
-			order: { ...other, lines: other.lines.map((l) => ({ ...l, productId: 'p5' })) } as never,
+			order: { ...other, lines: other.lines.map((l) => ({ ...l, lineId: 'x1', productId: 'p5' })) } as never,
 		});
 		await elsewhere.service.settle(await start(elsewhere), undefined, NOW);
 		expect(elsewhere.cart.lines).toHaveLength(2);
@@ -659,10 +670,9 @@ describe('the RF voucher for the shop’s own refunds (accounts brief C, D6)', (
 	it('posts the receipt as the payment is recorded, then asks for its voucher with the shop’s reference and why', async () => {
 		const posted: unknown[][] = [];
 		const asked: unknown[][] = [];
-		const refundVouchers = { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) };
 		const h = harness({
 			books: { paymentReceived: async (...args: unknown[]) => void posted.push(args) },
-			refundVouchers,
+			refundVouchers: watchedVouchers(asked),
 		});
 		await cancelled(h);
 		expect(posted[0]?.[0]).toMatchObject({ method: 'gateway', state: 'received' });
@@ -670,25 +680,28 @@ describe('the RF voucher for the shop’s own refunds (accounts brief C, D6)', (
 		expect(asked[0]?.[1]).toMatchObject({ state: 'received', receiptNumber: expect.any(String) });
 		expect(asked[0]?.[2]).toEqual({
 			reference: 'RST26114821901',
-			outcome: 'accepted',
+			// The gateway is asked once the voucher stands, and its answer is saved on it.
+			outcome: 'unknown',
 			reason: 'paid_after_cancel',
 		});
+		expect(h.calls.refunds).toEqual(['RST26114821901']);
 		expect(h.calls.flags).toEqual([]);
 		const soldOut: unknown[][] = [];
 		const late = harness({
 			order: makeOrder({ held: false, holdUntil: null }),
 			soldOut: ['l1'],
-			refundVouchers: { automatic: async (...args: unknown[]) => (soldOut.push(args), { id: 'rf_2' }) },
+			refundVouchers: watchedVouchers(soldOut),
 		});
 		await late.service.settle(await start(late), undefined, NOW);
 		expect(soldOut[0]?.[2]).toMatchObject({ reason: 'sold_out_before_payment' });
 	});
 
-	it('flags the payment for staff when no voucher can be made, and never undoes the refund', async () => {
+	it('asks the gateway for nothing when no voucher can be made, and flags the payment for staff', async () => {
 		const none = harness({ refundVouchers: { automatic: async () => null } });
-		await cancelled(none);
+		await expect(cancelled(none)).rejects.toThrow('refund_voucher_not_made');
 		expect(none.calls.flags).toEqual(['refundVoucherNotMade']);
-		expect(none.payments[0]?.state).toBe('refunded');
+		expect(none.calls.refunds).toEqual([]);
+		expect(none.payments[0]?.state).toBe('received');
 		const broken = harness({
 			refundVouchers: {
 				automatic: async () => {
@@ -696,8 +709,9 @@ describe('the RF voucher for the shop’s own refunds (accounts brief C, D6)', (
 				},
 			},
 		});
-		await cancelled(broken);
+		await expect(cancelled(broken)).rejects.toThrow('books locked');
 		expect(broken.calls.flags).toEqual(['refundVoucherNotMade']);
-		expect(broken.payments[0]?.state).toBe('refunded');
+		expect(broken.calls.refunds).toEqual([]);
+		expect(broken.payments[0]?.state).toBe('received');
 	});
 });

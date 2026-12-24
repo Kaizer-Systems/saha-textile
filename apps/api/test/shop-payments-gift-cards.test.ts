@@ -142,7 +142,6 @@ describe('an order never paid, with gift card money on it', () => {
 					},
 				],
 			},
-			refundVouchers: { automatic: async () => ({ id: 'rf' }) },
 		});
 		late.payments.push(giftPayment({ state: 'void' }));
 		const attempt = await late.service.start(late.orders.get('ord_1') as Order, 'en', NOW);

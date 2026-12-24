@@ -70,7 +70,7 @@ import { takeCouponUses } from '../admin-orders/coupon-uses';
 import { OrderStock } from '../admin-orders/order-stock';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CartLinesService } from '../cart/cart-lines.service';
-import { codedRefusal, type CodedRefusalIssue } from '../common/coded-refusal';
+import { codedRefusal } from '../common/coded-refusal';
 import { CurrencyService } from '../currency/currency.service';
 import type { PaymentRequestPorts } from '../infra/payment-gateway-factory';
 import {
@@ -100,6 +100,7 @@ import {
 	type FreeOrder,
 	type ShortOf,
 } from './shop-payments.service';
+import { isBalanceShort, shortSku } from './pay-refusals';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
@@ -1255,20 +1256,6 @@ function notPayable(order: Order): ConflictException {
 			orderNumber: order.orderNumber,
 		}),
 	);
-}
-
-/** The item `OrderStock.reserve` had too few free pieces of; null for every other error. */
-function shortSku(error: unknown): string | null {
-	if (!(error instanceof ConflictException)) return null;
-	const issue = (error.getResponse() as { issues?: CodedRefusalIssue[] }).issues?.[0];
-	return issue?.code === 'out_of_stock' ? String(issue.params?.['sku']) : null;
-}
-
-/** Whether the shopper's wallet or gift card balance no longer covers the share this checkout takes from it. */
-function isBalanceShort(error: unknown): boolean {
-	if (!(error instanceof ConflictException)) return false;
-	const issue = (error.getResponse() as { issues?: CodedRefusalIssue[] }).issues?.[0];
-	return issue?.code === 'wallet_balance_changed' || issue?.code === 'gift_card_balance_changed';
 }
 
 /** Pay's answer for an order with no gateway step to take: the shop shows it as placed. */

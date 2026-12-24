@@ -87,6 +87,8 @@ import {
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { PaymentRoutingService, gatewayRoutingOf } from '../fx/payment-routing.service';
+import { lookAgain } from './look-again';
+import { savedMeanwhile, shortSku } from './pay-refusals';
 
 const SYSTEM: Actor = { id: null, name: 'System' };
 const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
@@ -124,6 +126,15 @@ interface PayPalEvent {
 export function reasonOf(error: unknown): string {
 	return error instanceof Error ? error.message : 'unknown';
 }
+
+const notStarted = () =>
+	new ServiceUnavailableException(
+		codedRefusal('payment_not_started', 'The payment could not start; please try again', 'pay'),
+	);
+
+/** Whether this happened less than a minute ago: a press that recent is still this one's double. */
+const withinTheMinute = (at: string | null | undefined, now: Date): boolean =>
+	now.getTime() - new Date(at ?? 0).getTime() < 60_000;
 
 /** Thrown inside a payment's save when the order was cancelled after it was read: the save is undone. */
 class OrderCancelledMeanwhile extends Error {
@@ -451,10 +462,6 @@ export class ShopPaymentsService {
 	/* ------------------------------------------------------------------ starting a payment */
 
 	/**
-	 * A new attempt for an order waiting for payment, and the hand-off to the gateway. A press within a
-	 * minute of the last one answers with the same hand-off, so a double click can't start two payments.
-	 */
-	/**
 	 * The gateway that takes a new payment in this currency: the one Settings › Payment method routes it to
 	 * (`gatewayForNewPayment`), once its keys are set and (revision 8, E2) it has a bank to pay into.
 	 */
@@ -465,12 +472,16 @@ export class ShopPaymentsService {
 		return (await this.routing.gatewayReady(gatewayId)) ? port : null;
 	}
 
+	/**
+	 * A new attempt for an order waiting for payment, and the hand-off to the gateway. A press within a minute of the
+	 * last one answers with the same hand-off, so a double click can't start two payments. The attempt's row is written
+	 * before the gateway is asked and only one press writes it, so of two at the same moment (two tabs, two API copies)
+	 * one asks the gateway and the other answers with what that one was given.
+	 */
 	async start(order: Order, locale: string, now = new Date()): Promise<PaymentAttempt> {
 		const previous = await this.attempts.listByOrder(order.id);
 		const last = previous[previous.length - 1];
-		if (last?.state === 'pending' && last.handoff && now.getTime() - new Date(last.createdAt).getTime() < 60_000) {
-			return last;
-		}
+		if (last?.state === 'pending' && withinTheMinute(last.createdAt, now)) return this.startedBy(last);
 		// The customer wallet's share is paid already; the gateway takes the rest.
 		const due = await this.stillDue(order);
 		const amount = due.amount;
@@ -507,6 +518,7 @@ export class ShopPaymentsService {
 			updatedAt: at,
 		};
 		const { returnUrl, cancelUrl } = this.returnUrls(attempt, locale);
+		if (!(await this.attempts.claim(attempt))) return this.startedBy(attempt);
 		try {
 			const intent = await port.createPayment({
 				attemptId: attempt.id,
@@ -526,11 +538,19 @@ export class ShopPaymentsService {
 				nextCheckAt: null,
 			});
 			this.logger.warn(`Payment for ${order.orderNumber} could not start: ${reasonOf(error)}`);
-			throw new ServiceUnavailableException(
-				codedRefusal('payment_not_started', 'The payment could not start; please try again', 'pay'),
-			);
+			throw notStarted();
 		}
 		return this.attempts.save(attempt);
+	}
+
+	/** The attempt another press has started, once the gateway has answered that press. */
+	private async startedBy(attempt: Pick<PaymentAttempt, 'id'>): Promise<PaymentAttempt> {
+		const started = await lookAgain(async () => {
+			const row = await this.attempts.findById(attempt.id);
+			return row?.handoff || row?.state === 'failed' ? row : null;
+		});
+		if (!started?.handoff) throw notStarted();
+		return started;
 	}
 
 	/**
@@ -766,6 +786,17 @@ export class ShopPaymentsService {
 		}
 	}
 
+	/** Runs a payment's save again when someone saved the order at that moment: it was undone, and reads it afresh. */
+	private async overSaves<T>(save: () => Promise<T>): Promise<T> {
+		for (let retry = 0; ; retry += 1) {
+			try {
+				return await save();
+			} catch (error) {
+				if (retry === 4 || !savedMeanwhile(error)) throw error;
+			}
+		}
+	}
+
 	/** Flags the order of a paid attempt whose payment could not be saved, unless this attempt is flagged already. */
 	private async notRecorded(attempt: PaymentAttempt, now: Date): Promise<void> {
 		try {
@@ -818,7 +849,9 @@ export class ShopPaymentsService {
 
 	/**
 	 * Paid after the hold ended (OD1): the pieces are kept again if every one is still free and the order goes ahead
-	 * (`reopen`: out of the not-paid cancel); otherwise the whole payment is refunded and the sold lines named.
+	 * (`reopen`: out of the not-paid cancel); otherwise the whole payment is refunded and the sold lines named. Only "out
+	 * of stock" means a piece has sold: after anything else that stops the save the attempt stays as it was, and the
+	 * sweep tries again.
 	 */
 	private async keepAgainOrRefund(
 		attempt: PaymentAttempt,
@@ -833,9 +866,10 @@ export class ShopPaymentsService {
 		try {
 			return await this.record(attempt, status, order, reference, now, true, reopen);
 		} catch (error) {
-			if (!(error instanceof ConflictException)) throw error;
-			const raced = await this.stock.unavailableLines(order);
-			return this.refund(attempt, status, order, raced, 'soldOutBeforePayment', now);
+			const sku = shortSku(error);
+			if (sku === null) throw error;
+			const sold = order.lines.filter((line) => line.sku === sku).map((line) => line.lineId ?? line.sku);
+			return this.refund(attempt, status, order, sold, 'soldOutBeforePayment', now);
 		}
 	}
 
@@ -853,7 +887,7 @@ export class ShopPaymentsService {
 		const placedBefore = order.status !== 'awaiting_payment' && !reopen;
 		// The order another payment with this gateway reference belongs to, when it is not this one (below).
 		let onAnotherOrder: string | null = null;
-		const saved = await this.transactions.withTransaction(async (context) => {
+		const save = async (context: TransactionContext) => {
 			onAnotherOrder = null;
 			const savedAttempt = await this.attempts.save(attempt, context);
 			// A gateway reference is recorded once. Found on this order, it is this payment reported again (the return
@@ -899,7 +933,8 @@ export class ShopPaymentsService {
 				},
 			});
 			return savedAttempt;
-		});
+		};
+		const saved = await this.overSaves(() => this.transactions.withTransaction(save));
 		if (onAnotherOrder) {
 			this.logger.warn(
 				`Attempt ${attempt.id} is paid at ${attempt.gateway} under a reference already recorded on order ${onAnotherOrder}`,
@@ -1382,6 +1417,9 @@ export class ShopPaymentsService {
 	): Promise<Extract<MoneyOn, 'atGateway' | 'unanswered'> | null> {
 		// A refunded attempt's money is settled either way: its payment says what is left of it.
 		if (attempt.state === 'refunded' || attempt.refund) return null;
+		// Another press is at the gateway with it now: the shopper is on their way there, and there is nothing to ask yet.
+		if (attempt.state === 'pending' && !attempt.handoff && withinTheMinute(attempt.createdAt, now))
+			return 'atGateway';
 		if (PAID.has(attempt.state)) return 'atGateway';
 		const { attempt: asked, unanswered, status } = await this.ask(attempt, undefined, now);
 		if (unanswered) return 'unanswered';
@@ -1448,8 +1486,7 @@ export class ShopPaymentsService {
 		if (!moneyAllowsCancel(money) || order.status !== 'awaiting_payment' || order.paymentReview)
 			return { kind: 'beingPaid', order };
 		// Pay pressed on it within the minute and no attempt yet: another request is starting its payment now.
-		if (!attempts && now.getTime() - new Date(order.lastPayAt ?? 0).getTime() < 60_000)
-			return { kind: 'beingPaid', order };
+		if (!attempts && withinTheMinute(order.lastPayAt, now)) return { kind: 'beingPaid', order };
 		return { kind: 'free', order, attempts };
 	}
 

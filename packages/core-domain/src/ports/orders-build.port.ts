@@ -199,6 +199,11 @@ export interface AdminOrderRepository {
 export interface PaymentAttemptRepository {
 	findById(id: string): Promise<PaymentAttempt | null>;
 	listByOrder(orderId: string): Promise<PaymentAttempt[]>;
+	/**
+	 * Writes a new attempt, before its gateway is asked. The id counts the order's attempts, so of two presses at the same
+	 * moment one writes it: false for the other, and nothing changes.
+	 */
+	claim(attempt: PaymentAttempt): Promise<boolean>;
 	save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt>;
 	/** Pending attempts whose next status enquiry is due, oldest first. */
 	listDue(now: Date, limit: number): Promise<PaymentAttempt[]>;

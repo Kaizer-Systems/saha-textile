@@ -1,9 +1,10 @@
-import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { Order, type OrderPayment, type PaymentAttempt } from '@saha-textile/contracts';
 import type { PaymentReport } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
+import { outOfStock } from './shop-payments-harness';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 const LATER = new Date('2026-11-20T10:30:00.000Z');
@@ -143,7 +144,7 @@ function harness(options: Options = {}) {
 	const stock = {
 		reserve: async () => {
 			calls.reserve += 1;
-			if (options.soldOut?.length) throw new ConflictException('out_of_stock');
+			if (options.soldOut?.length) throw outOfStock('SAR-1');
 		},
 		/** The hold taken again, where the order already goes from. */
 		keepAgain: async (order: Order) => {
@@ -243,6 +244,7 @@ function harness(options: Options = {}) {
 		{
 			findById: async (id: string) => attempts.get(id) ?? null,
 			listByOrder: async (orderId: string) => [...attempts.values()].filter((row) => row.orderId === orderId),
+			claim: async (attempt: PaymentAttempt) => !attempts.has(attempt.id) && !!attempts.set(attempt.id, attempt),
 			save: async (attempt: PaymentAttempt) => {
 				attempts.set(attempt.id, attempt);
 				return attempt;

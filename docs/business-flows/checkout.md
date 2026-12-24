@@ -250,6 +250,7 @@ Pay takes an order's pieces out of stock for 15 minutes, so to everyone else the
 The bag (`CartLinesService`), the quote and Pay count every piece that this shopper's own shop orders keep while they wait for payment (`piecesKept` in core) as free for that shopper. This holds whether the checkout is unchanged, and Pay goes back to the order, or changed, and the new order takes its place.
 
 - Pressing Pay again on an unchanged checkout opens a new attempt on the same order. There is one order and one hold, however many times or in however many tabs Pay is pressed.
+- Presses within the same minute share one attempt. Its row is written before the gateway is asked and only one press writes it; the others wait for the gateway's answer to that press, up to 20 seconds, and go to the same payment page.
 - A guest, another shopper and every product page read the stock as it is, without these pieces.
 - An order staff made for the shopper is not counted: the shop never goes back to it or takes its place, so its pieces read as sold.
 - When the 15 minutes have ended, the pieces are ordinary stock again. Pay keeps them again while they are free; once sold, the line says so.

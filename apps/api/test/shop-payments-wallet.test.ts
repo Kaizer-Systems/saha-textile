@@ -196,7 +196,6 @@ describe('a paid order that can’t keep its pieces, with a wallet share', () =>
 					},
 				],
 			},
-			refundVouchers: { automatic: async () => ({ id: 'rf' }) },
 		});
 		late.payments.push({ ...(h.payments.find((p) => p.id === share.id) as OrderPayment), state: 'refunded' });
 		const attempt = await late.service.start(late.orders.get('ord_1') as Order, 'en', NOW);

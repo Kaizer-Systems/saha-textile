@@ -48,6 +48,8 @@ import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service'
  *
  * - A payment that came after its pieces sold, answered twice at once (the return and the server notice): one cancel,
  *   one voucher under the refund's own key, the gateway asked for one refund, the payment's cap taken once.
+ * - The same payment with every piece still free, while someone saves the order: saved again and placed, not refunded.
+ * - Pay pressed at once on four API copies: the gateway is asked for one payment, and every press gets it.
  * - A gateway that answers "duplicate" while its own refund list holds no such refund: never read as refunded; the
  *   voucher waits and the payment still reads received.
  * - The timed re-ask run by two copies at once: the waiting voucher is answered once, never a second voucher.
@@ -203,6 +205,10 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 		asked: number;
 		outcome: 'accepted' | 'silent' | 'duplicate_unlisted';
 	};
+	/** Payments PayPal was asked to start, by our attempt id. */
+	let started: string[];
+	/** The pieces that sold while the payment was on its way, and what happens as the others are kept again. */
+	let shelf: { sold: string[]; onKeep: () => Promise<void> };
 	let books: Map<string, unknown>;
 	let numbers: number;
 	let told: string[];
@@ -272,6 +278,19 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 					auditRecord: {},
 				})),
 		};
+		const paypal = {
+			gateway: 'paypal',
+			createPayment: async (input: { attemptId: string }) => {
+				started.push(input.attemptId);
+				await new Promise((resolve) => setTimeout(resolve, 15));
+				const id = `5O190127TN36471${started.length}T`;
+				return {
+					attemptId: input.attemptId,
+					handoff: { kind: 'redirect', url: `https://www.sandbox.paypal.com/checkoutnow?token=${id}` },
+					auditRecord: { paypal_order_id: id },
+				};
+			},
+		};
 		const ledger = {
 			// The books keep one entry per key, as the ledger's own idempotency key does.
 			post: async (entry: { idempotencyKey: string }) => {
@@ -300,17 +319,19 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 		);
 		const shop = new ShopPaymentsService(
 			admin,
-			// Every piece sold while the payment was on its way.
 			{
-				unavailableLines: async () => ['a'],
+				unavailableLines: async () => shelf.sold,
 				release: async () => undefined,
-				reserve: async () => undefined,
+				keepAgain: async (order: Order) => {
+					await shelf.onKeep();
+					return order;
+				},
 			} as never,
 			{ issue: async () => 'RC/26-27/000031' } as never,
 			{ check: async () => undefined } as never,
 			{ listForShop: async () => [{ code: 'INR' }] } as never,
-			{ payments: {}, media: {} } as never,
-			{ inr: port, paypal: null } as never,
+			{ payments: {}, media: { shopOrigin: 'https://shop.test' } } as never,
+			{ inr: port, paypal } as never,
 			orders,
 			attempts,
 			payments,
@@ -367,6 +388,9 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 	beforeEach(async () => {
 		await Promise.all(models.map((model) => model.deleteMany({})));
 		gateway = { refunds: new Map(), asked: 0, outcome: 'accepted' };
+		started = [];
+		// Every piece sold while the payment was on its way.
+		shelf = { sold: ['a'], onKeep: async () => undefined };
 		books = new Map();
 		numbers = 0;
 		told = [];
@@ -413,6 +437,52 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 		await copy().shop.settle((await attempts.findById(ATTEMPT_ID)) as PaymentAttempt, undefined, minutesLater(5));
 		expect(gateway.asked).toBe(1);
 		expect(await allVouchers()).toHaveLength(1);
+	});
+
+	it('a payment after the hold, every piece free, while someone saves the order: saved again and placed', async () => {
+		await orders.create(makeOrder(), null);
+		await attempts.save(makeAttempt());
+		// Someone else's saves, waiting here outside the payment's session: each lands once the pieces are being kept.
+		const saves = Array.from({ length: 2 }, () => {
+			let begin = () => undefined as void;
+			const asked = new Promise<void>((resolve) => (begin = resolve));
+			const saved = asked.then(async () => {
+				const read = await stored();
+				await orders.update({ ...read, locale: 'bn' }, read.revision);
+			});
+			return { begin, saved };
+		});
+		shelf = {
+			sold: [],
+			onKeep: async () => {
+				const next = saves.shift();
+				next?.begin();
+				await next?.saved;
+			},
+		};
+		const paid = await copy().shop.settle(makeAttempt(), undefined, NOW);
+		expect(paid.state).toBe('captured');
+		expect(saves).toEqual([]);
+		const order = await stored();
+		expect(order).toMatchObject({ status: 'placed', locale: 'bn' });
+		expect(order.paymentReview ?? null).toBeNull();
+		expect(order.balance).toMatchObject({ paidINR: 5_550, dueINR: 0 });
+		expect(await payments.listByOrder('ord_1')).toHaveLength(1);
+		expect(gateway.asked).toBe(0);
+		expect(await allVouchers()).toEqual([]);
+	});
+
+	it('Pay pressed at once on four copies: one payment asked for, and every press goes to it', async () => {
+		await orders.create(makeOrder({ currency: 'USD', totalPaid: 60, subtotalPaid: 60 }), null);
+		const order = await stored();
+		const presses = await raceAtOnce(4, () => copy().shop.start(order, 'en', NOW));
+		expect(started).toEqual([ATTEMPT_ID]);
+		const row = (await attempts.findById(ATTEMPT_ID)) as PaymentAttempt;
+		expect(row).toMatchObject({ gatewayOrderId: '5O190127TN364711T', state: 'pending', amountMinor: 6_000 });
+		expect(presses.map((press) => (press.ok ? press.value.handoff : press.error))).toEqual(
+			presses.map(() => row.handoff),
+		);
+		expect(await attempts.listByOrder('ord_1')).toHaveLength(1);
 	});
 
 	it('the payment already recorded, its refund started by two copies at once: one intent, the gateway asked once', async () => {

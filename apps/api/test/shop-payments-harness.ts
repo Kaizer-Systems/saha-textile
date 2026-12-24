@@ -3,9 +3,14 @@ import { Order, type OrderPayment, type PaymentAttempt, type PaymentRequest } fr
 import { refundEvent, type PaymentReport } from '@saha-textile/core-domain';
 
 import { spendCouponUses } from '../src/admin-orders/coupon-uses';
+import { codedRefusal } from '../src/common/coded-refusal';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 
 /** The shop payments service over in-memory stores (shared by its tests). */
+
+/** What `OrderStock` says when too few pieces of an item are free. */
+export const outOfStock = (sku: string) =>
+	new ConflictException(codedRefusal('out_of_stock', `Not enough free stock for ${sku}`, 'lines', { sku }));
 
 export function makeOrder(
 	over: { billingCountry?: string; currency?: string; held?: boolean; holdUntil?: string | null } = {},
@@ -79,7 +84,7 @@ export interface Options {
 	books?: unknown;
 	/**
 	 * The refund voucher service, passed after the books (accounts brief C, D6). Left out, vouchers are made and
-	 * answered as the real service does for these steps; null for none wired.
+	 * answered as the real service does for these steps; null for none wired; a function receives the built one.
 	 */
 	refundVouchers?: unknown;
 	/** Replaces the gateways ({ inr, paypal }) built here; a function receives the built ones. */
@@ -110,9 +115,22 @@ export interface Options {
 	beforeKeep?: (orders: Map<string, Order>) => void;
 	/** The currencies the shop sells (`GET /currency`): rupees alone while PayPal's keys are missing. */
 	sold?: string[];
+	/** How many times the payment's save meets an order someone else has just saved. */
+	savedMeanwhile?: number;
 	/** Runs as each transaction starts (a staff cancel landing between the order's read and the payment's save). */
 	atTransaction?: (orders: Map<string, Order>, payments: OrderPayment[]) => void;
 }
+
+/** The refund vouchers built here, with what each one was asked for kept in `asked`. */
+export const watchedVouchers =
+	(asked: unknown[][]) =>
+	(built: { automatic: (...args: never[]) => Promise<unknown> }): object => ({
+		...built,
+		automatic: (...args: never[]) => {
+			asked.push(args);
+			return built.automatic(...args);
+		},
+	});
 
 export function harness(options: Options = {}) {
 	const orders = new Map<string, Order>([['ord_1', options.order ?? makeOrder()]]);
@@ -140,6 +158,7 @@ export function harness(options: Options = {}) {
 			{ id: 'c2', productId: 'p9', variationId: null },
 		],
 	};
+	let savedMeanwhile = options.savedMeanwhile ?? 0;
 	let status: Partial<PaymentReport> | null = options.status === undefined ? { state: 'captured' } : options.status;
 
 	// The after-placing steps' mark (MC-12): set once per order.
@@ -207,6 +226,12 @@ export function harness(options: Options = {}) {
 			_context?: unknown,
 			entry?: { kind: string; messages?: unknown[]; detail?: Record<string, unknown> },
 		) => {
+			if (savedMeanwhile > 0) {
+				savedMeanwhile -= 1;
+				throw new ConflictException(
+					codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
+				);
+			}
 			if (entry) calls.entries.push(entry);
 			const paid = payments
 				.filter((row) => row.state === 'received')
@@ -243,9 +268,10 @@ export function harness(options: Options = {}) {
 	const stock = {
 		reserve: async () => {
 			calls.reserve += 1;
-			if (options.race === 'soldOut') throw new ConflictException('out_of_stock');
+			const sku = String(orders.get('ord_1')?.lines[0]?.sku);
+			if (options.race === 'soldOut') throw outOfStock(sku);
 			if (options.race === 'error') throw new Error('db down');
-			if (options.soldOut?.length) throw new ConflictException('out_of_stock');
+			if (options.soldOut?.length) throw outOfStock(sku);
 		},
 		/** The hold taken again, where the order already goes from. */
 		keepAgain: async (order: Order) => {
@@ -257,7 +283,7 @@ export function harness(options: Options = {}) {
 		},
 		unavailableLines: async () => {
 			options.beforeKeep?.(orders);
-			return options.race === 'soldOut' && calls.reserve > 0 ? ['l1'] : (options.soldOut ?? []);
+			return options.soldOut ?? [];
 		},
 	};
 	const report = (attempt: { id: string; amountMinor: number; currency: string }): PaymentReport => ({
@@ -377,8 +403,12 @@ export function harness(options: Options = {}) {
 			const voucher = vouchers.get(id) as { eventKey: string; paymentId: string; ref: string; status: string };
 			const payment = payments.find((row) => row.id === voucher.paymentId);
 			const port = payment?.gateway?.id === 'paypal' ? gateways.paypal : gateways.inr;
-			const answer = await port.refundPayment({ refundReference: voucher.ref });
-			voucher.status = answer.outcome === 'accepted' ? 'refunded' : 'failed';
+			const answer: { outcome: string } = await port.refundPayment({ refundReference: voucher.ref });
+			// "Duplicate" is read from the gateway's own refund list, never taken as refunded.
+			const listed: Array<{ refundReference: string }> =
+				answer.outcome === 'duplicate' ? await port.fetchRefunds() : [];
+			const refunded = answer.outcome === 'accepted' || listed.some((row) => row.refundReference === voucher.ref);
+			voucher.status = refunded ? 'refunded' : 'failed';
 			if (voucher.status === 'refunded') refundedOn(voucher.paymentId);
 			return voucher;
 		},
@@ -401,6 +431,7 @@ export function harness(options: Options = {}) {
 		{
 			findById: async (id: string) => attempts.get(id) ?? null,
 			listByOrder: async (orderId: string) => [...attempts.values()].filter((row) => row.orderId === orderId),
+			claim: async (attempt: PaymentAttempt) => !attempts.has(attempt.id) && !!attempts.set(attempt.id, attempt),
 			save: async (attempt: PaymentAttempt) => {
 				attempts.set(attempt.id, attempt);
 				return attempt;
@@ -432,14 +463,29 @@ export function harness(options: Options = {}) {
 		coupons as never,
 		{ getSettings: async () => null } as never,
 		{
+			// As the database does it: a step that fails leaves nothing behind.
 			withTransaction: async <T>(work: (context: object) => Promise<T>) => {
 				options.atTransaction?.(orders, payments);
-				return work({});
+				const before = { orders: [...orders], attempts: [...attempts], payments: [...payments] };
+				try {
+					return await work({});
+				} catch (error) {
+					orders.clear();
+					for (const [id, order] of before.orders) orders.set(id, order);
+					attempts.clear();
+					for (const [id, attempt] of before.attempts) attempts.set(id, attempt);
+					payments.splice(0, payments.length, ...before.payments);
+					throw error;
+				}
 			},
 		} as never,
 		{ send: async (_order: Order, templates: string[]) => void calls.told.push(...templates) } as never,
 		(options.books ?? null) as never,
-		(options.refundVouchers === undefined ? refundVouchers : options.refundVouchers) as never,
+		(options.refundVouchers === undefined
+			? refundVouchers
+			: typeof options.refundVouchers === 'function'
+				? options.refundVouchers(refundVouchers)
+				: options.refundVouchers) as never,
 		(options.orderSettings ?? null) as never,
 		(options.wallet ?? null) as never,
 		(options.ledger ?? null) as never,

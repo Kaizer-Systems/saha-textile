@@ -58,6 +58,8 @@ export class TdsDeduct {
 		() => this.choices().find((choice) => choice.key === this.key())?.deductAt === 'year_or_tenancy_end',
 	);
 	readonly tenancyEnds = signal(false);
+	/** A larger amount than this payment settles was typed: the year's earlier payments are being caught up. */
+	readonly raised = computed(() => Number(this.baseText()) > this.base());
 
 	async toggle(on: boolean): Promise<void> {
 		this.on.set(on);

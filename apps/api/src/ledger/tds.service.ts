@@ -61,9 +61,13 @@ import {
 	tdsReturnPeriods,
 	readTdsStatement,
 	type CompanyRepository,
+	beforeGst,
+	earlierUntaxed,
+	type ExpenseBillRepository,
 	type LocationRepository,
 	type PaymentVoucherRepository,
 	type PayrollRunRepository,
+	type PurchaseEntryRepository,
 	type SupplierRepository,
 	type TdsRepository,
 	type TransactionContext,
@@ -76,9 +80,11 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { isBank } from '../cash/cash-books';
 import {
 	COMPANY_REPOSITORY,
+	EXPENSE_BILL_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
+	PURCHASE_ENTRY_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TDS_REPOSITORY,
 	TRANSACTION_MANAGER,
@@ -140,7 +146,8 @@ export function quoteWithoutTurnover(quote: TdsQuote): TdsQuote {
 export class TdsService {
 	constructor(
 		@Inject(TDS_REPOSITORY) private readonly store: TdsRepository,
-		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
+		@Inject(SUPPLIER_REPOSITORY)
+		private readonly suppliers: Pick<SupplierRepository, 'findById' | 'findByPan'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<
@@ -160,6 +167,13 @@ export class TdsService {
 		@Optional()
 		@Inject(RuleUseRegistry)
 		ruleUses: Pick<RuleUseRegistry, 'register'> | null = null,
+		/**
+		 * The papers payments were made against, for their value before GST. Not optional to the API: a missing provider
+		 * stops the start; a service built by hand without one counts a payment whole.
+		 */
+		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: Pick<ExpenseBillRepository, 'get'> | null = null,
+		@Inject(PURCHASE_ENTRY_REPOSITORY)
+		private readonly entriesBought: Pick<PurchaseEntryRepository, 'findById'> | null = null,
 	) {
 		// The TDS sections' documents are reported to the rule-use registry once, as this copy is built: what a newer
 		// version of RS-TDS would change is then listed from the deductions themselves (the release step registers the
@@ -270,13 +284,56 @@ export class TdsService {
 		return challans.some((c) => c.code === code);
 	}
 
-	/** What was paid to the supplier so far this income-tax year, and this month, before this day (TDS included). */
-	private async paidSoFar(supplierId: string, day: string, from: string): Promise<{ year: number; month: number }> {
-		const paid = (await this.vouchers.forSupplier(supplierId)).filter(
-			(v) => v.status === 'paid' && v.date >= from && v.date <= day,
+	/**
+	 * The supplier records a payee is paid under: a section's limits are the person's, so every record under their PAN
+	 * counts, and one with no PAN counts alone.
+	 */
+	private async payeeIds(supplierId: string, pan: string): Promise<string[]> {
+		const same = pan ? await this.suppliers.findByPan(pan) : [];
+		return [...new Set([supplierId, ...same.map((party) => party.id)])];
+	}
+
+	/** The value before GST of what a payment voucher paid (TDS included): its share of its paper's taxable value. */
+	private async paidBeforeGst(voucher: PaymentVoucher): Promise<number> {
+		const paidINR = roundMoney(voucher.amountINR + voucher.tdsINR);
+		const { kind, id } = voucher.against;
+		if (kind === 'expenseBill') return beforeGst(paidINR, (await this.bills?.get(id)) ?? null);
+		if (kind !== 'purchaseEntry') return paidINR;
+		const entry = await this.entriesBought?.findById(id);
+		return beforeGst(
+			paidINR,
+			entry ? { taxableINR: entry.totals.taxableINR, totalINR: entry.totals.totalINR } : null,
 		);
-		const sum = (rows: typeof paid) => roundMoney(rows.reduce((s, v) => s + v.amountINR + v.tdsINR, 0));
-		return { year: sum(paid), month: sum(paid.filter((v) => v.date.startsWith(day.slice(0, 7)))) };
+	}
+
+	/**
+	 * What was paid to the payee so far this income-tax year, and this month, up to this day, before GST; and how much of
+	 * the year carried TDS under the section (its deductions that stand).
+	 */
+	private async paidSoFar(
+		payees: readonly string[],
+		day: string,
+		from: string,
+		section: Pick<TdsChoice, 'name' | 'code'>,
+	): Promise<{ year: number; month: number; taxed: number }> {
+		const month = day.slice(0, 7);
+		const so = { year: 0, month: 0, taxed: 0 };
+		for (const payee of payees)
+			for (const voucher of await this.vouchers.forSupplier(payee)) {
+				if (voucher.status !== 'paid' || voucher.date < from || voucher.date > day) continue;
+				const value = await this.paidBeforeGst(voucher);
+				so.year = roundMoney(so.year + value);
+				if (voucher.date.startsWith(month)) so.month = roundMoney(so.month + value);
+			}
+		for (const deduction of await this.store.deductions(from, day))
+			if (
+				!deduction.reversed &&
+				payees.includes(deduction.supplierId) &&
+				deduction.code === section.code &&
+				deduction.name === section.name
+			)
+				so.taxed = roundMoney(so.taxed + deduction.baseINR);
+		return so;
 	}
 
 	/** B2: whether TDS applies to a payment, at what rate, and the TDS. */
@@ -284,7 +341,7 @@ export class TdsService {
 		tds: TdsOnPayment,
 		supplierId: string,
 		day: string,
-	): Promise<TdsWorked & { paid: { year: number; month: number } }> {
+	): Promise<TdsWorked & { paid: { year: number; month: number; taxed: number } }> {
 		const sections = await this.sections(day);
 		const choice = tdsChoiceFor(
 			sections.map((section) => section.entry),
@@ -299,7 +356,7 @@ export class TdsService {
 		// Owner lock: a payee without a PAN pays the rate the rules give (206AA); with no such rule installed, none is guessed.
 		if (!pan && choice.noPanRatePercent == null) throw refuse('tds_no_pan_rate_not_installed');
 		const year = await this.incomeTaxYear(day);
-		const paid = await this.paidSoFar(supplierId, day, year.from);
+		const paid = await this.paidSoFar(await this.payeeIds(supplierId, pan), day, year.from, choice);
 		// MC-01, 194-IB: deducted once, in the income-tax year's last month or with the tenancy's last payment.
 		const yearEnd = year.to.slice(0, 7) === day.slice(0, 7);
 		const quote = tdsQuote(choice, {
@@ -338,8 +395,14 @@ export class TdsService {
 			duty: { liable: boolean; basis: string };
 		};
 		const needsTan = tdsNeedsTan(section.entry);
+		const earlier = earlierUntaxed(worked.choice, worked.quote, {
+			baseINR: query.baseINR,
+			paidThisYearINR: worked.paid.year,
+			taxedThisYearINR: worked.paid.taxed,
+		});
 		return {
 			...worked.quote,
+			...(earlier ? { earlierUntaxed: earlier } : {}),
 			// MC-01: a proprietor under last year's limits need not deduct; deducting stays allowed by choice.
 			duty: await this.dutyWords(section.entry, section.duty, query.day),
 			paidThisYearINR: worked.paid.year,

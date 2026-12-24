@@ -77,6 +77,14 @@
 			{{ 'tds_quote' | transloco: { rate: q.ratePercent, on: inr(q.taxedINR), tds: inr(q.amountINR) } }} @if
 			(q.crossed === 'year') {
 			<small class="d-block">{{ 'tds_crossed_year' | transloco: { paid: inr(q.paidThisYearINR) } }}</small>
+			} @if (!raised() && q.earlierUntaxed; as earlier) {
+			<small
+				class="d-block"
+				id="tds_earlier_untaxed"
+			>
+				{{ 'tds_earlier_untaxed' | transloco: { untaxed: inr(earlier.amountINR), whole: inr(earlier.wholeINR),
+				tds: inr(earlier.wholeTdsINR) } }}
+			</small>
 			} @if (q.crossed === 'month') {
 			<small class="d-block">{{ 'tds_crossed_month' | transloco: { paid: inr(q.paidThisMonthINR) } }}</small>
 			} @if (q.noPan) {

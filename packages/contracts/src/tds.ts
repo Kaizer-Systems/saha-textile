@@ -54,6 +54,7 @@ export const TdsQuote = z.object({
 	taxedINR: PriceINR,
 	amountINR: PriceINR,
 	noPan: z.boolean(),
+	/** Paid to the payee before this payment, before GST, on every supplier record under their PAN. */
 	paidThisYearINR: PriceINR,
 	paidThisMonthINR: PriceINR,
 	/**
@@ -78,6 +79,12 @@ export const TdsQuote = z.object({
 		.optional(),
 	/** MC-01, 194-IB: nothing now; the year's TDS is deducted in its last month or when the tenancy ends. */
 	deferred: z.boolean().optional(),
+	/**
+	 * Audit A-69: this payment crosses the year's limit and earlier payments of the year carried no TDS under the section:
+	 * how much they came to before GST, and what the TDS would be on them and this payment together. Said, never taken:
+	 * the TDS worked out stays on this payment, and the person types a larger amount when their CA wants the whole.
+	 */
+	earlierUntaxed: z.object({ amountINR: PriceINR, wholeINR: PriceINR, wholeTdsINR: PriceINR }).optional(),
 });
 export type TdsQuote = z.infer<typeof TdsQuote>;
 

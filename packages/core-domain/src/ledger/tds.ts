@@ -10,6 +10,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { incomeTaxDeducted } from '../payroll/payslip-edits';
+import { roundMoney } from '../pricing/money';
 import { incomeTaxYearOf } from '../templates/law-values';
 import { entriesInForce } from '../templates/rule-lookup';
 
@@ -129,6 +130,34 @@ export function tdsQuote(
 		amountINR: once ? Math.min(amountINR, input.baseINR) : amountINR,
 		noPan: input.noPan,
 	};
+}
+
+/**
+ * What a payment counts for against a section's limits: its share of its paper before GST, to the paisa, since TDS is
+ * worked on the value before GST. Money with no paper behind it yet (an advance) counts whole.
+ */
+export function beforeGst(paidINR: number, paper: { taxableINR: number; totalINR: number } | null): number {
+	if (!paper || paper.totalINR <= 0) return paidINR;
+	return roundMoney((paidINR * Math.min(paper.taxableINR, paper.totalINR)) / paper.totalINR);
+}
+
+/**
+ * Audit A-69: what a person paying is told when a payment crosses the year's limit: the year's earlier payments that
+ * carried no TDS under the section, and the TDS on them and this payment together. Null when there are none, when the
+ * payment crosses no yearly limit, or where only the part above the limit is taxed.
+ */
+export function earlierUntaxed(
+	choice: Pick<TdsChoice, 'limits' | 'onExcess' | 'deductAt'>,
+	quote: { applies: boolean; ratePercent: number },
+	input: { baseINR: number; paidThisYearINR: number; taxedThisYearINR: number },
+): { amountINR: number; wholeINR: number; wholeTdsINR: number } | null {
+	const year = choice.limits.find((limit) => limit.per === 'year');
+	if (!year || !quote.applies || choice.onExcess || choice.deductAt === 'year_or_tenancy_end') return null;
+	if (input.paidThisYearINR + input.baseINR <= year.limitINR) return null;
+	const amountINR = roundMoney(Math.max(0, input.paidThisYearINR - input.taxedThisYearINR));
+	if (!amountINR) return null;
+	const wholeINR = roundMoney(amountINR + input.baseINR);
+	return { amountINR, wholeINR, wholeTdsINR: Math.round((wholeINR * quote.ratePercent) / 100) };
 }
 
 /**

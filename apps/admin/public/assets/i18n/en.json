@@ -13324,10 +13324,8 @@
 	"tds_deferred": "TDS under this section is deducted once: with the year's last month's payment, or with the tenancy's last. Nothing is deducted now.",
 	"tds_tenancy_ends": "This is the tenancy's last payment",
 	"tds_quote": "TDS at {{rate}}% on {{on}}: {{tds}}",
-	"tds_crossed_year": "Paid this supplier {{paid}} so far this year: this payment crosses the section's yearly limit, so TDS applies to the whole bill.",
 	"tds_crossed_month": "Paid {{paid}} so far this month: this payment crosses the section's monthly limit.",
 	"tds_no_pan_rate": "No PAN on the supplier: the higher rate for a payee without a PAN applies ({{rate}}%).",
-	"tds_under_limits": "Under the section's limits (paid {{paid}} so far this year): no TDS on this payment.",
 	"search_hint_accounts_gst_reports": "Every GST report: GSTR-1, 1A, 2A, 2B, IMS, 3B, PMT-06, CMP-08, GSTR-4, 6, 7, 8, 9, 9C, ITC-04, registers, ledgers and books against returns.",
 	"search_hint_accounts_tds": "TDS deducted on payments to suppliers by month and section, its due dates, challans and the quarter's 26Q working.",
 	"gst_reports_title": "GST reports",
@@ -18164,5 +18162,8 @@
 	"eb_problem_expense_bill_reverse_charge_two_rules": "One bill makes one self-invoice, for one reverse-charge service. Keep one of them on this bill and record the other as a self-invoice.",
 	"eb_problem_expense_bill_reverse_charge_rule_unknown": "That reverse-charge rule doesn’t apply on this bill’s date at this location. Pick another.",
 	"eb_problem_expense_bill_self_invoice_filed": "The GST return holding this bill’s self-invoice is filed, so the bill can’t be cancelled.",
-	"eb_problem_self_invoices_unavailable": "The self-invoice for this bill couldn’t be made. Try again."
+	"eb_problem_self_invoices_unavailable": "The self-invoice for this bill couldn’t be made. Try again.",
+	"tds_crossed_year": "Paid this supplier {{paid}} before GST so far this year: this payment crosses the section’s yearly limit, so TDS applies to the whole of it.",
+	"tds_earlier_untaxed": "{{untaxed}} of that carried no TDS. If your CA wants TDS on the whole year now, type {{whole}} in the box above: TDS {{tds}}.",
+	"tds_under_limits": "Under the section’s limits (paid {{paid}} before GST so far this year): no TDS on this payment."
 }

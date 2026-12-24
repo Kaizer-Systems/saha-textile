@@ -59,11 +59,12 @@ const SUPPLIERS: Record<string, unknown> = {
 	sup_ca: { id: 'sup_ca', legalName: 'Ghosh & Co', pan: '', gstin: '19AAAFG1234A1Z5' },
 	sup_painter: { id: 'sup_painter', legalName: 'Raju Painter', pan: '', gstin: null },
 };
-const voucher = (date: string, amountINR: number, tdsINR: number, status = 'paid') => ({
+const voucher = (date: string, amountINR: number, tdsINR: number, status = 'paid', bill = '') => ({
 	date,
 	amountINR,
 	tdsINR,
 	status,
+	against: { kind: bill ? 'expenseBill' : 'selfInvoice', id: bill || 'si_1', number: 'SI/1', detail: '' },
 });
 /** The landlord: paid in June and on 5 November this year, one cancelled, one last year, one after the day asked. */
 const LANDLORD_VOUCHERS = [
@@ -107,6 +108,9 @@ function build(
 		/** RS-TDS's other entries (the 206AA no-PAN rate) and RS-LIMITS. */
 		higher?: unknown[];
 		limits?: unknown[];
+		/** Each supplier record's payment vouchers, and the records under the payee's PAN. */
+		paid?: Record<string, unknown[]>;
+		samePan?: string[];
 	} = {},
 ) {
 	const inserted: unknown[] = [];
@@ -196,8 +200,13 @@ function build(
 	const log = { append: vi.fn(async (..._args: unknown[]) => undefined) };
 	const service = new TdsService(
 		store as never,
-		{ findById: async (id: string) => SUPPLIERS[id] ?? null } as never,
-		{ forSupplier: async (id: string) => (id === 'sup_landlord' ? LANDLORD_VOUCHERS : []) } as never,
+		{
+			findById: async (id: string) => SUPPLIERS[id] ?? null,
+			findByPan: async (pan: string) => (options.samePan ?? []).map((id) => ({ id, pan })),
+		} as never,
+		{
+			forSupplier: async (id: string) => options.paid?.[id] ?? (id === 'sup_landlord' ? LANDLORD_VOUCHERS : []),
+		} as never,
 		templates as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
@@ -213,6 +222,8 @@ function build(
 			getProfile: async () =>
 				options.profile === undefined ? { pan: 'DBYPS6736R', tan: 'CALK12345E' } : options.profile,
 		} as never,
+		null,
+		{ get: async () => ({ taxableINR: 28_000, totalINR: 33_040 }) as never },
 	);
 	return { service, store, templates, ledger, log };
 }
@@ -228,6 +239,51 @@ describe('the TDS sections of a day (B2)', () => {
 			['contractor_payment', '194C', ['payment', 'year']],
 			['rent_by_individual', '194-IB', ['month']],
 		]);
+	});
+});
+
+describe('what a payee was paid this year (audit A-69)', () => {
+	/** Bills of ₹28,000 plus ₹5,040 GST, one paid each month from June. */
+	const paid = (months: readonly string[], tdsINR = 0) =>
+		months.map((month) => voucher(`2026-${month}-10`, 33_040 - tdsINR, tdsINR, 'paid', 'eb_1'));
+	const ask = (options: Parameters<typeof build>[0]) =>
+		build({ deductions: [], ...options }).service.quote({
+			key: 'contractor_payment',
+			baseINR: 28_000,
+			supplierId: 'sup_landlord',
+			day: '2026-11-20',
+		});
+
+	it('counts bills before GST, on every supplier record under one PAN, and says what earlier payments carried no TDS', async () => {
+		// Three bills are ₹84,000 before GST (₹99,120 with it): the fourth crosses ₹1,00,000, not the third.
+		const two = await ask({ paid: { sup_landlord: paid(['06', '07']) } });
+		expect([two.applies, two.paidThisYearINR, two.earlierUntaxed]).toEqual([false, 56_000, undefined]);
+		const crossing = {
+			applies: true,
+			crossed: 'year',
+			paidThisYearINR: 84_000,
+			taxedINR: 28_000,
+			amountINR: 280,
+			earlierUntaxed: { amountINR: 84_000, wholeINR: 112_000, wholeTdsINR: 1_120 },
+		};
+		expect(await ask({ paid: { sup_landlord: paid(['06', '07', '08']) } })).toMatchObject(crossing);
+		// The same payee under two records: the limit is the person's.
+		const split = { sup_landlord: paid(['06']), sup_twin: paid(['07', '08']) };
+		expect((await ask({ paid: split })).applies).toBe(false);
+		expect(await ask({ paid: split, samePan: ['sup_landlord', 'sup_twin'] })).toMatchObject(crossing);
+	});
+
+	it('leaves out what already carried TDS under the section, and what a reversed deduction no longer covers', async () => {
+		const section = { key: 'contractor_payment', code: '194C', name: 'Contractor, individual or HUF' };
+		const taxed = (over: Partial<TdsDeduction>) => deduction('tds_9', '2026-08-10', { ...section, ...over });
+		const months = { sup_landlord: paid(['06', '07', '08']) };
+		const untaxed = async (deductions: TdsDeduction[]) =>
+			(await ask({ paid: months, deductions })).earlierUntaxed?.amountINR;
+		expect(await untaxed([taxed({ baseINR: 28_000 })])).toBe(56_000);
+		// Caught up on the whole year: nothing is left to say.
+		expect(await untaxed([taxed({ baseINR: 84_000 })])).toBeUndefined();
+		expect(await untaxed([taxed({ baseINR: 28_000, reversed: true })])).toBe(84_000);
+		expect(await untaxed([taxed({ baseINR: 28_000, code: '194J', name: 'Fees' })])).toBe(84_000);
 	});
 });
 
@@ -377,7 +433,7 @@ describe('whether a payment takes TDS (B2)', () => {
 		const { service } = build();
 		const ca = await service.work({ key: 'professional_fees', baseINR: 60_000 }, 'sup_ca', '2026-11-20');
 		expect([ca.partyPan, ca.quote.ratePercent, ca.amountINR]).toEqual(['AAAFG1234A', 10, 6_000]);
-		expect(ca.paid).toEqual({ year: 0, month: 0 });
+		expect(ca.paid).toEqual({ year: 0, month: 0, taxed: 0 });
 		const painter = await service.work({ key: 'contractor_payment', baseINR: 40_000 }, 'sup_painter', '2026-11-20');
 		expect([painter.partyPan, painter.quote.noPan, painter.quote.ratePercent, painter.amountINR]).toEqual([
 			'',

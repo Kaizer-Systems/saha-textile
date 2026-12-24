@@ -5,7 +5,7 @@ import { FormControl, FormGroup } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { NgbDate, NgbDateParserFormatter, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -180,7 +180,6 @@ const render = (
 };
 const editing = (overrides: Record<string, unknown> = {}) =>
 	render({ params: { id: 'p1' }, product: detail(overrides) });
-const day = (value: number) => new NgbDate(2026, 11, value);
 
 afterEach(() => {
 	for (const value of [catalog, categories, taxes, shippingOverview]) value.set(undefined);
@@ -391,50 +390,6 @@ describe('FormProduct search', () => {
 		page.productFilter({ search: 'x' });
 		expect(document.body.classList.contains('loader-none')).toBe(false);
 		expect(page.editor).toBeUndefined();
-	});
-});
-
-describe('FormProduct dates', () => {
-	it('builds a range and restarts on an earlier pick', () => {
-		const { page } = render();
-		page.fromDate = null;
-		page.toDate = null;
-		page.onDateSelection(day(5));
-		expect(page.form.value.sale_starts_at).toBe('2026-11-5');
-		page.onDateSelection(day(9));
-		expect(page.form.value.sale_expired_at).toBe('2026-11-9');
-		page.onDateSelection(day(7));
-		expect(page.toDate).toBeNull();
-		page.onDateSelection(day(2));
-		expect(page.fromDate?.day).toBe(2);
-		page.onDateSelection(null as never);
-		expect(page.fromDate).toBeNull();
-	});
-
-	it('marks hovered, inside and range days', () => {
-		const { page } = render();
-		page.fromDate = day(5);
-		page.toDate = null;
-		page.hoveredDate = day(9);
-		expect(page.isHovered(day(7))).toBe(true);
-		expect(page.isRange(day(7))).toBe(true);
-		page.toDate = day(9);
-		expect(page.isInside(day(7))).toBe(true);
-		expect(page.isRange(day(5))).toBe(true);
-		expect(page.isRange(day(9))).toBe(true);
-		expect(page.isRange(day(7))).toBe(true);
-		expect(page.isRange(day(20))).toBeFalsy();
-	});
-
-	it('validates typed dates', () => {
-		const { page } = render();
-		const formatter = TestBed.inject(NgbDateParserFormatter);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 11, day: 5 });
-		expect(page.validateInput(null, 'ok')?.day).toBe(5);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce(null);
-		expect(page.validateInput(day(1), 'no')?.day).toBe(1);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 13, day: 5 });
-		expect(page.validateInput(day(1), 'bad')?.day).toBe(1);
 	});
 });
 

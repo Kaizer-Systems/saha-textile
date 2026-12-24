@@ -36,11 +36,7 @@ import {
 	NgbAccordionHeader,
 	NgbAccordionItem,
 	NgbAccordionToggle,
-	NgbCalendar,
 	NgbCollapse,
-	NgbDate,
-	NgbDateParserFormatter,
-	NgbInputDatepicker,
 	NgbNav,
 	NgbNavContent,
 	NgbNavItem,
@@ -227,7 +223,6 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		FormFields,
 		NgxEditorModule,
 		Select2,
-		NgbInputDatepicker,
 		Button,
 		NgbAccordionDirective,
 		NgbAccordionItem,
@@ -263,8 +258,6 @@ export class FormProduct implements DraftMarks {
 	private router = inject(Router);
 	private http = inject(HttpClient);
 	private formBuilder = inject(FormBuilder);
-	private calendar = inject(NgbCalendar);
-	formatter = inject(NgbDateParserFormatter);
 	private renderer = inject(Renderer2);
 	private transloco = inject(TranslocoService);
 	private document = inject<Document>(DOCUMENT);
@@ -504,9 +497,6 @@ export class FormProduct implements DraftMarks {
 		return this.chosenCategories().some((id) => sarees.has(String(id)));
 	});
 	public selectedTags: (string | number)[] = [];
-	public fromDate: NgbDate | null;
-	public toDate: NgbDate | null;
-	public hoveredDate: NgbDate | null = null;
 	public collectionProduct: Select2Data;
 	public product: IProduct;
 	private destroy$ = new Subject<void>();
@@ -695,8 +685,6 @@ export class FormProduct implements DraftMarks {
 			quantity: new FormControl(0),
 			price: new FormControl('', [Validators.required, priceValidator]),
 			discount: new FormControl(),
-			sale_starts_at: new FormControl(),
-			sale_expired_at: new FormControl(),
 			tags: new FormControl(),
 			categories: new FormControl([]),
 			related_products: new FormControl(),
@@ -1109,54 +1097,6 @@ export class FormProduct implements DraftMarks {
 
 	searchProduct(event: Select2SearchEvent) {
 		this.search.next(event.search);
-	}
-
-	onDateSelection(date: NgbDate) {
-		if (!this.fromDate && !this.toDate) {
-			this.fromDate = date;
-		} else if (this.fromDate && !this.toDate && date && date.after(this.fromDate)) {
-			this.toDate = date;
-		} else {
-			this.toDate = null;
-			this.fromDate = date;
-		}
-
-		if (this.fromDate)
-			this.form.controls['sale_starts_at'].setValue(
-				`${this.fromDate.year}-${this.fromDate.month}-${this.fromDate.day}`,
-			);
-		if (this.toDate)
-			this.form.controls['sale_expired_at'].setValue(
-				`${this.toDate?.year}-${this.toDate?.month}-${this.toDate?.day}`,
-			);
-	}
-
-	isHovered(date: NgbDate) {
-		return (
-			this.fromDate &&
-			!this.toDate &&
-			this.hoveredDate &&
-			date.after(this.fromDate) &&
-			date.before(this.hoveredDate)
-		);
-	}
-
-	isInside(date: NgbDate) {
-		return this.toDate && date.after(this.fromDate) && date.before(this.toDate);
-	}
-
-	isRange(date: NgbDate) {
-		return (
-			date.equals(this.fromDate) ||
-			(this.toDate && date.equals(this.toDate)) ||
-			this.isInside(date) ||
-			this.isHovered(date)
-		);
-	}
-
-	validateInput(currentValue: NgbDate | null, input: string): NgbDate | null {
-		const parsed = this.formatter.parse(input);
-		return parsed && this.calendar.isValid(NgbDate.from(parsed)) ? NgbDate.from(parsed) : currentValue;
 	}
 
 	clearVariations() {

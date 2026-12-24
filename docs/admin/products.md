@@ -103,14 +103,14 @@ The badges are Sale, Featured, Bestseller, Trending, New, Low stock and Back in 
 
 ### Setup
 
-| Field                                                               | Rule                                                                                                                                                   |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Tags**                                                            | Up to 40, ticked in the Tags list. A stored tag the list does not hold stays on the product; the form cannot show or untick it.                        |
-| **Categories**                                                      | Up to 50. The first is the main category. A product with no category cannot go live.                                                                   |
-| **HSN**                                                             | 4, 6 or 8 digits, or empty. See [HSN and GST](#hsn-and-gst).                                                                                           |
-| **Can be returned**                                                 | Shows the main category's answer until the switch is flipped; from then it is this product's own answer. **Follow … again** returns to the category's. |
-| **Related Products**, **Up Sell Products**, **Cross Sell Products** | Up to 12 each. With fewer than six related products the shop fills the rest from the product's own category.                                           |
-| **Free with this product**                                          | Real stocked products given at no charge. See [Free items](#free-items).                                                                               |
+| Field                                                               | Rule                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tags**                                                            | Up to 40, ticked in the Tags list. A stored tag the list does not hold stays on the product; the form cannot show or untick it.                                                                                                       |
+| **Categories**                                                      | Up to 50. The first is the main category. A product with no category cannot go live.                                                                                                                                                  |
+| **HSN**                                                             | 4, 6 or 8 digits, or empty. See [HSN and GST](#hsn-and-gst).                                                                                                                                                                          |
+| **Can be returned**                                                 | Shows the main category's answer until the switch is flipped; from then it is this product's own answer. **Follow … again** returns to the category's. The shop shows **Delivery & Return** under the buy box when the answer is yes. |
+| **Related Products**, **Up Sell Products**, **Cross Sell Products** | Up to 12 each. With fewer than six related products the shop fills the rest from the product's own category.                                                                                                                          |
+| **Free with this product**                                          | Real stocked products given at no charge. See [Free items](#free-items).                                                                                                                                                              |
 
 ### Images
 
@@ -366,14 +366,13 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 
 - Some controls are shown by the form and are not part of the save. Each says so in the line under it:
 
-    | Control                                  | Tab            | What holds the answer instead                                                                                      |
-    | ---------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------ |
-    | **Sale Start Date**, **Sale End Date**   | Inventory      | A sale for a period is a sale event: **Put on sale** on the product list, or [Events](../business-flows/events.md) |
-    | **Stock Status** on a new Simple product | Inventory      | The status is worked out from stock                                                                                |
-    | **Tax**                                  | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list                                              |
-    | **Return Policy Text**                   | Shipping & Tax | **Can be returned** on Setup; the shop shows no return text of a product's own                                     |
-    | **Safe checkout**, **Secure checkout**   | Status         | The shop shows no checkout picture on the product page                                                             |
-    | **Social share**                         | Status         | The shop shows the Share button on every product page                                                              |
-    | **Encourage order**, **Encourage view**  | Status         | The shop shows no order or view counts                                                                             |
+    | Control                                  | Tab            | What holds the answer instead                                                                          |
+    | ---------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+    | **Stock Status** on a new Simple product | Inventory      | The status is worked out from stock                                                                    |
+    | **Tax**                                  | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list                                  |
+    | **Return Policy Text**                   | Shipping & Tax | **Can be returned** on Setup; the shop shows its one Refund & Returns page, no text of a product's own |
+    | **Safe checkout**, **Secure checkout**   | Status         | The shop shows no checkout picture on the product page                                                 |
+    | **Social share**                         | Status         | The shop shows the Share button on every product page                                                  |
+    | **Encourage order**, **Encourage view**  | Status         | The shop shows no order or view counts                                                                 |
 
 - The **Tags** list is read from a file the admin ships (`public/assets/data/tag.json`), not from the database, and a product stores the ids of that list as text. Tags are not sent to the search index, and the shop does not show them.

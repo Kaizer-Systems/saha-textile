@@ -52,6 +52,7 @@ import {
 	granularityFor,
 	growthRate,
 	type InsightGroup,
+	insightProfit,
 	type InsightSlice,
 	type InsightSums,
 	lastYear,
@@ -713,27 +714,37 @@ export class InsightsSalesService {
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
-		const [sums, returns, books] = await Promise.all([
+		const [sums, credits, books] = await Promise.all([
 			this.total(slice),
-			this.repo.returnsByDay(slice),
+			this.repo.creditsByPart(slice),
 			this.books(range, viewer),
 		]);
-		const returned = returns.reduce((total, row) => total + row.amount, 0);
-		const fees = books.fees || sums.fees;
-		const packing = viewer.settings.packingPerOrder * sums.orders;
+		// One rule works the steps out (`insightProfit`): every credit note once, with its GST and the cost that came back.
+		const steps = insightProfit({
+			sales: sums.sales,
+			gst: sums.gst,
+			cost: sums.cost,
+			credits,
+			couriers: books.courier,
+			fees: books.fees || sums.fees,
+			packing: viewer.settings.packingPerOrder * sums.orders,
+			running: books.running,
+		});
 		return {
 			range,
 			compareRange,
 			refreshedAt,
-			paid: tidy(sums.sales),
-			returns: tidy(returned),
-			gst: tidy(sums.gst),
-			cost: tidy(sums.cost),
-			couriers: tidy(books.courier),
-			fees: tidy(fees),
-			packing: tidy(packing),
-			running: tidy(books.running),
-			profit: tidy(sums.sales - returned - sums.gst - sums.cost - books.courier - fees - packing - books.running),
+			paid: tidy(steps.paid),
+			returns: tidy(steps.returns),
+			priceCuts: tidy(steps.priceCuts),
+			undelivered: tidy(steps.undelivered),
+			gst: tidy(steps.gst),
+			cost: tidy(steps.cost),
+			couriers: tidy(steps.couriers),
+			fees: tidy(steps.fees),
+			packing: tidy(steps.packing),
+			running: tidy(steps.running),
+			profit: tidy(steps.profit),
 		};
 	}
 

@@ -869,9 +869,17 @@ export const InsightUnitEconomicsResponse = InsightFrame.extend({
 });
 export type InsightUnitEconomicsResponse = z.infer<typeof InsightUnitEconomicsResponse>;
 
+/**
+ * Profit, step by step. Everything given back comes from the credit notes issued in the dates picked, each taken off
+ * once: `returns` for goods that came back, `priceCuts` for a price agreed lower after the sale, `undelivered` for
+ * parcels that never reached the buyer (less what couriers paid for the ones they lost). `gst` and `cost` are already
+ * less the GST and the cost that went back with them, so the steps add up to `profit` exactly.
+ */
 export const InsightProfitResponse = InsightFrame.extend({
 	paid: z.number(),
 	returns: z.number(),
+	priceCuts: z.number(),
+	undelivered: z.number(),
 	gst: z.number(),
 	cost: z.number(),
 	couriers: z.number(),

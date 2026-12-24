@@ -609,20 +609,29 @@ describe('E, money', () => {
 	it('walks from what was paid down to profit, using the books', async () => {
 		const repo = fakeRepo({
 			grouped: vi.fn(async () => [day(null, { sales: 10000, gst: 500, cost: 4000, fees: 77, orders: 10 })]),
-			returnsByDay: vi.fn(async () => [{ day: '2026-11-03', amount: 400, pieces: 1 }]),
+			// Credit notes of the dates: a saree back on the shelf, a price cut, and a lost parcel the courier paid 100 for.
+			creditsByPart: vi.fn(async () => [
+				{ part: 'returned', credited: 420, gst: 20, cost: 150, claims: 0 },
+				{ part: 'price_cut', credited: 105, gst: 5, cost: 0, claims: 0 },
+				{ part: 'undelivered', credited: 315, gst: 15, cost: 0, claims: 100 },
+			]),
 			expenses: vi.fn(async () => books),
 		});
 		const out = await service(repo).sales.profit(OWNER, q());
 		expect(out).toMatchObject({
 			paid: 10000,
-			returns: 400,
-			gst: 500,
-			cost: 4000,
+			returns: 420,
+			priceCuts: 105,
+			undelivered: 215,
+			// 500 less the 40 of GST given back; 4,000 less the 150 of cost back on the shelf.
+			gst: 460,
+			cost: 3850,
 			couriers: 200,
 			fees: 50,
 			packing: 200,
 			running: 1025,
-			profit: 3625,
+			// 10,000 − 420 − 105 − 215 − 460 − 3,850 − 200 − 50 − 200 − 1,025
+			profit: 3475,
 		});
 		const noBooks = await service(
 			fakeRepo({ grouped: vi.fn(async () => [day(null, { sales: 100, fees: 7 })]) }),

@@ -39,22 +39,26 @@ Admin › Insights (`/insights`) is where the business owner and the Administrat
 
 ## How the numbers are made
 
-Charts never scan orders. Every paid order line becomes one **summary row** in the `analyticsDailyAggregates` collection (grain `sales`), and every returned line one row of grain `returns`. A row holds the day in India, everything a chart can group or filter by (`dims`) and the summed parts every figure is worked out from (`metrics`).
+Charts never scan orders. Every paid order line becomes one **summary row** in the `analyticsDailyAggregates` collection (grain `sales`), every returned line one row of grain `returns`, and every line of an issued credit note one row of grain `credits`. A row holds the day in India, everything a chart can group or filter by (`dims`) and the summed parts every figure is worked out from (`metrics`).
 
 ```mermaid
 flowchart LR
-    Orders[(orders, payments, returns)] -->|buildSalesRows| Rows[(analyticsDailyAggregates: sales and returns rows)]
-    Worker[insights-refresh every 2 min\ninsights-nightly 02:30 IST] --> Rows
+    Orders[(orders, payments, returns, credit notes)] -->|the same transaction| List[(insightOrderChanges: orders to work out again)]
+    Orders -->|buildSalesRows, buildCreditRows| Rows[(analyticsDailyAggregates: sales, returns and credits rows)]
+    List --> Worker[insights-refresh every 2 min\ninsights-nightly 02:30 IST]
+    Worker --> Rows
     API[Insights service] -->|refresh on read when older than 2 min| Rows
     Rows --> API
     API --> Admin[Admin › Insights]
 ```
 
-- `buildSalesRows(order, ctx)` in core is pure: the same order always gives the same rows, so a rewrite is safe. A changed order's rows are deleted by `dims.orderId` and written again.
-- The worker's `insights-refresh` job rewrites orders changed since the watermark kept in `insightSettings/refresh`; `insights-nightly` re-derives the last 35 days. The API refreshes on read when the summaries are more than two minutes old, one refresh at a time, so today's figures stay close to live.
-- The nightly run also catches what the watermark cannot see: it removes the rows of orders that were deleted, and summarises paid orders that have no rows at all (orders saved with a time older than the watermark, such as an import or a back-dated order). Both are found with one `$lookup` each, through the `{ grain, dims.orderId }` index.
+- `buildSalesRows(order, ctx)` in core is pure: the same order always gives the same rows, so a rewrite is safe. `buildCreditRows(notes, sales)` is pure in the same way. A changed order's rows are written in place by their ids, and rows it no longer has are removed by `dims.orderId`.
+- Each summary row is a copy that follows its sources by a queued refresh. Whatever saves an order, a payment, a return, a credit note, a debit note, a refund voucher or a payment dispute adds the order to the list of changed orders, `insightOrderChanges`, in the same transaction (`withOrderListed` in `packages/adapters-db-mongo/src/repositories/insight-order-changes.ts`). The order itself is not touched, so its revision stands. A change to an order of any age is seen, and a change that is saved late is listed late: no clock is compared.
+- A refresh works the list off in batches. For each batch it reads the list rows of the orders, reads the orders and what they are worked out from, and then, in one transaction, deletes exactly those list rows and writes the summary rows. A list row can be deleted once only, so two refreshes at once never write one order twice, and a slow refresh never writes an older reading over a newer one: it gives its rows up and reads the list again.
+- The worker's `insights-refresh` job runs every two minutes. The API refreshes on read when the summaries are more than two minutes old, one refresh at a time, so today's figures stay close to live.
+- `insights-nightly` first lists every order placed or saved in the last 35 days and every paid order that has no rows at all (written by something other than the app's own stores, such as an import or a back-dated order), then works the list off. It also removes the rows of orders that no longer exist. Both are found with one `$lookup` each, through the `{ grain, dims.orderId }` index.
 - A delivery address that names its State only in words takes the State code its PIN or city gives in the postal-places reference, so "West Bengal" and "WB" count as one State; the words are kept only when nothing else is known. Rows that hold a State in words where its code is known are corrected by **Rebuild the figures**.
-- **Rebuild the figures** in Settings › Insights deletes every sales and returns row and writes them again from all orders. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
+- **Rebuild the figures** in Settings › Insights lists every order and writes its rows again. Figures stay on screen while it runs. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
 - Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question.
 - How an order was paid (`dims.payment`) is its largest received payment, with an online payment named by its gateway. A set-off payment (a refund set against a business account's unpaid invoice) is never counted, because no money came in: an order with no other payment reads On account when it was placed on account, otherwise Not paid.
 
@@ -70,6 +74,26 @@ Each figure is defined once in `core-domain/src/insights/measures.ts` (`measureV
 | Margin                    | Sales without GST less the first-in, first-out cost of the pieces                   |
 | Margin %                  | Margin ÷ sales without GST                                                          |
 | Discounts, GST, cost      | The summed parts                                                                    |
+
+### Profit, step by step
+
+"Did we make money?" on the Money tab walks from what customers paid to profit (`insightProfit` in `core-domain/src/insights/credit-rows.ts`), and the steps add up to the profit exactly. Price cuts and Parcels not delivered are drawn only in dates that had some.
+
+| Step                  | Meaning                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Paid                  | Sales of the dates                                                                                                   |
+| Returns               | Money given back for goods that came back                                                                            |
+| Price cuts            | Money given back where a lower price was agreed after the sale                                                       |
+| Parcels not delivered | Money given back for parcels that came back undelivered or were lost, less what couriers paid for the ones they lost |
+| GST                   | GST on the sales, less the GST inside everything given back                                                          |
+| Cost                  | Cost of the pieces sold, less the cost of pieces that came back to stock or are held as damaged                      |
+| The running of it     | Couriers, payment fees, packing, and the running costs in the books                                                  |
+
+- Every issued credit note counts once, on its own date. Its lines are filtered and grouped by the sale they give back on. A courier's payment counts on the day it was received.
+- A cancelled credit note, and one a debit note undid, counts for nothing.
+- A credit note for pieces cancelled before they left counts for nothing here, because those pieces have left the order's lines and so its sales. The delivery line of a credit note is left out, as delivery charged is left out of sales.
+- Pieces written off keep their cost in the profit: they were bought and are gone.
+- The Returns charts elsewhere count returned lines at their price on the day the return was asked for, so they can differ from this step.
 
 A line's GST is the tax it stored, else the rate it stored, else the rate RS-HSN-RATES gives its HSN (the line's, else the product's) and its price (per piece, per metre of fabric) on the order's day, as installed for the company; with none known no GST is taken out of the line. No rate is fixed in code.
 

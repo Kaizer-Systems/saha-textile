@@ -911,9 +911,14 @@ export function waterfall(t: ChartTokens, w: Words, steps: readonly Step[], id: 
 }
 
 export function profitSteps(w: Words, data: InsightProfitResponse): Step[] {
+	/** Price cuts and parcels not delivered are shown in dates that had some; most have none. */
+	const some = (value: number, key: string): Step[] =>
+		value ? [{ name: w(key), value: -value, note: w(`${key}_note`) }] : [];
 	return [
 		{ name: w('ins_step_paid'), value: data.paid, total: true },
-		{ name: w('ins_step_returns'), value: -data.returns },
+		{ name: w('ins_step_returns'), value: -data.returns, note: w('ins_step_returns_note') },
+		...some(data.priceCuts, 'ins_step_price_cuts'),
+		...some(data.undelivered, 'ins_step_undelivered'),
 		{ name: w('ins_step_gst'), value: -data.gst, note: w('ins_step_gst_note') },
 		{ name: w('ins_step_cost'), value: -data.cost, note: w('ins_step_cost_note') },
 		{ name: w('ins_step_couriers'), value: -data.couriers },

@@ -822,24 +822,40 @@ describe('profitSteps (E14)', () => {
 			...frame,
 			paid: 1000,
 			returns: 100,
+			priceCuts: 25,
+			undelivered: 60,
 			gst: 50,
 			cost: 300,
 			couriers: 40,
 			fees: 20,
 			packing: 10,
 			running: 30,
-			profit: 450,
+			profit: 365,
 		};
 		expect(profitSteps(w, data)).toEqual([
 			{ name: 'ins_step_paid', value: 1000, total: true },
-			{ name: 'ins_step_returns', value: -100 },
+			{ name: 'ins_step_returns', value: -100, note: 'ins_step_returns_note' },
+			{ name: 'ins_step_price_cuts', value: -25, note: 'ins_step_price_cuts_note' },
+			{ name: 'ins_step_undelivered', value: -60, note: 'ins_step_undelivered_note' },
 			{ name: 'ins_step_gst', value: -50, note: 'ins_step_gst_note' },
 			{ name: 'ins_step_cost', value: -300, note: 'ins_step_cost_note' },
 			{ name: 'ins_step_couriers', value: -40 },
 			{ name: 'ins_step_fees', value: -20, note: 'ins_step_fees_note' },
 			{ name: 'ins_step_packing', value: -10 },
 			{ name: 'ins_step_running', value: -30, note: 'ins_step_running_note' },
-			{ name: 'ins_step_profit', value: 450, total: true },
+			{ name: 'ins_step_profit', value: 365, total: true },
+		]);
+		// Dates with no price cut and no parcel that came back or was lost: neither step is drawn.
+		expect(profitSteps(w, { ...data, priceCuts: 0, undelivered: 0 }).map((step) => step.name)).toEqual([
+			'ins_step_paid',
+			'ins_step_returns',
+			'ins_step_gst',
+			'ins_step_cost',
+			'ins_step_couriers',
+			'ins_step_fees',
+			'ins_step_packing',
+			'ins_step_running',
+			'ins_step_profit',
 		]);
 	});
 });

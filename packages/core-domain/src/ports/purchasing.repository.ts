@@ -171,7 +171,8 @@ export interface PurchaseEntryRepository {
 	 * date; another is refused as a duplicate key (MC-03, CGST rule 46(b)).
 	 */
 	save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
-	remove(id: string): Promise<void>;
+	/** Deletes a draft; in the caller's transaction when one is given (its keys in the bill register go with it). */
+	remove(id: string, context?: TransactionContext): Promise<void>;
 	/**
 	 * The supplier's entries that are not void with the same (normalized) bill number, sorted by the GST financial year
 	 * of `billDate` (MC-03, CGST rule 46(b)): the one in that year (this bill again) and the nearest in another year.

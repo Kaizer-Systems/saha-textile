@@ -130,6 +130,9 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	// The invitation or the account the ID was claimed for, as `reservedFor` says.
 	'staffIdReservations.refId': { dependsOn: 'reservedFor' },
 	'storageReservations.userId': staff,
+	// The document holding the key, as `holderKind` says (a purchase entry, an expense bill, a petty cash bill…).
+	'supplierBillKeys.holderId': { dependsOn: 'holderKind' },
+	'supplierBillKeys.holderParentId': { dependsOn: 'holderKind' },
 	'supplierPayments.purchaseEntryId': { to: ['purchaseInvoices'] },
 };
 

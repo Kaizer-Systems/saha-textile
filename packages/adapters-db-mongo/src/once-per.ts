@@ -18,6 +18,7 @@ import { OPEN_CHECKOUT_KEY } from './models/order.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
+import { SUPPLIER_BILL_KEY } from './models/purchasing.model';
 import { HAS_NUMBER, REGISTRATION_NUMBER_KEY } from './models/self-invoices.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
@@ -88,6 +89,11 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		key: ORDER_REQUEST_NUMBER_KEY.key,
 		partialFilterExpression: ORDER_REQUEST_NUMBER_KEY.partialFilterExpression,
 		guarded: true,
+	},
+	{
+		rule: 'one document per supplier paper: a supplier, paper class, number and GST financial year, or a bill photo, is held by one purchase entry, expense bill, petty cash bill, note or claim (audit A-28, A-68, MC-03)',
+		collection: COLLECTION_NAMES.SupplierBillKey,
+		key: SUPPLIER_BILL_KEY.key,
 	},
 	{
 		rule: 'one fixed asset per tag (FA-0001; numbering review, 23 Dec 2026, N8: the key was there, unlisted)',

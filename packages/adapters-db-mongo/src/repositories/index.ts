@@ -83,6 +83,7 @@ export * from './fixed-asset.repository';
 export * from './payroll.repository';
 export * from './year-close.repository';
 export * from './expense-bill.repository';
+export * from './supplier-bill-register.repository';
 export * from './books-import.repository';
 export * from './location-use.repository';
 export * from './feature-use.repository';

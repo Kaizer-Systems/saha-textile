@@ -32,6 +32,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { BillRegister } from '../purchasing/bill-register';
 import { isBank, ledgersUnder } from './cash-books';
 import { CashService, type CashAccess } from './cash.service';
 
@@ -53,7 +54,18 @@ export class ClaimsService {
 		private readonly ledger: LedgerService,
 		private readonly numbers: DocumentNumbersService,
 		private readonly log: EditLogService,
+		/**
+		 * A-68: the one register of supplier papers. A claim's bill photo is held in it, so the same photo cannot be
+		 * claimed twice or also be paid from petty cash. Not optional to the API (a missing provider stops the start);
+		 * only a service built by hand can lack it, and a claim then refuses instead of skipping the check.
+		 */
+		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
 	) {}
+
+	private get register(): BillRegister {
+		if (!this.billRegister) throw refuse('bill_register_unavailable');
+		return this.billRegister;
+	}
 
 	/** A claim for oneself, or (a manager) for another staff member, at a location the person may see. */
 	async create(
@@ -79,7 +91,11 @@ export class ClaimsService {
 		if (write.billMediaId && !bill) throw refuse('bill_not_found');
 		const id = `ec_${randomUUID()}`;
 		const at = now.toISOString();
-		const claim = await this.tx.withTransaction(async (context) => {
+		// The bill's photo is held by this claim in the bill register (freed when the claim is rejected): checked here
+		// in words, claimed in the claim's own transaction.
+		const photoKeys = await this.register.photoKeys(write.billMediaId);
+		await this.register.refuseIfSeen(photoKeys, null);
+		const claiming = this.tx.withTransaction(async (context) => {
 			const row: ExpenseClaim = {
 				id,
 				number: await this.numbers.issue(
@@ -113,8 +129,15 @@ export class ClaimsService {
 				version: 0,
 			};
 			await this.repo.insertClaim(row, context);
+			await this.register.hold(
+				{ kind: 'expenseClaim', id, parentId: null, number: row.number, paperNumber: '' },
+				photoKeys,
+				context,
+				now,
+			);
 			return row;
 		});
+		const claim = await claiming.catch(this.register.rethrow(null));
 		await this.log.append(access.userId, 'cash.claim.create', 'expenseClaim', id, [], {
 			number: claim.number,
 			amountPaise: claim.amountPaise,
@@ -156,8 +179,12 @@ export class ClaimsService {
 				throw new ForbiddenException(accountsRefusal('claim_own_approval'));
 			const at = now.toISOString();
 			const base = { ...claim, decidedAt: at, decidedBy: access.userId };
-			if (write.decision === 'reject')
+			if (write.decision === 'reject') {
+				// A rejected claim frees its bill photo in the register, in the same transaction: the spend can be
+				// claimed again correctly, or paid another way.
+				await this.register.release({ kind: 'expenseClaim', id: claim.id }, context);
 				return this.save({ ...base, status: 'rejected', rejectReason: write.reason }, write.version, context);
+			}
 			const today = istDay(now);
 			const approval = await this.ledger.post(
 				{

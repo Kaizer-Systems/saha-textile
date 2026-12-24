@@ -8,7 +8,8 @@ import { firstValueFrom } from 'rxjs';
 
 import { SETTLEMENT_KEYS, SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
-import { apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { billSeenKey } from '@core/purchasing/bill-seen';
+import { apiIssueParams, apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { askUndo } from '@features/accounts/document-undo';
@@ -130,8 +131,14 @@ export class SettlementsPage {
 			this.notifier.showSuccess(this.transloco.translate('fee_matched', { number: invoice.number }));
 		} catch (error) {
 			const code = apiIssues(error)[0]?.code;
+			// A charge still to be paid becomes a bill: one already in the books is named in the words.
+			const seen = billSeenKey(apiProblem(error, 'failed'));
 			this.notifier.showError(
-				code ? this.transloco.translate(`accounts_problem_${code}`) : apiProblem(error, 'failed'),
+				seen
+					? this.transloco.translate(seen.key, seen.params)
+					: code
+						? this.transloco.translate(`accounts_problem_${code}`, apiIssueParams(error))
+						: apiProblem(error, 'failed'),
 			);
 		} finally {
 			this.busy.set(false);

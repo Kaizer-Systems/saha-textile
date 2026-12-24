@@ -139,6 +139,8 @@ export const COLLECTION_NAMES = {
 	InventoryCostLayer: 'inventoryCostLayers',
 	Supplier: 'suppliers',
 	SupplierItemCode: 'supplierItemCodes',
+	/** The register of supplier papers already in the books: one row per key a document holds. */
+	SupplierBillKey: 'supplierBillKeys',
 	PurchaseOrder: 'purchaseOrders',
 	PurchaseInvoice: 'purchaseInvoices',
 	SupplierPayment: 'supplierPayments',

@@ -4,6 +4,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { billSeenKey } from '@core/purchasing/bill-seen';
 import {
 	RupeesPipe,
 	ShortDatePipe,
@@ -41,6 +42,13 @@ export class PostConfirm {
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	private readonly key = requestKey('post');
+
+	/** A refusal in words: the bill already standing as another document, or the message as it came. */
+	private problem(error: unknown): string {
+		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+		const seen = billSeenKey(message);
+		return seen ? this.transloco.translate(seen.key, seen.params) : message;
+	}
 
 	readonly intoStock = computed(() => {
 		const entry = this.entry();
@@ -98,15 +106,11 @@ export class PostConfirm {
 					this.modal.close(await send(day));
 					return;
 				} catch (again) {
-					this.error.set(apiProblem(again, this.transloco.translate('purchasing_action_failed')));
+					this.error.set(this.problem(again));
 					return;
 				}
 			}
-			this.error.set(
-				offer
-					? this.transloco.translate(`book_on_declined_${offer.why}`)
-					: apiProblem(error, this.transloco.translate('purchasing_action_failed')),
-			);
+			this.error.set(offer ? this.transloco.translate(`book_on_declined_${offer.why}`) : this.problem(error));
 		} finally {
 			this.busy.set(false);
 		}

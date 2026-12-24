@@ -9,6 +9,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { billSeenKey } from '@core/purchasing/bill-seen';
 import { RupeesPipe, StockQuantityPipe, apiIssues, apiProblem, apiStatus } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
@@ -679,8 +680,11 @@ export class EntryForm {
 			if (!current) void this.router.navigate(['/purchase-entries', saved.id, 'edit'], { replaceUrl: true });
 			return saved;
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			const issues = apiIssues(error);
+			const raw = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			// The bill already stands as another kind of document (an expense bill, a petty cash bill): in words.
+			const seen = billSeenKey(raw);
+			const message = seen ? this.transloco.translate(seen.key, seen.params) : raw;
+			const issues = seen ? [] : apiIssues(error);
 			const duplicate = issues.find((issue) => issue.code === 'duplicate_bill');
 			if (apiStatus(error) === 409) this.conflict.set(message);
 			else if (duplicate) this.duplicate.set({ message: duplicate.message, id: duplicate.target });

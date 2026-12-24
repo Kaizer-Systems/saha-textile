@@ -4,6 +4,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { AuthModule } from '../auth/auth.module';
 import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
+import { BillRegisterModule } from './bill-register';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
 import { OpeningStockBooks } from './opening-stock-books';
@@ -67,6 +68,8 @@ import { SuppliersService } from './suppliers.service';
 		LedgerModule,
 		LocationsModule,
 		OrdersSetupModule,
+		// The one register of supplier papers, shared with expense bills, petty cash and claims.
+		BillRegisterModule,
 	],
 	controllers: [
 		SuppliersController,

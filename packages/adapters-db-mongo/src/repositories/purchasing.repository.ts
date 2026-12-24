@@ -568,8 +568,11 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseInvoiceModel.deleteOne({ _id: id, status: { $in: ['draft', 'checked'] } }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseInvoiceModel.deleteOne(
+			{ _id: id, status: { $in: ['draft', 'checked'] } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async findByBill(

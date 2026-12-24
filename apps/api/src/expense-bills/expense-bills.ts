@@ -104,6 +104,8 @@ import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { AssetsModule } from '../assets/assets.module';
 import { AssetsService } from '../assets/assets.service';
 
+import { BillRegister, BillRegisterModule } from '../purchasing/bill-register';
+
 import { FeeInvoicesController, FeeInvoicesService } from './fee-invoices';
 import { SupplierPrepaymentsService, prepaidPut } from './supplier-prepayments';
 import { actList, mustWorkAt, seenRows } from '../locations/location-reach.guard';
@@ -161,15 +163,56 @@ export class ExpenseBillsService {
 		@Optional()
 		@Inject(AssetsService)
 		private readonly assets: Pick<AssetsService, 'assetLedgerFor' | 'fromBill'> | null = null,
-		/** Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. */
-		@Optional()
+		/**
+		 * Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. Not
+		 * optional to the API: a missing provider stops the start, so a wiring mistake can never switch the rate check
+		 * off without a word. Only a service built by hand can lack it.
+		 */
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 		/** NB-16: the home GST registration, for the one rule that says which registration a location falls under. */
 		@Optional()
 		@Inject(GstLocations)
 		private readonly gstPlaces: Pick<GstLocations, 'home'> | null = null,
+		/**
+		 * A-28, A-68: the one register of supplier papers, shared with purchase entries, petty cash and claims. Not
+		 * optional to the API (a missing provider stops the start); only a service built by hand can lack it, and a
+		 * save then refuses instead of skipping the check.
+		 */
+		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
 	) {}
+
+	private get register(): BillRegister {
+		if (!this.billRegister) throw refuse('bill_register_unavailable');
+		return this.billRegister;
+	}
+
+	/** The bill as the register names it: by its EB number once posted, as a draft before. */
+	private holderOf(bill: Pick<ExpenseBill, 'id' | 'number' | 'billNumber'>) {
+		return {
+			kind: 'expenseBill' as const,
+			id: bill.id,
+			parentId: null,
+			number: bill.number ?? null,
+			paperNumber: bill.billNumber,
+		};
+	}
+
+	/**
+	 * The supplier's paper as the register keys it: an ordinary bill, or their debit note when it is a further bill
+	 * on one already posted (the two can share a number without being the same paper).
+	 */
+	private paperKeys(
+		bill: Pick<ExpenseBill, 'supplierId' | 'supplierGstin' | 'billNumber' | 'billDate' | 'againstBillId'>,
+	) {
+		return this.register.paperKeys({
+			paper: bill.againstBillId ? 'debit_note' : 'bill',
+			supplierId: bill.supplierId,
+			supplierGstin: bill.supplierGstin ?? null,
+			number: bill.billNumber,
+			date: bill.billDate,
+		});
+	}
 
 	/** The home GST registration (none in a unit test built by hand: a location then falls under its own link). */
 	private async homeRegistration(): Promise<HomeRegistration | null> {
@@ -294,29 +337,40 @@ export class ExpenseBillsService {
 		};
 	}
 
+	/**
+	 * A draft, saved with its keys in the bill register in one transaction: the same supplier bill cannot also stand
+	 * as another expense bill, a purchase entry or a petty cash bill (A-28, A-68). A key another document holds is
+	 * refused in words before the write, and by the unique index when two saves race.
+	 */
 	async create(write: ExpenseBillWrite, now = new Date()): Promise<ExpenseBill> {
 		const figures = await this.worked(write);
 		const at = now.toISOString();
-		return this.bills.save(
-			{
-				...write,
-				...figures,
-				id: `eb_${randomUUID()}`,
-				number: null,
-				status: 'draft',
-				voucherId: null,
-				postedAt: null,
-				postedBy: null,
-				paidINR: 0,
-				paymentVouchers: [],
-				cancelledAt: null,
-				cancelReason: null,
-				createdAt: at,
-				updatedAt: at,
-				version: 0,
-			},
-			null,
-		);
+		const draft: ExpenseBill = {
+			...write,
+			...figures,
+			id: `eb_${randomUUID()}`,
+			number: null,
+			status: 'draft',
+			voucherId: null,
+			postedAt: null,
+			postedBy: null,
+			paidINR: 0,
+			paymentVouchers: [],
+			cancelledAt: null,
+			cancelReason: null,
+			createdAt: at,
+			updatedAt: at,
+			version: 0,
+		};
+		const keys = await this.paperKeys(draft);
+		await this.register.refuseIfSeen(keys, null);
+		return this.transactions
+			.withTransaction(async (context) => {
+				const saved = await this.bills.save(draft, null, context);
+				await this.register.hold(this.holderOf(saved), keys, context, now);
+				return saved;
+			})
+			.catch(this.register.rethrow(null));
 	}
 
 	private async saved(bill: ExpenseBill, version: number, context?: Parameters<ExpenseBillRepository['save']>[2]) {
@@ -333,7 +387,18 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const { version, ...write } = edit;
-		return this.saved({ ...bill, ...write, ...(await this.worked(write)), updatedAt: now.toISOString() }, version);
+		const next = { ...bill, ...write, ...(await this.worked(write)), updatedAt: now.toISOString() };
+		// A changed supplier, number or date moves the draft's keys in the register, in the save's own transaction.
+		const keys = await this.paperKeys(next);
+		const holder = this.holderOf(next);
+		await this.register.refuseIfSeen(keys, holder);
+		return this.transactions
+			.withTransaction(async (context) => {
+				const saved = await this.saved(next, version, context);
+				await this.register.hold(holder, keys, context, now);
+				return saved;
+			})
+			.catch(this.register.rethrow(holder));
 	}
 
 	/** H5: each asset line on its kind's ledger; refused when Fixed assets aren't part of this build. */
@@ -393,7 +458,12 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const by = principal?.userId ?? null;
-		const posted = await this.transactions.withTransaction(async (context) => {
+		// Read before the transaction (the years are rule data). A draft saved before the register existed claims its
+		// keys here; any other draft holds them already.
+		const billKeys = await this.paperKeys(bill);
+		const own = { kind: 'expenseBill' as const, id: bill.id };
+		await this.register.refuseIfSeen(billKeys, own);
+		const posting = this.transactions.withTransaction(async (context) => {
 			const number = await this.numbers.issue(
 				'expenseBill',
 				{ date: bill.billDate, holder: { kind: 'expenseBill', id: bill.id }, by },
@@ -417,6 +487,8 @@ export class ExpenseBillsService {
 			const selfInvoice = bill.reverseCharge
 				? await this.importSelfInvoice({ ...bill, number }, voucher.id, by, now, context)
 				: null;
+			// The register names the bill by its EB number from now (same transaction as the number).
+			await this.register.hold(this.holderOf({ ...bill, number }), billKeys, context, now);
 			return this.saved(
 				{
 					...bill,
@@ -432,6 +504,7 @@ export class ExpenseBillsService {
 				context,
 			);
 		});
+		const posted = await posting.catch(this.register.rethrow(own));
 		// H5: the register gets its asset lines once the bill is in the books.
 		if (!posted.lines.some((line) => line.asset)) return posted;
 		const assets = await this.registerAssets(posted, principal, now);
@@ -510,6 +583,8 @@ export class ExpenseBillsService {
 					made.invoice.version,
 					context,
 				);
+			// A cancelled bill frees its supplier bill in the register, in the cancel's own transaction.
+			await this.register.release({ kind: 'expenseBill', id: bill.id }, context);
 			return this.saved(
 				{ ...bill, status: 'cancelled', cancelledAt: at, cancelReason: reason, updatedAt: at },
 				bill.version,
@@ -771,7 +846,25 @@ export class ExpenseBillsService {
 		const totals = expenseBillTotals(lines, bill.interState);
 		const by = principal?.userId ?? null;
 		const noteId = `ebcn_${randomUUID()}`;
-		const saved = await this.transactions.withTransaction(async (context) => {
+		// The supplier's credit note is a paper of its own in the register: the same note cannot be recorded twice, on
+		// this bill or another, and its number never collides with a bill's.
+		const noteHolder = {
+			kind: 'expenseBillCreditNote' as const,
+			id: noteId,
+			parentId: bill.id,
+			number: write.number,
+			paperNumber: write.number,
+		};
+		const noteKeys = await this.register.paperKeys({
+			paper: 'credit_note',
+			supplierId: bill.supplierId,
+			supplierGstin: bill.supplierGstin ?? null,
+			number: write.number,
+			date: write.date,
+		});
+		await this.register.refuseIfSeen(noteKeys, null);
+		const noting = this.transactions.withTransaction(async (context) => {
+			await this.register.hold(noteHolder, noteKeys, context, now);
 			const posted = await this.ledger.post(
 				{
 					date: write.date,
@@ -810,6 +903,7 @@ export class ExpenseBillsService {
 				context,
 			);
 		});
+		const saved = await noting.catch(this.register.rethrow(null));
 		await this.log.append(by, 'expenseBill.creditNote', 'expenseBill', bill.id, [], {
 			number: write.number,
 			totalINR: totals.totalINR,
@@ -873,6 +967,8 @@ export class ExpenseBillsService {
 				by,
 				!!principal?.permissions.includes('accounts.lock'),
 			);
+			// The undone note frees its number in the register, in the undo's own transaction.
+			await this.register.release({ kind: 'expenseBillCreditNote', id: noteId }, context);
 			return this.saved(
 				{
 					...bill,
@@ -1161,7 +1257,7 @@ export class SupplierPrepaymentsController {
 
 @Module({
 	// The GST rates a bill line can carry come from RS-GST (owner lock 12 Dec 2026).
-	imports: [LedgerModule, OrdersSetupModule, AssetsModule, AccountsTemplatesModule, GstModule],
+	imports: [LedgerModule, OrdersSetupModule, AssetsModule, AccountsTemplatesModule, GstModule, BillRegisterModule],
 	controllers: [ExpenseBillsController, SupplierPrepaymentsController, FeeInvoicesController],
 	providers: [ExpenseBillsService, SupplierPrepaymentsService, FeeInvoicesService],
 })

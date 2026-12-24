@@ -28,10 +28,12 @@ import {
 	FeeInvoiceBookedQuery,
 } from '@saha-textile/contracts';
 import {
+	billedGstRate,
 	chainOf,
 	defaultStockLocation,
 	feeAdjustmentPosting,
 	feeBankPosting,
+	gstRatesOn,
 	istDay,
 	methodOf,
 	receiptLanding,
@@ -44,6 +46,7 @@ import {
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -54,6 +57,7 @@ import {
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
@@ -139,7 +143,39 @@ export class FeeInvoicesService {
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** Where a courier's or a gateway's money lands without a clearing of its own, as its payouts cleared it. */
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
+		/**
+		 * RS-GST: the rates in force on the invoice's day, among which a charge's rate is found. Not optional to the
+		 * API (a missing provider stops the start); a service built by hand without it refuses charges still to be paid.
+		 */
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
+
+	/**
+	 * The lines of charges still to be paid, each with the GST rate it was billed at: the rate RS-GST has in force on
+	 * the invoice's day at which the charge gives the GST typed (core `billedGstRate`). The rate is never worked out by
+	 * dividing the GST by the charge: on a small charge that gives 17.99% or 18.03%, which no bill can carry. A line
+	 * whose two amounts fit no rate in force is refused, naming it, so the amounts are checked against the provider's
+	 * invoice instead of a rate being guessed.
+	 */
+	private async ratedToBePaid(invoice: Pick<FeeInvoice, 'lines' | 'date' | 'interState'>) {
+		const lines = invoice.lines.filter((line) => line.how === 'toBePaid');
+		if (!lines.length) return [];
+		if (!this.templates) throw refuse('gst_rates_unavailable');
+		const inForce = gstRatesOn(invoice.date, await gstLaw(this.templates));
+		return lines.map((line) => {
+			const rate = billedGstRate(line.taxableINR, line.gstINR, inForce, invoice.interState);
+			if (rate === null)
+				throw new BadRequestException(
+					accountsRefusal('fee_invoice_gst_not_a_rate', {
+						what: line.what.slice(0, 80),
+						day: invoice.date,
+						rates: inForce.map((percent) => `${percent}%`).join(', '),
+					}),
+				);
+			return { ...line, gstRatePct: rate };
+		});
+	}
 
 	list(month?: string): Promise<FeeInvoice[]> {
 		return this.store.feeInvoices(month);
@@ -201,6 +237,8 @@ export class FeeInvoicesService {
 			createdBy: principal?.userId ?? null,
 			matchedAt: null,
 		};
+		// Refused at Save, not first at Match: a charge still to be paid whose GST fits no rate in force that day.
+		await this.ratedToBePaid(invoice);
 		await this.store.insertFeeInvoice(invoice).catch((error: Error) => {
 			throw new ConflictException(accountsRefusal(error.message));
 		});
@@ -389,7 +427,7 @@ export class FeeInvoicesService {
 		locationId: string,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<string | null> {
-		const lines = invoice.lines.filter((line) => line.how === 'toBePaid');
+		const lines = await this.ratedToBePaid(invoice);
 		if (!lines.length) return null;
 		if (!chargesLedgerId) throw refuse('fee_invoice_ledger_needed');
 		// Made by an earlier Match that stopped later: posted now if it is still a draft, never made twice.
@@ -409,7 +447,7 @@ export class FeeInvoicesService {
 				what: line.what,
 				sac: '',
 				taxableINR: line.taxableINR,
-				gstRatePct: line.taxableINR ? Math.round((line.gstINR / line.taxableINR) * 10_000) / 100 : 0,
+				gstRatePct: line.gstRatePct,
 				credit: 'claim',
 				blockedClause: '',
 			})),

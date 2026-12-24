@@ -8,7 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
-import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
@@ -159,7 +159,7 @@ export class FeeInvoicePopup {
 			const code = apiIssues(error)[0]?.code;
 			this.error.set(
 				code
-					? this.transloco.translate(`accounts_problem_${code}`)
+					? this.transloco.translate(`accounts_problem_${code}`, apiIssueParams(error))
 					: apiProblem(error, this.transloco.translate('ord_action_failed')),
 			);
 		} finally {

@@ -4,6 +4,7 @@ import { inject, Injectable } from '@angular/core';
 import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { billSeenKey } from '@core/purchasing/bill-seen';
 
 import type {
 	GstHsnRates,
@@ -183,5 +184,6 @@ const KNOWN = new Set([
  */
 export function expenseBillProblemKey(message: string): { key: string; params: Record<string, string> } | null {
 	if (KNOWN.has(message)) return { key: `eb_problem_${message}`, params: {} };
-	return booksRefusalKey(message);
+	// The supplier bill (or their credit note) is already in the books as another document, named in the words.
+	return billSeenKey(message) ?? booksRefusalKey(message);
 }

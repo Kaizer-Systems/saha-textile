@@ -25,6 +25,29 @@ const lineTax = (line: Pick<ExpenseBillLine, 'taxableINR' | 'gstRatePct'>) =>
 	Math.round((paise(line.taxableINR) * line.gstRatePct) / 100);
 
 /**
+ * The GST rate a charge was billed at, found among the rates in force on the paper's day (`gstRatesOn`): the one at
+ * which a bill line's own arithmetic gives the GST as billed. It is never worked out by dividing the two amounts: a
+ * small charge's tax, rounded to the paisa, divides to 17.99% or 18.03%, which is no rate at all. A bill in the
+ * supplier's own State rounds its two halves apart, so its tax can stand one paisa from the line's; the rate is still
+ * that one. An exact fit wins over a one-paisa fit, a lower rate over a higher on a tie (a charge of a few paise).
+ * Null when no rate in force gives the billed tax: the amounts are then checked against the paper, not guessed at.
+ */
+export function billedGstRate(
+	taxableINR: number,
+	gstINR: number,
+	ratesInForce: readonly number[],
+	interState: boolean,
+): number | null {
+	const billed = paise(gstINR);
+	const slack = interState ? 0 : 1;
+	const [fit] = ratesInForce
+		.map((rate) => ({ rate, gap: Math.abs(lineTax({ taxableINR, gstRatePct: rate }) - billed) }))
+		.filter((candidate) => candidate.gap <= slack)
+		.sort((a, b) => a.gap - b.gap || a.rate - b.rate);
+	return fit ? fit.rate : null;
+}
+
+/**
  * Brief 26 revision 10, H2: a bill in another currency: each line's taxable value in rupees at the bill's rate (₹ per
  * unit), to the paisa (half away from zero, owner's money rule, 19 Dec 2026), from its amount in that currency.
  */

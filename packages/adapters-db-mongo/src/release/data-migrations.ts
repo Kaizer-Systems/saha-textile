@@ -36,6 +36,7 @@ import {
 	widenProfileTypes,
 } from '../migrations/media-versions';
 import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
+import { fillSupplierBillRegister } from '../migrations/supplier-bill-keys';
 import { listSuppliersToComplete } from '../migrations/suppliers-to-complete';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
@@ -530,5 +531,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Businesses that sell to us (24 Dec 2026): the Businesses form saved a business marked "sells to us" without the supplier’s own details (its GST kind, payment terms, item codes and tax type), so no purchase or expense bill could be entered for it. The form saves them now, and a party without them is no longer read as a supplier: every screen that needs one says so in words. This step lists the businesses already saved that way, by name with what each lacks, for staff to open under Businesses and save once. It changes nothing: no kind, term or tax type is assumed for any business, and no bill, order, payment or month is touched. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listSuppliersToComplete(),
+	},
+	{
+		id: '0078-supplier-bill-register',
+		description:
+			'Supplier papers (24 Dec 2026): a supplier’s bill, a supplier’s credit note and a bill photo are each held once in a register of supplier papers, so the same paper cannot stand as two documents, whichever kind they are (a purchase entry, an expense bill, a GST bill paid from petty cash, a staff claim). Documents written before the register hold no key. This step gives each of them its keys, oldest first: live purchase entries, expense bills that are not cancelled with the credit notes that stand on them, petty cash bills and photos, and the photos of claims that are not rejected. A document whose paper an older one already holds is a paper entered twice: it gets no key and is listed with the document it repeats, for staff to cancel through its own Cancel, Void or undo. Only register rows are written: no document, amount, number, voucher or month changes. Safe to run twice: a document that holds its keys is left as it is, and the papers entered twice are listed again',
+		half: 'expand',
+		up: () => fillSupplierBillRegister(),
 	},
 ];

@@ -1686,6 +1686,19 @@
 			"references": ["suppliers", "purchaseInvoices"]
 		},
 		{
+			"id": "supplierBillKeys",
+			"label": "supplierBillKeys",
+			"cluster": "inventory-procurement",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["H"],
+			"blockingDecisions": [],
+			"purpose": "The register of supplier papers: one row per key (supplier or GSTIN, paper class, number and GST year, or a bill photo), held by one purchase entry, expense bill, petty cash bill, note or claim.",
+			"source": "audit findings A-28, A-68 and MC-03, 24 Dec 2026",
+			"currentModel": "packages/adapters-db-mongo/src/models/purchasing.model.ts",
+			"references": ["purchaseInvoices", "expenseBills", "pettyExpenses", "expenseClaims"]
+		},
+		{
 			"id": "purchaseReturns",
 			"label": "purchaseReturns",
 			"cluster": "inventory-procurement",

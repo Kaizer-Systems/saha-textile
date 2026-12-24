@@ -33,6 +33,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { BillRegister } from '../purchasing/bill-register';
 import { isBank, ledgersUnder, stateOf } from './cash-books';
 import { CashService } from './cash.service';
 
@@ -54,7 +55,18 @@ export class PettyService {
 		private readonly templates: AccountsTemplatesService,
 		private readonly numbers: DocumentNumbersService,
 		private readonly log: EditLogService,
+		/**
+		 * A-28, A-68: the one register of supplier papers, shared with purchase entries, expense bills and claims. Not
+		 * optional to the API (a missing provider stops the start); only a service built by hand can lack it, and a
+		 * payment then refuses instead of skipping the check.
+		 */
+		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
 	) {}
+
+	private get register(): BillRegister {
+		if (!this.billRegister) throw refuse('bill_register_unavailable');
+		return this.billRegister;
+	}
 
 	/** O4's checks: today's cash to the payee against the limit, an open sheet, and whether a bill is needed. */
 	async check(
@@ -103,7 +115,23 @@ export class PettyService {
 		const gst = write.gst ? await this.gstOf(write.gst, write.amountPaise, box.locationId) : null;
 		const today = istDay(now);
 		const id = `pc_${randomUUID()}`;
-		const expense = await this.tx.withTransaction(async (context) => {
+		// The supplier's bill (a GST bill names its GSTIN, number and date) and the bill's photo are held in the bill
+		// register by this expense: the same bill or photo cannot be paid again from petty cash, nor stand as a
+		// purchase entry, an expense bill or a staff claim. Checked here in words; claimed in the payment's transaction.
+		const billKeys = [
+			...(gst
+				? await this.register.paperKeys({
+						paper: 'bill',
+						supplierId: null,
+						supplierGstin: gst.supplierGstin,
+						number: gst.billNumber,
+						date: gst.billDate,
+					})
+				: []),
+			...(await this.register.photoKeys(write.billMediaId)),
+		];
+		await this.register.refuseIfSeen(billKeys, null);
+		const paying = this.tx.withTransaction(async (context) => {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
 			if (!sheet) throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
@@ -147,8 +175,15 @@ export class PettyService {
 				createdBy: access.userId,
 			};
 			await this.repo.insertPetty(row, context);
+			await this.register.hold(
+				{ kind: 'pettyExpense', id, parentId: null, number, paperNumber: gst?.billNumber ?? '' },
+				billKeys,
+				context,
+				now,
+			);
 			return row;
 		});
+		const expense = await paying.catch(this.register.rethrow(null));
 		await this.log.append(access.userId, 'cash.petty.pay', 'pettyExpense', id, [], {
 			number: expense.number,
 			amountPaise: expense.amountPaise,

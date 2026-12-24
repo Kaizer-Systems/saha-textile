@@ -234,6 +234,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	stockOutNotes: 'One order’s pieces checked off the shelf at one place before its tax invoice.',
 	storageReservations: 'One short-lived claim on storage space made while an upload is under way.',
 	storeLocations: 'Physical stores shown on Contact Us, with address, hours and map.',
+	supplierBillKeys: 'One key of a supplier paper (bill, note or bill photo) and the document holding it.',
 	supplierItemCodes: 'The code a supplier uses for an item, mapped to a variant.',
 	supplierPayments: 'One payment made to a supplier against a bill.',
 	suppliers: 'One supplier, with its tax details, contacts and active state.',

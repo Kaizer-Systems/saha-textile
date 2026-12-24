@@ -72,6 +72,7 @@ import { TdsService } from '../ledger/tds.service';
 import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { gstLaw } from '../gst/gst-law-entries';
+import { BillRegister } from './bill-register';
 import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
 import { SupplierBills } from './supplier-bills';
 
@@ -127,11 +128,25 @@ export class PurchaseEntriesService {
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 		/** Brief 26 B2: TDS deducted with a payment. */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
-		/** Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. */
-		@Optional()
+		/**
+		 * Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. Not
+		 * optional to the API: a missing provider stops the start, so a wiring mistake can never switch the rate check
+		 * off without a word. Only a service built by hand can lack it.
+		 */
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/**
+		 * A-28, A-68: the one register of supplier papers, shared with expense bills, petty cash and claims. Not
+		 * optional to the API (a missing provider stops the start); only a service built by hand can lack it, and a
+		 * save then refuses instead of skipping the check.
+		 */
+		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
 	) {}
+
+	private get register(): BillRegister {
+		if (!this.billRegister) throw refuse('bill_register_unavailable', 'The bill register is not available.');
+		return this.billRegister;
+	}
 
 	/**
 	 * A line, or the freight, whose GST rate RS-GST does not put in force on the supplier's bill date (their time of
@@ -189,9 +204,48 @@ export class PurchaseEntriesService {
 		}
 	}
 
+	/** The entry as the bill register names it: by its PE number once posted, as a draft before. */
+	private holderOf(entry: PurchaseEntry) {
+		return {
+			kind: 'purchaseEntry' as const,
+			id: entry.id,
+			parentId: null,
+			number: entry.number ?? null,
+			paperNumber: entry.billNumber,
+		};
+	}
+
+	/** The supplier's bill as the register keys it: the supplier, its GSTIN as the entry keeps it, number and date. */
+	private billKeys(entry: PurchaseEntry): Promise<string[]> {
+		return this.register.paperKeys({
+			paper: 'bill',
+			supplierId: entry.supplierId,
+			supplierGstin: entry.supplierGstin,
+			number: entry.billNumber,
+			date: entry.billDate,
+		});
+	}
+
+	/**
+	 * A draft's save. The entry and its keys in the bill register are written in one transaction, so the same bill
+	 * cannot also stand as an expense bill or a petty cash bill (A-28, A-68): a key another document holds is refused
+	 * in words before the write, and by the unique index when two saves race. A draft holds its keys (as it always
+	 * held its bill number against another entry); a changed number or date moves them.
+	 */
 	private async saveVersioned(entry: PurchaseEntry, expected: number | null): Promise<PurchaseEntry> {
+		const holder = this.holderOf(entry);
+		const keys = await this.billKeys(entry);
+		await this.register.refuseIfSeen(keys, holder);
 		try {
-			const version = await this.support.guardStale(() => this.entries.save(entry, expected));
+			const version = await this.register.guarded(holder, () =>
+				this.support.guardStale(() =>
+					this.support.inTransaction(async (context) => {
+						const saved = await this.entries.save(entry, expected, context);
+						await this.register.hold(holder, keys, context);
+						return saved;
+					}),
+				),
+			);
 			return { ...entry, version };
 		} catch (error) {
 			if (isDuplicateKey(error)) await this.refuseDuplicate(entry);
@@ -271,7 +325,11 @@ export class PurchaseEntriesService {
 		if (entry.status !== 'draft' && entry.status !== 'checked') {
 			throw refuse('wrong_status', 'Only a draft can be deleted. A posted entry is voided instead.');
 		}
-		await this.entries.remove(id);
+		// The draft and its keys in the bill register go together, so the bill can be entered again.
+		await this.support.inTransaction(async (context) => {
+			await this.entries.remove(id, context);
+			await this.register.release({ kind: 'purchaseEntry', id }, context);
+		});
 		await this.support.record({
 			actor,
 			action: 'purchase.entry.delete',
@@ -556,6 +614,9 @@ export class PurchaseEntriesService {
 		const receivedAt =
 			entry.goodsReceivedOn === today ? now : new Date(`${entry.goodsReceivedOn}T12:00:00+05:30`).toISOString();
 
+		// Read before the transaction (the years are rule data): the keys the posted entry holds in the bill register.
+		const billKeys = await this.billKeys(entry);
+		await this.register.refuseIfSeen(billKeys, { kind: 'purchaseEntry', id: entry.id });
 		const posted = await this.support
 			.inTransaction(async (context) => {
 				if ((await this.entries.claimRequestKey(body.requestKey, entry.id, context)) === 'seen') {
@@ -685,6 +746,8 @@ export class PurchaseEntriesService {
 					updatedBy: actor,
 				};
 				const version = await this.entries.save(next, entry.version, context);
+				// The bill register names the entry by its PE number from now (same transaction as the number).
+				await this.register.hold(this.holderOf(next), billKeys, context);
 				// Stock and input tax against the supplier, in this same transaction (Postings and Convert brief P1).
 				// The late-document rule: a lock holder posts into a month closed for staff; a shut month is booked on the
 				// first open day the poster accepted, the entry and its stock keeping their true dates.
@@ -719,6 +782,8 @@ export class PurchaseEntriesService {
 				return { ...next, version };
 			})
 			.catch(async (error: unknown) => {
+				// The bill taken by another document between the check above and the write: the same refusal in words.
+				await this.register.explain(error, { kind: 'purchaseEntry', id: entry.id });
 				if (error instanceof StockMovementRefusedError) {
 					throw refuse('stock_moved_meanwhile', 'Stock changed while posting. Reload and post again.');
 				}
@@ -894,6 +959,8 @@ export class PurchaseEntriesService {
 					updatedBy: actor,
 				};
 				const version = await this.entries.save(next, entry.version, context);
+				// A voided entry frees its bill in the register, in the void's own transaction: the bill can be entered again.
+				await this.register.release({ kind: 'purchaseEntry', id: entry.id }, context);
 				await this.books.purchaseEntryVoided(next, context, actor);
 				const units = describeUnits(
 					layerRows.map((layer) => ({

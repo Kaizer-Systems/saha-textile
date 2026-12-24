@@ -4,6 +4,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { BillRegisterModule } from '../purchasing/bill-register';
 import { CashMovesService } from './cash-moves.service';
 import { CashController } from './cash.controller';
 import { CashService } from './cash.service';
@@ -12,7 +13,7 @@ import { PettyService } from './petty.service';
 
 /** Cash boxes, sheets, petty expenses and staff claims (accounts brief O). */
 @Module({
-	imports: [AccountsTemplatesModule, LedgerModule, LocationsModule, OrdersSetupModule],
+	imports: [AccountsTemplatesModule, LedgerModule, LocationsModule, OrdersSetupModule, BillRegisterModule],
 	controllers: [CashController],
 	providers: [CashService, PettyService, ClaimsService, CashMovesService],
 	exports: [CashService, ClaimsService, CashMovesService],

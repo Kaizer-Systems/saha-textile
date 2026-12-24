@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { billSeenKey } from '@core/purchasing/bill-seen';
 
 import type {
 	CashChoices,
@@ -199,6 +200,9 @@ const CASH_CODES = new Set([
 
 export function cashProblemKey(message: string): { key: string; params: Record<string, string> } {
 	if (CASH_CODES.has(message)) return { key: `cash_problem_${message}`, params: {} };
+	// The supplier bill or the bill photo is already in the books as another document, named in the words.
+	const seen = billSeenKey(message);
+	if (seen) return seen;
 	if (message.startsWith('voucher_problem:role_not_mapped:'))
 		return { key: 'cash_problem_role', params: { role: message.slice('voucher_problem:role_not_mapped:'.length) } };
 	return { key: 'cash_failed', params: { code: message } };

@@ -209,6 +209,46 @@ PurchaseReturnSchema.index({ status: 1, createdAt: -1 });
 export const PurchaseReturnModel: Model<AggregateDoc> =
 	(models.PurchaseReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseReturn', PurchaseReturnSchema);
 
+/* ------------------------------------------------------------------ the register of supplier papers */
+
+/** One key of the register: which document holds it. The holder's fields are a copy, written with the claim. */
+export interface SupplierBillKeyDoc {
+	_id: string;
+	key: string;
+	holderKind: string;
+	holderId: string;
+	holderParentId: string | null;
+	holderNumber: string | null;
+	paperNumber: string;
+	claimedAt: string;
+}
+
+/**
+ * "A supplier paper is in the books once" (core `bill-register.ts`): a key is held by one document, whichever kind
+ * of document it is. Listed in `once-per.ts`.
+ */
+export const SUPPLIER_BILL_KEY = { key: { key: 1 } } as const;
+
+const SupplierBillKeySchema = new Schema<SupplierBillKeyDoc>(
+	{
+		_id: { type: String, required: true },
+		key: { type: String, required: true },
+		holderKind: { type: String, required: true },
+		holderId: { type: String, required: true },
+		holderParentId: { type: String, default: null },
+		holderNumber: { type: String, default: null },
+		paperNumber: { type: String, default: '' },
+		claimedAt: { type: String, required: true },
+	},
+	{ versionKey: false, timestamps: false, collection: COLLECTION_NAMES.SupplierBillKey },
+);
+SupplierBillKeySchema.index(SUPPLIER_BILL_KEY.key, { unique: true });
+SupplierBillKeySchema.index({ holderKind: 1, holderId: 1 });
+
+export const SupplierBillKeyModel: Model<SupplierBillKeyDoc> =
+	(models.SupplierBillKey as Model<SupplierBillKeyDoc>) ??
+	model<SupplierBillKeyDoc>('SupplierBillKey', SupplierBillKeySchema);
+
 /* ------------------------------------------------------------------ stock */
 
 const StockHoldSchema = new Schema<AggregateDoc>(

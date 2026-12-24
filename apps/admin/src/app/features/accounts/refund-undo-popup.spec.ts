@@ -12,7 +12,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 
 import { RefundUndoPopup } from './refund-undo-popup';
 
-import type { CreditNote, Ledger } from '@saha-textile/contracts';
+import type { CreditNoteView, Ledger } from '@saha-textile/contracts';
 
 /** B7-ED5 (brief "Refunds, fees and draft entries", round 7): Reverse this refund, as drawn on CN/25-26/000002. */
 
@@ -29,6 +29,8 @@ const note = (patch: Record<string, unknown> = {}) =>
 		sgstINR: 59.53,
 		igstINR: 0,
 		totalINR: 2_500,
+		refundableINR: 0,
+		refundedINR: 2_500,
 		refund: {
 			status: 'paid',
 			paidAt: '2025-06-18T05:30:00.000Z',
@@ -37,7 +39,7 @@ const note = (patch: Record<string, unknown> = {}) =>
 			voucherId: 'jv_62',
 		},
 		...patch,
-	}) as unknown as CreditNote;
+	}) as unknown as CreditNoteView;
 const checks = (patch: Record<string, unknown> = {}) => ({
 	on: '2026-12-22',
 	paid: true,

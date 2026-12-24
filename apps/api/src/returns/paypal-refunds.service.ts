@@ -14,9 +14,11 @@ import {
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
+	gaveBackINR,
 	ledgerClass,
 	type LocationRepository,
 	type MoneyLandingRepository,
+	noteGaveBack,
 	type OrderPaymentRepository,
 	paypalRefundDifference,
 	paypalRefundPosting,
@@ -220,9 +222,19 @@ export class PaypalRefundsService {
 			const note = await this.notes.get(against.id);
 			if (!note || note.orderId !== order.id || note.status !== 'issued') throw refuse('paypal_refund_not_open');
 			const due = note.refund?.status === 'due';
-			if (!due && note.refund?.method !== 'wallet') throw refuse('paypal_refund_not_open');
+			const wallet = note.refund?.method === 'wallet' ? note.refund : null;
+			if (!due && !wallet) throw refuse('paypal_refund_not_open');
+			// What this note's refund may give back now, or what it really gave to the wallet: a note first lowers what the
+			// order owes, so either can be less than its total. A refund saved before that was kept names its amount.
+			const back = noteGaveBack(wallet);
+			const owedINR = due
+				? await this.creditNotes.refundableINR(note)
+				: back
+					? gaveBackINR(back, ['wallet'])
+					: (wallet?.amount ?? note.totalINR);
+			if (owedINR <= 0) throw refuse('credit_note_refund_nothing_received');
 			return {
-				owedINR: note.totalINR,
+				owedINR,
 				number: note.number,
 				locationId: note.locationId,
 				fromWallet: !due,
@@ -242,7 +254,14 @@ export class PaypalRefundsService {
 						wallet: null,
 						buyerAsked: null,
 					};
-					await this.creditNotes.paidElsewhere(note, refund, by, new Date(record.createdAt), context);
+					await this.creditNotes.paidElsewhere(
+						note,
+						refund,
+						{ way: 'paypal', amountINR: record.owedINR },
+						by,
+						new Date(record.createdAt),
+						context,
+					);
 				},
 			};
 		}

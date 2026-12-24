@@ -24,6 +24,7 @@ import { fillNewsletterConfirmTemplateId } from '../migrations/newsletter-confir
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
+import { keepWhatCreditNoteRefundsGaveBack } from '../migrations/credit-note-gave-back';
 import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
 import { cancelVouchersOfReversedPayments } from '../migrations/payment-vouchers-of-reversed-payments';
@@ -713,5 +714,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payment vouchers (24 Dec 2026): a supplier’s payment reversed on the purchase entry’s page left the voucher issued with it saying "Paid", so it stayed on the voucher list and in the year’s TDS total, and could not be cancelled afterwards. This step cancels each such voucher with the day, the person and the reason of its payment’s reversal; the payment, the bill, its TDS and the books were put right by the reversal and are not touched. A voucher whose entry was reversed by itself on Accounts › Vouchers while its bill still shows the payment is only named, for a person to cancel on its own page. No month changes. Safe to run twice: a cancelled voucher is left alone',
 		half: 'expand',
 		up: () => cancelVouchersOfReversedPayments(),
+	},
+	{
+		id: '0115-what-credit-note-refunds-gave-back',
+		description:
+			'Credit notes (24 Dec 2026): a credit note first lowers what its order owes, so its refund may give back less than the note’s total. Readers counted the total: a second return on the order was refused its refund, and "The buyer returned the money" put more into the bank than had left it. A refund keeps what it really gave back now, by way, and every reader counts that. This step fills it for the refunds settled before, from their own entries: the rupees each took from Customers, and a part set off as it is written on the refund. A note kept on a business buyer’s account is filled where nobody ever paid on its order, or where the order was fully paid before its only note. Where the documents do not prove the amount the note is named for a person and is still read by its total. No money, voucher, note or month changes. Safe to run twice: a refund that has its amount is left alone',
+		half: 'expand',
+		up: () => keepWhatCreditNoteRefundsGaveBack(),
 	},
 ];

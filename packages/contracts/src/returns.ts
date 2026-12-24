@@ -198,8 +198,43 @@ export const CreditNoteRefundClaim = z.object({
 });
 export type CreditNoteRefundClaim = z.infer<typeof CreditNoteRefundClaim>;
 
+/**
+ * The ways a credit note's money can really go back: through a gateway or card machine, by UPI, bank transfer or cash
+ * from our own ledgers, to the shop wallet or the gift cards it came from, by staff inside PayPal (`paypal`), taken by a
+ * lost dispute (`dispute`), set off against the business account's other invoices (`set_off`), or kept on the business
+ * buyer's own account (`account`).
+ */
+export const CreditNoteBackWay = z.enum([
+	'gateway',
+	'card_machine',
+	'upi',
+	'bank_transfer',
+	'cash',
+	'wallet',
+	'gift_card',
+	'paypal',
+	'dispute',
+	'set_off',
+	'account',
+]);
+export type CreditNoteBackWay = z.infer<typeof CreditNoteBackWay>;
+
+/** One way a credit note's refund went, and the rupees that went back by it. */
+export const CreditNoteGaveBack = z.object({ way: CreditNoteBackWay, amountINR: z.number().positive() });
+export type CreditNoteGaveBack = z.infer<typeof CreditNoteGaveBack>;
+
 export const CreditNoteRefund = z.object({
 	status: z.enum(['due', 'paid', 'kept']),
+	/**
+	 * What this note's refund really gave back so far, by way, each way once. A note first lowers what its order owes, so
+	 * a refund may give back less than the note's total; this, never the total, is what every reader counts (the order
+	 * money rule, a later refund, an undo, a PayPal record, the business account). It never counts the PayPal mark-up
+	 * (`markupINR`), which is paid on top of the note. Written by one place only (`ReturnsService.saveRefund`), in the
+	 * transaction that moves the money; empty or left out while nothing has gone back. A settled refund without it was
+	 * saved before the amount was kept and its documents do not prove it (release step 0115 lists those): then the note
+	 * is read by its total.
+	 */
+	gaveBack: z.array(CreditNoteGaveBack).optional(),
 	paidAt: IsoDateTime.nullable().default(null),
 	paidBy: Id.nullable().default(null),
 	/**
@@ -388,6 +423,18 @@ export const CreditNote = z.object({
 	issuedBy: Id.nullable().default(null),
 });
 export type CreditNote = z.infer<typeof CreditNote>;
+
+/**
+ * One credit note as its page opens it. Both figures are worked out at each read and never stored: a note first lowers
+ * what its order owes, so its refund can be less than its total, or nothing.
+ */
+export const CreditNoteView = CreditNote.extend({
+	/** What its refund may give back now, by the order money rule; 0 when no refund is open. */
+	refundableINR: z.number().nonnegative(),
+	/** What a settled refund gave back (its total for a refund saved before the amount was kept); 0 while it is due. */
+	refundedINR: z.number().nonnegative(),
+});
+export type CreditNoteView = z.infer<typeof CreditNoteView>;
 
 /** A draft's changes before Issue: fewer pieces on a line, or none (the line leaves the note). */
 export const CreditNoteDraftWrite = z.object({

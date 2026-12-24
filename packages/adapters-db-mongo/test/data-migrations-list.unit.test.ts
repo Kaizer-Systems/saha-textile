@@ -233,6 +233,9 @@ vi.mock('../src/migrations/recurring-entries-stuck', () => ({
 vi.mock('../src/migrations/payment-vouchers-of-reversed-payments', () => ({
 	cancelVouchersOfReversedPayments: step('cancelVouchersOfReversedPayments'),
 }));
+vi.mock('../src/migrations/credit-note-gave-back', () => ({
+	keepWhatCreditNoteRefundsGaveBack: step('keepWhatCreditNoteRefundsGaveBack'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -325,6 +328,7 @@ describe('the release data migrations list', () => {
 			'remakeInsightsRows',
 			'moveStuckRecurringEntriesOn',
 			'cancelVouchersOfReversedPayments',
+			'keepWhatCreditNoteRefundsGaveBack',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

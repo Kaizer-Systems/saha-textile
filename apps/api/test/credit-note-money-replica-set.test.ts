@@ -1,0 +1,417 @@
+import {
+	CreditNoteModel,
+	MongoAdminOrderRepository,
+	MongoCreditNoteRepository,
+	MongoOrderPaymentRepository,
+	MongoRefundVoucherRepository,
+	MongoTransactionManager,
+	OrderModel,
+	PaymentModel,
+	RefundVoucherModel,
+	buildMongoConfig,
+	connectMongo,
+	disconnectMongo,
+	getMongoose,
+} from '@saha-textile/adapters-db-mongo';
+import { CreditNote, Order, type OrderPayment, OrderSettings, TaxInvoice } from '@saha-textile/contracts';
+import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { ReturnsService } from '../src/returns/returns.service';
+
+/**
+ * What credit notes really gave back, on the real replica set: the orders, payments and credit notes are the Mongo
+ * repositories with their transactions, the order money rule is the service's own, and the books, the business account
+ * and the wallet are counted stand-ins, so every rupee that moves is seen.
+ *
+ * One order of ₹14,040 (three pieces of ₹4,680) of which ₹12,040 was received.
+ *
+ *   bash .claude/audit-verdict-23dec/dbtest.sh <database> pnpm --filter @saha-textile/api exec vitest run test/credit-note-money-replica-set.test.ts
+ */
+function hasMongoEnv(): boolean {
+	if (process.env.RUN_DB_IT !== '1') return false;
+	try {
+		buildMongoConfig();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+const NOW = new Date('2026-12-24T05:00:00.000Z');
+const address = {
+	fullName: 'Ananya Das',
+	line1: '10 Sample Street',
+	city: 'Kolkata',
+	state: 'West Bengal',
+	postalCode: '700016',
+	country: 'IN',
+};
+const line = (lineId: string) => ({
+	lineId,
+	productId: `p_${lineId}`,
+	title: { en: 'Banarasi Silk Saree' },
+	sku: `BAN-${lineId}`,
+	quantity: 1,
+	unitPriceINR: 4_680,
+	unitPricePaid: 4_680,
+	lineTotalINR: 4_680,
+	lineTotalPaid: 4_680,
+});
+const makeOrder = (over: Record<string, unknown> = {}) =>
+	Order.parse({
+		id: 'ord_1',
+		orderNumber: 'ST-2612-000101',
+		currency: 'INR',
+		lines: [line('a'), line('b'), line('c')],
+		subtotalINR: 14_040,
+		subtotalPaid: 14_040,
+		totalINR: 14_040,
+		totalPaid: 14_040,
+		status: 'delivered',
+		paymentStatus: 'part_paid',
+		channel: 'admin',
+		buyer: { kind: 'person', customerId: 'cus_1', name: 'Ananya Das' },
+		addresses: { billing: address, delivery: address },
+		shipsFromLocationId: 'loc_bar',
+		balance: {
+			goodsINR: 14_040,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 14_040,
+			paidINR: 12_040,
+			dueINR: 2_000,
+			paidAheadINR: 0,
+		},
+		createdAt: '2026-12-20T05:00:00.000Z',
+		...over,
+	});
+const payment = (id: string, amountINR: number, over: Partial<OrderPayment> = {}): OrderPayment =>
+	({
+		id,
+		orderId: 'ord_1',
+		method: 'bankTransfer',
+		state: 'received',
+		amountINR,
+		currency: 'INR',
+		amount: amountINR,
+		reference: `REF-${id}`,
+		gateway: null,
+		paypal: null,
+		collector: null,
+		collectedBy: null,
+		receivedOn: '2026-12-20',
+		receiptNumber: `RC/26-27/${id}`,
+		note: null,
+		proofMediaId: null,
+		recordedBy: 'adm_1',
+		recordedAt: '2026-12-20T05:00:00.000Z',
+		...over,
+	}) as OrderPayment;
+const INVOICE = TaxInvoice.parse({
+	id: 'ti_1',
+	number: 'TI/26-27/000145',
+	date: '2026-12-21',
+	gstRegistrationId: 'reg_wb',
+	gstin: '19DBYPS6736R1ZZ',
+	locationId: 'loc_bar',
+	orderId: 'ord_1',
+	orderNumber: 'ST-2612-000101',
+	shipmentId: 'shp_1',
+	seller: { name: 'K.R. Marketing', gstin: '19DBYPS6736R1ZZ', address: 'Barasat', stateCode: '19' },
+	buyer: { name: 'Ananya Das', gstin: null, address: 'Kolkata', stateCode: '19' },
+	placeOfSupply: '19',
+	interState: false,
+	lines: ['a', 'b', 'c'].map((lineId) => ({
+		lineId,
+		sku: `BAN-${lineId}`,
+		title: 'Banarasi Silk Saree',
+		hsn: '5007',
+		quantity: 1,
+		unitPriceINR: 4_680,
+		ratePercent: 5,
+		taxableINR: 4_457.14,
+		cgstINR: 111.43,
+		sgstINR: 111.43,
+		totalINR: 4_680,
+	})),
+	shippingINR: 0,
+	taxableINR: 13_371.42,
+	cgstINR: 334.29,
+	sgstINR: 334.29,
+	igstINR: 0,
+	roundOffINR: 0,
+	totalINR: 14_040,
+	createdAt: '2026-12-21T10:00:00.000Z',
+});
+/** An issued credit note for one piece, its refund due. */
+const noteFor = (id: string, lineId: string, over: Record<string, unknown> = {}) =>
+	CreditNote.parse({
+		id,
+		number: `CN/26-27/${id}`,
+		status: 'issued',
+		kind: 'goods_returned',
+		date: '2026-12-23',
+		invoiceId: 'ti_1',
+		invoiceNumber: 'TI/26-27/000145',
+		invoiceDate: '2026-12-21',
+		gstRegistrationId: 'reg_wb',
+		gstin: '19DBYPS6736R1ZZ',
+		locationId: 'loc_bar',
+		orderId: 'ord_1',
+		orderNumber: 'ST-2612-000101',
+		buyer: { name: 'Ananya Das', gstin: null, address: 'Kolkata', stateCode: '19' },
+		placeOfSupply: '19',
+		interState: false,
+		reason: 'Damaged on arrival',
+		refundTo: 'original_payment',
+		lines: [
+			{
+				lineId,
+				sku: `BAN-${lineId}`,
+				title: 'Banarasi Silk Saree',
+				hsn: '5007',
+				quantity: 1,
+				unitPriceINR: 4_680,
+				ratePercent: 5,
+				taxableINR: 4_457.14,
+				cgstINR: 111.43,
+				sgstINR: 111.43,
+				totalINR: 4_680,
+			},
+		],
+		taxableINR: 4_457.14,
+		cgstINR: 111.43,
+		sgstINR: 111.43,
+		igstINR: 0,
+		roundOffINR: 0,
+		totalINR: 4_680,
+		deadline: '2027-11-30',
+		refund: { status: 'due' },
+		createdAt: '2026-12-23T05:00:00.000Z',
+		issuedAt: '2026-12-23T05:00:00.000Z',
+		...over,
+	});
+const byHand = (reference: string) =>
+	({ how: 'by_hand', method: 'bank_transfer', ledgerId: 'led_hdfc', reference }) as const;
+
+type Line = { ledger: { role?: string; id?: string }; debitPaise?: number; creditPaise?: number };
+type Entry = { idempotencyKey: string; lines: Line[]; source: { type: string } };
+
+describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on the replica set', () => {
+	const orders = new MongoAdminOrderRepository();
+	const payments = new MongoOrderPaymentRepository();
+	const vouchers = new MongoRefundVoucherRepository();
+	const notes = new MongoCreditNoteRepository();
+	const tx = new MongoTransactionManager();
+	const models = [OrderModel, PaymentModel, RefundVoucherModel, CreditNoteModel] as unknown as Array<{
+		deleteMany(filter: object): Promise<unknown>;
+		syncIndexes(): Promise<unknown>;
+	}>;
+
+	let books: Map<string, Entry>;
+	let account: { kind: string; amountINR: number; documentId: string }[];
+	let numbers: number;
+
+	/** One API copy: its own services on the shared database. */
+	function copy() {
+		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
+			orders,
+			payments,
+			{ listByOrder: async () => [] },
+			{ listByOrder: async () => [], courierNames: async () => [], save: async (s: unknown) => s },
+			{ get: async () => OrderSettings.parse({}) },
+			{ findById: async () => null },
+			{ balance: async () => 0, append: async () => undefined, list: async () => ({ rows: [] }) },
+			NOT_CONNECTED_EINVOICE,
+			NOT_CONNECTED_EWAYBILL,
+			{ childNumber: async () => 'x', issue: async () => 'y' },
+			{ check: async (input: object) => input },
+			tx,
+			{ release: async () => undefined, sell: async () => new Map() },
+			...Array<null>(10).fill(null),
+			{ listForOrder: async () => [] },
+			...Array<null>(6).fill(null),
+			vouchers,
+			null,
+			null,
+			null,
+			notes,
+		);
+		const ledger = {
+			// The books keep one entry per key, as the ledger's own idempotency key does.
+			post: async (entry: Entry) => {
+				if (!books.has(entry.idempotencyKey)) books.set(entry.idempotencyKey, entry);
+				return { id: `jv_${entry.idempotencyKey}`, number: 'JV/1' };
+			},
+			reverseForDocument: async (id: string) => ({ id: `rev_${id}`, number: 'JV/2' }),
+			ensureRoleLedger: async (role: string) => `led_${role}`,
+			entryHolds: async (ids: string[]) => ({
+				numbers: ids.map(() => 'JV/1'),
+				bankMatched: false,
+				cashSheetClosed: false,
+			}),
+			dayOpenFor: async () => true,
+			nameOf: async () => 'Owner',
+			isSuperAdmin: async () => true,
+			chart: async () => ({
+				ledgers: [{ id: 'led_hdfc', groupId: 'g_bank' }],
+				groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
+			}),
+		};
+		const returns = new (ReturnsService as unknown as new (...parts: unknown[]) => ReturnsService)(
+			orders,
+			{ listByOrder: async () => [] },
+			{ listForOrder: async () => [INVOICE], get: async () => INVOICE },
+			{ get: async () => null, listForOrder: async () => [], save: async () => undefined },
+			notes,
+			{ insert: async () => undefined, listForOrder: async () => [] },
+			{ move: async () => ({ ledgerId: 'l' }), consumeLayer: async () => undefined },
+			{ createLayer: async (layer: object) => layer },
+			{ save: async () => undefined, findById: async () => null },
+			{ listForProduct: async () => [{ id: 'v', isBaseVariant: true }] },
+			{ get: async () => null },
+			{ list: async () => [] },
+			{ list: async () => [] },
+			{ append: async () => undefined },
+			tx,
+			{ issue: async () => `CN/26-27/${++numbers}` },
+			ledger,
+			payments,
+			{ append: async (entry: (typeof account)[number]) => (account.push(entry), entry) },
+			vouchers,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			admin,
+		);
+		return { admin, returns };
+	}
+
+	const refundOf = async (id: string) => (await notes.get(id))?.refund;
+	const balance = async () => (await orders.findById('ord_1'))?.balance;
+	/** What an entry moved out of the customers' ledger (its debit there), in rupees. */
+	const settled = (key: string) =>
+		(books.get(key)?.lines.find((l) => l.ledger.role === 'debtors_control')?.debitPaise ?? 0) / 100;
+
+	beforeAll(async () => {
+		await connectMongo();
+		await getMongoose().connection.db?.dropDatabase();
+		await Promise.all(models.map((model) => model.syncIndexes()));
+	}, 180_000);
+
+	beforeEach(async () => {
+		await Promise.all(models.map((model) => model.deleteMany({})));
+		books = new Map();
+		account = [];
+		numbers = 0;
+		await orders.create(makeOrder(), null);
+		await payments.save(payment('pay_1', 12_040));
+	});
+
+	afterAll(async () => {
+		await getMongoose().connection.db?.dropDatabase();
+		await disconnectMongo();
+	}, 180_000);
+
+	it('a second return gives back its whole note: the first gave back only what was over', async () => {
+		await notes.insert(noteFor('cn_1', 'a'));
+		// The note's page names what its refund may give back, then what it gave back, never the note's ₹4,680.
+		expect(await copy().returns.creditNoteView('cn_1')).toMatchObject({ refundableINR: 2_680, refundedINR: 0 });
+		await copy().returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW);
+		expect(await copy().returns.creditNoteView('cn_1')).toMatchObject({ refundableINR: 0, refundedINR: 2_680 });
+		expect(settled('creditNoteRefund:cn_1')).toBe(2_680);
+		expect(await refundOf('cn_1')).toMatchObject({
+			status: 'paid',
+			gaveBack: [{ way: 'bank_transfer', amountINR: 2_680 }],
+		});
+		expect(await balance()).toMatchObject({ refundedINR: 2_680, dueINR: 0, paidAheadINR: 0 });
+
+		await notes.insert(noteFor('cn_2', 'b'));
+		await copy().returns.refund('cn_2', byHand('UTR-0002'), 'adm_1', NOW);
+		expect(settled('creditNoteRefund:cn_2')).toBe(4_680);
+		expect(await balance()).toMatchObject({ creditedINR: 9_360, refundedINR: 7_360, dueINR: 0, paidAheadINR: 0 });
+	});
+
+	it('Refund now pressed twice at once gives one refund, and the note says it once', async () => {
+		await notes.insert(noteFor('cn_1', 'a'));
+		const pressed = await raceAtOnce(2, () => copy().returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW));
+		expect(pressed.filter((result) => result.ok)).toHaveLength(1);
+		expect(books.size).toBe(1);
+		expect((await refundOf('cn_1'))?.gaveBack).toEqual([{ way: 'bank_transfer', amountINR: 2_680 }]);
+	});
+
+	it('"The buyer returned the money" records what went out, and the same amount is due again', async () => {
+		await OrderModel.deleteMany({});
+		await orders.create(makeOrder({ buyer: { kind: 'business', businessId: 'biz_1', name: 'Das Sarees' } }), null);
+		await notes.insert(noteFor('cn_1', 'a'));
+		const { returns } = copy();
+		await returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW);
+		expect(await returns.refundUndoChecks('cn_1', '2026-12-24', NOW)).toMatchObject({
+			amountINR: 2_680,
+			offered: ['never_left', 'came_back'],
+		});
+		await returns.undoRefund(
+			'cn_1',
+			{
+				how: 'came_back',
+				on: '2026-12-24',
+				ledgerId: 'led_hdfc',
+				reference: 'UTR-0003',
+				reason: 'Wrong account',
+			},
+			'adm_1',
+			NOW,
+		);
+		const back = books.get('creditNoteRefund:cn_1:back~1');
+		expect(back?.lines).toEqual([
+			expect.objectContaining({ ledger: { id: 'led_hdfc' }, debitPaise: 268_000 }),
+			expect.objectContaining({ ledger: { role: 'debtors_control' }, creditPaise: 268_000 }),
+		]);
+		expect(await refundOf('cn_1')).toMatchObject({
+			status: 'due',
+			gaveBack: [],
+			undone: [{ how: 'came_back', amountINR: 2_680 }],
+		});
+		// The business account ends where it began, and the same ₹2,680 can go back again.
+		expect(account.map((entry) => entry.amountINR)).toEqual([2_680, -2_680]);
+		expect(await balance()).toMatchObject({ refundedINR: 0, onItsWayINR: 2_680 });
+		await returns.refund('cn_1', byHand('UTR-0004'), 'adm_1', NOW);
+		expect(settled('creditNoteRefund:cn_1~1')).toBe(2_680);
+	});
+
+	it('a note kept on a business account says what stood there, and nothing on an order nobody paid', async () => {
+		const kept = async (id: string) => {
+			await notes.insert(
+				noteFor(id, 'a', {
+					status: 'draft',
+					number: null,
+					refund: null,
+					issuedAt: null,
+					refundTo: 'customer_account',
+				}),
+			);
+			return copy().returns.issue(id, 0, 'adm_1', NOW);
+		};
+		await OrderModel.deleteMany({});
+		await orders.create(makeOrder({ buyer: { kind: 'business', businessId: 'biz_1', name: 'Das Sarees' } }), null);
+		expect((await kept('cn_1')).refund).toMatchObject({
+			status: 'kept',
+			gaveBack: [{ way: 'account', amountINR: 2_680 }],
+		});
+		expect(await balance()).toMatchObject({ refundedINR: 2_680, dueINR: 0 });
+		await CreditNoteModel.deleteMany({});
+		await PaymentModel.deleteMany({});
+		expect((await kept('cn_2')).refund).toMatchObject({ status: 'kept', gaveBack: [] });
+		// Money that comes in afterwards is the buyer's, never taken for the note's.
+		await payments.save(payment('pay_1', 14_040));
+		await tx.withTransaction((context) => copy().admin.moneyMoved('ord_1', context, NOW));
+		expect(await balance()).toMatchObject({ refundedINR: 0, paidAheadINR: 4_680 });
+	});
+});

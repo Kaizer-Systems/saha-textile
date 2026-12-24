@@ -271,7 +271,12 @@ function setup(options: Options = {}) {
 				],
 			}),
 		} as never,
-		{ listByOrder: async () => options.payments ?? [] } as never,
+		{
+			listByOrder: async () => options.payments ?? [],
+			save: async () => undefined,
+			claimRefund: async () => true,
+			releaseRefund: async () => undefined,
+		} as never,
 		{ append: async (entry: (typeof entries)[number]) => (entries.push(entry), entry) } as never,
 		{ listForOrder: async () => options.refunds ?? [] } as never,
 		options.gateway === null
@@ -354,7 +359,14 @@ describe('a credit note refunded outside Refund now (W11, review B9)', () => {
 			wallet: null,
 			buyerAsked: null,
 		};
-		const saved = await made.service.paidElsewhere(draft, refund, 'adm_1', NOW, {} as never);
+		const saved = await made.service.paidElsewhere(
+			draft,
+			refund,
+			{ way: 'paypal', amountINR: draft.totalINR },
+			'adm_1',
+			NOW,
+			{} as never,
+		);
 		expect(saved.refund).toMatchObject({ method: 'paypal', reference: '8AB12345CD678901E' });
 		expect(made.entries.at(-1)).toMatchObject({ kind: 'refund', amountINR: draft.totalINR });
 		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('refunded');
@@ -362,6 +374,7 @@ describe('a credit note refunded outside Refund now (W11, review B9)', () => {
 		const gone = await made.service.paidElsewhere(
 			{ ...saved, returnId: 'ret_gone' },
 			refund,
+			{ way: 'paypal', amountINR: draft.totalINR },
 			null,
 			NOW,
 			{} as never,
@@ -370,7 +383,14 @@ describe('a credit note refunded outside Refund now (W11, review B9)', () => {
 		// A note not from a return, on a person's order: no account, no return.
 		const plain = setup({ delivered: null });
 		const note = await plain.service.undelivered('ord_1', 'shp_1', null, NOW);
-		await plain.service.paidElsewhere(note, refund, null, NOW, {} as never);
+		await plain.service.paidElsewhere(
+			note,
+			refund,
+			{ way: 'paypal', amountINR: note.totalINR },
+			null,
+			NOW,
+			{} as never,
+		);
 		expect(plain.entries).toEqual([]);
 	});
 });
@@ -1007,7 +1027,7 @@ describe('issuing a credit note (B4 → B5)', () => {
 });
 
 describe('undoing an issued credit note (B8, B9)', () => {
-	const superAdmin = { userId: 'adm_super' } as never;
+	const superAdmin = { userId: 'adm_super', permissions: [] } as never;
 
 	it('says why it may be cancelled, and refuses someone who isn’t a super admin', async () => {
 		const made = setup({
@@ -1021,7 +1041,12 @@ describe('undoing an issued credit note (B8, B9)', () => {
 			month: '2026-11',
 		});
 		await expect(
-			made.service.cancel(draft.id, { reason: 'Wrong invoice' }, { userId: 'adm_1' } as never, NOW),
+			made.service.cancel(
+				draft.id,
+				{ reason: 'Wrong invoice' },
+				{ userId: 'adm_1', permissions: [] } as never,
+				NOW,
+			),
 		).rejects.toBeInstanceOf(ForbiddenException);
 		await expect(made.service.cancel(draft.id, { reason: 'Wrong invoice' }, superAdmin, NOW)).rejects.toThrow(
 			'credit_note_cancel_refused',
@@ -1249,7 +1274,12 @@ describe('Refund now (B5)', () => {
 		const saved: unknown[] = [];
 		Object.assign(made.service, {
 			giftCards,
-			payments: { listByOrder: async () => payments, save: async (p: unknown) => (saved.push(p), p) },
+			payments: {
+				listByOrder: async () => payments,
+				save: async (p: unknown) => (saved.push(p), p),
+				claimRefund: async () => true,
+				releaseRefund: async () => undefined,
+			},
 		});
 		return { giftCards, saved };
 	};
@@ -2203,7 +2233,7 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 });
 
 describe('input tax on written-off pieces (D9) and a business buyer’s account', () => {
-	const superAdmin = { userId: 'adm_super' } as never;
+	const superAdmin = { userId: 'adm_super', permissions: [] } as never;
 	const keys = (made: ReturnType<typeof setup>) => made.posted.map((p) => p.source.type);
 
 	it('takes back a written-off piece’s input tax at Issue, and gives it back on Cancel or a debit note', async () => {
@@ -2270,7 +2300,7 @@ describe('input tax on written-off pieces (D9) and a business buyer’s account'
 });
 
 describe('the edit log, prints and the order’s documents (Q11, B1, B3)', () => {
-	const superAdmin = { userId: 'adm_super' } as never;
+	const superAdmin = { userId: 'adm_super', permissions: [] } as never;
 
 	it('logs each changed quantity and the reason, the system’s posting, refused cancels and prints', async () => {
 		const made = setup({ business: true });
@@ -2750,7 +2780,12 @@ describe('Refund now with one instruction per payment (brief "Refunds, fees and 
 					payment,
 				}),
 			},
-			payments: { listByOrder: async () => payments, save: async (p: unknown) => (saved.push(p), p) },
+			payments: {
+				listByOrder: async () => payments,
+				save: async (p: unknown) => (saved.push(p), p),
+				claimRefund: async () => true,
+				releaseRefund: async () => undefined,
+			},
 		});
 		const { asked, note } = await issued(made);
 		made.returns.splice(

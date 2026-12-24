@@ -554,10 +554,11 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		const returns = { refundUndoChecks: vi.fn(async () => 'checks'), undoRefund: vi.fn(async () => 'undo') };
 		const c = new CreditNotesController(returns as never, {} as never, {} as never);
 		expect(await c.refundUndoChecks('cn_2', { on: TODAY })).toBe('checks');
-		expect(returns.refundUndoChecks).toHaveBeenCalledWith('cn_2', TODAY);
-		expect(await c.undoRefund('cn_2', write(), { userId: 'adm_owner' } as never)).toBe('undo');
+		// Nobody known by the right that posts into a closed day: the undo is dated by the open days only.
+		expect(returns.refundUndoChecks).toHaveBeenCalledWith('cn_2', TODAY, expect.any(Date), false);
+		expect(await c.undoRefund('cn_2', write(), { userId: 'adm_owner', permissions: [] } as never)).toBe('undo');
 		expect(await c.undoRefund('cn_2', write(), undefined)).toBe('undo');
-		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null);
+		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null, expect.any(Date), false);
 		const perm = (m: keyof CreditNotesController) =>
 			new Reflector().get(PERMISSIONS_KEY, CreditNotesController.prototype[m]);
 		expect([perm('refundUndoChecks'), perm('undoRefund')]).toEqual([['refund.action'], ['refund.action']]);

@@ -10,7 +10,7 @@
 </div>
 <div class="modal-body theme-form theme-form-2">
 	<div class="alert alert-info py-2">
-		{{ (fromName() ? 'cn_undo_info_from' : 'cn_undo_info') | transloco: { amount: inr(n.totalINR), buyer:
+		{{ (fromName() ? 'cn_undo_info_from' : 'cn_undo_info') | transloco: { amount: inr(movedINR()), buyer:
 		n.buyer.name, day: dayShown(n.refund?.paidAt ?? ''), way: way(), from: fromName(), reference:
 		n.refund?.reference ?? '—' } }}
 	</div>
@@ -209,7 +209,7 @@
 			<i class="ri-refund-2-line"></i>
 			<div>
 				<b>{{ 'cn_undo_refund_title' | transloco }}</b>
-				<span class="d-block">{{ 'cn_undo_refund' | transloco: { amount: inr(n.totalINR) } }}</span>
+				<span class="d-block">{{ 'cn_undo_refund' | transloco: { amount: inr(movedINR()) } }}</span>
 			</div>
 		</li>
 		<li class="d-flex border-bottom gap-2 py-2">
@@ -218,9 +218,9 @@
 				<b>{{ 'counter_effect_books_title' | transloco }}</b>
 				<span class="d-block">
 					@if (how() === 'came_back') { {{ 'cn_undo_books_back' | transloco: { entry: entries(), day:
-					dayShown(day()), into: intoName(), amount: inr(n.totalINR), reference: reference().trim() || '—' }
+					dayShown(day()), into: intoName(), amount: inr(movedINR()), reference: reference().trim() || '—' }
 					}} } @else { {{ 'cn_undo_books' | transloco: { entry: entries(), day: dayShown(day()), from:
-					fromName() || '—', amount: inr(n.totalINR) } }} }
+					fromName() || '—', amount: inr(movedINR()) } }} }
 				</span>
 			</div>
 		</li>
@@ -228,14 +228,14 @@
 			<i class="ri-file-list-3-line"></i>
 			<div>
 				<b>{{ 'cn_effect_order_title' | transloco: { number: n.orderNumber } }}</b>
-				<span class="d-block">{{ 'cn_effect_order_due' | transloco: { amount: inr(n.totalINR) } }}</span>
+				<span class="d-block">{{ 'cn_effect_order_due' | transloco: { amount: inr(movedINR()) } }}</span>
 			</div>
 		</li>
 		<li class="d-flex border-bottom gap-2 py-2">
 			<i class="ri-user-line"></i>
 			<div>
 				<b>{{ 'cn_effect_customer_title' | transloco }}</b>
-				<span class="d-block">{{ 'cn_effect_customer_due' | transloco: { amount: inr(n.totalINR) } }}</span>
+				<span class="d-block">{{ 'cn_effect_customer_due' | transloco: { amount: inr(movedINR()) } }}</span>
 			</div>
 		</li>
 		<li class="d-flex border-bottom gap-2 py-2">

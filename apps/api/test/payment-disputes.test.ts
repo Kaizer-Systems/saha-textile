@@ -152,7 +152,11 @@ function setup(options: Options = {}) {
 			release: async (...args: unknown[]) => void released.push(args),
 			move: async (input: unknown) => void moves.push(input),
 		} as never,
-		{ paidElsewhere: async (...args: unknown[]) => (paid.push(args), args[0]) } as never,
+		{
+			// What a note may still give back; nothing was paid down on the order here, so all of it.
+			refundableINR: async (note: { totalINR: number }) => note.totalINR,
+			paidElsewhere: async (...args: unknown[]) => (paid.push(args), args[0]),
+		} as never,
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
 		{ gatewayClearing: async (...args: unknown[]) => (asked.push(args), options.clearing ?? null) },
 		{
@@ -440,7 +444,10 @@ describe('stage 3: the dispute ends', () => {
 			differenceINR: -300,
 		});
 		expect(made.moves[0]).toMatchObject({ kind: 'taken_back_dispute', amountINR: 3_000 });
-		expect(made.paymentsSaved[0]).toMatchObject({ id: 'pay_pp', refundedINR: 7_600 });
+		expect(made.paymentsSaved).toEqual([
+			{ claim: 'pay_pp', paise: 760_000 },
+			{ settle: 'pay_pp', paise: 760_000 },
+		]);
 		expect(made.released).toHaveLength(1);
 	});
 
@@ -456,6 +463,8 @@ describe('stage 3: the dispute ends', () => {
 		);
 		expect(lost.close).toMatchObject({ creditNoteINR: 10_600, receivableINR: 0, creditNoteId: 'cn_1' });
 		expect(back.paid[0]?.[1]).toMatchObject({ method: 'paypal', reference: 'PP-D-12345' });
+		// What the note's refund gave back is the dispute's share of it.
+		expect(back.paid[0]?.[2]).toEqual({ way: 'dispute', amountINR: 10_600 });
 		const owed = setup({ invoiced: true });
 		const second = await opened(owed);
 		const kept = await owed.service.close(
@@ -495,7 +504,10 @@ describe('stage 3: the dispute ends', () => {
 			null,
 			NOW,
 		);
-		expect(made.paymentsSaved[0]).toMatchObject({ state: 'refunded' });
+		expect(made.paymentsSaved).toEqual([
+			{ claim: 'pay_pp', paise: 1_030_000 },
+			{ settle: 'pay_pp', paise: 1_030_000 },
+		]);
 	});
 
 	it('refuses a stale save, a missing dispute, and passes other failures on', async () => {
@@ -642,7 +654,13 @@ describe('after a lost dispute: what the customer owes', () => {
 		expect(back.recoveries[0]).not.toHaveProperty('version');
 		// W17/W18 as drawn: its receipt, from the RC series, numbered when entered (as Record payment's), in the same work.
 		expect(back.recoveries[0]?.receiptNumber).toBe('RC/26-27/000501');
-		expect(made.issued).toEqual([['receipt', { tx: 1 }, NOW]]);
+		expect(made.issued).toEqual([
+			[
+				{ money: 'disputeRecovered' },
+				{ by: 'adm_1', date: '2026-12-21', holder: { kind: 'paymentDispute', id: lost.id }, locationId: null },
+				{ tx: 1 },
+			],
+		]);
 		// Wallet brief v5: what its receipt prints.
 		expect(await made.service.recoveryReceipt(lost.id, 0)).toMatchObject({
 			order: { id: 'ord_1' },
@@ -999,13 +1017,24 @@ describe('payment dispute routes', () => {
 			{
 				get:
 					(_t, name) =>
-					async (...args: unknown[]) => (calls.push([name, ...args]), name),
+					async (...args: unknown[]) => (
+						calls.push([name, ...args]),
+						name === 'listOpen'
+							? [
+									{ id: 'pdp_1', locationId: 'loc_bar' },
+									{ id: 'pdp_2', locationId: 'loc_wh' },
+								]
+							: name
+					),
 			},
 		);
 		const controller = new PaymentDisputesController(service as never, {} as never);
 		const who = { userId: 'adm_1' } as never;
 		expect(await controller.list('ord_1', who)).toBe('orderView');
-		expect(await controller.open()).toBe('listOpen');
+		// The open disputes of the locations the person may see; with no reach on the request, none.
+		const at = { reach: { see: { every: false, ids: ['loc_wh'] }, act: { every: false, ids: [] } } } as never;
+		expect(await controller.open(at)).toEqual([{ id: 'pdp_2', locationId: 'loc_wh' }]);
+		expect(await controller.open()).toEqual([]);
 		expect(await controller.record('ord_1', open, who)).toBe('open');
 		expect(await controller.confirm('pdp_1', {} as never)).toBe('confirm');
 		expect(await controller.close('pdp_1', {} as never, who)).toBe('close');
@@ -1024,7 +1053,17 @@ describe('payment dispute routes', () => {
 			'owedBy',
 		]);
 		calls.splice(-2, 2);
-		expect(calls.map((c) => c.at(-1))).toEqual([who, 'listOpen', 'adm_1', null, 'adm_1', null, who, who]);
+		expect(calls.map((c) => c.at(-1))).toEqual([
+			who,
+			'listOpen',
+			'listOpen',
+			'adm_1',
+			null,
+			'adm_1',
+			null,
+			who,
+			who,
+		]);
 		await controller.record('ord_1', open);
 		await controller.close('pdp_1', {} as never);
 		expect(calls.slice(-2).map((c) => c.at(-1))).toEqual([null, null]);

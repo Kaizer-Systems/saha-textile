@@ -295,7 +295,7 @@ export class CreditNotesController {
 	@RequirePermissions(['accounts.index', 'order.index'])
 	@ApiOperation({ operationId: 'getCreditNote', summary: 'One credit note' })
 	get(@Param('id') id: string) {
-		return this.returns.creditNote(id);
+		return this.returns.creditNoteView(id);
 	}
 
 	@AtPlace('creditNote', 'act')

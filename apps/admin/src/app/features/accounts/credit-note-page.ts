@@ -42,6 +42,7 @@ import type {
 	CreditNoteLine,
 	CreditNoteRefundSplit,
 	CreditNoteRefundWrite,
+	CreditNoteView,
 	SetOffView,
 } from '@saha-textile/contracts';
 
@@ -101,6 +102,18 @@ export class CreditNotePage {
 		enabled: !!this.id(),
 	}));
 	readonly draft = computed(() => this.note.data()?.status === 'draft');
+	/**
+	 * What the note's refund comes to, in the words and on the buttons: what it may give back now while it is due, what
+	 * it gave back once settled. The note's total can be more: the rest lowered what the order owes. A draft, or a note
+	 * no longer in force, reads by its total.
+	 */
+	readonly refundINR = computed(() => {
+		const n = this.note.data();
+		if (!n) return 0;
+		if (n.status !== 'issued' || !n.refund) return n.totalINR;
+		if (n.refund.status !== 'due') return n.refundedINR;
+		return n.debitNoteId ? n.totalINR : n.refundableINR;
+	});
 	readonly canRefund = computed(() => {
 		const n = this.note.data();
 		return (
@@ -154,6 +167,7 @@ export class CreditNotePage {
 			const voucher = this.refundVoucher.data();
 			return {
 				due: false,
+				amountINR: this.refundINR(),
 				key: this.refundFrom() ? 'cn_refund_paid_from' : 'cn_refund_paid',
 				params: {
 					day: this.dayOf(refund.paidAt),
@@ -170,6 +184,7 @@ export class CreditNotePage {
 		const voucherId = last.voucherIds[0];
 		return {
 			due: true,
+			amountINR: last.amountINR,
 			key: back ? 'cn_refund_due_back' : 'cn_refund_due_reversed',
 			params: {
 				day: this.dayOf(last.paidAt),
@@ -251,7 +266,7 @@ export class CreditNotePage {
 	readonly settingOff = computed(() => this.setOffShown() && !this.setOffView()?.blocked && this.setOffPick());
 	readonly setOffPlan = computed<SetOffPlan>(() => {
 		const view = this.setOffView();
-		return view ? planSetOff(view, this.note.data()?.totalINR ?? 0) : { offINR: 0, restINR: 0, shares: [] };
+		return view ? planSetOff(view, this.refundINR()) : { offINR: 0, restINR: 0, shares: [] };
 	});
 	/** The usual ways back show unless all of it is set off; a PayPal rest simply goes to the wallet. */
 	readonly payoutShown = computed(() => !this.settingOff() || (this.setOffPlan().restINR > 0 && !this.walletOnly()));
@@ -476,7 +491,7 @@ export class CreditNotePage {
 	}
 
 	/** B7-ED5: Reverse this refund opens its pop-up; once done the page reads the refund due again. */
-	async openReverse(note: CreditNote): Promise<void> {
+	async openReverse(note: CreditNoteView): Promise<void> {
 		const popup = this.modals.open(RefundUndoPopup, { centered: true, size: 'lg' });
 		// Round 10: "The buyer returned the money" records it into the ledger the refund was paid from unless changed.
 		await (popup.componentInstance as RefundUndoPopup).start(

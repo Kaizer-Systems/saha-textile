@@ -17,7 +17,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { CreditNotePage } from './credit-note-page';
 
-import type { CreditNote, CreditNoteRefundSplit, SetOffView } from '@saha-textile/contracts';
+import type { CreditNoteRefundSplit, CreditNoteView, SetOffView } from '@saha-textile/contracts';
 
 /** W24: a business account that owes on two invoices, the older first. */
 const owes = (patch: Partial<SetOffView> = {}): SetOffView => ({
@@ -46,7 +46,8 @@ const owes = (patch: Partial<SetOffView> = {}): SetOffView => ({
 	...patch,
 });
 
-const note = (patch: Partial<CreditNote> = {}) =>
+/** A note as its page opens it; its refund, while due, may give back all of it unless a test says less. */
+const note = (patch: Partial<CreditNoteView> = {}) =>
 	({
 		id: 'cn_1',
 		orderId: 'ord_1',
@@ -68,19 +69,21 @@ const note = (patch: Partial<CreditNote> = {}) =>
 		sgstINR: 0,
 		igstINR: 0,
 		totalINR: 0,
+		refundableINR: patch.refund?.status === 'due' ? (patch.totalINR ?? 0) : 0,
+		refundedINR: patch.refund && patch.refund.status !== 'due' ? (patch.totalINR ?? 0) : 0,
 		lines: [
 			{ lineId: 'delivery', delivery: true, ratePercent: 0 },
 			{ lineId: 'a', delivery: false, ratePercent: 5 },
 		],
 		...patch,
-	}) as unknown as CreditNote;
+	}) as unknown as CreditNoteView;
 
 function setup(
 	options: {
 		fail?: boolean;
 		checks?: Record<string, unknown>;
 		id?: string | null;
-		current?: CreditNote;
+		current?: CreditNoteView;
 		permissions?: string[];
 		/** W10: what the refund-split read answers, or 'down' when it fails. */
 		split?:
@@ -258,7 +261,7 @@ function setup(
 
 describe('a credit note’s page (B4, B5, B8, B9)', () => {
 	it('loads the note and works out what the page shows', async () => {
-		const { fixture, page } = setup();
+		const { fixture, page } = setup({ permissions: ['accounts.index', 'accounts.post', 'refund.action'] });
 		expect([page.draft(), page.goodsKind(), page.taxHeads()]).toEqual([false, true, ['CGST', 'SGST']]);
 		expect(page.history()).toEqual([]);
 		expect([page.goods(), page.inputTax()]).toEqual([[], 0]);
@@ -794,6 +797,45 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const fresh = setup({ id: null });
 		expect(fresh.page.month()).toBe('January');
 		expect([fresh.page.monthLabel('2026-11'), fresh.page.monthLabel('')]).toEqual(['November 2026', '']);
+	});
+});
+
+describe('a refund of less than the note’s total', () => {
+	/** ₹4,680 returned on an order that still owed ₹2,000: ₹2,680 can go back. */
+	const partly = (refund: unknown, patch: Partial<CreditNoteView> = {}) =>
+		note({ status: 'issued', number: 'CN/26-27/000012', totalINR: 4_680, refund: refund as never, ...patch });
+
+	it('names what can go back on the button and in the pop-up, and sets off no more than that', async () => {
+		const due = partly({ status: 'due' }, { refundableINR: 2_680 });
+		const { fixture, page } = setup({ current: due, setOff: owes() });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		await page.openRefund('refund' as never, due);
+		expect(page.refundINR()).toBe(2_680);
+		// ₹2,680 against the oldest invoice of ₹4,200, never the note’s ₹4,680 over two.
+		expect(page.setOffPlan()).toMatchObject({
+			offINR: 2_680,
+			restINR: 0,
+			shares: [{ amountINR: 2_680, leftINR: 1_520 }],
+		});
+	});
+
+	it('names what went back once it is paid, and the note’s total on a draft or a note undone', async () => {
+		const shown = async (current: CreditNoteView) => {
+			const { fixture, page } = setup({ current });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+			return [page.refundINR(), page.refundRow()?.amountINR];
+		};
+		const paid = { status: 'paid', paidAt: '2026-12-24T05:00:00.000Z', method: 'upi', reference: 'U1' };
+		expect(await shown(partly(paid, { refundedINR: 2_680 }))).toEqual([2_680, 2_680]);
+		const reversed = { status: 'due', undone: [{ how: 'never_left', amountINR: 2_680, voucherIds: [] }] };
+		expect(await shown(partly(reversed, { refundableINR: 2_680 }))).toEqual([2_680, 2_680]);
+		expect(await shown(partly({ status: 'due' }, { debitNoteId: 'dn_1', refundableINR: 0 }))).toEqual([
+			4_680,
+			undefined,
+		]);
+		expect(await shown(note({ totalINR: 4_680 }))).toEqual([4_680, undefined]);
 	});
 });
 

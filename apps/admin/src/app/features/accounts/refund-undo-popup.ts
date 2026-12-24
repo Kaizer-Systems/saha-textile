@@ -13,7 +13,7 @@ import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period
 import { rupees } from './ledger-helpers';
 
 import type { NoLedgers } from './cash-bank-ledgers';
-import type { CreditNote, CreditNoteRefundUndoChecks, Ledger } from '@saha-textile/contracts';
+import type { CreditNoteRefundUndoChecks, CreditNoteView, Ledger } from '@saha-textile/contracts';
 
 /** Today in India, `YYYY-MM-DD`. */
 const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -51,7 +51,7 @@ export class RefundUndoPopup {
 	private readonly gateway = inject(ReturnsGateway);
 	private readonly transloco = inject(TranslocoService);
 
-	readonly note = signal<CreditNote | null>(null);
+	readonly note = signal<CreditNoteView | null>(null);
 	/** The refund's own ledger ("from HDFC current") and the cash and bank ledgers money can come back into. */
 	readonly fromName = signal('');
 	readonly ledgers = signal<readonly Ledger[]>([]);
@@ -68,6 +68,8 @@ export class RefundUndoPopup {
 	readonly dayShown = (day: string): string => shortDate(day);
 	readonly inr = (value: number): string => rupees(Math.round(value * 100));
 
+	/** What this refund gave back, which is what the undo brings back: the checks' own figure. */
+	readonly movedINR = computed(() => this.checks()?.amountINR ?? this.note()?.refundedINR ?? 0);
 	readonly day = computed(() => (this.how() === 'never_left' ? istToday() : this.cameOn()));
 	/** "−₹119.06 in June 2025": the note's output tax and its month, which an undo leaves as they are. */
 	readonly taxShown = computed(() => {
@@ -107,7 +109,7 @@ export class RefundUndoPopup {
 	 * that ledger is not known it opens empty, to be picked: never quietly on the first ledger in the list.
 	 */
 	start(
-		note: CreditNote,
+		note: CreditNoteView,
 		fromName: string,
 		ledgers: readonly Ledger[],
 		fromId: string | null = null,

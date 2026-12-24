@@ -14,6 +14,7 @@ import type {
 	CreditNoteRefundUndoChecks,
 	CreditNoteRefundUndoWrite,
 	CreditNoteRefundWrite,
+	CreditNoteView,
 	DebitNote,
 	EditLogEntry,
 	OrderReturn,
@@ -70,8 +71,8 @@ export class ReturnsGateway {
 	creditNoteFromReturn(id: string): Observable<CreditNote> {
 		return this.http.post<CreditNote>(this.admin(`/returns/${encodeURIComponent(id)}/credit-note`), {});
 	}
-	creditNote(id: string): Observable<CreditNote> {
-		return this.http.get<CreditNote>(this.note(id));
+	creditNote(id: string): Observable<CreditNoteView> {
+		return this.http.get<CreditNoteView>(this.note(id));
 	}
 	saveDraft(id: string, write: CreditNoteDraftWrite): Observable<CreditNote> {
 		return this.http.put<CreditNote>(this.note(id), write);

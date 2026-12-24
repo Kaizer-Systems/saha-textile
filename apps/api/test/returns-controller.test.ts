@@ -386,6 +386,7 @@ describe('credit note routes', () => {
 	const service = new Proxy(
 		{
 			creditNote: async () => note,
+			creditNoteView: async () => note,
 			debitNoteById: async () =>
 				extraCharge ? { ...debit, kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null } : debit,
 		},

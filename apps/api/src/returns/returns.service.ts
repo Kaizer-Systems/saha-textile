@@ -10,13 +10,16 @@ import {
 	Optional,
 	ServiceUnavailableException,
 } from '@nestjs/common';
+import type { z } from 'zod';
 import {
 	type CourierClaimWrite,
 	CreditNote,
+	type CreditNoteBackWay,
 	type CreditNoteCancel,
 	type PersonsKeptCreditNotes,
 	type CreditNoteCancelChecks,
 	type CreditNoteDraftWrite,
+	type CreditNoteGaveBack,
 	type CreditNoteLine,
 	type CreditNoteRefund,
 	type CreditNoteRefundUndoChecks,
@@ -24,6 +27,7 @@ import {
 	type CreditNoteRefundPart,
 	type CreditNoteRefundSplit,
 	type CreditNoteRefundWrite,
+	type CreditNoteView,
 	DebitNote,
 	type DebitNoteWrite,
 	filingMonths,
@@ -67,7 +71,10 @@ import {
 	debitNotePosting,
 	type DebitNoteRepository,
 	deliveryShareLine,
+	fromPaise,
 	gatewayRefundReference,
+	gaveBackINR,
+	gaveBackWith,
 	type GstReturnRepository,
 	inputTaxReversalPosting,
 	type InventoryCostLayerRepository,
@@ -75,6 +82,9 @@ import {
 	ledgerClass,
 	type LedgerRepository,
 	moneyTakenBefore,
+	noteGaveBack,
+	noteLeftINR,
+	noteMovedINR,
 	noteRefundableINR,
 	piecesGoneBefore,
 	cancelsPieces,
@@ -129,6 +139,7 @@ import {
 	WALLET_NEEDS_BUYER_REQUEST,
 	walletOwner,
 	writeOffInputTax,
+	toPaise,
 } from '@saha-textile/core-domain';
 
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
@@ -231,6 +242,20 @@ const undosOf = (note: Pick<CreditNote, 'refund'>): Pick<CreditNoteRefund, 'undo
 /** How a refund went, part by part: money by hand, through a gateway, card machine or PayPal, or the rest. */
 const BY_HAND: ReadonlySet<string> = new Set(['bank_transfer', 'upi', 'cash']);
 const OUTSIDE: ReadonlySet<string> = new Set(['gateway', 'card_machine', 'paypal']);
+/** What an undo of a refund never brings back: a lost dispute's share, a set-off, and money on the buyer's account. */
+const STAYS_BACK: ReadonlySet<CreditNoteBackWay> = new Set(['dispute', 'set_off', 'account']);
+
+/**
+ * What undoing a note's refund brings back, in rupees: what the refund really gave back, less what stays. A refund saved
+ * before its amount was kept, whose documents do not prove it, is read by the note's total, as it always was.
+ */
+const undoableINR = (note: Pick<CreditNote, 'refund' | 'totalINR'>): number => {
+	const back = noteGaveBack(note.refund);
+	return back ? gaveBackINR(back.filter((one) => !STAYS_BACK.has(one.way))) : note.totalINR;
+};
+
+/** Paise given back by one way. */
+type Given = { way: CreditNoteBackWay; paise: number };
 
 /**
  * F-17 (audit, 12 Dec 2026; `DEC-CUSTOMER-CREDIT`): "kept on the customer's account" means a business buyer's own
@@ -1474,7 +1499,7 @@ export class ReturnsService {
 			const source = { type: 'creditNoteInputTax' as const, id: note.id, number };
 			await this.inputTax(lines, note.locationId, date, source, false, actorId, context);
 			await this.account(order, { id: note.id, number }, 'creditNote', -totals.totalINR, actorId, at, context);
-			const next = await this.notes.save(
+			const inForceNow = await this.notes.save(
 				CreditNote.parse({
 					...note,
 					number,
@@ -1482,13 +1507,24 @@ export class ReturnsService {
 					status: 'issued',
 					lines,
 					voucherId: voucher.id,
-					refund: { status: refundStatus },
+					refund: { status: 'due' },
 					issuedAt: at,
 					issuedBy: actorId,
 				}),
 				note.version,
 				context,
 			);
+			// Kept on the account: only the money received above what the order is now worth moves there; the rest of the
+			// note has lowered what the buyer owes on this order. Read with the note in force, in this transaction.
+			const next =
+				refundStatus === 'kept'
+					? await this.saveRefund(
+							inForceNow,
+							{ status: 'kept' },
+							[{ way: 'account', paise: toPaise(await this.refundableINR(inForceNow)) }],
+							context,
+						)
+					: inForceNow;
 			// A-58, L-06: the order's worth and what it owes follow the note in this same transaction.
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
 			// S7: the salesman's commission on the pieces that came back is taken back, in this same transaction.
@@ -1792,7 +1828,8 @@ export class ReturnsService {
 				!(await (this.giftCards as Pick<GiftCardsService, 'promoLotsWhole'>).promoLotsWhole(promo)));
 		const setOff = refund?.method === 'set_off' || (refund?.setOffINR ?? 0) > 0;
 		const debitNote = !!note.debitNoteId || note.status !== 'issued';
-		const open = paid && !debitNote && !setOff && booksOpen;
+		const movedINR = undoableINR(note);
+		const open = paid && !debitNote && !setOff && booksOpen && movedINR > 0;
 		const neverLeft =
 			open &&
 			!giftCardSpent &&
@@ -1820,7 +1857,7 @@ export class ReturnsService {
 			booksOpen,
 			offered: [...(neverLeft ? (['never_left'] as const) : []), ...(cameBack ? (['came_back'] as const) : [])],
 			entries: holds.numbers,
-			amountINR: paid ? note.totalINR : 0,
+			amountINR: paid ? movedINR : 0,
 		};
 	}
 
@@ -1879,6 +1916,7 @@ export class ReturnsService {
 			ledgerId = into.id;
 		}
 		const made = this.refundMakeup(refund);
+		const movedINR = undoableINR(note);
 		const round = refundUndos(note) + 1;
 		const at = now.toISOString();
 		const byName = actorId ? await this.ledger.nameOf(actorId) : '';
@@ -1947,12 +1985,12 @@ export class ReturnsService {
 							{
 								ledger: { id: ledgerId as string },
 								locationId: note.locationId,
-								debitPaise: Math.round(note.totalINR * 100),
+								debitPaise: toPaise(movedINR),
 							},
 							{
 								ledger: { role: 'debtors_control' },
 								locationId: note.locationId,
-								creditPaise: Math.round(note.totalINR * 100),
+								creditPaise: toPaise(movedINR),
 							},
 						],
 						source: { type: 'creditNoteRefund', id: note.id, number: note.number },
@@ -1968,36 +2006,36 @@ export class ReturnsService {
 			for (const claim of refund.claims ?? [])
 				await this.payments.releaseRefund(claim.paymentId, claim.paise, context);
 			const order = await this.order(note.orderId);
-			await this.account(order, note, 'reversal', -note.totalINR, actorId, at, context);
-			const next = await this.notes.save(
-				CreditNote.parse({
-					...note,
-					refund: {
-						status: 'due',
-						undone: [
-							...(refund.undone ?? []),
-							{
-								how: write.how,
-								on,
-								reason: write.reason,
-								at,
-								by: actorId,
-								// Kept as on this day on purpose: an undo keeps the name of who did it.
-								byName,
-								method: refund.method,
-								reference: refund.reference,
-								paidAt: refund.paidAt,
-								amountINR: note.totalINR,
-								ledgerId,
-								cameBackReference: write.how === 'came_back' ? write.reference : '',
-								voucherIds: posted.map((v) => v.id),
-								voucherNumbers: posted.map((v) => v.number),
-							},
-						],
-					},
-				}),
-				note.version,
+			await this.account(order, note, 'reversal', -movedINR, actorId, at, context);
+			const next = await this.saveRefund(
+				note,
+				{
+					status: 'due',
+					undone: [
+						...(refund.undone ?? []),
+						{
+							how: write.how,
+							on,
+							reason: write.reason,
+							at,
+							by: actorId,
+							// Kept as on this day on purpose: an undo keeps the name of who did it.
+							byName,
+							method: refund.method,
+							reference: refund.reference,
+							paidAt: refund.paidAt,
+							amountINR: movedINR,
+							ledgerId,
+							cameBackReference: write.how === 'came_back' ? write.reference : '',
+							voucherIds: posted.map((v) => v.id),
+							voucherNumbers: posted.map((v) => v.number),
+						},
+					],
+				},
+				[],
 				context,
+				// The money this refund gave back is back; what an undo never touches stays counted.
+				{ before: (noteGaveBack(refund) ?? []).filter((one) => STAYS_BACK.has(one.way)) },
 			);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
 			if (note.returnId) {
@@ -2104,6 +2142,53 @@ export class ReturnsService {
 		});
 	}
 
+	/** One credit note as its page opens it: what its refund may give back now, or what it gave back. */
+	async creditNoteView(id: string): Promise<CreditNoteView> {
+		const note = await this.creditNote(id);
+		const open = inForce(note) && (await this.refundOpen(note));
+		const settled = !open && !!note.refund && note.refund.status !== 'due';
+		return {
+			...note,
+			refundableINR: open ? await this.refundableINR(note) : 0,
+			refundedINR: settled ? noteMovedINR(note) : 0,
+		};
+	}
+
+	/**
+	 * What a note's refund may give back now (A-58): what is left of the note once its earlier parts (a part set off
+	 * against other invoices, W24) are taken away, never more than the money received above what the order is now worth.
+	 * The rest of the note has lowered what the order owes. The one order money rule says how much that is.
+	 */
+	async refundableINR(note: CreditNote): Promise<number> {
+		// F-17: a note once "kept" for a buyer with no account of ours gave nothing back, so all of it is open.
+		const left = note.refund?.status === 'due' ? noteLeftINR(note) : note.totalINR;
+		if (!this.orderMoney) return left;
+		const { money } = await this.orderMoney.moneyOf(await this.order(note.orderId));
+		return noteRefundableINR(money, left);
+	}
+
+	/**
+	 * The one place that writes what a credit note's refund gave back (`refund.gaveBack`), in the transaction that moves
+	 * the money. What goes back now is added, by its way, to what went back before (a part set off, a dispute's share).
+	 * Every reader of a refund's money reads this field: the order money rule, a later refund, the undo, a PayPal record.
+	 */
+	private saveRefund(
+		note: CreditNote,
+		refund: Omit<z.input<typeof CreditNoteRefund>, 'gaveBack'>,
+		given: readonly Given[],
+		context: TransactionContext,
+		{
+			before = noteGaveBack(note.refund) ?? [],
+			version = note.version,
+		}: { before?: readonly CreditNoteGaveBack[]; version?: number } = {},
+	): Promise<CreditNote> {
+		const gaveBack = gaveBackWith(
+			before,
+			given.map(({ way, paise }) => ({ way, amountINR: fromPaise(paise) })),
+		);
+		return this.notes.save(CreditNote.parse({ ...note, refund: { ...refund, gaveBack } }), version, context);
+	}
+
 	/**
 	 * Owner, 29 Nov: money that came through PayPal (or from the wallet) goes back to the wallet. Wallet brief Q5 A: an
 	 * order paid partly that way and partly another gets each share back where it came from, in proportion: the
@@ -2131,19 +2216,9 @@ export class ReturnsService {
 		const otherPays = paidOut.filter((p) => !refundsToGiftCard(p) && !refundsToWallet(p));
 		const sum = (list: readonly OrderPayment[]) =>
 			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
-		// A-58: only money really received above what the order is now worth can be refunded; the rest of the note has
-		// lowered what the order owes. The one order money rule says how much that is (never more than the note).
-		const money = this.orderMoney ? (await this.orderMoney.moneyOf(await this.order(note.orderId))).money : null;
-		const refundablePaise = money
-			? Math.round(noteRefundableINR(money, note.totalINR) * 100)
-			: Math.round(note.totalINR * 100);
-		// W24: a part already set off against the business account's unpaid invoices is not paid out again.
-		const afterSetOff = Math.min(
-			refundablePaise,
-			Math.round((note.totalINR - (note.refund?.setOffINR ?? 0)) * 100),
-		);
-		const keptPaise = setOffPays.length ? Math.round((afterSetOff * sum(setOffPays)) / sum(live)) : 0;
-		const totalPaise = afterSetOff - keptPaise;
+		const refundablePaise = toPaise(await this.refundableINR(note));
+		const keptPaise = setOffPays.length ? Math.round((refundablePaise * sum(setOffPays)) / sum(live)) : 0;
+		const totalPaise = refundablePaise - keptPaise;
 		const all = sum(walletPays) + sum(otherPays) + sum(giftPays);
 		const walletPaise = walletPays.length ? Math.round((totalPaise * sum(walletPays)) / all) : 0;
 		const giftPaise = giftPays.length ? Math.round((totalPaise * sum(giftPays)) / all) : 0;
@@ -2328,22 +2403,20 @@ export class ReturnsService {
 				now,
 			);
 			const all = setOffINR >= note.totalINR;
-			const next = await this.notes.save(
-				CreditNote.parse({
-					...note,
-					refund: all
-						? {
-								...note.refund,
-								status: 'kept',
-								method: 'set_off',
-								paidAt: at,
-								paidBy: actorId,
-								reference: note.number,
-								setOffINR,
-							}
-						: { ...note.refund, setOffINR },
-				}),
-				note.version,
+			const next = await this.saveRefund(
+				note,
+				all
+					? {
+							...note.refund,
+							status: 'kept',
+							method: 'set_off',
+							paidAt: at,
+							paidBy: actorId,
+							reference: note.number,
+							setOffINR,
+						}
+					: { ...note.refund, status: 'due', setOffINR },
+				[{ way: 'set_off', paise: toPaise(setOffINR) }],
 				context,
 			);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
@@ -2498,24 +2571,22 @@ export class ReturnsService {
 		// The gift card share goes back by itself (below); the rest of this is the wallet's and the other ways'.
 		const totalPaise = walletPaise + restPaise;
 		if (totalPaise === 0 && giftPaise > 0)
-			return this.refundToGiftCardsOnly(note, giftPays, giftPaise, actorId, now);
+			return this.refundToGiftCardsOnly(note, giftPays, giftPaise, keptPaise, actorId, now);
 		// W24: what an earlier set-off paid stays on the business account; the note's credit there already covers it.
 		const setOffINR = ((note.refund?.setOffINR ?? 0) * 100 + keptPaise) / 100;
 		if (keptPaise > 0 && totalPaise === 0)
 			return this.tx.withTransaction(async (context) => {
-				const kept = await this.notes.save(
-					CreditNote.parse({
-						...note,
-						refund: {
-							...note.refund,
-							status: 'kept',
-							method: 'set_off',
-							paidAt: now.toISOString(),
-							paidBy: actorId,
-							setOffINR,
-						},
-					}),
-					note.version,
+				const kept = await this.saveRefund(
+					note,
+					{
+						...note.refund,
+						status: 'kept',
+						method: 'set_off',
+						paidAt: now.toISOString(),
+						paidBy: actorId,
+						setOffINR,
+					},
+					[{ way: 'account', paise: keptPaise }],
 					context,
 				);
 				await this.orderMoney?.moneyMoved(note.orderId, context, now);
@@ -2531,6 +2602,7 @@ export class ReturnsService {
 				walletPaise,
 				giftPaise,
 				restPaise,
+				keptPaise,
 				setOffINR,
 			});
 		if (write.how === 'each') return this.refund(id, { how: 'wallet', buyerAsked: null }, actorId, now);
@@ -2710,37 +2782,42 @@ export class ReturnsService {
 					now,
 					context,
 				);
-			const next = await this.notes.save(
-				CreditNote.parse({
-					...note,
-					refund: {
-						// B7-ED5: the undos before this refund stay with it, and count its round.
-						...undosOf(note),
-						status: 'paid',
-						paidAt: at,
-						paidBy: actorId,
-						method: write.how === 'by_hand' ? write.method : write.how,
-						reference,
-						voucherId: voucher.id,
-						...paidBack,
-						wallet: walletVoucher
-							? {
-									amountINR: walletPaise / 100,
-									paymentId: walletPays[0]?.id as string,
-									voucherId: walletVoucher.id,
-									reference: walletReference,
-								}
-							: null,
-						...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
-						// W24: the part set off (or kept for a set-off payment's share) stays on the record.
-						...(setOffINR ? { setOffINR } : {}),
-						buyerAsked,
-						...(giftCard ? { giftCard } : {}),
-						claims: [...ownClaims, ...gatewayClaim],
-					},
-				}),
-				live.version,
+			const way = write.how === 'by_hand' ? write.method : write.how;
+			const next = await this.saveRefund(
+				note,
+				{
+					// B7-ED5: the undos before this refund stay with it, and count its round.
+					...undosOf(note),
+					status: 'paid',
+					paidAt: at,
+					paidBy: actorId,
+					method: way,
+					reference,
+					voucherId: voucher.id,
+					...paidBack,
+					wallet: walletVoucher
+						? {
+								amountINR: walletPaise / 100,
+								paymentId: walletPays[0]?.id as string,
+								voucherId: walletVoucher.id,
+								reference: walletReference,
+							}
+						: null,
+					...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
+					// W24: the part set off (or kept for a set-off payment's share) stays on the record.
+					...(setOffINR ? { setOffINR } : {}),
+					buyerAsked,
+					...(giftCard ? { giftCard } : {}),
+					claims: [...ownClaims, ...gatewayClaim],
+				},
+				[
+					{ way, paise: mainPaise },
+					{ way: 'wallet', paise: mixed ? walletPaise : 0 },
+					{ way: 'gift_card', paise: giftPaise },
+					{ way: 'account', paise: keptPaise },
+				],
 				context,
+				{ version: live.version },
 			);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
 			if (note.returnId) {
@@ -2781,10 +2858,11 @@ export class ReturnsService {
 			walletPaise: number;
 			giftPaise: number;
 			restPaise: number;
+			keptPaise: number;
 			setOffINR: number;
 		},
 	): Promise<CreditNote> {
-		const { walletPays, walletPaise, giftPays, giftPaise, restPaise, setOffINR } = share;
+		const { walletPays, walletPaise, giftPays, giftPaise, restPaise, keptPaise, setOffINR } = share;
 		const ways = new Map(write.payments.map((p) => [p.paymentId, p.way]));
 		const chart = await this.ledger.chart();
 		const at = now.toISOString();
@@ -3004,39 +3082,43 @@ export class ReturnsService {
 					context,
 				);
 			const [first] = saved as [CreditNoteRefundPart, ...CreditNoteRefundPart[]];
-			const next = await this.notes.save(
-				CreditNote.parse({
-					...note,
-					refund: {
-						// B7-ED5: the undos before this refund stay with it, and count its round.
-						...undosOf(note),
-						status: 'paid',
-						paidAt: at,
-						paidBy: actorId,
-						method: first.how,
-						reference: first.reference,
-						voucherId: first.voucherId,
-						paymentId: first.paymentId,
-						currency: first.currency ?? 'INR',
-						amount: first.amount ?? first.amountINR,
-						wallet: walletVoucher
-							? {
-									amountINR: walletPaise / 100,
-									paymentId: (walletPays[0] as OrderPayment).id,
-									voucherId: walletVoucher.id,
-									reference: walletReference,
-								}
-							: null,
-						...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
-						...(setOffINR ? { setOffINR } : {}),
-						buyerAsked,
-						...(giftCard ? { giftCard } : {}),
-						parts: saved,
-						claims,
-					},
-				}),
-				live.version,
+			const next = await this.saveRefund(
+				note,
+				{
+					// B7-ED5: the undos before this refund stay with it, and count its round.
+					...undosOf(note),
+					status: 'paid',
+					paidAt: at,
+					paidBy: actorId,
+					method: first.how,
+					reference: first.reference,
+					voucherId: first.voucherId,
+					paymentId: first.paymentId,
+					currency: first.currency ?? 'INR',
+					amount: first.amount ?? first.amountINR,
+					wallet: walletVoucher
+						? {
+								amountINR: walletPaise / 100,
+								paymentId: (walletPays[0] as OrderPayment).id,
+								voucherId: walletVoucher.id,
+								reference: walletReference,
+							}
+						: null,
+					...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
+					...(setOffINR ? { setOffINR } : {}),
+					buyerAsked,
+					...(giftCard ? { giftCard } : {}),
+					parts: saved,
+					claims,
+				},
+				[
+					...saved.map((part) => ({ way: part.how, paise: toPaise(part.amountINR) })),
+					{ way: 'wallet', paise: walletPaise },
+					{ way: 'gift_card', paise: giftPaise },
+					{ way: 'account', paise: keptPaise },
+				],
 				context,
+				{ version: live.version },
 			);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
 			if (note.returnId) {
@@ -3084,6 +3166,8 @@ export class ReturnsService {
 		note: CreditNote,
 		pays: readonly OrderPayment[],
 		giftPaise: number,
+		/** The share an earlier set-off paid, which stays on the business buyer's account. */
+		keptPaise: number,
 		actorId: string | null,
 		now: Date,
 	): Promise<CreditNote> {
@@ -3094,29 +3178,30 @@ export class ReturnsService {
 			const giftCard = await this.giftCardShare(note, pays, giftPaise, actorId, now, context);
 			await this.account(await this.order(note.orderId), note, 'refund', giftPaise / 100, actorId, at, context);
 			await this.promoBack(note, actorId, now, context);
-			const next = await this.notes.save(
-				CreditNote.parse({
-					...note,
-					refund: {
-						...note.refund,
-						status: 'paid',
-						paidAt: at,
-						paidBy: actorId,
-						method: 'gift_card',
-						reference: giftCard.reference,
-						voucherId: giftCard.voucherId,
-						// Gift card money on the note means a gift card payment behind it: the first is named.
-						paymentId: (pays[0] as OrderPayment).id,
-						currency: 'INR',
-						amount: giftPaise / 100,
-						wallet: null,
-						buyerAsked: null,
-						giftCard,
-						claims,
-						sending: null,
-					},
-				}),
-				note.version,
+			const next = await this.saveRefund(
+				note,
+				{
+					...note.refund,
+					status: 'paid',
+					paidAt: at,
+					paidBy: actorId,
+					method: 'gift_card',
+					reference: giftCard.reference,
+					voucherId: giftCard.voucherId,
+					// Gift card money on the note means a gift card payment behind it: the first is named.
+					paymentId: (pays[0] as OrderPayment).id,
+					currency: 'INR',
+					amount: giftPaise / 100,
+					wallet: null,
+					buyerAsked: null,
+					giftCard,
+					claims,
+					sending: null,
+				},
+				[
+					{ way: 'gift_card', paise: giftPaise },
+					{ way: 'account', paise: keptPaise },
+				],
 				context,
 			);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
@@ -3132,19 +3217,30 @@ export class ReturnsService {
 	/**
 	 * A credit note refunded outside its own Refund now (W11: staff refunded it inside PayPal): marked paid as given,
 	 * with the same follow-on steps as Refund now, the business account's refund and the return it came from read
-	 * Refunded, in the caller's transaction (review B9).
+	 * Refunded, in the caller's transaction (review B9). `given`: what really went back, and by which way.
 	 */
 	async paidElsewhere(
 		note: CreditNote,
 		refund: CreditNoteRefund,
+		given: Pick<CreditNoteGaveBack, 'way' | 'amountINR'>,
 		actorId: string | null,
 		now: Date,
 		context: TransactionContext,
 	): Promise<CreditNote> {
 		const order = await this.order(note.orderId);
-		await this.account(order, note, 'refund', note.totalINR, actorId, now.toISOString(), context);
+		await this.account(order, note, 'refund', given.amountINR, actorId, now.toISOString(), context);
 		await this.promoBack(note, actorId, now, context);
-		const next = await this.notes.save(CreditNote.parse({ ...note, refund }), note.version, context);
+		const next = await this.saveRefund(
+			note,
+			{
+				// The undos before this refund, and a part set off, stay with it.
+				...undosOf(note),
+				...(note.refund?.setOffINR ? { setOffINR: note.refund.setOffINR } : {}),
+				...refund,
+			},
+			[{ way: given.way, paise: toPaise(given.amountINR) }],
+			context,
+		);
 		await this.orderMoney?.moneyMoved(note.orderId, context, now);
 		if (note.returnId) {
 			const entry = await this.returns.get(note.returnId, context);

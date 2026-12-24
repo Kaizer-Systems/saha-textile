@@ -325,7 +325,8 @@ export class PaymentDisputesService {
 				owedINR,
 				walletLeftINR: record.walletHeldINR,
 				advanceINR: advance,
-				creditNoteINR: note?.totalINR ?? 0,
+				// What the note may still give back, never its total: it first lowered what the order owes.
+				creditNoteINR: note ? await this.returns.refundableINR(note) : 0,
 			}),
 		};
 	}
@@ -448,7 +449,14 @@ export class PaymentDisputesService {
 					wallet: null,
 					buyerAsked: null,
 				};
-				await this.returns.paidElsewhere(note, refund, actorId, now, context);
+				await this.returns.paidElsewhere(
+					note,
+					refund,
+					{ way: 'dispute', amountINR: split.creditNoteINR },
+					actorId,
+					now,
+					context,
+				);
 			}
 			const close = {
 				...this.blankClose(),

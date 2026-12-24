@@ -688,4 +688,72 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		expect((await AdminInviteModel.findById(inviteId).lean().exec())?.revokedAt).not.toBeNull();
 		expect(await audits('admin.invite.revoke', { entityId: inviteId })).toBe(1);
 	});
+
+	it('gives each older extra its See once when the release step runs on three copies at once, and nothing when it runs again', async () => {
+		const step = DATA_MIGRATIONS.find((one) => one.id === '0086-see-with-every-extra');
+		if (!step) throw new Error('no migration 0086');
+		const seesProducts = await role('staff', ['product.index']);
+		const aboveLevel = await role('admin', ['product.index']);
+		const [alone, byRole, byExtra, above] = await Promise.all([
+			person('staff'),
+			person('staff', seesProducts),
+			person('staff'),
+			person('staff', aboveLevel),
+		]);
+		const older = (userId: string, code: string) => ({
+			_id: `xp_${randomUUID()}`,
+			userId,
+			code,
+			givenByUserId: null,
+			givenAt: new Date(),
+		});
+		await AdminUserExtraPermissionModel.insertMany([
+			older(alone, 'product.edit'),
+			older(alone, 'product.price'),
+			// Its See is not in use, and this one left the registry: neither brings anything.
+			older(alone, 'refund.action'),
+			older(alone, 'order.retired'),
+			older(byRole, 'product.edit'),
+			older(byExtra, 'product.edit'),
+			older(byExtra, 'product.index'),
+			older(above, 'product.edit'),
+		]);
+		const held = async (userId: string) =>
+			(await AdminUserExtraPermissionModel.find({ userId, takenAwayAt: null }).lean().exec())
+				.map((row) => row.code)
+				.sort();
+		const version = async (userId: string) =>
+			(await AdminUserModel.findById(userId).lean().exec())?.permissionsVersion;
+
+		const results = await raceAtOnce(3, () => step.up());
+
+		const check = async () => {
+			expect(await held(alone)).toEqual([
+				'order.retired',
+				'product.edit',
+				'product.index',
+				'product.price',
+				'refund.action',
+			]);
+			expect(await held(byRole)).toEqual(['product.edit']);
+			expect(await held(byExtra)).toEqual(['product.edit', 'product.index']);
+			// A role above the person's level gives nothing, so the See was missing.
+			expect(await held(above)).toEqual(['product.edit', 'product.index']);
+			for (const [userId, times] of [
+				[alone, 1],
+				[byRole, 0],
+				[byExtra, 0],
+				[above, 1],
+			] as const) {
+				expect(await audits('admin.user.extra.give', { targetUserId: userId, 'metadata.by': 'release' })).toBe(
+					times,
+				);
+				expect(await version(userId)).toBe(times);
+			}
+		};
+		expect(results.filter((result) => !result.ok)).toEqual([]);
+		await check();
+		expect(await step.up()).toBe('every extra permission already has its module’s See');
+		await check();
+	});
 });

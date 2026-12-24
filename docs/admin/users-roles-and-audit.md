@@ -243,6 +243,8 @@ Migration `0043-users-and-roles-roles` adds eight starting roles by key, only wh
 
 Migration `0044-users-and-roles-people` turns a permission list held on an account into extras, writes a person's level down to their role's when they hold exactly one role, gives a staff ID to accounts that have a first name and surname, and withdraws waiting invitations that carry no role. Its result lists the accounts it left alone.
 
+Migration `0086-see-with-every-extra` gives each person who holds an extra without its module's See that See as an extra of its own, with no giver, and writes one audit row per person (`reason: see_comes_with_an_extra`, `by: release`). Nobody loses anything, and a second run writes nothing.
+
 Every release checks that an active account holds the Administrator role.
 
 ## Audit trail

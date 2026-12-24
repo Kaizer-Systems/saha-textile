@@ -7,6 +7,7 @@ import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } fr
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
 import { keepOneLoginPerEmployee } from '../migrations/employee-login-key';
+import { giveSeeWithExtras } from '../migrations/extras-with-see';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
@@ -587,6 +588,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Business Insights (24 Dec 2026): profit takes off every credit note once, with its GST and the cost of pieces that came back, from summary rows of their own, and the summaries follow a list of changed orders written with each change of an order, payment, return, note, refund voucher or dispute. Orders summarised before have no credit note rows, and an order placed long before its return or refund still shows its old figures. This step makes the summary rows of every order again, through the Insights refresh itself. Only the summaries are written, a copy that can be made again at any time: no order, payment, return, note, voucher or month changes. Safe to run twice: the same rows are written by the same ids; a run that stops half-way leaves the rest listed for the next refresh',
 		half: 'expand',
 		up: () => remakeInsightsRows(),
+	},
+	{
+		id: '0086-see-with-every-extra',
+		description:
+			'Users and Roles (24 Dec 2026): an extra permission comes with its module’s See, as a tick on a role does. An extra given alone (Edit without See) opened a page whose own list the server refused. The server gives the See with every extra; this step does the same for the extras given before. Each person who holds an extra whose module’s See neither their role nor another extra gives is given that See as an extra of its own, with no giver, and one audit row per person names the Sees given and the extras they came for. Only extras are added and the person’s permission version moves: no role, level, location or other record changes, and nobody loses anything. Safe to run twice, and with two runners at once: each See is one write on the live row the database keeps unique per person and permission, and a person already complete is not written',
+		half: 'expand',
+		up: () => giveSeeWithExtras(),
 	},
 	{
 		id: '0087-msg91-sms-template-ids',

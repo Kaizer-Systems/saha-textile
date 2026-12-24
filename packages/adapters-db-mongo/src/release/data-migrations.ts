@@ -6,6 +6,7 @@ import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
+import { approveEmailsMsg91Approved } from '../migrations/emails-approved-at-msg91';
 import { keepOneLoginPerEmployee } from '../migrations/employee-login-key';
 import { giveSeeWithExtras } from '../migrations/extras-with-see';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
@@ -610,5 +611,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'SMS templates (owner, 24 Dec 2026): the 20 SMS approved on the DLT portal on 23 Dec and added to MSG91 since get the template ID MSG91 gave them, so they can be sent; before, each of these messages failed as "Provider template id missing". The 18 MSG91 verified are marked approved; the two offers (sale, new collection) keep waiting until MSG91 verifies them, which it does only inside DLT’s hours for promotional messages. Only the ID and a waiting status are written, on the SMS rows of Settings › Notifications: an ID staff entered, a row given another DLT template and a disabled message stay as they are. The five SMS the DLT portal rejected get nothing. Safe to run twice: a row that has an ID is left alone',
 		half: 'expand',
 		up: () => fillMsg91SmsTemplateIds(),
+	},
+	{
+		id: '0094-emails-approved-at-msg91',
+		description:
+			'Email templates (owner, 24 Dec 2026: "check once before approving"): the newsletter, the newsletter confirmation and the two offer emails (sale, new collection) are marked approved. Their MSG91 templates were checked that day: approved, in use, and the same text we registered. Until now their rows still said waiting for approval, and an offer or newsletter is sent only from an approved row. Only that status is written, on the email rows of Settings › Notifications: a disabled message, a row given another template and the offers’ SMS rows stay as they are, and nothing is sent by this step. Safe to run twice: a row that is no longer waiting is left alone',
+		half: 'expand',
+		up: () => approveEmailsMsg91Approved(),
 	},
 ];

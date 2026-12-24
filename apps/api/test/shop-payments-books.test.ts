@@ -348,7 +348,7 @@ describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
 	});
 
 	it('undoes the step and flags it when the wallet credit can’t be made, so the next check tries again', async () => {
-		for (const refundVouchers of [undefined, { automatic: async () => null }]) {
+		for (const refundVouchers of [null, { automatic: async () => null }]) {
 			const h = harness({ order: makeOrder({ currency: 'USD' }), refundVouchers });
 			const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
 			h.orders.set('ord_1', { ...(h.orders.get('ord_1') as Order), status: 'cancelled' });

@@ -29,8 +29,10 @@ import {
 	decidePaymentResult,
 	expectedSettlement,
 	holdIsLive,
+	isBalanceShare,
 	isPlaceable,
-	isRequestActive,
+	moneyAllowsCancel,
+	type MoneyOn,
 	nextAttemptCheck,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
@@ -38,6 +40,8 @@ import {
 	paymentPopup,
 	type PaymentReport,
 	type PaymentRequestRepository,
+	type RecordedMoneyOn,
+	recordedMoneyOn,
 	refundEvent,
 	refundsToWallet,
 	routePaymentGateway,
@@ -84,8 +88,8 @@ import { PaymentRoutingService, gatewayRoutingOf } from '../fx/payment-routing.s
 
 const SYSTEM: Actor = { id: null, name: 'System' };
 const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
-/** A recorded payment that brought nothing: every other state is money that came in, or is on its way. */
-const NO_MONEY = new Set<OrderPayment['state']>(['void', 'failed']);
+/** The flags an attempt leaves on its order that its own final answer takes off again. */
+const UNTIL_ANSWERED = new Set(['paymentNotRecorded', 'paymentNotFinal']);
 const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** A PayPal webhook event, as far as this code reads it. */
@@ -170,6 +174,16 @@ export function ownOrderBeingPaid(orderNumber: string, coupon: string | null): C
 					{ orderNumber },
 				),
 	);
+}
+
+/** An unpaid order as it stood once every gateway had answered. */
+interface Judged {
+	order: Order;
+	/** How many payment attempts it had. */
+	attempts: number;
+	money: MoneyOn;
+	/** The attempt a gateway may have money for (`atGateway`). */
+	attemptId: string | null;
 }
 
 /** The shopper's earlier order, unpaid and with no money on its way: a newer order may take its place. */
@@ -388,9 +402,7 @@ export class ShopPaymentsService {
 
 	/** What the gateway still has to take: the order less the wallet's and gift cards' shares (in rupees and its currency). */
 	private async stillDue(order: Order): Promise<{ inr: number; amount: number }> {
-		const wallet = (await this.payments.listByOrder(order.id)).filter(
-			(p) => (p.method === 'wallet' || p.method === 'giftCard') && p.state === 'received',
-		);
+		const wallet = (await this.payments.listByOrder(order.id)).filter(isBalanceShare);
 		const inr = wallet.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
 		const own = wallet.reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
 		const total = order.currency === 'INR' ? order.totalINR : order.totalPaid;
@@ -655,6 +667,7 @@ export class ShopPaymentsService {
 				next.nextCheckAt = null;
 				if (PAID.has(decision.state)) return this.paid(next, status as PaymentReport, now);
 				if (decision.state === 'failed' || decision.state === 'cancelled') return this.unpaid(next, now);
+				await this.answeredAfterAll(await this.orders.get(next.orderId), next);
 				return this.attempts.save(next);
 			}
 		}
@@ -684,7 +697,11 @@ export class ShopPaymentsService {
 	}
 
 	private async flag(orderId: string, attemptId: string, reason: string, now: Date): Promise<void> {
-		const order = await this.orders.get(orderId);
+		await this.flagAsRead(await this.orders.get(orderId), attemptId, reason, now);
+	}
+
+	/** The flag on the order as it was read: one that changed since is left as it is. */
+	private async flagAsRead(order: Order, attemptId: string, reason: string, now: Date): Promise<void> {
 		if (order.paymentReview?.attemptId === attemptId && order.paymentReview.reason === reason) return;
 		const next: Order = { ...order, paymentReview: { attemptId, reason, at: now.toISOString() } };
 		await this.orderRepo.update(next, order.revision, undefined, metaOf(next)).catch(() => undefined);
@@ -726,10 +743,10 @@ export class ShopPaymentsService {
 		}
 	}
 
-	/** The payment is saved after all: the "paid but not recorded" flag this attempt left on its order comes off. */
-	private async recordedAfterAll(order: Order, attempt: PaymentAttempt): Promise<void> {
+	/** The attempt has its final answer after all: the flag it left on its order until then comes off. */
+	private async answeredAfterAll(order: Order, attempt: PaymentAttempt): Promise<void> {
 		const review = order.paymentReview;
-		if (review?.attemptId !== attempt.id || review.reason !== 'paymentNotRecorded') return;
+		if (review?.attemptId !== attempt.id || !UNTIL_ANSWERED.has(review.reason)) return;
 		const next: Order = { ...order, paymentReview: null };
 		await this.orderRepo.update(next, order.revision, undefined, metaOf(next)).catch(() => undefined);
 	}
@@ -852,7 +869,7 @@ export class ShopPaymentsService {
 			return saved;
 		}
 		const after = await this.orders.get(order.id);
-		await this.recordedAfterAll(after, attempt);
+		await this.answeredAfterAll(after, attempt);
 		if (placedBefore && after.paymentReview?.reason !== 'paidTwice' && (after.balance?.paidAheadINR ?? 0) > 0) {
 			await this.flag(order.id, attempt.id, 'paidTwice', now);
 		}
@@ -1113,6 +1130,7 @@ export class ShopPaymentsService {
 		// OD1: sold before the money arrived → "Sorry, it sold out" with the full refund; a payment that reached an
 		// order already cancelled → "Refund processed".
 		const after = await this.orders.get(order.id);
+		await this.answeredAfterAll(after, attempt);
 		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, now);
 		await this.notices?.send(
 			after,
@@ -1168,6 +1186,7 @@ export class ShopPaymentsService {
 		if (attempt.state === 'failed' && released.status === 'awaiting_payment') {
 			await this.notices?.send(released, ['payment_not_completed'], {}, `failed:${attempt.id}`);
 		}
+		await this.answeredAfterAll(released, attempt);
 		return saved;
 	}
 
@@ -1266,24 +1285,83 @@ export class ShopPaymentsService {
 	 * A shop order still unpaid `hours` after Pay (owner, 2026-11-27: "Cancel after 24 hours"): the gateway is asked
 	 * once more about every attempt, and a payment it has after all settles the order instead. Otherwise the order is
 	 * cancelled, reason "Not paid", and nothing is sent to the shopper; its pieces went back on sale when the hold
-	 * ended. A later payment follows OD1 (`paid`). Waits when Pay was pressed again inside the day, when the gateway
-	 * gave no answer (asked again next round), or while staff are to look at a payment on it.
+	 * ended. A later payment follows OD1 (`paid`).
+	 *
+	 * Never with money on it or on its way (core's `MoneyOn`): an order with a payment recorded waits for staff and stands on
+	 * "Customer money we hold" (one only expected, on "Needs attention"); one whose bank is still deciding is put on
+	 * "Needs attention"; one with a payment link waits until the link ends; one the gateway gave no answer for is asked
+	 * again next round. It waits too when Pay was pressed again inside the day, and while staff are to look at a payment.
 	 */
 	private async cancelUnpaid(order: Order, hours: number, cutoff: Date, now: Date): Promise<boolean> {
 		if (order.paymentReview) return false;
 		const attempts = await this.attempts.listByOrder(order.id);
 		if (attempts.some((attempt) => new Date(attempt.createdAt) > cutoff)) return false;
-		for (const attempt of attempts) {
-			// A refunded attempt's money is already settled either way.
-			if (attempt.state === 'refunded' || attempt.refund) continue;
-			if ((await this.ask(attempt, undefined, now)).unanswered) return false;
-		}
+		const judged = await this.judge(order.id, attempts, now);
+		if (judged.order.status !== 'awaiting_payment' || judged.order.paymentReview) return false;
+		if (judged.attemptId) await this.flagAsRead(judged.order, judged.attemptId, 'paymentNotFinal', now);
+		if (!moneyAllowsCancel(judged.money)) return false;
 		return this.transactions.withTransaction(async (context) => {
-			const current = await this.orders.get(order.id);
-			if (current.status !== 'awaiting_payment' || current.paymentReview) return false;
+			const current = await this.unmoved(judged);
+			if (!current) return false;
 			await this.cancelWithin(current, { reason: 'notPaid', auto: true, hours }, context, now);
 			return true;
 		});
+	}
+
+	/* ------------------------------------------------------------------ money on an unpaid order */
+
+	/** What is recorded here of an order's money: the part of core's `MoneyOn` that needs no gateway. */
+	private async recordedOn(orderId: string): Promise<RecordedMoneyOn> {
+		const payments = await this.payments.listByOrder(orderId);
+		return recordedMoneyOn(payments, await this.paymentRequests.listByOrder(orderId));
+	}
+
+	/**
+	 * How an unpaid order stands, asked before it is cancelled: what is recorded on it, then every gateway about its
+	 * attempts (a payment one of them has settles the order). The order is read last, so it carries what the answers
+	 * changed. Asked outside any transaction; `unmoved` makes sure inside one that nothing came in since.
+	 */
+	private async judge(orderId: string, attempts: readonly PaymentAttempt[], now: Date): Promise<Judged> {
+		let money: MoneyOn = await this.recordedOn(orderId);
+		let attemptId: string | null = null;
+		// With money recorded or a link out, no answer of a gateway changes what happens: none is asked.
+		if (moneyAllowsCancel(money)) {
+			for (const attempt of attempts) {
+				const said = await this.atGateway(attempt, now);
+				if (said === 'atGateway') attemptId ??= attempt.id;
+				if (said === 'unanswered') money = said;
+			}
+			if (attemptId) money = 'atGateway';
+		}
+		return { order: await this.orders.get(orderId), attempts: attempts.length, money, attemptId };
+	}
+
+	/** Whether a gateway has money for this attempt or may still get it, once it has been asked; null when it has none. */
+	private async atGateway(
+		attempt: PaymentAttempt,
+		now: Date,
+	): Promise<Extract<MoneyOn, 'atGateway' | 'unanswered'> | null> {
+		// A refunded attempt's money is settled either way: its payment says what is left of it.
+		if (attempt.state === 'refunded' || attempt.refund) return null;
+		if (PAID.has(attempt.state)) return 'atGateway';
+		const { attempt: asked, unanswered, status } = await this.ask(attempt, undefined, now);
+		if (unanswered) return 'unanswered';
+		if (PAID.has(asked.state)) return 'atGateway';
+		// Still pending is no answer by itself: a bank may be deciding, or no gateway is built to ask. No record at all
+		// means the shopper never got as far as the gateway's page, and `onlyOpened` is the gateway's own word that they
+		// did no more than open it.
+		return asked.state === 'pending' && status !== null && !status?.onlyOpened ? 'atGateway' : null;
+	}
+
+	/**
+	 * Inside the cancel's transaction: the judged order as it is now, or null when it was paid, pressed again or changed
+	 * since. A write to it at this very moment makes the database run the whole step again, which then sees it.
+	 */
+	private async unmoved(judged: Pick<Judged, 'order' | 'attempts'>): Promise<Order | null> {
+		const current = await this.orders.get(judged.order.id);
+		const attempts = await this.attempts.listByOrder(current.id);
+		if (current.revision !== judged.order.revision || attempts.length !== judged.attempts) return null;
+		return moneyAllowsCancel(await this.recordedOn(current.id)) ? current : null;
 	}
 
 	/** The cancel of an unpaid order, inside the caller's transaction and over the copy read in it. */
@@ -1320,39 +1398,19 @@ export class ShopPaymentsService {
 
 	/**
 	 * How the shopper's own earlier shop order stands, when it holds a piece or a coupon their new order needs (Back from
-	 * the payment page, another address, Pay again; owner, 2026-12-24). Its gateways are asked about every attempt first, as the sweep asks
-	 * before it cancels, and a payment one of them has settles the order. It is `free` only with no money on it and
-	 * none that may be on its way. Asked outside any transaction; `replaceWithin` checks nothing moved since.
+	 * the payment page, another address, Pay again; owner, 2026-12-24). The sweep's own question about its money decides
+	 * (`judge`): it is `free` only with no money on it and none that may be on its way. Asked outside any transaction;
+	 * `replaceWithin` checks nothing moved since.
 	 */
 	async earlier(orderId: string, now: Date): Promise<EarlierOrder> {
-		const attempts = await this.attempts.listByOrder(orderId);
-		let mayBePaid = false;
-		for (const attempt of attempts) mayBePaid = (await this.mayBePaid(attempt, now)) || mayBePaid;
-		const order = await this.orders.get(orderId);
+		const { order, attempts, money } = await this.judge(orderId, await this.attempts.listByOrder(orderId), now);
 		if (order.status === 'cancelled') return { kind: 'gone' };
-		if (mayBePaid || order.status !== 'awaiting_payment' || order.paymentReview)
+		if (money !== 'none' || order.status !== 'awaiting_payment' || order.paymentReview)
 			return { kind: 'beingPaid', order };
 		// Pay pressed on it within the minute and no attempt yet: another request is starting its payment now.
-		if (!attempts.length && now.getTime() - new Date(order.lastPayAt ?? 0).getTime() < 60_000)
+		if (!attempts && now.getTime() - new Date(order.lastPayAt ?? 0).getTime() < 60_000)
 			return { kind: 'beingPaid', order };
-		// Money of any kind: a payment staff recorded, or a share the wallet or the gift card balance paid.
-		if ((await this.payments.listByOrder(orderId)).some((payment) => !NO_MONEY.has(payment.state)))
-			return { kind: 'beingPaid', order };
-		// A payment link staff sent for it can be paid at any moment.
-		if ((await this.paymentRequests.listByOrder(orderId)).some((request) => isRequestActive(request, now)))
-			return { kind: 'beingPaid', order };
-		return { kind: 'free', order, attempts: attempts.length };
-	}
-
-	/** Whether money for this attempt is here or may be on its way, once its gateway has been asked. */
-	private async mayBePaid(attempt: PaymentAttempt, now: Date): Promise<boolean> {
-		if (attempt.refund || attempt.state === 'refunded' || PAID.has(attempt.state)) return true;
-		const { attempt: asked, unanswered, status } = await this.ask(attempt, undefined, now);
-		if (unanswered) return true;
-		if (asked.state === 'failed' || asked.state === 'cancelled') return false;
-		// Still pending is no answer by itself: a bank may be deciding. No record at all means the shopper never got
-		// as far as the gateway's page, and `onlyOpened` is the gateway's own word that they did no more than open it.
-		return !(asked.state === 'pending' && (status === null || status?.onlyOpened));
+		return { kind: 'free', order, attempts };
 	}
 
 	/**
@@ -1368,10 +1426,8 @@ export class ShopPaymentsService {
 		context: TransactionContext,
 		now: Date,
 	): Promise<void> {
-		const current = await this.orders.get(earlier.order.id);
-		const attempts = await this.attempts.listByOrder(current.id);
-		if (current.revision !== earlier.order.revision || attempts.length !== earlier.attempts)
-			throw new EarlierOrderMoved(current);
+		const current = await this.unmoved(earlier);
+		if (!current) throw new EarlierOrderMoved(earlier.order);
 		const coupon = sharedCoupons(current, by.couponCodes);
 		await this.cancelWithin(
 			current,

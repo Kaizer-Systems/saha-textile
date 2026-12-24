@@ -272,12 +272,13 @@ The shopper goes back from the payment page, changes something and presses Pay a
 
 Each press of Pay is its own attempt at the gateway. When two gateway pages of the one order are both paid, the second payment is kept on the order as money paid ahead and the order is marked for review with the reason `paidTwice`, for staff to refund.
 
-Two more reasons mark an order for review when a gateway says a payment is made (both show under Needs attention on the order page):
+More reasons mark an order for review from a gateway's answer (each shows under Needs attention on the order page):
 
 | Reason                    | When                                                                                                                                                                                                                                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `referenceOnAnotherOrder` | The gateway's reference for the payment is already recorded on a payment of another order. A reference is recorded once, so nothing is saved on this order; a person checks both orders with the gateway. The same reference reported again for the same order changes nothing and marks nothing |
 | `paymentNotRecorded`      | The gateway has the money and the payment could not be saved. The attempt stays as it was, so the sweep asks the gateway again and records the payment when it can; the mark comes off when it does                                                                                              |
+| `paymentNotFinal`         | The order would be cancelled as unpaid, but the gateway has the payment or the bank is still deciding. The order waits, and the mark comes off by itself with the attempt's final answer ([Payment and order lifecycle](/business-flows/payment-and-order-lifecycle#order))                      |
 
 ## Pay and the return
 

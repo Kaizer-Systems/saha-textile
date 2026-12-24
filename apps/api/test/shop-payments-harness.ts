@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
-import { Order, type OrderPayment, type PaymentAttempt } from '@saha-textile/contracts';
-import type { PaymentReport } from '@saha-textile/core-domain';
+import { Order, type OrderPayment, type PaymentAttempt, type PaymentRequest } from '@saha-textile/contracts';
+import { refundEvent, type PaymentReport } from '@saha-textile/core-domain';
 
 import { spendCouponUses } from '../src/admin-orders/coupon-uses';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
@@ -77,13 +77,18 @@ export interface Options {
 	verified?: boolean;
 	/** The books posting service, passed last (Postings and Convert brief P1). */
 	books?: unknown;
-	/** The refund voucher service, passed after the books (accounts brief C, D6). */
+	/**
+	 * The refund voucher service, passed after the books (accounts brief C, D6). Left out, vouchers are made and
+	 * answered as the real service does for these steps; null for none wired.
+	 */
 	refundVouchers?: unknown;
 	/** Replaces the gateways ({ inr, paypal }) built here; a function receives the built ones. */
 	gateways?: (built: { inr: unknown; paypal: unknown }) => unknown;
 	config?: unknown;
 	/** What PayPal's invoice webhook finds among our payment requests. */
 	request?: unknown;
+	/** The payment links staff sent for the order: a test may add, end or drop one at any moment. */
+	links?: Array<Pick<PaymentRequest, 'status'>>;
 	/** Reading this order fails (a database blip). */
 	failGet?: string;
 	/** Saving an order fails (another save came first). */
@@ -106,7 +111,7 @@ export interface Options {
 	/** The currencies the shop sells (`GET /currency`): rupees alone while PayPal's keys are missing. */
 	sold?: string[];
 	/** Runs as each transaction starts (a staff cancel landing between the order's read and the payment's save). */
-	atTransaction?: (orders: Map<string, Order>) => void;
+	atTransaction?: (orders: Map<string, Order>, payments: OrderPayment[]) => void;
 }
 
 export function harness(options: Options = {}) {
@@ -328,6 +333,57 @@ export function harness(options: Options = {}) {
 		},
 		verifyWebhook: async () => options.verified ?? false,
 	};
+	const gateways = (options.gateways ? options.gateways({ inr: ccavenue, paypal }) : { inr: ccavenue, paypal }) as {
+		inr: typeof ccavenue;
+		paypal: typeof paypal;
+	};
+	// The shop's own refunds: a voucher made with the refund's intent, once per refund, then answered by the gateway.
+	// Money of a voucher that is refunded has left its payment.
+	const vouchers = new Map<
+		string,
+		{ id: string; eventKey: string; paymentId: string; ref: string; status: string }
+	>();
+	const refundedOn = (paymentId: string) => {
+		const at = payments.findIndex((row) => row.id === paymentId);
+		if (at >= 0)
+			payments[at] = {
+				...(payments[at] as OrderPayment),
+				state: 'refunded',
+				refundedINR: payments[at]?.amountINR,
+			};
+	};
+	const refundVouchers = {
+		automatic: async (
+			_order: Order,
+			payment: OrderPayment,
+			refund: { reference: string; outcome: string; reason: string },
+		) => {
+			const eventKey = refundEvent.automatic(refund.reference);
+			const kept = [...vouchers.values()].find((row) => row.eventKey === eventKey);
+			if (kept) return kept;
+			const status = refund.outcome === 'accepted' ? 'refunded' : 'waiting_for_gateway';
+			const made = {
+				id: `rf_${vouchers.size + 1}`,
+				eventKey,
+				paymentId: payment.id,
+				ref: refund.reference,
+				status,
+			};
+			vouchers.set(made.id, made);
+			if (status === 'refunded') refundedOn(payment.id);
+			return made;
+		},
+		retry: async (id: string) => {
+			const voucher = vouchers.get(id) as { eventKey: string; paymentId: string; ref: string; status: string };
+			const payment = payments.find((row) => row.id === voucher.paymentId);
+			const port = payment?.gateway?.id === 'paypal' ? gateways.paypal : gateways.inr;
+			const answer = await port.refundPayment({ refundReference: voucher.ref });
+			voucher.status = answer.outcome === 'accepted' ? 'refunded' : 'failed';
+			if (voucher.status === 'refunded') refundedOn(voucher.paymentId);
+			return voucher;
+		},
+		get: async (id: string) => vouchers.get(id),
+	};
 	const service = new ShopPaymentsService(
 		adminOrders as never,
 		stock as never,
@@ -340,7 +396,7 @@ export function harness(options: Options = {}) {
 			payments: { ccavenue: { returnUrl: 'https://api.test/payments/ccavenue/return' } },
 			media: { shopOrigin: 'https://shop.test' },
 		}) as never,
-		(options.gateways ? options.gateways({ inr: ccavenue, paypal }) : { inr: ccavenue, paypal }) as never,
+		gateways as never,
 		orderRepo as never,
 		{
 			findById: async (id: string) => attempts.get(id) ?? null,
@@ -365,7 +421,10 @@ export function harness(options: Options = {}) {
 				return payment;
 			},
 		} as never,
-		{ findByGatewayRequestId: async () => options.request ?? null } as never,
+		{
+			findByGatewayRequestId: async () => options.request ?? null,
+			listByOrder: async () => options.links ?? [],
+		} as never,
 		{
 			findByUserId: async () => (options.noCart ? null : cart),
 			save: async (next: typeof cart) => Object.assign(cart, next),
@@ -374,13 +433,13 @@ export function harness(options: Options = {}) {
 		{ getSettings: async () => null } as never,
 		{
 			withTransaction: async <T>(work: (context: object) => Promise<T>) => {
-				options.atTransaction?.(orders);
+				options.atTransaction?.(orders, payments);
 				return work({});
 			},
 		} as never,
 		{ send: async (_order: Order, templates: string[]) => void calls.told.push(...templates) } as never,
 		(options.books ?? null) as never,
-		(options.refundVouchers ?? null) as never,
+		(options.refundVouchers === undefined ? refundVouchers : options.refundVouchers) as never,
 		(options.orderSettings ?? null) as never,
 		(options.wallet ?? null) as never,
 		(options.ledger ?? null) as never,

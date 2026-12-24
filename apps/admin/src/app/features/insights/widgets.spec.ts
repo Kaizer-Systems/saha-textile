@@ -338,13 +338,16 @@ const SAMPLE: InsightReads = {
 		...frame,
 		paid: 460_000,
 		returns: 9_000,
+		priceCuts: 2_000,
+		undelivered: 3_000,
 		gst: 22_000,
 		cost: 240_000,
 		couriers: 14_000,
 		fees: 8_000,
 		packing: 4_800,
 		running: 60_000,
-		profit: 102_200,
+		// 460,000 less every step above it
+		profit: 97_200,
 	},
 	'money/costs': {
 		...frame,
@@ -924,7 +927,17 @@ describe('Layer 1 · Everyday', () => {
 			'ins_step_paid line',
 			460_000,
 		]);
-		expect(table('E14').rows).toHaveLength(9);
+		const rows = table('E14').rows;
+		expect(rows).toHaveLength(11);
+		// Money given back for a lower price and for parcels that never arrived: steps of their own, after the returns.
+		expect(rows.slice(1, 4)).toEqual([
+			['ins_step_returns', -9_000],
+			['ins_step_price_cuts', -2_000],
+			['ins_step_undelivered', -3_000],
+		]);
+		expect(rows.at(-1)).toEqual(['ins_step_profit', 97_200]);
+		// The steps add up to the profit.
+		expect(rows.slice(0, -1).reduce((sum, [, value]) => sum + Number(value), 0)).toBe(97_200);
 	});
 
 	it('E15 kinds, month by month: the months split by kind, in rupees, pieces or each kind’s share of its month', () => {

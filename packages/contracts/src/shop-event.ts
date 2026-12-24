@@ -156,9 +156,14 @@ export const ShopEvent = z.object({
 	startedAt: IsoDateTime.nullable().default(null),
 	endedAt: IsoDateTime.nullable().default(null),
 	cancelledAt: IsoDateTime.nullable().default(null),
+	/** The first Publish asked for the customer message; the timed job sends it from then on. */
+	messageQueuedAt: IsoDateTime.nullable().default(null),
+	/** When the message had gone to everyone. */
 	messageSentAt: IsoDateTime.nullable().default(null),
 	launchReport: LaunchReport.nullable().default(null),
 	saleRecord: SaleRecord.nullable().default(null),
+	/** Goes up by one with every change; a save names the one it was made from, so an older copy is refused. */
+	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime.optional(),
 	updatedAt: IsoDateTime.optional(),
 });
@@ -198,6 +203,10 @@ export type ShopEventWrite = z.infer<typeof ShopEventWrite>;
 
 export const ShopEventCreate = ShopEventWrite.extend({ type: ShopEventType });
 export type ShopEventCreate = z.infer<typeof ShopEventCreate>;
+
+/** Save on an event already made: the form, and the revision it was opened at. */
+export const ShopEventUpdate = ShopEventWrite.extend({ revision: ShopEvent.shape.revision.unwrap() });
+export type ShopEventUpdate = z.infer<typeof ShopEventUpdate>;
 
 /** A running sale may move only its end time, through the form or End now. */
 export const ShopEventEndWrite = z.object({ endsAt: IsoDateTime });
@@ -255,8 +264,6 @@ export const ShopEventPublishResult = z.object({
 	published: z.boolean(),
 	problems: z.array(ShopEventProblem),
 	event: ShopEvent.nullable(),
-	/** How many people the message went to (or will go to, on a dry run). */
-	recipients: z.number().int().nonnegative(),
 });
 export type ShopEventPublishResult = z.infer<typeof ShopEventPublishResult>;
 

@@ -182,7 +182,7 @@ A marketing message is sent only when both of these hold at the moment of sendin
 
 ### Held offer SMS
 
-Every offer SMS is batched for its own number's window. `EventMessenger.announce` sends the emails at once and gives each person's SMS a row due at its window's opening: the moment of Publish when the window is open then.
+Every offer SMS is batched for its own number's window. `EventMessenger.announce`, run by the timed job `event-message` once an event is published, gives each person's SMS a row due at its window's opening (that moment when the window is open then) and then sends the emails.
 
 1. **Batch.** One row per person goes into `heldOfferSms` under the key the send carries, `event:<eventId>:sms:<consentRecordId>`, with the number's country and zones and its due time. The key is unique, so batching twice batches once. The row keeps no phone number. A number with no window (`no_time_zone`, `no_promotional_hours`) or a sale that ends before its window opens (`event_ended`) is written as dropped at once.
 2. **Release.** The timed job `held-offer-sms` runs every minute, all day, in one API copy at a time. It takes one due row in a conditional write, so two copies never take the same row.

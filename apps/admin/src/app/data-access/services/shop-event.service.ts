@@ -17,6 +17,7 @@ import type {
 	ShopEventReview,
 	ShopEventStatus,
 	ShopEventType,
+	ShopEventUpdate,
 	ShopEventWrite,
 } from '@saha-textile/contracts';
 
@@ -87,7 +88,7 @@ export class ShopEventService {
 		return this.http.post<ShopEvent>(this.base(), { ...body, type } satisfies ShopEventCreate);
 	}
 
-	save(id: string, body: ShopEventWrite): Observable<ShopEvent> {
+	save(id: string, body: ShopEventUpdate): Observable<ShopEvent> {
 		return this.http.post<ShopEvent>(this.base(`/${encodeURIComponent(id)}`), body);
 	}
 

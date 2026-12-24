@@ -1,11 +1,19 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { type Category, type Product, type ProductVariant, ShopEvent } from '@saha-textile/contracts';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+	type Category,
+	type LaunchReport,
+	type Product,
+	type ProductVariant,
+	ShopEvent,
+	type ShopEventWrite,
+} from '@saha-textile/contracts';
 import type { ShopEventRepository } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminEventsController } from '../src/events/admin-events.controller';
 import { EventCatalog } from '../src/events/event-catalog';
 import { EVENT_SWEEP_MS, EventClock } from '../src/events/event-clock';
+import { EventMessageJob } from '../src/events/event-message.job';
 import { EVENT_TEMPLATE_KEYS, EventMessenger } from '../src/events/event-messenger';
 import { EventsAdminService } from '../src/events/events-admin.service';
 import { EventsPublicController } from '../src/events/events-public.controller';
@@ -54,17 +62,35 @@ class MemoryEvents implements ShopEventRepository {
 	async listPublished() {
 		return [...this.rows.values()].filter((row) => row.status === 'scheduled' || row.status === 'live');
 	}
+	/** For the tests only: puts an event as given. */
 	async save(event: ShopEvent) {
 		this.rows.set(event.id, ShopEvent.parse(event));
 		return this.rows.get(event.id) as ShopEvent;
 	}
-	async transition(id: string, from: ShopEvent['status'], patch: Partial<ShopEvent>) {
+	async create(event: ShopEvent) {
+		return this.save(event);
+	}
+	async transition(
+		id: string,
+		from: ShopEvent['status'] | readonly ShopEvent['status'][],
+		patch: Partial<ShopEvent>,
+		revision?: number,
+	) {
 		const row = this.rows.get(id);
-		if (!row || row.status !== from) return null;
-		return this.save({ ...row, ...patch });
+		if (!row || ![from].flat().includes(row.status)) return null;
+		if (revision !== undefined && row.revision !== revision) return null;
+		return this.save({ ...row, ...patch, revision: row.revision + 1 });
+	}
+	async markMessageSent(id: string, at: string) {
+		const row = this.rows.get(id);
+		if (row && !row.messageSentAt) await this.save({ ...row, messageSentAt: at });
+	}
+	async noteLaunch(id: string, report: LaunchReport) {
+		const row = this.rows.get(id);
+		if (row && !row.launchReport) await this.save({ ...row, launchReport: report });
 	}
 	async remove(id: string) {
-		this.rows.delete(id);
+		return this.rows.get(id)?.status === 'draft' && this.rows.delete(id);
 	}
 	readonly previews = new Map<string, { id: string; expiresAt: string }>();
 	async setPreview(id: string, tokenHash: string, expiresAt: string) {
@@ -159,8 +185,12 @@ function harness() {
 	);
 	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn() };
 	const admin = new EventsAdminService(events, config, catalog, clock, messenger as never, null);
+	/** Save on the event as it now stands, as a form just opened does. */
+	const save = async (id: string, body: ShopEventWrite) =>
+		admin.update(id, { ...body, revision: (await admin.detail(id)).revision }, null);
 	return {
 		now,
+		save,
 		events,
 		book,
 		variantRepo,
@@ -252,7 +282,7 @@ describe('sale prices', () => {
 		expect(h.book.priceFor(variant('p2', 'P2-A', 10_000))?.saleINR).toBe(8_000);
 		const held = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
 		await h.events.save({ ...held, status: 'live' });
-		await h.events.remove(created.id);
+		h.events.rows.delete(created.id);
 		await h.book.refresh();
 		expect(h.book.priceFor(variant('p2', 'P2-A', 10_000))).toBeNull();
 	});
@@ -277,19 +307,24 @@ describe('the event form and Publish', () => {
 		expect(refused.published).toBe(false);
 		expect(refused.problems.map((row) => row.target)).toEqual(['message:bn']);
 
-		await h.admin.update(created.id, body, null);
+		await h.save(created.id, body);
 		const review = await h.admin.review(created.id);
 		expect(review.recipients).toBe(7);
 		expect(review.prices.find((row) => row.sku === 'P2-A')).toMatchObject({ source: 'held', saleINR: null });
 		expect(review.prices.find((row) => row.sku === 'P3-A')).toMatchObject({ source: 'category', saleINR: 1_600 });
 
 		const published = await h.admin.publish(created.id, 'admin_1');
-		expect(published).toMatchObject({ published: true, recipients: 7 });
-		expect(published.event?.status).toBe('scheduled');
-		expect(published.event?.messageSentAt).not.toBeNull();
+		expect(published).toMatchObject({ published: true, event: { status: 'scheduled', messageSentAt: null } });
+		expect(published.event?.messageQueuedAt).not.toBeNull();
+		// Publish answers without sending; the timed job sends.
+		expect(h.messenger.announce).not.toHaveBeenCalled();
+		const job = new EventMessageJob(h.events, h.messenger as never);
+		expect(await job.send(new AbortController().signal)).toBe('Puja Sale: 7 messages');
+		expect((await h.admin.detail(created.id)).messageSentAt).not.toBeNull();
 
 		await h.admin.unpublish(created.id, null);
 		await h.admin.publish(created.id, null);
+		expect(await job.send(new AbortController().signal)).toBeUndefined();
 		expect(h.messenger.announce).toHaveBeenCalledTimes(1);
 	});
 
@@ -429,6 +464,149 @@ const launchBody = (
 
 const audit = () => ({ append: vi.fn(async (_entry: { action: string }) => undefined) });
 
+/** R1-09: whatever is written over an event while its message goes out, or while a launch puts its items live. */
+describe('an event changed while something long runs on it', () => {
+	const people = ['a', 'b', 'c'].map((id) => ({
+		record: { id: `mc_${id}` },
+		destination: `${id}@example.com`,
+		customer: null,
+	}));
+	/** The real messenger over three people; `during` runs inside the first email. */
+	function sending(h: ReturnType<typeof harness>, during: () => Promise<unknown>) {
+		const sent: string[] = [];
+		const send = vi.fn(async ({ destination }: { destination: string }) => {
+			sent.push(destination);
+			if (sent.length === 1) await during();
+		});
+		const consents = {
+			recipients: async function* (channel: string) {
+				if (channel === 'email') yield* people;
+			},
+			stopLink: () => 'https://shop.example/en/offers',
+		};
+		const messenger = new EventMessenger(config, consents as never, { send } as never);
+		const admin = new EventsAdminService(h.events, config, h.catalog, h.clock, messenger, null);
+		return { admin, sent, job: new EventMessageJob(h.events, messenger) };
+	}
+	const signal = () => new AbortController().signal;
+
+	it('stays cancelled when it is cancelled while the emails go out, and the emails not sent yet stop', async () => {
+		const h = harness();
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		const { admin, sent, job } = sending(h, () => h.admin.cancel(created.id, null));
+		expect((await admin.publish(created.id, null)).published).toBe(true);
+		expect(await job.send(signal())).toBe('Puja Sale: 1 messages, then stopped');
+		expect(await h.admin.detail(created.id)).toMatchObject({ status: 'cancelled', messageSentAt: null });
+		expect((await h.admin.detail(created.id)).cancelledAt).not.toBeNull();
+		expect(sent).toEqual(['a@example.com']);
+		// At its start time nothing starts, and no later run goes on with the emails.
+		await h.clock.sweep(new Date(h.now + HOUR));
+		expect((await h.admin.detail(created.id)).status).toBe('cancelled');
+		expect(h.book.priceFor(variant('p3', 'P3-A', 2_000), new Date(h.now + HOUR + 1))).toBeNull();
+		expect(await job.send(signal())).toBeUndefined();
+		expect(sent).toHaveLength(1);
+	});
+
+	it('keeps a correction made while the emails go out', async () => {
+		const h = harness();
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		const created = await h.admin.create(body, null);
+		const corrected = structuredClone(body);
+		corrected.sale.categories[0]!.rule.value = 2;
+		const { admin, sent, job } = sending(h, () => h.save(created.id, corrected));
+		await admin.publish(created.id, null);
+		expect(await job.send(signal())).toBe('Puja Sale: 3 messages');
+		const now = await h.admin.detail(created.id);
+		expect(now.sale.categories[0]?.rule.value).toBe(2);
+		expect(now.messageSentAt).not.toBeNull();
+		expect(sent).toHaveLength(3);
+	});
+
+	it('goes on where a stopped run left, and leaves an event that fails to the next run', async () => {
+		const h = harness();
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		const stop = new AbortController();
+		const { admin, sent, job } = sending(h, async () => stop.abort());
+		await admin.publish(created.id, null);
+		// The copy running it goes away after the first email: the event still waits for its message.
+		expect(await job.send(stop.signal)).toBe('Puja Sale: 1 messages, then stopped');
+		expect((await h.admin.detail(created.id)).messageSentAt).toBeNull();
+		expect(await job.send(stop.signal)).toBeUndefined();
+		vi.spyOn(h.events, 'findById').mockRejectedValueOnce(new Error('down'));
+		expect(await job.send(signal())).toBe('Puja Sale: stopped by a fault, goes on in the next run');
+		vi.spyOn(h.events, 'findById').mockRejectedValueOnce('down');
+		await job.send(signal());
+		// The next run asks for every message again; the first person's carries the key it was sent under.
+		expect(await job.send(signal())).toBe('Puja Sale: 3 messages');
+		expect((await h.admin.detail(created.id)).messageSentAt).not.toBeNull();
+		expect(sent).toEqual(['a@example.com', 'a@example.com', 'b@example.com', 'c@example.com']);
+	});
+
+	it('refuses a save from an older copy in words, and takes one of two made at once', async () => {
+		const h = harness();
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		const { id, revision } = await h.admin.create(body, null);
+		const saves = await Promise.allSettled(
+			['Asha', 'Bimal'].map((name) => h.admin.update(id, { ...body, name, revision }, null)),
+		);
+		expect(saves.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+		await expect(h.admin.update(id, { ...body, revision }, null)).rejects.toBeInstanceOf(ConflictException);
+		await expect(h.admin.update(id, { ...body, revision }, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'stale_revision', path: 'revision' }] },
+		});
+	});
+
+	it('writes a launch’s report alone, so a launch cancelled while its items go live stays cancelled', async () => {
+		const h = harness();
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		h.builder.goLive.mockImplementationOnce(async () => {
+			await h.admin.cancel(launch.id, null);
+			return { live: true, gaps: [] };
+		});
+		await h.clock.sweep(new Date(h.now + HOUR));
+		expect(await h.admin.detail(launch.id)).toMatchObject({
+			status: 'cancelled',
+			launchReport: { liveProductIds: ['d1'] },
+		});
+	});
+
+	it('does not start or end an event by a time that was moved, and cancels a sale the clock just started', async () => {
+		const h = harness();
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		const created = await h.admin.create(body, null);
+		await h.admin.publish(created.id, null);
+		const read = await h.admin.detail(created.id);
+		await h.save(created.id, saleBody(h.now + 3 * HOUR, h.now + 4 * HOUR));
+		await h.clock.start(read, new Date(h.now + HOUR));
+		const scheduled = await h.admin.detail(created.id);
+		expect(scheduled.status).toBe('scheduled');
+		// Cancel read it as scheduled; the clock started it before the write.
+		await h.clock.sweep(new Date(h.now + 3 * HOUR));
+		vi.spyOn(h.events, 'findById').mockResolvedValueOnce(scheduled);
+		expect((await h.admin.cancel(created.id, null)).status).toBe('cancelled');
+	});
+
+	it('is the timed job event-message, and says in the audit log what went', async () => {
+		const h = harness();
+		const cluster = clusterHarness();
+		const log = audit();
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await h.admin.publish(created.id, null);
+		const job = new EventMessageJob(h.events, h.messenger as never, cluster.jobs, log as never);
+		job.onModuleInit();
+		new EventMessageJob(h.events, h.messenger as never).onModuleInit();
+		expect(cluster.jobs.registered()).toEqual(['event-message']);
+		expect(await cluster.jobs.poll('event-message')).toBe('ran');
+		expect(cluster.runs.rows).toEqual([
+			expect.objectContaining({ job: 'event-message', detail: 'Puja Sale: 7 messages' }),
+		]);
+		expect(log.append).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'event.sale.message', metadata: { messages: 7, finished: true } }),
+		);
+	});
+});
+
 describe('the admin and shop controllers', () => {
 	it('hands every admin route to the service, and the test message to the signed-in admin', async () => {
 		const service = new Proxy({} as Record<string, unknown>, {
@@ -449,7 +627,7 @@ describe('the admin and shop controllers', () => {
 		expect(await controller.cancel('evt_1', principal)).toMatchObject({ key: 'cancel' });
 		expect(await controller.endNow('evt_1', principal)).toMatchObject({ key: 'endNow' });
 		expect(await controller.preview('evt_1')).toMatchObject({ key: 'previewLink' });
-		expect(await controller.update('evt_1', body, principal)).toMatchObject({ key: 'update' });
+		expect(await controller.update('evt_1', { ...body, revision: 0 }, principal)).toMatchObject({ key: 'update' });
 		expect(await controller.remove('evt_1', principal)).toMatchObject({ key: 'remove' });
 		expect(await controller.test('evt_1', principal)).toMatchObject({ args: ['evt_1', 'owner@sahatextile.com'] });
 		admins.findById.mockResolvedValueOnce(null as never);
@@ -867,42 +1045,33 @@ describe('the admin service edges', () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		await h.admin.publish(created.id, null);
 		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
-		await expect(h.admin.update(created.id, { ...body, title: { en: 'Puja Sale' } }, null)).rejects.toBeInstanceOf(
+		await expect(h.save(created.id, { ...body, title: { en: 'Puja Sale' } })).rejects.toBeInstanceOf(
 			BadRequestException,
 		);
 		const poke = vi.spyOn(h.clock, 'poke');
-		expect((await h.admin.update(created.id, body, null)).status).toBe('scheduled');
+		expect((await h.save(created.id, body)).status).toBe('scheduled');
 		expect(poke).toHaveBeenCalled();
 
 		await h.events.save({ ...(await h.admin.detail(created.id)), status: 'live' });
-		await expect(h.admin.update(created.id, { ...body, endsAt: null }, null)).rejects.toBeInstanceOf(
-			BadRequestException,
-		);
+		await expect(h.save(created.id, { ...body, endsAt: null })).rejects.toBeInstanceOf(BadRequestException);
 		await expect(
-			h.admin.update(created.id, { ...body, endsAt: new Date(h.now - HOUR).toISOString() }, null),
+			h.save(created.id, { ...body, endsAt: new Date(h.now - HOUR).toISOString() }),
 		).rejects.toBeInstanceOf(BadRequestException);
-		const moved = await h.admin.update(
-			created.id,
-			{ ...body, endsAt: new Date(h.now + 5 * HOUR).toISOString() },
-			null,
-		);
+		const moved = await h.save(created.id, { ...body, endsAt: new Date(h.now + 5 * HOUR).toISOString() });
 		expect(moved.endsAt).toBe(new Date(h.now + 5 * HOUR).toISOString());
 
 		await h.events.save({ ...moved, status: 'ended' });
-		await expect(h.admin.update(created.id, body, null)).rejects.toBeInstanceOf(BadRequestException);
-		await expect(h.admin.update(created.id, { ...body, name: ' ' } as never, null)).rejects.toBeInstanceOf(
-			BadRequestException,
-		);
+		await expect(h.save(created.id, body)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.save(created.id, { ...body, name: ' ' })).rejects.toBeInstanceOf(BadRequestException);
 	});
 
 	it('keeps a launch without an end, and refuses Publish while a product is not ready', async () => {
 		const created = await h.admin.create(launchBody(h), null);
 		expect(created.endsAt).toBeNull();
-		const saved = await h.admin.update(
-			created.id,
-			{ ...launchBody(h), endsAt: new Date(h.now + 9 * HOUR).toISOString() },
-			null,
-		);
+		const saved = await h.save(created.id, {
+			...launchBody(h),
+			endsAt: new Date(h.now + 9 * HOUR).toISOString(),
+		});
 		expect(saved.endsAt).toBeNull();
 		const result = await h.admin.publish(created.id, null);
 		expect(result.problems.map((row) => row.code)).toEqual(['not_ready']);
@@ -910,12 +1079,20 @@ describe('the admin service edges', () => {
 
 	it('loses Publish and Unpublish races gracefully', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
-		vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
-		expect(await h.admin.publish(created.id, null)).toMatchObject({
-			published: false,
-			problems: [{ code: 'not_draft' }],
-		});
+		// Two people press Publish at once: one publishes, the other is told it is published.
+		const both = await Promise.all([h.admin.publish(created.id, null), h.admin.publish(created.id, null)]);
+		expect(both.map((one) => one.published).sort()).toEqual([false, true]);
+		expect(both.find((one) => !one.published)?.problems).toEqual([expect.objectContaining({ code: 'not_draft' })]);
+		await h.admin.unpublish(created.id, null);
 		await expect(h.admin.unpublish(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		// Edited while Publish was checking it: checked again as it is now; edited every time, refused in words.
+		const lost = vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
+		expect(await h.admin.publish(created.id, null)).toMatchObject({ published: true });
+		await h.admin.unpublish(created.id, null);
+		lost.mockResolvedValue(null);
+		await expect(h.admin.publish(created.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'stale_revision' }] },
+		});
 	});
 
 	it('cancels a launch without taking items back, ends a running sale now, and refuses both otherwise', async () => {

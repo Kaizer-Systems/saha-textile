@@ -23,7 +23,7 @@ An event is one of two kinds:
 - A **launch** puts draft categories and products live at its start time. It has no end.
 - A **sale** gives products a sale price from its start time to its end time.
 
-Nothing on the shop changes while an event is a draft. **Publish** arms it: the shop starts counting down and the customer message goes out. From then on the API clock acts at the start and end times without anyone in the admin.
+Nothing on the shop changes while an event is a draft. **Publish** arms it: the shop starts counting down, and the customer message starts going out within a minute. From then on the API clock acts at the start and end times without anyone in the admin.
 
 ## Lifecycle
 
@@ -48,6 +48,15 @@ stateDiagram-v2
 
 A launch that has started, an ended sale and a cancelled event are read-only. Taking a launched product off the shop is done per product.
 
+## Changes made at the same time
+
+An event is written whole once, when it is made. Every later change is one conditional write of its own fields (`transition`), so it can only meet the event as it stands:
+
+- **Save** names the `revision` the form was opened at. When someone else saved the event since, or the clock started or ended it, the save is refused (`stale_revision`) and the form says to open the event again. **Publish** checks an event again when it was edited while it was being checked.
+- **Cancel** stops the event whether it is scheduled or already running at that moment.
+- The clock starts and ends only the event it read, so a start or an end moved in the meantime is kept.
+- What takes a while leaves only its own note behind: `messageSentAt` when the message has gone to everyone, `launchReport` when a launch's items are done. A sale cancelled or corrected while its emails go out stays cancelled or corrected.
+
 ## Data
 
 Events live in the `shopEvents` collection. Each document holds:
@@ -59,7 +68,8 @@ Events live in the `shopEvents` collection. Each document holds:
 - `popupAssetIds`: up to five media library pictures (`MAX_POPUP_PICTURES`), in slide order, and `popupImageSide` (`right` or `left`). Pictures are optional.
 - `launch`: `categoryIds`, `productIds`, and `heldProductIds` (draft products inside a picked category that stay draft).
 - `sale`: category lines and product lines, each with a rule (below).
-- The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`, `messageSentAt`), the `launchReport` and the `saleRecord`.
+- The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`), when the message was asked for and had gone to everyone (`messageQueuedAt`, `messageSentAt`), the `launchReport` and the `saleRecord`.
+- `revision`: goes up by one with every change (see [Changes made at the same time](#changes-made-at-the-same-time)).
 - `previewTokenHash` and its expiry for the admin's preview link. Only the hash is kept.
 
 Indexes cover `status` with `startsAt` (the clock's reads), `previewTokenHash` (sparse) and `popupAssetIds`. The media owner registry reads `popupAssetIds`, so garbage collection never removes a picture an event uses. A document that holds the single `popupAssetId` field reads as a one-picture list, and the next save moves it to `popupAssetIds` and unsets that field.
@@ -110,7 +120,7 @@ The cart and checkout are priced by the server, so a cart re-prices on its next 
 | `bad_rule`, `unknown_item`        | A rule that can never apply, or a category or product deleted since it was picked                             |
 | `not_draft`                       | The event is already published                                                                                |
 
-The problems travel as field issues, which the API's error filter passes to the admin form. A successful Publish returns how many customers the message reaches.
+The problems travel as field issues, which the API's error filter passes to the admin form. Publish answers at once; the message is sent after it by the timed job `event-message`.
 
 ## The clock
 
@@ -125,11 +135,11 @@ Every clock step and every admin write leaves an audit record.
 
 ## Customer message
 
-Publish sends the event's message once, on the first Publish. Unpublishing and publishing again does not send it a second time. `EventMessenger` sends it as the message of the event's kind (`sale_announcement` for a sale, `new_launch_announcement` for a launch; both emails use the MSG91 email template `saha_textile_email_shop_event_announcement`), by email and by SMS, to the people whose own switch for offers on that channel is on. The switches are read from the consent records at the moment of sending ([Marketing consent](./marketing-consent.md)); the cookie box is never read. Each person gets it in their own language. Every email carries that person's Unsubscribe link and every SMS their stop link, and each send carries a key made of the event and the person, so a repeat sends nothing. `NotificationPort` applies the marketing kill-switch.
+Publish asks for the event's message once, on the first Publish (`messageQueuedAt`), and the timed job `event-message` (`event-message.job.ts`) sends it. The job runs every minute in one API copy at a time under a lease and goes through the people one after another. It reads the event again before every email, so cancelling or unpublishing the event, or its end, stops the emails not sent yet. A run that is stopped leaves the event waiting and the next one finishes the list; an audit record says how many messages went. Unpublishing and publishing again does not send the message a second time: it only finishes one that had not reached everyone. `EventMessenger` sends it as the message of the event's kind (`sale_announcement` for a sale, `new_launch_announcement` for a launch; both emails use the MSG91 email template `saha_textile_email_shop_event_announcement`), by email and by SMS, to the people whose own switch for offers on that channel is on. The switches are read from the consent records at the moment of sending ([Marketing consent](./marketing-consent.md)); the cookie box is never read. Each person gets it in their own language. Every email carries that person's Unsubscribe link and every SMS their stop link, and each send carries a key made of the event and the person, so a repeat sends nothing. `NotificationPort` applies the marketing kill-switch.
 
-The SMS carries the event's link and the stop link. It goes to a mobile of any country, only inside the sending window of that number's country (dated rule data in `promotionalSmsHours`, all of a country's zones; see [Offer SMS by each country's hours](marketing-consent.md#offer-sms-by-each-countrys-hours)), and only when the message's SMS template is approved at MSG91; without one the sender suppresses it. At Publish each person's SMS is batched as a row due at their window's opening (at once when it is open). The timed job `held-offer-sms` (`held-offer-sms.job.ts`) runs every minute in one API copy at a time under a lease. It takes each due row in one conditional write and reads everything again: the event must still be published and running or to come, the person's SMS switch still on for their proven mobile, and the number's window open; otherwise the row is dropped with its reason, or waits for its next opening. There is no WhatsApp message.
+The SMS carries the event's link and the stop link. It goes to a mobile of any country, only inside the sending window of that number's country (dated rule data in `promotionalSmsHours`, all of a country's zones; see [Offer SMS by each country's hours](marketing-consent.md#offer-sms-by-each-countrys-hours)), and only when the message's SMS template is approved at MSG91; without one the sender suppresses it. Before the emails each person's SMS is batched as a row due at their window's opening (at once when it is open). The timed job `held-offer-sms` (`held-offer-sms.job.ts`) runs every minute in one API copy at a time under a lease. It takes each due row in one conditional write and reads everything again: the event must still be published and running or to come, the person's SMS switch still on for their proven mobile, and the number's window open; otherwise the row is dropped with its reason, or waits for its next opening. There is no WhatsApp message.
 
-The reach shown at Publish and in Review counts each person once, whether the message reaches them by email, SMS or both. **Send me a test** sends the email in every language to the signed-in admin.
+The reach shown in Review and in the Publish confirmation counts each person once, whether the message reaches them by email, SMS or both. **Send me a test** sends the email in every language to the signed-in admin.
 
 ## API
 

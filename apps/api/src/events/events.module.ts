@@ -5,6 +5,7 @@ import { CatalogModule } from '../catalog/catalog.module';
 import { AdminEventsController } from './admin-events.controller';
 import { EventCatalog } from './event-catalog';
 import { EventClock } from './event-clock';
+import { EventMessageJob } from './event-message.job';
 import { EventMessenger } from './event-messenger';
 import { EventProductsService } from './event-products.service';
 import { EventsAdminService } from './events-admin.service';
@@ -20,6 +21,7 @@ import { SmsSendWindowSetup } from './sms-send-window.setup';
 	providers: [
 		EventCatalog,
 		EventClock,
+		EventMessageJob,
 		EventMessenger,
 		EventProductsService,
 		EventsAdminService,

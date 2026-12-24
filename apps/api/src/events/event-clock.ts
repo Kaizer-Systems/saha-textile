@@ -133,14 +133,18 @@ export class EventClock implements OnModuleInit {
 	}
 
 	async start(event: ShopEvent, now = new Date()): Promise<void> {
-		const won = await this.events.transition(event.id, 'scheduled', {
-			status: 'live',
-			startedAt: now.toISOString(),
-		});
+		// Only the event as this pass read it: one changed since (its start moved, say) is read again by the next pass.
+		const won = await this.events.transition(
+			event.id,
+			'scheduled',
+			{ status: 'live', startedAt: now.toISOString() },
+			event.revision,
+		);
 		if (!won) return;
 		if (won.type === 'launch') {
 			const report = await this.runLaunch(won);
-			await this.events.save({ ...won, launchReport: report });
+			// The report alone: the items took their time, and the event may have been cancelled meanwhile.
+			await this.events.noteLaunch(won.id, report);
 			await this.record('event.launch.start', won.id, {
 				live: report.liveProductIds.length,
 				failed: report.failed.length,
@@ -191,33 +195,35 @@ export class EventClock implements OnModuleInit {
 			.map((product) => product.id);
 	}
 
-	/** A running sale ends: prices go back by themselves; the record keeps what it sold. */
-	async end(
-		event: ShopEvent,
-		now = new Date(),
-		from: 'live' | 'scheduled' = 'live',
-		cancelled = false,
-	): Promise<void> {
+	/**
+	 * A running sale ends: prices go back by themselves; the record keeps what it sold. Only the sale as it was read: one
+	 * whose end was moved since runs on. A cancelled sale stops as it stands, started or not. False when it did not.
+	 */
+	async end(event: ShopEvent, now = new Date(), cancelled = false): Promise<boolean> {
 		const productIds = this.book.productsIn(event.id);
-		const record = cancelled ? null : await this.saleRecord(event, now);
-		const won = await this.events.transition(
-			event.id,
-			from,
-			cancelled
-				? { status: 'cancelled', cancelledAt: now.toISOString() }
-				: {
+		const won = cancelled
+			? await this.events.transition(event.id, ['scheduled', 'live'], {
+					status: 'cancelled',
+					cancelledAt: now.toISOString(),
+				})
+			: await this.events.transition(
+					event.id,
+					'live',
+					{
 						status: 'ended',
 						endedAt: now.toISOString(),
-						saleRecord: record,
+						saleRecord: await this.saleRecord(event, now),
 						// The record keeps every SKU's prices; the working rules are not needed again.
 						sale: { categories: [], products: [], includeSets: false },
 					},
-		);
-		if (!won) return;
+					event.revision,
+				);
+		if (!won) return false;
 		// The ended or cancelled sale leaves every copy's book.
 		await this.book.changed();
 		await this.reindex(productIds);
 		await this.record(cancelled ? 'event.sale.cancel' : 'event.sale.end', won.id, { products: productIds.length });
+		return true;
 	}
 
 	/** Each SKU's normal and sale price, and what the sale's window sold, from paid orders. */

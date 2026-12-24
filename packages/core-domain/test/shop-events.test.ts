@@ -49,9 +49,11 @@ const sale = (partial: Partial<ShopEvent> = {}): ShopEvent => ({
 	startedAt: null,
 	endedAt: null,
 	cancelledAt: null,
+	messageQueuedAt: null,
 	messageSentAt: null,
 	launchReport: null,
 	saleRecord: null,
+	revision: 0,
 	...partial,
 });
 

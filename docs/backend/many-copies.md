@@ -138,6 +138,7 @@ item.
 | `undo-send`               | every 2 seconds  | 1 min  | only when it sent something |
 | `refund-reask-round`      | every 5 minutes  | 15 min | only when it did something  |
 | `credit-reminder-round`   | every hour       | 20 min | only when it sent something |
+| `event-message`           | every minute     | 2 min  | only when it did something  |
 | `held-offer-sms`          | every minute     | 2 min  | only when it did something  |
 | `notification-plan-round` | every minute     | 2 min  | only when it did something  |
 | `sandbox-nightly-reset`   | 03:00 IST        | 30 min | every run                   |

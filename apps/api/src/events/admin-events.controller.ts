@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AdminShopEventListQuery, ProductSaleWrite, ShopEventCreate, ShopEventWrite } from '@saha-textile/contracts';
+import { AdminShopEventListQuery, ProductSaleWrite, ShopEventCreate, ShopEventUpdate } from '@saha-textile/contracts';
 import type { AdminUserRepository } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -155,7 +155,7 @@ export class AdminEventsController {
 	@ApiOperation({ operationId: 'updateShopEvent', summary: 'Save the event form' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(ShopEventWrite)) body: ShopEventWrite,
+		@Body(new ZodValidationPipe(ShopEventUpdate)) body: ShopEventUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.events.update(id, body, actor(principal));

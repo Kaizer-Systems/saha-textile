@@ -11,6 +11,7 @@ source_of_truth:
     - apps/api/src/events/admin-events.controller.ts
     - apps/api/src/events/events-admin.service.ts
     - apps/api/src/events/event-clock.ts
+    - apps/api/src/events/event-message.job.ts
     - apps/api/src/events/event-messenger.ts
     - packages/core-domain/src/events
     - packages/contracts/src/shop-event.ts
@@ -50,7 +51,7 @@ Before you begin, have these ready:
 | Status        | Meaning                                                                         | What you can do                                                            |
 | ------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | **Draft**     | Being built. Shoppers see nothing.                                              | Change anything, delete it, publish it.                                    |
-| **Scheduled** | Published. The shop shows the countdown, and the message has gone out.          | Edit (every change must still pass the publish checks), unpublish, cancel. |
+| **Scheduled** | Published. The shop shows the countdown, and the message goes out.              | Edit (every change must still pass the publish checks), unpublish, cancel. |
 | **Running**   | The start time has passed. Sale prices show.                                    | Move the end, change the rules, end it now, cancel it.                     |
 | **Ended**     | The end time came, or someone pressed **End now**. Read only, with its results. | Read the results.                                                          |
 | **Cancelled** | Stopped for good. Read only.                                                    | Nothing.                                                                   |
@@ -102,7 +103,7 @@ Open the **Message** tab.
 1. Write the **Message** in each language. It is the popup's text and the email to customers.
 2. Press **Save event**, then **Send me a test**. The email arrives at your own address in every language.
 
-The message goes out once, at the moment of the first **Publish**. It goes by email and by SMS to the customers who agreed to receive offers on that channel, each in their own language, each with their own unsubscribe link. Unpublishing and publishing again does not send it a second time.
+The message goes out once, starting within a minute of the first **Publish**. For a long list the emails take some time; if you cancel or unpublish the event meanwhile, the emails not sent yet stop. It goes by email and by SMS to the customers who agreed to receive offers on that channel, each in their own language, each with their own unsubscribe link. Unpublishing and publishing again does not send it a second time.
 
 ## Step 5: review and publish
 
@@ -115,7 +116,7 @@ Open the **Review** tab.
     - **Rule can't apply to this price** means the rule would give a price of nothing, a price at or above the normal one, or more rupees off than the product costs. That product stays at its normal price until the rule is corrected.
 4. The person who holds **Publish to the shop** presses **Publish**.
 
-The screen confirms "Published. The shop counts down from now." and says how many customers the message reaches. The status becomes **Scheduled**.
+The confirmation says how many customers the message reaches. Once you confirm, the screen says "Published. The shop counts down from now." and the status becomes **Scheduled**.
 
 ## While the sale runs
 
@@ -138,6 +139,8 @@ Open the event from **Events › All Events**. A running sale lets you move **En
 | **Unpublish**    | Scheduled            | Takes the event back to **Draft**. The countdown leaves the shop.           |
 | **End now**      | Running              | Ends the sale at once. Prices return to normal and the results are kept.    |
 | **Cancel event** | Scheduled or Running | Stops the event for good. A running sale's prices return to normal at once. |
+
+Each of the three also stops any emails of the message that have not gone yet.
 
 Only a draft can be deleted. A published event is cancelled instead.
 
@@ -169,6 +172,7 @@ At the start, each draft product is checked once more. One that was edited since
 | "The rule for … can never apply"                                                     | A rule gives no valid price for any of the item's products.            | Change the rule or its value.                                              |
 | "Already in another sale at that time: …"                                            | A product is in another published sale over the same time.             | Take it out of one of the two, or move the dates.                          |
 | A line under **Publish is waiting on:** names an item that is gone                   | A category or product was deleted after it was picked.                 | Remove its row on **Discounts** or **Items**.                              |
+| "This event changed after you opened it: …"                                          | Someone else saved it since, or it started or ended.                   | Open the event again and make your change on it as it is now.              |
 | "This event is already published"                                                    | **Publish** was pressed twice, or by two people.                       | Nothing; it is published.                                                  |
 | "Only a draft can be deleted. Cancel a published event instead."                     | **Delete** was pressed on a published event.                           | Use **Cancel event**.                                                      |
 | "The browser blocked the preview window. Allow pop-ups for the admin and try again." | The browser stopped the preview from opening.                          | Allow pop-ups for the admin's address.                                     |

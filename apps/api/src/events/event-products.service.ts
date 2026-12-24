@@ -125,7 +125,7 @@ export class EventProductsService {
 		};
 		const actor = principal.userId;
 		const saved = body.eventId
-			? await this.admin.update(event.id, this.write(event, sale), actor)
+			? await this.admin.update(event.id, { ...this.write(event, sale), revision: event.revision }, actor)
 			: await this.admin.create(
 					{
 						...ShopEventWrite.parse({

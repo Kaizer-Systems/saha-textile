@@ -1,4 +1,4 @@
-import { ShopEvent } from '@saha-textile/contracts';
+import { type LaunchReport, ShopEvent } from '@saha-textile/contracts';
 import type { Paginated, ShopEventFilter, ShopEventRepository } from '@saha-textile/core-domain';
 
 import { ShopEventModel, type ShopEventDoc } from '../models/index';
@@ -29,9 +29,11 @@ const toEvent = (doc: ShopEventDoc): ShopEvent =>
 		startedAt: iso(doc.startedAt),
 		endedAt: iso(doc.endedAt),
 		cancelledAt: iso(doc.cancelledAt),
+		messageQueuedAt: iso(doc.messageQueuedAt),
 		messageSentAt: iso(doc.messageSentAt),
 		launchReport: doc.launchReport ?? null,
 		saleRecord: doc.saleRecord ?? null,
+		revision: doc.revision ?? 0,
 		createdAt: iso(doc.createdAt) ?? undefined,
 		updatedAt: iso(doc.updatedAt) ?? undefined,
 	});
@@ -43,12 +45,13 @@ const DATE_FIELDS = [
 	'startedAt',
 	'endedAt',
 	'cancelledAt',
+	'messageQueuedAt',
 	'messageSentAt',
 ] as const;
 
-/** The event's own fields as stored: dates as dates, the id as `_id`, timestamps left to Mongoose. */
+/** The event's own fields as stored: dates as dates; the id, the revision and the timestamps are kept apart. */
 function toDoc(event: Partial<ShopEvent>): Record<string, unknown> {
-	const { id: _id, createdAt: _created, updatedAt: _updated, ...rest } = event;
+	const { id: _id, revision: _revision, createdAt: _created, updatedAt: _updated, ...rest } = event;
 	const doc: Record<string, unknown> = { ...rest };
 	for (const field of DATE_FIELDS) if (field in event) doc[field] = date(event[field]);
 	return doc;
@@ -98,22 +101,30 @@ export class MongoShopEventRepository implements ShopEventRepository {
 		return docs.map(toEvent);
 	}
 
-	async save(event: ShopEvent): Promise<ShopEvent> {
-		const doc = await ShopEventModel.findByIdAndUpdate(
-			event.id,
-			// The single picture of before 2026-11-10 now lives in the list.
-			{ $set: toDoc(event), $unset: { popupAssetId: '' } },
-			{ upsert: true, new: true, setDefaultsOnInsert: true },
-		)
-			.lean<ShopEventDoc>()
-			.exec();
-		return toEvent(doc as ShopEventDoc);
+	async create(event: ShopEvent): Promise<ShopEvent> {
+		const doc = await ShopEventModel.create({ ...toDoc(event), _id: event.id });
+		return toEvent(doc.toObject<ShopEventDoc>());
 	}
 
-	async transition(id: string, from: ShopEvent['status'], patch: Partial<ShopEvent>): Promise<ShopEvent | null> {
+	async transition(
+		id: string,
+		from: ShopEvent['status'] | readonly ShopEvent['status'][],
+		patch: Partial<ShopEvent>,
+		revision?: number,
+	): Promise<ShopEvent | null> {
 		const doc = await ShopEventModel.findOneAndUpdate(
-			{ _id: id, status: from },
-			{ $set: toDoc(patch) },
+			{
+				_id: id,
+				status: { $in: typeof from === 'string' ? [from] : [...from] },
+				// An event made before changes were counted has no revision stored: null finds it.
+				...(revision === undefined ? {} : { revision: revision === 0 ? { $in: [0, null] } : revision }),
+			},
+			{
+				$set: toDoc(patch),
+				$inc: { revision: 1 },
+				// The single picture of before 2026-11-10 lives in the list once the list is saved.
+				...(patch.popupAssetIds ? { $unset: { popupAssetId: '' } } : {}),
+			},
 			{ new: true },
 		)
 			.lean<ShopEventDoc>()
@@ -121,8 +132,19 @@ export class MongoShopEventRepository implements ShopEventRepository {
 		return doc ? toEvent(doc) : null;
 	}
 
-	async remove(id: string): Promise<void> {
-		await ShopEventModel.deleteOne({ _id: id }).exec();
+	async markMessageSent(id: string, at: string): Promise<void> {
+		await ShopEventModel.updateOne(
+			{ _id: id, messageSentAt: null },
+			{ $set: { messageSentAt: new Date(at) } },
+		).exec();
+	}
+
+	async noteLaunch(id: string, report: LaunchReport): Promise<void> {
+		await ShopEventModel.updateOne({ _id: id, launchReport: null }, { $set: { launchReport: report } }).exec();
+	}
+
+	async remove(id: string): Promise<boolean> {
+		return (await ShopEventModel.deleteOne({ _id: id, status: 'draft' }).exec()).deletedCount === 1;
 	}
 
 	async setPreview(id: string, tokenHash: string, expiresAt: string): Promise<void> {

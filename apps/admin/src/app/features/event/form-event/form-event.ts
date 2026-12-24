@@ -612,6 +612,11 @@ export class FormEvent {
 		};
 	}
 
+	/** Save over the copy this form opened: a newer one, from someone else or the clock, is never written over. */
+	private save({ id, revision }: ShopEvent) {
+		return this.events.save(id, { ...this.body(), revision });
+	}
+
 	submit() {
 		if (this.readOnly()) return;
 		if (!this.form.controls.name.value.trim()) {
@@ -620,8 +625,9 @@ export class FormEvent {
 			this.form.controls.name.markAsTouched();
 			return;
 		}
-		const id = this.event()?.id;
-		const call = id ? this.events.save(id, this.body()) : this.events.create(this.type(), this.body());
+		const open = this.event();
+		const id = open?.id;
+		const call = open ? this.save(open) : this.events.create(this.type(), this.body());
 		call.subscribe({
 			next: (event) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['shop-events'] });
@@ -636,6 +642,11 @@ export class FormEvent {
 	/** The API's refusal carries one issue per problem; they are listed on the Review tab. */
 	private refused(error: unknown) {
 		const issues = (error as { error?: { issues?: { code?: string; path?: unknown[] }[] } })?.error?.issues ?? [];
+		// Nothing on the form is wrong: someone else, or the clock, changed the event since this form opened.
+		if (issues.some((issue) => issue.code === 'stale_revision')) {
+			this.notifier.showError(this.transloco.translate('event_changed_first'));
+			return;
+		}
 		if (issues.length) {
 			this.problems.set(
 				issues.map((issue) => ({
@@ -677,9 +688,10 @@ export class FormEvent {
 
 	/** Save first, then Publish, behind a confirmation that states the reach. */
 	askPublish() {
-		const id = this.event()?.id;
-		if (!id) return;
-		this.events.save(id, this.body()).subscribe({
+		const open = this.event();
+		if (!open) return;
+		const { id } = open;
+		this.save(open).subscribe({
 			next: (event) => {
 				this.load(event);
 				this.events.review(id).subscribe((review) => {
@@ -710,7 +722,7 @@ export class FormEvent {
 			void this.queryClient.invalidateQueries({ queryKey: ['shop-events'] });
 			this.load(event);
 		};
-		const fail = () => this.notifier.showError(this.transloco.translate('event_rejected'));
+		const fail = (error: unknown) => this.refused(error);
 		if (action.actionToPerform === 'publish') {
 			this.events.publish(id).subscribe({
 				next: (result) => {
@@ -740,8 +752,9 @@ export class FormEvent {
 	 * the 30-minute link arrives. Unsaved changes are saved first when the event can still change.
 	 */
 	preview(size: 'desktop' | 'phone') {
-		const id = this.event()?.id;
-		if (!id) return;
+		const saved = this.event();
+		if (!saved) return;
+		const { id } = saved;
 		const view = this.page.defaultView;
 		const win =
 			size === 'phone'
@@ -769,7 +782,7 @@ export class FormEvent {
 			open();
 			return;
 		}
-		this.events.save(id, this.body()).subscribe({
+		this.save(saved).subscribe({
 			next: (event) => {
 				this.load(event);
 				this.form.markAsPristine();

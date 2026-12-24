@@ -121,14 +121,23 @@ export class EventMessenger {
 		}
 	}
 
-	/** Sends to every person who agreed, each in their own language. Returns how many messages it asked for. */
-	async announce(event: ShopEvent): Promise<number> {
+	/**
+	 * Sends to every person who agreed, each in their own language. Returns how many messages it asked for.
+	 *
+	 * The SMS are batched first, each for its own window. The emails then go one after another, which takes a while for a
+	 * long list, so `current` reads the event again before each one: null stops the emails not sent yet, and an edited
+	 * event goes out as it now is. Run again for one event, it finishes what an earlier run left: every message carries
+	 * the event's and the person's key, so nobody gets it twice.
+	 */
+	async announce(event: ShopEvent, current: () => Promise<ShopEvent | null> = async () => event): Promise<number> {
 		const notifications = this.notifications;
 		if (!notifications || !this.consents) return 0;
 		const consents = this.consents;
 		const templateKey = EVENT_TEMPLATE_KEYS[event.type];
-		let sent = 0;
+		let sent = await this.batchSms(event, new Date(), consents);
 		for await (const person of consents.recipients('email')) {
+			const now = await current();
+			if (!now) return sent;
 			const locale = this.localeOf(person.customer);
 			const ok = await this.sendOne(() =>
 				notifications.send({
@@ -138,7 +147,7 @@ export class EventMessenger {
 					destination: person.destination,
 					userId: person.customer?.id,
 					variables: {
-						...this.variables(event, locale),
+						...this.variables(now, locale),
 						unsubscribe_url: consents.stopLink(person.record, 'email', person.destination, locale),
 					},
 					idempotencyKey: `event:${event.id}:email:${person.record.id}`,
@@ -146,7 +155,7 @@ export class EventMessenger {
 			);
 			if (ok) sent += 1;
 		}
-		return sent + (await this.batchSms(event, new Date(), consents));
+		return sent;
 	}
 
 	/**

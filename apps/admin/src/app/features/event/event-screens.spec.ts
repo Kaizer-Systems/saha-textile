@@ -67,6 +67,7 @@ function shopEvent(over: Partial<ShopEvent> = {}): ShopEvent {
 		nowLiveDays: 3,
 		launch: { categoryIds: [], productIds: [], heldProductIds: [] },
 		sale: { categories: [], products: [], includeSets: false },
+		revision: 4,
 		...over,
 	} as unknown as ShopEvent;
 }
@@ -410,9 +411,11 @@ describe('the event form: languages, saving and publishing', () => {
 		const saved = setup();
 		saved.c.form.patchValue({ starts_at: '', ends_at: '2026-12-02T10:00' });
 		saved.c.submit();
+		// Saved over the copy the form opened, so an older one is refused.
 		expect(saved.events.save.mock.calls[0]?.[1]).toMatchObject({
 			startsAt: null,
 			endsAt: '2026-12-02T04:30:00.000Z',
+			revision: 4,
 		});
 		expect(saved.notifier.showSuccess).toHaveBeenCalledWith('saved');
 	});
@@ -433,6 +436,15 @@ describe('the event form: languages, saving and publishing', () => {
 		c.submit();
 		expect(c.active).toBe('general');
 		expect(notifier.showError).toHaveBeenCalledWith('event_rejected');
+		// Someone else saved first: said so, with nothing marked wrong on the form.
+		const listed = c.problems();
+		events.save.mockReturnValueOnce(
+			throwError(() => ({ error: { issues: [{ code: 'stale_revision', path: ['revision'] }] } })),
+		);
+		c.submit();
+		expect(notifier.showError).toHaveBeenLastCalledWith('event_changed_first');
+		expect(c.active).toBe('general');
+		expect(c.problems()).toBe(listed);
 		h.categories = { data: [{ id: 'cat_1', name: 'Sarees', slug: 'sarees' }] };
 		const named = setup();
 		const words = (problem: Partial<ShopEventProblem>) =>

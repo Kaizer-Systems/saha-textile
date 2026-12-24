@@ -61,7 +61,7 @@ new dated entry.
   as well, both to Indian and external countries"), each only inside the sending window of its own country (see
   [Offer SMS by each country's hours](#offer-sms-by-each-countrys-hours)). The MSG91 adapter checks the switch for the
   exact address and that number's window again before anything leaves, and a marketing template must be approved.
-- An event's emails go at once at Publish; each SMS is batched for its own window's opening (see
+- An event's emails go out once Publish has asked for them, by the timed job `event-message` (see [Customer message](./events.md#customer-message)); each SMS is batched for its own window's opening (see
   [Offer SMS held until the hours open](#offer-sms-held-until-the-hours-open)).
 - Every offer email carries the person's own Unsubscribe link (`unsubscribe_url`) and every offer SMS their own stop
   link (`stop_url`), both signed, never stored, naming no address, opening the shop's `/offers` page.
@@ -115,14 +115,14 @@ SMS for those numbers should be triggered respectively in that particular window
 Every offer SMS is batched for the opening of its own window; nobody is tried outside it (owner, 24 Dec 2026: "each
 customer is put in a batch for their own next 9 AM. Nobody is tried.").
 
-- **At Publish** each person whose SMS offers are on gets one row in `heldOfferSms`: the event, their consent record,
+- **After Publish** the timed job `event-message` gives each person whose SMS offers are on one row in `heldOfferSms`: the event, their consent record,
   the number's country and zones (copied, kept as issued: the window the row was batched for), and when that window
-  next opens: the moment of Publish itself when it is open then, else its next opening, each day's hours read from that
+  next opens: that moment itself when it is open then, else its next opening, each day's hours read from that
   day's entry. The row's key is the key the SMS carries (`event:<eventId>:sms:<consentRecordId>`), and it is unique, so
-  the same SMS is batched once however often Publish runs. The row keeps no phone number. A number with no known zone
+  the same SMS is batched once however often the job runs. The row keeps no phone number. A number with no known zone
   (`no_time_zone`), a window that never opens (`no_promotional_hours`), or a sale that ends before the window opens
-  (`event_ended`) is written as dropped at once, with the reason. Emails go at once, and the Publish count includes the
-  batched SMS. Each batch is logged with its country, due time and any skipped days.
+  (`event_ended`) is written as dropped at once, with the reason. The emails go after the batches, and the job's count
+  of messages includes the batched SMS. Each batch is logged with its country, due time and any skipped days.
 - **The timed job `held-offer-sms`** runs every minute, all day, in one API copy at a time (a lease). It takes each due
   row in one conditional write, so two copies never take the same row. Then it reads everything again:
     - the event must still be published (scheduled or running) and not past its end; otherwise the row is dropped as

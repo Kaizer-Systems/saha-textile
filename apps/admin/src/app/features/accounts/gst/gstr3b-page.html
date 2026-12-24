@@ -233,8 +233,8 @@
 					>
 						@for (c of d.waiting; track $index) {
 						<li class="border-bottom py-2">
-							@if (c.number) {
-							<b>{{ c.supplierName }} · {{ c.number }}</b>
+							@if (waitingName(c); as name) {
+							<b>{{ name }}</b>
 							· } {{ signedHeads(c.tax) }}
 							<div class="text-muted">{{ 'gstr3b_waiting_' + c.why | transloco }}</div>
 						</li>

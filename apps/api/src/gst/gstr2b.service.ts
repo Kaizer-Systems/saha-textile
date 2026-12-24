@@ -18,17 +18,13 @@ import {
 	claimFrom2b,
 	claimPeriodOf,
 	billMatchKey,
-	branchInvoiceBill,
 	claimableIn,
 	countResults,
 	creditTotals,
-	defaultStockLocation,
-	expenseBill,
 	match2b,
 	mayStayPending,
 	noteNumberKey,
 	parseGstr2b,
-	purchaseBill,
 	schemeOn,
 	supplierNotePairs,
 	type AdminUserRepository,
@@ -44,7 +40,6 @@ import {
 	type Rule37Bill,
 	type SupplierNotePair,
 	type TaxHeads,
-	type TransferRepository,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -57,18 +52,18 @@ import {
 	GSTR2B_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
-	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { billsReadFrom, CreditReturns } from './credit-returns';
 import { gstLaw, gstReturnRules } from './gst-law-entries';
-import { GstLocations } from './gst-locations';
+import { InputTaxDocuments, type InputTaxDocument } from './input-tax-documents';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
 /** A month's match with what it was worked out from. */
 interface MonthMatch {
 	doc: Gstr2bImport | null;
+	documents: InputTaxDocument[];
 	bills: BooksBill[];
 	claimable: (billDate: string, month: string) => boolean;
 	pairs: Map<string, SupplierNotePair>;
@@ -86,8 +81,9 @@ interface MonthMatch {
 /** A month as its GSTR-3B is worked out: what the 2B gives, and what is still needed of our bills to settle them. */
 export interface WorkingMonth {
 	doc: Gstr2bImport | null;
-	/** The first day whose bills count. */
+	/** The first day whose bills count, and every document of ours read since it. */
 	from: string;
+	documents: readonly InputTaxDocument[];
 	/** Whether a bill of a day may still be claimed in the month (s.16(4)), and whether any 2B up to it lists a bill. */
 	claimable: (billDate: string) => boolean;
 	in2b: (supplierGstin: string, number: string, date: string) => boolean;
@@ -116,13 +112,11 @@ export class Gstr2bService {
 		@Inject(GSTR2B_REPOSITORY) private readonly imports: Gstr2bRepository,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
-		/** Audit V-02: a GSTIN's locations by the one location→registration rule (`GstLocations`). */
-		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
+		/** Every document that books a supplier's input tax, each at the GSTIN of its location. */
+		@Inject(InputTaxDocuments) private readonly documents: Pick<InputTaxDocuments, 'of'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
-		/** Audit V-16: branch invoices another GSTIN of the company issued to this one. */
-		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesTo'>,
 		/** Audit 2 C-15: our debit notes, which name the supplier's credit note that settled them. */
 		@Inject(PURCHASE_RETURN_REPOSITORY) private readonly returns: Pick<PurchaseReturnRepository, 'forSupplier'>,
 		/** Owner lock 12 Dec 2026: GST's law values (RS-GST), the s.16(4) limit among them, as dated rule data. */
@@ -151,38 +145,21 @@ export class Gstr2bService {
 	}
 
 	/**
-	 * Our bills that may show in a 2B up to the month: posted with credit, from a supplier with a GSTIN, dated by the
-	 * month's end, as far back as credit may still be claimed. Each counts at the GSTIN of its location (audit V-02): a
-	 * purchase at the location it was received at (audit 2 A-04), an expense bill (brief 25 EB2) at the one it is billed
-	 * to, with its claimable tax only, so accepting one never claims the blocked part. A bill under reverse charge is
-	 * looked for too, marked, with all the tax we pay on it: its line then finds it and claims nothing (NB-09; left out,
-	 * the line would ask for a bill we have). A branch invoice another GSTIN of
-	 * the company sent here counts once its goods arrived, with the tax on what arrived, as the receipt booked it (audit
-	 * V-16). A bill one of the GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not
-	 * cancelled. Which of them a month may still claim, and which earlier returns did, core `match2b` works out.
+	 * Our documents whose bills may show in a 2B up to the month (`InputTaxDocuments`): dated by the month's end, as far
+	 * back as credit may still be claimed. An expense bill counts with its claimable tax only, so accepting its line never
+	 * claims the blocked part. A bill under reverse charge is looked for too, marked, with all the tax we pay on it: its
+	 * line then finds it and claims nothing (NB-09; left out, the line would ask for a bill we have). A bill one of the
+	 * GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not cancelled. Which of them a
+	 * month may still claim, and which earlier returns did, core `match2b` works out.
 	 */
-	private async billsUpTo(
+	private documentsUpTo(
 		gstRegistrationId: string,
 		from: string,
 		to: string,
 		returns: readonly CreditByReturn[],
-	): Promise<BooksBill[]> {
-		const places = await this.places.under(gstRegistrationId);
-		if (!places.here.size) return [];
+	): Promise<InputTaxDocument[]> {
 		const claimed = new Set(returns.flatMap(({ credit }) => credit.map(({ billId }) => billId)));
-		const ours = (billId: string, locationId: string) => places.here.has(locationId) || claimed.has(billId);
-		const stock = defaultStockLocation(places.all);
-		const [entries, expenseBills, branches] = await Promise.all([
-			this.entries.postedBetween(from, to),
-			this.expenseBills.list({ status: 'posted', from, to }),
-			this.receivedBranchInvoices(gstRegistrationId, from, to),
-		]);
-		const purchases = entries
-			.filter((e) => ours(e.id, e.locationId ?? stock ?? ''))
-			.flatMap((e) => purchaseBill(e) ?? []);
-		const expense = expenseBills.filter((b) => ours(b.id, b.locationId)).flatMap((b) => expenseBill(b) ?? []);
-		const received = branches.filter((b) => b.receivedOn <= to).map((b) => b.bill);
-		return [...purchases, ...expense, ...received];
+		return this.documents.of(gstRegistrationId, from, to, claimed);
 	}
 
 	/**
@@ -211,10 +188,11 @@ export class Gstr2bService {
 		const withNotes = upTo.flatMap((doc) =>
 			doc.lines.filter((l) => l.kind !== 'invoice').map((l) => l.supplierGstin),
 		);
-		const [bills, pairs] = await Promise.all([
-			this.billsUpTo(gstRegistrationId, from, to, returns),
+		const [documents, pairs] = await Promise.all([
+			this.documentsUpTo(gstRegistrationId, from, to, returns),
 			this.notePairs(withNotes, from, to),
 		]);
+		const bills = documents.map(({ bill }) => bill);
 		const settle = (unpaid?: ReadonlyMap<string, Rule37Bill>) =>
 			match2b({
 				month,
@@ -229,6 +207,7 @@ export class Gstr2bService {
 			});
 		return {
 			doc: upTo.find((doc) => doc.month === month) ?? null,
+			documents,
 			bills,
 			claimable,
 			pairs,
@@ -248,7 +227,8 @@ export class Gstr2bService {
 	 * list once the caller has the payments of the bills whose credit stands (rule 37).
 	 */
 	async working(gstRegistrationId: string, month: string): Promise<WorkingMonth> {
-		const { doc, from, upTo, law, claimable, matched, settle } = await this.match(gstRegistrationId, month, true);
+		const month3b = await this.match(gstRegistrationId, month, true);
+		const { doc, documents, from, upTo, law, claimable, matched, settle } = month3b;
 		const listed = new Set(
 			upTo.flatMap((one) =>
 				one.lines
@@ -259,6 +239,7 @@ export class Gstr2bService {
 		return {
 			doc,
 			from,
+			documents,
 			claimable: (billDate) => claimable(billDate, month),
 			in2b: (...bill) => listed.has(billMatchKey(...bill, law)),
 			standing: matched.standing,
@@ -271,25 +252,6 @@ export class Gstr2bService {
 	async booksBills(gstRegistrationId: string, month: string): Promise<BooksBill[]> {
 		const { bills, claimable, matched } = await this.match(gstRegistrationId, month);
 		return bills.filter((b) => claimable(b.billDate, month) && !matched.claimedBefore.has(b.entryId));
-	}
-
-	/**
-	 * Audit V-16: branch invoices issued to the GSTIN (a supply between two registrations of one PAN, s.25(4)), each with
-	 * the day its goods were received and the input tax the receipt booked: each tax's share of what arrived.
-	 */
-	async receivedBranchInvoices(
-		gstRegistrationId: string,
-		from: string,
-		to: string,
-	): Promise<{ bill: BooksBill; receivedOn: string }[]> {
-		const registration = await this.company.getRegistration(gstRegistrationId);
-		if (!registration) return [];
-		const bills: { bill: BooksBill; receivedOn: string }[] = [];
-		for (const transfer of await this.transfers.branchInvoicesTo(registration.gstin, from, to)) {
-			const received = branchInvoiceBill(transfer, registration.legalName);
-			if (received) bills.push(received);
-		}
-		return bills;
 	}
 
 	/**

@@ -390,6 +390,20 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			.exec();
 		return docs.map(voucherOf);
 	}
+
+	async standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]> {
+		const docs = await JournalVoucherModel.find({
+			date: { $gte: from, $lte: to },
+			'source.type': { $in: [...types] },
+			reversedById: null,
+			reversalOfId: null,
+			replaced: { $ne: true },
+		})
+			.sort({ date: 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(voucherOf);
+	}
 }
 
 /** Month locks per part of the books (T1, T2). */

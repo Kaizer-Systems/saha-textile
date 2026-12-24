@@ -36,6 +36,7 @@ export function billSeenRefusal(row: BillKeyRow): BadRequestException {
 		purchaseEntry: 'purchase entry',
 		expenseBill: 'expense bill',
 		expenseBillCreditNote: "supplier's credit note",
+		feeInvoice: 'fee invoice',
 		pettyExpense: 'petty cash expense',
 		expenseClaim: 'expense claim',
 		supplierNote: "supplier's note",

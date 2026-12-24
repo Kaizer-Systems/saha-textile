@@ -237,7 +237,7 @@ Each matched row carries `expectedChargesPaise`, and the payout keeps `expectedP
 
 ## Fee invoices
 
-A provider's monthly tax invoice confirms the charges its payouts already booked, and it is what the input credit is claimed on. The **Fee invoices** tab holds one invoice per provider and month.
+A provider's monthly tax invoice confirms the charges its payouts already booked, and it is what the input credit is claimed on: once matched, it is the bill that the provider's GSTR-2B line finds, and GSTR-3B claims its GST once ([GST returns](./gst-returns.md#what-books-input-tax)). Until then the return lists the month's GST as waiting for its invoice. The **Fee invoices** tab holds one invoice per provider and month.
 
 1. Press **Add a fee invoice**.
 2. Choose the **Provider**: a card machine provider or a courier inside its method, or a gateway's own row. The provider must name the supplier who invoices it on Settings › Payment methods.
@@ -259,7 +259,11 @@ rates), so they are checked against the provider's invoice.
 5. Save. The row reads **To match**, beside "Our books: … from n payouts".
 6. Press **Match**. It posts once and the row reads **Matched**.
 
-**Undo the match** on a matched row (`POST /admin/accounts/fee-invoices/:id/unmatch`, `accounts.edit`, with a reason) turns round what the match posted and puts the invoice back to **To match**, so it can be matched again; its next match posts under new keys (`matchRun`). It is refused while the expense bill it made for charges to be paid is still posted (`fee_invoice_bill_stands`: cancel that bill on its own page first), once the month's GST return is filed (`undo_gst_filed`), and while a bank line is matched to its bank entry (`undo_bank_matched`).
+**Undo the match** on a matched row (`POST /admin/accounts/fee-invoices/:id/unmatch`, `accounts.edit`, with a reason) turns round what the match posted, with the write-off of its credit if that was lost, and puts the invoice back to **To match**, so it can be matched again; its next match posts under new keys (`matchRun`). It is refused while the expense bill it made for charges to be paid is still posted (`fee_invoice_bill_stands`: cancel that bill on its own page first), once the month's GST return is filed (`undo_gst_filed`), and while a bank line is matched to its bank entry (`undo_bank_matched`).
+
+**A gateway's fees on disputes and PayPal refunds** are already in the books with those entries. They count as booked beside the month's payouts (`InputTaxDocuments.gatewayFees`), so type them as **Kept from payouts**: Match then books nothing for them.
+
+**Once in the books.** The invoice's number is checked against the [register of supplier papers](../admin/purchases-and-stock.md#one-register-of-supplier-papers) at Save and held from Match until the match is undone, so it can't also stand as an expense bill, a purchase entry or a petty cash bill (`bill_seen_before`). With charges to be paid, the expense bill it makes holds the number.
 
 The difference between the invoice's kept charges and what the payouts booked posts against the provider's clearing, each side by its own sign (`feeAdjustmentPosting`). The GST split follows the supplier's State against the booking location's. See [Payment methods](./payment-methods.md#fee-invoices-and-charges).
 

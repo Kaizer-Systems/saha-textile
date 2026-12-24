@@ -3,15 +3,22 @@ import type { GstBillCredit, TaxRuleEntry } from '@saha-textile/contracts';
 import {
 	claimedOnBill,
 	coveredMonths,
+	feeInvoiceOwnTax,
 	oldestOpenYearStart,
 	schemeOn,
 	type CompanyRepository,
 	type CreditByReturn,
 	type GstReturnDraftRepository,
 	type GstReturnRepository,
+	type SettlementRepository,
 } from '@saha-textile/core-domain';
 
-import { COMPANY_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY, GST_RETURN_REPOSITORY } from '../infra/tokens';
+import {
+	COMPANY_REPOSITORY,
+	GST_RETURN_DRAFT_REPOSITORY,
+	GST_RETURN_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
+} from '../infra/tokens';
 
 /**
  * What a GSTIN's GSTR-3Bs really did to the credit of its suppliers' documents: each approved or filed return's own list
@@ -26,6 +33,7 @@ export class CreditReturns {
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getRegistration' | 'listRegistrations'>,
+		@Inject(SETTLEMENT_REPOSITORY) private readonly settlements: Pick<SettlementRepository, 'feeInvoices'>,
 	) {}
 
 	async of(gstRegistrationId: string): Promise<CreditByReturn[]> {
@@ -59,6 +67,19 @@ export class CreditReturns {
 			if (claimed) return { claimedIn: claimed.month, taxINR: claimed.tax / 100 };
 		}
 		return { claimedIn: null, taxINR: 0 };
+	}
+
+	/**
+	 * What cancelling an expense bill gives back. The bill a provider's fee invoice made for its charges still to be paid
+	 * is claimed on that invoice: cancelled, it gives back what stands there beyond the charges already kept or debited.
+	 */
+	async onExpenseBill(billId: string): Promise<GstBillCredit> {
+		const invoice = (await this.settlements.feeInvoices()).find(({ expenseBillId }) => expenseBillId === billId);
+		if (!invoice) return this.onBill(billId);
+		const claimed = await this.onBill(invoice.id);
+		const own = feeInvoiceOwnTax(invoice);
+		const left = Math.round(claimed.taxINR * 100) - own.igst - own.cgst - own.sgst;
+		return left > 0 ? { claimedIn: claimed.claimedIn, taxINR: left / 100 } : { claimedIn: null, taxINR: 0 };
 	}
 }
 

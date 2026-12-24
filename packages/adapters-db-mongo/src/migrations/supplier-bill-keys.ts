@@ -6,7 +6,7 @@ import {
 	supplierPaperKeys,
 } from '@saha-textile/core-domain';
 
-import { ExpenseBillModel } from '../models/bank.model';
+import { ExpenseBillModel, FeeInvoiceModel } from '../models/bank.model';
 import { ExpenseClaimModel, PettyExpenseModel } from '../models/cash.model';
 import { MediaAssetModel } from '../models/media.model';
 import {
@@ -32,6 +32,7 @@ const NAMES: Record<BillKeyHolder['kind'], string> = {
 	purchaseEntry: 'purchase entry',
 	expenseBill: 'expense bill',
 	expenseBillCreditNote: "supplier's credit note",
+	feeInvoice: 'fee invoice',
 	pettyExpense: 'petty cash expense',
 	expenseClaim: 'expense claim',
 	supplierNote: "supplier's note",
@@ -53,11 +54,15 @@ async function photoKeysOf(mediaIds: readonly string[]): Promise<Map<string, str
 /** Every document written before the register that books a supplier's paper, oldest first. */
 async function claimsAlreadyWritten(years: NumberingYears): Promise<Claim[]> {
 	const paperKeys = (paper: SupplierPaper) => supplierPaperKeys(paper, years);
-	const [entries, bills, petty, expenseClaims] = await Promise.all([
+	const [entries, bills, invoices, petty, expenseClaims] = await Promise.all([
 		PurchaseInvoiceModel.find({ status: { $in: [...LIVE_PURCHASE_ENTRY_STATUSES] } })
 			.lean<AggregateDoc[]>()
 			.exec(),
 		ExpenseBillModel.find({ status: { $in: ['draft', 'posted'] } })
+			.lean<AggregateDoc[]>()
+			.exec(),
+		// One with charges still to be paid made an expense bill of the same number, which holds the paper.
+		FeeInvoiceModel.find({ status: 'matched', 'lines.how': { $ne: 'toBePaid' } })
 			.lean<AggregateDoc[]>()
 			.exec(),
 		PettyExpenseModel.find({}).lean<AggregateDoc[]>().exec(),
@@ -135,6 +140,25 @@ async function claimsAlreadyWritten(years: NumberingYears): Promise<Claim[]> {
 			});
 		}
 	}
+	for (const invoice of invoices) {
+		claims.push({
+			holder: {
+				kind: 'feeInvoice',
+				id: invoice._id,
+				parentId: null,
+				number: text(invoice.number),
+				paperNumber: text(invoice.number),
+			},
+			keys: paperKeys({
+				paper: 'bill',
+				supplierId: text(invoice.supplierId),
+				supplierGstin: orNull(invoice.supplierGstin),
+				number: text(invoice.number),
+				date: text(invoice.date),
+			}),
+			at: text(invoice.createdAt),
+		});
+	}
 	for (const row of petty) {
 		const gst = row.gst as { supplierGstin: string; billNumber: string; billDate: string } | null;
 		claims.push({
@@ -180,8 +204,8 @@ async function claimsAlreadyWritten(years: NumberingYears): Promise<Claim[]> {
  * Migration 0078. A supplier's paper is held once in the register of supplier papers (`supplierBillKeys`): the same
  * supplier, number and GST financial year, or the same bill photo, cannot stand as two documents, whichever kind they
  * are. Documents written before the register hold no key. This step gives each of them its keys, oldest first: live
- * purchase entries, expense bills that are not cancelled, the supplier's credit notes that stand on them, GST bills
- * and bill photos paid from petty cash, and the bill photos of expense claims that are not rejected.
+ * purchase entries, expense bills that are not cancelled, the supplier's credit notes that stand on them, matched fee
+ * invoices, GST bills and bill photos paid from petty cash, and the bill photos of expense claims that are not rejected.
  *
  * A document whose paper an older document already holds is a paper entered twice. It gets no key and is listed by
  * name with the document it repeats, for staff to cancel through its own Cancel, Void or credit-note undo (never in a

@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { Gstr2bController } from '../src/gst/gstr2b.controller';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
+import { inputTaxDocuments } from './input-tax-documents';
 
 /** GSTR-2B against our purchases (accounts brief G5): import, match to our bills, record what was done on IMS. */
 
@@ -238,7 +239,13 @@ function build(
 		imports as never,
 		{ getRegistration: async (id: string) => (options.registrations ?? REGISTRATIONS)[id] ?? null } as never,
 		entries as never,
-		placesOf(options.locations ?? LOCATIONS) as never,
+		inputTaxDocuments({
+			places: placesOf(options.locations ?? LOCATIONS),
+			registration: (id) => (options.registrations ?? REGISTRATIONS)[id] ?? null,
+			entries,
+			expenseBills: { list: async () => options.expenseBills ?? [] },
+			transfers,
+		}),
 		{ list: async () => options.filings ?? [] } as never,
 		{
 			findById: async (id: string) => {
@@ -247,7 +254,6 @@ function build(
 			},
 		} as never,
 		{ list: async () => options.expenseBills ?? [] } as never,
-		transfers as never,
 		{
 			// Every return in the store, each tied to the entry it was keyed by; the service keeps its own entries'.
 			forSupplier: async (_supplierId: string) =>

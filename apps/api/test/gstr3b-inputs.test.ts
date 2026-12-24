@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import type { LateInputClaim } from '../src/gst/late-input-claims';
+import { inputTaxDocuments, type TestInputTax } from './input-tax-documents';
 
 /** GSTR-3B's figures from the books and 2B (accounts brief G6): self-invoices, 2B credit, reversals, rule 37. */
 
@@ -132,31 +133,55 @@ const twoBOf = (from: {
 	branches?: unknown[];
 	imports?: unknown[];
 	returns?: CreditByReturn[];
+	/** Fee invoices, payouts, petty cash bills and the charges' entries. */
+	books?: Omit<TestInputTax, 'places'>;
 	/** The GSTIN the returns are of; left out, whichever is asked. */
 	of?: string;
 }) => {
+	const entries = {
+		postedBetween: async (first: string, last: string) =>
+			(from.entries as { billDate: string }[]).filter((e) => e.billDate >= first && e.billDate <= last),
+	};
+	const documents = inputTaxDocuments({
+		...from.books,
+		places: from.places,
+		entries,
+		expenseBills: { list: async () => from.expense ?? [] },
+		transfers: { branchInvoicesTo: async () => from.branches ?? [] },
+	});
 	const service = new Gstr2bService(
 		{ listForRegistration: async () => from.imports ?? [] } as never,
 		{ getRegistration: async (id: string) => ({ id, gstin: '19ABCDE1234F1Z5', terms: [] }) } as never,
-		{
-			postedBetween: async (first: string, last: string) =>
-				(from.entries as { billDate: string }[]).filter((e) => e.billDate >= first && e.billDate <= last),
-		} as never,
-		from.places as never,
+		entries as never,
+		documents,
 		{ list: async () => [] } as never,
 		{} as never,
 		{ list: async () => from.expense ?? [] } as never,
-		{ branchInvoicesTo: async () => [] } as never,
 		{ forSupplier: async () => [] } as never,
 		{ ruleSetEntries: async () => LAW } as never,
 		{ of: async (id: string) => (id === (from.of ?? id) ? (from.returns ?? []) : []) },
 	);
-	return {
-		working: vi.fn(service.working.bind(service)),
-		receivedBranchInvoices: vi.fn(async () => from.branches ?? []),
-	};
+	return { working: vi.fn(service.working.bind(service)), documents };
 };
 
+/** A branch invoice received on a day, with its IGST in rupees; everything sent arrived. */
+const branchInvoice = (id: string, receivedOn: string, igstINR: number) => ({
+	id,
+	number: `TF/${id}`,
+	toLocationId: 'loc_bar',
+	valueINR: 10_000,
+	shortValueINR: 0,
+	timeline: [{ status: 'received', at: `${receivedOn}T06:00:00.000Z` }],
+	branchInvoice: {
+		number: `TI/${id}`,
+		date: receivedOn,
+		fromGstin: '27ABCDE1234F1Z9',
+		taxableINR: 10_000,
+		igstINR,
+		cgstINR: 0,
+		sgstINR: 0,
+	},
+});
 const entry = (id: string, over: Record<string, unknown> = {}) => ({
 	id,
 	number: `PE/${id}`,
@@ -269,6 +294,7 @@ function build(
 	const payments = { forEntry: vi.fn(async (id: string) => PAYMENTS[id] ?? []) };
 	const inputs = new Gstr3bInputs(
 		gstr2b as never,
+		gstr2b.documents,
 		selfInvoices as never,
 		ledger as never,
 		places as never,
@@ -457,6 +483,7 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			imports?: unknown[];
 			returns?: CreditByReturn[];
 			late?: LateInputClaim[];
+			books?: Omit<TestInputTax, 'places'>;
 		} = {},
 	) {
 		const ledger = {
@@ -467,10 +494,11 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		};
 		const expenseBills = { list: vi.fn(async () => options.expense ?? []), get: async () => null };
 		const places = placesOf(options.places ?? PLACES, HOME);
-		const { entries = [], expense, branches, imports, returns } = options;
-		const gstr2b = twoBOf({ places, entries, expense, branches, imports, returns });
+		const { entries = [], expense, branches, imports, returns, books } = options;
+		const gstr2b = twoBOf({ places, entries, expense, branches, imports, returns, books });
 		const inputs = new Gstr3bInputs(
 			gstr2b as never,
+			gstr2b.documents,
 			{ issuedForGstin: async () => [] } as never,
 			ledger as never,
 			places as never,
@@ -674,7 +702,7 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 	});
 
 	it('works out the input credit the books took, by month, for GSTR-9 (V-05, V-16, A-04)', async () => {
-		const { inputs, expenseBills, gstr2b } = wide({
+		const { inputs } = wide({
 			entries: [
 				entry('pe_apr', { billDate: '2026-04-10', locationId: 'loc_bar' }),
 				// Counted in last year's figures, not this year's.
@@ -700,15 +728,9 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 					creditNotes: [{ date: '2026-08-10', cgstINR: 45, sgstINR: 45, igstINR: 0 }],
 				}),
 			],
-			branches: [
-				{ bill: { igst: 36_880, cgst: 0, sgst: 0 }, receivedOn: '2026-09-25' },
-				{ bill: { igst: 1_000, cgst: 0, sgst: 0 }, receivedOn: '2027-04-03' },
-			],
+			branches: [branchInvoice('t1', '2026-09-25', 368.8), branchInvoice('t2', '2027-04-03', 10)],
 		});
 		const credit = await inputs.creditTaken('reg_wb', '2026-04-01', '2027-03-31');
-		// Bills from the year before too, for their credit notes dated in this year (review R P10).
-		expect(expenseBills.list).toHaveBeenCalledWith({ status: 'posted', from: '2025-04-01', to: '2027-03-31' });
-		expect(gstr2b.receivedBranchInvoices).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
 		expect(Object.fromEntries(credit)).toEqual({
 			'2026-04': 18_000,
 			'2026-05': 180_000,

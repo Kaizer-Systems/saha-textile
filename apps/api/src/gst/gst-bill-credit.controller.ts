@@ -31,6 +31,6 @@ export class GstBillCreditController {
 	@AtPlace('expenseBill', 'see')
 	@ApiOperation({ operationId: 'gstExpenseCredit', summary: 'The credit a GST return claimed on an expense bill' })
 	expense(@Param('id') id: string) {
-		return this.credits.onBill(id);
+		return this.credits.onExpenseBill(id);
 	}
 }

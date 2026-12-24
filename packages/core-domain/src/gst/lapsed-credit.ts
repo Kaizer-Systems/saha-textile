@@ -1,4 +1,4 @@
-import type { TaxRuleEntry } from '@saha-textile/contracts';
+import type { GstLapsedBillKind, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { firstOpenGstMonth } from '../ledger/year-end-stock';
 
@@ -18,7 +18,7 @@ import type { GstPostingRow } from './gstr3b-rules';
 
 /** A posted bill with credit in the books, as the lapse check reads it (paise). */
 export interface LapseBill extends BooksBill {
-	kind: 'purchase' | 'expense';
+	kind: GstLapsedBillKind;
 	/** Where its input tax was booked: the location it was received at or billed to. */
 	locationId: string;
 }

@@ -214,6 +214,28 @@ rules (`RS-GST-RETURNS`), read by the return's own period:
 
 Whatever is recorded for a note stays.
 
+### What books input tax
+
+One list feeds the 2B match, 4(A)(5), GSTR-9's table 6 and the lost-credit list (`InputTaxDocuments`):
+
+| Document                                              | Counted on                | Notes                                                                                                                                                                                               |
+| ----------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Purchase entry                                        | The bill's date           | Where its goods were received                                                                                                                                                                       |
+| Expense bill                                          | The bill's date           | Its claimable tax; credit notes on their own dates                                                                                                                                                  |
+| Fee invoice of a gateway, a card machine or a courier | The invoice's date        | Once it is matched ([Settlements](./settlements.md#fee-invoices)), under the provider's GSTIN and number. The expense bill it makes for charges still to be paid is part of it, never a second bill |
+| Bill paid from petty cash, with our GSTIN             | The day it was paid       | Under the supplier's GSTIN and number, while its entry stands ([Cash](./cash.md#petty-expenses-and-refills))                                                                                        |
+| Branch invoice                                        | The day the goods arrived | From another GSTIN of the company                                                                                                                                                                   |
+
+**Charges booked before their invoice.** A payout, a bank line, money from abroad, and a fee on a dispute or a PayPal
+refund book their GST from the provider's own figures. No 2B line finds them, so the return does not claim that GST: it
+lists it in `waiting` as `charge_without_invoice`, one row for a provider's month with the amount, until the month's fee
+invoice is matched.
+
+**Any other posting** that puts tax in an Input ledger (a journal typed by hand, for one) is listed as
+`input_tax_not_listed` with its number. Core `INPUT_TAX_SOURCES` says for every kind of posting how its credit is
+claimed: a new kind fails the type check until it is placed there, and `input-tax-sources.test.ts` fails when a new file
+posts to the Input ledgers.
+
 ### What a return claimed on each bill
 
 Every GSTR-3B keeps its own list of what it did to the credit of each supplier's document (`GstReturnDraft.credit`),
@@ -260,8 +282,8 @@ and claims nothing: the tax is paid in 3.1(d) and claimed in 4(A)(3) through its
 ### GSTR-9 beside the books
 
 **GSTR-9** sets the year's filed returns beside the books. Table 6's books side is the input credit the books took:
-purchase entries with credit, expense bills' claimable tax less their credit notes, branch invoices received, and
-reverse charge, each at the GSTIN's locations.
+every document [that books input tax](#what-books-input-tax), an expense bill's credit notes taken off, and reverse
+charge, each at the GSTIN's locations.
 
 ## The first GSTR-3B
 
@@ -335,8 +357,8 @@ A filed month is not worked out again, so the credit never lands there. A claim 
 
 Credit the books took on a bill is lost when the bill was never claimed in a GSTR-3B filed by the day its claim ended
 (`itc_claim_deadline` by the supplier's invoice date, or the GSTR-9 of its GST year if filed earlier), or was claimed in
-a GSTR-3B filed after that day. `GET /admin/accounts/gst/lapsed-credit?gstRegistrationId=&year=` lists such purchase
-entries and expense bills (claimable tax only) at the GSTIN's locations, from the books start or for one GST year,
+a GSTR-3B filed after that day. `GET /admin/accounts/gst/lapsed-credit?gstRegistrationId=&year=` lists such documents
+(every one [that books input tax](#what-books-input-tax)) at the GSTIN's locations, from the books start or for one GST year,
 with the day the claim ended, why (`not_claimed`, `claimed_late`), the return period and filing day of a late claim,
 and each year's total. A claim is read from the returns' own lists
 ([What a return claimed on each bill](#what-a-return-claimed-on-each-bill)) and the filing of that period's GSTR-3B.
@@ -346,8 +368,8 @@ journal): debit "Input tax not claimable (time-barred)" (role `input_tax_time_ba
 Input IGST, CGST and SGST heads at the bill's location, dated the day the credit was lost when that month is open for
 input tax, else the first day of the first open month after it. Refusals: `gst_lapse_unknown` (the bill's credit is not
 lost), `gst_lapse_no_open_month`. The write-off always goes to that expense ledger; a purchase's lost credit is not
-added to the stock's cost. Cancelling the bill, or voiding the entry, reverses its write-off in the same transaction, so
-its credit leaves the input ledgers once.
+added to the stock's cost. Cancelling the bill, voiding the entry, or undoing the fee invoice's match reverses its write-off
+in the same transaction, so its credit leaves the input ledgers once.
 
 ## Approving in period order
 
@@ -481,6 +503,8 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 - The opening credit recorded for the first GSTR-3B is not posted, so the Input ledgers can differ from the portal by the
   last outside month's set-off.
 - 2B's ISD, import and e-commerce sections are counted, not matched.
+- A bank's monthly invoice for its charges can't be recorded as a fee invoice. The GST in bank charges stays listed as
+  `charge_without_invoice`, and is not claimed.
 - GSTR-1's amendment tables (9A, 9C, 10) and GSTR-1A are not prepared. A sale corrected on the portal through either
   makes the portal's GSTR-1 and GSTR-3B differ from the app's.
 - A bill posted after its last claim month (section 16(4)) still books its input tax; the lost-credit list finds it

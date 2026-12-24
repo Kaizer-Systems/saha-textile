@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { GstLapsedCreditController } from '../src/gst/gst-lapsed-credit.controller';
 import { GstLapsedCreditService } from '../src/gst/gst-lapsed-credit.service';
+import { inputTaxDocuments, type TestInputTax } from './input-tax-documents';
 
 /**
  * Audit 2 C-07: credit the books took and can no longer claim under s.16(4) — never claimed by the day the claim ended,
@@ -44,6 +45,7 @@ const expense = (id: string, over: Record<string, unknown> = {}) => ({
 	igstINR: 0,
 	cgstINR: 90,
 	sgstINR: 90,
+	blockedTaxINR: 0,
 	...over,
 });
 /** A bill's whole credit as an approved return's list claims it. */
@@ -70,6 +72,8 @@ function build(
 		vouchers?: Record<string, { id: string; number: string }>;
 		closed?: string[];
 		law?: unknown[];
+		/** Fee invoices, petty cash bills and branch invoices. */
+		books?: Omit<TestInputTax, 'places'>;
 	} = {},
 ) {
 	const posted: unknown[] = [];
@@ -97,13 +101,14 @@ function build(
 						: null,
 			getProfile: async () => ({ booksStartOn: 'booksStartOn' in options ? options.booksStartOn : '2024-04-01' }),
 		} as never,
-		{
-			under: async () => ({ here: new Set(options.here ?? ['loc_wh']), all: LOCATIONS }),
-		} as never,
 		{ list: async () => options.filings ?? [] } as never,
 		{ of: async () => options.returns ?? [] },
-		entries as never,
-		expenseBills as never,
+		inputTaxDocuments({
+			places: { under: async () => ({ here: new Set(options.here ?? ['loc_wh']), all: LOCATIONS }) },
+			entries,
+			expenseBills,
+			...options.books,
+		}),
 		{ ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 		ledger as never,
 		transactions as never,
@@ -197,16 +202,61 @@ describe('credit lost under s.16(4), by GSTIN and GST year', () => {
 				getRegistration: async () => ({ id: 'reg_wb', gstin: 'G', stateCode: '19', terms: [] }),
 				getProfile: async () => ({ booksStartOn: '2024-04-01' }),
 			} as never,
-			{ under: async () => ({ here: new Set(['loc_wh']), all: [] }) } as never,
 			{ list: async () => [] } as never,
 			{ of: async () => [] },
-			{ postedBetween: async () => [purchase('pe_stock', { locationId: null })] } as never,
-			{ list: async () => [] } as never,
+			inputTaxDocuments({
+				places: { under: async () => ({ here: new Set(['loc_wh']), all: [] }) },
+				entries: { postedBetween: async () => [purchase('pe_stock', { locationId: null })] },
+			}),
 			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 			none.ledger as never,
 			none.transactions as never,
 		);
 		expect((await placesless.list({ gstRegistrationId: 'reg_wb' }, NOW)).rows).toEqual([]);
+	});
+
+	it('lists a provider’s fee invoice and a petty cash bill never claimed (R2-02, R4-14)', async () => {
+		const { service } = build({
+			books: {
+				feeInvoices: [
+					{
+						id: 'fee_1',
+						number: 'CC/06/118',
+						date: '2024-06-30',
+						supplierName: 'Infibeam Avenues Limited',
+						supplierGstin: '27AAACI1234A1Z5',
+						interState: true,
+						status: 'matched',
+						expenseBillId: null,
+						lines: [{ what: 'Fees', taxableINR: 2_000, gstINR: 360, how: 'keptFromPayouts' }],
+					},
+				],
+				petty: [
+					{
+						id: 'pc_1',
+						number: 'PC/24-25/000412',
+						date: '2024-06-12',
+						locationId: 'loc_wh',
+						gst: {
+							supplierGstin: RANG,
+							supplierName: 'Rang Textiles',
+							billNumber: 'RP/77',
+							billDate: '2024-06-10',
+							taxablePaise: 100_000,
+							cgstPaise: 9_000,
+							sgstPaise: 9_000,
+							igstPaise: 0,
+							credit: 'claim',
+						},
+					} as never,
+				],
+			},
+		});
+		const view = await service.list({ gstRegistrationId: 'reg_wb' }, NOW);
+		expect(view.rows.map((r) => [r.kind, r.billId, r.billNumber, r.locationId, r.tax.igst + r.tax.cgst])).toEqual([
+			['petty', 'pc_1', 'RP/77', 'loc_wh', 9_000],
+			['fee_invoice', 'fee_1', 'CC/06/118', 'loc_wh', 36_000],
+		]);
 	});
 
 	it('picks one GST year, and lists nothing without the year’s rule, the books start, or a location', async () => {

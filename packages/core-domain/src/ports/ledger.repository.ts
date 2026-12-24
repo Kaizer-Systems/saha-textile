@@ -96,6 +96,8 @@ export interface GeneralLedgerRepository {
 	): Promise<VoucherDraft | null>;
 	/** The vouchers a source posted (its own and their reversals), oldest first. */
 	vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]>;
+	/** The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal. */
+	standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]>;
 }
 
 export interface PeriodLockRepository {

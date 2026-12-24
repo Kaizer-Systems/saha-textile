@@ -15,6 +15,7 @@ import { GstSchemesService } from './gst-schemes.service';
 import { Gstr2bController } from './gstr2b.controller';
 import { Gstr2bService } from './gstr2b.service';
 import { Gstr3bInputs } from './gstr3b-inputs';
+import { InputTaxDocuments } from './input-tax-documents';
 import { LateInputClaims } from './late-input-claims';
 import { IssuedPapers } from './issued-papers';
 import { OpeningGstCredit } from './opening-gst-credit';
@@ -34,6 +35,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		GstReturnsService,
 		GstSchemesService,
 		CreditReturns,
+		InputTaxDocuments,
 		Gstr2bService,
 		Gstr3bInputs,
 		LateInputClaims,
@@ -49,6 +51,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		GstReturnsService,
 		Gstr3bInputs,
 		GstLocations,
+		InputTaxDocuments,
 		LateInputClaims,
 		OpeningGstCredit,
 	],

@@ -4,30 +4,37 @@ import {
 	type ExpenseBill,
 	ExpenseBillPayWrite,
 	ExpenseBillWrite,
+	FeeInvoiceWrite,
 	Gstr2bImportWrite,
 	GstOpeningWrite,
 	GstReturnFilingWrite,
 	GstReturnPrepare,
+	PaymentMethodFeesWrite,
 	type GstReturnDraft,
 } from '@saha-textile/contracts';
+import type { TransactionManagerPort } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { FeeInvoicesService } from '../src/expense-bills/fee-invoices';
 import { CreditReturns } from '../src/gst/credit-returns';
 import { GstLapsedCreditService } from '../src/gst/gst-lapsed-credit.service';
 import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
+import { TRANSACTION_MANAGER } from '../src/infra/tokens';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { PaymentMethodsService } from '../src/payment-methods/payment-methods.service';
 import { bootOn, type Books, canRun, gstin, owner, rs, service, shutDown } from './accuracy/boot';
 import { ONE_STORE_GSTIN, oneStore, supplierOf } from './accuracy/one-store';
 
 /**
  * What each GSTR-3B claimed, on the real books: a bill claimed in May and cancelled in June gives its credit back in
  * June's return, once; a bill booked after its month's return waits until a 2B shows it; the release step writes the
- * same lists on returns approved before they were kept; and a bill whose credit was written off as time-barred leaves the
- * input tax once when it is cancelled.
+ * same lists on returns approved before they were kept; a provider's fee invoice is claimed through its own 2B line, once,
+ * while a bank charge with no invoice is listed; and a bill whose credit was written off as time-barred leaves the input
+ * tax once when it is cancelled.
  *
  *   bash .claude/audit-verdict-23dec/dbtest.sh saha_textile_s27_credit_test pnpm --filter @saha-textile/api exec vitest run test/gst-credit-claimed-replica-set.test.ts
  */
@@ -40,6 +47,7 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 	let storeId = '';
 	let reg = '';
 	let supplierId = '';
+	let bankId = '';
 	const kept: Record<string, ExpenseBill> = {};
 	const bills = () => service(app, ExpenseBillsService);
 	const returns = () => service(app, GstReturnsService);
@@ -49,7 +57,7 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 		app = await bootOn('saha_textile_s27_credit_test');
 		vi.useFakeTimers({ toFake: ['Date'] });
 		at('2026-05-05');
-		({ books, storeId, registrationId: reg } = await oneStore(app, '2026-04-01'));
+		({ books, storeId, bankId, registrationId: reg } = await oneStore(app, '2026-04-01'));
 		supplierId = (await supplierOf(app, 'Rang Printers', { kind: 'regular', gstin: PRINTER, pan: PAN })).id;
 	}, 180_000);
 	afterAll(async () => {
@@ -229,10 +237,74 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 		expect(await inputCgst('2026-08-05')).toBe(rs(900 + 1_800 - 1_800 + 450));
 	});
 
-	it('a bill whose credit was written off leaves the input tax once when it is cancelled', async () => {
+	it('claims a provider’s fee invoice once, through its own 2B line, and lists a bank charge with no invoice', async () => {
 		at('2026-08-20');
-		const never = await bill('N1', '2026-08-10', 30_000);
-		const held = await inputCgst('2026-08-20');
+		const before = await inputCgst('2026-08-20');
+		const methods = service(app, PaymentMethodsService);
+		const row = (await methods.rows()).find((one) => one.gateway === 'ccavenue');
+		if (!row) throw new Error('no gateway row');
+		await methods.setFees(
+			row.id,
+			PaymentMethodFeesWrite.parse({ feeInvoicesFrom: supplierId, chargesLedgerId: null, version: row.version }),
+			null,
+		);
+		const fees = service(app, FeeInvoicesService);
+		const invoice = await fees.create(
+			FeeInvoiceWrite.parse({
+				methodRowId: row.id,
+				month: '2026-08',
+				number: 'FEE/8',
+				date: '2026-08-12',
+				lines: [
+					{
+						what: 'Gateway rent',
+						taxableINR: 4_000,
+						gstINR: 720,
+						how: 'debitedFromBank',
+						bankLedgerId: bankId,
+					},
+				],
+			}),
+			owner,
+		);
+		// Matched twice at once it posts once, and its paper can't be typed as an expense bill too.
+		await raceAtOnce(2, () => fees.match(invoice.id, owner));
+		await expect(bill('FEE/8', '2026-08-12', 4_000)).rejects.toThrow('bill_seen_before:paper:feeInvoice:FEE/8');
+		expect(await inputCgst('2026-08-20')).toBe(before + rs(360));
+
+		// A bank's charge with its GST, taken from a statement; its invoice never came.
+		const charge = {
+			date: '2026-08-14',
+			narration: 'Bank charge',
+			lines: [
+				{ ledger: { role: 'bank_charges' }, debitPaise: rs(100), locationId: storeId },
+				{ ledger: { role: 'input_cgst' }, debitPaise: rs(9), locationId: storeId },
+				{ ledger: { role: 'input_sgst' }, debitPaise: rs(9), locationId: storeId },
+				{ ledger: { id: bankId }, creditPaise: rs(118), locationId: storeId },
+			],
+			source: { type: 'bankLine' as const, id: 'bl_1', number: 'bl_1' },
+			idempotencyKey: 'bankLine:bl_1',
+		};
+		await app
+			.get<TransactionManagerPort>(TRANSACTION_MANAGER, { strict: false })
+			.withTransaction((context) => service(app, LedgerService).post(charge, context, null));
+		at('2026-09-05');
+		await import2b('2026-08', [['FEE/8', '2026-08-12', 4_000]]);
+		const august = await month('2026-08', '2026-09-05');
+		expect(moves(august)).toEqual([['claimed', 'FEE/8', rs(360), rs(360)]]);
+		expect(waiting(august)).toEqual([['charge_without_invoice', '2026-08', rs(9)]]);
+
+		// Its return filed, the match can't be undone: the provider's next invoice or note corrects it.
+		await expect(fees.unmatch(invoice.id, { reason: 'Wrong provider', on: '2026-09-05' }, owner)).rejects.toThrow(
+			'undo_gst_filed',
+		);
+		expect(await inputCgst('2026-09-05')).toBe(before + rs(369));
+	});
+
+	it('a bill whose credit was written off leaves the input tax once when it is cancelled', async () => {
+		at('2026-09-20');
+		const never = await bill('N1', '2026-09-10', 30_000);
+		const held = await inputCgst('2026-09-20');
 		at('2027-12-10');
 		const lapsed = () => service(app, GstLapsedCreditService);
 		const row = (await lapsed().list({ gstRegistrationId: reg })).rows.find((one) => one.billId === never.id);

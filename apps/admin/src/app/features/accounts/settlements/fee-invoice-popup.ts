@@ -9,6 +9,8 @@ import { refusalWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { billSeenKey } from '@core/purchasing/bill-seen';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
@@ -156,12 +158,12 @@ export class FeeInvoicePopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			const { key, params } = refusalWords(
-				error,
-				'accounts_problem_',
-				(word, values) => this.transloco.translate(word, values),
-				{ failed: 'ord_action_failed' },
-			);
+			// The provider's invoice already in the books as a bill: its words name where.
+			const { key, params } =
+				billSeenKey(apiProblem(error, 'failed')) ??
+				refusalWords(error, 'accounts_problem_', (word, values) => this.transloco.translate(word, values), {
+					failed: 'ord_action_failed',
+				});
 			this.error.set(this.transloco.translate(key, params));
 		} finally {
 			this.busy.set(false);

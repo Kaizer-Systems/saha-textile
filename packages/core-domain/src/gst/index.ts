@@ -10,6 +10,8 @@ export {
 	type Rule37Reversal,
 } from './credit-moves';
 export * from './supplier-bills';
+export * from './provider-bills';
+export * from './input-tax-sources';
 export * from './credit-catch-up';
 export * from './gstr3b-rules';
 export * from './opening-gst-credit';

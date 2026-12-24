@@ -179,11 +179,21 @@ export type GstBillCredit = z.infer<typeof GstBillCredit>;
 /**
  * Credit in the books that a GSTR-3B does not claim, listed on the return without stopping it. `late_bill_not_in_2b`: a
  * bill booked late that no 2B shows yet; `late_bill_not_accepted`: one whose 2B line is not available, differs or was not
- * accepted; `credit_not_as_filed`: a return filed outside whose credit differs from what the books and the 2B give.
+ * accepted; `credit_not_as_filed`: a return filed outside whose credit differs from what the books and the 2B give;
+ * `charge_without_invoice`: GST in a provider's charges (a gateway's, card machine's, courier's or bank's) whose invoice
+ * has not come; `input_tax_not_listed`: input tax a posting put in the books that no bill here claims.
  */
 export const GstCreditWaiting = z.object({
-	why: z.enum(['late_bill_not_in_2b', 'late_bill_not_accepted', 'credit_not_as_filed']),
+	why: z.enum([
+		'late_bill_not_in_2b',
+		'late_bill_not_accepted',
+		'credit_not_as_filed',
+		'charge_without_invoice',
+		'input_tax_not_listed',
+	]),
+	/** The supplier; for a charge with no invoice, the provider or the account it was taken from. */
 	supplierName: z.string(),
+	/** The bill's number; the charge's month (`YYYY-MM`); the voucher's number for tax no bill claims. */
 	number: z.string(),
 	billId: Id.nullable(),
 	tax: GstTaxHeads,
@@ -426,13 +436,14 @@ export const GstLapsedCreditQuery = z.object({
 });
 export type GstLapsedCreditQuery = z.infer<typeof GstLapsedCreditQuery>;
 
-export const GstLapsedBillKind = z.enum(['purchase', 'expense']);
+/** What booked the credit: a purchase entry, an expense bill, a provider's fee invoice, a petty cash bill or a branch invoice. */
+export const GstLapsedBillKind = z.enum(['purchase', 'expense', 'fee_invoice', 'petty', 'branch_invoice']);
 export type GstLapsedBillKind = z.infer<typeof GstLapsedBillKind>;
 
 export const GstLapsedCreditRow = z.object({
 	billId: Id,
 	kind: GstLapsedBillKind,
-	/** Our number for the bill (PE…, EB…). */
+	/** Our number for the bill (PE…, EB…, PC…); empty for a fee invoice or a branch invoice, which keep the sender's. */
 	number: z.string(),
 	billNumber: z.string(),
 	billDate: IsoDate,

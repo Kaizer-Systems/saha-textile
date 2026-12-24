@@ -469,6 +469,8 @@ describe('changing a GSTR-3B table (G6 “Can change here”)', () => {
 			waiting: [
 				{ ...row, why: 'late_bill_not_in_2b', number: 'RM/4', tax: tax(700) },
 				{ why: 'credit_not_as_filed', supplierName: '', number: '', billId: null, tax: tax(-100) },
+				{ ...row, why: 'charge_without_invoice', supplierName: 'CCAvenue', number: '2026-05', tax: tax(360) },
+				{ ...row, why: 'input_tax_not_listed', supplierName: '', number: 'JV/26-27/000009', tax: tax(100) },
 			],
 		});
 		const lines = (id: string) =>
@@ -480,6 +482,8 @@ describe('changing a GSTR-3B table (G6 “Can change here”)', () => {
 		expect(lines('gst_credit_waiting')).toEqual([
 			'Rang Mahal · RM/4 · IGST ₹7.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_late_bill_not_in_2b',
 			'IGST −₹1.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_credit_not_as_filed',
+			'CCAvenue · May 2026 · IGST ₹3.60 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_charge_without_invoice',
+			'JV/26-27/000009 · IGST ₹1.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_input_tax_not_listed',
 		]);
 		const plain = await gstr3b();
 		expect(all(plain.fixture, '#gst_credit_moves, #gst_credit_waiting')).toHaveLength(0);

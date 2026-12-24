@@ -38,6 +38,7 @@ import { signedPaise } from './typed-amount';
 
 import type {
 	GstOpeningCredit,
+	GstCreditWaiting,
 	GstReturnCredit,
 	GstReturnDraft,
 	GstSetOff,
@@ -388,6 +389,11 @@ export class Gstr3bPage {
 
 	hasAny(t: GstTaxHeads | null | undefined): boolean {
 		return !!t && (t.igst > 0 || t.cgst > 0 || t.sgst > 0);
+	}
+
+	/** What credit not claimed is on: the supplier and the bill, the provider and the month, or the entry's number. */
+	waitingName({ supplierName, number }: GstCreditWaiting): string {
+		return [supplierName, this.problemDocument(number)].filter(Boolean).join(' · ');
 	}
 
 	/** What a check is about: a document's number as it is, a month in words. */

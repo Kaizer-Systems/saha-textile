@@ -23,6 +23,7 @@ import { type Gstr3bBooks, Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { IssuedPapers } from '../src/gst/issued-papers';
 import { LateInputClaims } from '../src/gst/late-input-claims';
 import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
+import { InputTaxDocuments } from '../src/gst/input-tax-documents';
 
 /** GST returns from the books (accounts brief G3, G4): prepare GSTR-1, check, approve, and the returns calendar. */
 
@@ -1035,6 +1036,7 @@ describe('the GST return routes', () => {
 			GstReturnsService,
 			GstSchemesService,
 			CreditReturns,
+			InputTaxDocuments,
 			Gstr2bService,
 			Gstr3bInputs,
 			LateInputClaims,

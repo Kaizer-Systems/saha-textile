@@ -12,6 +12,7 @@ import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { StockReportsService } from '../src/purchasing/stock-reports.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
+import { inputTaxDocuments } from './input-tax-documents';
 
 /**
  * Posted expense bills in the rest of the books (brief 25 EB2): what each supplier is owed and their statement, the
@@ -273,11 +274,10 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 			} as never,
 			{ getRegistration: async () => null } as never,
 			entries as never,
-			placesOf(LOCATIONS) as never,
+			inputTaxDocuments({ places: placesOf(LOCATIONS), entries, expenseBills }),
 			{ list: async () => [] } as never,
 			{} as never,
 			expenseBills as never,
-			{ branchInvoicesTo: async () => [] } as never,
 			{ forSupplier: async () => [] } as never,
 			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 			{ of: async () => [] },
@@ -334,20 +334,21 @@ describe('rule 37 over expense bills (EB2)', () => {
 	function inputs(bills: ExpenseBill[], vouchers: PaymentVoucher[], returns: CreditByReturn[]) {
 		const entries = { postedBetween: vi.fn(async () => []) };
 		const forDocument = vi.fn(async (_kind: string, id: string) => (id === 'eb_due' ? vouchers : []));
+		const documents = inputTaxDocuments({ places: placesOf(LOCATIONS), entries, expenseBills: store(bills) });
 		const service = new Gstr3bInputs(
 			new Gstr2bService(
 				{ listForRegistration: async () => [] } as never,
 				{ getRegistration: async () => null } as never,
 				entries as never,
-				placesOf(LOCATIONS) as never,
+				documents,
 				{ list: async () => [] } as never,
 				{} as never,
 				store(bills) as never,
-				{ branchInvoicesTo: async () => [] } as never,
 				{ forSupplier: async () => [] } as never,
 				{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 				{ of: async () => returns },
 			),
+			documents,
 			{ issuedForGstin: async () => [] } as never,
 			{ chart: async () => ({ groups: [], ledgers: [] }), listVouchers: vi.fn() } as never,
 			placesOf(LOCATIONS) as never,

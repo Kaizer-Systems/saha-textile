@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 
 import type { FeeInvoice, FeeInvoiceWrite, PaymentMethodNode, Settlement } from '@saha-textile/contracts';
+import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -10,6 +11,8 @@ import { bookedFrom, FeeInvoicesController, FeeInvoicesService, monthDays } from
 /** Brief 26 revision 10, H8: a provider's monthly fee invoice, matched to what its payouts booked. */
 
 const NOW = new Date('2026-12-05T06:30:00.000Z');
+/** RS-GST's rates in force on the invoice's day. */
+const RATES = { ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] };
 const node = (over: Partial<PaymentMethodNode> & Pick<PaymentMethodNode, 'id' | 'kind'>) =>
 	({ parentId: null, name: { en: over.id, bn: '' }, gateway: null, ...over }) as PaymentMethodNode;
 const ROWS = [
@@ -52,7 +55,12 @@ function setup(
 		noLocation?: boolean;
 		landing?: { cashOnDelivery: string | null; receivedByGateway: string | null };
 		billRefused?: string;
-		madeBill?: 'draft' | 'posted';
+		madeBill?: 'draft' | 'posted' | 'cancelled';
+		/** The paper is in the books already, on another screen. */
+		seen?: string;
+		gatewayFees?: { chargesPaise: number; gstPaise: number };
+		/** Someone else undid the match first. */
+		undoneFirst?: boolean;
 	} = {},
 ) {
 	const inserted: FeeInvoice[] = [];
@@ -65,6 +73,7 @@ function setup(
 			inserted.push(invoice);
 		}),
 		saveFeeInvoice: vi.fn(async (invoice: FeeInvoice) => void saved.push(invoice)),
+		unmatchFeeInvoice: vi.fn(async () => !options.undoneFirst),
 		list: vi.fn(async (query: { page: number }) => ({
 			items: query.page === 1 ? (options.payouts ?? []) : [],
 			total: query.page === 1 ? 150 : 150,
@@ -101,7 +110,22 @@ function setup(
 		post: vi.fn(async (request: { idempotencyKey: string; lines: unknown[] }) => ({
 			id: `jv_${request.idempotencyKey.split(':')[2]}`,
 		})),
+		undoHold: vi.fn(async () => null),
+		undoByKeys: vi.fn(async () => ({ id: 'jv_back' })),
+		reverseByKey: vi.fn(async () => null),
 	};
+	const register = {
+		paperKeys: vi.fn(async ({ number }: { number: string }) => [`bill|${number}`]),
+		refuseIfSeen: vi.fn(async () => {
+			if (options.seen) throw new Error(options.seen);
+		}),
+		hold: vi.fn(async () => undefined),
+		release: vi.fn(async () => undefined),
+		rethrow: () => async (error: unknown) => {
+			throw error;
+		},
+	};
+	const inputTax = { gatewayFees: vi.fn(async () => options.gatewayFees ?? { chargesPaise: 0, gstPaise: 0 }) };
 	const books = { gatewayClearing: vi.fn(async () => options.gatewayClearing ?? null) };
 	const methods = {
 		rows: async () => ROWS,
@@ -128,11 +152,14 @@ function setup(
 		bills as never,
 		log as never,
 		{ get: async () => options.landing ?? { cashOnDelivery: null, receivedByGateway: null } } as never,
+		register as never,
+		inputTax as never,
+		RATES as never,
 	);
-	return { service, store, ledger, books, methods, bills, log, inserted, saved };
+	return { service, store, ledger, books, methods, bills, log, register, inputTax, inserted, saved };
 }
 
-const principal = { userId: 'adm_1' } as never;
+const principal = { userId: 'adm_1', permissions: [] } as never;
 
 describe('a month and what its payouts booked', () => {
 	it('reads a month’s first and last days, February too', () => {
@@ -389,6 +416,82 @@ describe('Match', () => {
 				undefined,
 			),
 		).rejects.toThrow('fee_invoice_ledger_needed');
+	});
+});
+
+describe('the provider’s paper, once in the books', () => {
+	const kept = [{ what: 'MDR', taxableINR: 12.4, gstINR: 2.23, how: 'keptFromPayouts' as const }];
+	const invoice = (over: Partial<FeeInvoice> = {}): FeeInvoice =>
+		({
+			...write({ lines: kept }),
+			id: 'fee_1',
+			provider: 'Pine Labs',
+			supplierId: 'sup_pine',
+			supplierGstin: '09AAACP1234A1Z5',
+			interState: true,
+			status: 'saved',
+			expenseBillId: null,
+			...over,
+		}) as FeeInvoice;
+	const holder = { kind: 'feeInvoice', id: 'fee_1' };
+
+	it('refuses, at Save and at Match, one already entered as a bill, before anything posts', async () => {
+		const seen = 'bill_seen_before:paper:expenseBill:EB/26-27/000009';
+		const typed = setup({ seen });
+		await expect(typed.service.create(write(), principal, NOW)).rejects.toThrow(seen);
+		expect(typed.inserted).toEqual([]);
+		const matched = setup({ stored: invoice(), seen });
+		await expect(matched.service.match('fee_1', principal, NOW)).rejects.toThrow(seen);
+		expect(matched.ledger.post).not.toHaveBeenCalled();
+	});
+
+	it('holds it from Match until the match is undone; the bill of charges still to be paid holds its own', async () => {
+		const done = setup({ stored: invoice() });
+		await done.service.match('fee_1', principal, NOW);
+		expect(done.register.hold).toHaveBeenCalledWith(
+			expect.objectContaining({ ...holder, number: 'PL/INV/26/118204' }),
+			['bill|PL/INV/26/118204'],
+			{ tx: 1 },
+			NOW,
+		);
+		const owing = setup({
+			stored: invoice({ lines: [{ what: 'Fine', taxableINR: 250, gstINR: 45, how: 'toBePaid' }] }),
+		});
+		await owing.service.match('fee_1', principal, NOW);
+		expect(owing.register.hold).not.toHaveBeenCalled();
+	});
+
+	it('undoing the match frees it and turns round the write-off of its lost credit', async () => {
+		const back = setup({ stored: invoice({ status: 'matched' }) });
+		const saved = await back.service.unmatch('fee_1', { reason: 'Wrong month', on: '2026-12-06' }, principal, NOW);
+		expect([saved.status, saved.matchRun]).toEqual(['saved', 1]);
+		expect(back.register.release).toHaveBeenCalledWith(holder, { tx: 1 });
+		expect(back.ledger.reverseByKey).toHaveBeenCalledWith(
+			'gstLapsedCredit:fee_invoice:fee_1',
+			expect.objectContaining({ idempotencyKey: 'gstLapsedCredit:fee_invoice:fee_1:unmatch:0' }),
+			{ tx: 1 },
+			'adm_1',
+			false,
+		);
+		const late = setup({ stored: invoice({ status: 'matched' }), undoneFirst: true });
+		await expect(
+			late.service.unmatch('fee_1', { reason: 'Wrong month', on: '2026-12-06' }, principal, NOW),
+		).rejects.toThrow('fee_invoice_not_matched');
+	});
+
+	it('counts a gateway’s fees on disputes and refunds as booked, so Match books them no second time', async () => {
+		const lines = [
+			{ what: 'Fees and a chargeback', taxableINR: 110, gstINR: 19.8, how: 'keptFromPayouts' as const },
+		];
+		const fees = setup({
+			stored: invoice({ methodRowId: 'pm_cca', lines }),
+			payouts: [payout('p1', { gateway: 'ccavenue' })],
+			gatewayFees: { chargesPaise: 100_00, gstPaise: 18_00 },
+		});
+		const done = await fees.service.match('fee_1', principal, NOW);
+		expect(fees.inputTax.gatewayFees).toHaveBeenCalledWith('ccavenue', '2026-11-01', '2026-11-30');
+		expect(done.booked).toEqual({ chargesPaise: 110_00, gstPaise: 19_80, payouts: 1 });
+		expect(fees.ledger.post).not.toHaveBeenCalled();
 	});
 });
 

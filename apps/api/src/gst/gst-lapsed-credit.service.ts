@@ -9,7 +9,6 @@ import {
 	LAPSED_CREDIT_LEDGER,
 	annualFiledOn,
 	claimMonths,
-	defaultStockLocation,
 	financialYear,
 	istDay,
 	lapseVoucherDay,
@@ -18,30 +17,21 @@ import {
 	lapsedCreditPosting,
 	schemeOn,
 	type CompanyRepository,
-	type ExpenseBillRepository,
 	type GstReturnRepository,
 	type LapseBill,
-	type PurchaseEntryRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import {
-	COMPANY_REPOSITORY,
-	EXPENSE_BILL_REPOSITORY,
-	GST_RETURN_REPOSITORY,
-	PURCHASE_ENTRY_REPOSITORY,
-	TRANSACTION_MANAGER,
-} from '../infra/tokens';
+import { COMPANY_REPOSITORY, GST_RETURN_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { CreditReturns } from './credit-returns';
 import { gstLaw } from './gst-law-entries';
-import { GstLocations } from './gst-locations';
+import { InputTaxDocuments } from './input-tax-documents';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const paise = (inr: number) => Math.round(inr * 100);
 
 /**
  * Audit 2 C-07 (s.16(4)): credit the books took on a bill and can no longer claim, by GSTIN and GST year: never claimed
@@ -55,11 +45,10 @@ const paise = (inr: number) => Math.round(inr * 100);
 export class GstLapsedCreditService {
 	constructor(
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration' | 'getProfile'>,
-		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(CreditReturns) private readonly credits: Pick<CreditReturns, 'of'>,
-		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
-		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
+		/** Every document that books a supplier's input tax: what can be lost. */
+		@Inject(InputTaxDocuments) private readonly documents: Pick<InputTaxDocuments, 'of'>,
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
@@ -74,83 +63,20 @@ export class GstLapsedCreditService {
 		const registration = await this.company.getRegistration(query.gstRegistrationId);
 		if (!registration) throw new NotFoundException(accountsRefusal('gst_registration_unknown'));
 		const today = istDay(now);
-		const [places, law, filings, returns, profile] = await Promise.all([
-			this.places.under(registration.id),
+		const [law, filings, returns, profile] = await Promise.all([
 			gstLaw(this.templates),
 			this.filings.list(),
 			this.credits.of(registration.id),
 			this.company.getProfile(),
 		]);
 		const from = profile?.booksStartOn ?? null;
-		if (!places.here.size || !from) return { gstin: registration.gstin, rows: [], years: [] };
-		const stock = defaultStockLocation(places.all);
-		const [entries, expenseBills] = await Promise.all([
-			this.entries.postedBetween(from, today),
-			this.expenseBills.list({ status: 'posted', from, to: today }),
-		]);
-		const bill = (b: Omit<LapseBill, 'taxable'>, taxableINR: number): LapseBill => ({
-			...b,
-			taxable: paise(taxableINR),
-			supplierGstin: b.supplierGstin.toUpperCase(),
-		});
-		const bills: LapseBill[] = [
-			...entries.flatMap((e) => {
-				const locationId = e.locationId ?? stock ?? '';
-				const tax = {
-					igst: paise(e.totals.igstINR),
-					cgst: paise(e.totals.cgstINR),
-					sgst: paise(e.totals.sgstINR),
-				};
-				return places.here.has(locationId) &&
-					e.itcClaimable &&
-					e.supplierGstin &&
-					tax.igst + tax.cgst + tax.sgst
-					? [
-							bill(
-								{
-									kind: 'purchase',
-									locationId,
-									entryId: e.id,
-									entryNumber: e.number ?? '',
-									supplierGstin: e.supplierGstin,
-									supplierName: e.supplierName,
-									billNumber: e.billNumber,
-									billDate: e.billDate,
-									...tax,
-								},
-								e.totals.taxableINR,
-							),
-						]
-					: [];
-			}),
-			// An expense bill's claimable tax only: its blocked part was never credit (brief 25 EB2). Reverse-charge tax is
-			// claimed through its self-invoice, never through 2B, so no 2B can lose it (NB-09).
-			...expenseBills.flatMap((b) =>
-				places.here.has(b.locationId) &&
-				b.supplierGstin &&
-				!b.reverseCharge &&
-				b.igstINR + b.cgstINR + b.sgstINR > 0
-					? [
-							bill(
-								{
-									kind: 'expense',
-									locationId: b.locationId,
-									entryId: b.id,
-									entryNumber: b.number ?? '',
-									supplierGstin: b.supplierGstin,
-									supplierName: b.supplierName,
-									billNumber: b.billNumber,
-									billDate: b.billDate,
-									igst: paise(b.igstINR),
-									cgst: paise(b.cgstINR),
-									sgst: paise(b.sgstINR),
-								},
-								b.taxableINR,
-							),
-						]
-					: [],
-			),
-		].filter((b) => !query.year || financialYear(b.billDate.slice(0, 7), law)?.label === query.year);
+		if (!from) return { gstin: registration.gstin, rows: [], years: [] };
+		// Reverse-charge tax is claimed through its self-invoice, never through 2B, so no 2B can lose it (NB-09). A bill's
+		// blocked part was never credit (brief 25 EB2).
+		const bills: LapseBill[] = (await this.documents.of(registration.id, from, today))
+			.filter(({ bill }) => !bill.reverseCharge && bill.igst + bill.cgst + bill.sgst > 0)
+			.map(({ kind, locationId, bill }) => ({ ...bill, kind, locationId }))
+			.filter((b) => !query.year || financialYear(b.billDate.slice(0, 7), law)?.label === query.year);
 		const filed3b = new Map(
 			filings
 				.filter((f) => f.gstRegistrationId === registration.id && f.returnType === 'GSTR-3B')

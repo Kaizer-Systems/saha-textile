@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	ActivateCustomerRequest,
+	CONSENT_TEXT_MAX,
 	CONSENT_WORDINGS,
+	ConsentWording,
 	ConsentWordingKey,
 	CouponFields,
 	CouponListQuery,
 	CouponWrite,
 	FinaliseSignupRequest,
 	MarketingConsentEvent,
+	NewsletterSubscribeRequest,
 	PasswordResetToken,
 	consentWording,
+	titleAndLine,
 } from '../src/index';
 
 describe('consent wordings', () => {
@@ -42,6 +46,67 @@ describe('consent wordings', () => {
 		} finally {
 			versions.pop();
 		}
+	});
+});
+
+describe('the newsletter’s words', () => {
+	it('keeps the box’s first words under their own date, and its title and line from 25 Dec 2026', () => {
+		expect(consentWording('newsletter_box', 'en', '2026-12-23')?.text).toBe(
+			'Join our newsletter: offers and news by email.',
+		);
+		expect(consentWording('newsletter_box', 'en')).toEqual({
+			key: 'newsletter_box',
+			date: '2026-12-25',
+			locale: 'en',
+			text: 'Join Our Newsletter\nNew arrivals and offers, straight to your inbox',
+		});
+		expect(consentWording('newsletter_box', 'bn')?.text.split('\n')[0]).toBe('আমাদের নিউজলেটারে যোগ দিন');
+	});
+
+	it('gives the popup a key and words of its own', () => {
+		expect(consentWording('newsletter_popup', 'en')?.text.split('\n')[0]).toBe('Subscribe to our newsletter');
+		expect(consentWording('newsletter_popup', 'bn')?.text.split('\n')[0]).toBe('আমাদের নিউজলেটার সাবস্ক্রাইব করুন');
+		expect(consentWording('newsletter_popup', 'en', '2026-12-23')).toBeNull();
+	});
+
+	it('puts a title over its line as plain text, and leaves out a part that shows nothing', () => {
+		expect(titleAndLine('  Join\n the  <b>list</b> ', '\tNews\u0000 by email ')).toBe(
+			'Join the <b>list</b>\nNews by email',
+		);
+		expect(titleAndLine('শুধু শিরোনাম', null)).toBe('শুধু শিরোনাম');
+		expect(titleAndLine(null, 'Only a line')).toBe('Only a line');
+		// Bengali's joiners are letters’ shapes, not spaces: they stay.
+		expect(titleAndLine('র\u200d্যাম', '')).toBe('র\u200d্যাম');
+	});
+
+	it('ends a text longer than a row keeps in "…", never inside a character', () => {
+		const exact = titleAndLine('T', 'x'.repeat(CONSENT_TEXT_MAX - 2));
+		expect(exact).toHaveLength(CONSENT_TEXT_MAX);
+		expect(exact.endsWith('x')).toBe(true);
+		const long = titleAndLine('T', 'x'.repeat(CONSENT_TEXT_MAX));
+		expect(long).toHaveLength(CONSENT_TEXT_MAX);
+		expect(long.endsWith('x…')).toBe(true);
+		const emoji = titleAndLine('T', `${'x'.repeat(CONSENT_TEXT_MAX - 4)}🎉🎉`);
+		expect(emoji.endsWith('x…')).toBe(true);
+		expect(
+			ConsentWording.safeParse({ key: 'newsletter_box', date: '2026-12-25', locale: 'en', text: long }).success,
+		).toBe(true);
+	});
+
+	it('takes the names of the words a page showed, and no text', () => {
+		const asked = {
+			email: 'g@x.in',
+			place: 'newsletter_box',
+			section: { revisionId: 'rev_1', sectionId: 'news' },
+			locale: 'bn',
+		};
+		expect(NewsletterSubscribeRequest.parse({ ...asked, text: 'I agree to anything' })).toEqual(asked);
+		expect(NewsletterSubscribeRequest.parse({ email: 'g@x.in' })).toEqual({ email: 'g@x.in' });
+		expect(NewsletterSubscribeRequest.safeParse({ ...asked, place: 'offers_box' }).success).toBe(false);
+		expect(
+			NewsletterSubscribeRequest.safeParse({ ...asked, section: { revisionId: 'r'.repeat(65), sectionId: 'n' } })
+				.success,
+		).toBe(false);
 	});
 });
 

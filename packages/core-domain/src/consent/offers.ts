@@ -50,6 +50,11 @@ export interface OfferChange {
 	/** The address of each channel at that moment (the customer's email or mobile, a guest's email). */
 	addresses: Partial<Record<OfferChannel, string | null>>;
 	wording?: ConsentWording | null;
+	/**
+	 * Asked again in other words: a row of its own though the switch already stands so. A guest still waiting who joins
+	 * once more from another place or in another language has both texts in the history, and confirms the newest.
+	 */
+	inOtherWords?: boolean;
 	admin?: OfferAdminNote | null;
 	ipHash?: string | null;
 	userAgentHash?: string | null;
@@ -63,8 +68,9 @@ export interface OfferChangeResult {
 }
 
 /**
- * Applies one action. A channel already in the asked state at the same address is left out of the row; when nothing
- * changes, nothing is written (null). An SMS switch has no waiting state: a `waiting` action touches email only.
+ * Applies one action. A channel already in the asked state at the same address is left out of the row, unless it is
+ * asked again in other words; when nothing changes, nothing is written (null). An SMS switch has no waiting state: a
+ * `waiting` action touches email only.
  *
  * The switches' state, since and eventId are copies of the newest history row for that channel, written in the same
  * transaction as the row; the address is the one the row names.
@@ -86,7 +92,7 @@ export function applyOfferChange(
 		if (channel === 'sms' && change.action === 'waiting') continue;
 		const address = change.addresses[channel] ?? null;
 		const now = current[channel];
-		if (now.state === change.action && now.address === address) continue;
+		if (now.state === change.action && now.address === address && !change.inOtherWords) continue;
 		changed.push(channel);
 		record[channel] = {
 			state: change.action as never,
@@ -124,8 +130,8 @@ export function applyOfferChange(
 }
 
 /**
- * A guest's waiting request asked again: the wait starts over (the record and its new confirm link last 7 more days).
- * Nothing else changes and no row is written: asking again is not a new yes.
+ * A guest's waiting request asked again in the same words: the wait starts over (the record and its new confirm link
+ * last 7 more days). Nothing else changes and no row is written: asking again is not a new yes.
  */
 export function refreshGuestWait(current: MarketingConsent, now: string): MarketingConsent {
 	return {

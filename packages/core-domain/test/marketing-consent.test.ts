@@ -141,6 +141,25 @@ describe('the consent record', () => {
 		});
 	});
 
+	it('writes a waiting guest who asks again a row only when the words are other ones', () => {
+		const ask = {
+			channels: ['email' as const],
+			action: 'waiting' as const,
+			source: 'newsletter_box' as const,
+			addresses: { email: 'riya@example.com' },
+		};
+		const first = applyOfferChange(guest(), ask, ids)!;
+		const later = { eventId: 'mce_again', now: '2026-12-25T06:00:00.000Z' };
+		expect(applyOfferChange(first.record, ask, later)).toBeNull();
+		expect(applyOfferChange(first.record, { ...ask, inOtherWords: false }, later)).toBeNull();
+		const again = applyOfferChange(first.record, { ...ask, inOtherWords: true }, later)!;
+		expect(again.event).toMatchObject({ id: 'mce_again', action: 'waiting', channels: ['email'] });
+		expect(again.record).toMatchObject({
+			email: { state: 'waiting', since: later.now, eventId: 'mce_again' },
+			expireAt: new Date(Date.parse(later.now) + NEWSLETTER_CONFIRM_DAYS * 86_400_000).toISOString(),
+		});
+	});
+
 	it('records a staff stop with who and how', () => {
 		const on = applyOfferChange(
 			customer(),

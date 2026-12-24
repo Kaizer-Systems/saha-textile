@@ -66,8 +66,10 @@ export const ConsentWordingKey = z.enum([
 	/** Account › Notifications rows. */
 	'account_email',
 	'account_sms',
-	/** The newsletter box and popup. */
+	/** The newsletter box: its title and line, ours (`CONSENT_WORDINGS`) or staff's (Page Builder's newsletter section). */
 	'newsletter_box',
+	/** The newsletter popup: its own title and line. */
+	'newsletter_popup',
 	/** The stop page's choices and buttons. */
 	'stop_email_only',
 	'stop_sms_only',
@@ -121,6 +123,23 @@ export const CONSENT_WORDINGS: Readonly<Record<ConsentWordingKey, readonly Conse
 				bn: 'আমাদের নিউজলেটারে যোগ দিন: ইমেলে অফার ও খবর।',
 			},
 		},
+		{
+			// From here on the box's own title and line, one under the other (`titleAndLine`).
+			date: '2026-12-25', // law-values:allow our own consent wording's date, not a law value
+			text: {
+				en: 'Join Our Newsletter\nNew arrivals and offers, straight to your inbox',
+				bn: 'আমাদের নিউজলেটারে যোগ দিন\nনতুন পণ্য আর অফারের খবর, সরাসরি আপনার ইনবক্সে',
+			},
+		},
+	],
+	newsletter_popup: [
+		{
+			date: '2026-12-25', // law-values:allow our own consent wording's date, not a law value
+			text: {
+				en: 'Subscribe to our newsletter\nNew arrivals, festive collections and offers from Saha Textile, straight to your inbox.',
+				bn: 'আমাদের নিউজলেটার সাবস্ক্রাইব করুন\nসাহা টেক্সটাইলের নতুন পণ্য, উৎসবের কালেকশন আর অফার, সরাসরি আপনার ইনবক্সে।',
+			},
+		},
 	],
 	stop_email_only: [
 		{
@@ -166,12 +185,15 @@ export const CONSENT_WORDINGS: Readonly<Record<ConsentWordingKey, readonly Conse
 	],
 };
 
+/** The longest text a history row keeps. */
+export const CONSENT_TEXT_MAX = 500;
+
 /** The words a history row was given in: key, date, language and the exact text. */
 export const ConsentWording = z.object({
 	key: ConsentWordingKey,
 	date: WordingDate,
 	locale: ConsentLocale,
-	text: z.string().min(1).max(500),
+	text: z.string().min(1).max(CONSENT_TEXT_MAX),
 });
 export type ConsentWording = z.infer<typeof ConsentWording>;
 
@@ -192,6 +214,21 @@ export function consentWording(
 	const version = date ? versions.find((row) => row.date === date) : versions[versions.length - 1];
 	if (!version) return null;
 	return { key, date: version.date, locale, text: version.text[locale] || version.text.en };
+}
+
+/**
+ * A title and the line under it as one consent text: plain text, the title first and the line below it, spaces and
+ * line breaks inside each closed up as a browser draws them. A part that shows nothing is left out; a text longer than
+ * a row keeps ends in "…".
+ */
+export function titleAndLine(title: string | null, line: string | null): string {
+	const text = [title, line]
+		.map((words) => (words ?? '').replace(/[\s\p{Cc}]+/gu, ' ').trim())
+		.filter((words) => words.length > 0)
+		.join('\n');
+	if (text.length <= CONSENT_TEXT_MAX) return text;
+	// Never half of a character that takes two units (an emoji).
+	return `${text.slice(0, CONSENT_TEXT_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -396,10 +433,32 @@ export type OffersRestoreResult = z.infer<typeof OffersRestoreResult>;
 /* Shop: the newsletter for guests                                                                */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** `POST /newsletter/subscribe` (public, rate limited, CSRF). Signed in, the account's own email is used. */
+/** Where a person joins the newsletter. Each place shows, and saves, words of its own. */
+export const NewsletterPlace = ConsentWordingKey.extract(['newsletter_box', 'newsletter_popup']);
+export type NewsletterPlace = z.infer<typeof NewsletterPlace>;
+
+/**
+ * A newsletter box whose words staff wrote: the published revision of the Page Builder page it stood on, and its
+ * section there. A revision never changes, so this names the exact words whatever was published since.
+ */
+export const NewsletterSectionRef = z.object({
+	revisionId: Id.max(64),
+	sectionId: z.string().min(1).max(40),
+});
+export type NewsletterSectionRef = z.infer<typeof NewsletterSectionRef>;
+
+/**
+ * `POST /newsletter/subscribe` (public, rate limited, CSRF). Signed in, the account's own email is used.
+ *
+ * The request names the words the page showed and never carries them: the place (the box when left out), then either
+ * `wording.date`, the version of our own words (the newest when left out), or `section`, the box staff wrote (read for
+ * the box only). The server finds the text itself.
+ */
 export const NewsletterSubscribeRequest = z.object({
 	email: z.email().max(254).optional(),
+	place: NewsletterPlace.optional(),
 	wording: ShownWording.optional(),
+	section: NewsletterSectionRef.optional(),
 	locale: ConsentLocale.optional(),
 	requestKey: RequestKey.optional(),
 });

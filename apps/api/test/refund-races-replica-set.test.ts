@@ -211,7 +211,10 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 			{ list: async () => [{ id: 'loc_bar' }] } as never,
 			{ inr: port, paypal: null } as never,
 			tx,
-			{ issue: async () => `RF/26-27/${String(++numbers).padStart(6, '0')}` } as never,
+			{
+				issue: async () => `RF/26-27/${String(++numbers).padStart(6, '0')}`,
+				refundRegistration: async () => null,
+			} as never,
 			{
 				// The books keep one entry per key, as the ledger's own idempotency key does.
 				post: async (entry: { idempotencyKey: string }) => {

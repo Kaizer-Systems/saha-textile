@@ -197,6 +197,7 @@ const GAP_TABS: Readonly<Record<string, string>> = {
 	hsn: 'setup',
 	hsn_rate: 'setup',
 	hsn_rate_variant: 'inventory',
+	price_variant: 'inventory',
 };
 
 /** The field a gap is put right in, where it has another name than the gap: the product's HSN, and a variant's own. */

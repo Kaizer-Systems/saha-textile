@@ -165,6 +165,22 @@ describe('goLiveGaps', () => {
 		]);
 	});
 
+	it('needs a selling price on every variant that is sold, and names the ones without (IB-7)', () => {
+		const priced = { sku: 'A-RED', status: 'live', priceINR: 500, salePriceINR: null };
+		const gaps = (...rows: Record<string, unknown>[]) =>
+			goLiveGaps({ product: complete(), variants: rows as never, locales: ['en', 'bn'], assetAlt: () => both });
+		expect(gaps(priced, { ...priced, sku: 'A-BLUE', priceINR: 0 })).toEqual([
+			{ field: 'price_variant:(A-BLUE)', locale: null },
+		]);
+		// A sale price of nothing on a priced variant sells it for nothing just the same.
+		expect(gaps(priced, { ...priced, sku: 'A-BLUE', salePriceINR: 0 })).toEqual([
+			{ field: 'price_variant:(A-BLUE)', locale: null },
+		]);
+		expect(gaps({ ...priced, salePriceINR: 0 })).toEqual([{ field: 'price', locale: null }]);
+		// Switched off, it is not sold.
+		expect(gaps(priced, { ...priced, sku: 'A-BLUE', priceINR: 0, status: 'disabled' })).toEqual([]);
+	});
+
 	it('reads alt text from the override, then the library', () => {
 		expect(run(complete(), true, { en: 'x' })).toEqual([{ field: 'image_alt', locale: 'bn' }]);
 		const overridden = complete({ media: { gallery: ['a'], compound: [], altOverrides: { a: { bn: 'y' } } } });

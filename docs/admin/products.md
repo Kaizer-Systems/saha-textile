@@ -233,6 +233,7 @@ Every price is stored in whole rupees, tax included, and only in rupees. Other c
 - A row with an MRP and a lower selling price is on sale: the shop shows both.
 - A row with no MRP sells at its selling price with no struck-through price.
 - The product's "from" price is the lowest selling price among its available rows.
+- An available row needs a selling price above zero before the product goes live, and to be saved while it is live. A row that is not sold yet is set to Not available. Someone without `product.price` may still save a live product whose row had no price before. A bag refuses a row with no price wherever it comes from.
 - A percentage off for a period is a sale event, not a price change: see **Put on sale** on [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#put-on-sale) and [Launch and sale events](../business-flows/events.md).
 
 ## HSN and GST
@@ -310,7 +311,7 @@ Go Live is one check, run by the form's button, the list's switch and the bulk a
 | The lead-time text, once it is written in English                                                      | Every language |
 | An add-on template, when a value needs measurements                                                    |                |
 | At least one category                                                                                  |                |
-| A price above zero on at least one variant                                                             |                |
+| A selling price above zero on every variant that is available                                          |                |
 | An HSN code on the product, on each variant, or on the main category                                   |                |
 | A GST rate today for the code each variant is sold under, at its prices                                |                |
 | A primary image, with its sizes made by the image worker                                               |                |
@@ -361,6 +362,7 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `403 product_price_not_allowed`                                                | The save would change a price without `product.price`                                                                                                                      |
 | `403 product_publish_not_allowed`                                              | The save would change the status or Show on shop without `product.publish`                                                                                                 |
+| `400 product_no_price`                                                         | A live product's save would leave an available variant with no selling price; `params` name it                                                                             |
 | `400 product_hsn_no_rate`                                                      | A live product's save would leave a variant under a code with no GST rate today; `params` name the code and the variant                                                    |
 | `400 product_hsn_missing`                                                      | A live product's save would leave a variant with no code on any level                                                                                                      |
 | `400` "A discontinued product cannot be edited here"                           | Saving a discontinued product                                                                                                                                              |

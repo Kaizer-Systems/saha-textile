@@ -1,6 +1,7 @@
 import type { GoLiveGap, Product, ProductVariant } from '@saha-textile/contracts';
 
 import { PUBLISH_REQUIRED_ROLES } from '../media/seeded-roles';
+import { hasPrice, sellingPriceINR, skusWithoutPrice } from './card-price';
 import { type HsnRatesOnDay, hsnsWithoutRate, namedSkus, skusWithoutHsn } from './hsn';
 
 /** The asset's own alt text per language, or null when the asset is not in the library. */
@@ -94,8 +95,12 @@ export function goLiveGaps({
 	if (measures && !product.addonTemplateCode) gaps.push({ field: 'addon_template', locale: null });
 	if (!product.categoryIds.length) gaps.push({ field: 'category', locale: null });
 	// A bundle has no price of its own: its pieces are priced, and its own checks run in the builder (V2, V4).
-	const priced = product.type === 'bundle' || variants.some((row) => row.priceINR > 0);
+	const priced =
+		product.type === 'bundle' || variants.some((row) => hasPrice(sellingPriceINR(row.priceINR, row.salePriceINR)));
+	const unpriced = product.type === 'bundle' ? [] : skusWithoutPrice(variants);
 	if (!priced) gaps.push({ field: 'price', locale: null });
+	// One colour or size left at nothing beside priced ones: it would be on the page and no bag would take it.
+	else if (unpriced.length) gaps.push({ field: `price_variant:(${namedSkus(unpriced)})`, locale: null });
 	// Brief 26 B8: the HSN sets the tax rate and goes on every invoice: a variant's own, the product's, or its category's.
 	if (categoryHsn !== undefined) {
 		if (skusWithoutHsn(product, variants, categoryHsn).length) gaps.push({ field: 'hsn', locale: null });

@@ -28,7 +28,9 @@ import {
 	repointedRows,
 	mrpPriceINR,
 	resolveImage,
+	namedSkus,
 	sellingPriceINR,
+	skusWithoutPrice,
 	type AddonTemplateRepository,
 	type AttributeDefinitionRepository,
 	requestSearchSync,
@@ -89,6 +91,7 @@ import {
 	PRODUCT_BUNDLE_REPOSITORY,
 } from '../infra/tokens';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
+import { codedRefusal } from '../common/coded-refusal';
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { missingFilter } from '../languages/missing-filter';
@@ -752,6 +755,20 @@ export class CatalogService {
 		if (renamed && (await this.products.findBySlug(next.slug, 'admin'))) {
 			throw new BadRequestException('That address is already taken');
 		}
+		// The rows the options add or switch off, worked out once: they are saved below, and their prices checked here.
+		const synced = body.content ? syncVariantRows(next, priced) : [];
+		if (next.status === 'live' && next.type !== 'bundle') {
+			const after = [...priced.filter((row) => !synced.some((other) => other.id === row.id)), ...synced];
+			// Someone without Change prices can't put right one that was left unpriced before: only what this save adds counts.
+			const before = rights && !rights.price ? skusWithoutPrice([...rows.values()]) : [];
+			const unpriced = skusWithoutPrice(after).filter((sku) => !before.includes(sku));
+			if (unpriced.length)
+				throw new BadRequestException(
+					codedRefusal('product_no_price', `No selling price: ${namedSkus(unpriced)}`, 'variants', {
+						sku: namedSkus(unpriced),
+					}),
+				);
+		}
 		// What is on sale must be able to go on a tax invoice: a code with no GST rate is refused here, not after a sale.
 		if (next.status === 'live')
 			await this.hsnRates?.refuseUnratedSave(
@@ -770,7 +787,7 @@ export class CatalogService {
 			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
 			await this.products.save(next);
 			for (const row of nextRows) await this.variants.save(row);
-			if (body.content) for (const row of syncVariantRows(next, priced)) await this.variants.save(row);
+			for (const row of synced) await this.variants.save(row);
 			if (renamed) {
 				// One locale-free row: the resolver gives /en/ and /fr/ their own target.
 				await this.upsertRedirect({

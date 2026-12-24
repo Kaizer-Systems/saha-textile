@@ -1,5 +1,6 @@
 import type { BundleChoice, CartAddonValue, CatalogProductPage, FreePick } from '@saha-textile/contracts';
 
+import { hasPrice } from './card-price';
 import { priceBundleLine, productFreeChildren, type ChildRefusal, type PricedChild } from './cart-bundle';
 
 /** What a shopper chose on one cart line. */
@@ -50,16 +51,6 @@ export type CartLineRefusal =
 	| 'measurements_required'
 	| 'measurement_out_of_range'
 	| 'no_price';
-
-/**
- * Whether what a bag line sells has a price. A product, a variation or a set whose own selling price is nothing was
- * left without one: it is not for sale, so it never goes in a bag and a line already there reads as unavailable. This
- * is the line's own price (per piece, per set, or per metre), before add-ons: a free item, a piece inside a set and a
- * free add-on are parts of a line with rules of their own and are never read here.
- */
-function hasPrice(sellingINR: number): boolean {
-	return sellingINR > 0;
-}
 
 const NO_CHOICE: BundleChoice = { picks: {}, variants: {}, extras: [], free: {} };
 

@@ -61,6 +61,7 @@ import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
 import { listAdvancesReadWrongly } from '../migrations/advances-read-wrongly';
 import { givePayoutsTheirReferences } from '../migrations/payout-holds';
 import { listPlannedReversalsNotMade } from '../migrations/planned-reversals-to-check';
+import { moveStuckRecurringEntriesOn } from '../migrations/recurring-entries-stuck';
 import { listReverseChargeBillsToCheck } from '../migrations/reverse-charge-bills-to-check';
 import { listSavedAddressesToCorrect } from '../migrations/saved-addresses-to-correct';
 import { workOutEverySetAgain } from '../migrations/set-stock-worked-out-again';
@@ -690,5 +691,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Receipts taken back (24 Dec 2026): after "Cheque bounced" or "Payment entered wrongly", the order’s next tax invoice, debit note or receipt still counted the money that had gone back, so Customer advances went below nothing and the customer’s debt was missing from Debtors. Whether a receipt counts is read from its own voucher now. This step adds up again each order that had a receipt taken back and names every entry that read the advance wrongly, with the amount, for the accountant. It changes nothing: no voucher, invoice, order or month. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listAdvancesReadWrongly(),
+	},
+	{
+		id: '0113-recurring-entries-that-stood-still',
+		description:
+			'Rent and recurring entries (24 Dec 2026): an entry changed on the day its draft was made was put back on that same day, and made nothing from then on, because that day’s draft was there already. This step moves each such entry to its next day still to come and keeps the days that went by meanwhile on the entry, for a person to make each draft on Accounts › Rent and recurring entries or let it go. It makes no draft itself, and touches no voucher and no month. Safe to run twice: an entry that is ahead of its last draft is left alone',
+		half: 'expand',
+		up: () => moveStuckRecurringEntriesOn(),
 	},
 ];

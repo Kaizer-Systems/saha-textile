@@ -412,8 +412,11 @@ export const RecurringEntry = RecurringEntryWrite.extend({
 	id: Id,
 	/** The next day a draft is made. */
 	nextOn: IsoDate,
+	/** The latest day a draft was made for. No day up to it is picked again. */
 	lastMadeOn: IsoDate.nullable().default(null),
 	lastDraftId: Id.nullable().default(null),
+	/** Days of the schedule that went by with no draft, oldest first, until a person makes each one or lets it go. */
+	missedOn: z.array(IsoDate).default([]),
 	createdBy: Id.nullable(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
@@ -423,3 +426,11 @@ export type RecurringEntry = z.infer<typeof RecurringEntry>;
 
 export const RecurringEntryEdit = RecurringEntryWrite.extend({ version: z.number().int().nonnegative() });
 export type RecurringEntryEdit = z.infer<typeof RecurringEntryEdit>;
+
+/** A day that was missed: its draft is made, or it isn't needed. */
+export const RecurringMissedDay = z.object({
+	day: IsoDate,
+	make: z.boolean(),
+	version: z.number().int().nonnegative(),
+});
+export type RecurringMissedDay = z.infer<typeof RecurringMissedDay>;

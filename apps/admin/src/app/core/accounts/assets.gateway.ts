@@ -22,6 +22,7 @@ import type {
 	FixedAssetWriteInput,
 	RecurringEntry,
 	RecurringEntryWriteInput,
+	RecurringMissedDay,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -121,6 +122,11 @@ export class AssetsGateway {
 
 	updateRecurring(id: string, write: RecurringEntryWriteInput & { version: number }): Observable<RecurringEntry> {
 		return this.http.put<RecurringEntry>(this.api(`/recurring/${encodeURIComponent(id)}`), write);
+	}
+
+	/** The draft of a missed day made, or the day let go; the entry as it stands after. */
+	answerMissedDay(id: string, answer: RecurringMissedDay): Observable<RecurringEntry> {
+		return this.http.post<RecurringEntry>(this.api(`/recurring/${encodeURIComponent(id)}/missed`), answer, QUIET);
 	}
 
 	removeRecurring(id: string): Observable<void> {

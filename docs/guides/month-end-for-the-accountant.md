@@ -76,7 +76,7 @@ An expense bill is a supplier's bill for something that is not stock: rent, soft
 
 A supplier without a GSTIN cannot charge GST. On a few services, such as shop rent from such a landlord, goods transport or an advocate's fees, the business pays the GST itself (reverse charge). When a line may be one of these, the form asks **Reverse charge?**: pick the rule it falls under, or choose **Not under reverse charge** and say why. For a supplier with a GSTIN, enter the bill as it is, with the GST rate at 0%, and the form asks the same. Posting then books the GST and makes the self-invoice.
 
-Rent and other entries that repeat are listed under **Accounts › Rent and recurring entries**. Each one makes a draft on its day for someone to check and post; step 5 clears those drafts.
+Rent and other entries that repeat are listed under **Accounts › Rent and recurring entries**. Each one makes a draft on its day for someone to check and post; step 5 clears those drafts. A day that went by without its draft is listed at the top of that page: click **Make its draft**, or **Not needed**.
 
 ## Step 2: close and settle the cash
 

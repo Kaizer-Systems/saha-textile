@@ -52,6 +52,7 @@ const entry = (id: string, over: Record<string, unknown> = {}) => ({
 	nextOn: daysFrom(istToday(), 3),
 	lastMadeOn: null,
 	lastDraftId: null,
+	missedOn: [] as string[],
 	createdBy: 'u1',
 	createdAt: at,
 	updatedAt: at,

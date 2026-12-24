@@ -113,6 +113,10 @@ in the first open GST month.
 
 **Rent and recurring entries** make their drafts from the hourly timed job `recurring-entries` (`apps/api/src/assets/recurring.service.ts`), which one API copy runs at a time under a lease. Each due entry gets one draft per day, however many API copies run the job. The draft and the entry's move to its next day are saved in one transaction. The entry's save checks the version it read (`recurring_entry_changed`). The draft carries the key `recurring:<entryId>:<day>` in `voucherDrafts.key`, which has a unique index over the drafts that have one (`duplicate_draft_key`). When two runs meet, the one that loses saves nothing and logs that the day was already handled. A run that stops between the two writes leaves neither. Drafts written by hand have no key, and a draft keeps its key through later edits.
 
+- **Which day comes next.** A change to an entry picks its next day again from the later of today and its start, and never a day up to the last one a draft was made for. An entry found on a day whose draft is there already goes on to its next day.
+- **Several days due at once.** When the job has not run for a while, each round makes the draft of the oldest day still due, dated that day, so every day gets its own draft, one round after another.
+- **Days missed.** An entry changed while days are due moves past them. Those days are kept on the entry (`missedOn`) and listed at the top of the page: **Make its draft** makes that day's draft with the entry as it stands, and **Not needed** lets the day go (`POST /admin/accounts/assets/recurring/:id/missed`). A paused entry misses no day.
+
 ## How documents post
 
 Documents call `LedgerService.post` inside their own transaction, naming each line's ledger by its **role** (or a ledger by id when the person chose one, such as the bank a refund was paid from):

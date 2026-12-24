@@ -13,6 +13,7 @@ import {
 	FixedAssetWrite,
 	RecurringEntryEdit,
 	RecurringEntryWrite,
+	RecurringMissedDay,
 	YearMonth,
 } from '@saha-textile/contracts';
 import { assetRulesOn, istDay } from '@saha-textile/core-domain';
@@ -67,6 +68,22 @@ export class AssetsController {
 		@Body(new ZodValidationPipe(RecurringEntryEdit)) body: RecurringEntryEdit,
 	) {
 		return this.recurring.update(id, body);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post('recurring/:id/missed')
+	@HttpCode(200)
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'recurringMissedDay',
+		summary: 'Make the draft of a day a recurring entry missed, or let the day go',
+	})
+	recurringMissedDay(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(RecurringMissedDay)) body: RecurringMissedDay,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.recurring.answerMissed(id, body, principal);
 	}
 
 	@EveryPlaceOnly('act')

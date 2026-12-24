@@ -9,14 +9,23 @@ import {
 	NotFoundException,
 	type OnModuleInit,
 } from '@nestjs/common';
-import type { RecurringEntry, RecurringEntryEdit, RecurringEntryWrite } from '@saha-textile/contracts';
+import type {
+	RecurringEntry,
+	RecurringEntryEdit,
+	RecurringEntryWrite,
+	RecurringMissedDay,
+} from '@saha-textile/contracts';
 import {
 	dayAfter,
+	daysMissed,
 	firstOnOrAfter,
 	istDay,
 	nextAfter,
+	nextDayToMake,
 	type RecurringEntryRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
+	withDaysMissed,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -39,6 +48,11 @@ export const RECURRING_LEASE_MS = 10 * 60_000;
  * lease, and even when two runs meet, the draft and the entry's move to its next day are saved in one transaction,
  * the entry's save checks its version, and the draft carries the key `recurring:<entryId>:<day>`, unique in the store.
  * Two runs at once leave one draft; a run that stops half-way leaves nothing to repeat.
+ *
+ * Several days due at once (the server was off): each round makes the draft of the oldest day still due and moves the
+ * entry on by one day, so every day gets its own draft, dated that day, one round after another. A day an entry is
+ * moved past without its draft (it was changed while days were due) is kept on the entry as missed: a person makes its
+ * draft on the page, or says it isn't needed.
  */
 @Injectable()
 export class RecurringService implements OnModuleInit {
@@ -82,6 +96,7 @@ export class RecurringService implements OnModuleInit {
 			nextOn: firstOnOrAfter(write.every, write.day, write.startOn),
 			lastMadeOn: null,
 			lastDraftId: null,
+			missedOn: [],
 			createdBy: principal?.userId ?? null,
 			createdAt: now.toISOString(),
 			updatedAt: now.toISOString(),
@@ -107,17 +122,21 @@ export class RecurringService implements OnModuleInit {
 		}
 	}
 
-	/** A change of schedule picks the next day again from the later of today and the start. */
+	/**
+	 * A change picks the next day again, from the later of today and the start and never a day whose draft was made. The
+	 * days that were due under the entry as it stood, and have no draft, are kept as missed.
+	 */
 	async update(id: string, edit: RecurringEntryEdit, now = new Date()): Promise<RecurringEntry> {
 		const current = await this.get(id);
 		const { version, ...write } = edit;
 		this.check(write);
-		const from = [write.startOn, istDay(now)].sort().at(-1) as string;
+		const today = istDay(now);
 		return this.save(
 			{
 				...current,
 				...write,
-				nextOn: firstOnOrAfter(write.every, write.day, from),
+				nextOn: nextDayToMake({ ...write, lastMadeOn: current.lastMadeOn }, today),
+				missedOn: withDaysMissed(current, daysMissed(current, today)),
 				updatedAt: now.toISOString(),
 			},
 			version,
@@ -127,6 +146,86 @@ export class RecurringService implements OnModuleInit {
 	async remove(id: string): Promise<void> {
 		await this.get(id);
 		await this.entries.remove(id);
+	}
+
+	/** One day's draft and the entry saved with it, in one transaction; the draft's key makes it once. */
+	private draftOf(
+		entry: RecurringEntry,
+		day: string,
+		next: RecurringEntry,
+		version: number,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<RecurringEntry> {
+		return this.tx.withTransaction(async (context: TransactionContext) => {
+			const draft = await this.ledger.saveDraft(
+				null,
+				{
+					kind: entry.kind,
+					date: day,
+					narration: entry.party ? `${entry.what} · ${entry.party}` : entry.what,
+					lines: entry.lines,
+					reverseOn: entry.reverseNextDay ? dayAfter(day) : null,
+					attachments: [],
+					expectedUpdatedAt: null,
+				},
+				principal,
+				{ key: `recurring:${entry.id}:${day}`, context },
+			);
+			return this.entries.save({ ...next, lastDraftId: draft.id }, version, context);
+		});
+	}
+
+	/**
+	 * A day that was missed: a person makes its draft, dated that day, or lets it go. Two presses make one draft: the
+	 * second finds the entry changed, or the day answered.
+	 */
+	async answerMissed(
+		id: string,
+		{ day, make, version }: RecurringMissedDay,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<RecurringEntry> {
+		const entry = await this.get(id);
+		if (!entry.missedOn.includes(day)) throw new ConflictException(accountsRefusal('recurring_day_answered'));
+		const next: RecurringEntry = {
+			...entry,
+			missedOn: entry.missedOn.filter((missed) => missed !== day),
+			updatedAt: now.toISOString(),
+		};
+		if (!make) return this.save(next, version);
+		try {
+			return await this.draftOf(
+				entry,
+				day,
+				{ ...next, lastMadeOn: entry.lastMadeOn && entry.lastMadeOn > day ? entry.lastMadeOn : day },
+				version,
+				principal,
+			);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : '';
+			if (reason === 'duplicate_draft_key')
+				throw new ConflictException(accountsRefusal('recurring_day_answered'));
+			if (reason === 'recurring_entry_changed') throw new ConflictException(accountsRefusal(reason));
+			throw error;
+		}
+	}
+
+	/**
+	 * The entry stands on a day whose draft is there already: it goes on to the day after. An entry another copy has
+	 * moved meanwhile is left as that copy saved it.
+	 */
+	private async movePast(id: string, day: string, now: Date): Promise<void> {
+		const entry = await this.entries.get(id);
+		if (!entry || entry.nextOn !== day) return;
+		await this.entries.save(
+			{
+				...entry,
+				lastMadeOn: entry.lastMadeOn && entry.lastMadeOn > day ? entry.lastMadeOn : day,
+				nextOn: nextAfter(entry.every, entry.day, day),
+				updatedAt: now.toISOString(),
+			},
+			entry.version,
+		);
 	}
 
 	/**
@@ -139,41 +238,32 @@ export class RecurringService implements OnModuleInit {
 		for (const entry of await this.entries.list()) {
 			if (signal?.aborted) break;
 			if (!entry.active || entry.nextOn > today || (entry.endOn && entry.nextOn > entry.endOn)) continue;
+			const day = entry.nextOn;
 			try {
-				await this.tx.withTransaction(async (context) => {
-					const draft = await this.ledger.saveDraft(
-						null,
-						{
-							kind: entry.kind,
-							date: entry.nextOn,
-							narration: entry.party ? `${entry.what} · ${entry.party}` : entry.what,
-							lines: entry.lines,
-							reverseOn: entry.reverseNextDay ? dayAfter(entry.nextOn) : null,
-							attachments: [],
-							expectedUpdatedAt: null,
-						},
-						undefined,
-						{ key: `recurring:${entry.id}:${entry.nextOn}`, context },
-					);
-					await this.entries.save(
-						{
-							...entry,
-							lastMadeOn: entry.nextOn,
-							lastDraftId: draft.id,
-							nextOn: nextAfter(entry.every, entry.day, entry.nextOn),
-							updatedAt: now.toISOString(),
-						},
-						entry.version,
-						context,
-					);
-				});
+				await this.draftOf(
+					entry,
+					day,
+					{
+						...entry,
+						lastMadeOn: day,
+						nextOn: nextAfter(entry.every, entry.day, day),
+						updatedAt: now.toISOString(),
+					},
+					entry.version,
+					undefined,
+				);
 				made += 1;
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : 'unknown';
 				if (reason === 'duplicate_draft_key' || reason === 'recurring_entry_changed') {
 					// Another copy made this day's draft first, or someone changed the entry meanwhile: nothing was saved
 					// here, and the entry as stored decides the next run.
-					this.logger.log(`Recurring entry ${entry.id} was already handled for ${entry.nextOn} (${reason}).`);
+					this.logger.log(`Recurring entry ${entry.id} was already handled for ${day} (${reason}).`);
+					if (reason === 'duplicate_draft_key')
+						await this.movePast(entry.id, day, now).catch((moved: unknown) =>
+							// The next round moves it.
+							this.logger.log(`Recurring entry ${entry.id} did not move past ${day}: ${String(moved)}`),
+						);
 					continue;
 				}
 				this.logger.warn(`Recurring entry ${entry.id} could not make its draft: ${reason}`);

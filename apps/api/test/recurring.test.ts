@@ -31,6 +31,7 @@ const entry = (id: string, over: Partial<RecurringEntry> = {}): RecurringEntry =
 	nextOn: '2026-11-05',
 	lastMadeOn: null,
 	lastDraftId: null,
+	missedOn: [],
 	createdBy: 'adm_acc',
 	createdAt: at,
 	updatedAt: at,
@@ -186,6 +187,57 @@ describe('keeping recurring entries (R5)', () => {
 		await expect(missing).rejects.toMatchObject(refusal('recurring_entry_not_found'));
 	});
 
+	it('goes on to the next month when the entry is edited on the day its draft was made', async () => {
+		const day = new Date('2026-12-05T06:00:00.000Z');
+		const { service, ledger, store } = build({ entries: [entry('rec_1', { nextOn: '2026-12-05' })] });
+		expect(await service.makeDue(day)).toBe(1);
+		// The same day the amount is corrected: December's draft exists, so January's day comes next.
+		const edited = await service.update('rec_1', { ...write({ day: 5 }), version: 3 }, day);
+		expect(edited).toMatchObject({ lastMadeOn: '2026-12-05', nextOn: '2027-01-05', missedOn: [] });
+		expect(await service.makeDue(new Date('2026-12-31T06:00:00.000Z'))).toBe(0);
+		expect(await service.makeDue(new Date('2027-01-05T06:00:00.000Z'))).toBe(1);
+		expect(ledger.saveDraft.mock.calls.map((call) => call[3].key)).toEqual([
+			'recurring:rec_1:2026-12-05',
+			'recurring:rec_1:2027-01-05',
+		]);
+		expect(store.get('rec_1')).toMatchObject({ lastMadeOn: '2027-01-05', nextOn: '2027-02-05' });
+	});
+
+	it('keeps the days an edit went past without their draft, and a person makes each one or lets it go', async () => {
+		const day = new Date('2027-02-07T06:00:00.000Z');
+		// The server was off from December: 5 December, 5 January and 5 February are due.
+		const { service, ledger, store } = build({
+			entries: [entry('rec_1', { nextOn: '2026-12-05', lastMadeOn: '2026-11-05' })],
+		});
+		const edited = await service.update('rec_1', { ...write(), version: 2 }, day);
+		expect(edited).toMatchObject({
+			nextOn: '2027-03-05',
+			missedOn: ['2026-12-05', '2027-01-05', '2027-02-05'],
+			version: 3,
+		});
+		const accountant = { userId: 'adm_acc', permissions: [] } as never;
+		const press = { day: '2026-12-05', make: true, version: 3 };
+		const presses = await Promise.allSettled([
+			service.answerMissed('rec_1', press, accountant, day),
+			service.answerMissed('rec_1', press, accountant, day),
+		]);
+		expect(presses.map((p) => p.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(ledger.saveDraft.mock.calls[0]?.[1]).toMatchObject({ date: '2026-12-05' });
+		expect(store.get('rec_1')).toMatchObject({
+			lastMadeOn: '2026-12-05',
+			lastDraftId: 'vd_1',
+			nextOn: '2027-03-05',
+			missedOn: ['2027-01-05', '2027-02-05'],
+			version: 4,
+		});
+		// Once answered, the same press says so.
+		await expect(service.answerMissed('rec_1', { ...press, version: 4 }, accountant, day)).rejects.toMatchObject(
+			refusal('recurring_day_answered'),
+		);
+		await service.answerMissed('rec_1', { day: '2027-01-05', make: false, version: 4 }, accountant, day);
+		expect(store.get('rec_1')).toMatchObject({ missedOn: ['2027-02-05'], lastDraftId: 'vd_1', version: 5 });
+	});
+
 	it('passes on any other failure to save a change', async () => {
 		const diskFull = new Error('disk full');
 		await expect(
@@ -297,6 +349,37 @@ describe('making the drafts that have come due (R5)', () => {
 			'Recurring entry e_due was already handled for 2026-11-05 (duplicate_draft_key).',
 		]);
 		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it('goes past a day whose draft is there already, and never stands on it', async () => {
+		vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const { service, ledger, store, keys } = build({
+			entries: [entry('rec_1', { nextOn: '2026-11-05', lastMadeOn: '2026-11-05', lastDraftId: 'vd_0' })],
+		});
+		keys.add('recurring:rec_1:2026-11-05');
+		expect(await service.makeDue(now)).toBe(0);
+		expect(store.get('rec_1')).toMatchObject({
+			nextOn: '2026-12-05',
+			lastMadeOn: '2026-11-05',
+			lastDraftId: 'vd_0',
+			version: 3,
+		});
+		expect(await service.makeDue(new Date('2026-12-05T06:00:00.000Z'))).toBe(1);
+		expect(ledger.saveDraft.mock.calls.at(-1)?.[3].key).toBe('recurring:rec_1:2026-12-05');
+	});
+
+	it('makes one draft a round when several days are due, the oldest first, until it has caught up', async () => {
+		const { service, ledger } = build({ entries: [entry('rec_1', { nextOn: '2026-12-05' })] });
+		const back = new Date('2027-02-07T06:00:00.000Z');
+		expect([await service.makeDue(back), await service.makeDue(back), await service.makeDue(back)]).toEqual([
+			1, 1, 1,
+		]);
+		expect(await service.makeDue(back)).toBe(0);
+		expect(ledger.saveDraft.mock.calls.map((call) => (call[1] as never as { date: string }).date)).toEqual([
+			'2026-12-05',
+			'2027-01-05',
+			'2027-02-05',
+		]);
 	});
 
 	it('takes the draft back when the entry changed meanwhile, so the next run makes it from the entry as saved', async () => {

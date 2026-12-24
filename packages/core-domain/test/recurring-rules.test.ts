@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { dayAfter, dayInMonth, firstOnOrAfter, nextAfter } from '../src/assets/recurring-rules';
+import {
+	dayAfter,
+	daysMissed,
+	dayInMonth,
+	firstOnOrAfter,
+	nextAfter,
+	nextDayToMake,
+	withDaysMissed,
+} from '../src/assets/recurring-rules';
 
 /** Rent and recurring entries (accounts brief R5): the days a schedule falls on, a day of the month or its last day. */
 
@@ -49,6 +57,53 @@ describe('the next day after one made', () => {
 
 	it('is this month’s day when the last one was made earlier in the month', () => {
 		expect(nextAfter('monthDay', 20, '2026-11-05')).toBe('2026-11-20');
+	});
+});
+
+describe('the next day picked again', () => {
+	const rent = { every: 'monthDay', day: 5, startOn: '2026-04-01', lastMadeOn: null } as const;
+
+	it('is never a day a draft was made for, nor one before it', () => {
+		expect(nextDayToMake(rent, '2026-12-05')).toBe('2026-12-05');
+		expect(nextDayToMake({ ...rent, lastMadeOn: '2026-11-05' }, '2026-12-05')).toBe('2026-12-05');
+		expect(nextDayToMake({ ...rent, lastMadeOn: '2026-12-05' }, '2026-12-05')).toBe('2027-01-05');
+		// Made for the month's end, then moved to the 1st: the 1st comes next.
+		expect(nextDayToMake({ ...rent, day: 1, lastMadeOn: '2026-12-31' }, '2026-12-31')).toBe('2027-01-01');
+	});
+
+	it('waits for a start still to come', () => {
+		expect(nextDayToMake({ ...rent, startOn: '2027-02-10', lastMadeOn: '2026-12-05' }, '2026-12-05')).toBe(
+			'2027-03-05',
+		);
+	});
+});
+
+describe('the days missed', () => {
+	const due = {
+		active: true,
+		every: 'monthDay',
+		day: 5,
+		endOn: null,
+		nextOn: '2026-12-05',
+		lastMadeOn: '2026-11-05',
+	} as const;
+
+	it('are the days before today with no draft, within the end', () => {
+		expect(daysMissed(due, '2026-12-05')).toEqual([]);
+		expect(daysMissed(due, '2026-12-06')).toEqual(['2026-12-05']);
+		expect(daysMissed({ ...due, lastMadeOn: '2026-12-05' }, '2027-02-07')).toEqual(['2027-01-05', '2027-02-05']);
+		expect(daysMissed({ ...due, lastMadeOn: null, endOn: '2027-01-05' }, '2027-03-07')).toEqual([
+			'2026-12-05',
+			'2027-01-05',
+		]);
+		expect(daysMissed({ ...due, active: false }, '2027-03-07')).toEqual([]);
+	});
+
+	it('are kept once each, oldest first', () => {
+		expect(withDaysMissed({ missedOn: ['2027-01-05'] }, ['2027-01-05', '2026-12-05'])).toEqual([
+			'2026-12-05',
+			'2027-01-05',
+		]);
 	});
 });
 

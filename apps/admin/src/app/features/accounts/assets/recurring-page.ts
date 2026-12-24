@@ -72,6 +72,9 @@ export class RecurringPage {
 	);
 	readonly weekCount = computed(() => (this.entries.data() ?? []).filter((e) => dueThisWeek(e, this.today)).length);
 
+	/** Entries with days that went by without their draft. */
+	readonly missed = computed(() => (this.entries.data() ?? []).filter((e) => e.missedOn.length));
+
 	// The add or change pop-up.
 	readonly editing = signal<RecurringEntry | null>(null);
 	readonly what = signal('');
@@ -169,6 +172,14 @@ export class RecurringPage {
 
 	async remove(entry: RecurringEntry): Promise<void> {
 		await this.run(() => firstValueFrom(this.gateway.removeRecurring(entry.id)), 'recurring_removed');
+	}
+
+	/** A missed day: its draft is made now, dated that day, or the day is let go. */
+	async answerMissed(entry: RecurringEntry, day: string, make: boolean): Promise<void> {
+		await this.run(
+			() => firstValueFrom(this.gateway.answerMissedDay(entry.id, { day, make, version: entry.version })),
+			make ? 'recurring_draft_made' : 'recurring_day_let_go',
+		);
 	}
 
 	private async run(work: () => Promise<unknown>, done: string): Promise<void> {

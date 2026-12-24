@@ -18,6 +18,37 @@
 			{{ 'recurring_add' | transloco }}
 		</button>
 	</div>
+	@for (e of missed(); track e.id) {
+	<div
+		class="alert alert-warning py-2"
+		[id]="'recurring_missed_' + e.id"
+	>
+		<span>{{ 'recurring_missed' | transloco: { what: e.party ? e.what + ' · ' + e.party : e.what } }}</span>
+		@for (day of e.missedOn; track day) {
+		<div class="d-flex align-items-center mt-2 flex-wrap gap-2">
+			<span class="text-nowrap">{{ dateText(day) }}</span>
+			<button
+				*hasPermission="'accounts.edit'"
+				type="button"
+				class="btn btn-sm btn-theme"
+				[disabled]="busy()"
+				(click)="answerMissed(e, day, true)"
+			>
+				{{ 'recurring_make_draft' | transloco }}
+			</button>
+			<button
+				*hasPermission="'accounts.edit'"
+				type="button"
+				class="btn btn-sm btn-outline"
+				[disabled]="busy()"
+				(click)="answerMissed(e, day, false)"
+			>
+				{{ 'recurring_not_needed' | transloco }}
+			</button>
+		</div>
+		}
+	</div>
+	}
 	<div class="d-flex mb-3 flex-wrap gap-2">
 		@for (c of ['all', 'week']; track c) {
 		<button

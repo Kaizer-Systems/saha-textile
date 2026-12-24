@@ -3,7 +3,7 @@ title: Answer customers in the Inbox, reviews and questions
 description: Read and answer customers' mail in the Inbox, including Contact Us messages, approve or reject product reviews with their photos, and answer the questions shoppers ask on a product page.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: customer support inbox mailbox reply reply all forward saved replies undo send contact us message attach bin archive label search reviews approve reject review photos moderation questions and answers answer reject question waiting for an answer
 source_of_truth:
     - apps/admin/src/app/features/inbox

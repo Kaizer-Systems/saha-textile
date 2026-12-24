@@ -82,13 +82,15 @@ A line of a made-to-order product reads `madeToOrder` in the priced cart, from t
 
 Checkout is for signed-in shoppers. A guest who opens it meets the auth guard, which keeps the address they were on (`redirectUrl`) and sends them to sign in; after sign-in or sign-up the shopper returns to that address.
 
-At sign-in, sign-up and the social and OTP flows, the API adopts the guest cart (`mergeGuestCartForUser`) and clears the `st_guest` cookie:
+At sign-in, sign-up, the social and OTP flows and each session refresh, the API adopts the guest cart (`mergeGuestCartForUser`) and clears the `st_guest` cookie. The guest cart is claimed and its lines added in one step in the store, so two tabs or two API copies doing it at once add its lines once:
 
 - Without a user cart, the guest cart becomes the user's.
 - With a user cart, lines merge and the guest cart is deleted. Lines are the same when product, variant, add-ons, set picks and free items match; their quantities are summed. A gift card line never merges with another.
 - A merged line that does not fit the stock stays in the cart and reads as `limited`.
 - A guest cart that is missing, already adopted or bound to another user is ignored without saying which.
 - A failed merge is logged and never fails the sign-in.
+
+The cart routes are public, so a guest can shop, and they carry `@BindsToPerson()`: a request whose access cookie has lapsed while the browser still holds a refresh cookie is answered `session_expired`, the browser refreshes the session and sends it again, and the line goes to the account's cart. A browser whose session has really ended is a guest again, and the shop asks once more as that guest. See [Security, sessions, and authorization](/backend/security-and-identity#refresh-rotation).
 
 The same cart is read again at checkout, where the API prices and validates every line again. See [Checkout](/business-flows/checkout).
 

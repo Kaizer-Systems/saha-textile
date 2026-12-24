@@ -4,7 +4,7 @@ wide: true
 description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, the Customer Ledger and the gift cards — how staff look after shop customers.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/features/customer
     - apps/admin/src/app/features/customer-ledger
@@ -13,6 +13,9 @@ source_of_truth:
     - apps/api/src/admin/admin-customers.controller.ts
     - apps/api/src/admin/admin-customers.service.ts
     - apps/api/src/admin/customer-lifecycle.service.ts
+    - apps/api/src/storefront/contact-change-warnings.ts
+    - apps/api/src/addresses/address-book.service.ts
+    - packages/contracts/src/address-book.ts
     - packages/contracts/src/admin-customer.ts
     - packages/contracts/src/customer.ts
 ---
@@ -62,7 +65,9 @@ The form is one page for a new customer. A saved customer's page has tabs: **Det
 
 A customer made here has no password. The API creates the account and sends a one-time activation link on the chosen channels through the notification port (`customer_activation` template). The customer activates the account from that link.
 
-**Addresses** lists each saved address as a card with its name, one-line address, postal code, phone and a **Default** badge. **Add address** and each card's pencil open the address popup: a name for the address, the shop's address form (the country sets the state list, the phone code and what the postal code is called) and **Use as the default delivery address**. Saves go to `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data. Deleting an address calls `DELETE /admin/customers/:customerId/addresses/:addressId`. On an unsaved customer, addresses wait on the page and are saved once the customer exists.
+The email and the phone are the customer's sign-in names, so changing either on a saved customer is its own audited step. When **Save** carries a new email or phone, the API moves it before anything else on the form: the new value is marked unverified, the customer is signed out everywhere, unused links and open codes stop working, and an audit record names the staff member, the old value and the new one. The old email and phone get the "a change was requested on your account" message, which shows only part of the new value, and offers to the changed channel stop. A phone typed with other spacing but the same digits is no change. Another customer already holding the value is refused, and the rest of the form is not saved.
+
+**Addresses** lists each saved address as a card with its name, one-line address, postal code, phone and a **Default** badge. **Add address** and each card's pencil open the address popup: a name for the address, the shop's address form (the country sets the state list, the phone code and what the postal code is called) and **Use as the default delivery address**. Saves go to `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data. **Default** on a card calls `PATCH /admin/customers/:customerId/addresses/:addressId` with `isDefault`; the API lays that over the saved address and checks the whole address again, so an address saved without a country code or a mobile is refused until it is corrected in the popup. Deleting an address calls `DELETE /admin/customers/:customerId/addresses/:addressId`. On an unsaved customer, addresses wait on the page and are saved once the customer exists.
 
 **Orders** lists the customer's orders (**Order**, **Date**, **Status**, **Total**), newest first, with search and paging.
 
@@ -99,13 +104,14 @@ All routes are under `/admin/customers` and carry `@RequirePermissions`.
 | `POST /admin/customers`                               | `customer.create`  | Create without a password and send the activation.                                                                                         |
 | `GET /admin/customers/:customerId`                    | `customer.index`   | One customer.                                                                                                                              |
 | `GET /admin/customers/:customerId/orders`             | `customer.index`   | The customer's orders (`page`, `pageSize`, `q`, `startDate`, `endDate`).                                                                   |
-| `PATCH /admin/customers/:customerId`                  | `customer.update`  | Name, email, phone, status.                                                                                                                |
+| `PATCH /admin/customers/:customerId`                  | `customer.update`  | Name and status; a new email or phone is moved first, audited, ending sessions and warning the old details.                                |
 | `DELETE /admin/customers/:customerId`                 | `customer.destroy` | Soft delete, audited.                                                                                                                      |
 | `POST /admin/customers/:customerId/restore`           | `customer.restore` | Restore, audited.                                                                                                                          |
 | `POST /admin/customers/:customerId/activation/resend` | `customer.update`  | Send the activation again.                                                                                                                 |
 | `GET /admin/customers/:customerId/offers`             | `customer.index`   | The two offer switches and their history (`page`, `pageSize` up to 100).                                                                   |
 | `POST /admin/customers/:customerId/offers/stop`       | `customer.update`  | Stop offers at the customer's request (`channels`, `how`, optional `note`, `requestKey`).                                                  |
-| `POST`, `PATCH`, `DELETE …/addresses[/:addressId]`    | `customer.update`  | Saved addresses.                                                                                                                           |
+| `POST`, `PUT …/address-book[/:addressId]`             | `customer.update`  | Add or replace a saved address, checked against the country data (`SavedAddressWrite`).                                                    |
+| `POST`, `PATCH`, `DELETE …/addresses[/:addressId]`    | `customer.update`  | Add (`SavedAddressWrite`), change some fields (`SavedAddressPatch`, the whole address checked again) or remove a saved address.            |
 
 Requests and answers are the zod schemas in `packages/contracts/src/admin-customer.ts` and `customer.ts`. Customers are stored in the `customers` collection. A deleted customer keeps status `deleted`; reports and exports leave deleted customers out unless they ask for them.
 

@@ -4,7 +4,7 @@ wide: true
 description: Storefront sessions, OTP/OAuth, account boundaries, admin authorization, soft lock, and draft recovery.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/app/pages/auth
     - apps/admin/src/app/features/auth
@@ -43,7 +43,7 @@ An account staff created is activated from its emailed link. `/auth/activate` is
 
 Guest browsing is always available, and public pages never return 401 to a guest. Login, registration, one-time-code and forgot-password are guest-only screens: a signed-in customer is redirected to `/account/dashboard`. `/account/*` routes redirect guests through the storefront `AuthGuard`.
 
-After sign-in the API attempts to adopt a proven guest cart. A failed merge does not undo the sign-in.
+After sign-in, and after each session refresh, the API adopts a proven guest cart into the account's bag. A failed merge does not undo the sign-in. While the browser still holds a refresh cookie, the bag, the cookie choices, a product question and the newsletter box answer `session_expired` to a request whose access cookie has lapsed, so the browser refreshes first and the item goes into the account's bag, never a hidden guest bag.
 
 Password recovery accepts an email or phone, but the phone only finds the account. The reset link always goes to the email on the account, and the answer is the same for a known or unknown identifier.
 
@@ -82,8 +82,8 @@ Angular stores sanitized user and session status, never access or refresh secret
 ## Authentication outcome rules
 
 - Login failure does not reveal whether an account exists.
-- OTP and reset requests respond the same way for known and unknown accounts.
-- OTPs are short-lived, rate-limited, single-purpose and single-use.
+- OTP and reset requests respond the same way for known and unknown accounts, and do the same work: the account is looked up and the code or link sent after the answer.
+- OTPs are short-lived, rate-limited, single-purpose and single-use. Sign-in attempts are counted per account (password) or per address typed (code), each reserved before the check in one atomic step, so tries sent together get exactly the limit.
 - OAuth validates state, provider, nonce and verified identity facts.
 - Connect mode never becomes a sign-in.
 - Disabled, locked or deleted users receive no new session.
@@ -94,7 +94,7 @@ Angular stores sanitized user and session status, never access or refresh secret
 
 The account API owns the customer's profile name, addresses, sign-in methods, sessions and pending email or phone changes.
 
-Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation consumes the proof, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`. A mobile number change is announced (`contact_change_requested`) by SMS to the old number and by email to the account's address, each showing only the new number's last four digits.
+Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation consumes the proof, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`. A mobile number change is announced (`contact_change_requested`) by SMS to the old number and by email to the account's address, each showing only the new number's last four digits. Staff may change a customer's sign-in email or mobile from the admin customer page; that change is audited, signs the customer out everywhere, marks the new value unverified and sends the same announcement to the old details (see [Security, sessions, and authorization](/backend/security-and-identity#sign-in-and-account-changes)).
 
 Personal records are never public offline cache, and object lookups enforce ownership.
 

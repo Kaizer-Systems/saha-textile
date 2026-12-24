@@ -122,6 +122,7 @@ On a deployed host the app refuses to start when `apiUrl` or `siteUrl` is missin
 - Session state comes from `GET /auth/storefront/me`, resolved by an app initializer before routing. It is never stored in the browser.
 - A pending signup stays on the server. The registration route reads its safe projection after a reload, and discards it when the visitor leaves within the app.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.
+- A 401 on an ordinary request rotates the session once and sends the request again. When the rotation itself is refused, the session has ended and the API has cleared its cookies: a request refused only as `session_expired` is sent once more as a guest (`replayAsGuest`), so a page anyone may use (the bag, the cookie choices) still answers, and a route that needs an account returns the first 401.
 - Repository lint guards reject bearer tokens, browser token storage and cross-audience calls.
 
 ## Text and translations

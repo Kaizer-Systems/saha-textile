@@ -3,13 +3,15 @@ title: Addresses and country data
 description: How saved addresses are checked with each country's State list, phone code and postal code, where the country data comes from, and how it is refreshed.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/address-book.ts
     - packages/core-domain/src/orders/address-rules.ts
     - packages/core-domain/src/catalog/title-case.ts
     - apps/api/src/addresses/address-book.controller.ts
     - apps/api/src/addresses/address-book.service.ts
+    - apps/api/src/storefront/storefront-addresses.controller.ts
+    - apps/api/src/admin/admin-customers.controller.ts
     - apps/api/src/geo/geo.controller.ts
     - packages/adapters-geo/src/geo-data.adapter.ts
     - scripts/geo/build.mjs
@@ -48,11 +50,18 @@ Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-s
 | ---------------------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
 | `POST /storefront/account/address-book`                    | The signed-in customer       | Saves a named address (`label`, `isDefault`).             |
 | `PUT /storefront/account/address-book/:addressId`          | The signed-in customer       | Replaces every field of one saved address, checked again. |
-| `GET`, `PATCH`, `DELETE /storefront/account/addresses`     | The signed-in customer       | Lists, patches and removes saved addresses.               |
+| `GET`, `DELETE /storefront/account/addresses[/:addressId]` | The signed-in customer       | Lists and removes saved addresses.                        |
+| `POST /storefront/account/addresses`                       | The signed-in customer       | Saves a named address, with the same checks.              |
+| `PATCH /storefront/account/addresses/:addressId`           | The signed-in customer       | Changes some fields; the whole address is checked again.  |
 | `POST /admin/customers/:customerId/address-book`           | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
 | `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update` | Replaces one of a customer's addresses.                   |
+| `POST /admin/customers/:customerId/addresses`              | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
+| `PATCH /admin/customers/:customerId/addresses/:addressId`  | Staff with `customer.update` | Changes some fields; the whole address is checked again.  |
+| `DELETE /admin/customers/:customerId/addresses/:addressId` | Staff with `customer.update` | Removes one of a customer's addresses.                    |
 
 There is no customer id in the shop routes: the session names the account, so a caller cannot reach another customer's addresses.
+
+A `PATCH` (`SavedAddressPatch`) carries only the fields it changes, for example `{ "isDefault": true }` from the admin's **Default** button. The API lays them over the saved address and checks the whole result as `SavedAddressWrite`, then writes it as `PUT` does. A saved address with no country code, mobile or name is refused with the fields it lacks, and is corrected through the address form. Checkout checks a saved address again when it is used and refuses one the checks would not accept (`saved_address_incomplete`).
 
 ## Where the data comes from
 

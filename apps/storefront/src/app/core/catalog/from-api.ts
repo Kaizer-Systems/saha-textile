@@ -108,6 +108,8 @@ export interface ApiProductPage {
 	madeToOrder: boolean;
 	/** When a running sale on this product ends; null with no sale. */
 	saleEndsAt?: string | null;
+	/** Whether a buyer may return it: its own answer, else its main category's. */
+	returnable?: boolean;
 	/** The link-preview picture: the one chosen in the admin, else the main photo's 1200×630 card, once made. */
 	shareImageUrl?: string | null;
 	/** That picture's own size and type. */
@@ -555,6 +557,7 @@ export function pageToProduct(page: ApiProductPage): IProduct {
 		stock_status: page.selected?.buyable === false ? 'out_of_stock' : 'in_stock',
 		estimated_delivery_text: page.estimatedDeliveryText ?? '',
 		sale_expired_at: page.saleEndsAt ?? '',
+		is_return: page.returnable ?? false,
 		saree_length_m: page.sareeLengthM,
 		blouse_piece_m: page.blousePieceM,
 		sold_by: page.soldBy ?? 'piece',

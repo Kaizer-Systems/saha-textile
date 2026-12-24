@@ -9,6 +9,7 @@ import {
 	CatalogProductPage,
 	type CatalogMenuCategory,
 	type CatalogSwatch,
+	mainCategoryId,
 	type MediaAsset,
 	type Product,
 	type ProductVariant,
@@ -20,6 +21,7 @@ import {
 	parseAttributeFilter,
 	parsePriceRanges,
 	productGallery,
+	productReturnable,
 	resolveImage,
 	liveRelations,
 	stepperStep,
@@ -272,6 +274,7 @@ export class CatalogPublicService {
 			badges: read.badges,
 			madeToOrder: read.madeToOrder,
 			saleEndsAt: this.sales?.endsAtFor(product.id, new Date(), { isSet: product.type === 'bundle' }) ?? null,
+			returnable: await this.returnableOf(product),
 			estimatedDeliveryText: product.estimatedDeliveryText ? localized(product.estimatedDeliveryText) : null,
 			sareeLengthM: product.sareeLengthM ?? null,
 			blousePieceM: product.blousePieceM ?? null,
@@ -460,6 +463,12 @@ export class CatalogPublicService {
 		return [...own, ...shared]
 			.map((entry) => ({ question: localized(entry.question), answer: localized(entry.answer) }))
 			.filter((entry) => entry.question.trim() && entry.answer.trim());
+	}
+
+	/** Whether a buyer may return it, as the product form's Setup tab shows it; its category is read only when it follows it. */
+	private async returnableOf(product: Product): Promise<boolean> {
+		const id = product.returnable === null ? mainCategoryId(product.categoryIds) : null;
+		return productReturnable(product.returnable, (id && (await this.categories?.findById(id))) || null);
 	}
 
 	/** The trail to the product's most specific live category (the deepest one it sits in). */

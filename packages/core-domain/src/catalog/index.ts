@@ -22,3 +22,4 @@ export * from './language-rules';
 export * from './photo-header';
 export * from './set-price';
 export * from './cart-bundle';
+export * from './returnable';

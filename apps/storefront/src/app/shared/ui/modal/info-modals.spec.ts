@@ -3,9 +3,12 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { SiteConfigStore } from '@core/state/site-config.store';
+import { PageService } from '@data-access/services/page.service';
 
 import { DealsModal } from './deals-modal/deals-modal';
 import { DeliveryReturnModal } from './delivery-return-modal/delivery-return-modal';
@@ -21,6 +24,8 @@ const render = <T>(type: new () => T, platform = 'browser', result: Promise<unkn
 			{ provide: PLATFORM_ID, useValue: platform },
 			{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
+			{ provide: PageService, useValue: { getPage: () => of({ title: 'Returns', content: '<p>7 days</p>' }) } },
+			{ provide: ACTIVE_LOCALE, useValue: 'en' },
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
@@ -80,6 +85,8 @@ describe('modal details', () => {
 		const policy = render(DeliveryReturnModal);
 		await policy.modal.openModal('return');
 		expect(policy.modal.policy).toBe('return');
+		policy.modal.openReturns();
+		expect(policy.modal.policy).toBe('<p>7 days</p>');
 		const chart = render(SizeChartModal);
 		await chart.modal.openModal(guide);
 		expect(chart.modal.guide()).toBe(guide);

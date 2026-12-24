@@ -444,6 +444,8 @@ export const CatalogProductPage = z.object({
 	madeToOrder: z.boolean(),
 	/** When a running sale on this product ends, for the "Sale ends in" timer. Null with no sale. */
 	saleEndsAt: z.string().nullable().default(null),
+	/** Whether a buyer may return it, worked out on each read (core `productReturnable`). */
+	returnable: z.boolean().default(true),
 	estimatedDeliveryText: z.string().nullable(),
 	sareeLengthM: z.number().nullable(),
 	blousePieceM: z.number().nullable(),

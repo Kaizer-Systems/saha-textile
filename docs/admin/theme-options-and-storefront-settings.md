@@ -126,11 +126,10 @@ The shop uses these values from it:
 | `footer`     | `footer_copyright`, `copyright_content`                       | The copyright line                                                                                                      |
 | `footer`     | `social_media_enable`                                         | Shows the social icons, whose addresses come from the Brand Kit                                                         |
 | `product`    | `is_trending_product`                                         | Shows the trending products block beside a product                                                                      |
-| `product`    | `shipping_and_return`                                         | The text of the product page's delivery and return popup                                                                |
 | `blog`       | `blog_author_enable`, `read_more_enable`                      | The author line and the Read more link on blog cards                                                                    |
 | `contact_us` | `contact_image_url`, `detail_1` to `detail_4`                 | The Contact Us page's picture and its four details                                                                      |
 
-The remaining values in the file (logos, site title, colours, header and footer styles, page layouts, the seller and About Us blocks, the SEO fields) are not read. Logos, the shop's name and the share picture come from the [Brand Kit](./brand-kit.md); page titles and descriptions come from each page's own data.
+The remaining values in the file (logos, site title, colours, header and footer styles, page layouts, the seller and About Us blocks, the SEO fields, the product page's shipping and return text) are not read. Logos, the shop's name and the share picture come from the [Brand Kit](./brand-kit.md); page titles and descriptions come from each page's own data; the product page's Delivery & Return pop-up shows the Refund & Returns page from [Pages](./pages.md).
 
 ## Limitations
 

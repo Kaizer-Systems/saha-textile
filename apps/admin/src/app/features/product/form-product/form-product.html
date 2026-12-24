@@ -437,30 +437,6 @@
 									/>
 									<p class="help-text">{{ 'weight_grams_help' | transloco }}</p>
 								</app-form-fields>
-								@if (form.controls['type'].value === 'simple' && !catalogProduct) {
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'stock_status'"
-									[for]="'stock_status'"
-									[required]="true"
-								>
-									@if(isBrowser) {
-									<select2
-										class="custom-select"
-										[placeholder]="'select_stock_status' | transloco"
-										[data]="stocks.length ? stocks : []"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										formControlName="stock_status"
-									/>
-									} @if (form.controls['stock_status'].touched &&
-									form.controls['stock_status'].errors?.['required']) {
-									<div class="invalid-feedback">{{ 'stock_is_required' | transloco }}</div>
-									}
-									<p class="help-text">{{ 'not_saved_stock_status' | transloco }}</p>
-								</app-form-fields>
-								}
-
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
 									[gridClass]="'col-sm-9'"

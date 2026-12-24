@@ -1012,7 +1012,12 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		await flush();
 		mine.page.form.get('low_stock_threshold')?.setValue(9);
 		const kept = mine.page.snapshot();
-		const gone = { safe_checkout: 0, encourage_view: 0, return_policy_text: 'Within a week' };
+		const gone = {
+			safe_checkout: 0,
+			encourage_view: 0,
+			return_policy_text: 'Within a week',
+			stock_status: 'out_of_stock',
+		};
 		const { page, service } = render({
 			params: { id: 'p1' },
 			product: detail({}),
@@ -1028,6 +1033,7 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 							{ path: 'raw.safe_checkout', from: 1 },
 							{ path: 'raw.encourage_view', from: 1 },
 							{ path: 'raw.return_policy_text', from: null },
+							{ path: 'raw.stock_status', from: 'in_stock' },
 							{ path: 'raw.low_stock_threshold', from: 2 },
 						],
 						updatedAt: 'u',

@@ -54,7 +54,6 @@ const CONTROL_TAB: Readonly<Record<string, string>> = {
 	slug: 'seo',
 	social_share: 'status',
 	status: 'status',
-	stock_status: 'inventory',
 	tags: 'setup',
 	tax_id: 'shipping',
 	type: 'inventory',

@@ -527,17 +527,6 @@ export class FormProduct implements DraftMarks {
 		},
 	];
 
-	public stocks: Select2Data = [
-		{
-			value: 'in_stock',
-			label: 'In Stock',
-		},
-		{
-			value: 'out_of_stock',
-			label: 'Out of Stock',
-		},
-	];
-
 	public filter = {
 		search: '',
 		paginate: 15,
@@ -689,7 +678,6 @@ export class FormProduct implements DraftMarks {
 			saree_length_m: new FormControl(),
 			blouse_piece_m: new FormControl(),
 			weight: new FormControl(),
-			stock_status: new FormControl('in_stock', []),
 			sku: new FormControl('', [Validators.required]),
 			// Kept with the typed Stock quantity box (F01): stock now moves only through documents.
 			quantity: new FormControl(0),

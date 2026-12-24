@@ -87,7 +87,7 @@ When the type is Bundle, a **Bundle** tab appears after General. It explains tha
 | **Weight**                                           | Grams. The same field as on Shipping & Tax.                                                                                                                                                                                                                                              |
 | **SKU**                                              | Required. Fixed once the product has been live.                                                                                                                                                                                                                                          |
 | **Stock**                                            | On a saved product: **on hand**, **held** and **free to sell**, summed over its variants. The form never changes stock. **Stock history**, **Adjust** and **Receive stock** open the stock screens and show only to people who hold `stock.index`, `stock.adjust` and `purchase.create`. |
-| **Stock Status**                                     | Worked out from free to sell: **In stock**, **Low stock** (at or under the low-stock threshold, 2 when none is set), **Out of stock**, or **Made to order**. On a new Simple product it is a choice; on a saved product it is read-only.                                                 |
+| **Stock Status**                                     | Worked out from free to sell: **In stock**, **Low stock** (at or under the low-stock threshold, 2 when none is set), **Out of stock**, or **Made to order**. Read-only, on a saved product.                                                                                              |
 | **Price**                                            | On a new Simple product only: the price the base variant starts with, in whole rupees. On a saved product, prices are on the variant rows.                                                                                                                                               |
 | **Discount**                                         | On a new Simple product only: a percentage off. With a discount, **Price** is saved as the base variant's MRP and the variant sells at Price less the percentage, rounded to the whole rupee. Empty or zero saves Price as the selling price with no MRP.                                |
 
@@ -385,10 +385,9 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 
 - Some controls are shown by the form and are not part of the save. Each says so in the line under it:
 
-    | Control                                  | Tab            | What holds the answer instead                                         |
-    | ---------------------------------------- | -------------- | --------------------------------------------------------------------- |
-    | **Stock Status** on a new Simple product | Inventory      | The status is worked out from stock                                   |
-    | **Tax**                                  | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list |
-    | **Social share**                         | Status         | The shop shows the Share button on every product page                 |
+    | Control          | Tab            | What holds the answer instead                                         |
+    | ---------------- | -------------- | --------------------------------------------------------------------- |
+    | **Tax**          | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list |
+    | **Social share** | Status         | The shop shows the Share button on every product page                 |
 
 - The **Tags** list is read from a file the admin ships (`public/assets/data/tag.json`), not from the database, and a product stores the ids of that list as text. Tags are not sent to the search index, and the shop does not show them.

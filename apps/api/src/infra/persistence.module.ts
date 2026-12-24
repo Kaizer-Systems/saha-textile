@@ -187,10 +187,12 @@ import {
 	type ProductVariantRepository,
 	type PromotionalSmsHoursRepository,
 	SmsSendWindow,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { BackInStockMovement } from './back-in-stock-movement';
+import { FollowedStockMovement } from './followed-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
 import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
@@ -311,7 +313,6 @@ import {
 	DOCUMENT_SIGNATURE_REPOSITORY,
 	DOCUMENT_ISSUER_REPOSITORY,
 	BUNDLE_READER,
-	BUNDLE_STOCK,
 	LISTING_PORT,
 	READINESS_PROBES,
 	SEARCH_OUTBOX,
@@ -398,7 +399,6 @@ import {
 import { SaleAwareVariantRepository } from '../events/sale-aware-variant.repository';
 import { suppliersRefusingIncomplete } from '../purchasing/supplier-reads';
 import { BundleReader } from '../catalog/bundles/bundle-reader';
-import { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import { SalePriceBook } from '../events/sale-price-book';
 import { LanguageStore } from '../languages/language-store';
 
@@ -456,15 +456,6 @@ import { LanguageStore } from '../languages/language-store';
 				book: SalePriceBook,
 			) => new BundleReader(products, variants, methods, book),
 			inject: [PRODUCT_REPOSITORY, PRODUCT_VARIANT_REPOSITORY, BUNDLE_PRICE_METHOD_REPOSITORY, SALE_PRICE_BOOK],
-		},
-		{
-			provide: BUNDLE_STOCK,
-			useFactory: (
-				bundles: MongoProductBundleRepository,
-				products: MongoProductRepository,
-				reader: BundleReader,
-			) => new BundleStockService(bundles, products, reader),
-			inject: [PRODUCT_BUNDLE_REPOSITORY, PRODUCT_REPOSITORY, BUNDLE_READER],
 		},
 		{
 			provide: SEARCH_PORT,
@@ -737,17 +728,25 @@ import { LanguageStore } from '../languages/language-store';
 				locations: LocationRepository,
 				products: ProductRepository,
 				variants: ProductVariantRepository,
+				queue: MongoSearchOutboxRepository,
+				transactions: TransactionManagerPort,
 				signals: ChangeSignals | undefined,
 			) =>
-				new LocationStockMovement(
-					new BackInStockMovement(new MongoStockMovement(), products, variants),
-					locations,
-					signals ?? null,
+				new FollowedStockMovement(
+					new LocationStockMovement(
+						new BackInStockMovement(new MongoStockMovement(), products, variants),
+						locations,
+						signals ?? null,
+					),
+					queue,
+					transactions,
 				),
 			inject: [
 				LOCATION_REPOSITORY,
 				PRODUCT_REPOSITORY,
 				PRODUCT_VARIANT_REPOSITORY,
+				SEARCH_OUTBOX,
+				TRANSACTION_MANAGER,
 				{ token: ChangeSignals, optional: true },
 			],
 		},
@@ -831,7 +830,6 @@ import { LanguageStore } from '../languages/language-store';
 		DOCUMENT_SIGNATURE_REPOSITORY,
 		DOCUMENT_ISSUER_REPOSITORY,
 		BUNDLE_READER,
-		BUNDLE_STOCK,
 		LISTING_PORT,
 		READINESS_PROBES,
 		SEARCH_PORT,

@@ -99,7 +99,6 @@ function setup(options: Options = {}) {
 				holdId: change.action === 'hold' ? 'hold_new' : null,
 			};
 		}),
-		refreshShop: vi.fn(async () => undefined),
 	};
 	const adjustmentBooks = {
 		number: vi.fn(async () => 'SA/26-27/0004'),
@@ -297,7 +296,7 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 	});
 
 	it('posts a write-off at once for an approver: SA number, journal voucher and input tax kept on it', async () => {
-		const { service, saved, records, adjustmentBooks, writer } = setup();
+		const { service, saved, records, adjustmentBooks } = setup();
 		const result = await service.adjust(write(), owner);
 		expect(result.outcome).toBe('applied');
 		expect(adjustmentBooks.posted).toHaveBeenCalledWith(
@@ -315,7 +314,6 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 			valueAtCostINR: 620,
 		});
 		expect(records[0]?.text).toContain('wrote off 2 × PTC-CRM-M (Damaged, ₹620 at cost)');
-		expect(writer.refreshShop).toHaveBeenCalledWith(['prd_1']);
 		const added = setup();
 		await added.service.adjust(write({ action: 'add', reasonCode: 'other', note: 'Found in the back.' }), owner);
 		expect(added.adjustmentBooks.posted).toHaveBeenCalledWith(

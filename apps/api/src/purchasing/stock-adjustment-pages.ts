@@ -242,7 +242,6 @@ export class StockAdjustmentPages {
 				);
 				return next;
 			});
-			await this.writer.refreshShop([fact.productId]);
 			return reversal;
 		} catch (error) {
 			if (error instanceof StockMovementRefusedError)

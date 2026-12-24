@@ -222,7 +222,6 @@ describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
 				} as never,
 				{ listForProduct: async () => [{ id: 'v_base', isBaseVariant: true }] } as never,
 				{} as never,
-				null,
 				{ get: async () => ({ mode }) } as never,
 				{
 					list: async () => [

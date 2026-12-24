@@ -40,7 +40,6 @@ function stock(options: { locations?: unknown[]; company?: boolean } = {}) {
 		{ locationStock: async () => [] } as never,
 		{} as never,
 		{} as never,
-		null,
 		{ get: async () => ({ assign: 'auto' }) } as never,
 		{ list: async () => options.locations ?? [location('loc_bar', 'reg_c')] } as never,
 		options.company === false

@@ -758,7 +758,6 @@ export class StockCountsService {
 				}
 				throw error;
 			});
-		await this.writer.refreshShop(differing.map((line) => line.productId));
 		return posted;
 	}
 }

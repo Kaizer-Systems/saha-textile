@@ -697,6 +697,7 @@ describe('saving the product form', () => {
 
 	describe('through the search change queue', () => {
 		const queue = () => ({
+			requestStockMoved: vi.fn(async () => {}),
 			request: vi.fn(async () => {}),
 			markDone: vi.fn(async () => {}),
 			markFailed: vi.fn(async () => {}),
@@ -707,7 +708,9 @@ describe('saving the product form', () => {
 			const { service, search, transactions } = build({ outbox });
 			await service.updateMerchandising('red-saree', form());
 			expect(transactions.withTransaction).toHaveBeenCalled();
-			expect(outbox.request).toHaveBeenCalledTimes(2);
+			// In the transaction with the sets that hold it; then its own entry, sent at once.
+			expect(outbox.requestStockMoved.mock.calls).toEqual([[['prd_1'], expect.any(Date)]]);
+			expect(outbox.request).toHaveBeenCalledTimes(1);
 			expect(search.indexProducts).toHaveBeenCalled();
 			expect(outbox.markDone).toHaveBeenCalledWith(
 				[{ productId: 'prd_1', changedAt: expect.any(Date) }],
@@ -736,7 +739,7 @@ describe('saving the product form', () => {
 
 		it('still saves when even the queue is unreachable', async () => {
 			const outbox = queue();
-			outbox.request.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('mongo blip'));
+			outbox.request.mockRejectedValueOnce(new Error('mongo blip'));
 			const { service } = build({ outbox });
 			await expect(service.updateMerchandising('red-saree', form())).resolves.toMatchObject({ id: 'prd_1' });
 		});

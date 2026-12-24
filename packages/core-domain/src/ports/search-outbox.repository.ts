@@ -103,8 +103,8 @@ export interface StockMovedEntry {
  */
 export interface StockMovedQueue {
 	/**
-	 * These products' stock moved: their own search entries, and the stock of every set holding one, are to be
-	 * refreshed. Written in the transaction of `context` (or the one running), so the move and the request commit or
+	 * These products' stock moved, or their price or status changed what a set can make: their own search entries, and
+	 * the stock of every set holding one, are to be refreshed. Written in the transaction of `context` (or the one running), so the move and the request commit or
 	 * fail together; outside one, call it right after the stock write.
 	 */
 	requestStockMoved(productIds: readonly string[], at: Date, context?: TransactionContext): Promise<void>;

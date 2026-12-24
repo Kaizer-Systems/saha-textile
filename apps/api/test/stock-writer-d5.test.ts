@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { StockWriter, type StockChange } from '../src/purchasing/stock-writer';
 
@@ -31,15 +31,11 @@ const open = [
 	layer('lay_old', '2026-04-01T00:00:00.000Z', 1, 310, 'OS/26-27/000001'),
 ];
 
-function setup(
-	options: { known?: unknown[]; hold?: unknown; outbox?: boolean; bundles?: boolean; item?: boolean } = {},
-) {
+function setup(options: { known?: unknown[]; hold?: unknown; item?: boolean } = {}) {
 	const moves: Record<string, unknown>[] = [];
 	const savedHolds: Record<string, unknown>[] = [];
 	const created: Record<string, unknown>[] = [];
 	const consumed: [string, number][] = [];
-	const outbox = { request: vi.fn(async () => Promise.reject(new Error('search down'))) };
-	const bundles = { refreshContaining: vi.fn(async () => undefined) };
 	const writer = new StockWriter(
 		{
 			items: async () => new Map(options.item === false ? [] : [['var_1', fact]]),
@@ -58,10 +54,8 @@ function setup(
 			findById: async () => options.hold ?? null,
 			save: async (hold: Record<string, unknown>) => void savedHolds.push(hold),
 		} as never,
-		options.outbox === false ? null : (outbox as never),
-		options.bundles === false ? null : (bundles as never),
 	);
-	return { writer, moves, savedHolds, created, consumed, outbox, bundles };
+	return { writer, moves, savedHolds, created, consumed };
 }
 
 const change = (over: Partial<StockChange> = {}): StockChange => ({
@@ -205,13 +199,5 @@ describe('the stock writer', () => {
 		const loose = setup();
 		await loose.writer.apply(change({ action: 'release' }), ctx);
 		expect(loose.savedHolds).toEqual([]);
-	});
-
-	it('refreshes the shop’s search entries and the bundles holding the pieces, whatever search says', async () => {
-		const { writer, outbox, bundles } = setup();
-		await writer.refreshShop(['prd_1', 'prd_1', 'prd_2']);
-		expect(outbox.request).toHaveBeenCalledWith(['prd_1', 'prd_2'], expect.any(Date));
-		expect(bundles.refreshContaining).toHaveBeenCalledWith(['prd_1', 'prd_1', 'prd_2']);
-		await setup({ outbox: false, bundles: false }).writer.refreshShop(['prd_1']);
 	});
 });

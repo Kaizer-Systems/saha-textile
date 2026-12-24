@@ -27,7 +27,7 @@ This page explains how the storefront reads its catalogue, how search follows Mo
 
 The storefront reads products from MongoDB through the API. Meilisearch runs as a private container. Its index holds words, filter values, a listing price for sorting and filtering, and product ids. A search returns ids, and the API loads the cards shown from MongoDB, so selling prices are always read back from MongoDB. If search is down, category pages render normally and `GET /catalog/search` answers `search_unavailable`.
 
-A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once; what search refuses waits for the worker, which drains the queue every 30 seconds. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. An order that moves a piece's stock writes the piece's row in its own transaction, and the worker then works out the stock of the sets holding it. See [Search index](../backend/search-index.md).
+A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once; what search refuses waits for the worker, which drains the queue every 30 seconds. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. Every stock move, and a product save, writes the row in its own transaction with a mark, and the worker then works out the stock of the sets holding that product. See [Search index](../backend/search-index.md).
 
 ## Old addresses
 

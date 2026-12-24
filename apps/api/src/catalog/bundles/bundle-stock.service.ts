@@ -1,4 +1,3 @@
-import { Logger } from '@nestjs/common';
 import type { ProductBundleRepository, ProductRepository } from '@saha-textile/core-domain';
 
 import type { BundleReader } from './bundle-reader';
@@ -12,12 +11,10 @@ const TRIES = 10;
  * and saved, so the Bundles list and its filters stay fast on a large catalogue. The shop's set page shows the saved
  * figure too, so it follows its pieces rather than being worked out on each visit.
  *
- * An order's stock move asks for it through the search change queue, in the order's own transaction, and the worker
- * does it (`composeBundleStockSync`). The other callers ask for it here, right after their own save.
+ * Only the worker calls it (`composeBundleStockSync`). Whoever changes a piece asks for it on the search change queue, in
+ * the transaction of the change (`requestStockMoved`), so a copy that stops after its commit never leaves a set behind.
  */
 export class BundleStockService {
-	private readonly logger = new Logger('BundleStock');
-
 	constructor(
 		private readonly bundles: ProductBundleRepository,
 		private readonly products: ProductRepository,
@@ -38,23 +35,6 @@ export class BundleStockService {
 				...[...holding, ...filled].map((bundle) => bundle.productId),
 			]),
 		];
-	}
-
-	/** Refreshes every bundle these products reach. Never throws: a stock move must not fail on it. */
-	async refreshContaining(productIds: readonly string[]): Promise<number> {
-		const seen = new Set<string>();
-		try {
-			for (const productId of new Set(productIds)) {
-				for (const setId of await this.setsOf(productId)) {
-					if (seen.has(setId)) continue;
-					await this.refreshBundle(setId);
-					seen.add(setId);
-				}
-			}
-		} catch (error) {
-			this.logger.warn(`Bundle stock not refreshed: ${error instanceof Error ? error.message : String(error)}`);
-		}
-		return seen.size;
 	}
 
 	/**

@@ -268,7 +268,7 @@ describe('CatalogService bulk helpers', () => {
 			save: vi.fn(async (row: unknown) => row),
 			deleteById: vi.fn(async () => undefined),
 		};
-		const outbox = { request: vi.fn(async () => undefined) };
+		const outbox = { requestStockMoved: vi.fn(async () => undefined), request: vi.fn(async () => undefined) };
 		const service = new CatalogService(
 			products as never,
 			{} as never,
@@ -298,7 +298,8 @@ describe('CatalogService bulk helpers', () => {
 		expect(next.status).toBe('disabled');
 		expect(next.lifecycle.disabledAt).toBeTruthy();
 		expect(products.save).toHaveBeenCalled();
-		expect(outbox.request).toHaveBeenCalledWith(['p1'], expect.any(Date));
+		// Its search entry and the sets holding it, in the save's own transaction.
+		expect(outbox.requestStockMoved).toHaveBeenCalledWith(['p1'], expect.any(Date));
 		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'catalog.product.take-off' }));
 	});
 

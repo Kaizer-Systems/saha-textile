@@ -76,7 +76,6 @@ function setup(
 				layers: [{ quantity: 2, unitCostINR: 310, source: null }],
 			};
 		}),
-		refreshShop: vi.fn(async () => undefined),
 	};
 	const books = {
 		reversed: vi.fn(async () => ({ number: 'SA/26-27/0005', journalNumber: 'JV/26-27/000014' })),
@@ -216,7 +215,6 @@ describe('Reverse (E3, super admin)', () => {
 		expect(records[0]?.text).toBe(
 			'Owner reversed SA/26-27/0004 with SA/26-27/0005 (+2 × PTC-CRM-M): Counted wrong, the two were found.',
 		);
-		expect(writer.refreshShop).toHaveBeenCalledWith(['prd_1']);
 	});
 
 	it('takes added pieces out again oldest-first, and costs a write-off with no value at nothing', async () => {

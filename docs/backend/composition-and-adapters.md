@@ -109,7 +109,7 @@ Tokens are declared in `apps/api/src/infra/tokens.ts`. There is one token for ea
 
 An unconfigured adapter fails at the point of use with a clear message. It never pretends the operation succeeded.
 
-`STOCK_MOVEMENT` is a chain of decorators around `MongoStockMovement`: `LocationStockMovement` records each move's location, and `BackInStockMovement` (`apps/api/src/infra/back-in-stock-movement.ts`) starts a product's Back in stock badge when a move makes a sold-out product buyable again.
+`STOCK_MOVEMENT` is a chain of decorators around `MongoStockMovement`: `FollowedStockMovement` (`apps/api/src/infra/followed-stock-movement.ts`) asks, in each move's transaction, for what follows it (the product's search entry and the sets holding it), `LocationStockMovement` records each move's location, and `BackInStockMovement` (`apps/api/src/infra/back-in-stock-movement.ts`) starts a product's Back in stock badge when a move makes a sold-out product buyable again.
 
 In sandbox mode (`SANDBOX_MODE=true`) nothing leaves the process: `NOTIFICATION_PORT` is `SandboxNotificationOutbox`, and `EDocGatewayFactory` returns the sandbox's e-invoice and e-way bill outboxes for every automatic path. Messages and e-documents are kept in the sandbox's outbox instead of being sent.
 

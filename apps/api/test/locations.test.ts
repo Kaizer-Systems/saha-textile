@@ -198,8 +198,6 @@ describe('the default stock location with many API copies (N-12)', () => {
 				null,
 				null,
 				null,
-				null,
-				null,
 				a.signals,
 			);
 			const inner = { placeUnlocatedStock: vi.fn(async () => ({})) };

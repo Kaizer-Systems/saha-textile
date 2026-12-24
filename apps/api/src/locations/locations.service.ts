@@ -39,7 +39,6 @@ import {
 	type LocationScope,
 	normaliseKinds,
 	offWebsiteLocations,
-	type SearchOutboxRepository,
 	shiftsInUse,
 	type StockMovementPort,
 	stockShowsOnWebsite,
@@ -60,14 +59,11 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	LOCATION_USE,
-	BUNDLE_STOCK,
 	ROLE_REPOSITORY,
-	SEARCH_OUTBOX,
 	SHOP_DETAILS_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
-import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
 // Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
@@ -125,18 +121,12 @@ export class LocationsService {
 		private readonly items: Pick<StockReadRepository, 'items' | 'search'> | null = null,
 		/**
 		 * Stock for the website (brief "Locations, refunds and money from abroad" §2, decision 4 Option A): when a
-		 * location starts or stops counting there, each variant's stock kept off it is worked out again, and the shop's
-		 * search entries and sets refresh.
+		 * location starts or stops counting there, each variant's stock kept off it is worked out again. The movement port
+		 * asks, with it, for the shop's search entries and sets to refresh (`FollowedStockMovement`).
 		 */
 		@Optional()
 		@Inject(STOCK_MOVEMENT)
 		private readonly stockSplit: Pick<StockMovementPort, 'recountOffWebsite'> | null = null,
-		@Optional()
-		@Inject(SEARCH_OUTBOX)
-		private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
-		@Optional()
-		@Inject(BUNDLE_STOCK)
-		private readonly bundleStock: Pick<BundleStockService, 'refreshContaining'> | null = null,
 		/** Every copy drops its default stock location when one is saved (N-12). */
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
@@ -158,10 +148,7 @@ export class LocationsService {
 	 */
 	private async websiteStockAfter(before: Location, after: Location): Promise<void> {
 		if (!this.stockSplit || stockShowsOnWebsite(before) === stockShowsOnWebsite(after)) return;
-		const { productIds } = await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
-		if (!productIds.length) return;
-		await this.searchOutbox?.request(productIds, new Date()).catch(() => undefined);
-		await this.bundleStock?.refreshContaining(productIds);
+		await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
 	}
 
 	/**

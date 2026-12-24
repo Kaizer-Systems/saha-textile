@@ -92,7 +92,6 @@ function build(parts: Parts = {}) {
 		apply: vi.fn(
 			parts.apply ?? (async (_change: { action: string; quantity: number; note: string }) => ({ layers: [] })),
 		),
-		refreshShop: vi.fn(async () => undefined),
 		// No locations kept: every layer counts, and a count of every location corrects none in particular.
 		layersAt: async <T>(layers: readonly T[]) => [...layers],
 		placeOf: async (id: string | null | undefined) => id ?? null,
@@ -463,7 +462,6 @@ describe('stock counts: posting (c03)', () => {
 			['remove', 1, 'torn'],
 			['add', 2, 'Count SC/26-27/000001'],
 		]);
-		expect(writer.refreshShop).toHaveBeenCalledWith(['p1', 'p2']);
 		expect(support.record).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				text: expect.stringMatching(

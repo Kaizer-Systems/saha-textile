@@ -1524,6 +1524,8 @@ export class MongoStockMovement implements StockMovementPort {
 	}
 
 	async recountOffWebsite(locationIds: readonly string[]): Promise<{ variants: number; productIds: string[] }> {
+		// Joins the running transaction, when there is one: the figures are then read and written as one.
+		const session = sessionFrom();
 		const kept = locationIds.length
 			? await LocationStockModel.aggregate<{ _id: string; productId: string; free: number }>([
 					{ $match: { locationId: { $in: [...locationIds] } } },
@@ -1541,12 +1543,15 @@ export class MongoStockMovement implements StockMovementPort {
 							},
 						},
 					},
-				]).exec()
+				])
+					.session(session ?? null)
+					.exec()
 			: [];
 		const want = new Map(kept.map((row) => [row._id, row]));
 		const now = await ProductVariantModel.find(
 			{ $or: [{ _id: { $in: [...want.keys()] } }, { 'stock.offWebsite': { $exists: true, $ne: 0 } }] },
 			{ productId: 1, 'stock.offWebsite': 1 },
+			{ session },
 		)
 			.lean<{ _id: string; productId: string; stock?: { offWebsite?: number } }[]>()
 			.exec();
@@ -1561,6 +1566,7 @@ export class MongoStockMovement implements StockMovementPort {
 						update: { $set: { 'stock.offWebsite': want.get(variant._id)?.free ?? 0 } },
 					},
 				})),
+				{ session },
 			);
 		return {
 			variants: changed.length,

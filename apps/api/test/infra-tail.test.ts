@@ -4,12 +4,12 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
+import { FollowedStockMovement } from '../src/infra/followed-stock-movement';
 import { LocationStockMovement } from '../src/infra/location-stock-movement';
 import { buildMailboxTokenStore } from '../src/infra/mail-adapters-factory';
 import { PersistenceModule } from '../src/infra/persistence.module';
 import {
 	BUNDLE_READER,
-	BUNDLE_STOCK,
 	DOCUMENT_RENDERER,
 	PRODUCT_VARIANT_REPOSITORY,
 	QUEUE_STATS,
@@ -40,9 +40,7 @@ describe('persistence providers: the last factories', () => {
 		factoryFor(SALE_PRICE_BOOK)({}, {}, {}, signals);
 		expect(signals.cache).toHaveBeenCalledWith('sale-price-book', expect.any(Function), { maxAgeMs: 60_000 });
 		expect(factoryFor(PRODUCT_VARIANT_REPOSITORY)(book)).toBeDefined();
-		const reader = factoryFor(BUNDLE_READER)({}, {}, {}, book);
-		expect(reader).toBeDefined();
-		expect(factoryFor(BUNDLE_STOCK)({}, {}, reader)).toBeDefined();
+		expect(factoryFor(BUNDLE_READER)({}, {}, {}, book)).toBeDefined();
 	});
 
 	it('gives search the languages the store holds now, every copy, and how far each copy is behind', async () => {
@@ -77,13 +75,15 @@ describe('persistence providers: the last factories', () => {
 		};
 		factoryFor(LanguageStore)({}, { locales: ['en', 'bn'] }, languageSignals);
 		expect(languageSignals.cache).toHaveBeenCalledWith('languages', expect.any(Function), { maxAgeMs: 30_000 });
-		// Every stock move records its location and whether it shows on the website, then may start Back in stock
-		// (owner, 2026-12-05; brief "Locations, refunds and money from abroad" §2).
-		const moves = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {});
+		// Every stock move asks for what follows it, records its location and whether it shows on the website, then may
+		// start Back in stock (owner, 2026-12-05; brief "Locations, refunds and money from abroad" §2).
+		const followed = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {}, {}, {});
+		expect(followed).toBeInstanceOf(FollowedStockMovement);
+		const moves = (followed as { inner: unknown }).inner;
 		expect(moves).toBeInstanceOf(LocationStockMovement);
 		// In the API app the default location follows the change record every copy shares (N-12).
 		const signals = { cache: vi.fn(() => ({ get: vi.fn(), invalidate: vi.fn() })) };
-		factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {}, signals);
+		factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {}, {}, {}, signals);
 		expect(signals.cache).toHaveBeenCalledWith('default-stock-location', expect.any(Function), {
 			maxAgeMs: 300_000,
 		});

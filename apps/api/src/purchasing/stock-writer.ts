@@ -6,7 +6,6 @@ import {
 	type InventoryCostLayerRepository,
 	type LocationRepository,
 	roundMoney,
-	type SearchOutboxRepository,
 	type StockHoldRecord,
 	type StockHoldRepository,
 	type StockItemFacts,
@@ -20,15 +19,12 @@ import {
 
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
-	BUNDLE_STOCK,
 	LOCATION_REPOSITORY,
-	SEARCH_OUTBOX,
 	STOCK_HOLD_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
 import { missing } from './purchasing-support';
-import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 
 export interface StockChange {
 	variantId: string;
@@ -87,8 +83,6 @@ export class StockWriter {
 		@Inject(STOCK_MOVEMENT) private readonly movement: StockMovementPort,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY) private readonly layers: InventoryCostLayerRepository,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: StockHoldRepository,
-		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
-		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
 		/** §1: where a change names no location, the default stock location; without it, stock stays unplaced. */
 		@Optional()
 		@Inject(LOCATION_REPOSITORY)
@@ -307,12 +301,5 @@ export class StockWriter {
 			layers,
 			locationId: here,
 		};
-	}
-
-	/** After stock changes, the shop's search entries (in stock, low stock) refresh. */
-	async refreshShop(productIds: readonly string[]): Promise<void> {
-		await this.searchOutbox?.request([...new Set(productIds)], new Date()).catch(() => undefined);
-		// Bundles holding these pieces work out their stock again (V3).
-		await this.bundleStock?.refreshContaining(productIds);
 	}
 }

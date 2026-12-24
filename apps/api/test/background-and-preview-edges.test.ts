@@ -35,13 +35,9 @@ describe('bundle stock kept current', () => {
 		};
 	};
 
-	it('refreshes each set holding the pieces once, with its own low-stock line or none, and skips a set gone', async () => {
-		const { service, bundles, reader } = setup(async (id) =>
-			id === 'prd_piece_1'
-				? [{ productId: 'prd_set_a' }, { productId: 'prd_set_b' }, { productId: 'prd_gone_set' }]
-				: [{ productId: 'prd_set_a' }],
-		);
-		expect(await service.refreshContaining(['prd_piece_1', 'prd_piece_2', 'prd_piece_1'])).toBe(3);
+	it('works a set out with its own low-stock line or none, and skips a set gone', async () => {
+		const { service, bundles, reader } = setup(async () => []);
+		for (const id of ['prd_set_a', 'prd_set_b', 'prd_gone_set']) await service.refreshBundle(id);
 		expect(bundles.saveStock.mock.calls).toEqual([
 			['prd_set_a', stock, 4],
 			['prd_set_b', stock, 4],
@@ -64,13 +60,6 @@ describe('bundle stock kept current', () => {
 		bundles.listFilledFrom.mockResolvedValueOnce([{ productId: 'prd_set_b' }, { productId: 'prd_set_c' }]);
 		expect(await service.setsOf('prd_set_a')).toEqual(['prd_set_a', 'prd_set_b', 'prd_set_c']);
 		expect(await service.setsOf('prd_unknown')).toEqual(['prd_set_b']);
-	});
-
-	it('never throws when the refresh fails, whatever it throws', async () => {
-		expect(
-			await setup(async () => Promise.reject(new Error('database down'))).service.refreshContaining(['p']),
-		).toBe(0);
-		expect(await setup(async () => Promise.reject('not an error')).service.refreshContaining(['p'])).toBe(0);
 	});
 });
 

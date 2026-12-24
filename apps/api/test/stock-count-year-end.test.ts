@@ -101,7 +101,6 @@ function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?
 		layersAt: async <T>(layers: readonly T[]) => [...layers],
 		placeOf: async (id: string | null | undefined) => id ?? 'loc_home',
 		apply: vi.fn(async () => ({ layers: [{ layerId: 'l1', quantity: 1, unitCostINR: 100 }] })),
-		refreshShop: vi.fn(async () => undefined),
 	};
 	const books = {
 		number: vi.fn(async (_context: unknown, at: Date) => `SA/${at.toISOString().slice(0, 10)}`),

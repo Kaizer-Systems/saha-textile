@@ -85,7 +85,6 @@ function build(found: unknown, books: { journal?: (id: string) => string | null;
 				writes.push(change);
 				return { layers: [{ quantity: 2, unitCostINR: 400, source: `PE/${change.variantId}` }] };
 			}),
-			refreshShop: vi.fn(),
 			layersAt: async <T>(layers: readonly T[]) => [...layers],
 			// A count of every location corrects the default stock location (§1).
 			placeOf: async (id: string | null | undefined) => id ?? 'loc_main',

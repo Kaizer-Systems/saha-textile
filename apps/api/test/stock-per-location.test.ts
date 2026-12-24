@@ -86,8 +86,6 @@ function writerOf(locations: Location[] | null = [MAIN, AGARTALA], rows: Array<R
 			findById: async () => null,
 			save: async (hold: Record<string, unknown>) => void holdsSaved.push(hold),
 		} as never,
-		null,
-		null,
 		locations ? ({ list: async () => locations } as never) : null,
 	);
 	return { writer, holdsSaved };
@@ -574,17 +572,13 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 	const writeOf = (l: Location, over: Partial<LocationWrite> = {}): LocationWrite =>
 		({ ...l, expectedUpdatedAt: null, ...over }) as LocationWrite;
 
-	function setup(o: { split?: boolean; productIds?: string[]; outboxFails?: boolean; extras?: boolean } = {}) {
+	function setup(o: { split?: boolean } = {}) {
 		const repo = new MemoryLocations();
 		for (const l of [MAIN, AGARTALA, CLOSED]) repo.rows.set(l.id, l);
 		const recount = vi.fn(async (_ids: readonly string[]) => ({
 			variants: 1,
-			productIds: o.productIds ?? ['prd_1'],
+			productIds: ['prd_1'],
 		}));
-		const request = vi.fn(async () => {
-			if (o.outboxFails) throw new Error('outbox down');
-		});
-		const refresh = vi.fn(async () => 1);
 		const service = new LocationsService(
 			repo,
 			shop,
@@ -598,10 +592,8 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 			null,
 			null,
 			o.split === false ? null : ({ recountOffWebsite: recount } as never),
-			o.extras === false ? null : ({ request } as never),
-			o.extras === false ? null : ({ refreshContaining: refresh } as never),
 		);
-		return { repo, service, recount, request, refresh };
+		return { repo, service, recount };
 	}
 
 	it('lists every active location: the reader’s to pick, the rest greyed', async () => {
@@ -624,8 +616,6 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 		const on = setup();
 		await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true }), 'adm_1');
 		expect(on.recount).toHaveBeenCalledWith(['loc_closed']);
-		expect(on.request).toHaveBeenCalledWith(['prd_1'], expect.any(Date));
-		expect(on.refresh).toHaveBeenCalledWith(['prd_1']);
 		// A change that keeps it the same way (a phone number) works nothing out.
 		await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true, phone: '0381 222' }), null);
 		expect(on.recount).toHaveBeenCalledOnce();
@@ -633,14 +623,6 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 		await on.service.setActive('loc_main', false, null);
 		expect(on.recount).toHaveBeenLastCalledWith(['loc_main', 'loc_closed']);
 
-		const quiet = setup({ productIds: [] });
-		await quiet.service.setActive('loc_main', false, null);
-		expect(quiet.request).not.toHaveBeenCalled();
-		const failing = setup({ outboxFails: true });
-		await expect(failing.service.setActive('loc_main', false, null)).resolves.toMatchObject({ active: false });
-		expect(failing.refresh).toHaveBeenCalled();
-		const plain = setup({ extras: false });
-		await expect(plain.service.setActive('loc_main', false, null)).resolves.toMatchObject({ active: false });
 		const unsplit = setup({ split: false });
 		await expect(unsplit.service.setActive('loc_main', false, null)).resolves.toMatchObject({ active: false });
 	});

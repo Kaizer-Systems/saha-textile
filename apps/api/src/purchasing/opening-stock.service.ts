@@ -226,7 +226,6 @@ export class OpeningStockService {
 				throw error;
 			});
 		await this.addUnitsReceived(record.rows);
-		await this.writer.refreshShop(record.rows.map((row) => row.productId));
 		return record;
 	}
 

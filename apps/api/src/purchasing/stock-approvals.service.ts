@@ -181,7 +181,6 @@ export class StockApprovalsService {
 				}
 				throw error;
 			});
-		await this.writer.refreshShop([fact.productId]);
 		return decided;
 	}
 

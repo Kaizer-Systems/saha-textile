@@ -276,7 +276,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		documentNumbers,
 		outbox,
 	);
-	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, outbox, null, {
+	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, {
 		list: async () => [MAIN],
 	});
 	const stock = new StockService(
@@ -1231,7 +1231,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			});
 			await ProductVariantModel.collection.insertOne(variantDoc(variant, product, 'ST-BCK-0001', 4_200) as never);
 			const movement = new BackInStockMovement(repos.movement, repos.products, repos.variants);
-			const backWriter = new StockWriter(repos.read, movement, repos.layers, repos.holds, outbox);
+			const backWriter = new StockWriter(repos.read, movement, repos.layers, repos.holds);
 			const add = {
 				variantId: variant,
 				action: 'add' as const,

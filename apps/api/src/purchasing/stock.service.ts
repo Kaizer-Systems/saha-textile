@@ -637,7 +637,6 @@ export class StockService {
 				}
 				throw error;
 			});
-		await this.writer.refreshShop([fact.productId]);
 		return {
 			outcome: 'applied',
 			request: result.record,

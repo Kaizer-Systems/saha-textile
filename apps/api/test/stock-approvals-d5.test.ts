@@ -60,7 +60,6 @@ function setup(
 				holdId: null,
 			};
 		}),
-		refreshShop: vi.fn(async () => undefined),
 	};
 	const counts = {
 		apply: vi.fn(
@@ -144,7 +143,7 @@ describe('the approvals queue (i05)', () => {
 
 describe('approving (D5: numbered and posted)', () => {
 	it('approves a write-off: applied, numbered SA, its voucher and input tax kept, the shop refreshed', async () => {
-		const { service, saved, records, adjustmentBooks, writer } = setup();
+		const { service, saved, records, adjustmentBooks } = setup();
 		const decided = await service.approve('adj_1', owner);
 		expect(adjustmentBooks.posted).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -167,7 +166,6 @@ describe('approving (D5: numbered and posted)', () => {
 		});
 		expect(saved).toHaveLength(1);
 		expect(records[0]?.text).toContain("approved Store manager's write-off of 2 × PTC-CRM-M (Damaged, ₹620)");
-		expect(writer.refreshShop).toHaveBeenCalledWith(['prd_1']);
 	});
 
 	it('approves an addition and a request with its own outcome, a held write-off and an unnamed requester', async () => {

@@ -36,6 +36,7 @@ import {
 	type SearchPort,
 	valueSearchWords,
 	type StockAlertRepository,
+	type StockMovedQueue,
 	type AuditLogRepository,
 	type CatalogAudience,
 	type CategoryPlacementRepository,
@@ -61,11 +62,9 @@ import { productReadModel, skuView } from './catalog-read-model';
 import { priceNotAllowed, type ProductRights, publishNotAllowed } from './product-rights';
 import { applyProductContent, syncVariantRows } from './product-content';
 import type { BundleReader } from './bundles/bundle-reader';
-import type { BundleStockService } from './bundles/bundle-stock.service';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import {
 	BUNDLE_READER,
-	BUNDLE_STOCK,
 	ADDON_TEMPLATE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
@@ -130,13 +129,15 @@ export class CatalogService {
 		@Optional() @Inject(SearchVocabularyService) private readonly vocabulary: SearchVocabularyService | null = null,
 		@Optional() @Inject(FAQ_REPOSITORY) private readonly faqs: FaqRepository | null = null,
 		@Optional() @Inject(MEDIA_JOB_QUEUE) private readonly mediaJobs: MediaJobQueuePort | null = null,
-		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
+		@Optional()
+		@Inject(SEARCH_OUTBOX)
+		private readonly searchOutbox:
+			(SearchOutboxRepository & Pick<StockMovedQueue, 'requestStockMoved'>) | null = null,
 		@Optional()
 		@Inject(LANGUAGE_COVERAGE_REPOSITORY)
 		private readonly coverage: LanguageCoverageRepository | null = null,
 		@Optional() @Inject(STOCK_READ_REPOSITORY) private readonly stockRead: StockReadRepository | null = null,
 		@Optional() @Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository | null = null,
-		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
 		@Optional() @Inject(BUNDLE_READER) private readonly bundleReader: BundleReader | null = null,
 		@Optional()
 		@Inject(PRODUCT_BUNDLE_REPOSITORY)
@@ -177,7 +178,8 @@ export class CatalogService {
 		};
 		await this.inTransaction(async () => {
 			await this.products.save(next);
-			await this.searchOutbox?.request([product.id], new Date());
+			// The sets holding it can no longer be made, so they are worked out again too.
+			await this.searchOutbox?.requestStockMoved([product.id], new Date());
 		});
 		await this.syncSearch(next);
 		await this.record(actorUserId, 'catalog.product.take-off', product.id, { sku: product.sku });
@@ -379,8 +381,8 @@ export class CatalogService {
 			await this.upsertRedirect(redirect);
 			// Auto-pause: other products stop offering this one as related, upsell or cross-sell.
 			await this.relations?.disableForTarget(product.id);
-			// In the same transaction, so a committed change is never missing from the queue.
-			await this.searchOutbox?.request([product.id], new Date());
+			// In the same transaction, so a committed change is never missing from the queue, for its sets as well.
+			await this.searchOutbox?.requestStockMoved([product.id], new Date());
 		});
 		await this.syncSearch(next);
 		await this.shopChanged(product, next);
@@ -762,8 +764,9 @@ export class CatalogService {
 					entityId: product.id,
 				});
 			}
-			// In the same transaction, so a committed change is never missing from the queue.
-			await this.searchOutbox?.request([product.id], new Date());
+			// In the same transaction, so a committed change is never missing from the queue. The sets holding it are
+			// worked out again as well: its price or status may change what they can make (V3).
+			await this.searchOutbox?.requestStockMoved([product.id], new Date());
 		});
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(next);
@@ -788,8 +791,6 @@ export class CatalogService {
 		await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
 		await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
 		await this.dropLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(next));
-		// Its stock, price or status may change what the bundles holding it can make (V3).
-		await this.bundleStock?.refreshContaining([product.id]);
 		return { id: product.id, slug: next.slug };
 	}
 

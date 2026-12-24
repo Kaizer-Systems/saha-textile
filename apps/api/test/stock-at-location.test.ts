@@ -54,8 +54,6 @@ function writerWith(locations: { list: () => Promise<unknown[]> } | null) {
 		} as never,
 		{ createLayer: async (row: Record<string, unknown>) => void created.push(row) } as never,
 		{ findById: async () => null, save: async () => undefined } as never,
-		null,
-		null,
 		locations as never,
 	);
 	return { writer, moves, created };
@@ -155,7 +153,6 @@ describe('a write-off’s place and its books', () => {
 				layers: [],
 				locationId: c.locationId ?? 'loc_main',
 			})),
-			refreshShop: vi.fn(async () => undefined),
 		};
 		const saved: Record<string, unknown>[] = [];
 		const books = {
@@ -257,7 +254,6 @@ describe('a write-off’s place and its books', () => {
 					facts: async () => ({ ...stockFact, held: 0 }),
 					holdById: async () => null,
 					apply,
-					refreshShop: async () => undefined,
 				} as never,
 				{} as never,
 				{
@@ -320,7 +316,7 @@ describe('a write-off’s place and its books', () => {
 					save: async (row: Record<string, unknown>) => void saved.push(row),
 					claim: async () => true,
 				} as never,
-				{ facts: async () => fact, apply, refreshShop: async () => undefined } as never,
+				{ facts: async () => fact, apply } as never,
 				{
 					nameOf: async () => 'Moulik',
 					inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}),

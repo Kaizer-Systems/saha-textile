@@ -112,7 +112,7 @@ export interface ProductBundleRepository {
 	findByProductId(productId: string, audience?: CatalogAudience): Promise<ProductBundle | null>;
 	/** Bundles of these products (admin lists), any status. */
 	listByProductIds(productIds: readonly string[]): Promise<ProductBundle[]>;
-	/** Every bundle that holds this product as a piece or an extra: "Used in", and stock refresh on a stock move. */
+	/** Every bundle that holds this product as a piece or an extra: "Used in", and the worker's stock refresh. */
 	listContaining(productId: string): Promise<ProductBundle[]>;
 	/** Every bundle with a level filled from one of these categories (its pieces are read live, so none is listed). */
 	listFilledFrom(categoryIds: readonly string[]): Promise<ProductBundle[]>;

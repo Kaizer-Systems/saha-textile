@@ -40,7 +40,7 @@ const order = {
 describe('OrderStock as Nest builds it', () => {
 	it('names the routing service as its injection token, so Nest can find it', () => {
 		const declared = Reflect.getMetadata('self:paramtypes', OrderStock) as { index: number; param: unknown }[];
-		expect(declared).toContainEqual({ index: 4, param: OrderRoutingService });
+		expect(declared).toContainEqual({ index: 3, param: OrderRoutingService });
 	});
 
 	it('gets the routing service and uses it to route an order', async () => {
@@ -70,7 +70,6 @@ describe('routing switched off', () => {
 			{ locationStock: async () => [] } as never,
 			{} as never,
 			{} as never,
-			null,
 			null,
 			{ list: async () => [BARASAT] } as never,
 			{ getRegistration: async () => COMPOSITION } as never,

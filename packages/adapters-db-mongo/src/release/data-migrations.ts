@@ -5,6 +5,7 @@ import { takeBackChargesOfOrdersNotOnAccount } from '../migrations/account-hold-
 import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { listBillsToCheck } from '../migrations/bills-to-check';
 import { keepBonusesPaidInOneEntry } from '../migrations/bonus-paid-in-one-entry';
+import { listCountriesNotOnMsg91 } from '../migrations/countries-not-offered';
 import { compareBooksStartWithImport } from '../migrations/books-start-with-import';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
@@ -716,6 +717,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Business Insights (24 Dec 2026): a summary row keeps what was sold in pieces or, for fabric, in metres; the GST its tax invoice charged, or will charge; the delivery the buyer paid for; and which customer’s order was their first, also after an earlier one was cancelled. Rows made before hold none of this, so fabric counted by the tenth of a metre, a sale abroad lost a GST nobody charged, and what one order leaves missed the delivery paid for. This step makes the summary rows of every order again, through the Insights refresh itself. Only the summaries are written, a copy that can be made again at any time: no order, payment, invoice, note, voucher or month changes. Safe to run twice: the same rows are written by the same ids; a run that stops half-way leaves the rest listed for the next refresh',
 		half: 'expand',
 		up: () => remakeInsightsRows(),
+	},
+	{
+		id: '0109-countries-not-offered',
+		description:
+			'Countries we don’t offer (24 Dec 2026): MSG91’s allowed SMS list has no row for 19 of the shop’s 245 countries, so no SMS can reach them. This step puts the 19 on the new page Settings › Countries we don’t offer, each with its ISO code, its calling code and the note “Not on MSG91’s SMS country list”; the page leaves them out of every country and phone-code list of the shop and the admin. Saved addresses, accounts and orders are not touched. Safe to run twice: a row is written only where the country has none, and a country taken off the list keeps its row, so it never comes back',
+		half: 'expand',
+		up: () => listCountriesNotOnMsg91(),
 	},
 	{
 		id: '0111-last-prices-paid',

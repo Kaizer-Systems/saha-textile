@@ -76,6 +76,7 @@ export * from './product-tag.model';
 export * from './shop-event.model';
 export * from './communication-switch.model';
 export * from './language.model';
+export * from './country-not-offered.model';
 export * from './media-library.model';
 export * from './purchasing.model';
 export * from './orders-build.model';

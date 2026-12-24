@@ -336,6 +336,8 @@ export const COLLECTION_NAMES = {
 	StorageReservation: 'storageReservations',
 	/** Settings › Languages: every language ever added, English included (step 0d, 2026-11-15). */
 	Language: 'languages',
+	/** Settings › Countries we don't offer: left out of every country and phone-code list (owner, 24 Dec 2026). */
+	CountryNotOffered: 'countriesNotOffered',
 	/** Settings › Communications: message × channel switches an operator changed. */
 	CommunicationSwitch: 'communicationSwitches',
 	/** Gmail mailboxes connected in the admin, who may open them, and Contact Us messages. */

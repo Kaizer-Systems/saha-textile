@@ -58,6 +58,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	consentEvents: 'Append-only user and guest consent history.',
 	contactMessages: 'Contact Us messages from the shop, kept for the admin inbox.',
 	contentBlocks: 'Banners by page position and slot, with per-viewport images and per-locale text.',
+	countriesNotOffered:
+		'One country left out of every country and phone-code list, with its note; kept, marked removed, once it is offered again.',
 	countryHolidays: 'One public holiday of a country, dated and sourced, for the offer SMS hours that skip holidays.',
 	countryTimeZones:
 		'One country with its IANA time zones, from the tz data or added by hand, for the offer SMS window.',

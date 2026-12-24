@@ -55,6 +55,7 @@ export * from './server-watch.repository';
 export * from './critical-css.repository';
 export * from './communication-switch.repository';
 export * from './language.repository';
+export * from './country-not-offered.repository';
 export * from './language-coverage.repository';
 export * from './localized-text-registry';
 export * from './media-library.repository';

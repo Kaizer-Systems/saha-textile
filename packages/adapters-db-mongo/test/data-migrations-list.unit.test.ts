@@ -17,6 +17,9 @@ vi.mock('../src/migrations/bundles-v2', () => ({
 	showProductsOnShop: step('showProductsOnShop'),
 }));
 vi.mock('../src/migrations/document-formats', () => ({ seedDocumentFormatsStep: step('seedDocumentFormatsStep') }));
+vi.mock('../src/migrations/countries-not-offered', () => ({
+	listCountriesNotOnMsg91: step('listCountriesNotOnMsg91'),
+}));
 vi.mock('../src/migrations/email-template-ids', () => ({ fillEmailTemplateIds: step('fillEmailTemplateIds') }));
 vi.mock('../src/migrations/fx-launch-symbols', () => ({
 	writeLaunchCurrencySymbols: step('writeLaunchCurrencySymbols'),
@@ -354,6 +357,7 @@ describe('the release data migrations list', () => {
 			'givePayoutsTheirReferences',
 			'listAdvancesReadWrongly',
 			'remakeInsightsRows',
+			'listCountriesNotOnMsg91',
 			'keepLastPricesPaid',
 			'linkTransferredPieces',
 			'moveStuckRecurringEntriesOn',

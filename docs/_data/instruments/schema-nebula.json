@@ -35,8 +35,8 @@
 		"smsHours": "packages/contracts/src/promotional-sms-hours.ts"
 	},
 	"inventory": {
-		"nodeCount": 232,
-		"existingModelCount": 216,
+		"nodeCount": 233,
+		"existingModelCount": 217,
 		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1199,6 +1199,19 @@
 			"purpose": "Settings › Communications: whether each approved message goes out by email, SMS or WhatsApp. One row per message and channel an operator changed; a missing row means the recommended start state.",
 			"source": "decisions § MSG91 terms, channels and the Communications page (2026-11-13)",
 			"currentModel": "packages/adapters-db-mongo/src/models/communication-switch.model.ts",
+			"references": []
+		},
+		{
+			"id": "countriesNotOffered",
+			"label": "countriesNotOffered",
+			"cluster": "content-seo-media",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["I"],
+			"blockingDecisions": [],
+			"purpose": "Settings › Countries we don’t offer: the countries left out of every country and phone-code list of the shop and the admin, the ISO code as the key, with the name and calling code copied from the shop’s country data (kept in step by a queued refresh) and a note. A country taken off the list keeps its row, marked removed, so the first rows never come back by a second run.",
+			"source": "decisions § Consent follow-ups, countries not offered, offer SMS hours, part payments (2026-12-24)",
+			"currentModel": "packages/adapters-db-mongo/src/models/country-not-offered.model.ts",
 			"references": []
 		},
 		{

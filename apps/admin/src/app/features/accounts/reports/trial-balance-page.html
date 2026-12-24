@@ -29,6 +29,9 @@
 			/>
 		</div>
 	</div>
+	@if (balances.data()?.beforeClosing) {
+	<div class="alert alert-info py-2">{{ 'trial_balance_before_closing' | transloco }}</div>
+	}
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>

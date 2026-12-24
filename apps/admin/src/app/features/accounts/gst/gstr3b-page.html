@@ -156,7 +156,8 @@
 									<td>
 										@if (row.table === '4A') {
 										<a routerLink="/accounts/gst/2b">{{ 'gstr3b_from_4A' | transloco }}</a>
-										} @else { {{ 'gstr3b_from_' + key(row.table) | transloco }} }
+										} @else if (row.table === '5') { {{ 'gstr3b_from_5' | transloco: noGst(d) }} }
+										@else { {{ 'gstr3b_from_' + key(row.table) | transloco }} }
 									</td>
 									<td class="text-nowrap">{{ money(row.tax) }}</td>
 									<td>
@@ -187,7 +188,9 @@
 							<div class="flex-grow-1">
 								<b>{{ 'gstr3b_table_' + key(a.table) | transloco }}</b>
 								· IGST {{ paise(a.igst) }} · CGST {{ paise(a.cgst) }} · SGST {{ paise(a.sgst) }}
-								<div class="text-muted">{{ a.reason }}</div>
+								<div class="text-muted">
+									@if (a.reversal) { {{ groundName(a.reversal) }} · } {{ a.reason }}
+								</div>
 							</div>
 							@if (open()) {
 							<button
@@ -259,7 +262,55 @@
 			}
 		</div>
 		<div class="col-xl-4">
-			@if (d.challan; as c) {
+			@if (opening.data(); as o) { @if (o.first) {
+			<div
+				class="card"
+				id="gst_opening"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'gstr3b_opening_title' | transloco }}</h5>
+					</div>
+					<div class="small">
+						@if (o.record; as record) { @if (record.lastPeriod) {
+						<div>{{ 'gstr3b_opening_after' | transloco: { month: monthWords(record.lastPeriod) } }}</div>
+						<b class="d-block">{{ headsText(record.credit) }}</b>
+						@if (hasAny(record.toReclaim)) {
+						<div class="mt-1">{{ 'gstr3b_opening_reclaim' | transloco }}</div>
+						<b class="d-block">{{ headsText(record.toReclaim) }}</b>
+						} } @else {
+						<div>{{ 'gstr3b_opening_none' | transloco }}</div>
+						}
+						<div class="text-muted mt-1">
+							{{ 'gstr3b_opening_by' | transloco: { name: record.byName || '—', date: day(record.at) } }}
+						</div>
+						} @else if (o.booksOn) {
+						<div>{{ 'gstr3b_opening_missing' | transloco: { date: day(o.booksOn) } }}</div>
+						} @else {
+						<div>{{ 'gstr3b_opening_missing_no_books' | transloco }}</div>
+						} @if (o.books && o.booksOn) {
+						<div class="text-muted mt-1">
+							{{ 'gstr3b_opening_books' | transloco: { date: day(o.booksOn) } }} {{ headsText(o.books) }}
+						</div>
+						}
+					</div>
+					@if (o.used) {
+					<small class="d-block text-muted mt-2">{{ 'gstr3b_opening_used' | transloco }}</small>
+					} @else {
+					<button
+						*hasPermission="'accounts.edit'"
+						type="button"
+						class="btn btn-sm btn-outline mt-2"
+						id="gst_opening_record"
+						[disabled]="busy()"
+						(click)="openOpening(openingTemplate)"
+					>
+						{{ (o.record ? 'gstr3b_opening_change' : 'gstr3b_opening_record') | transloco }}
+					</button>
+					}
+				</div>
+			</div>
+			} } @if (d.challan; as c) {
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">
@@ -473,6 +524,22 @@
 				</div>
 				}
 			</div>
+			@if (needsGround()) {
+			<label
+				class="form-label-title mt-3"
+				for="gst_change_ground"
+			>
+				{{ (changeTable() === '4B' ? 'gstr3b_change_ground' : 'gstr3b_change_ground_again') | transloco }}
+			</label>
+			<select2
+				class="custom-select"
+				id="gst_change_ground"
+				[data]="groundOptions()"
+				[value]="changeGround()"
+				[placeholder]="'gstr3b_change_ground_pick' | transloco"
+				(update)="pickGround($event)"
+			/>
+			}
 			<label
 				class="form-label-title mt-3"
 				for="gst_change_reason"
@@ -501,6 +568,109 @@
 				id="gst_change_save"
 				[disabled]="busy() || !changeReady()"
 				(click)="saveChange(d)"
+			>
+				{{ 'gstr3b_change_save' | transloco }}
+			</button>
+		</div>
+	</ng-template>
+	<ng-template
+		#openingTemplate
+		let-modal
+	>
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'gstr3b_opening_title' | transloco }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<p class="small text-muted">{{ 'gstr3b_opening_help' | transloco }}</p>
+			<label
+				class="form-label-title"
+				for="gst_opening_basis"
+			>
+				{{ 'gstr3b_opening_basis' | transloco }}
+			</label>
+			<select2
+				class="custom-select"
+				id="gst_opening_basis"
+				[data]="basisOptions()"
+				[value]="openingBasis()"
+				(update)="pickBasis($event)"
+			/>
+			@if (openingBasis() === 'last_return') {
+			<label
+				class="form-label-title mt-3"
+				for="gst_opening_period"
+			>
+				{{ 'gstr3b_opening_last_period' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="gst_opening_period"
+				type="month"
+				[ngModel]="openingPeriod()"
+				(ngModelChange)="openingPeriod.set($event)"
+			/>
+			<b class="d-block small mt-3">{{ 'gstr3b_opening_credit' | transloco }}</b>
+			<div class="row g-3">
+				@for (h of ['igst', 'cgst', 'sgst']; track h) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						[for]="'gst_opening_credit_' + h"
+					>
+						{{ h.toUpperCase() }}
+					</label>
+					<input
+						class="form-control"
+						numbersOnly="2"
+						[id]="'gst_opening_credit_' + h"
+						[ngModel]="h === 'igst' ? openingCredit().igst : h === 'cgst' ? openingCredit().cgst : openingCredit().sgst"
+						(ngModelChange)="setOpening('credit', h, $event)"
+					/>
+				</div>
+				}
+			</div>
+			<b class="d-block small mt-3">{{ 'gstr3b_opening_to_reclaim' | transloco }}</b>
+			<div class="row g-3">
+				@for (h of ['igst', 'cgst', 'sgst']; track h) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						[for]="'gst_opening_reclaim_' + h"
+					>
+						{{ h.toUpperCase() }}
+					</label>
+					<input
+						class="form-control"
+						numbersOnly="2"
+						[id]="'gst_opening_reclaim_' + h"
+						[ngModel]="h === 'igst' ? openingReclaim().igst : h === 'cgst' ? openingReclaim().cgst : openingReclaim().sgst"
+						(ngModelChange)="setOpening('reclaim', h, $event)"
+					/>
+				</div>
+				}
+			</div>
+			}
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="gst_opening_save"
+				[disabled]="busy() || !openingReady()"
+				(click)="saveOpening(d)"
 			>
 				{{ 'gstr3b_change_save' | transloco }}
 			</button>

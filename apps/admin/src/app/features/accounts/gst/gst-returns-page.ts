@@ -71,6 +71,12 @@ const GST_PROBLEMS = new Set([
 	'gst_registration_not_in_force',
 	'gst_year_not_in_rules',
 	'composition_rate_missing',
+	'gst_opening_used',
+	'gst_opening_changed',
+	'opening_last_period',
+	'gstr2b_note_pending_over',
+	'gstr2b_give_back_not_here',
+	'gstr2b_give_back_over',
 	// A GST route asks for someone who works at every location; the guard refuses anyone else in these words.
 	'location_out_of_scope',
 ]);

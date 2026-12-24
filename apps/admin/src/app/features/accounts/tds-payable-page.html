@@ -127,6 +127,7 @@
 					<th class="text-end">{{ 'tds_rate' | transloco }}</th>
 					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
 					<th>{{ 'tds_payment' | transloco }}</th>
+					<th>{{ 'tds_26q_challan' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -140,11 +141,18 @@
 					<td class="text-end">{{ d.ratePercent }}%</td>
 					<td class="text-end">{{ inr(d.amountINR) }}</td>
 					<td>{{ d.source.number }}</td>
+					<td>
+						@if (d.challan; as c) { CIN {{ c.cin }}
+						<small class="text-muted d-block">{{ day(c.paidOn) }}</small>
+						} @else {
+						<span class="text-muted">{{ 'tds_26q_no_challan' | transloco }}</span>
+						}
+					</td>
 				</tr>
 				} @empty {
 				<tr>
 					<td
-						colspan="8"
+						colspan="9"
 						class="text-muted text-center"
 					>
 						{{ 'tds_26q_none' | transloco }}

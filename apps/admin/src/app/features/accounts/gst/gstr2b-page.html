@@ -102,6 +102,15 @@
 						<small class="text-muted d-block">
 							{{ day(row.date) }}{{ row.entryNumber ? ' · ' + row.entryNumber : '' }}
 						</small>
+						@if (row.amends) {
+						<small class="d-block">{{ 'gstr2b_amends' | transloco: { number: row.amends } }}</small>
+						} @if (row.pair; as pair) {
+						<small class="d-block">
+							{{ 'gstr2b_pair' | transloco: { bill: pair.billNumber, entry: pair.entryNumber || '—' } }}
+						</small>
+						@if (pair.ourNote) {
+						<small class="d-block">{{ 'gstr2b_pair_ours' | transloco: { number: pair.ourNote } }}</small>
+						} }
 					</td>
 					<td class="text-nowrap">{{ side(row.books) }}</td>
 					<td class="text-nowrap">{{ side(row.twoB) }}</td>
@@ -112,6 +121,13 @@
 								transloco }}
 							</span>
 						</div>
+						@if (row.before) {
+						<small class="text-muted d-block">
+							{{ 'gstr2b_before' | transloco: { amount: credit(row.before) } }}
+						</small>
+						} @if (row.effect && (row.before || row.giveBack) && row.action === 'accept') {
+						<small class="d-block">{{ 'gstr2b_effect' | transloco: { amount: credit(row.effect) } }}</small>
+						}
 					</td>
 					<td>
 						@if (row.result === 'only_books' || v.locked || !canEdit()) {
@@ -128,8 +144,33 @@
 							<option [value]="a">{{ 'gstr2b_action_' + a | transloco }}</option>
 							}
 						</select>
+						} @if (row.fromMonth) {
+						<small class="text-muted d-block">
+							{{ 'gstr2b_from_month' | transloco: { month: monthWords(row.fromMonth) } }}
+						</small>
 						} @if (row.result !== 'matched') {
 						<small class="text-muted d-block">{{ 'gstr2b_hint_' + row.result | transloco }}</small>
+						} @if (row.pair && row.kind === 'credit') { @if (row.pair.claimed; as claimed) {
+						<small class="text-muted d-block">
+							{{ 'gstr2b_pair_claimed' | transloco: { amount: credit(claimed) } }}
+						</small>
+						} @else {
+						<small class="text-danger d-block">{{ 'gstr2b_pair_unclaimed' | transloco }}</small>
+						} } @if (row.mostBack && row.action === 'accept') {
+						<small class="d-block">
+							{{ 'gstr2b_gives_back' | transloco: { amount: credit(row.giveBack ?? row.mostBack) } }} @if
+							(canEdit() && !v.locked) {
+							<button
+								type="button"
+								class="btn btn-sm ms-1 p-0"
+								[disabled]="busy()"
+								[title]="'gstr2b_give_back' | transloco"
+								(click)="openBack(backTemplate, row)"
+							>
+								<i class="ri-pencil-line"></i>
+							</button>
+							}
+						</small>
 						}
 					</td>
 				</tr>
@@ -151,4 +192,62 @@
 		{{ claimText() }}
 	</p>
 	}
+	<ng-template
+		#backTemplate
+		let-modal
+	>
+		@if (backRow(); as row) {
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'gstr2b_give_back_title' | transloco: { number: row.number } }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<p class="small text-muted">
+				{{ 'gstr2b_give_back_help' | transloco: { amount: row.mostBack ? credit(row.mostBack) : '—' } }}
+			</p>
+			<div class="row g-3">
+				@for (h of ['igst', 'cgst', 'sgst']; track h) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						[for]="'gstr2b_back_' + h"
+					>
+						{{ h.toUpperCase() }} (₹)
+					</label>
+					<input
+						class="form-control"
+						numbersOnly="2"
+						[id]="'gstr2b_back_' + h"
+						[ngModel]="h === 'igst' ? back().igst : h === 'cgst' ? back().cgst : back().sgst"
+						(ngModelChange)="setBack(h, $event)"
+					/>
+				</div>
+				}
+			</div>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="gstr2b_back_save"
+				[disabled]="busy()"
+				(click)="saveBack(row)"
+			>
+				{{ 'gstr2b_give_back_save' | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
 </app-page-wrapper>

@@ -13,6 +13,10 @@ import type {
 	GstReturnChanges,
 	GstReturnDraft,
 	GstReturnPrepareInput,
+	GstReversalGrounds,
+	GstOpeningQuery,
+	GstOpeningView,
+	GstOpeningWrite,
 	GstReturnStep,
 	GstSetOffPostInput,
 	GstYears,
@@ -36,6 +40,10 @@ export const GST_KEYS = {
 	/** Round 4 G4a: whether the books still give the draft's figures. */
 	changes: (id: string) => ['gst-returns', 'changes', id] as const,
 	twoB: (query: Gstr2bQuery) => ['gst-returns', '2b', query] as const,
+	/** Audit C-16: the grounds credit can be taken back on in a return of a month. */
+	grounds: (month: string) => ['gst-returns', 'grounds', month] as const,
+	/** Audit V-01: the credit a GSTIN's first GSTR-3B here starts from. */
+	opening: (query: GstOpeningQuery) => ['gst-returns', 'opening', query] as const,
 	annual: (query: GstAnnualQuery) => ['gst-returns', 'annual', query] as const,
 	byMonth: (query: GstMonthQuery) => ['gst-returns', 'by-month', query] as const,
 };
@@ -61,6 +69,22 @@ export class GstReturnsGateway {
 	/** Round 4 G4a: whether the books still give the draft's figures, and the documents that changed since. */
 	changes(id: string): Observable<GstReturnChanges> {
 		return this.http.get<GstReturnChanges>(this.api(`/${encodeURIComponent(id)}/changes`));
+	}
+
+	/** Audit C-16: the grounds credit can be taken back on, each with its row of table 4(B), as the rules have them. */
+	grounds(month: string): Observable<GstReversalGrounds> {
+		return this.http.get<GstReversalGrounds>(this.api('/reversal-grounds'), { params: { month } });
+	}
+
+	private readonly openingApi = `${runtimeConfig.apiUrl}/admin/accounts/gst/opening`;
+
+	/** Audit V-01: what a GSTIN's first GSTR-3B here starts from, as recorded, beside our books. */
+	opening(query: GstOpeningQuery): Observable<GstOpeningView> {
+		return this.http.get<GstOpeningView>(this.openingApi, { params: { ...query } });
+	}
+
+	recordOpening(write: GstOpeningWrite): Observable<GstOpeningView> {
+		return this.http.post<GstOpeningView>(this.openingApi, write);
 	}
 
 	step(id: string, write: GstReturnStep): Observable<GstReturnDraft> {

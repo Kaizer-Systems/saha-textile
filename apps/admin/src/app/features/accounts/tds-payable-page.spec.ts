@@ -17,7 +17,7 @@ import { menu } from '@shared/data/menu';
 import routes from './edocs.routes';
 import { TdsPayablePage, quarterDays, quarterOf } from './tds-payable-page';
 
-import type { TdsDeduction, TdsPayableRow, TdsQuarter } from '@saha-textile/contracts';
+import type { TdsQuarterRow, TdsPayableRow, TdsQuarter } from '@saha-textile/contracts';
 
 /**
  * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
@@ -48,7 +48,7 @@ const ROWS: TdsPayableRow[] = [
 		challans: [{ cin: '0510308 06102026 00011', paidOn: '2026-10-06', amountINR: 900 }],
 	},
 ];
-const deduction = (id: string, over: Partial<TdsDeduction> = {}) =>
+const deduction = (id: string, over: Partial<TdsQuarterRow> = {}) =>
 	({
 		id,
 		date: '2026-10-12',
@@ -67,10 +67,11 @@ const deduction = (id: string, over: Partial<TdsDeduction> = {}) =>
 		reversed: false,
 		createdAt: '2026-10-12T06:00:00.000Z',
 		createdBy: null,
+		challan: null,
 		...over,
-	}) as TdsDeduction;
+	}) as TdsQuarterRow;
 const DEDUCTIONS = [
-	deduction('d1'),
+	deduction('d1', { challanId: 'tdc_1', challan: { cin: '0510308 06112026 00021', paidOn: '2026-11-06' } }),
 	deduction('d2', { partyName: 'Ghosh, Associates', partyPan: '', ratePercent: 20, amountINR: 2_000, noPan: true }),
 ];
 const RECEIVABLES = [
@@ -436,6 +437,7 @@ describe('the 26Q working (B3)', () => {
 				'1%',
 				'₹500.00',
 				'PV/26-27/014',
+				'CIN 0510308 06112026 00021 6 Nov 2026',
 			],
 			[
 				'12 Oct 2026',
@@ -446,6 +448,7 @@ describe('the 26Q working (B3)', () => {
 				'20%',
 				'₹2,000.00',
 				'PV/26-27/014',
+				'tds_26q_no_challan',
 			],
 		]);
 		const pan = [...el.querySelectorAll('#tds_26q tbody tr')].map((row) =>
@@ -486,9 +489,9 @@ describe('the 26Q working (B3)', () => {
 		(el.querySelector('#tds_26q_export') as HTMLButtonElement).click();
 		expect(names).toEqual(['26Q-2026-Q3.csv']);
 		expect((await (files[0] as Blob).text()).replace(/^﻿/, '').split('\r\n')).toEqual([
-			'date,tds_deductee,PAN,tds_section,tds_base,tds_rate,tds_deducted,tds_payment',
-			'2026-10-12,Nila Tailors,AAAPN1234K,194C · Contractors,50000,1,500,PV/26-27/014',
-			'2026-10-12,"Ghosh, Associates",tds_no_pan,194C · Contractors,50000,20,2000,PV/26-27/014',
+			'date,tds_deductee,PAN,tds_section,tds_base,tds_rate,tds_deducted,tds_payment,tds_26q_challan,tds_paid',
+			'2026-10-12,Nila Tailors,AAAPN1234K,194C · Contractors,50000,1,500,PV/26-27/014,0510308 06112026 00021,2026-11-06',
+			'2026-10-12,"Ghosh, Associates",tds_no_pan,194C · Contractors,50000,20,2000,PV/26-27/014,,',
 		]);
 	});
 

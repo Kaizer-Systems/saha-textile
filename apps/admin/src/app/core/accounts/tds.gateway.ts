@@ -8,7 +8,7 @@ import type {
 	TdsChallan,
 	TdsChallanWrite,
 	TdsChoice,
-	TdsDeduction,
+	TdsQuarterRow,
 	TdsInterestRates,
 	TdsPayableRow,
 	TdsQuarter,
@@ -75,8 +75,8 @@ export class TdsGateway {
 		return this.http.get<TdsQuarter[]>(this.api('quarters'));
 	}
 
-	quarter(quarter: string): Observable<TdsDeduction[]> {
-		return this.http.get<TdsDeduction[]>(this.api('26q'), { params: { quarter } });
+	quarter(quarter: string): Observable<TdsQuarterRow[]> {
+		return this.http.get<TdsQuarterRow[]>(this.api('26q'), { params: { quarter } });
 	}
 
 	/** Revision 10, H7: TDS customers deducted from us, dated from–to. */

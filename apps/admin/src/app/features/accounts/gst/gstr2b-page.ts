@@ -1,7 +1,8 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -12,12 +13,14 @@ import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { gstProblem } from './gst-returns-page';
 
-import type { Gstr2bChip, Gstr2bResult, Gstr2bRow } from '@saha-textile/contracts';
+import type { GstTaxHeads, Gstr2bChip, Gstr2bResult, Gstr2bRow } from '@saha-textile/contracts';
 
 export const GSTR2B_CHIPS: readonly Gstr2bChip[] = ['all', 'matched', 'different', 'only_2b', 'only_books', 'note'];
 export const GSTR2B_PILL: Record<Gstr2bResult, string> = {
@@ -41,6 +44,12 @@ export function sideText(side: Gstr2bRow['books']): string {
 	return side ? `${rupees(side.taxable)} + ${rupees(side.igst + side.cgst + side.sgst)}` : '—';
 }
 
+/** A credit in all, with its sign: "₹50.00", "−₹200.00". */
+export function creditText(tax: GstTaxHeads): string {
+	const total = tax.igst + tax.cgst + tax.sgst;
+	return total < 0 ? `−${rupees(-total)}` : rupees(total);
+}
+
 /**
  * Input credit check (accounts brief G5): the month's GSTR-2B from the portal against our posted bills, matched,
  * different, only in 2B or only in our books, with what was done on the portal (IMS) for each line and the credit
@@ -48,7 +57,7 @@ export function sideText(side: Gstr2bRow['books']): string {
  */
 @Component({
 	selector: 'app-gstr2b-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, NumberDirective],
 	templateUrl: './gstr2b-page.html',
 })
 export class Gstr2bPage {
@@ -58,12 +67,14 @@ export class Gstr2bPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
+	private readonly modals = inject(NgbModal);
 
 	readonly chips = GSTR2B_CHIPS;
 	/** Recording what was done on the portal needs `accounts.edit`, as the API checks. */
 	readonly canEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly pill = GSTR2B_PILL;
 	readonly side = sideText;
+	readonly credit = creditText;
 	readonly chip = signal<Gstr2bChip>('all');
 	readonly month = signal(lastMonth());
 	readonly registrationId = signal('');
@@ -142,8 +153,35 @@ export class Gstr2bPage {
 		}, 'gstr2b_imported');
 	}
 
-	/** Records what was done on the portal (IMS) for a line. */
-	decide(row: Gstr2bRow, action: 'accept' | 'reject' | 'pending'): Promise<boolean> {
+	monthWords(month: string): string {
+		return monthLabel(month, this.transloco.getActiveLang());
+	}
+
+	// Audit C-15: how much credit an accepted supplier's note (or an amendment that lowers a claimed bill) takes back.
+	readonly backRow = signal<Gstr2bRow | null>(null);
+	readonly back = signal({ igst: '', cgst: '', sgst: '' });
+	private backModal: NgbModalRef | null = null;
+
+	openBack(template: TemplateRef<unknown>, row: Gstr2bRow): void {
+		const from = row.giveBack ?? row.mostBack ?? { igst: 0, cgst: 0, sgst: 0 };
+		this.backRow.set(row);
+		this.back.set({ igst: `${from.igst / 100}`, cgst: `${from.cgst / 100}`, sgst: `${from.sgst / 100}` });
+		this.backModal = this.modals.open(template, { centered: true });
+	}
+
+	setBack(head: string, value: unknown): void {
+		this.back.set({ ...this.back(), [head]: String(value ?? '') });
+	}
+
+	async saveBack(row: Gstr2bRow): Promise<void> {
+		const paise = (typed: string) => Math.round((Number(typed.replace(/[,\s]/g, '')) || 0) * 100);
+		const typed = this.back();
+		const giveBack = { igst: paise(typed.igst), cgst: paise(typed.cgst), sgst: paise(typed.sgst) };
+		if (await this.decide(row, 'accept', giveBack)) this.backModal?.close();
+	}
+
+	/** Records what was done on the portal (IMS) for a line, with how much credit it takes back when that was stated. */
+	decide(row: Gstr2bRow, action: 'accept' | 'reject' | 'pending', giveBack?: GstTaxHeads): Promise<boolean> {
 		return this.run(
 			() =>
 				firstValueFrom(
@@ -152,6 +190,7 @@ export class Gstr2bPage {
 						month: this.month(),
 						key: row.key,
 						action,
+						...(giveBack ? { giveBack } : {}),
 						version: this.view.data()?.version ?? 0,
 					}),
 				),

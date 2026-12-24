@@ -263,6 +263,8 @@ export class TdsPayablePage {
 				t('tds_rate'),
 				t('tds_deducted'),
 				t('tds_payment'),
+				t('tds_26q_challan'),
+				t('tds_paid'),
 			],
 			(this.deductions.data() ?? []).map((d) => [
 				d.date,
@@ -273,6 +275,8 @@ export class TdsPayablePage {
 				d.ratePercent,
 				d.amountINR,
 				d.source.number,
+				d.challan?.cin ?? '',
+				d.challan?.paidOn ?? '',
 			]),
 		);
 	}

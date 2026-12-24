@@ -169,12 +169,15 @@ export interface VoidLayerFact {
 	/** Of what left the layer: sold, returned to the supplier, written off. */
 	sold: number;
 	returned: number;
+	/** Now at another location than the one the entry received them at. Left out: none. */
+	elsewhere?: number;
 	documents: string[];
 }
 
 /**
- * p12: an entry can be voided only while every piece it brought in is still on the shelf
- * untouched — nothing sold, reserved, returned or written off — and no payment stands against it.
+ * p12: an entry can be voided only while every piece it brought in is still on the shelf it came to,
+ * untouched — nothing sold, reserved, returned, written off or at another location — and no payment
+ * stands against it. Pieces transferred away and back are on that shelf again.
  */
 export function voidBlockers(input: {
 	status: 'draft' | 'checked' | 'posted' | 'void';
@@ -185,7 +188,14 @@ export function voidBlockers(input: {
 }): {
 	blocked: boolean;
 	reason: 'wrong_status' | 'stock_moved' | 'payments' | 'returns' | null;
-	lines: Array<{ sku: string; soldUnits: number; reservedUnits: number; returnedUnits: number; documents: string[] }>;
+	lines: Array<{
+		sku: string;
+		soldUnits: number;
+		reservedUnits: number;
+		returnedUnits: number;
+		elsewhereUnits: number;
+		documents: string[];
+	}>;
 } {
 	if (input.status !== 'posted') return { blocked: true, reason: 'wrong_status', lines: [] };
 	const lines = input.layers
@@ -194,9 +204,10 @@ export function voidBlockers(input: {
 			soldUnits: layer.sold,
 			reservedUnits: input.reservedBySku[layer.sku] ?? 0,
 			returnedUnits: layer.returned,
+			elsewhereUnits: layer.elsewhere ?? 0,
 			documents: layer.documents,
 		}))
-		.filter((line) => line.soldUnits + line.reservedUnits + line.returnedUnits > 0);
+		.filter((line) => line.soldUnits + line.reservedUnits + line.returnedUnits + line.elsewhereUnits > 0);
 	if (lines.length > 0) return { blocked: true, reason: 'stock_moved', lines };
 	const untouched = input.layers.every((layer) => layer.remaining === layer.received);
 	if (!untouched) return { blocked: true, reason: 'stock_moved', lines: [] };

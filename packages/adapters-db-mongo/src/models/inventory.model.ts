@@ -89,6 +89,8 @@ export interface InventoryCostLayerDoc {
 	purchaseInvoiceId: string | null;
 	sourceType?: string;
 	sourceLineId?: string | null;
+	/** The line of `purchaseInvoiceId` the pieces were bought on, on a layer a transfer or a cancelled return made. */
+	entryLineId?: string | null;
 	sourceNumber?: string | null;
 	locationId?: string | null;
 	unitCostINR: number;
@@ -116,6 +118,7 @@ const InventoryCostLayerSchema = new Schema<InventoryCostLayerDoc>(
 		purchaseInvoiceId: { type: String, default: null },
 		sourceType: { type: String, default: 'purchase_invoice' },
 		sourceLineId: { type: String, default: null },
+		entryLineId: { type: String, default: null },
 		sourceNumber: { type: String, default: null },
 		locationId: { type: String, default: null },
 		unitCostINR: { type: Number, required: true },

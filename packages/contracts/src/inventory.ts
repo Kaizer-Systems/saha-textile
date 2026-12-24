@@ -134,13 +134,20 @@ export const InventoryCostLayer = z
 	.object({
 		id: Id,
 		variantId: Id,
-		/** Purchase invoice that created the layer. */
+		/** The purchase entry the pieces were bought on: it made the layer, or they left its layer on a transfer. */
 		purchaseInvoiceId: Id.nullable().default(null),
-		/** What created the layer; a purchase return draws from its own entry's layer. */
+		/** What created the layer; a purchase return draws from the layers its entry's pieces are in. */
 		sourceType: z
 			.enum(['purchase_invoice', 'opening_stock', 'return_restock', 'manual_adjustment', 'transfer'])
 			.default('purchase_invoice'),
 		sourceLineId: Id.nullable().default(null),
+		/**
+		 * On a layer a transfer or a cancelled return made: the line of `purchaseInvoiceId` its pieces were bought on. With
+		 * `purchaseInvoiceId` it is copied from the layer they left, and kept as it was on purpose: a posted entry's lines
+		 * never change. Absent or null on the layer the entry itself made (its line is `sourceLineId`) and on pieces no
+		 * entry brought in.
+		 */
+		entryLineId: Id.nullable().optional(),
 		/** The document number shown in Cost layers (PE/…, OS/…). */
 		sourceNumber: z.string().nullable().default(null),
 		unitCostINR: z.number().finite().nonnegative(),
@@ -605,6 +612,8 @@ export const StockHold = z.object({
 	byName: z.string().nullable(),
 	status: z.enum(['open', 'released', 'written_off', 'returned']),
 	overdue: z.boolean(),
+	/** Where the pieces are held; a return to the supplier leaves from there. None on holds made before locations. */
+	locationId: Id.nullable().optional(),
 });
 export type StockHold = z.infer<typeof StockHold>;
 

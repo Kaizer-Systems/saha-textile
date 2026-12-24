@@ -88,7 +88,9 @@ const entryOf = (o: Row = {}): Row => ({
 const layer = (o: Row = {}): Row => ({
 	id: 'layer_pe9_1',
 	variantId: 'v_seq',
+	sourceType: 'purchase_invoice',
 	sourceLineId: 'pel_1',
+	entryLineId: 'pel_1',
 	unitCostINR: 900,
 	quantityRemaining: 8,
 	receivedAt: '2026-03-02T00:00:00.000Z',
@@ -344,7 +346,8 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 			{
 				layer: expect.objectContaining({
 					variantId: 'v_seq',
-					purchaseInvoiceId: null,
+					purchaseInvoiceId: 'pe_9',
+					entryLineId: 'pel_1',
 					sourceType: 'return_restock',
 					sourceNumber: 'DN/26-27/000001',
 					unitCostINR: 900,
@@ -407,7 +410,10 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 				holdId: 'hold_1',
 				lines: [line(), line({ lineId: 'prl_3', variantId: 'v_other', entryLineId: 'pel_3' })],
 			},
-			layers: [layer(), layer({ id: 'layer_3', sourceLineId: 'pel_3', variantId: 'v_other' })],
+			layers: [
+				layer(),
+				layer({ id: 'layer_3', sourceLineId: 'pel_3', entryLineId: 'pel_3', variantId: 'v_other' }),
+			],
 			hold: { id: 'hold_1', variantId: 'v_seq', quantity: 5, status: 'open', closedAt: null, closedBy: null },
 		});
 		await open.service.undo('pr_1', write(), open.owner);

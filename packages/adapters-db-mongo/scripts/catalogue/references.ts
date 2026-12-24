@@ -80,6 +80,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'heldOfferSms.outboxEntryId': { to: ['messageOutbox'] },
 	'insightBoards.ownerId': staff,
 	'insightCharts.ownerId': staff,
+	'inventoryCostLayers.entryLineId': { outside: 'a line inside the purchase invoice' },
 	'inventoryCostLayers.sourceLineId': { outside: 'a line inside the purchase invoice' },
 	'inventoryLedger.actorUserId': staff,
 	'inventoryLedger.approverUserId': staff,

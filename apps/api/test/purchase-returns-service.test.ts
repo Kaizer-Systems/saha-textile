@@ -98,6 +98,18 @@ const returnOf = (o: Row = {}): Row => ({
 	...o,
 });
 
+/** The cost layer the entry made for one of its lines, as the stock reads return it. */
+const layerOf = (line: string, left: number, locationId: string | null = null): Row => ({
+	id: line.replace('l', 'lay_'),
+	sourceType: 'purchase_invoice',
+	purchaseInvoiceId: 'pe_1',
+	sourceLineId: line,
+	entryLineId: line,
+	quantityRemaining: left,
+	receivedAt: '2026-11-01T00:00:00.000Z',
+	locationId,
+});
+
 interface Options {
 	entries?: Row[];
 	returns?: Row[];
@@ -175,7 +187,7 @@ function setup(o: Options = {}) {
 		{
 			layersForEntry: async () => {
 				if (o.layersGoneLater && layerReads++ > 0) return [];
-				return o.layers ?? [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10 }];
+				return o.layers ?? [layerOf('l1', 10)];
 			},
 			items: async () => new Map(Object.entries(o.facts ?? { v1: { onHand: 10, held: 0, reserved: 0 } })),
 		} as never,
@@ -266,7 +278,7 @@ describe('reading returns', () => {
 describe('Sent from (§1, 7 Dec 2026)', () => {
 	const places = (over: Parameters<typeof purchasePlaces>[0] = {}) =>
 		purchasePlaces({ locations: [MAIN, AGARTALA], ...over });
-	const atMain = [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_main' }];
+	const atMain = [layerOf('l1', 10, 'loc_main')];
 
 	it('counts only what is at the location the return leaves from, and says where the rest is', async () => {
 		const { service } = setup({
@@ -293,7 +305,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 	it('starts from where the entry was received, and refuses a place outside the person’s reach', async () => {
 		const { service, saves } = setup({
 			entries: [entryOf({ locationId: 'loc_aga' })],
-			layers: [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_aga' }],
+			layers: [layerOf('l1', 10, 'loc_aga')],
 			places: places(),
 		});
 		const draft = {
@@ -340,7 +352,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 		const tripura = setup({
 			entries: [entryOf({ locationId: 'loc_aga' })],
 			returns: [returnOf({ locationId: 'loc_aga' })],
-			layers: [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_aga' }],
+			layers: [layerOf('l1', 10, 'loc_aga')],
 			places: places(),
 		});
 		const sent = (await tripura.service.send('pr_1', send, null)) as unknown as Row;
@@ -517,10 +529,7 @@ describe('return drafts', () => {
 				}),
 			],
 			facts: { v1: { onHand: 10, held: 0, reserved: 0 }, v2: { onHand: 30, held: 0, reserved: 0 } },
-			layers: [
-				{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10 },
-				{ id: 'lay_2', sourceLineId: 'l2', quantityRemaining: 30 },
-			],
+			layers: [layerOf('l1', 10), layerOf('l2', 30)],
 			holds: [{ id: 'hold_1', status: 'open', variantId: 'v1', quantity: 2 }],
 			returns: [],
 		});
@@ -565,7 +574,7 @@ describe('return drafts', () => {
 			.create(write({ holdId: 'hold_1', lines: [{ entryLineId: 'l1', quantity: 3 }] }), null)
 			.catch((e: unknown) => e);
 		expect(issues(capped)[0]?.message).toBe('Only 2 of SAR-1 can go back.');
-		const sold = await setup({ layers: [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 1 }] })
+		const sold = await setup({ layers: [layerOf('l1', 1)] })
 			.service.create(write(), null)
 			.catch((e: unknown) => e);
 		expect(issues(sold)[0]?.message).toBe(
@@ -582,10 +591,7 @@ describe('return drafts', () => {
 		]);
 		const { service } = setup({
 			facts: { v1: { onHand: 10, held: 0, reserved: 0 }, v2: { onHand: 30, held: 0, reserved: 0 } },
-			layers: [
-				{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10 },
-				{ id: 'lay_2', sourceLineId: 'l2', quantityRemaining: 30 },
-			],
+			layers: [layerOf('l1', 10), layerOf('l2', 30)],
 		});
 		const changed = (await service.update(
 			'pr_1',

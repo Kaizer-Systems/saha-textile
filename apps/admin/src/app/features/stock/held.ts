@@ -134,10 +134,15 @@ export class Held {
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
 	}
 
-	/** Return to supplier: a purchase return for these pieces, from the entry they came on. */
+	/** Return to supplier: a purchase return for these pieces, from the entry they came on and the place they are held. */
 	returnToSupplier(hold: StockHold): void {
 		void this.router.navigate(['/purchase-returns', 'create'], {
-			queryParams: { hold: hold.id, sku: hold.sku, reason: 'quality_after_accepting' },
+			queryParams: {
+				hold: hold.id,
+				sku: hold.sku,
+				reason: 'quality_after_accepting',
+				...(hold.locationId ? { location: hold.locationId } : {}),
+			},
 		});
 	}
 }

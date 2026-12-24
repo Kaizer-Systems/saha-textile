@@ -236,6 +236,8 @@ function setup(
 		} as never,
 		{
 			listOpenLayers: async (variantId: string) => layers[variantId] ?? [],
+			layersByIds: async (ids: readonly string[]) =>
+				(Object.values(layers).flat() as { id: string }[]).filter((layer) => ids.includes(layer.id)),
 			createLayer: async (layer: Record<string, unknown>) => (created.push(layer), layer),
 			releaseFifo: async (input: Record<string, unknown>) => void released.push(input),
 		} as never,

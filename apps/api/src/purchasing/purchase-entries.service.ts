@@ -42,6 +42,7 @@ import {
 	booksClosedProblem,
 	computeReturnTotals,
 	describeUnits,
+	entryPiecesLeft,
 	entryOutstanding,
 	entryPaymentStatus,
 	formatQuantity,
@@ -164,7 +165,8 @@ export class PurchaseEntriesService {
 		 */
 		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
 		/** The words of a void its place can't cover: how many are there now. A service built by hand says it without. */
-		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'shortHere'> | null = null,
+		@Inject(PurchaseLocations)
+		private readonly places: Pick<PurchaseLocations, 'shortHere' | 'defaultId'> | null = null,
 		/**
 		 * R5-07: the paper of a payment, cancelled with the payment. Not optional to the API (a missing provider stops
 		 * the start); a service built by hand without it refuses to reverse a payment.
@@ -890,7 +892,11 @@ export class PurchaseEntriesService {
 		await this.searchOutbox?.request([...freeBefore.keys()], new Date()).catch(() => undefined);
 	}
 
-	/** p12: void only while every piece is still on the shelf, untouched, and nothing is paid or sent back. */
+	/**
+	 * p12: void only while every piece is still on the shelf the entry received it at, untouched, and nothing is paid or
+	 * sent back. Pieces transferred away and back are there again; pieces at another location come back first, since the
+	 * void takes the entry's value off the place that received it.
+	 */
 	async void(id: string, body: PurchaseVoid, actor: string | null) {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted')
@@ -898,10 +904,11 @@ export class PurchaseEntriesService {
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([entry.billDate], settings.booksClosedUpTo);
 		if (closed) throw refuse(closed.code, `${closed.detail} Voiding would change closed books.`);
-		const [layerRows, returns, payments] = await Promise.all([
+		const [layerRows, returns, payments, home] = await Promise.all([
 			this.stock.layersForEntry(id),
 			this.returns.forEntry(id),
 			this.payments.forEntry(id),
+			this.places?.defaultId() ?? null,
 		]);
 		const goneBack = new Map<string, number>();
 		for (const doc of returns) {
@@ -914,17 +921,25 @@ export class PurchaseEntriesService {
 		const lineBy = new Map(entry.lines.map((line) => [line.lineId, line]));
 		const verdict = voidBlockers({
 			status: entry.status,
-			layers: layerRows.map((layer) => {
-				const returned = goneBack.get(layer.sourceLineId ?? '') ?? 0;
-				return {
-					sku: lineBy.get(layer.sourceLineId ?? '')?.sku ?? layer.variantId,
-					received: layer.quantityReceived,
-					remaining: layer.quantityRemaining,
-					returned,
-					sold: Math.max(0, layer.quantityReceived - layer.quantityRemaining - returned),
-					documents: [],
-				};
-			}),
+			layers: layerRows
+				.filter((layer) => layer.sourceType === 'purchase_invoice')
+				.map((layer) => {
+					const lineId = layer.entryLineId ?? '';
+					const returned = goneBack.get(lineId) ?? 0;
+					// An early layer that names no line stands for itself.
+					const left = lineId
+						? entryPiecesLeft(layerRows, lineId, { here: layer.locationId ?? home, home })
+						: { here: layer.quantityRemaining, elsewhere: 0 };
+					return {
+						sku: lineBy.get(lineId)?.sku ?? layer.variantId,
+						received: layer.quantityReceived,
+						remaining: left.here,
+						returned,
+						elsewhere: left.elsewhere,
+						sold: Math.max(0, layer.quantityReceived - left.here - left.elsewhere - returned),
+						documents: [],
+					};
+				}),
 			reservedBySku: {},
 			activePayments: payments.filter((payment) => !payment.reversedAt).length,
 			sentReturns: returns.filter((doc) => doc.status !== 'draft' && doc.status !== 'cancelled').length,
@@ -941,6 +956,7 @@ export class PurchaseEntriesService {
 								['sold', line.soldUnits],
 								['in a paid checkout', line.reservedUnits],
 								['returned', line.returnedUnits],
+								['at another location', line.elsewhereUnits],
 							] as const
 						)
 							.filter(([, units]) => units > 0)
@@ -963,7 +979,7 @@ export class PurchaseEntriesService {
 			.inTransaction(async (context) => {
 				for (const layer of layerRows) {
 					if (layer.quantityRemaining <= 0) continue;
-					const line = lineBy.get(layer.sourceLineId ?? '');
+					const line = lineBy.get(layer.entryLineId ?? '');
 					await this.movement.consumeLayer(layer.id, layer.quantityRemaining, context);
 					await this.movement.move(
 						{
@@ -1032,10 +1048,11 @@ export class PurchaseEntriesService {
 				// A voided entry frees its bill in the register, in the void's own transaction: the bill can be entered again.
 				await this.register.release({ kind: 'purchaseEntry', id: entry.id }, context);
 				await this.books.purchaseEntryVoided(next, context, actor);
+				const skus = new Set(layerRows.map((layer) => layer.variantId)).size;
 				const units = describeUnits(
 					layerRows.map((layer) => ({
 						units: layer.quantityRemaining,
-						soldBy: lineBy.get(layer.sourceLineId ?? '')?.soldBy ?? 'piece',
+						soldBy: lineBy.get(layer.entryLineId ?? '')?.soldBy ?? 'piece',
 					})),
 				);
 				await this.support.record(
@@ -1044,7 +1061,7 @@ export class PurchaseEntriesService {
 						action: 'purchase.entry.void',
 						entityType: 'purchase_entry',
 						entityId: entry.id,
-						text: `${await this.support.nameOf(actor)} voided ${entry.number ?? 'the entry'} (${entry.supplierName}, ${entry.billNumber}): stock −${units} across ${layerRows.length} SKU${layerRows.length === 1 ? '' : 's'}. Reason: "${body.reason}"`,
+						text: `${await this.support.nameOf(actor)} voided ${entry.number ?? 'the entry'} (${entry.supplierName}, ${entry.billNumber}): stock −${units} across ${skus} SKU${skus === 1 ? '' : 's'}. Reason: "${body.reason}"`,
 					},
 					context,
 				);

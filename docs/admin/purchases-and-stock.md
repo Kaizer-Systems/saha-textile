@@ -207,18 +207,38 @@ A March bill posted in April is therefore in the 31 March value, as it is in the
 
 Every purchase names one of the business's locations: a purchase order's **Deliver to** (`deliverToLocationId`), a purchase entry's **Received at** (`locationId`) and a purchase return's **Sent from** (`locationId`). The choices are the reader's active locations that hold stock, from `GET /admin/purchases/places` (any purchase permission or `setting.index`; no stock value). With one location, the choice is filled in and fixed.
 
-| Document        | Where it starts                                                                                                  | What follows from it                                                                                                                         |
-| --------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Purchase order  | Settings' default delivery place, else the location picked in the header, else the reader's first                | The printed Deliver to: the location's name over its address (`deliverTo`). An order with no location prints the text its `deliverTo` holds. |
-| Purchase entry  | The order's Deliver to (`receive-draft` fills `locationId`), else the header's location, else the reader's first | On posting, the stock moves, the FIFO cost layers and the journal lines go there. Can change until the entry is posted.                      |
-| Purchase return | The entry's Received at                                                                                          | Only pieces of the entry's own cost layer at that location can go back; sending takes them out there and books the debit note there.         |
+| Document        | Where it starts                                                                                                  | What follows from it                                                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Purchase order  | Settings' default delivery place, else the location picked in the header, else the reader's first                | The printed Deliver to: the location's name over its address (`deliverTo`). An order with no location prints the text its `deliverTo` holds.                           |
+| Purchase entry  | The order's Deliver to (`receive-draft` fills `locationId`), else the header's location, else the reader's first | On posting, the stock moves, the FIFO cost layers and the journal lines go there. Can change until the entry is posted.                                                |
+| Purchase return | The entry's Received at                                                                                          | Only the entry's pieces at that location can go back, whether the entry or a transfer brought them there; sending takes them out there and books the debit note there. |
 
 - **Tax.** A bill's GST follows the GSTIN that receives the goods, the registration the Received at location falls under by the books' one rule (`GstLocations.registrationOf`): its own GST registration when it has one (a store in Tripura gets IGST from a West Bengal supplier), else the home registration whose GSTIN is on Shop details, for a location in that registration's State. A location in another State with no registration of its own follows the home registration too. Composition is read on the same GSTIN. Where the company's GSTIN decides and no shop GSTIN is saved, the entry is refused `shop_gstin_needed` ("Save the shop's GSTIN in Settings › Shop details before entering purchases."); no State is assumed.
-- **Checks.** The API refuses a location that is inactive or holds no stock (`location_unknown`) and one outside the person's reach (`location_out_of_reach`); an entry with no Received at and no order to take it from is refused `location_required`. `GET /admin/purchase-returns/returnable?locationId=` counts on hand, held, in orders and the entry's own layer at that location, and names pieces that are at another location in its cap reason.
+- **Checks.** The API refuses a location that is inactive or holds no stock (`location_unknown`) and one outside the person's reach (`location_out_of_scope`); an entry with no Received at and no order to take it from is refused `location_required`. `GET /admin/purchase-returns/returnable?locationId=` counts on hand, held, in orders and what is left of the entry's pieces at that location, and names pieces that are at another location in its cap reason.
 - **Reorder list.** Orders made from the reorder list deliver to the default delivery place, else the default stock location.
 - **Records without a location.** Release migration `0022-purchases-at-a-location` gives every order, entry and return that names no location the default stock location, where its stock is counted, and sets the default delivery place to it when none is set.
 - **Supplier payments** post at the default stock location. A payment dated in a month shut for its part of the books follows the late-document rule: the refusal offers the first open day, the pay pop-up asks "Book it on _day_?" with the reason, and the payment is sent again with `bookOn`; the payment keeps its own day. Holders of Close and lock months post into a month closed for staff. A payment in cash names the cash it leaves where there are several, and above the day's limit for one person asks for an exception or "paid anyway" first ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 - **A late entry's page.** A posted entry whose entry in the books is dated another day than the goods were received, or whose input tax waited for the first unfiled return, says so under its title (`PurchaseEntryRead.booked`, read from its vouchers each time the entry is read).
+
+## Pieces moved between locations
+
+A purchase entry's line makes one cost layer where its goods come in. A transfer takes pieces off it and makes layers at
+the place they arrive. Those layers keep the entry and the line the pieces were bought on (`purchaseInvoiceId` and
+`entryLineId`; core `boughtOnLine`), so the pieces can still go back to their supplier.
+
+- **A return** takes the entry line's pieces from every layer they are in at Sent from, the oldest first
+  (`drawEntryPieces`), and keeps which layers it drew on its line.
+- **Held pieces** leave from where they are held. Return to supplier on Held pieces opens the form there; another Sent
+  from offers nothing.
+- **Another GSTIN.** The supplier's credit note goes to the GSTIN on their bill, which took the input tax. From a location
+  under another GSTIN nothing can go back until the pieces are transferred to a location of the first.
+- **Voiding an entry** needs every piece on the shelf the entry received it at. Pieces transferred away and back are there
+  again. Pieces at another location block it (`void_stock_moved`).
+- **Copied value.** The entry and line are copied to the new layer when the transfer is received, and to the layer of goods
+  a supplier sent back. A posted entry's lines never change, so the copy stays right.
+- **Transfers received before the link was kept** get it from release step `0112-transferred-pieces-entry`, worked out
+  from the transfer itself. Two layers of one transfer line with the same age, cost, GST rate and pieces that came from
+  different entries can't be told apart: they stay without the link and the step names them.
 
 ## One supplier credit note for several returns
 
@@ -251,8 +271,8 @@ Its pop-up's checks come from `GET /admin/purchase-returns/:id/undo?on=<day>` (`
 
 `POST /admin/purchase-returns/:id/undo` makes the same refusals, and refuses a return that isn't sent (`purchase_return_undo_not_sent`).
 
-- **The goods never left** (today): each line goes back onto the entry layer it left from (`releaseFifo`) at the place it left, held again when it came from a hold (the hold reopened, or its quantity restored).
-- **Goods sent back by the supplier** (the day they arrived, from the day sent to today, on the admin's date picker; Arrived at, one of the reader's stock locations; courier and docket): an inward move and a `return_restock` layer at the same cost, dated the day they arrived. A claim for goods that never came, or the goods check's own pieces, moves no stock, so this answer is greyed for them.
+- **The goods never left** (today): each line goes back onto the cost layers it left from (`releaseFifo`; the return's line keeps them in `drawn`) at the place it left, held again when it came from a hold (the hold reopened, or its quantity restored).
+- **Goods sent back by the supplier** (the day they arrived, from the day sent to today, on the admin's date picker; Arrived at, one of the reader's stock locations; courier and docket): an inward move and a `return_restock` layer at the same cost, dated the day they arrived, which keeps the entry and line they were bought on, so they can be returned again. A claim for goods that never came, or the goods check's own pieces, moves no stock, so this answer is greyed for them.
 
 Either way, in one transaction:
 

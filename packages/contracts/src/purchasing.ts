@@ -1081,6 +1081,12 @@ export const PurchaseReturnLine = z.object({
 	taxableINR: PriceINR,
 	taxINR: PriceINR,
 	totalINR: PriceINR,
+	/**
+	 * The cost layers the pieces left when the return was sent, for its undo. Kept as sent on purpose. Absent before
+	 * sending, on a return that moved no stock, and on returns sent before it was kept, which took each line from the one
+	 * layer its entry had made.
+	 */
+	drawn: z.array(z.object({ layerId: Id, quantity: PositiveUnits })).optional(),
 });
 export type PurchaseReturnLine = z.infer<typeof PurchaseReturnLine>;
 

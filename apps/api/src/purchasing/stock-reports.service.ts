@@ -200,9 +200,8 @@ export class StockReportsService {
 				fact,
 				oldest,
 				valuePaise,
-				canReturn: parts.some(
-					({ layer }) => layer.sourceType === 'purchase_invoice' && layer.purchaseInvoiceId,
-				),
+				// Pieces a transfer brought here keep the entry they were bought on, so they can go back too.
+				canReturn: parts.some(({ layer }) => layer.entryLineId),
 			};
 		});
 		const filtered = rows

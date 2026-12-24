@@ -634,6 +634,8 @@ export interface StockLayerRow {
 	sourceNumber: string | null;
 	purchaseInvoiceId: string | null;
 	sourceLineId: string | null;
+	/** The line of `purchaseInvoiceId` the pieces were bought on (core `boughtOnLine`); null with no entry. */
+	entryLineId: string | null;
 	quantityReceived: number;
 	quantityRemaining: number;
 	unitCostINR: number;
@@ -703,6 +705,7 @@ export interface StockReadRepository {
 	): Promise<{ pieces: number; metresTenths: number; low: number; out: number; held: number }>;
 	openLayers(variantIds: readonly string[]): Promise<StockLayerRow[]>;
 	layersOf(variantId: string): Promise<StockLayerRow[]>;
+	/** Every layer the entry's pieces are or were in: the ones it made, and those they were transferred to. */
 	layersForEntry(entryId: string): Promise<StockLayerRow[]>;
 	ledger(filter: {
 		variantId?: string;

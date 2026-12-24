@@ -673,6 +673,7 @@ export class StockService {
 				byName: hold.byId ? (names.get(hold.byId) ?? 'Someone') : null,
 				status: hold.status,
 				overdue: holdOverdue(hold.since, today, settings.heldReminderDays),
+				locationId: hold.locationId ?? null,
 			};
 		});
 		return {

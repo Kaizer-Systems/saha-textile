@@ -164,6 +164,7 @@ describe('stock reports: ageing (i08)', () => {
 		unitCostINR: 100,
 		sourceType: 'purchase_invoice',
 		purchaseInvoiceId: 'pi_1',
+		entryLineId: 'pil_1',
 		...over,
 	});
 
@@ -190,7 +191,13 @@ describe('stock reports: ageing (i08)', () => {
 					}),
 					layer({ variantId: 'v1', receivedAt: '2026-01-01T00:00:00.000Z', quantityRemaining: 0 }),
 					// v2: opening stock, received "tomorrow" (a clock skew): age 0, no supplier to return it to.
-					layer({ variantId: 'v2', receivedAt: '2026-11-25T00:00:00.000Z', sourceType: 'opening_stock' }),
+					layer({
+						variantId: 'v2',
+						receivedAt: '2026-11-25T00:00:00.000Z',
+						sourceType: 'opening_stock',
+						purchaseInvoiceId: null,
+						entryLineId: null,
+					}),
 				],
 				lastSoldOn: async () => new Map([['v1', '2026-11-10']]),
 			},

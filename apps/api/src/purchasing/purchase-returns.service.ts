@@ -29,7 +29,9 @@ import {
 	creditNoteShare,
 	CreditNoteUsedMeanwhileError,
 	describeUnits,
+	drawEntryPieces,
 	entryPaymentStatus,
+	entryPiecesLeft,
 	formatQuantity,
 	formatRupees,
 	freeToReturn,
@@ -88,8 +90,10 @@ const movesStock = (doc: Pick<PurchaseReturn, 'kind' | 'origin'>): boolean =>
 
 /**
  * Purchase returns and their notes (r01–r04). A return always starts from a posted entry, so the
- * cost that comes off is that entry's own cost. Stock leaves when the return is SENT; a short-
- * supply claim and pieces kept out at the goods check never move stock.
+ * cost that comes off is that entry's own cost. The pieces leave from the location they are at now,
+ * out of the cost layers that hold them there, whether the entry or a transfer brought them. Stock
+ * leaves when the return is SENT; a short-supply claim and pieces kept out at the goods check never
+ * move stock.
  */
 @Injectable()
 export class PurchaseReturnsService {
@@ -138,6 +142,19 @@ export class PurchaseReturnsService {
 		return from ? this.places.registrationIdAt({ id: from }) : null;
 	}
 
+	/**
+	 * Whether two locations fall under different GST registrations. The supplier's credit note goes to the GSTIN their
+	 * bill was made out to, which took the input tax: pieces moved to another GSTIN go back there before they are returned.
+	 */
+	private async otherGstin(boughtAt: string | null, here: string | null): Promise<boolean> {
+		if (!boughtAt || !here || boughtAt === here) return false;
+		const [bought, now] = await Promise.all([
+			this.places.registrationIdAt({ id: boughtAt }),
+			this.places.registrationIdAt({ id: here }),
+		]);
+		return bought !== now;
+	}
+
 	private async postedEntry(id: string): Promise<PurchaseEntry> {
 		const entry = await this.entries.findById(id);
 		if (!entry) throw missing('Purchase entry');
@@ -182,7 +199,10 @@ export class PurchaseReturnsService {
 		]);
 		if (holdId && (!hold || hold.status !== 'open'))
 			throw refuse('hold_closed', 'That hold is no longer open.', 'holdId');
-		const here = locationId ?? entry.locationId ?? home;
+		// Held pieces leave from where they are held, everything else from where the entry took it in, unless chosen.
+		const here = locationId ?? hold?.locationId ?? entry.locationId ?? home;
+		const place = { here, home };
+		const otherGstin = await this.otherGstin(entry.locationId ?? home, here);
 		const placed = new Set(split.map((row) => row.variantId));
 		// A variant not yet split by location (stock from before locations) counts as one whole.
 		const atHere = (variantId: string) =>
@@ -211,9 +231,7 @@ export class PurchaseReturnsService {
 					doc.lines.some((row) => row.entryLineId === line.lineId),
 				);
 				const stock = atHere(line.variantId);
-				const layer = layers.find((row) => row.sourceLineId === line.lineId);
-				const remaining = layer?.quantityRemaining ?? 0;
-				const inHere = (layer?.locationId ?? home) === here ? remaining : 0;
+				const left = entryPiecesLeft(layers, line.lineId, place);
 				const verdict = freeToReturn(
 					{
 						entryLineId: line.lineId,
@@ -224,12 +242,13 @@ export class PurchaseReturnsService {
 						onHand: stock.onHand,
 						held: stock.held,
 						reserved: stock.reserved,
-						layerRemaining: inHere,
-						layerElsewhere: remaining - inHere,
+						layerRemaining: left.here,
+						layerElsewhere: left.elsewhere,
+						otherGstin,
 						soldBy: line.soldBy,
 					},
 					kind,
-					hold ? { quantity: hold.quantity } : null,
+					hold ? { quantity: hold.quantity, elsewhere: (hold.locationId ?? home) !== here } : null,
 				);
 				return {
 					entryLineId: line.lineId,
@@ -450,6 +469,7 @@ export class PurchaseReturnsService {
 		if (closed) throw refuse(closed.code, closed.detail);
 		const hold = doc.holdId ? await this.holds.findById(doc.holdId) : null;
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
+		const place = { here: fresh.locationId, home: await this.places.defaultId() };
 		const now = new Date().toISOString();
 		// Owner, 23 Dec 2026 ("Their own series", numbering review N3): the return's own paper is the Purchase return
 		// note, numbered in Settings › Document numbering's Purchase return note series (PR), which the company counts
@@ -481,11 +501,15 @@ export class PurchaseReturnsService {
 									context,
 								)
 							: null;
+					// The layers each line's pieces leave, kept on it so an undo puts them back on exactly those.
+					const drawnBy = new Map<string, NonNullable<PurchaseReturn['lines'][number]['drawn']>>();
 					if (movesStock(doc)) {
 						for (const line of fresh.lines) {
-							const layer = layers.find((row) => row.sourceLineId === line.entryLineId);
-							if (!layer) throw new StockMovementRefusedError(line.variantId);
-							await this.movement.consumeLayer(layer.id, line.quantity, context);
+							const drawn = drawEntryPieces(layers, line.entryLineId, place, line.quantity);
+							if (!drawn) throw new StockMovementRefusedError(line.variantId);
+							for (const part of drawn)
+								await this.movement.consumeLayer(part.layerId, part.quantity, context);
+							drawnBy.set(line.lineId, drawn);
 							const fromHold =
 								hold && hold.variantId === line.variantId ? Math.min(hold.quantity, line.quantity) : 0;
 							await this.movement.move(
@@ -530,6 +554,10 @@ export class PurchaseReturnsService {
 					const supplier = await this.suppliers.findById(doc.supplierId, context);
 					const next: PurchaseReturn = {
 						...fresh,
+						lines: fresh.lines.map((line) => {
+							const drawn = drawnBy.get(line.lineId);
+							return drawn ? { ...line, drawn } : line;
+						}),
 						supplierOnPaper: supplier ? supplierOnPaper(supplier, 'atIssue') : null,
 						status: 'sent',
 						number,

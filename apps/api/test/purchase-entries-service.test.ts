@@ -830,7 +830,9 @@ describe('voiding', () => {
 	const layer = (o: Row = {}) => ({
 		id: 'lay_1',
 		variantId: 'v1',
+		sourceType: 'purchase_invoice',
 		sourceLineId: 'l1',
+		entryLineId: 'l1',
 		quantityReceived: 10,
 		quantityRemaining: 10,
 		...o,
@@ -850,7 +852,10 @@ describe('voiding', () => {
 		).toEqual(['books_closed']);
 		const sold = await setupEntries({
 			entries: [posted()],
-			layers: [layer({ quantityRemaining: 4 }), layer({ id: 'lay_2', sourceLineId: null, variantId: 'v9' })],
+			layers: [
+				layer({ quantityRemaining: 4 }),
+				layer({ id: 'lay_2', sourceLineId: null, entryLineId: null, variantId: 'v9' }),
+			],
 			returns: [
 				{ status: 'sent', kind: 'return_goods', origin: 'manual', lines: [{ entryLineId: 'l1', quantity: 2 }] },
 				{ status: 'sent', kind: 'return_goods', origin: 'manual', lines: [{ entryLineId: 'l1', quantity: 1 }] },
@@ -909,8 +914,22 @@ describe('voiding', () => {
 			orders,
 			layers: [
 				layer(),
-				layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2', quantityRemaining: 0, quantityReceived: 0 }),
-				layer({ id: 'lay_3', variantId: 'v3', sourceLineId: null, quantityRemaining: 2, quantityReceived: 2 }),
+				layer({
+					id: 'lay_2',
+					variantId: 'v2',
+					sourceLineId: 'l2',
+					entryLineId: 'l2',
+					quantityRemaining: 0,
+					quantityReceived: 0,
+				}),
+				layer({
+					id: 'lay_3',
+					variantId: 'v3',
+					sourceLineId: null,
+					entryLineId: null,
+					quantityRemaining: 2,
+					quantityReceived: 2,
+				}),
 			],
 			returns: [
 				{ id: 'pr_d', status: 'draft', kind: 'return_goods', origin: 'goods_check', lines: [] },
@@ -946,7 +965,10 @@ describe('voiding', () => {
 	it('takes the pieces out where they sit: the layer’s location, else where the entry was received (§1)', async () => {
 		const { service, moves } = setupEntries({
 			entries: [posted({ locationId: 'loc_aga' })],
-			layers: [layer({ locationId: 'loc_main' }), layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2' })],
+			layers: [
+				layer({ locationId: 'loc_main' }),
+				layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2', entryLineId: 'l2' }),
+			],
 		});
 		await service.void('pe_1', reason, 'adm_b');
 		expect(moves.filter((m) => 'quantityDelta' in m).map((m) => m['locationId'])).toEqual(['loc_main', 'loc_aga']);

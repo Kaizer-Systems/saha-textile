@@ -34,6 +34,7 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	addDays,
+	boughtOnLine,
 	branchInvoice,
 	defaultStockLocation,
 	dispatchBlockers,
@@ -123,7 +124,10 @@ export class TransfersService implements OnModuleInit {
 		@Inject(STOCK_MOVEMENT)
 		private readonly stock: Pick<StockMovementPort, 'move' | 'locationStock' | 'consumeLayer'>,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY)
-		private readonly layers: Pick<InventoryCostLayerRepository, 'listOpenLayers' | 'createLayer' | 'releaseFifo'>,
+		private readonly layers: Pick<
+			InventoryCostLayerRepository,
+			'listOpenLayers' | 'layersByIds' | 'createLayer' | 'releaseFifo'
+		>,
 		@Inject(STOCK_READ_REPOSITORY) private readonly items: Pick<StockReadRepository, 'items' | 'list'>,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: Pick<StockHoldRepository, 'save'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -1143,6 +1147,13 @@ export class TransfersService implements OnModuleInit {
 			let arrivedPaise = 0;
 			let short = false;
 			const hsnNow = await this.hsnNow(transfer);
+			// The layers the pieces left, for the purchase entry and line each was bought on. Copied to the layers made here
+			// and kept as they are on purpose: a posted entry's lines never change, so the copy can't fall behind.
+			const left = await this.layers.layersByIds(
+				transfer.lines.flatMap((line) => line.drawn.map((part) => part.layerId)),
+				context,
+			);
+			const bought = new Map(left.map((layer) => [layer.id, boughtOnLine(layer)]));
 			for (const line of transfer.lines) {
 				const count = counted.get(line.lineId);
 				if (!count) throw refuse(`transfer_count_missing:${line.sku}`);
@@ -1163,7 +1174,8 @@ export class TransfersService implements OnModuleInit {
 						{
 							id: `layer_${randomUUID()}`,
 							variantId: line.variantId,
-							purchaseInvoiceId: null,
+							purchaseInvoiceId: bought.get(part.layerId)?.purchaseInvoiceId ?? null,
+							entryLineId: bought.get(part.layerId)?.entryLineId ?? null,
 							sourceType: 'transfer',
 							sourceLineId: line.lineId,
 							sourceNumber: transfer.number,

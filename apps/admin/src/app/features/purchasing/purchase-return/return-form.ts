@@ -87,6 +87,8 @@ export class ReturnForm {
 	readonly existing = signal<PurchaseReturn | null>(null);
 	readonly entry = signal<PurchaseEntry | null>(null);
 	readonly holdId = signal<string | null>(this.route.snapshot.queryParamMap.get('hold'));
+	/** Where the held pieces are, from Held pieces: they can only leave from there. */
+	private readonly heldAt = this.route.snapshot.queryParamMap.get('location');
 	readonly reason = signal<PurchaseReturnReason>('quality_after_accepting');
 	readonly note = signal('');
 	readonly photos = signal<Array<{ assetId: string; name: string }>>([]);
@@ -200,14 +202,14 @@ export class ReturnForm {
 	}
 
 	/**
-	 * Loads the entry and what each of its lines can still give back from Sent from: the draft's, else the entry's
-	 * Received at (else the reader's first location).
+	 * Loads the entry and what each of its lines can still give back from Sent from: the draft's, else where the pieces
+	 * are held, else the entry's Received at (else the reader's first location).
 	 */
 	async useEntry(entryId: string, doc: PurchaseReturn | null = null): Promise<void> {
 		try {
 			const entry = await firstValueFrom(this.gateway.entry(entryId));
 			const kept = this.entry()?.id === entryId ? this.locationId() : '';
-			const from = kept || doc?.locationId || entry.locationId || '';
+			const from = kept || doc?.locationId || this.heldAt || entry.locationId || '';
 			const locationId = this.places.pick(from) || from;
 			const lines = await firstValueFrom(
 				this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null, locationId || null),

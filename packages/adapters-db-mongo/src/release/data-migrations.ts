@@ -16,6 +16,7 @@ import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start'
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { fillInvoiceCreditDueDays } from '../migrations/invoice-credit-due-days';
 import { keepLastPricesPaid } from '../migrations/last-prices-paid';
+import { linkTransferredPieces } from '../migrations/transferred-pieces-entry';
 import { remakeInsightsRows } from '../migrations/insights-credit-rows';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
@@ -710,6 +711,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Purchases (24 Dec 2026): the price before GST of a bill’s line was worked out and never kept, so the last cost of every item read ₹0: the warning that a bill is dearer than last time never came, and a draft order made from the re-order list was priced ₹0. This step gives each entry’s line that price from its own taxable value and quantity, empties the ₹0 that stood for "not known" on entries and orders, and leaves a draft order’s line priced at that ₹0 for a person to price. A sent order keeps the price it went out with. No total, cost into stock, voucher or month changes. Safe to run twice: a line that has its price is left alone',
 		half: 'expand',
 		up: () => keepLastPricesPaid(),
+	},
+	{
+		id: '0112-transferred-pieces-entry',
+		description:
+			'Stock transfers (24 Dec 2026): receiving a transfer made cost layers that no longer said which purchase entry the pieces were bought on, so pieces moved between two locations could not go back to their supplier. Each such layer takes the entry and line of the layer its pieces left, worked out from the transfer itself; two that can not be told apart stay as they are and are named. Safe to run twice',
+		half: 'expand',
+		up: () => linkTransferredPieces(),
 	},
 	{
 		id: '0113-recurring-entries-that-stood-still',

@@ -5,7 +5,8 @@ import type { SearchOutboxRepository } from '@saha-textile/core-domain';
  *
  * `required` decides whether a failure answers 503. Search is reported but not required: the
  * shop lists from Mongo when it is down, so pulling the API out of service would turn a degraded
- * shop into a dead one. A search that is down reads `degraded`, and a deploy accepts that.
+ * shop into a dead one. A search that is down reads `degraded`, and a deploy accepts that. A provider
+ * that refuses our sign-in (PayPal) is reported the same way (`ProviderSignIns`).
  */
 export interface ReadinessProbe {
 	name: string;
@@ -30,6 +31,7 @@ export function readinessProbes(
 	queue: { isReachable(): Promise<boolean> },
 	search: { indexStatus(): Promise<{ up: boolean; detail: string }> },
 	outbox: Pick<SearchOutboxRepository, 'stats' | 'lastCheck'> | null = null,
+	providers: readonly ReadinessProbe[] = [],
 ): ReadinessProbe[] {
 	return [
 		{
@@ -48,5 +50,6 @@ export function readinessProbes(
 				return { up: status.up, detail: `${status.detail}${summary}` };
 			},
 		},
+		...providers,
 	];
 }

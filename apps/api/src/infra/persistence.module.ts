@@ -196,7 +196,8 @@ import { FollowedStockMovement } from './followed-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
 import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
-import { buildInrPaymentGateway } from './payment-gateway-factory';
+import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
+import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
 import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
@@ -763,9 +764,23 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: SEARCH_OUTBOX, useClass: MongoSearchOutboxRepository },
 		{
 			provide: READINESS_PROBES,
-			useFactory: readinessProbes,
-			inject: [MEDIA_JOB_QUEUE, SEARCH_PORT, SEARCH_OUTBOX],
+			// PayPal has a line only where it is on, so an environment without its keys reads no line about it.
+			useFactory: (
+				queue: BullMqMediaJobQueue,
+				search: Parameters<typeof readinessProbes>[1],
+				outbox: MongoSearchOutboxRepository,
+				signIns: ProviderSignIns,
+				config: AppConfig,
+			) =>
+				readinessProbes(
+					queue,
+					search,
+					outbox,
+					payPalConfigOf(config).configured ? [signIns.probe(PAYPAL_SIGN_IN)] : [],
+				),
+			inject: [MEDIA_JOB_QUEUE, SEARCH_PORT, SEARCH_OUTBOX, ProviderSignIns, APP_CONFIG],
 		},
+		{ provide: ProviderSignIns, useFactory: () => new ProviderSignIns() },
 		{
 			provide: MEDIA_JOB_QUEUE,
 			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis),
@@ -832,6 +847,7 @@ import { LanguageStore } from '../languages/language-store';
 		BUNDLE_READER,
 		LISTING_PORT,
 		READINESS_PROBES,
+		ProviderSignIns,
 		SEARCH_PORT,
 		ADDON_TEMPLATE_REPOSITORY,
 		ATTRIBUTE_DEFINITION_REPOSITORY,

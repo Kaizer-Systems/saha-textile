@@ -352,6 +352,16 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/infra/provider-sign-ins.ts",
+			"line": 28,
+			"rule": "service-state",
+			"symbol": "ProviderSignIns.last",
+			"text": "private readonly last = new Map<string, SignInOutcome>();",
+			"fix": "F-SIGNAL",
+			"reason": "how a provider answered this copy's own last sign-in, shown on this copy's own /health/ready; every copy signs in for itself, so another copy's answer would be wrong here; nothing decides by it",
+			"acceptedBy": "proposed 24 Dec 2026, waiting for the lead"
+		},
+		{
 			"file": "apps/api/src/infra/structured-logger.ts",
 			"line": 55,
 			"rule": "service-state",

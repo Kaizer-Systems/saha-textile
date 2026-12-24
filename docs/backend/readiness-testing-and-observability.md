@@ -30,13 +30,15 @@ This page describes the API's health endpoints, logging, metrics and test layers
 
 ## Health endpoints
 
-| Probe           | Question                           | Dependencies                         | Deployment action                    |
-| --------------- | ---------------------------------- | ------------------------------------ | ------------------------------------ |
-| `/health/live`  | Is the process running?            | None                                 | Restart only when failing            |
-| `/health/ready` | Can this instance receive traffic? | MongoDB, Redis; search reported only | Remove from traffic, block promotion |
-| `/health`       | Alias of `/health/live`            | None                                 | Prefer `/health/live`                |
+| Probe           | Question                           | Dependencies                                    | Deployment action                    |
+| --------------- | ---------------------------------- | ----------------------------------------------- | ------------------------------------ |
+| `/health/live`  | Is the process running?            | None                                            | Restart only when failing            |
+| `/health/ready` | Can this instance receive traffic? | MongoDB, Redis; search and PayPal reported only | Remove from traffic, block promotion |
+| `/health`       | Alias of `/health/live`            | None                                            | Prefer `/health/live`                |
 
 A MongoDB or Redis outage does not stop the process. `/health/ready` returns `503` while it lasts, so an orchestrator does not restart healthy containers. A search outage shows in the reply but does not return `503`, because the shop lists from MongoDB without it. A deploy, however, waits for search to be up. A copy that is told to stop answers `503` with `{ "status": "draining" }` from the first moment of the stop ([Many copies of the API](./many-copies.md#ready-then-drain)).
+
+Where PayPal is on, the reply has a `paypal` line with how PayPal answered this copy's last sign-in: `up` with "not signed in yet" or "signed in", or `degraded` when PayPal refused the keys (with the names of the settings to check) or did not answer. It never fails the check: the shop sells without PayPal, and the copy's next PayPal call signs in again. The check asks PayPal nothing itself. `ProviderSignIns` keeps the line and writes each failed sign-in to the log.
 
 Health output never contains credentials, connection strings, network details, provider responses or stack traces.
 

@@ -601,7 +601,7 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 	});
 
 	it.each([
-		[401, 'rejected'],
+		[403, 'rejected'],
 		[503, 'unavailable'],
 	])('classifies an invoice REST response with HTTP %s', async (status, failure) => {
 		const fetch = vi
@@ -609,6 +609,30 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 			.mockResolvedValueOnce(Response.json({ access_token: 'test' }))
 			.mockResolvedValueOnce(new Response(null, { status }));
 		await expect(gateway({}, {}, fetch).fetchPaymentRequestStatus('INV1')).rejects.toMatchObject({ failure });
+	});
+
+	it('signs in again once when PayPal no longer takes the token, and never uses that token again', async () => {
+		const signIns: string[] = [];
+		const used: string[] = [];
+		let answer = (token: string): Response =>
+			token === 'first' ? new Response(null, { status: 401 }) : Response.json({ status: 'SENT' });
+		const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+			if (String(url).endsWith('/v1/oauth2/token')) {
+				signIns.push(['first', 'second', 'third'][signIns.length] as string);
+				return Response.json({ access_token: signIns.at(-1), expires_in: 3600 });
+			}
+			const token = String((init?.headers as Record<string, string>)['authorization']).slice('Bearer '.length);
+			used.push(token);
+			return answer(token);
+		});
+		const invoices = gateway({}, {}, fetch as typeof globalThis.fetch);
+		await expect(invoices.fetchPaymentRequestStatus('INV1')).resolves.toMatchObject({ state: 'open' });
+		await expect(invoices.fetchPaymentRequestStatus('INV1')).resolves.toMatchObject({ state: 'open' });
+		expect(used).toEqual(['first', 'second', 'second']);
+		// Refused with a fresh token too: the call fails, and asks PayPal no third time.
+		answer = () => new Response(null, { status: 401 });
+		await expect(invoices.fetchPaymentRequestStatus('INV1')).rejects.toMatchObject({ failure: 'rejected' });
+		expect(used).toEqual(['first', 'second', 'second', 'second', 'third']);
 	});
 
 	it('distinguishes a failed invoice request from an unreadable response', async () => {

@@ -241,7 +241,7 @@ const requestPaths: RequestPath[] = [
 		path: '/health/ready',
 		summary: 'Tell a running process apart from one that can serve requests.',
 		current:
-			'`/health/live` checks nothing external. `/health/ready` checks MongoDB and Redis and answers 503 when either is down. It reports search as `degraded` and stays ready, because listings fall back to MongoDB. `/health` is an alias of `/health/live`.',
+			'`/health/live` checks nothing external. `/health/ready` checks MongoDB and Redis and answers 503 when either is down. It reports search, and a sign-in PayPal refused, as `degraded` and stays ready, because listings fall back to MongoDB and the shop sells without PayPal. `/health` is an alias of `/health/live`.',
 		target: 'Readiness fails for every dependency the API cannot serve without, reports the optional ones, and exposes no secrets.',
 		verify: 'Stop each dependency in turn. Confirm that liveness still answers, readiness answers 503 with a sanitized list when MongoDB or Redis is down, and a deployment health check blocks promotion.',
 		layers: [

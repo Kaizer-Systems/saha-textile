@@ -243,6 +243,9 @@ Settings › Test still signs in afresh for the provider, so the keys themselves
 there are no automatic paths and nothing to share; scripts that build an adapter without the share keep the session in
 that instance.
 
+Providers that let every copy hold a token of its own (PayPal, Google for the mailboxes) need no share: each copy signs in
+for itself and keeps its token in memory (`KeptSignIns` in core-domain). A failed sign-in is never kept, on either path.
+
 ## MongoDB members
 
 One member is `MONGODB_HOST` and `MONGODB_PORT`, connected directly. When the layout lists the replica set's

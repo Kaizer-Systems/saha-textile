@@ -182,7 +182,7 @@ Refunds follow the gateways' rules: never more than is left to refund, CCAvenue 
 
 PayPal's orders, captures and refunds go through `@paypal/paypal-server-sdk`, which signs in on its own; webhook checks, disputes and invoices use the adapter's own sign-in. Both reach the simulator, and its log names which (`client`). A fault with `client: 'sdk'` on `token` fails or hangs the SDK's own sign-in only.
 
-The SDK client keeps a refused sign-in: after one, the next payment fails at once without PayPal being asked, and only a new SDK client (a restarted server) signs in again. `test/paypal-sdk.test.ts` pins that behaviour, and its `it.fails` case states the behaviour wanted instead: the next payment signs in again and works without a restart.
+The SDK on its own keeps a refused sign-in and fails every later call without asking PayPal again. The adapter hands it every token instead, and `test/paypal-sdk.test.ts` proves the result: after one failed sign-in the next payment signs in again and works without a restart, payments at the same moment share one sign-in, and a token PayPal ends early is replaced. Run it before changing the SDK's version.
 
 ## The Contact Us mailbox (Gmail)
 

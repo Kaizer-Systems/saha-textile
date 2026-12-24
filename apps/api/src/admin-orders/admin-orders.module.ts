@@ -11,6 +11,7 @@ import { EDocsModule } from '../edocs/edocs.module';
 import { GeoModule } from '../geo/geo.module';
 import { APP_CONFIG } from '../config/app-config';
 import { buildCheckoutGateways, buildPaymentRequestPorts } from '../infra/payment-gateway-factory';
+import { ProviderSignIns } from '../infra/provider-sign-ins';
 import {
 	CHECKOUT_GATEWAYS,
 	EINVOICE_PORT,
@@ -114,7 +115,11 @@ import { PaymentRequestsService } from './payment-requests.service';
 		// Freezes on every line sold whether it can be returned; the shop's checkout and the counter use it too.
 		ReturnableAtSale,
 		OrderNoticesService,
-		{ provide: CHECKOUT_GATEWAYS, useFactory: buildCheckoutGateways, inject: [APP_CONFIG, INR_PAYMENT_GATEWAY] },
+		{
+			provide: CHECKOUT_GATEWAYS,
+			useFactory: buildCheckoutGateways,
+			inject: [APP_CONFIG, INR_PAYMENT_GATEWAY, ProviderSignIns],
+		},
 		{ provide: PAYMENT_REQUEST_PORTS, useFactory: buildPaymentRequestPorts, inject: [CHECKOUT_GATEWAYS] },
 		// No e-invoice or e-way bill integration yet: Raise falls back to typing the details by hand.
 		{ provide: EINVOICE_PORT, inject: [EDocsOrderBridge], useFactory: eInvoicePortFrom },

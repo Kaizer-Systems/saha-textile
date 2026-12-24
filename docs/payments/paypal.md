@@ -32,7 +32,7 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 
 ## 2. Endpoints we use
 
-`PayPalGateway` in `packages/adapters-payments/src/paypal` implements `PaymentGatewayPort` and `PaymentRequestPort`. Orders go through `@paypal/paypal-server-sdk` 2.5.0; invoicing, webhook checks and the access token go over REST, because the SDK doesn't cover them.
+`PayPalGateway` in `packages/adapters-payments/src/paypal` implements `PaymentGatewayPort` and `PaymentRequestPort`. Orders, captures and refunds go through `@paypal/paypal-server-sdk` 2.5.0; invoicing, webhook checks and disputes go over REST, because the SDK doesn't cover them.
 
 | Purpose                   | PayPal call                                                                                                  | Used by                                                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
@@ -43,8 +43,10 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 | Payment request           | `POST /v2/invoicing/invoices`, then `…/{id}/send`                                                            | **Request online payment** in another currency (admin)      |
 | Read or cancel a request  | `GET /v2/invoicing/invoices/{id}`, `POST …/{id}/cancel`                                                      | **Check payment status**, a request replaced or cancelled   |
 | Check a webhook           | `POST /v1/notifications/verify-webhook-signature`                                                            | `POST /payments/paypal/webhook`                             |
-| Access token              | `POST /v1/oauth2/token`                                                                                      | Every call                                                  |
+| Sign in                   | `POST /v1/oauth2/token`                                                                                      | Every call, from a kept token while it lasts                |
 
+- **Sign-in.** The SDK and the REST calls each keep a token of their own in the server copy's memory, through `KeptSignIns` in core-domain. Calls at the same moment share one sign-in. A failed sign-in fails the calls that waited for it and is never kept: the next call signs in again. A call answered 401 signs in again and is made once more. The SDK gets its token from the adapter (`oAuthTokenProvider`), because on its own it would keep a failed one until a restart.
+- **When PayPal refuses the keys** (400, 401 or 403 on the sign-in), the API writes one error line in the log naming the settings to check, never their values, and `/health/ready` reports `paypal` as `degraded` until a sign-in works ([Readiness](../backend/readiness-testing-and-observability.md#health-endpoints)).
 - **Capture is idempotent** by our attempt id, so the return page, **Check payment status** and the sweep can all finish an approved payment without capturing twice.
 - **PayPal's own figures** (gross, fee, net, rupees received and its exchange rate) come from the capture's `seller_receivable_breakdown` and are kept on the payment for the books only. Prices never learn from them.
 - **Payment requests** are PayPal invoices, which PayPal emails itself. PayPal sends no SMS and its wording is its own; the order page's **Send as SMS** and **Send as email** send our own messages instead.

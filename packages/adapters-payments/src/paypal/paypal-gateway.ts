@@ -8,13 +8,16 @@ import {
 	PaymentsController,
 	PaypalExperienceUserAction,
 	type CapturedPayment,
+	type OAuthToken,
 	type Order as PayPalOrder,
 } from '@paypal/paypal-server-sdk';
 import {
+	KeptSignIns,
 	PaymentGatewayError,
 	type CreatedPaymentRequest,
 	type CreatePaymentInput,
 	type CreatePaymentRequestInput,
+	type KeptSession,
 	type PaymentGatewayPort,
 	type PaymentIntent,
 	type PaymentReport,
@@ -26,6 +29,7 @@ import {
 	type RefundInput,
 	type RefundRecord,
 	type RefundResult,
+	type SignInOutcome,
 } from '@saha-textile/core-domain';
 
 import type { PayPalConfig } from './paypal-config';
@@ -87,7 +91,35 @@ export interface PayPalGatewayOptions {
 	timeoutMs?: number;
 	orders?: PayPalOrdersApi;
 	payments?: PayPalPaymentsApi;
+	/** Told how PayPal answered each sign-in, for the log and the health check (a status, never a key or a token). */
+	onSignIn?: (outcome: SignInOutcome) => void;
 }
+
+/**
+ * A sign-in made by the SDK, with the token as the SDK reads it. The SDK holds this very object until it has ended, so
+ * ending a replaced or refused one makes the SDK ask for the kept one.
+ */
+interface SdkSession extends KeptSession {
+	readonly sdkToken: OAuthToken;
+}
+
+/** A session is renewed this long before PayPal ends it. */
+const SIGN_IN_MARGIN_MS = 60_000;
+/** The answers that say PayPal does not take the keys; any other error is PayPal's own trouble, or too many calls. */
+const REFUSED_SIGN_IN: ReadonlySet<number> = new Set([400, 401, 403]);
+/** How long a token counts as good when PayPal names no end. */
+const DEFAULT_TOKEN_SECONDS = 300;
+/** The one PayPal account an adapter signs in to: the key its kept sign-ins are under. */
+const ACCOUNT = 'paypal';
+
+/** A token that ended long ago: the SDK refuses to call with it and asks for another one the next time. */
+const endedToken = (): OAuthToken => ({ accessToken: '', tokenType: 'Bearer', expiry: BigInt(0) });
+
+/** The HTTP status an SDK or sign-in error carries; null for a call with no answer. */
+const statusOf = (error: unknown): number | null => {
+	const status = (error as { statusCode?: unknown } | null)?.statusCode;
+	return typeof status === 'number' ? status : null;
+};
 
 /** Minor units to PayPal's decimal string (launch currencies all have two decimals). */
 export const paypalValue = (minor: number): string => (minor / 100).toFixed(2);
@@ -137,13 +169,21 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 	readonly #timeoutMs: number;
 	readonly #orders: PayPalOrdersApi;
 	readonly #payments: PayPalPaymentsApi;
-	#token: { value: string; expiresAt: number } | null = null;
+	readonly #onSignIn: (outcome: SignInOutcome) => void;
+	/** The adapter's own sign-in, for the REST calls the SDK does not cover. */
+	readonly #restSignIn = new KeptSignIns();
+	/** The SDK's sign-in: made by the SDK, kept here (see `#sdkSession`). */
+	readonly #sdkSignIn = new KeptSignIns<SdkSession>();
+	/** Null when the controllers were handed in: they bring their own sign-in. */
+	readonly #client: Client | null;
 
 	constructor(options: PayPalGatewayOptions) {
 		this.#config = options.config;
 		this.#fetch = options.fetch ?? fetch;
 		this.#timeoutMs = options.timeoutMs ?? 15_000;
+		this.#onSignIn = options.onSignIn ?? (() => undefined);
 		if (options.orders && options.payments) {
+			this.#client = null;
 			this.#orders = options.orders;
 			this.#payments = options.payments;
 		} else {
@@ -151,10 +191,19 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 				clientCredentialsAuthCredentials: {
 					oAuthClientId: this.#config.clientId,
 					oAuthClientSecret: this.#config.clientSecret,
+					// The SDK keeps the promise of its last token: one that rejects would fail every later call, without
+					// PayPal being asked again, until a restart. So this one always resolves; a failed sign-in gives a token
+					// that has ended, which the SDK refuses for this call and replaces on the next.
+					oAuthTokenProvider: () =>
+						this.#sdkSession().then(
+							(session) => session.sdkToken,
+							() => endedToken(),
+						),
 				},
 				environment: this.#config.environment === 'live' ? Environment.Production : Environment.Sandbox,
 				timeout: this.#timeoutMs,
 			});
+			this.#client = client;
 			this.#orders = options.orders ?? (new OrdersController(client) as unknown as PayPalOrdersApi);
 			this.#payments = options.payments ?? (new PaymentsController(client) as unknown as PayPalPaymentsApi);
 		}
@@ -295,15 +344,17 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 	/** Refunds a capture; our refund reference is PayPal's request id, so a retry can't refund twice. */
 	async refundPayment(input: RefundInput): Promise<RefundResult> {
 		try {
-			const { result } = await this.#payments.refundCapturedPayment({
-				captureId: input.gatewayReference,
-				paypalRequestId: input.refundReference,
-				// Our reference travels as the refund's custom id too, so `fetchRefunds` can name our own refunds.
-				body: {
-					amount: { currencyCode: input.currency, value: paypalValue(input.amountMinor) },
-					customId: input.refundReference,
-				},
-			});
+			const { result } = await this.#sdk(() =>
+				this.#payments.refundCapturedPayment({
+					captureId: input.gatewayReference,
+					paypalRequestId: input.refundReference,
+					// Our reference travels as the refund's custom id too, so `fetchRefunds` can name our own refunds.
+					body: {
+						amount: { currencyCode: input.currency, value: paypalValue(input.amountMinor) },
+						customId: input.refundReference,
+					},
+				}),
+			);
 			return {
 				outcome: 'accepted',
 				refundReference: input.refundReference,
@@ -312,7 +363,7 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 				auditRecord: { refund_id: result.id ?? '', status: result.status ?? '' },
 			};
 		} catch (error) {
-			const status = (error as { statusCode?: number }).statusCode;
+			const status = statusOf(error);
 			if (status === 422 || status === 400) {
 				return {
 					outcome: 'refused',
@@ -336,10 +387,12 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 	async fetchRefunds(gatewayReference: string): Promise<RefundRecord[]> {
 		let orderId: string | undefined;
 		try {
-			const { result } = await this.#payments.getCapturedPayment({ captureId: gatewayReference });
+			const { result } = await this.#sdk(() =>
+				this.#payments.getCapturedPayment({ captureId: gatewayReference }),
+			);
 			orderId = result.supplementaryData?.relatedIds?.orderId;
 		} catch (error) {
-			if ((error as { statusCode?: number }).statusCode !== 404)
+			if (statusOf(error) !== 404)
 				throw new PaymentGatewayError('unavailable', 'PayPal did not answer about the payment');
 			orderId = gatewayReference;
 		}
@@ -519,17 +572,73 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 
 	async #call<T>(work: () => Promise<{ result: T }>): Promise<T> {
 		try {
-			return (await work()).result;
+			return (await this.#sdk(work)).result;
 		} catch (error) {
-			const status = (error as { statusCode?: number }).statusCode;
+			if (error instanceof PaymentGatewayError) throw error;
+			const status = statusOf(error);
 			if (status && status >= 400 && status < 500)
 				throw new PaymentGatewayError('rejected', `PayPal refused the call (${status})`);
 			throw new PaymentGatewayError('unavailable', 'PayPal did not answer');
 		}
 	}
 
-	async #accessToken(): Promise<string> {
-		if (this.#token && this.#token.expiresAt > Date.now() + 60_000) return this.#token.value;
+	/**
+	 * One SDK call, signed in first: a sign-in that fails is told apart from a call that fails, and the call is not made.
+	 * A call answered 401 did nothing at PayPal, whose token had ended early: it signs in again and is made once more.
+	 */
+	async #sdk<R>(work: () => Promise<R>): Promise<R> {
+		if (!this.#client) return work();
+		const session = await this.#sdkSession();
+		try {
+			return await work();
+		} catch (error) {
+			if (statusOf(error) !== 401) throw error;
+			session.sdkToken.expiry = BigInt(0);
+			await this.#sdkSession(session.token);
+			return work();
+		}
+	}
+
+	/** The SDK's own sign-in (through its token manager), kept and shared like every other one. */
+	#sdkSession(stale?: string): Promise<SdkSession> {
+		return this.#sdkSignIn.get(
+			ACCOUNT,
+			async (former) => {
+				let token: OAuthToken;
+				try {
+					token = await (this.#client as Client).clientCredentialsAuthManager.fetchToken();
+				} catch (error) {
+					throw this.#signInFailed(statusOf(error));
+				}
+				if (former) former.sdkToken.expiry = BigInt(0);
+				this.#onSignIn({ result: 'signedIn' });
+				const seconds = Number(token.expiresIn ?? DEFAULT_TOKEN_SECONDS);
+				return { token: token.accessToken, expiresAt: Date.now() + seconds * 1000, sdkToken: token };
+			},
+			{ marginMs: SIGN_IN_MARGIN_MS, ...(stale === undefined ? {} : { stale }) },
+		);
+	}
+
+	/** Tells how a sign-in failed, and the error its callers get: refused (the keys) or no usable answer. */
+	#signInFailed(status: number | null): PaymentGatewayError {
+		const refused = status !== null && REFUSED_SIGN_IN.has(status);
+		this.#onSignIn({ result: refused ? 'refused' : 'unavailable', status });
+		return refused
+			? new PaymentGatewayError('rejected', `PayPal sign-in refused (${status})`)
+			: new PaymentGatewayError(
+					'unavailable',
+					status === null ? 'PayPal sign-in did not answer' : `PayPal sign-in failed (${status})`,
+				);
+	}
+
+	#accessToken(stale?: string): Promise<KeptSession> {
+		return this.#restSignIn.get(ACCOUNT, () => this.#signIn(), {
+			marginMs: SIGN_IN_MARGIN_MS,
+			...(stale === undefined ? {} : { stale }),
+		});
+	}
+
+	async #signIn(): Promise<KeptSession> {
 		let response: Response;
 		try {
 			response = await this.#fetch(`${this.#config.apiBase}/v1/oauth2/token`, {
@@ -542,32 +651,27 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 				signal: AbortSignal.timeout(this.#timeoutMs),
 			});
 		} catch {
-			throw new PaymentGatewayError('unavailable', 'PayPal sign-in did not answer');
+			throw this.#signInFailed(null);
 		}
-		if (!response.ok) throw new PaymentGatewayError('rejected', `PayPal sign-in refused (${response.status})`);
-		const body = (await response.json()) as { access_token?: string; expires_in?: number };
-		if (!body.access_token) throw new PaymentGatewayError('unreadable', 'PayPal sign-in answer could not be read');
-		this.#token = { value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 300) * 1000 };
-		return this.#token.value;
+		if (!response.ok) throw this.#signInFailed(response.status);
+		const body = (await response.json().catch(() => ({}))) as { access_token?: string; expires_in?: number };
+		if (!body.access_token) {
+			this.#onSignIn({ result: 'unavailable', status: response.status });
+			throw new PaymentGatewayError('unreadable', 'PayPal sign-in answer could not be read');
+		}
+		this.#onSignIn({ result: 'signedIn' });
+		return {
+			token: body.access_token,
+			expiresAt: Date.now() + (body.expires_in ?? DEFAULT_TOKEN_SECONDS) * 1000,
+		};
 	}
 
 	async #rest<T = Record<string, unknown>>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-		const token = await this.#accessToken();
-		let response: Response;
-		try {
-			response = await this.#fetch(`${this.#config.apiBase}${path}`, {
-				method,
-				headers: {
-					authorization: `Bearer ${token}`,
-					'content-type': 'application/json',
-					prefer: 'return=representation',
-				},
-				body: body === undefined ? undefined : isRawBody(body) ? body.raw : JSON.stringify(body),
-				signal: AbortSignal.timeout(this.#timeoutMs),
-			});
-		} catch {
-			throw new PaymentGatewayError('unavailable', 'PayPal did not answer');
-		}
+		const { token } = await this.#accessToken();
+		let response = await this.#send(token, method, path, body);
+		// As in `#sdk`: a 401 did nothing at PayPal, so the call signs in again and is made once more.
+		if (response.status === 401)
+			response = await this.#send((await this.#accessToken(token)).token, method, path, body);
 		if (!response.ok) {
 			// PayPal's own reason (DUPLICATE_INVOICE_NUMBER, INVALID_PARAMETER_VALUE…), never its whole answer.
 			const code = paypalIssue(await response.text().catch(() => ''));
@@ -582,6 +686,23 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 			return (text ? JSON.parse(text) : {}) as T;
 		} catch {
 			throw new PaymentGatewayError('unreadable', 'PayPal answer could not be read');
+		}
+	}
+
+	async #send(token: string, method: 'GET' | 'POST', path: string, body: unknown): Promise<Response> {
+		try {
+			return await this.#fetch(`${this.#config.apiBase}${path}`, {
+				method,
+				headers: {
+					authorization: `Bearer ${token}`,
+					'content-type': 'application/json',
+					prefer: 'return=representation',
+				},
+				body: body === undefined ? undefined : isRawBody(body) ? body.raw : JSON.stringify(body),
+				signal: AbortSignal.timeout(this.#timeoutMs),
+			});
+		} catch {
+			throw new PaymentGatewayError('unavailable', 'PayPal did not answer');
 		}
 	}
 }

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { SignInOutcome } from '@saha-textile/core-domain';
+
 import type { RunningSimulator } from '../src/index.ts';
 import type { LogEntry } from '../src/state.ts';
 import { control, PAYPAL_PAGES, simulatorWithAdapters } from './support.ts';
@@ -100,38 +102,74 @@ describe('PayPal’s server SDK on the simulator', () => {
 		await expect.poll(() => calls(simulator), { timeout: 4_000 }).toEqual(['token sdk asked']);
 	});
 
-	// Audit 2 L-12, open: the SDK keeps its first failed sign-in and fails every later call at once, without asking PayPal
-	// again, until the server restarts. This states what must hold once it is fixed, and fails today (`it.fails`); the
-	// fix turns it into a plain `it`.
-	it.fails(
-		'L-12: after one failed sign-in, the next payment signs in again and works without a restart',
-		async () => {
-			const { simulator, paypal } = await setUp();
-			await control(simulator, '/simulator/faults', {
-				gateway: 'paypal',
-				operation: 'token',
-				client: 'sdk',
-				status: 503,
-			});
-			await expect(pay(paypal, 'ST-SDK-4')).rejects.toMatchObject({ failure: 'unavailable' });
-			await expect(pay(paypal, 'ST-SDK-5')).resolves.toMatchObject({ attemptId: 'ST-SDK-5' });
-			expect(calls(simulator)).toEqual(['token sdk refused 503', 'token sdk asked', 'createOrder sdk']);
-		},
-	);
-
-	it('shows L-12 today: the failed sign-in is kept, and the next payment fails without PayPal being asked', async () => {
-		const { simulator, paypal, newPayPal } = await setUp();
+	it('signs in again after one failed sign-in: the next payment works without a restart', async () => {
+		const { simulator, paypal } = await setUp();
 		await control(simulator, '/simulator/faults', {
 			gateway: 'paypal',
 			operation: 'token',
 			client: 'sdk',
 			status: 503,
 		});
-		await expect(pay(paypal, 'ST-SDK-6')).rejects.toMatchObject({ failure: 'unavailable' });
-		await expect(pay(paypal, 'ST-SDK-7')).rejects.toMatchObject({ failure: 'unavailable' });
-		expect(calls(simulator)).toEqual(['token sdk refused 503']);
-		// A new SDK client (a restarted server) signs in again.
-		await expect(pay(newPayPal(), 'ST-SDK-8')).resolves.toMatchObject({ attemptId: 'ST-SDK-8' });
+		await expect(pay(paypal, 'ST-SDK-4')).rejects.toMatchObject({ failure: 'unavailable' });
+		await expect(pay(paypal, 'ST-SDK-5')).resolves.toMatchObject({ attemptId: 'ST-SDK-5' });
 		expect(calls(simulator)).toEqual(['token sdk refused 503', 'token sdk asked', 'createOrder sdk']);
+	});
+
+	it('shares one sign-in between payments made at the same moment, its failure too', async () => {
+		const { simulator, paypal } = await setUp();
+		await control(simulator, '/simulator/faults', {
+			gateway: 'paypal',
+			operation: 'token',
+			client: 'sdk',
+			status: 503,
+			delayMs: 50,
+		});
+		const crowd = (name: string) =>
+			Promise.allSettled([1, 2, 3, 4, 5].map((n) => pay(paypal, `ST-SDK-${name}-${n}`)));
+		expect((await crowd('A')).map((payment) => payment.status)).toEqual(Array(5).fill('rejected'));
+		expect(calls(simulator)).toEqual(['token sdk refused 503']);
+		expect((await crowd('B')).map((payment) => payment.status)).toEqual(Array(5).fill('fulfilled'));
+		expect(calls(simulator)).toEqual([
+			'token sdk refused 503',
+			'token sdk asked',
+			...Array(5).fill('createOrder sdk'),
+		]);
+	});
+
+	it('signs in again when PayPal ends a token early, and makes the call once more', async () => {
+		const { simulator, paypal } = await setUp();
+		await pay(paypal, 'ST-SDK-6');
+		await control(simulator, '/simulator/faults', {
+			gateway: 'paypal',
+			operation: 'createOrder',
+			client: 'sdk',
+			status: 401,
+		});
+		await expect(pay(paypal, 'ST-SDK-7')).resolves.toMatchObject({ attemptId: 'ST-SDK-7' });
+		expect(calls(simulator).filter((call) => call.startsWith('token'))).toEqual([
+			'token sdk asked',
+			'token sdk asked',
+		]);
+	});
+
+	it('tells how each sign-in was answered, by its status only, and refused keys apart from no answer', async () => {
+		const outcomes: SignInOutcome[] = [];
+		const { simulator, newPayPal } = await setUp();
+		const paypal = newPayPal((outcome) => outcomes.push(outcome));
+		for (const status of [401, 503])
+			await control(simulator, '/simulator/faults', {
+				gateway: 'paypal',
+				operation: 'token',
+				client: 'sdk',
+				status,
+			});
+		await expect(pay(paypal, 'ST-SDK-8')).rejects.toMatchObject({ failure: 'rejected' });
+		await expect(pay(paypal, 'ST-SDK-9')).rejects.toMatchObject({ failure: 'unavailable' });
+		await expect(pay(paypal, 'ST-SDK-10')).resolves.toMatchObject({ attemptId: 'ST-SDK-10' });
+		expect(outcomes).toEqual([
+			{ result: 'refused', status: 401 },
+			{ result: 'unavailable', status: 503 },
+			{ result: 'signedIn' },
+		]);
 	});
 });

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cashGroup, groupPlays, isBank, personName, stateOf } from '../src/cash/cash-books';
 import { CashMovesService } from '../src/cash/cash-moves.service';
+import { CashReceiptLimit } from '../src/cash/cash-receipt-limit';
 import { CASH_SWEEP_MS, CashService } from '../src/cash/cash.service';
 import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 import { ClaimsService } from '../src/cash/claims.service';
@@ -133,6 +134,8 @@ function setup(
 		log as never,
 		options.banks === false ? undefined : { list: async () => BANKS as never },
 		options.moves === false ? undefined : (moveStore as never),
+		null,
+		new CashReceiptLimit(repo, { limitOn: async () => 200_000 }),
 	);
 	cash.onModuleInit();
 	const moves = new CashMovesService(
@@ -755,6 +758,43 @@ describe('moving cash on the sheet', () => {
 		expect(s.moveStore.items.get(deposit.id)?.status).toBe('waiting');
 	});
 
+	it.each([
+		['fixedAsset', 'cash', 200_000, false],
+		['fixedAsset', 'cash', 199_999, true],
+		['fixedAsset', 'led_hdfc', 900_000, true],
+		['courierClaim', 'cash', 200_000, false],
+		['payrollOverpaymentSettle', 'cash', 200_000, false],
+		// Our own money moved between our own hands is no receipt from anyone.
+		['bankWithdrawal', 'cash', 900_000, true],
+	] as const)('a %s receipt into %s of ₹%d: taken is %s (A-65)', async (type, into, rupees, isTaken) => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		const received = s.ledger.post(
+			{
+				kind: 'receipt',
+				date: '2026-11-23',
+				narration: 'Received',
+				lines: [
+					{
+						ledger: { id: into === 'cash' ? till.ledgerId : into },
+						locationId: 'loc_gar',
+						debitPaise: rupees * 100,
+					},
+					{ ledger: { id: 'led_debtors' }, locationId: 'loc_gar', creditPaise: rupees * 100 },
+				],
+				source: { type, id: 'rec_1' },
+				idempotencyKey: 'rec_1',
+			},
+			{} as never,
+			'adm_owner',
+		);
+		if (isTaken) await expect(received).resolves.toBeTruthy();
+		else
+			await expect(received).rejects.toMatchObject({
+				response: { message: 'cash_receipt_over_limit', issues: [{ params: { limitINR: 200_000 } }] },
+			});
+	});
+
 	it('refuses any voucher that would leave a box below nothing on its day or a later one (A-67)', async () => {
 		const s = setup();
 		const { till } = await withBoxes(s);
@@ -1258,6 +1298,8 @@ describe('petty expenses and refills (O4, O13)', () => {
 			openedAt: null,
 			billNeeded: false,
 			billOverPaise: 50_000,
+			gstRates: [0, 0.1, 0.25, 1.5, 3, 5, 6, 18, 28, 40],
+			creditBlocked: null,
 		});
 		await expect(s.petty.pay(pay(till.id), cashier, DAY)).rejects.toMatchObject({
 			response: { message: 'cash_sheet_not_open' },
@@ -1306,6 +1348,9 @@ describe('petty expenses and refills (O4, O13)', () => {
 			billNumber: 'PH/88',
 			billDate: '2026-11-23',
 			ratePercent: 18,
+			showsOurGstin: true,
+			credit: 'claim',
+			creditReason: '',
 		});
 		const within = await s.petty.pay(
 			pay(till.id, { amountPaise: 11_800, gst: bill('19AAAAA0000A1Z5') }),
@@ -1320,6 +1365,26 @@ describe('petty expenses and refills (O4, O13)', () => {
 			DAY,
 		);
 		expect(across.gst?.igstPaise).toBe(1_800);
+		// Audit A-71: without our GSTIN on the bill nothing is claimed, and tax not claimed stays in the expense.
+		await expect(
+			s.petty.pay(
+				pay(till.id, { amountPaise: 11_800, gst: { ...bill('19AAAAA0000A1Z5'), showsOurGstin: false } }),
+				cashier,
+				DAY,
+			),
+		).rejects.toMatchObject({ response: { message: 'petty_claim_needs_our_gstin_on_bill' } });
+		const head = s.ledger.balance('led_conv');
+		const blocked = await s.petty.pay(
+			pay(till.id, {
+				amountPaise: 11_800,
+				gst: { ...bill('19AAAAA0000A1Z5'), showsOurGstin: false, credit: 'blocked' },
+			}),
+			cashier,
+			DAY,
+		);
+		expect(blocked.gst).toMatchObject({ credit: 'blocked', cgstPaise: 900, sgstPaise: 900 });
+		expect(s.ledger.balance('led_conv') - head).toBe(11_800);
+		expect(s.ledger.balance('led_icgst')).toBe(900);
 		await s.cash.open({ boxId: barasat.id, count: notes(1), carryDifference: false }, manager, DAY);
 		await expect(
 			s.petty.pay(pay(barasat.id, { gst: bill('19AAAAA0000A1Z5') }), manager, DAY),

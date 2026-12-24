@@ -34,6 +34,7 @@ import {
 	JournalLineModel,
 	LedgerEntryModel,
 	OrderModel,
+	PaymentDisputeModel,
 	PaymentModel,
 	SupplierModel,
 } from '../models/index';
@@ -157,7 +158,10 @@ export class MongoCashRepository implements CashRepository {
 	}
 
 	async cashReceivedOn(day: string, context?: TransactionContext): Promise<CashReceived[]> {
-		const taken = await this.cashReceived({ receivedOn: day }, context);
+		const taken = [
+			...(await this.cashReceived({ receivedOn: day }, context)),
+			...(await this.cashPaidBack({ 'recoveries.on': day }, (on) => on === day, context)),
+		];
 		const from = indiaDayStart(day);
 		const receipts = await LedgerEntryModel.find(
 			{ ...CASH_RECEIPT, at: { $gte: from.toISOString(), $lt: new Date(from.getTime() + DAY_MS).toISOString() } },
@@ -206,7 +210,10 @@ export class MongoCashRepository implements CashRepository {
 
 	async cashReceivedFor(orderIds: readonly string[], context?: TransactionContext): Promise<CashReceived[]> {
 		const orderId = { $in: [...orderIds] };
-		const taken = await this.cashReceived({ orderId }, context);
+		const taken = [
+			...(await this.cashReceived({ orderId }, context)),
+			...(await this.cashPaidBack({ orderId }, () => true, context)),
+		];
 		// A receipt on account leaves a share on each order it settles, with the receipt's own number: the shares of
 		// those that were in cash count too. A receipt taken back voids its shares, so they are not found here.
 		const shares = await PaymentModel.find(
@@ -262,6 +269,44 @@ export class MongoCashRepository implements CashRepository {
 				return [{ orderId: share.orderId, paise, buyer }];
 			}),
 		];
+	}
+
+	/** Cash a buyer paid back after a lost card dispute, kept on the dispute's own record. */
+	private async cashPaidBack(
+		which: Record<string, unknown>,
+		counts: (on: string) => boolean,
+		context?: TransactionContext,
+	): Promise<CashReceived[]> {
+		const disputes = await PaymentDisputeModel.find(
+			{ ...which, 'recoveries.method': 'cash' },
+			{ orderId: 1, recoveries: 1 },
+		)
+			.session(session(context))
+			.lean<
+				Array<{
+					orderId: string;
+					recoveries?: Array<{ on: string; method?: string | null; amountINR: number }>;
+				}>
+			>()
+			.exec();
+		if (!disputes.length) return [];
+		const orders = await OrderModel.find(
+			{ _id: { $in: [...new Set(disputes.map((dispute) => dispute.orderId))] } },
+			{ buyer: 1, userId: 1 },
+		)
+			.session(session(context))
+			.lean<Array<{ _id: string } & Parameters<typeof cashBuyerOf>[0]>>()
+			.exec();
+		const buyers = new Map(orders.map((order) => [order._id, cashBuyerOf(order)]));
+		return disputes.flatMap((dispute) =>
+			(dispute.recoveries ?? [])
+				.filter((row) => row.method === 'cash' && counts(row.on))
+				.map((row) => ({
+					orderId: dispute.orderId,
+					paise: Math.round(row.amountINR * 100),
+					buyer: buyers.get(dispute.orderId) ?? cashBuyerOf({}),
+				})),
+		);
 	}
 
 	private async cashReceived(which: Record<string, unknown>, context?: TransactionContext): Promise<CashReceived[]> {

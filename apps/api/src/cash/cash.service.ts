@@ -81,13 +81,26 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
-import { cashGroup, ledgersUnder, personName } from './cash-books';
+import { cashGroup, groupPlays, ledgersUnder, personName } from './cash-books';
+import { CashReceiptLimit } from './cash-receipt-limit';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
 
 /** Vouchers that bring in balances and entries kept elsewhere, taken as they were kept. */
 const AS_KEPT: ReadonlySet<string> = new Set<VoucherSourceType>(['import', 'convert']);
+
+/**
+ * Money that can come in as cash from someone who is no buyer of ours, one receipt on one record: a fixed asset sold, a
+ * courier paying for a parcel it lost, someone who left paying back salary. Each is judged by itself against the limit
+ * on cash from one person (A-65). Every receipt from a buyer passes `CashReceiptLimit` in its own service, which knows
+ * who paid and adds up their other cash.
+ */
+const RECEIVED_ALONE: ReadonlySet<string> = new Set<VoucherSourceType>([
+	'fixedAsset',
+	'courierClaim',
+	'payrollOverpaymentSettle',
+]);
 
 /** How often an excess nobody could explain is checked for leaving suspense. */
 export const CASH_SWEEP_MS = 60 * 60_000;
@@ -130,6 +143,8 @@ export class CashService implements OnModuleInit {
 		@Optional() @Inject(CASH_MOVE_REPOSITORY) private readonly moveStore: CashMoveRepository | null = null,
 		/** The hourly suspense release, one copy at a time (droplet brief round 3, A-03). */
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit) private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
 	) {}
 
 	/** B7: the bank ledgers a box's location may deposit into; none means deposits and moves are off there. */
@@ -732,11 +747,13 @@ export class CashService implements OnModuleInit {
 
 	/**
 	 * Each box a voucher touches gets one line: on the sheet settled (a settlement), the open sheet, or none yet. And a
-	 * voucher that would leave a box holding less than nothing on any day is refused, whatever posted it.
+	 * voucher that would leave a box holding less than nothing on any day is refused, whatever posted it, as is one that
+	 * brings in cash from one person at the income-tax limit or above.
 	 */
 	async voucherPosted(voucher: JournalVoucher, context: TransactionContext): Promise<void> {
 		const boxes = new Map((await this.repo.boxes()).map((b) => [b.ledgerId, b]));
 		await this.keepBoxesAboveZero(voucher, boxes, context);
+		await this.refuseCashAtTheLimit(voucher, context);
 		const touched = new Map<string, { box: CashBox; inPaise: number; outPaise: number }>();
 		for (const line of voucher.lines) {
 			const box = boxes.get(line.ledgerId);
@@ -803,6 +820,27 @@ export class CashService implements OnModuleInit {
 					accountsRefusal('cash_box_below_zero', { box: (boxes.get(ledgerId) as CashBox).name, day }),
 				);
 		}
+	}
+
+	/** A-65: a receipt from someone who is no buyer of ours, judged by itself (`RECEIVED_ALONE`), undoing it whole. */
+	private async refuseCashAtTheLimit(voucher: JournalVoucher, context: TransactionContext): Promise<void> {
+		if (!RECEIVED_ALONE.has(voucher.source?.type ?? '') || voucher.reversalOfId) return;
+		const chart = await this.ledger.chart();
+		const isCash = (ledgerId: string) => {
+			const ledger = chart.ledgers.find((row) => row.id === ledgerId);
+			return !!ledger && groupPlays(chart.groups, ledger.groupId, 'cash_in_hand');
+		};
+		const cameInPaise = voucher.lines
+			.filter((line) => isCash(line.ledgerId))
+			.reduce((sum, line) => sum + line.debitPaise - line.creditPaise, 0);
+		await this.cashReceipts?.refuseOver(
+			{
+				day: voucher.date,
+				buyer: { customerId: null, businessId: null, gstin: null, mobile: null },
+				cashINR: cameInPaise / 100,
+			},
+			context,
+		);
 	}
 
 	/* ------------------------------------------------------------------ seeing a sheet (O3, O8, O10) */

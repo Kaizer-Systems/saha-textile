@@ -94,7 +94,10 @@ A receipt that would reach the limit on either test is refused (`cash_receipt_ov
 
 - a counter sale; at an exchange only the cash handed over counts, not the credit note's money that goes round the till;
 - cash on delivery our own staff collected, in **Record payment** on an order, in a payment marked received, and in a payment typed on a new order;
-- a receipt in cash on a business's account, judged on the day and on each order it settles. TDS the business deducted settles its orders and is not cash.
+- a receipt in cash on a business's account, judged on the day and on each order it settles. TDS the business deducted settles its orders and is not cash;
+- cash a buyer pays back after a lost card dispute, for the disputed order.
+
+Money from someone who is no buyer is judged on the one receipt: a fixed asset sold, a courier paying for a lost parcel, and someone who left paying back salary. The books refuse it as it posts, and the whole step is undone. Cash moved between the business's own boxes and banks, a refund that came back, and a payment taken back are not receipts from anyone. A voucher typed by hand names no person, so the limit is not checked on it.
 
 The buyer is known by the PAN (alone or inside a GSTIN), the customer account, the business account and the mobile, whichever are given; one in common is enough. A walk-in buyer who gives none is judged on the bill alone. Money given back does not lower what was received; a payment or receipt taken back as entered wrongly was never received. Cash collected by a courier is not counted. Each check takes the buyer's turn for the day and each order's turn in `cashTurns`, so two receipts at once, from two people or two API copies, cannot both pass.
 

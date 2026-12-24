@@ -64,7 +64,7 @@ export const ChargebackRecovery = z.object({
 	/**
 	 * W18 (wallet brief version 3, Q17 A): the way it came back, the Settings › Payment methods row and instrument picked
 	 * (a machine, a QR code, a bank account) with their names then, and the store it was taken at. Older payments back
-	 * and those picked from the books' list: none.
+	 * have none; one picked from the books' list has only the way "cash", when the ledger picked is cash.
 	 */
 	method: ChargebackRecoveryMethod.nullable().optional(),
 	methodId: Id.nullable().optional(),

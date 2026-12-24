@@ -36,6 +36,7 @@ import {
 import {
 	type AdminOrderRepository,
 	bankLanding,
+	cashBuyerOf,
 	chargebackRecoveryPosting,
 	chargebackWriteOffPosting,
 	type CreditNoteRepository,
@@ -67,6 +68,7 @@ import {
 
 import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
@@ -163,6 +165,9 @@ export class PaymentDisputesService {
 		@Optional()
 		@Inject(RefundReask)
 		private readonly refundsWaiting: Pick<RefundReask, 'worklistRows'> | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -478,6 +483,18 @@ export class PaymentDisputesService {
 			? await this.pickedLanding(write.method, write, actorId)
 			: await this.listedLanding(write.ledgerId as string);
 		return this.tx.withTransaction(async (context) => {
+			// A-65: cash paid back is cash received from the buyer, for this order: judged beside their other cash of the
+			// day and the order's cash of any day, before anything of it is written.
+			if (landed.facts.method === 'cash')
+				await this.cashReceipts?.refuseOver(
+					{
+						day: write.on,
+						buyer: cashBuyerOf(await this.order(record.orderId)),
+						cashINR: write.amountINR,
+						orders: [{ orderId: record.orderId, cashINR: write.amountINR }],
+					},
+					context,
+				);
 			const voucher = await this.post(
 				record,
 				`recovery${record.recoveries.length + 1}`,
@@ -549,9 +566,11 @@ export class PaymentDisputesService {
 	private async listedLanding(ledgerId: string): Promise<RecoveryLanding> {
 		const chart = await this.ledger.chart();
 		const into = chart.ledgers.find((l) => l.id === ledgerId);
-		if (!into || ledgerClass(into, chart.groups) === 'other')
+		const kind = into ? ledgerClass(into, chart.groups) : 'other';
+		if (!into || kind === 'other')
 			throw new BadRequestException(accountsRefusal('payment_dispute_needs_cash_or_bank'));
-		return { ledgerId: into.id, facts: {}, used: [] };
+		// Cash is cash whichever list it was picked from: its receipt says so, and the limit on cash counts it.
+		return { ledgerId: into.id, facts: kind === 'cash' ? { method: 'cash' } : {}, used: [] };
 	}
 
 	/**

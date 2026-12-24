@@ -49,11 +49,11 @@ export interface CashRepository {
 		context?: TransactionContext,
 	): Promise<{ ledgerId: string; date: string }[]>;
 	/**
-	 * Cash taken from buyers on a day at every place: at a counter, by our own staff on delivery, or on a business's
-	 * account. A payment or a receipt taken back as entered wrongly was never received, so it is not among them.
+	 * Cash taken from buyers on a day at every place: at a counter, by our own staff on delivery, on a business's
+	 * account, or paid back after a lost card dispute. A payment or a receipt taken back as entered wrongly was never received, so it is not among them.
 	 */
 	cashReceivedOn(day: string, context?: TransactionContext): Promise<CashReceived[]>;
-	/** Cash taken for these orders on any day, each order's share of a business's cash receipt included. */
+	/** Cash taken for these orders on any day: each order's share of a business's cash receipt, and cash paid back too. */
 	cashReceivedFor(orderIds: readonly string[], context?: TransactionContext): Promise<CashReceived[]>;
 
 	settings(): Promise<CashSettings | null>;

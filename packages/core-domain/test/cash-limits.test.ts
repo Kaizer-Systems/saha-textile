@@ -105,6 +105,12 @@ describe('the limit on cash from one person', () => {
 			{ test: 'order', takenPaise: lakh(1.5), orderId: 'ord_a' },
 		],
 		[
+			'cash paid back after a lost card dispute, beside cash the same order had already',
+			// The card payment the bank took back was no cash; ₹1,20,000 on delivery was, and ₹80,000 is paid back now.
+			{ paise: lakh(0.8), sameOrders: [taken(lakh(1.2), priya, 'ord_a')] },
+			{ test: 'order', takenPaise: lakh(1.2), orderId: 'ord_a' },
+		],
+		[
 			'the day and the order are two tests, never added together',
 			// ₹1,50,000 for this order last week, ₹1,00,000 today for another, ₹40,000 now: 1,40,000 the day, 1,90,000 the order.
 			{

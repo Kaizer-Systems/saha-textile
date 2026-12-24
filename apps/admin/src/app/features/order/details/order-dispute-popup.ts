@@ -5,11 +5,12 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { booksWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -331,7 +332,12 @@ export class OrderDisputePopup {
 		const code = apiIssues(error)[0]?.code ?? '';
 		return code.startsWith('payment_dispute_')
 			? this.t(`ret_problem_${code}`)
-			: apiProblem(error, this.t('ord_action_failed'));
+			: // Money paid back in cash at the limit on cash from one person, or a step the books refused.
+				booksWords(
+					apiProblem(error, this.t('ord_action_failed')),
+					(key, params) => this.transloco.translate(key, params),
+					apiIssueParams(error),
+				);
 	}
 
 	private async loadLedgers(): Promise<void> {

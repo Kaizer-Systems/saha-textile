@@ -130,7 +130,7 @@ A draft belongs to the order whose payment the case names. Creating it holds the
 
 **What the customer still owes.** `GET /admin/customers/:id/owed` and `GET /admin/businesses/:id/owed` list each lost dispute's amount owed, paid back and left (the **Owed by the customer** card).
 
-- `POST /admin/disputes/:id/recoveries` records a payment back, picked as Record payment is picked (method and instrument, or a cash or bank ledger), with a reference. It is a money receipt, numbered in the MR series; `GET /admin/disputes/:id/recoveries/:index/receipt` prints it.
+- `POST /admin/disputes/:id/recoveries` records a payment back, picked as Record payment is picked (method and instrument, or a cash or bank ledger), with a reference. It is a money receipt, numbered in the MR series; `GET /admin/disputes/:id/recoveries/:index/receipt` prints it. A payment back in cash counts toward the income-tax limit on cash from one person, with the buyer's other cash of that day and the order's cash of any day, and is refused in words when it would reach it ([Cash from one buyer](../accounts/cash.md#cash-from-one-buyer)).
 - `POST /admin/disputes/:id/write-off` asks to write off what is left, with a reason of 10 to 500 characters. A super admin who asks approves it at once; otherwise it waits in the worklist and `POST /admin/disputes/:id/write-off/approve` (a super admin) posts it to **Bad debts written off**.
 
 Saves carry the record's `version`, so a change made meanwhile is never overwritten unseen. `GET /admin/disputes/open` (`accounts.index`) lists drafts and open disputes, oldest first; `GET /admin/orders/:id/disputes` (`order.index`) lists an order's own, with `canApproveWriteOff` for the person asking.

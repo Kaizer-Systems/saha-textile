@@ -9,9 +9,10 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
+import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -184,7 +185,12 @@ export class AdvancesPage {
 			);
 			await this.done('payroll_paid_over_settled');
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			// Paid back in cash at the limit on cash from one person, or refused by the books: in their own words.
+			const code = apiProblem(error, 'failed');
+			const books = booksRefusalKey(code, apiIssueParams(error));
+			this.notifier.showError(
+				this.transloco.translate(books?.key ?? `payroll_problem_${code}`, books?.params ?? {}),
+			);
 		} finally {
 			this.busy.set(false);
 		}

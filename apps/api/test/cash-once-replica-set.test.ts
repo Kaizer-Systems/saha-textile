@@ -148,7 +148,10 @@ function copy() {
 	const books = new Books();
 	const log = { append: async () => undefined };
 	const places = { list: async () => [{ id: 'loc_gar', name: 'Gariahat store', active: true }] };
-	const templates = { limitOn: async (key: string) => (key === 'cash_receipt_one_person' ? 200_000 : 10_000) };
+	const templates = {
+		limitOn: async (key: string) => (key === 'cash_receipt_one_person' ? 200_000 : 10_000),
+		ruleSetEntries: async () => [],
+	};
 	const cash = new CashService(
 		repo,
 		tx,

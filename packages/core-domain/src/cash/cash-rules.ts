@@ -250,12 +250,15 @@ export function gstInside(
 	return { taxablePaise, cgstPaise, sgstPaise: tax - cgstPaise, igstPaise: 0 };
 }
 
-/** "Petty expense": the head (and input GST on a GST bill with our GSTIN) against the box. */
+/**
+ * "Petty expense": the head against the box, with input GST beside it on a GST bill whose tax is claimed. A blocked
+ * bill's tax (its head, or no GSTIN of ours on it) stays in the expense.
+ */
 export function pettyPosting(
 	expense: Pick<PettyExpense, 'headLedgerId' | 'amountPaise' | 'gst'>,
 	boxLedgerId: string,
 ): CashPostingLine[] {
-	const gst = expense.gst;
+	const gst = expense.gst?.credit === 'blocked' ? null : expense.gst;
 	const lines = [dr({ id: expense.headLedgerId }, gst ? gst.taxablePaise : expense.amountPaise)];
 	if (gst) {
 		if (gst.cgstPaise) lines.push(dr({ role: 'input_cgst' }, gst.cgstPaise));

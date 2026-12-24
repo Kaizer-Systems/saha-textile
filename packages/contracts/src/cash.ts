@@ -473,6 +473,14 @@ export const PettyGstBill = z.object({
 	cgstPaise: Paise,
 	sgstPaise: Paise,
 	igstPaise: Paise,
+	/**
+	 * Audit A-71: whether the bill shows our GSTIN, whether its tax was claimed or stayed in the expense, and why it was
+	 * claimed on a head whose credit is usually blocked. Absent on a bill paid before these were asked: its tax was
+	 * claimed.
+	 */
+	showsOurGstin: z.boolean().optional(),
+	credit: z.enum(['claim', 'blocked']).optional(),
+	creditReason: z.string().max(200).optional(),
 });
 export type PettyGstBill = z.infer<typeof PettyGstBill>;
 
@@ -514,6 +522,12 @@ export const PettyExpenseWrite = z.object({
 			billDate: IsoDate,
 			/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
 			ratePercent: z.number().min(0).max(100),
+			/** The bill names our GSTIN: without it the law allows no credit, whatever the head (s.16(2)(a), rule 46). */
+			showsOurGstin: z.boolean(),
+			/** `claim`: the tax goes to input tax. `blocked`: it stays in the expense. */
+			credit: z.enum(['claim', 'blocked']),
+			/** Needed to claim on a head whose credit is usually blocked. */
+			creditReason: z.string().trim().max(200).default(''),
 		})
 		.nullable()
 		.default(null),
@@ -530,6 +544,10 @@ export const PettyCheck = z.object({
 	billNeeded: z.boolean(),
 	/** Settings › Cash boxes "Bill photo needed for a petty expense over". */
 	billOverPaise: Paise,
+	/** The GST rates a bill of that date may carry (RS-GST), for the rate list. */
+	gstRates: z.array(z.number()),
+	/** The head's input tax is usually blocked on a bill of that date (RS-ITC-BLOCKED): what for, and the clause. */
+	creditBlocked: z.object({ name: z.string(), clause: z.string() }).nullable(),
 });
 export type PettyCheck = z.infer<typeof PettyCheck>;
 
@@ -674,6 +692,9 @@ export const PettyCheckQuery = z.object({
 	boxId: Id,
 	paidTo: z.string().trim().max(120).default(''),
 	amountPaise: z.coerce.number().int().min(0).max(1_000_000_000_000),
+	/** The expense head and the bill's date a GST bill is asked about (today when left out). */
+	headLedgerId: Id.optional(),
+	billDate: IsoDate.optional(),
 });
 export type PettyCheckQuery = z.infer<typeof PettyCheckQuery>;
 

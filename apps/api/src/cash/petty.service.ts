@@ -11,13 +11,17 @@ import type {
 	RefillWrite,
 } from '@saha-textile/contracts';
 import {
+	BLOCKED_CREDIT_SET,
 	gstInside,
+	gstRatesOn,
 	istDay,
 	payeeKey,
+	pettyClaimProblem,
 	pettyPosting,
 	rateNotInForce,
 	rateNotInForceWords,
 	refillOf,
+	usuallyBlocked,
 	withinCashLimit,
 	type CashRepository,
 	type CompanyRepository,
@@ -69,13 +73,27 @@ export class PettyService {
 		return this.billRegister;
 	}
 
-	/** O4's checks: today's cash to the payee against the limit, an open sheet, and whether a bill is needed. */
+	/** Audit A-71: why a head's input tax is usually blocked on a bill of that date, by RS-ITC-BLOCKED; null when it isn't. */
+	private async blockedOn(headLedgerId: string, billDate: string) {
+		const head = (await this.ledger.chart()).ledgers.find((l) => l.id === headLedgerId);
+		return usuallyBlocked(
+			await this.templates.ruleSetEntries(BLOCKED_CREDIT_SET),
+			head?.systemKey ?? null,
+			billDate,
+		);
+	}
+
+	/**
+	 * O4's checks: today's cash to the payee against the limit, an open sheet, and whether a bill is needed; and, for a
+	 * GST bill (`of`), the rates of its date and whether the head's input tax is usually blocked.
+	 */
 	async check(
 		boxId: string,
 		paidTo: string,
 		amountPaise: number,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
+		of: { headLedgerId?: string; billDate?: string } = {},
 	): Promise<PettyCheck> {
 		const access = await this.cash.access(principal);
 		const box = await this.cash.boxIn(boxId, access);
@@ -87,6 +105,9 @@ export class PettyService {
 			this.cash.settings(),
 		]);
 		const limitPaise = limitINR === null ? null : Math.round(limitINR * 100);
+		const billDate = of.billDate ?? today;
+		const gstRates = gstRatesOn(billDate, await gstLaw(this.templates));
+		const creditBlocked = of.headLedgerId ? await this.blockedOn(of.headLedgerId, billDate) : null;
 		return {
 			paidTodayPaise: paidToday,
 			limitPaise,
@@ -95,6 +116,8 @@ export class PettyService {
 			openedAt: open?.openedAt ?? null,
 			billNeeded: amountPaise > settings.rules.billPhotoOverPaise,
 			billOverPaise: settings.rules.billPhotoOverPaise,
+			gstRates,
+			creditBlocked,
 		};
 	}
 
@@ -113,7 +136,7 @@ export class PettyService {
 		const chart = await this.ledger.chart();
 		const head = ledgersUnder(chart, 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
-		const gst = write.gst ? await this.gstOf(write.gst, write.amountPaise, box.locationId) : null;
+		const gst = write.gst ? await this.gstOf(write.gst, write.amountPaise, box.locationId, head.id) : null;
 		const today = istDay(now);
 		const id = `pc_${randomUUID()}`;
 		// The supplier's bill (a GST bill names its GSTIN, number and date) and the bill's photo are held in the bill
@@ -201,24 +224,32 @@ export class PettyService {
 		return expense;
 	}
 
-	/** A GST bill with our GSTIN: the tax inside the amount, split by whether the supplier is in our State. */
+	/**
+	 * A GST bill: the tax inside the amount, split by whether the supplier is in our State, and whether it is claimed. The
+	 * law allows credit only on a bill naming our GSTIN, at a place with a registration to claim it, and usually none on
+	 * a marked head (food and drink), where a claim says why (audit A-71). Tax not claimed stays in the expense.
+	 */
 	private async gstOf(
 		bill: NonNullable<PettyExpenseWrite['gst']>,
 		amountPaise: number,
 		locationId: string,
+		headLedgerId: string,
 	): Promise<NonNullable<PettyExpense['gst']>> {
 		const location = (await this.locations.list()).find((l) => l.id === locationId);
 		const registration = location?.gstRegistrationId
 			? await this.company.getRegistration(location.gstRegistrationId)
 			: null;
-		if (!registration) throw refuse('petty_gst_needs_our_gstin');
+		if (!registration && bill.credit === 'claim') throw refuse('petty_gst_needs_our_gstin');
+		const problem = pettyClaimProblem(bill, await this.blockedOn(headLedgerId, bill.billDate));
+		if (problem) throw refuse(problem);
 		// Owner lock (12 Dec 2026): the rate must be one RS-GST puts in force on the supplier's bill date.
 		const offRate = rateNotInForce(bill.ratePercent, bill.billDate, await gstLaw(this.templates));
 		if (offRate)
 			throw new BadRequestException(
 				codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate), 'gst.ratePercent'),
 			);
-		const interState = stateOf(bill.supplierGstin) !== stateOf(registration.gstin);
+		const ourState = registration ? stateOf(registration.gstin) : location?.stateCode;
+		const interState = stateOf(bill.supplierGstin) !== ourState;
 		return { ...bill, ...gstInside(amountPaise, bill.ratePercent, interState) };
 	}
 

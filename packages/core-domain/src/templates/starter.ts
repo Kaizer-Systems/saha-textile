@@ -574,20 +574,14 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 			],
 		),
 		// The expense heads whose input tax is usually blocked (audit A-71): petty cash asks before it claims.
-		template(
-			BLOCKED_CREDIT_SET,
-			'taxRules',
-			'Input tax credit usually blocked',
-			{ all: true, kinds: [] },
-			[
-				version(
-					1,
-					BLOCKED_CREDIT,
-					'CGST Act 2017 s.17(5): which expense heads carry the mark is to be confirmed by the CA.',
-					'2026-12-24',
-				),
-			],
-		),
+		template(BLOCKED_CREDIT_SET, 'taxRules', 'Input tax credit usually blocked', { all: true, kinds: [] }, [
+			version(
+				1,
+				BLOCKED_CREDIT,
+				'CGST Act 2017 s.17(5): which expense heads carry the mark is to be confirmed by the CA.',
+				'2026-12-24',
+			),
+		]),
 		template('RS-YEARS', 'taxRules', 'Law years and dates', { all: true, kinds: [] }, [
 			version(
 				1,

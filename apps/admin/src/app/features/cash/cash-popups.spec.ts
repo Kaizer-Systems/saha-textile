@@ -176,7 +176,14 @@ describe('the petty expense pop-up (O4)', () => {
 		const active = { close: vi.fn(), dismiss: vi.fn() };
 		const gateway = {
 			pettyCheck: vi.fn(() =>
-				of({ paidTodayPaise: 0, openedAt: '2026-11-23T04:32:00.000Z', billOverPaise: 50_000, ...check }),
+				of({
+					paidTodayPaise: 0,
+					openedAt: '2026-11-23T04:32:00.000Z',
+					billOverPaise: 50_000,
+					gstRates: [5, 18],
+					creditBlocked: null,
+					...check,
+				}),
 			),
 			pay: vi.fn((_write: unknown) => pay),
 		};
@@ -246,12 +253,20 @@ describe('the petty expense pop-up (O4)', () => {
 		expect(popup.ready()).toBe(false);
 		popup.gstin.set('19aaaaa0000a1z5');
 		popup.billNumber.set('PH/88');
+		popup.setRate('18');
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(popup.ready()).toBe(true));
 		await popup.pay();
 		expect(gateway.pay.mock.calls[0]?.[0]).toMatchObject({
 			billMediaId: 'med_bill',
-			gst: { supplierGstin: '19AAAAA0000A1Z5', billNumber: 'PH/88', billDate: '2026-11-23', ratePercent: 18 },
+			gst: {
+				supplierGstin: '19AAAAA0000A1Z5',
+				billNumber: 'PH/88',
+				billDate: '2026-11-23',
+				ratePercent: 18,
+				showsOurGstin: false,
+				credit: 'blocked',
+			},
 		});
 		expect(popup.problem()).toEqual({ key: 'cash_problem_cash_limit_exceeded', params: {} });
 		expect(popup.busy()).toBe(false);

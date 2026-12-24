@@ -206,7 +206,8 @@ export class CashController {
 		@Query(new ZodValidationPipe(PettyCheckQuery)) query: PettyCheckQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.petty.check(query.boxId, query.paidTo, query.amountPaise, principal);
+		const { boxId, paidTo, amountPaise, ...of } = query;
+		return this.petty.check(boxId, paidTo, amountPaise, principal, undefined, of);
 	}
 
 	@WithinReach('act')

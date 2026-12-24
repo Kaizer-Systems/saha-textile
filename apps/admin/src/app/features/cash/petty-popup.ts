@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { injectQuery } from '@tanstack/angular-query-experimental';
+import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
@@ -17,13 +17,12 @@ import { istTime, paiseOf } from './cash-format';
 
 import type { CashBox, PettyExpenseWrite } from '@saha-textile/contracts';
 
-/** The GST rates a petty bill may carry. */
-export const PETTY_RATES = [5, 12, 18, 28, 40] as const;
-
 /**
  * O4: a petty expense paid from a box with its sheet open: head, amount, paid to, what for, the bill when it is over
- * the limit set, a GST bill with our GSTIN for input credit, and the checks before paying (the cash limit to one
- * payee in a day, s.40A(3), and the open sheet).
+ * the limit set, and the checks before paying (the cash limit to one payee in a day, s.40A(3), and the open sheet). A
+ * GST bill's tax is claimed only when the bill shows our GSTIN; on a head whose credit is usually blocked it stays in
+ * the expense unless the person says why it can be claimed (audit A-71). The rates offered are the API's, by the bill's
+ * date.
  */
 @Component({
 	selector: 'app-cash-petty-popup',
@@ -35,7 +34,7 @@ export class CashPettyPopup {
 	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(CashGateway);
 
-	readonly rates = PETTY_RATES;
+	readonly rates = computed(() => this.checks.data()?.gstRates ?? []);
 	readonly box = signal<CashBox | null>(null);
 	readonly heads = signal<{ id: string; name: string }[]>([]);
 	readonly head = signal('');
@@ -48,7 +47,12 @@ export class CashPettyPopup {
 	readonly supplier = signal('');
 	readonly billNumber = signal('');
 	readonly billDate = signal('');
-	readonly rate = signal<number>(18);
+	readonly rate = signal<number | null>(null);
+	/** The bill names our GSTIN; without it no credit is allowed. */
+	readonly showsOurGstin = signal(false);
+	/** What the person chose; until they do, a head whose credit is usually blocked starts as blocked. */
+	private readonly creditChosen = signal<'claim' | 'blocked' | null>(null);
+	readonly reason = signal('');
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
 	readonly inr = (paise: number) => rupees(paise);
@@ -58,20 +62,48 @@ export class CashPettyPopup {
 	readonly checks = injectQuery(() => {
 		const box = this.box();
 		return {
-			queryKey: ['cash', 'petty-check', box?.id, this.paidTo(), this.paise()],
+			queryKey: [
+				'cash',
+				'petty-check',
+				box?.id,
+				this.paidTo(),
+				this.paise(),
+				this.gstOn() ? [this.head(), this.billDate()] : null,
+			],
 			// Runs only when enabled, so there is a box.
 			queryFn: () =>
-				firstValueFrom(this.gateway.pettyCheck((box as CashBox).id, this.paidTo(), this.paise() ?? 0)),
+				firstValueFrom(
+					this.gateway.pettyCheck((box as CashBox).id, this.paidTo(), this.paise() ?? 0, {
+						...(this.gstOn() && this.head() ? { headLedgerId: this.head() } : {}),
+						...(this.gstOn() && this.billDate() ? { billDate: this.billDate() } : {}),
+					}),
+				),
 			enabled: !!box,
+			// The last answer stays while a letter typed asks again, so the rate list and the checks don't blink.
+			placeholderData: keepPreviousData,
 		};
 	});
+	/** Why the head's credit is usually blocked; null when it isn't. */
+	readonly blocked = computed(() => (this.gstOn() ? (this.checks.data()?.creditBlocked ?? null) : null));
+	/** Whether the tax is claimed: never without our GSTIN on the bill. */
+	readonly credit = computed<'claim' | 'blocked'>(() =>
+		this.showsOurGstin() ? (this.creditChosen() ?? (this.blocked() ? 'blocked' : 'claim')) : 'blocked',
+	);
+	/** A claim on a head whose credit is usually blocked says why. */
+	readonly reasonNeeded = computed(() => this.credit() === 'claim' && !!this.blocked());
 	readonly ready = computed(() => {
 		const checks = this.checks.data();
 		const gstReady =
 			!this.gstOn() ||
-			(/^\d{2}[A-Z0-9]{13}$/.test(this.gstin().toUpperCase()) && !!this.billNumber() && !!this.billDate());
+			(/^\d{2}[A-Z0-9]{13}$/.test(this.gstin().toUpperCase()) &&
+				!!this.billNumber() &&
+				!!this.billDate() &&
+				this.rate() !== null &&
+				(!this.reasonNeeded() || !!this.reason().trim()));
 		return (
 			!!checks &&
+			// Not on the last answer kept on screen while these fields are asked about.
+			!this.checks.isPlaceholderData() &&
 			checks.sheetOpen &&
 			checks.withinLimit &&
 			(!checks.billNeeded || !!this.bill()) &&
@@ -87,6 +119,14 @@ export class CashPettyPopup {
 		this.box.set(options.box);
 		this.heads.set(options.heads);
 		this.billDate.set(options.today);
+	}
+
+	setCredit(credit: 'claim' | 'blocked'): void {
+		this.creditChosen.set(credit);
+	}
+
+	setRate(rate: string): void {
+		this.rate.set(rate === '' ? null : Number(rate));
 	}
 
 	async pickBill(): Promise<void> {
@@ -121,7 +161,11 @@ export class CashPettyPopup {
 						supplierName: this.supplier().trim(),
 						billNumber: this.billNumber().trim(),
 						billDate: this.billDate(),
-						ratePercent: this.rate(),
+						// A GST bill is ready only with a rate picked.
+						ratePercent: this.rate() as number,
+						showsOurGstin: this.showsOurGstin(),
+						credit: this.credit(),
+						creditReason: this.reasonNeeded() ? this.reason().trim() : '',
 					}
 				: null,
 		};

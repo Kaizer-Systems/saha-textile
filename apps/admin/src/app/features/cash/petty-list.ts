@@ -99,7 +99,12 @@ export class CashPettyListPage {
 					paidToText: escapeHtml(row.paidTo),
 					whatForText: escapeHtml(row.whatFor),
 					amountText: rupees(row.amountPaise),
-					gstText: gst === null ? '—' : rupees(gst),
+					gstText:
+						gst === null
+							? '—'
+							: row.gst?.credit === 'blocked'
+								? this.transloco.translate('cash_gst_not_claimed', { amount: rupees(gst) })
+								: rupees(gst),
 					byText: escapeHtml(row.byName ?? '—'),
 				};
 			}),

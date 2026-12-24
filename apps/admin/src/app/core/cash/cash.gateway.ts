@@ -103,9 +103,15 @@ export class CashGateway {
 		return this.http.post<CashSheetView>(this.api(`sheets/${this.id(id)}/settle`), write);
 	}
 
-	pettyCheck(boxId: string, paidTo: string, amountPaise: number): Observable<PettyCheck> {
+	/** `of`: the head and the bill's date a GST bill is asked about. */
+	pettyCheck(
+		boxId: string,
+		paidTo: string,
+		amountPaise: number,
+		of: { headLedgerId?: string; billDate?: string } = {},
+	): Observable<PettyCheck> {
 		return this.http.get<PettyCheck>(this.api('petty/check'), {
-			params: { boxId, paidTo, amountPaise: String(amountPaise) },
+			params: { boxId, paidTo, amountPaise: String(amountPaise), ...of },
 		});
 	}
 
@@ -190,6 +196,8 @@ const CASH_CODES = new Set([
 	'not_a_fixed_float',
 	'not_a_petty_head',
 	'nothing_to_settle',
+	'petty_claim_needs_our_gstin_on_bill',
+	'petty_claim_needs_reason',
 	'petty_gst_needs_our_gstin',
 	'police_report_required',
 	'recount_doesnt_match',

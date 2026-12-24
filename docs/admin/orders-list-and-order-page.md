@@ -141,8 +141,9 @@ The pop-up for one parcel lists that parcel's own steps the same way. Left empty
 
 1. The pop-up opens with the amount due (`GET /admin/orders/:id/payments/prefill`). Change it to what came in.
 2. Pick the method from the rows of Settings › Payment methods, then the machine, QR code or bank account, and the place the payment was taken at. The payment keeps those names. A card always needs a method from that list.
-3. Less than the amount due leaves the rest due. More is taken only with **Take the extra as an advance, kept on this order for later**; it shows as "paid ahead".
-4. A bank transfer that has not arrived is saved as pending. **Mark received** records the UTR from the bank statement when it arrives (`POST …/payments/:paymentId/received`).
+3. When the month of **Received on** is shut for receipts, the pop-up says why and asks `Book it on <day>?` with the first open day. The payment keeps its own day; only its entry in the books takes the day named ([Who accepts the first open day](../accounts/periods-and-locks.md#who-accepts-the-first-open-day)).
+4. Less than the amount due leaves the rest due. More is taken only with **Take the extra as an advance, kept on this order for later**; it shows as "paid ahead".
+5. A bank transfer that has not arrived is saved as pending. **Mark received** records the UTR from the bank statement when it arrives (`POST …/payments/:paymentId/received`).
 
 Each received payment gets a receipt number and **Print receipt**. Payments waiting to arrive count against the amount due, so two waiting transfers cannot both take all of it. The order's balance and payment status are worked out again from every payment after each change, and an order waiting for its money is placed once it is paid.
 
@@ -152,7 +153,7 @@ The **From abroad** tab records a bank transfer from outside India with the bank
 
 A payment typed by hand that still counts as received shows two actions under its status, for people with `order.payment`:
 
-- **Cheque bounced** (`POST …/payments/:paymentId/bounced`): the money came and failed. Its entry is turned round on the bank's return day, with **Book it on <day>?** when that month is shut.
+- **Cheque bounced** (`POST …/payments/:paymentId/bounced`): the money came and failed. Its entry is turned round on the bank's return day, with `Book it on <day>?` when that month is shut.
 - **Receipt entered wrongly** (`POST …/payments/:paymentId/entered-wrongly`): the payment never happened. Its entry is turned round today; refused while an accepted bank line is matched to it.
 
 The payment goes to **Void** and shows why and since when. The order's balance is worked out again by the order money rule, so the order shows as due; an invoice on credit is read by the reminder round again. Neither is offered once a refund has been paid or claimed from the payment, nor on a gateway, wallet, gift card or set-off payment. A receipt's share of an order on account is taken back on the business's account ([Businesses](./businesses-and-zones.md#taking-a-receipt-back)). No bank charge is added here.

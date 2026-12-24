@@ -82,7 +82,7 @@ Angular stores sanitized user and session status, never access or refresh secret
 ## Authentication outcome rules
 
 - Login failure does not reveal whether an account exists.
-- OTP and reset requests respond the same way for known and unknown accounts, and do the same work: the account is looked up and the code or link sent after the answer. When the message can go to nobody (switched off, or no template), the request is refused for every identifier alike.
+- OTP and reset requests respond the same way for known and unknown accounts, and do the same work: the ask is written down, and the account is looked up and the code or link sent after the answer. When the message can go to nobody (switched off, or no template), the request is refused for every identifier alike.
 - OTPs are short-lived, rate-limited, single-purpose and single-use. Sign-in attempts are counted per account (password) or per address typed (code), each reserved before the check in one atomic step, so tries sent together get exactly the limit. A step-up proof and an operator's current password are counted the same way.
 - OAuth validates state, provider, nonce and verified identity facts.
 - Connect mode never becomes a sign-in.

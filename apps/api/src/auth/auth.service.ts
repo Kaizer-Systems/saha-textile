@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHmac, randomInt, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import type {
@@ -31,10 +31,15 @@ import type {
 	EmailVerificationTokenRepository,
 	NotificationPort,
 	NotificationReadiness,
+	NotificationResult,
 	OtpChallengeRepository,
 	PasswordResetTokenRepository,
+	PendingAccountMessage,
+	PendingAccountMessageKind,
+	PendingAccountMessageRepository,
 } from '@saha-textile/core-domain';
 
+import { purposeKeys, seal, unseal } from '../common/sealing';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { accountLink, type AccountPage } from './account-links';
 import { TokenHasher } from './token-hasher';
@@ -50,6 +55,7 @@ import {
 	NOTIFICATION_PORT,
 	OTP_CHALLENGE_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
+	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
 } from '../infra/tokens';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
@@ -60,6 +66,16 @@ import { tooManyRequests } from './rate-limit-response';
  * to be told "This link has expired." rather than "This link isn't valid."
  */
 export const LINK_ROW_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** How long a reset link works. */
+const RESET_LINK_MS = 30 * 60 * 1000;
+
+/**
+ * How long one API copy holds a code or a reset link it is sending, before the timed job may take it over. Longer than
+ * MSG91 is waited for (15 seconds); a copy that is slower still sends nothing twice, because the message goes out under
+ * its own send key.
+ */
+export const ACCOUNT_MESSAGE_HOLD_MS = 30_000;
 
 /** Owner lock: five failed PIN attempts lock PIN use for fifteen minutes. */
 export const PIN_MAX_ATTEMPTS = 5;
@@ -123,6 +139,8 @@ export class AuthService {
 		@Inject(AUTH_RATE_LIMIT_REPOSITORY) private readonly rateLimits: AuthRateLimitRepository,
 		@Inject(NOTIFICATION_PORT)
 		private readonly notifications: NotificationPort & Partial<NotificationReadiness>,
+		@Inject(PENDING_ACCOUNT_MESSAGE_REPOSITORY)
+		private readonly pendingMessages: PendingAccountMessageRepository,
 		/** Refused proofs of a signed-in shopper (optional for setups that keep no audit log). */
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
@@ -379,8 +397,19 @@ export class AuthService {
 		// The fixed code exists only in local development, and config refuses to boot with it
 		// anywhere a real provider could deliver it.
 		const code = this.config.otp.localFixedCode ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
-		const nowMs = Date.now();
+		await this.keepCode(input, code, new Date());
+		const { status, providerAsked } = await this.sendCode(input, code);
+		if (status !== 'failed' && !status.startsWith('suppressed_')) return 'sent';
+		return providerAsked ? 'refused' : 'notTried';
+	}
 
+	/** Makes `code` the one open code of an address and purpose, asked for at `askedAt`. Only its keyed hash is kept. */
+	private async keepCode(
+		input: { identifier: string; purpose: OtpPurpose; channel: OtpChannel; userId?: string | null },
+		code: string,
+		askedAt: Date,
+	): Promise<void> {
+		const nowMs = Date.now();
 		await this.otps.upsertActive({
 			id: `otp_${randomUUID()}`,
 			identifier: this.hash(input.identifier),
@@ -394,21 +423,26 @@ export class AuthService {
 			lastSentAt: new Date(nowMs).toISOString(),
 			ipHash: null,
 			userAgentHash: null,
-			createdAt: new Date(nowMs).toISOString(),
+			createdAt: askedAt.toISOString(),
 			expiresAt: new Date(nowMs + this.config.otp.ttlSeconds * 1000).toISOString(),
 			consumedAt: null,
 			blockedAt: null,
 		});
+	}
 
-		const { status, providerAsked } = await this.notifications.send({
+	private sendCode(
+		input: { identifier: string; purpose: OtpPurpose; channel: OtpChannel },
+		code: string,
+		idempotencyKey?: string,
+	): Promise<NotificationResult> {
+		return this.notifications.send({
 			channel: input.channel,
 			category: 'transactional',
 			templateKey: `otp_${input.purpose}`,
 			destination: input.identifier,
 			variables: { code },
+			...(idempotencyKey ? { idempotencyKey } : {}),
 		});
-		if (status !== 'failed' && !status.startsWith('suppressed_')) return 'sent';
-		return providerAsked ? 'refused' : 'notTried';
 	}
 
 	/**
@@ -470,9 +504,9 @@ export class AuthService {
 	}
 
 	/**
-	 * Sends a sign-in code after the request has been answered.
+	 * Asks for a sign-in code, sent after the request has been answered.
 	 *
-	 * The request does the same work for every address: it takes from the limiter, hands the rest over and answers.
+	 * The request does the same work for every address: it takes from the limiter, writes the ask down and answers.
 	 * Whether an account answers to the address is looked up afterwards, with the code's making and its sending, so
 	 * neither the answer nor how long it took says whether the address has an account. The code goes only to an account
 	 * that may sign in.
@@ -480,26 +514,14 @@ export class AuthService {
 	 * The code follows what the person typed: an email gets an email, a number gets an SMS. Sending an email code to
 	 * somebody who typed a phone number would tell them an address exists on the account.
 	 */
-	queueSignInCode(identifier: string): void {
-		this.afterAnswering('sign-in code', async () => {
-			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
-			if (!user || user.status !== 'active') return;
-			await this.issueOtp({
-				identifier,
-				purpose: 'login',
-				channel: codeChannelOf(identifier),
-				userId: user.id,
-			});
-		});
+	queueSignInCode(identifier: string): Promise<void> {
+		return this.queue('signin_code', identifier);
 	}
 
 	/**
-	 * Starts a password reset from an email OR phone, after the request has been answered (audit N-1).
-	 *
-	 * The request itself does the same work whether or not the account exists: it takes from the limiter, hands the
-	 * rest over and answers. Looking the account up, writing the token and sending the email all happen afterwards, so
-	 * neither the answer nor how long it took says anything about the address. Before, a request for an unknown
-	 * address answered at once and one for a known address waited for the token and the email.
+	 * Asks for a password reset from an email OR phone, started after the request has been answered (audit N-1; see
+	 * `queueSignInCode` for why). Looking the account up, writing the token and sending the email all happen
+	 * afterwards.
 	 *
 	 * The identifier only LOOKS THE ACCOUNT UP. Delivery always goes to the address recorded on
 	 * that account, never to whatever was typed, so a reset can never be steered somewhere the
@@ -507,80 +529,174 @@ export class AuthService {
 	 * verified address, but the guard stays: a row without one has no recovery channel, and
 	 * inventing one is not something an unauthenticated request may do.
 	 */
-	queuePasswordReset(identifier: string, audience: SessionAudience): void {
-		this.afterAnswering('password reset', async () => {
-			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
-			if (!user || user.status !== 'active') return;
-			if (!user.email) return;
-			await this.issueResetToken(user.id, this.normalizeEmail(user.email), audience);
-		});
+	queuePasswordReset(identifier: string): Promise<void> {
+		return this.queue('password_reset', identifier);
 	}
 
 	/**
-	 * Starts admin recovery from an email, a staff ID or an older username, mirroring admin login, after the request
-	 * has been answered (see `queuePasswordReset`: an admin sign-in name is the more valuable thing to learn).
+	 * Asks for admin recovery from an email, a staff ID or an older username, mirroring admin login, started after the
+	 * request has been answered (see `queueSignInCode`: an admin sign-in name is the more valuable thing to learn).
 	 *
 	 * Deliberately NOT an OTP challenge: the owner lock marks admin OTP login
 	 * `DO NOT BUILD AS LOGIN`, so recovery issues a single-use, short-lived, hash-only
 	 * token delivered by email and nothing else. A customer-only address finds nothing because the lookup
 	 * is population-scoped to `adminUsers` (D1).
 	 */
-	queueAdminPasswordReset(identifier: string): void {
-		this.afterAnswering('admin password reset', async () => {
-			const user = await this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase());
-			if (!user || user.status !== 'active') return;
-			// The token travels by email. An admin without a recorded address has no recovery
-			// channel, and inventing one is not something an unauthenticated request may do.
-			if (!user.email) return;
-			await this.issueResetToken(user.id, this.normalizeEmail(user.email), 'admin');
-		});
+	queueAdminPasswordReset(identifier: string): Promise<void> {
+		return this.queue('admin_password_reset', identifier);
+	}
+
+	/** The keys of the messages still to send: one seals the address, the other makes the code or link. */
+	private messageKeys(use: 'address sealing' | 'codes and links'): readonly Buffer[] {
+		return purposeKeys(this.config, 'saha-textile-account-message', use);
 	}
 
 	/**
-	 * Runs work once the current request has been answered. The work is the caller's whole reason for the request, so
-	 * a failure is logged with what it was; the person simply asks again, as they would if the email went astray.
-	 * Nothing is kept between requests: the work holds only what it was handed.
+	 * Writes down that a message was asked for, the same write for every address, and sends it once the request has been
+	 * answered. The row is what makes it safe to answer first: a copy that stops now leaves it for another
+	 * (`sendPendingMessages`). An ask that cannot be written down fails the request, for every address alike.
 	 */
-	private afterAnswering(what: string, work: () => Promise<void>): void {
-		setImmediate(() => {
-			work().catch((error: unknown) =>
-				this.logger.error(
-					`A ${what} could not be started`,
-					error instanceof Error ? error.stack : String(error),
-				),
+	private async queue(kind: PendingAccountMessageKind, identifier: string): Promise<void> {
+		const lifeMs = kind === 'signin_code' ? this.config.otp.ttlSeconds * 1000 : RESET_LINK_MS;
+		const message = await this.pendingMessages.add(
+			{
+				id: `pam_${randomUUID()}`,
+				kind,
+				sealedIdentifier: seal(this.messageKeys('address sealing'), identifier),
+			},
+			{ sendWithinMs: lifeMs / 2, holdMs: ACCOUNT_MESSAGE_HOLD_MS },
+		);
+		setImmediate(() => void this.sendPending(message));
+	}
+
+	/**
+	 * Sends the codes and reset links that a stopped copy left, oldest first; answers how many it finished. Each is held
+	 * by one copy at a time and goes out under its own send key, so any number of copies may run this at once.
+	 */
+	async sendPendingMessages(stopped: () => boolean = () => false): Promise<number> {
+		let finished = 0;
+		while (!stopped()) {
+			const message = await this.pendingMessages.claimNext(ACCOUNT_MESSAGE_HOLD_MS);
+			if (!message) break;
+			if (await this.sendPending(message)) finished += 1;
+		}
+		return finished;
+	}
+
+	/**
+	 * Sends one message and takes it off the list, whatever the provider said: somebody whose code did not come asks
+	 * again. It stays on the list, and is tried again until its `sendBy`, only when this copy could not finish (the
+	 * database did not answer), or while another copy is sending it.
+	 */
+	private async sendPending(message: PendingAccountMessage): Promise<boolean> {
+		try {
+			const identifier = unseal(this.messageKeys('address sealing'), message.sealedIdentifier);
+			const result = identifier === null ? null : await this.sendAsked(message, identifier);
+			if (result?.status === 'queued') return false;
+			if (result?.status === 'failed') this.logger.warn(`A message (${message.kind}) could not be sent`);
+			await this.pendingMessages.remove(message.id);
+			return true;
+		} catch (error) {
+			this.logger.error(
+				`A message (${message.kind}) could not be finished; it is tried again`,
+				error instanceof Error ? error.stack : String(error),
 			);
+			return false;
+		}
+	}
+
+	/** Looks the account up, then sends; null when there is nothing to send. */
+	private async sendAsked(message: PendingAccountMessage, identifier: string): Promise<NotificationResult | null> {
+		if (message.kind === 'signin_code') {
+			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+			return user?.status === 'active' ? this.sendSignInCode(message, identifier, user.id) : null;
+		}
+		const admin = message.kind === 'admin_password_reset';
+		const user = admin
+			? await this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase())
+			: await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+		// The link travels by email. An account without a recorded address has no recovery channel, and inventing one is
+		// not something an unauthenticated request may do.
+		if (user?.status !== 'active' || !user.email) return null;
+		const audience = admin ? 'admin' : 'storefront';
+		return this.issueResetToken(user.id, this.normalizeEmail(user.email), audience, {
+			token: this.messageSecret(message.id),
+			sendKey: message.id,
 		});
 	}
 
-	/** Creates the hash-only reset token and dispatches it. The plaintext never persists. */
-	private async issueResetToken(userId: string, destination: string, audience: SessionAudience): Promise<void> {
-		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
-		const nowMs = Date.now();
+	private async sendSignInCode(
+		message: PendingAccountMessage,
+		identifier: string,
+		userId: string,
+	): Promise<NotificationResult | null> {
+		const digits = BigInt(`0x${this.messageSecret(message.id).slice(0, 16)}`) % 1_000_000n;
+		const code = this.config.otp.localFixedCode ?? String(digits).padStart(6, '0');
+		const input = { identifier, purpose: 'login', channel: codeChannelOf(identifier), userId } as const;
+		const open = await this.findByHash(identifier, (hash) => this.otps.findActive(hash, 'login'));
+		if (message.preparedAt) {
+			// A copy got as far as sending: the code still counts unless it was used, or a newer one replaced it.
+			if (!open || !this.hashMatches(code, open.codeHash)) return null;
+		} else {
+			// Somebody who asked again since has that newer code already.
+			if (open && open.createdAt > message.askedAt) return null;
+			await this.keepCode(input, code, new Date(message.askedAt));
+			await this.pendingMessages.markPrepared(message.id);
+		}
+		return this.sendCode(input, code, message.id);
+	}
 
-		await this.resets.create({
-			id: `prt_${randomUUID()}`,
-			userId,
-			tokenHash: this.hash(token),
-			audience,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date(nowMs).toISOString(),
-			expiresAt: new Date(nowMs + 30 * 60 * 1000).toISOString(),
-			consumedAt: null,
-			purpose: 'password_reset',
-			channel: null,
-			sentTo: destination,
-			usableUntil: null,
-		});
+	/**
+	 * What a message carries, made from its id with a key only the server holds: the same whenever and wherever it is
+	 * made, so a copy that takes a message over sends the very code or link the first one wrote down, and neither is
+	 * stored anywhere.
+	 */
+	private messageSecret(messageId: string): string {
+		return createHmac('sha256', this.messageKeys('codes and links')[0] as Buffer)
+			.update(messageId)
+			.digest('hex');
+	}
+
+	/**
+	 * Keeps a reset link's hash and sends the link, once under its send key. A copy that takes the message over finds the
+	 * hash there already: it sends the same link, or nothing when the link was used meanwhile.
+	 */
+	private async issueResetToken(
+		userId: string,
+		destination: string,
+		audience: SessionAudience,
+		{ token, sendKey }: { token: string; sendKey: string },
+	): Promise<NotificationResult | null> {
+		const kept = await this.findByHash(token, (hash) => this.resets.findByHash(hash));
+		if (kept?.consumedAt) return null;
+		if (!kept) {
+			const nowMs = Date.now();
+			await this.resets.create({
+				id: `prt_${randomUUID()}`,
+				userId,
+				tokenHash: this.hash(token),
+				audience,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date(nowMs).toISOString(),
+				expiresAt: new Date(nowMs + RESET_LINK_MS).toISOString(),
+				consumedAt: null,
+				purpose: 'password_reset',
+				channel: null,
+				sentTo: destination,
+				usableUntil: null,
+			});
+		}
 
 		// The staff's reset page is the admin's; a customer's is the shop's. `token` alone is for the MSG91 version that
 		// built the link itself, until the one with `reset_url` is approved.
-		await this.notifications.send({
+		return this.notifications.send({
 			channel: 'email',
 			category: 'transactional',
 			templateKey: 'password_reset',
 			destination,
 			variables: { reset_url: this.accountLink(audience, '/auth/update-password', token), token },
+			idempotencyKey: sendKey,
 		});
 	}
 

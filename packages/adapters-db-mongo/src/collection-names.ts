@@ -109,6 +109,12 @@ export const COLLECTION_NAMES = {
 	 * account's recovery channel can only move once somebody has proven the new one.
 	 */
 	PendingContactChange: 'pendingContactChanges',
+	/**
+	 * Sign-in codes and reset links asked for and not sent yet — intentionally NOT a Schema Nebula node,
+	 * for the same reasons as `pendingSignups`. A row lives seconds, minutes at most, and exists so
+	 * that a server that stops after answering loses no message.
+	 */
+	PendingAccountMessage: 'pendingAccountMessages',
 	// --- Governance, privacy, notifications ----------------------------------
 	AuditLog: 'auditLogs',
 	ConsentEvent: 'consentEvents',
@@ -409,6 +415,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'authRateLimits',
 	'pendingSignups',
 	'pendingContactChanges',
+	'pendingAccountMessages',
 	'releaseMigrations',
 	'searchOutbox',
 	'searchChecks',

@@ -6,6 +6,7 @@ import { AuthService } from '../src/auth/auth.service';
 import { SignupService } from '../src/auth/signup.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { SetupChecksService } from '../src/payroll/setup-checks';
+import { pendingMessagesInMemory } from './pending-messages-copy';
 
 /**
  * "Code sent" is never shown for a code that did not go, through the real MSG91 adapter: a template with no MSG91 id
@@ -42,7 +43,11 @@ function shop(templates: NotificationTemplate[], msg91: { status: number; body: 
 			findByKey: async (key: string, channel: string) =>
 				templates.find((row) => row.key === key && row.channel === channel) ?? null,
 		} as never,
-		outbox: { append: async () => {}, updateStatus: async () => {} } as never,
+		outbox: {
+			append: async () => {},
+			updateStatus: async () => {},
+			claimSend: async (entry: unknown) => ({ claimed: entry }),
+		} as never,
 		offers: {} as never,
 		fetchImpl: asked as never,
 	});
@@ -63,7 +68,7 @@ function shop(templates: NotificationTemplate[], msg91: { status: number; body: 
 		{} as never,
 		{} as never,
 		{} as never,
-		{ upsertActive: async () => {} } as never,
+		{ upsertActive: async () => {}, findActive: async () => null } as never,
 		{ create: async () => {} } as never,
 		{} as never,
 		{
@@ -71,7 +76,7 @@ function shop(templates: NotificationTemplate[], msg91: { status: number; body: 
 			giveBack: async () => void counts.taken--,
 		} as never,
 		notifications,
-		{} as never,
+		pendingMessagesInMemory().repository,
 	);
 	const none = {} as never;
 	const controller = new StorefrontAuthController(auth, none, none, none, none, none, none, none);

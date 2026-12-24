@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminInviteService } from '../src/auth/admin-invite.service';
 import { AdminSecurityService } from '../src/auth/admin-security.service';
 import { AuthService } from '../src/auth/auth.service';
+import { pendingMessagesInMemory } from './pending-messages-copy';
 
 /**
  * Weak-password policy at the surfaces that can set one.
@@ -45,6 +46,7 @@ function buildAuthService(consumed: unknown = { userId: 'user_1', audience: 'adm
 		{} as never,
 		{} as never,
 		{ send: vi.fn() } as never,
+		pendingMessagesInMemory().repository,
 	);
 
 	return { service, resets, customerAuth, adminAuth };

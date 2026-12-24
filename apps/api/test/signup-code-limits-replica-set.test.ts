@@ -223,7 +223,7 @@ describe.runIf(hasMongoEnv())('what sign-up codes can cost (rs0)', { timeout: 24
 				copy.auth.issueOtp({ identifier: email, purpose: 'login', channel: 'email', userId: 'cus_1' }),
 			);
 
-			expect(asked.map((one) => (one.ok ? one.value : one.error))).toEqual([true, true, true, true]);
+			expect(asked.map((one) => (one.ok ? one.value : one.error))).toEqual(['sent', 'sent', 'sent', 'sent']);
 			expect(
 				await OtpChallengeModel.countDocuments({ identifier: copy.auth.hash(email), consumedAt: null }),
 			).toBe(1);

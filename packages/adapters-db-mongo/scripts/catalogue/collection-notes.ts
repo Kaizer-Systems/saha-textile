@@ -174,6 +174,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	payrollAttendance: 'The attendance of one employee for a payroll month.',
 	payrollRules: 'One version of the payroll rules.',
 	payrollRuns: 'One payroll run for a month.',
+	pendingAccountMessages:
+		'A sign-in code or a password-reset link asked for and not sent yet; removed once sent, minutes later at most.',
 	pendingContactChanges: 'Short-lived server-held verification state for a customer email or phone change.',
 	pendingSignups: 'Short-lived server-held verification state used before a customer account is created.',
 	periodLocks: 'The date up to which accounts are closed to changes.',

@@ -112,7 +112,7 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 			const me = await signedInShopper(copy, { email: mistyped, emailVerified: false });
 			await copy.auth.issueEmailVerification(me.id, mistyped);
 			await copy.auth.issueEmailVerification(me.id, mistyped);
-			copy.auth.queuePasswordReset(mistyped, 'storefront');
+			await copy.auth.queuePasswordReset(mistyped);
 			await vi.waitFor(() => expect(linkTokens(copy, 'password_reset')).toHaveLength(1), 30_000);
 			const [opened, kept] = linkTokens(copy, 'verify_email') as [string, string];
 			const right = newEmail('right');
@@ -121,7 +121,7 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 			const [confirmed] = await raceAtOnce(3, async (index): Promise<unknown> => {
 				if (index === 0) return copy.contact.confirm(me.id, codeSentTo(copy.sent, right), me.ip);
 				if (index === 1) return copy.auth.completeEmailVerification(opened);
-				return copy.auth.queuePasswordReset(mistyped, 'storefront');
+				return copy.auth.queuePasswordReset(mistyped);
 			});
 			expect(confirmed?.ok, `round ${round}`).toBe(true);
 
@@ -144,10 +144,15 @@ describe.runIf(hasMongoEnv())('a shopper’s change of email or mobile (rs0)', {
 
 		// The request read the account before the change, and wrote its link after it.
 		const late = copy.auth as unknown as {
-			issueResetToken(userId: string, destination: string, audience: 'storefront'): Promise<void>;
+			issueResetToken(
+				userId: string,
+				destination: string,
+				audience: 'storefront',
+				link: { token: string; sendKey: string },
+			): Promise<unknown>;
 		};
-		await late.issueResetToken(me.id, me.email, 'storefront');
-		await late.issueResetToken(me.id, right, 'storefront');
+		await late.issueResetToken(me.id, me.email, 'storefront', { token: 'late-old', sendKey: 'late-old' });
+		await late.issueResetToken(me.id, right, 'storefront', { token: 'late-new', sendKey: 'late-new' });
 		const [toOld, toRight] = linkTokens(copy, 'password_reset') as [string, string];
 		expect(await copy.auth.completePasswordReset(toOld, NEW_PASSWORD, 'storefront')).toBeNull();
 		expect(await copy.auth.completePasswordReset(toRight, NEW_PASSWORD, 'storefront')).toEqual({ userId: me.id });

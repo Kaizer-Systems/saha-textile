@@ -78,6 +78,7 @@ const authCopy = (seen: Seen) =>
 		{} as never,
 		new MongoAuthRateLimitRepository(),
 		{} as never,
+		{} as never,
 		seen.audit as never,
 	);
 

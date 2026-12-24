@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from '../src/auth/auth.service';
+import { pendingMessagesInMemory } from './pending-messages-copy';
 
 /**
  * Admin password recovery start.
@@ -11,7 +12,11 @@ import { AuthService } from '../src/auth/auth.service';
  * — the owner lock marks admin OTP login `DO NOT BUILD AS LOGIN`.
  */
 function buildService(authState: unknown, consumed: unknown = null) {
-	const resets = { create: vi.fn().mockResolvedValue(undefined), consume: vi.fn().mockResolvedValue(consumed) };
+	const resets = {
+		create: vi.fn().mockResolvedValue(undefined),
+		consume: vi.fn().mockResolvedValue(consumed),
+		findByHash: vi.fn().mockResolvedValue(null),
+	};
 	const notifications = { send: vi.fn().mockResolvedValue({ status: 'sent' }) };
 	const otps = { upsertActive: vi.fn() };
 	const customerAuth = {
@@ -45,11 +50,12 @@ function buildService(authState: unknown, consumed: unknown = null) {
 		{} as never,
 		{} as never,
 		notifications as never,
+		pendingMessagesInMemory().repository,
 	);
 
 	/** Asks for a reset and waits for what follows the answer: the account is looked up after the request is answered. */
 	const recover = async () => {
-		service.queueAdminPasswordReset('operator');
+		await service.queueAdminPasswordReset('operator');
 		await vi.waitFor(() => expect(adminAuth.findAuthStateByIdentifier).toHaveBeenCalledTimes(1));
 	};
 	return { service, recover, resets, notifications, otps, customerAuth, adminAuth, authPort };

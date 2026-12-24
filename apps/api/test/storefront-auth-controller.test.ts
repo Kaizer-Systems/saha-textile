@@ -751,7 +751,7 @@ describe('session and password routes', () => {
 		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false });
 		const refused = await h.controller.forgotPassword({ identifier: 'a@example.test' } as never, request());
 		expect(sent).toEqual(refused);
-		expect(h.auth.queuePasswordReset).toHaveBeenCalledExactlyOnceWith('a@example.test', 'storefront');
+		expect(h.auth.queuePasswordReset).toHaveBeenCalledExactlyOnceWith('a@example.test');
 	});
 
 	it('completes a reset, signing everyone out', async () => {

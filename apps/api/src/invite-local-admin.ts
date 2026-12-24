@@ -15,6 +15,7 @@ import {
 	MongoLocationRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
+	MongoPendingAccountMessageRepository,
 	MongoRoleRepository,
 	MongoStaffIdReservationRepository,
 	MongoTransactionManager,
@@ -127,6 +128,7 @@ async function main(): Promise<void> {
 			new MongoEmailVerificationTokenRepository(),
 			new MongoAuthRateLimitRepository(),
 			notifications,
+			new MongoPendingAccountMessageRepository(),
 		);
 		const roles = new MongoRoleRepository();
 		const assignments = new MongoAdminUserRoleAssignmentRepository();

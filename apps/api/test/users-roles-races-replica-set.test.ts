@@ -567,6 +567,7 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 				{} as never,
 				new MongoAuthRateLimitRepository(),
 				{} as never,
+				{} as never,
 			);
 		const state = (await new MongoAdminUserAuthRepository().findAuthStateById(target)) as AdminUserAuthState;
 
@@ -595,6 +596,7 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 				{} as never,
 				{} as never,
 				new MongoAuthRateLimitRepository(),
+				{} as never,
 				{} as never,
 			);
 		const identifier = `${fresh('reset')}@example.test`;

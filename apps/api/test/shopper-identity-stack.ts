@@ -18,11 +18,13 @@ import {
 	MongoEmailVerificationTokenRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
+	MongoPendingAccountMessageRepository,
 	MongoPendingContactChangeRepository,
 	MongoPendingSignupRepository,
 	MongoTransactionManager,
 	OtpChallengeModel,
 	PasswordResetTokenModel,
+	PendingAccountMessageModel,
 	PendingContactChangeModel,
 	PendingSignupModel,
 } from '@saha-textile/adapters-db-mongo';
@@ -71,6 +73,7 @@ export async function openDatabase(): Promise<void> {
 		AuditLogModel.syncIndexes(),
 		OtpChallengeModel.syncIndexes(),
 		PasswordResetTokenModel.syncIndexes(),
+		PendingAccountMessageModel.syncIndexes(),
 		EmailVerificationTokenModel.syncIndexes(),
 		AuthRateLimitModel.syncIndexes(),
 	]);
@@ -131,6 +134,7 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		new MongoEmailVerificationTokenRepository(),
 		new MongoAuthRateLimitRepository(),
 		notifications,
+		new MongoPendingAccountMessageRepository(),
 	);
 	const signup = new SignupService(
 		config,

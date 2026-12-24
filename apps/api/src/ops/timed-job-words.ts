@@ -39,6 +39,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Emails waiting out Undo send',
 		about: 'Sends the Inbox’s emails once their Undo time is over',
 	},
+	'account-message-round': {
+		title: 'Sign-in codes and reset links left over',
+		about: 'Sends the sign-in codes and password reset links whose server stopped between answering and sending; normally there are none',
+	},
 	'contact-messages': {
 		title: 'Contact Us messages',
 		about: 'Puts messages from the Contact Us form into the mailbox again when the first try did not go through',
@@ -50,6 +54,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	'event-clock': {
 		title: 'Sale events',
 		about: 'Starts and ends launches and sales on time',
+	},
+	'event-message': {
+		title: 'Sale and launch messages',
+		about: 'Emails a published sale or launch to the people who agreed to offers, once each, and stops when the event is cancelled',
 	},
 	'held-offer-sms': {
 		title: 'Offer SMS by each country’s hours',

@@ -291,7 +291,7 @@ A restore is refused with `customer_identifier_taken` when another live customer
 - Every refused sign-in, lock-screen try and password proof writes an audit row (`admin.security.password.refused` for the proofs). Tries past a limit write one row per person or network and window (`refusal_record`), so a long attack cannot fill a log that is kept for years.
 - Every failed PIN sign-in answers the same words after the same work: an unknown name, an account switched off, no PIN, a locked PIN and a wrong PIN all compute one PIN hash and answer `Invalid credentials`. A person learns of a locked PIN from Account Security after a password sign-in. A suspended PIN is said only after the correct PIN is typed.
 - Failed password sign-ins are counted per account, whichever name was typed, and the attempt is reserved before the password is checked.
-- Forgot password, for operators and shoppers, takes from the limiter and answers; the account is looked up and the email sent after the answer, so the request does the same work whether or not the account exists. The limiter takes in one atomic step (`AuthRateLimitRepository.take`).
+- Forgot password, for operators and shoppers, takes from the limiter, writes the ask down and answers; the account is looked up and the email sent after the answer, so the request does the same work whether or not the account exists (see [Codes and links that wait to be sent](#codes-and-links-that-wait-to-be-sent)). The limiter takes in one atomic step (`AuthRateLimitRepository.take`).
 - The preferred sign-in method reads as `password` when the account has no PIN, so a stored `pin` preference never leaves an operator facing a PIN form they cannot use.
 - The sign-in screen says the credentials are wrong only for a 401. Any other failure shows a generic error. The hint about a locked PIN appears only on the PIN form.
 - A password reset suspends the PIN until the new password has been used once.
@@ -376,9 +376,19 @@ A reload or tab close in the admin with unsaved form work, locked or not, shows 
 - Six-digit value from a secure random source, stored as an HMAC.
 - Ten-minute expiry, five attempts, one active challenge per identifier and purpose. A new code replaces the one before it in one write, so two requests at the same moment leave one code.
 - Verification is atomic, constant-time and single-use. A code is spent as the code that was checked, so a newer one sent meanwhile stays unspent.
-- Responses do not reveal whether an account exists. A sign-in code request takes from the limiter and answers; the account is looked up and the code made and sent after the answer (`AuthService.queueSignInCode`), so the request does the same work for every address. A sign-up code goes to every address alike, so its request looks no account up and may say when the code did not go.
+- Responses do not reveal whether an account exists. A sign-in code request takes from the limiter, writes the ask down and answers; the account is looked up and the code made and sent after the answer (`AuthService.queueSignInCode`), so the request does the same work for every address. A sign-up code goes to every address alike, so its request looks no account up and may say when the code did not go.
 - "Code sent" is never shown for a code that did not go. `AuthService.issueOtp` answers what became of the message: `sent`, `refused` (MSG91 was asked and refused it, or never answered) or `notTried` (switched off, or no template). A sign-up code or a step-up code with any outcome but `sent` answers `otp_not_sent`; the limits it took are given back only when nothing was tried. Where saying so could tell an account apart (a sign-in code, a password reset, the code for a new email or phone), the page says the message is on its way, and `AuthService.canSend` refuses before anything is looked up when the message can go to nobody.
 - Codes are never logged or returned.
+
+### Codes and links that wait to be sent
+
+A sign-in code and a password-reset link are sent after the request is answered, so the ask is written down first: one row of `pendingAccountMessages`, the same write for every address. The API copy that took the request sends the message right after answering and deletes the row. When that copy stops in between, the timed job `account-message-round` sends it from another copy within about a minute.
+
+- **What a row holds.** The kind of message and the address as typed, sealed (AES-256-GCM) with a key drawn from the server's token key. No code, link or account is stored: the code and the link's token are made from the row's id with a second key, so any copy makes the same ones, and only their keyed hashes reach the database.
+- **Sent once.** One copy at a time holds a row, on the database's clock (30 seconds), and the message goes out under the row's id as its send key, so a slow copy that is overtaken still sends one message.
+- **Never late.** A row may be sent for half of the time its code or link works (5 of 10 minutes for a code, 15 of 30 for a link). After that MongoDB removes it: the person has asked again, or given up.
+- **Not sent at all** when no active account answers to the address, when the code or link was used meanwhile, or when the person asked again and got a newer code.
+- **A refusal by MSG91 is final** for that row and is logged without the address. Somebody whose code did not come asks for another.
 
 In local development `OTP_LOCAL_FIXED_CODE` can fix the code. It is refused in production and with any provider other than `console`.
 

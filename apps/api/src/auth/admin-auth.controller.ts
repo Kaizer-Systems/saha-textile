@@ -489,7 +489,7 @@ export class AdminAuthController {
 		const limit = await this.auth.consumeRateLimit('password_reset', { identifier, ip: request.ip });
 		// The account is looked up, and the email sent, after this request is answered (audit N-1): the request does
 		// the same work for a name that exists and one that does not, so its timing says nothing either.
-		if (limit.allowed) this.auth.queueAdminPasswordReset(identifier);
+		if (limit.allowed) await this.auth.queueAdminPasswordReset(identifier);
 
 		return ADMIN_RECOVERY_ACCEPTED;
 	}

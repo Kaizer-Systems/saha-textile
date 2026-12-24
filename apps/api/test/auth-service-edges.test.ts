@@ -2,6 +2,7 @@ import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from '../src/auth/auth.service';
+import { pendingMessagesInMemory } from './pending-messages-copy';
 
 const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) => {
 	const authPort = {
@@ -33,7 +34,11 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		incrementAttempts: vi.fn(async () => 1),
 		consume: vi.fn(async () => true),
 	};
-	const resets = { create: vi.fn(async () => {}), consume: vi.fn(async () => null as unknown) };
+	const resets = {
+		create: vi.fn(async () => {}),
+		consume: vi.fn(async () => null as unknown),
+		findByHash: vi.fn(async () => null as unknown),
+	};
 	const verifications = { create: vi.fn(async () => {}), consume: vi.fn(async () => null as unknown) };
 	const rateLimits = {
 		peek: vi.fn(async () => 0),
@@ -44,6 +49,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 	};
 	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
 	const audit = { append: vi.fn(async (entry: { action: string }) => entry) };
+	const pendingMessages = pendingMessagesInMemory();
 	const service = new AuthService(
 		{
 			jwt: { refreshSecret: 'refresh-pepper' },
@@ -62,6 +68,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		verifications as never,
 		rateLimits as never,
 		notifications as never,
+		pendingMessages.repository,
 		audit as never,
 	);
 	return {
@@ -77,6 +84,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		verifications,
 		rateLimits,
 		notifications,
+		pendingMessages,
 	};
 };
 
@@ -231,7 +239,7 @@ describe('one-time codes', () => {
 		const queue = async (state: unknown) => {
 			h.customerAuth.findAuthStateByIdentifier.mockResolvedValue(state as never);
 			const before = h.customerAuth.findAuthStateByIdentifier.mock.calls.length;
-			h.service.queueSignInCode(' +919830012345 ');
+			await h.service.queueSignInCode(' +919830012345 ');
 			await vi.waitFor(() =>
 				expect(h.customerAuth.findAuthStateByIdentifier.mock.calls.length).toBeGreaterThan(before),
 			);
@@ -315,7 +323,7 @@ describe('password reset', () => {
 	/** The account is looked up after the request has been answered, so a test waits for the lookup itself. */
 	const reset = async (identifier: string) => {
 		const before = h.customerAuth.findAuthStateByIdentifier.mock.calls.length;
-		h.service.queuePasswordReset(identifier, 'storefront');
+		await h.service.queuePasswordReset(identifier);
 		await vi.waitFor(() => expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledTimes(before + 1));
 	};
 

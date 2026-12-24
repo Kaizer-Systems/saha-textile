@@ -126,20 +126,21 @@ item.
 
 ### Timed jobs in the API
 
-| Job                       | Schedule        | Lease  | Records                     |
-| ------------------------- | --------------- | ------ | --------------------------- |
-| `shop-payment-round`      | every minute    | 2 min  | every run                   |
-| `gift-card-round`         | every 5 minutes | 5 min  | every run                   |
-| `cash-suspense`           | every hour      | 10 min | every run                   |
-| `paypal-disputes`         | every hour      | 10 min | every run                   |
-| `payroll-drafts`          | every 15 min    | 10 min | every run                   |
-| `voucher-reversals`       | every hour      | 10 min | only when it did something  |
-| `undo-send`               | every 2 seconds | 1 min  | only when it sent something |
-| `refund-reask-round`      | every 5 minutes | 15 min | only when it did something  |
-| `credit-reminder-round`   | every hour      | 20 min | only when it sent something |
-| `held-offer-sms`          | every minute    | 2 min  | only when it did something  |
-| `notification-plan-round` | every minute    | 2 min  | only when it did something  |
-| `sandbox-nightly-reset`   | 03:00 IST       | 30 min | every run                   |
+| Job                       | Schedule         | Lease  | Records                     |
+| ------------------------- | ---------------- | ------ | --------------------------- |
+| `shop-payment-round`      | every minute     | 2 min  | every run                   |
+| `gift-card-round`         | every 5 minutes  | 5 min  | every run                   |
+| `cash-suspense`           | every hour       | 10 min | every run                   |
+| `account-message-round`   | every 20 seconds | 1 min  | only when it sent something |
+| `paypal-disputes`         | every hour       | 10 min | every run                   |
+| `payroll-drafts`          | every 15 min     | 10 min | every run                   |
+| `voucher-reversals`       | every hour       | 10 min | only when it did something  |
+| `undo-send`               | every 2 seconds  | 1 min  | only when it sent something |
+| `refund-reask-round`      | every 5 minutes  | 15 min | only when it did something  |
+| `credit-reminder-round`   | every hour       | 20 min | only when it sent something |
+| `held-offer-sms`          | every minute     | 2 min  | only when it did something  |
+| `notification-plan-round` | every minute     | 2 min  | only when it did something  |
+| `sandbox-nightly-reset`   | 03:00 IST        | 30 min | every run                   |
 
 Other areas register their own jobs the same way (contact messages, recurring entries, payment requests, the event
 clock, the worker's schedules, see [Queues and the worker](./queues-and-worker.md)).

@@ -32,6 +32,7 @@ const request = (over: Record<string, unknown> = {}) => ({
 	sends: [],
 	replacedBy: null,
 	lastCheckedAt: null,
+	askAgainAt: null,
 	createdBy: 'staff_1',
 	createdAt: '2026-11-30T10:00:00.000Z',
 	...over,
@@ -279,7 +280,7 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 			{ id: null, name: 'System' },
 			NOW,
 			// The open link, so the rest keeps its rate (£/$ links brief Q2 A).
-			request({ status: 'replaced', replacedBy: 'req_2' }),
+			request({ status: 'replaced', replacedBy: 'req_2', askAgainAt: expect.any(String) }),
 		]);
 	});
 

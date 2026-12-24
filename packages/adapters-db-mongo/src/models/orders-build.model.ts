@@ -74,6 +74,10 @@ const PaymentRequestSchema = new Schema<OrdersBuildDoc>(
 		gatewayKey: { type: String, default: null },
 		/** The expiry job's queue order (£/$ links, owner 1 Dec): declared, as every field a read sorts or filters by. */
 		lastCheckedAt: { type: String, default: null },
+		/** When the round asks the gateway about a request that is no longer active here, or is still being made. */
+		askAgainAt: { type: String, default: null },
+		/** What the gateway reported, each payment once by its `gatewayReference` (the guard of `addAttempts`). */
+		attempts: { type: [Schema.Types.Mixed], default: [] },
 		/** Who is cancelling the request at its gateway, and until when on the database's clock (`claimCancel`). */
 		cancelClaimBy: { type: String, default: null },
 		cancelClaimUntil: { type: Date, default: null },
@@ -88,6 +92,7 @@ PaymentRequestSchema.index(
 	{ unique: true, partialFilterExpression: { gatewayKey: { $type: 'string' } } },
 );
 PaymentRequestSchema.index({ status: 1, expiresAt: 1 });
+PaymentRequestSchema.index({ askAgainAt: 1 }, { partialFilterExpression: { askAgainAt: { $type: 'string' } } });
 
 export const PaymentRequestModel: Model<OrdersBuildDoc> =
 	(models.PaymentRequest as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('PaymentRequest', PaymentRequestSchema);

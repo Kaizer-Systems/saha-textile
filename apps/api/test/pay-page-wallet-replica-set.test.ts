@@ -75,6 +75,7 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		const steps = Reflect.get(shop, 'orders') as AdminOrdersService;
 		const port = {
 			gateway: 'ccavenue',
+			stopsRequests: true,
 			requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 			createPaymentRequest: async ({ reference }: { reference: string }) => {
 				await gateway.onAsk();
@@ -247,14 +248,15 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		});
 		const results = await raceAtOnce(2, () => pay(token, 2_000 * 2, copy(claimed())));
 		expect(results.filter((one) => one.ok)).toHaveLength(1);
-		expect(results.flatMap((one) => (one.ok ? [] : [codeOf(one.error)]))).toEqual(['request_not_active']);
+		// Refused at the link's guarded end, or before that, while the other press's request is still being made.
+		const [refused] = results.flatMap((one) => (one.ok ? [] : [codeOf(one.error)]));
+		expect(['request_not_active', 'request_being_made']).toContain(refused);
 		expect(await spent(4_000)).toEqual([4_000]);
-		expect(await statuses()).toEqual(['replaced', 'active']);
-		// The loser's request for the rest is stopped, with the link both presses paid.
+		expect((await statuses()).filter((status) => status !== 'cancelled')).toEqual(['replaced', 'active']);
+		// Every other request the gateway made is stopped: the link both presses paid, and the loser's own, if it got there.
 		const open = (await requests.listByOrder(ORDER)).find((row) => row.status === 'active') as PaymentRequest;
-		expect(gateway.made).toHaveLength(3);
 		expect([...gateway.stopped].sort()).toEqual(
-			['cc_1', 'cc_2', 'cc_3'].filter((id) => id !== open.gatewayRequestId),
+			gateway.made.map((_, index) => `cc_${index + 1}`).filter((id) => id !== open.gatewayRequestId),
 		);
 	});
 
@@ -267,7 +269,8 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		await expect(pay(token, 2_000)).rejects.toSatisfy((error) => codeOf(error) === 'wallet_balance_changed');
 		expect(await spent(500)).toEqual([]);
 		expect(await stored()).toEqual(before);
-		expect(await statuses()).toEqual(['active']);
+		// The request for the rest is on record, ended, and stopped at the gateway.
+		expect(await statuses()).toEqual(['active', 'cancelled']);
 		expect(gateway.stopped).toEqual(['cc_2']);
 		// The link is free again at once: the page's new figures pay it.
 		gateway.onAsk = async () => undefined;

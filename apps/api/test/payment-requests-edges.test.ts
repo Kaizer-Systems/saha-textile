@@ -46,9 +46,11 @@ type Contact = { email: string | null; mobile: { countryCallingCode: string } | 
 
 function harness(options: Options = {}) {
 	const saved: PaymentRequest[] = [];
+	const rows = [...(options.requests ?? [])];
 	// As the adapters say (`requestReach`): CCAvenue emails, and texts an Indian mobile only; PayPal emails only.
 	const ccavenue = {
 		gateway: 'ccavenue',
+		stopsRequests: true,
 		requestReach: (contact: Contact) => ({
 			email: !!contact.email,
 			sms: contact.mobile?.countryCallingCode === '91',
@@ -74,10 +76,13 @@ function harness(options: Options = {}) {
 			}),
 		} as never,
 		{
-			listByOrder: async () => options.requests ?? [],
-			findById: async (id: string) => (options.requests ?? []).find((row) => row.id === id) ?? null,
-			...cancelClaims(() => options.requests ?? []),
-			save: async (request: PaymentRequest) => void saved.push(request),
+			listByOrder: async () => rows,
+			findById: async (id: string) => rows.find((row) => row.id === id) ?? null,
+			...cancelClaims(() => rows),
+			save: async (request: PaymentRequest) => {
+				saved.push(request);
+				rows.push(request);
+			},
 		} as never,
 		{} as never,
 		{
@@ -99,7 +104,7 @@ function harness(options: Options = {}) {
 		} as never,
 		null as never,
 	);
-	return { svc, saved };
+	return { svc, saved, rows };
 }
 
 const preview = (options: Options, query: Record<string, unknown> = {}) =>
@@ -276,7 +281,7 @@ describe('a request never asks more than is due (delivery charges brief SC6)', (
 		const owesLess = order({ balance: { ...balance, paidINR: 29_850, dueINR: 150 } });
 		const asksMore = harness({ order: owesLess, requests: [live(300)] });
 		expect(await asksMore.svc.cancelBeyondDue('ord_1', actor, NOW)).toMatchObject({ id: 'req_1' });
-		expect(asksMore.saved).toMatchObject([{ id: 'req_1', status: 'cancelled' }]);
+		expect(asksMore.rows).toMatchObject([{ id: 'req_1', status: 'cancelled' }]);
 		const within = harness({ order: owesLess, requests: [live(150)] });
 		expect(await within.svc.cancelBeyondDue('ord_1', actor, NOW)).toBeNull();
 		expect(await harness().svc.cancelBeyondDue('ord_1', actor, NOW)).toBeNull();

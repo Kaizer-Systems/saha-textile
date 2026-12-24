@@ -2,6 +2,7 @@ import { Order, OrderSettings, type OrderPayment, type PaymentRequest } from '@s
 import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
+import { cancelClaims } from './payment-request-claims';
 
 /**
  * £ and $ payment links (owner, 1 Dec 2026; brief U3H8muxAvqH963xkBx7hZe, Q1–Q3 A): one price for the store's
@@ -72,6 +73,7 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 	const told: string[] = [];
 	const paypal = {
 		gateway: 'paypal',
+		stopsRequests: true,
 		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: Record<string, unknown>) => {
 			created.push(input);
@@ -128,6 +130,7 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 			listByOrder: async () => requests,
 			findById: async (id: string) => requests.find((row) => row.id === id) ?? null,
 			findByTokenHash: async (hash: string) => requests.find((row) => row.tokenHash === hash) ?? null,
+			...cancelClaims(() => requests),
 			save: async (request: PaymentRequest) => {
 				const index = requests.findIndex((row) => row.id === request.id);
 				if (index >= 0) requests[index] = request;
@@ -194,13 +197,13 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		// ₹500 at the link's US$1 = ₹80 with 6%: US$6.63, not today's ₹90 rate.
 		expect(rest).toMatchObject({ amount: 6.63, rateFromINR: 1 / 80, expiresAt: '2026-12-03T11:00:00.000Z' });
 		// A link in another currency, or a rupee request, is priced today.
-		const other = await made.svc.ask('ord_1', { amountINR: 500, currency: 'USD' }, actor, SENT, {
+		const other = await harness().svc.ask('ord_1', { amountINR: 500, currency: 'USD' }, actor, SENT, {
 			...link,
 			currency: 'GBP',
 		});
 		expect(other.request.rateFromINR).toBe(1 / 90);
-		// Asking saves nothing: the caller does, in its own transaction.
-		expect(made.requests).toEqual([]);
+		// Asked for, and on record as being made: the caller makes it the order's own, in its own transaction.
+		expect(made.requests).toMatchObject([{ id: rest.id, status: 'making', gatewayRequestId: 'INV2-1' }]);
 	});
 
 	it('at its end, records a paid link, cancels an open one, and waits on anything it can’t be sure of', async () => {

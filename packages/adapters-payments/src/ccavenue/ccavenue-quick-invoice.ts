@@ -4,6 +4,7 @@ import {
 	PaymentGatewayError,
 	type CreatedPaymentRequest,
 	type CreatePaymentRequestInput,
+	type FoundPaymentRequest,
 	type PaymentRequestReach,
 	type PaymentRequestStatusReport,
 } from '@saha-textile/core-domain';
@@ -115,17 +116,45 @@ export async function quickInvoiceStatus(
 ): Promise<PaymentRequestStatusReport> {
 	if (!/^\d{1,25}$/.test(invoiceId))
 		throw new PaymentGatewayError('invalid-request', 'CCAvenue invoice id is not numeric');
-	const result = await api.call('invoiceList', { invoice_id: invoiceId, invoice_type: 'quick', page_no: '1' });
-	if (result.kind === 'no-record')
+	const records = await invoiceRecords(api, { invoice_id: invoiceId });
+	if (!records)
 		return { gatewayRequestId: invoiceId, state: 'unknown', payments: [], auditRecord: { invoice_id: invoiceId } };
+	return reportOf(invoiceId, records);
+}
+
+/**
+ * A quick invoice looked up by our own number (`invoice_no`, "Reference number generated from the merchant end"), for one
+ * whose answer never came. HDFC's document prints the order records of an invoice's payments and no invoice id among
+ * them, so a paid one is found with its payments, and its id only when CCAvenue names it; null when there is no record.
+ */
+export async function findQuickInvoice(
+	api: CcavenueMerchantApi,
+	reference: string,
+): Promise<FoundPaymentRequest | null> {
+	const records = await invoiceRecords(api, { invoice_no: ccavenueMerchantReference(reference) });
+	if (!records) return null;
+	const invoiceId = records.map((record) => String(record.invoice_id ?? '').trim()).find(Boolean) ?? null;
+	return { gatewayRequestId: invoiceId, url: null, report: reportOf(invoiceId ?? '', records) };
+}
+
+/** One lookup of CCAvenue's quick invoices; null when it answers that it holds no such record. */
+async function invoiceRecords(
+	api: CcavenueMerchantApi,
+	by: Record<string, string>,
+): Promise<Array<Record<string, unknown>> | null> {
+	const result = await api.call('invoiceList', { ...by, invoice_type: 'quick', page_no: '1' });
+	if (result.kind === 'no-record') return null;
 	const body = result.body as Record<string, unknown>;
-	const records = (
+	return (
 		Array.isArray(body.invoice_List)
 			? body.invoice_List
 			: Array.isArray(body.order_Status_List)
 				? body.order_Status_List
 				: []
 	) as Array<Record<string, unknown>>;
+}
+
+function reportOf(invoiceId: string, records: Array<Record<string, unknown>>): PaymentRequestStatusReport {
 	// Rows without a payment reference are left out before their amounts are read: only real payments must be readable.
 	const payments = records
 		.filter((record) => PAID_STATUSES.has(String(record.order_status ?? '')) && String(record.reference_no ?? ''))

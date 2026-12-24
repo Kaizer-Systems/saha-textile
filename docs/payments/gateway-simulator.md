@@ -146,6 +146,8 @@ The simulator plays two states of a payment request that only the gateway's side
 
 PayPal's Invoicing v2 reference gives a payment on an invoice no status of its own (`payment_detail`: type, payment id, date, method, note, amount) and does not say whether a pending payment is listed among the invoice's payments; the invoice's status `PAYMENT_PENDING` ("the invoicer is yet to receive the payment") is the documented sign. So `listed` (default `true`) plays the harder case: the pending payment is listed, and only the status says the money has not arrived. `listed: false` plays the other. The reference leaves open which of the two PayPal does; only PayPal's sandbox can show it.
 
+A request whose answer was lost can be looked up by its number: CCAvenue's `invoiceList` with `invoice_no`, and PayPal's invoice search (`POST /v2/invoicing/search-invoices`) by the invoice's `reference`. Plan the lost answer with the fault `loseAnswer` on `generateQuickInvoice` or `invoices`.
+
 ## Control routes
 
 All JSON, under `/simulator` (`GET /simulator` lists them with the API settings and the preload option):

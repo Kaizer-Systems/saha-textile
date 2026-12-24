@@ -266,6 +266,14 @@ export interface OrderPaymentRepository {
 /** How a live payment request ends in the shop itself: its money came, or a newer request takes its place. */
 export type PaymentRequestEnd = { status: 'paid' } | { status: 'replaced'; replacedBy: string };
 
+/** The fields of a saved request that change after its first save, each write naming only those it means to change. */
+export type PaymentRequestChange = Partial<
+	Pick<
+		PaymentRequest,
+		'status' | 'gatewayRequestId' | 'gatewayUrl' | 'lastCheckedAt' | 'askAgainAt' | 'gatewayCancelled'
+	>
+>;
+
 export interface PaymentRequestRepository {
 	listByOrder(orderId: string): Promise<PaymentRequest[]>;
 	findById(id: string): Promise<PaymentRequest | null>;
@@ -280,12 +288,30 @@ export interface PaymentRequestRepository {
 	rekeyToken(id: string, from: string, to: string): Promise<boolean>;
 	findByGatewayRequestId(gateway: string, gatewayRequestId: string): Promise<PaymentRequest | null>;
 	/**
-	 * Saves the request. The link (`ourUrl`) is never stored: it is worked out from the request's id with a server key
-	 * when an answer needs it. The token's hash is written when the request is first saved and by `rekeyToken` only.
+	 * The request's first save (and a repair of the whole row). The link (`ourUrl`) is never stored: it is worked out from
+	 * the request's id with a server key when an answer needs it. The token's hash is written when the request is first
+	 * saved and by `rekeyToken` only. A later change goes through `change`, `addAttempts`, `addSend` or `endActive`: a
+	 * save made from a copy read earlier would bring back what another caller has changed since.
 	 */
 	save(request: PaymentRequest, context?: TransactionContext): Promise<PaymentRequest>;
+	/**
+	 * Changes these fields alone, in one write, only while the request is in one of the statuses named (`from`; null:
+	 * whatever it is). False when it is not, and nothing changes.
+	 */
+	change(
+		id: string,
+		from: readonly PaymentRequest['status'][] | null,
+		set: PaymentRequestChange,
+		context?: TransactionContext,
+	): Promise<boolean>;
+	/** Adds what the gateway reported to the request's history, each payment (`gatewayReference`) once. */
+	addAttempts(id: string, attempts: PaymentRequest['attempts'], context?: TransactionContext): Promise<void>;
+	/** Adds one message of ours sent about the request. */
+	addSend(id: string, send: PaymentRequest['sends'][number], context?: TransactionContext): Promise<void>;
 	/** Active requests whose expiry has passed, for the sweep: never asked first, then the longest since last asked. */
 	listExpired(now: Date, limit: number): Promise<PaymentRequest[]>;
+	/** Requests no longer active, or still being made, whose gateway is to be asked again by now (`askAgainAt`). */
+	listToAskAgain(now: Date, limit: number): Promise<PaymentRequest[]>;
 	/**
 	 * Takes the right to end this request at its gateway (a cancel, or the pay page's wallet payment), so two API copies
 	 * sent the same press call the gateway once (B1b's race test, 19 Dec 2026). One conditional write that only one caller wins: the request must still be
@@ -297,7 +323,8 @@ export interface PaymentRequestRepository {
 	releaseCancel(id: string, holder: string): Promise<void>;
 	/**
 	 * Ends a live request in the caller's transaction: `paid`, or `replaced` naming the newer one. One conditional
-	 * write that only one caller wins: false when the request is no longer active, and nothing changes.
+	 * write that only one caller wins: false when the request is no longer active, and nothing changes. The gateway's own
+	 * link is still to be stopped, so the round asks about it next unless the caller has seen to it first.
 	 */
 	endActive(id: string, end: PaymentRequestEnd, context: TransactionContext): Promise<boolean>;
 }
@@ -512,6 +539,13 @@ export interface CreatedPaymentRequest {
 	auditRecord: Readonly<Record<string, string>>;
 }
 
+/** A request found at its gateway by our number: its id and link as far as the gateway names them, and what it reports. */
+export interface FoundPaymentRequest {
+	gatewayRequestId: string | null;
+	url: string | null;
+	report: PaymentRequestStatusReport;
+}
+
 export interface PaymentRequestStatusReport {
 	gatewayRequestId: string;
 	/** `pending`: a payment the gateway is still processing (PayPal's PAYMENT_PENDING); neither paid nor open. */
@@ -542,9 +576,20 @@ export interface PaymentRequestReach {
 /** A gateway that sends its own payment requests. */
 export interface PaymentRequestPort {
 	readonly gateway: 'ccavenue' | 'paypal';
+	/**
+	 * Whether `cancelPaymentRequest` really stops the gateway's own link. When it can't, the link can be paid until the
+	 * days it was made for have run out, whatever happens to the request here.
+	 */
+	readonly stopsRequests: boolean;
 	/** How the gateway's own request would reach this contact; a request it reaches by neither way is refused first. */
 	requestReach(customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>): PaymentRequestReach;
 	createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest>;
 	fetchPaymentRequestStatus(gatewayRequestId: string): Promise<PaymentRequestStatusReport>;
+	/** Looks a request up by our own number, for one whose answer never came; null when the gateway shows none. */
+	findPaymentRequest(asked: {
+		reference: string;
+		orderNumber: string;
+		askedAt: string;
+	}): Promise<FoundPaymentRequest | null>;
 	cancelPaymentRequest(gatewayRequestId: string): Promise<void>;
 }

@@ -85,10 +85,11 @@ function setup(o: Options = {}) {
 	);
 	const port = (gateway: string) => ({
 		gateway,
+		stopsRequests: true,
 		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: { reference: string }) => ({
 			gatewayRequestId: `qi_${input.reference}`,
-			url: `https://pay.example/${requests.length + 1}`,
+			url: `https://pay.example/${requests.length}`,
 			auditRecord: {},
 		}),
 		fetchPaymentRequestStatus: async (id: string) => ({
@@ -163,7 +164,16 @@ function setup(o: Options = {}) {
 		{ get: async () => settingsOf(!o.linkOff) } as never,
 		{ get: async () => (o.noShop ? null : { phone: '', email: 'wecare@example.test' }) } as never,
 		new Map((o.ports ?? ['ccavenue', 'paypal']).map((g) => [g, port(g)])) as never,
-		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
+		{
+			// As the database does: a transaction that fails leaves every request as it was.
+			withTransaction: async (work: (context: unknown) => Promise<unknown>) => {
+				const before = requests.map((row) => ({ ...row }));
+				return work({}).catch((error: unknown) => {
+					requests.splice(0, requests.length, ...before);
+					throw error;
+				});
+			},
+		} as never,
 		{
 			media: { shopOrigin: o.noOrigin ? null : 'https://shop.example' },
 			cookies: { csrfSecret: 'unit-test-token-key' },
@@ -268,7 +278,7 @@ describe('making a request', () => {
 		);
 		expect(first).toMatchObject({ ourUrl: null, createdBy: 'unknown', sentTo: { mobile: null } });
 		requests.push({ ...first, id: 'req_old', gatewayRequestId: null } as never);
-		await svc.create('ord_1', { amountINR: 400, currency: 'INR', revision: 1 }, actor, NOW);
+		await svc.create('ord_1', { amountINR: 400, currency: 'INR', revision: 0 }, actor, NOW);
 		expect(requests.filter((r) => r.status === 'replaced')).toHaveLength(2);
 	});
 });

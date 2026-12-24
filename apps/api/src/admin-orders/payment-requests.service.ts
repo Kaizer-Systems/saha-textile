@@ -1,6 +1,15 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+	ConflictException,
+	HttpException,
+	Inject,
+	Injectable,
+	Logger,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import {
 	type Order,
 	type OrderPayment,
@@ -12,8 +21,14 @@ import {
 	type PaymentRequestPreviewQuery,
 	type PaymentRequestMessagePreview,
 	type PaymentRequestWrite,
+	type RefundVoucher,
 } from '@saha-textile/contracts';
-import type { PaymentRequestStatusReport } from '@saha-textile/core-domain';
+import type {
+	CreatedPaymentRequest,
+	FoundPaymentRequest,
+	PaymentRequestPort,
+	PaymentRequestStatusReport,
+} from '@saha-textile/core-domain';
 import {
 	checkRequestAmount,
 	expectedSettlement,
@@ -23,14 +38,19 @@ import {
 	indiaDateTime,
 	isRequestActive,
 	messageForm,
+	nextRequestAsk,
 	type NotificationPort,
 	type NotificationResult,
 	requestExpiry,
 	requestExpiryHours,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
+	PaymentGatewayError,
 	type PaymentRequestReach,
 	type PaymentRequestRepository,
+	refundsToWallet,
+	REQUEST_MAKING_ASK_MS,
+	REQUEST_MAKING_GIVE_UP_MS,
 	roundMoney,
 	type ShopDetailsRepository,
 	smsDestination,
@@ -80,6 +100,43 @@ export const PAYMENT_REQUEST_CANCEL_CLAIM_MS = 60_000;
  */
 export type LinkEnd = 'paid' | 'cancelled' | 'expired' | 'waiting';
 
+const beingMade = () =>
+	new ConflictException(
+		codedRefusal(
+			'request_being_made',
+			'A request for this order is still being made; try again shortly',
+			'request',
+		),
+	);
+
+const noLongerDue = (dueINR: number) =>
+	new ConflictException(
+		codedRefusal('more_than_due', 'This order no longer owes that much; the request was stopped', 'request', {
+			dueINR,
+		}),
+	);
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'unknown');
+
+/** The refund of money that came after its order was cancelled can't be made now: the payment is kept and flagged. */
+class LateRefundNotMade extends Error {}
+
+/**
+ * The refund vouchers' own steps that give late money back (`RefundVouchersService`). Their module imports this one, so
+ * the service is looked up by this token when it is needed (bound in ShopCheckoutModule).
+ */
+export const LATE_REFUNDS = Symbol('LateRefunds');
+interface LateRefunds {
+	automatic(
+		order: Order,
+		payment: OrderPayment,
+		refund: { reference: string; outcome: 'accepted' | 'unknown'; reason: 'paid_after_cancel' },
+		now: Date,
+		within: TransactionContext,
+	): Promise<RefundVoucher | null>;
+	retry(id: string, actorId: string | null, now?: Date): Promise<RefundVoucher>;
+}
+
 /**
  * Payment requests (brief pl01–pl05, pr01–pr03, oo07; owner messages 16 and 18): the gateway sends
  * its own request (CCAvenue Quick Invoice by email and SMS, PayPal Invoicing by email) for no more
@@ -116,6 +173,8 @@ export interface AskedPaymentRequest {
 
 @Injectable()
 export class PaymentRequestsService {
+	private readonly logger = new Logger('PaymentRequestsService');
+
 	constructor(
 		private readonly orders: AdminOrdersService,
 		private readonly numbers: DocumentNumbersService,
@@ -135,6 +194,8 @@ export class PaymentRequestsService {
 		@Optional()
 		@Inject(PaymentRoutingService)
 		private readonly routing: Pick<PaymentRoutingService, 'current' | 'feeGstRate'> | null = null,
+		/** Finds the refund vouchers when late money goes back (`LATE_REFUNDS`). */
+		@Optional() @Inject(ModuleRef) private readonly modules: Pick<ModuleRef, 'get'> | null = null,
 	) {}
 
 	/**
@@ -175,6 +236,8 @@ export class PaymentRequestsService {
 		else if (!order.balance || dueINR <= 0) problem = 'nothing_due';
 		else if (!known) problem = 'currency_unknown';
 		else if (!reach) problem = 'gateway_not_configured';
+		else if ((await this.requests.listByOrder(orderId)).some((row) => row.status === 'making'))
+			problem = 'being_made';
 		else if (!contact.email && !contact.mobile) problem = 'no_contact';
 		else if (!reach.email && !reach.sms) problem = UNREACHED[reach.needs];
 		else {
@@ -203,29 +266,39 @@ export class PaymentRequestsService {
 	}
 
 	/**
-	 * Requests a payment online: the gateway's request, saved in the place of the one open before it. The answer carries
-	 * our link (`ourUrl`), which is not stored. When the save is refused (the order changed meanwhile) the gateway's new
-	 * request is stopped too, so no link stays that the order knows nothing of.
+	 * Requests a payment online: the gateway's request, in the place of the one open before it. The answer carries our
+	 * link (`ourUrl`), which is not stored. The order must still be as staff saw it (`revision`) when the request is
+	 * saved as being made; once the gateway has made it, the order may have changed meanwhile, and only an order that
+	 * no longer owes the amount refuses it (then the gateway's new request is stopped too).
 	 */
 	async create(orderId: string, input: PaymentRequestWrite, actor: Actor, now = new Date()): Promise<PaymentRequest> {
-		const asked = await this.ask(orderId, input, actor, now);
+		const asked = await this.ask(orderId, input, actor, now, null, input.revision);
+		return this.links.withLink(await this.finish(asked, actor, now));
+	}
+
+	/** The second half of a request the gateway has made: kept on the order as it stands, or stopped at the gateway. */
+	private async finish(asked: AskedPaymentRequest, actor: Actor, now: Date): Promise<PaymentRequest> {
 		try {
-			await this.transactions.withTransaction((context) =>
-				this.keep(asked, asked.order, input.revision, actor, now, context),
-			);
+			await this.transactions.withTransaction(async (context) => {
+				const order = await this.orders.get(asked.order.id);
+				await this.keep(asked, order, order.revision, actor, now, context);
+			});
 		} catch (error) {
-			await this.stopAtGateway([asked.request]);
+			// Not stopped now (the database is away, say): it stays being made here, and the round settles it.
+			await this.stopAtGateway([asked.request], now).catch(() => undefined);
 			throw error;
 		}
-		await this.stopAtGateway(asked.replaces);
-		return this.links.withLink(asked.request);
+		await this.stopAtGateway(asked.replaces, now);
+		return asked.request;
 	}
 
 	/**
-	 * Asks the gateway for a request, without saving anything: the caller saves it with `keep` in its own transaction, or
-	 * stops it with `stopAtGateway`. A £ or $ request is one price for the store's `foreignLinkHours` (owner, 1 Dec),
-	 * whatever `validDays` says; a rupee one lasts its days. `from`: the link a wallet part-pay leaves a rest of (Q2 A):
-	 * the rest keeps that link's price, with its own hours.
+	 * Asks the gateway for a request. It is saved as being made first, so a request the gateway made is always known here,
+	 * also when its answer never came or this API stopped: the round then looks it up (`settleMaking`). The caller turns it
+	 * into the order's request with `keep` in its own transaction, or stops it with `stopAtGateway`. A £ or $ request is
+	 * one price for the store's `foreignLinkHours` (owner, 1 Dec), whatever `validDays` says; a rupee one lasts its days.
+	 * `from`: the link a wallet part-pay leaves a rest of (Q2 A): the rest keeps that link's price, with its own hours.
+	 * `revision`: the order as staff saw it, for a request they press for.
 	 */
 	async ask(
 		orderId: string,
@@ -233,6 +306,7 @@ export class PaymentRequestsService {
 		actor: Actor,
 		now: Date,
 		from: Pick<PaymentRequest, 'currency' | 'rateFromINR' | 'markupPercent'> | null = null,
+		revision: number | null = null,
 	): Promise<AskedPaymentRequest> {
 		const order = await this.orders.get(orderId);
 		const settings = await this.settings.get();
@@ -288,59 +362,84 @@ export class PaymentRequestsService {
 						amount: foreignAmountFromINR(input.amountINR, from.rateFromINR, from.markupPercent),
 					}
 				: await this.currency.convert(input.amountINR, input.currency);
-		const existing = await this.requests.listByOrder(orderId);
-		const number = await this.numbers.childNumber('paymentRequest', order.orderNumber, existing.length + 1);
 		const hours = gateway === 'paypal' ? settings.foreignLinkHours : null;
 		const validDays = hours ? Math.ceil(hours / 24) : (input.validDays ?? settings.paymentLinkDays);
 		const expiresAt = hours ? requestExpiryHours(now, hours) : requestExpiry(now, validDays);
-		const created = await port.createPaymentRequest({
-			reference: number,
-			orderNumber: order.orderNumber,
-			currency: conversion.currency,
-			amountMinor: minor(conversion.amount),
-			customer: { name: contact.name, email: contact.email, mobile: contact.mobile },
-			validDays,
-			...(hours ? { validUntil: expiresAt, note: foreignLinkNote(order.orderNumber, hours, expiresAt) } : {}),
-			emailSubject: `Pay for your Saha Textile order ${order.orderNumber}`,
-			smsText: null,
-			items: [{ name: `Order ${order.orderNumber}`, quantity: 1, unitAmountMinor: minor(conversion.amount) }],
+		const making = await this.transactions.withTransaction(async (context) => {
+			const seen = await this.orders.get(orderId);
+			if (revision !== null && seen.revision !== revision)
+				throw new ConflictException(
+					codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
+				);
+			const existing = await this.requests.listByOrder(orderId);
+			if (existing.some((row) => row.status === 'making')) throw beingMade();
+			const number = await this.numbers.childNumber('paymentRequest', order.orderNumber, existing.length + 1);
+			// One id for the order's next number: of two presses at the same moment one row is written, and the other press is
+			// run again by the database and finds it.
+			const id = `req_${createHash('sha256').update(`${orderId}/${number}`).digest('hex').slice(0, 32)}`;
+			const request: PaymentRequest = {
+				id,
+				orderId,
+				number,
+				gateway,
+				currency: conversion.currency,
+				amount: conversion.amount,
+				amountINR: input.amountINR,
+				rateFromINR: conversion.rateFromINR,
+				markupPercent: conversion.markupPercent,
+				gatewayRequestId: null,
+				gatewayUrl: null,
+				// Only the hash of the link's token is kept; the token is worked out from the id whenever it is needed.
+				tokenHash: hashPayToken(this.links.token(id)),
+				ourUrl: null,
+				sentTo: {
+					email: contact.email,
+					mobile: contact.mobile ? `+${contact.mobile.countryCallingCode} ${contact.mobile.number}` : null,
+				},
+				expiresAt,
+				status: 'making',
+				attempts: [],
+				sends: [],
+				replacedBy: null,
+				lastCheckedAt: null,
+				askAgainAt: new Date(now.getTime() + REQUEST_MAKING_ASK_MS).toISOString(),
+				createdBy: actor.id ?? 'unknown',
+				createdAt: now.toISOString(),
+			};
+			await this.requests.save(request, context);
+			return { request, replaces: existing.filter((row) => isRequestActive(row, now)) };
 		});
-		const at = now.toISOString();
-		const id = `req_${randomUUID()}`;
-		const request: PaymentRequest = {
-			id,
-			orderId,
-			number,
-			gateway,
-			currency: conversion.currency,
-			amount: conversion.amount,
-			amountINR: input.amountINR,
-			rateFromINR: conversion.rateFromINR,
-			markupPercent: conversion.markupPercent,
-			gatewayRequestId: created.gatewayRequestId,
-			gatewayUrl: created.url,
-			// Only the hash of the link's token is kept; the token is worked out from the id whenever the link is needed.
-			tokenHash: hashPayToken(this.links.token(id)),
-			ourUrl: null,
-			sentTo: {
-				email: contact.email,
-				mobile: contact.mobile ? `+${contact.mobile.countryCallingCode} ${contact.mobile.number}` : null,
-			},
-			expiresAt,
-			status: 'active',
-			attempts: [],
-			sends: [],
-			replacedBy: null,
-			lastCheckedAt: null,
-			createdBy: actor.id ?? 'unknown',
-			createdAt: at,
-		};
-		return { request, order, replaces: existing.filter((row) => isRequestActive(row, now)) };
+		const { request, replaces } = making;
+		let created: CreatedPaymentRequest;
+		try {
+			created = await port.createPaymentRequest({
+				reference: request.number,
+				orderNumber: order.orderNumber,
+				currency: conversion.currency,
+				amountMinor: minor(conversion.amount),
+				customer: { name: contact.name, email: contact.email, mobile: contact.mobile },
+				validDays,
+				...(hours ? { validUntil: expiresAt, note: foreignLinkNote(order.orderNumber, hours, expiresAt) } : {}),
+				emailSubject: `Pay for your Saha Textile order ${order.orderNumber}`,
+				smsText: null,
+				items: [{ name: `Order ${order.orderNumber}`, quantity: 1, unitAmountMinor: minor(conversion.amount) }],
+			});
+		} catch (error) {
+			// Refused: the gateway made nothing. No answer, or one that can't be read, says nothing: it stays being made.
+			if (error instanceof PaymentGatewayError && ['rejected', 'invalid-request'].includes(error.failure))
+				await this.requests.change(request.id, ['making'], { status: 'failed', askAgainAt: null });
+			throw error;
+		}
+		// Kept at once, still being made: whatever happens next, the gateway's request is known by its own id.
+		const at = { gatewayRequestId: created.gatewayRequestId, gatewayUrl: created.url };
+		await this.requests.change(request.id, null, at);
+		return { request: { ...request, ...at, status: 'active', askAgainAt: null }, order, replaces };
 	}
 
 	/**
-	 * Saves a request the gateway has made (`ask`) in the caller's transaction, in the place of those still open, and
-	 * settles the order again. One that ended meanwhile (paid, or cancelled) keeps its own end.
+	 * Makes a request the gateway has made (`ask`) the order's own in the caller's transaction, in the place of those
+	 * still open, and settles the order again. Refused when the order no longer owes that much (it was paid or
+	 * cancelled meanwhile). One of the others that ended meanwhile (paid, or cancelled) keeps its own end.
 	 */
 	async keep(
 		asked: Pick<AskedPaymentRequest, 'request' | 'replaces'>,
@@ -351,10 +450,19 @@ export class PaymentRequestsService {
 		context: TransactionContext,
 	): Promise<Order> {
 		const { request, replaces } = asked;
+		if (order.status === 'cancelled') throw noLongerDue(0);
+		const { gatewayRequestId, gatewayUrl } = request;
+		const kept = await this.requests.change(
+			request.id,
+			['making'],
+			{ status: 'active', gatewayRequestId, gatewayUrl, askAgainAt: null },
+			context,
+		);
+		// Ended while the gateway was being asked: the order was cancelled, or was paid another way.
+		if (!kept) throw noLongerDue(order.balance?.dueINR ?? 0);
 		for (const old of replaces)
 			await this.requests.endActive(old.id, { status: 'replaced', replacedBy: request.id }, context);
-		await this.requests.save(request, context);
-		return this.orders.settle(order, revision, actor, now.toISOString(), context, {
+		const settled = await this.orders.settle(order, revision, actor, now.toISOString(), context, {
 			kind: 'paymentRequest',
 			detail: {
 				number: request.number,
@@ -363,16 +471,32 @@ export class PaymentRequestsService {
 				currency: request.currency,
 			},
 		});
+		// Settling ends every request that asks for more than is due, this one too: then there is nothing to send.
+		if ((await this.requests.findById(request.id))?.status !== 'active')
+			throw noLongerDue(settled.balance?.dueINR ?? 0);
+		return settled;
 	}
 
-	/** Our request ended, so the gateway's own stops working too; one it can't stop is left to expire by itself. */
-	async stopAtGateway(requests: readonly Pick<PaymentRequest, 'gateway' | 'gatewayRequestId'>[]): Promise<void> {
-		for (const { gateway, gatewayRequestId } of requests) {
-			if (!gatewayRequestId) continue;
-			await this.ports
-				.get(gateway)
-				?.cancelPaymentRequest(gatewayRequestId)
-				.catch(() => undefined);
+	/**
+	 * Our requests ended, so the gateway's own stop working too. One that was still being made ends here first. When the
+	 * gateway can't stop it, or doesn't answer, the round asks about it again (`askAgain`): it may still be paid.
+	 */
+	async stopAtGateway(
+		requests: readonly Pick<PaymentRequest, 'id' | 'gateway' | 'gatewayRequestId' | 'expiresAt'>[],
+		now = new Date(),
+	): Promise<void> {
+		for (const { id, gateway, gatewayRequestId, expiresAt } of requests) {
+			const port = this.ports.get(gateway);
+			const later = nextRequestAsk({ expiresAt }, port?.stopsRequests ?? true, now);
+			const ended = await this.requests.change(id, ['making'], { status: 'cancelled', askAgainAt: later });
+			// Another copy has made it the order's own link meanwhile: that one stays open.
+			if (!ended && (await this.requests.findById(id))?.status === 'active') continue;
+			if (!port || !gatewayRequestId) continue;
+			const stopped = await port.cancelPaymentRequest(gatewayRequestId).then(
+				() => port.stopsRequests,
+				() => false,
+			);
+			await this.requests.change(id, null, { askAgainAt: stopped ? null : later });
 		}
 	}
 
@@ -386,7 +510,7 @@ export class PaymentRequestsService {
 			);
 		}
 		const report = await port.fetchPaymentRequestStatus(request.gatewayRequestId);
-		const recorded = await this.apply(orderId, request, report, actor, now);
+		const recorded = await this.apply(request, report, actor, now);
 		return {
 			request: this.links.withLink(await this.requestOf(orderId, requestId)),
 			recorded: recorded !== null,
@@ -396,140 +520,263 @@ export class PaymentRequestsService {
 
 	/**
 	 * What the gateway reported, applied: each captured payment recorded once, the request's state, and the order
-	 * settled again with its messages. Shared by Check payment status and the expiry job. Returns the payment recorded,
-	 * or null.
+	 * settled again with its messages. Shared by Check payment status and the round. Returns the payment recorded, or
+	 * null. The request was read before the gateway was asked, so only the fields the answer is about are written, and
+	 * a request that has ended meanwhile keeps the end it has.
+	 *
+	 * Money that comes after the order was cancelled goes back at once, as the website does with a late payment (owner,
+	 * 30 Nov, Q18 A: "counts as ours, refunded in full"): the payment, its receipt and its refund voucher are one
+	 * transaction. When no voucher can be made (a buyer with no wallet, say), the payment is kept all the same and the
+	 * order is flagged for staff.
 	 */
 	private async apply(
-		orderId: string,
 		request: PaymentRequest,
 		report: PaymentRequestStatusReport,
 		actor: Actor,
 		now: Date,
 	): Promise<OrderPayment | null> {
+		const done = await this.record(request, report, actor, now, true).catch((error: unknown) => {
+			if (!(error instanceof LateRefundNotMade)) throw error;
+			this.logger.warn(`Late payment of ${request.number} kept, not refunded: ${error.message}`);
+			return this.record(request, report, actor, now, false);
+		});
+		const recorded = done.recorded.at(-1) ?? null;
+		// pl02: once saved, the payment that placed the order sends Order confirmed; a payment on an
+		// order already placed (a part payment on an open order) sends its receipt.
+		if (recorded && done.changed) {
+			const { before, after, receipt } = done.changed;
+			await this.orders.tell(before, after);
+			if (receipt.length) await this.notices?.send(after, receipt, { payment: recorded }, recorded.id);
+		}
+		for (const { payment, voucher } of done.refunds) await this.sendRefund(payment, voucher, now);
+		return recorded;
+	}
+
+	/** One transaction with everything a report changes here; the money that goes back is asked of its gateway after it. */
+	private async record(
+		request: PaymentRequest,
+		report: PaymentRequestStatusReport,
+		actor: Actor,
+		now: Date,
+		giveBack: boolean,
+	): Promise<{
+		recorded: OrderPayment[];
+		changed: { before: Order; after: Order; receipt: string[] } | null;
+		refunds: Array<{ payment: OrderPayment; voucher: RefundVoucher }>;
+	}> {
 		const at = now.toISOString();
-		let recorded: OrderPayment | null = null;
-		let changed: { before: Order; after: Order; receipt: string[] } | null = null;
-		await this.transactions.withTransaction(async (context) => {
+		const { orderId } = request;
+		return this.transactions.withTransaction(async (context) => {
+			const recorded: OrderPayment[] = [];
 			for (const paid of report.payments) {
 				if (await this.payments.findByGatewayReference(request.gateway, paid.gatewayReference)) continue;
-				const share = request.amount > 0 ? paid.amountMinor / 100 / request.amount : 0;
-				const amountINR = roundMoney(request.amountINR * share);
-				const gateway = {
-					id: request.gateway,
-					attemptId: request.gatewayRequestId as string,
-					reference: paid.gatewayReference,
-					requestId: request.id,
-				};
-				// Brief 26 revision 8 (R8-D2): the agreed charge, card when the way of paying isn't known.
-				const agreed = (await this.routing?.current())?.expectedCharges ?? {};
-				const paymentId = `pay_${randomUUID()}`;
-				const payment: OrderPayment = {
-					id: paymentId,
-					orderId,
-					method: 'gateway',
-					state: 'received',
-					amountINR,
-					currency: paid.currency,
-					amount: paid.amountMinor / 100,
-					reference: paid.gatewayReference,
-					gateway,
-					paypal: null,
-					expected: expectedSettlement(
-						{ amountINR, gateway, paypal: null },
-						agreed,
-						'card',
-						(await this.routing?.feeGstRate(paid.at.slice(0, 10))) ?? null,
-					),
-					collector: null,
-					collectedBy: null,
-					receivedOn: paid.at.slice(0, 10),
-					// N4: a receipt voucher while the order has no tax invoice (an advance), a money receipt after; a voucher
-					// is counted by the GST registration of the place the order ships from, else the home registration.
-					receiptNumber: await this.numbers.issue(
-						{ money: 'order', orderId },
-						{
-							date: now,
-							locationId: (await this.orders.get(orderId)).shipsFromLocationId ?? null,
-							holder: { kind: 'payment', id: paymentId },
-							by: actor.id,
-						},
-						context,
-					),
-					note: null,
-					proofMediaId: null,
-					recordedBy: actor.id,
-					recordedAt: at,
-				};
+				const payment = await this.paymentOf(request, paid, actor, now, context);
 				await this.payments.save(payment, context);
 				await this.books?.paymentReceived(payment, await this.orders.get(orderId), context, actor.id);
-				recorded = payment;
+				recorded.push(payment);
 			}
-			const status: PaymentRequest['status'] =
-				report.state === 'paid'
-					? 'paid'
-					: report.state === 'cancelled'
-						? 'cancelled'
-						: report.state === 'expired'
-							? 'expired'
-							: request.status;
-			await this.requests.save(
-				{
-					...request,
-					status,
-					lastCheckedAt: at,
-					attempts: [
-						...request.attempts,
-						...report.payments.map((paid) => ({
-							at: paid.at,
-							state: 'captured' as const,
-							method: paid.method,
-							reason: null,
-							gatewayReference: paid.gatewayReference,
-						})),
-					],
-				},
+			await this.requests.addAttempts(
+				request.id,
+				report.payments.map((paid) => ({
+					at: paid.at,
+					state: 'captured' as const,
+					method: paid.method,
+					reason: null,
+					gatewayReference: paid.gatewayReference,
+				})),
 				context,
 			);
-			if (recorded) {
-				const order = await this.orders.get(orderId);
-				const receipt = order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
-				const saved = await this.orders.settle(order, order.revision, actor, at, context, {
+			const ended = report.state === 'paid' || report.state === 'cancelled' || report.state === 'expired';
+			await this.requests.change(
+				request.id,
+				null,
+				// Over at the gateway: there is nothing left to ask it about.
+				{ lastCheckedAt: at, ...(ended ? { askAgainAt: null } : {}) },
+				context,
+			);
+			if (report.state === 'paid' || report.state === 'cancelled' || report.state === 'expired')
+				await this.requests.change(request.id, ['making', 'active'], { status: report.state }, context);
+			const last = recorded.at(-1);
+			if (!last) return { recorded, changed: null, refunds: [] };
+
+			const order = await this.orders.get(orderId);
+			const late = order.status === 'cancelled';
+			const cameINR = roundMoney(recorded.reduce((sum, payment) => sum + payment.amountINR, 0));
+			// More than the order still owed: paid ahead, for staff to give back or keep, as the website flags it.
+			const flag = late ? (giveBack ? null : 'paidAfterCancel') : this.paidTwice(order, cameINR);
+			const receipt = late || order.status === 'awaiting_payment' ? [] : ['payment_receipt'];
+			const saved = await this.orders.settle(
+				flag ? { ...order, paymentReview: { attemptId: request.number, reason: flag, at } } : order,
+				order.revision,
+				actor,
+				at,
+				context,
+				{
 					kind: 'payment',
 					messages: this.notices?.plan(order, receipt) ?? [],
 					detail: {
 						gateway: request.gateway,
-						reference: (recorded as OrderPayment).reference,
-						amountINR: (recorded as OrderPayment).amountINR,
+						reference: last.reference,
+						amountINR: last.amountINR,
 						requestAt: request.createdAt,
 					},
-				});
-				changed = { before: order, after: saved, receipt };
-			}
+				},
+			);
+			const refunds: Array<{ payment: OrderPayment; voucher: RefundVoucher }> = [];
+			if (late && giveBack)
+				for (const payment of recorded)
+					refunds.push({ payment, voucher: await this.giveLateBack(saved, payment, now, context) });
+			return { recorded, changed: { before: order, after: saved, receipt }, refunds };
 		});
-		// pl02: once saved, the payment that placed the order sends Order confirmed; a payment on an
-		// order already placed (a part payment on an open order) sends its receipt.
-		if (changed && recorded) {
-			const { before, after, receipt } = changed as { before: Order; after: Order; receipt: string[] };
-			const payment = recorded as OrderPayment;
-			await this.orders.tell(before, after);
-			if (receipt.length) await this.notices?.send(after, receipt, { payment }, payment.id);
-		}
-		return recorded;
+	}
+
+	/** Why a payment on an order that is placed needs staff: it is more than the order owed. */
+	private paidTwice(order: Order, cameINR: number): 'paidTwice' | null {
+		return order.status !== 'awaiting_payment' && cameINR > (order.balance?.dueINR ?? cameINR) ? 'paidTwice' : null;
+	}
+
+	/** The payment a gateway reports on a request, with its receipt number from the caller's transaction. */
+	private async paymentOf(
+		request: PaymentRequest,
+		paid: PaymentRequestStatusReport['payments'][number],
+		actor: Actor,
+		now: Date,
+		context: TransactionContext,
+	): Promise<OrderPayment> {
+		const { orderId } = request;
+		const share = request.amount > 0 ? paid.amountMinor / 100 / request.amount : 0;
+		const amountINR = roundMoney(request.amountINR * share);
+		const gateway = {
+			id: request.gateway,
+			// A request found by our own number only: the gateway named no id of its own.
+			attemptId: request.gatewayRequestId ?? request.number,
+			reference: paid.gatewayReference,
+			requestId: request.id,
+		};
+		// Brief 26 revision 8 (R8-D2): the agreed charge, card when the way of paying isn't known.
+		const agreed = (await this.routing?.current())?.expectedCharges ?? {};
+		const paymentId = `pay_${randomUUID()}`;
+		return {
+			id: paymentId,
+			orderId,
+			method: 'gateway',
+			state: 'received',
+			amountINR,
+			currency: paid.currency,
+			amount: paid.amountMinor / 100,
+			reference: paid.gatewayReference,
+			gateway,
+			paypal: null,
+			expected: expectedSettlement(
+				{ amountINR, gateway, paypal: null },
+				agreed,
+				'card',
+				(await this.routing?.feeGstRate(paid.at.slice(0, 10))) ?? null,
+			),
+			collector: null,
+			collectedBy: null,
+			receivedOn: paid.at.slice(0, 10),
+			// N4: a receipt voucher while the order has no tax invoice (an advance), a money receipt after; a voucher
+			// is counted by the GST registration of the place the order ships from, else the home registration.
+			receiptNumber: await this.numbers.issue(
+				{ money: 'order', orderId },
+				{
+					date: now,
+					locationId: (await this.orders.get(orderId)).shipsFromLocationId ?? null,
+					holder: { kind: 'payment', id: paymentId },
+					by: actor.id,
+				},
+				context,
+			),
+			note: null,
+			proofMediaId: null,
+			recordedBy: actor.id,
+			recordedAt: now.toISOString(),
+		};
+	}
+
+	/** The refund vouchers, found when they are needed; null where they are not composed (a part of the API alone). */
+	private get refunds(): LateRefunds | null {
+		return this.modules?.get<LateRefunds>(LATE_REFUNDS, { strict: false }) ?? null;
 	}
 
 	/**
-	 * £/$ links at their end (owner, 1 Dec; the expiry job, every minute): PayPal is asked once. Paid, the payment is
-	 * recorded as Check payment status records it. Open, PayPal's request is cancelled without an email and the link
-	 * ends. A payment PayPal is still processing, a state it can't read, or PayPal not answering: the link waits and is
-	 * asked again next pass (`lastCheckedAt` moves it to the back of the queue). A payment that lands later is still
-	 * recorded, never refused. A gateway with no request of its own just ends.
+	 * The refund voucher of one late payment, in the transaction that records it, so of two copies seeing the payment at
+	 * once one records it and gives it back. PayPal money goes to the customer's wallet here (owner, 29 Nov); any other
+	 * waits for its gateway, asked after the transaction.
+	 */
+	private async giveLateBack(
+		order: Order,
+		payment: OrderPayment,
+		now: Date,
+		context: TransactionContext,
+	): Promise<RefundVoucher> {
+		try {
+			const made = await this.refunds?.automatic(
+				order,
+				payment,
+				{
+					reference: `R${String(payment.reference).replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 30),
+					outcome: refundsToWallet(payment) ? 'accepted' : 'unknown',
+					reason: 'paid_after_cancel',
+				},
+				now,
+				context,
+			);
+			if (made) return made;
+		} catch (error) {
+			// A refusal of ours says why no voucher can be made. Anything else is the database's, and is not a refusal.
+			if (!(error instanceof HttpException)) throw error;
+			throw new LateRefundNotMade(error.message);
+		}
+		throw new LateRefundNotMade('no refund voucher could be made');
+	}
+
+	/**
+	 * Asks the gateway for a late payment's refund and tells the buyer once it is done. Best effort: the voucher stands,
+	 * and one that is not answered now is asked again by the refund round.
+	 */
+	private async sendRefund(payment: OrderPayment, voucher: RefundVoucher, now: Date): Promise<void> {
+		try {
+			const { refunds } = this;
+			const done =
+				voucher.status === 'refunded' || !refunds ? voucher : await refunds.retry(voucher.id, null, now);
+			if (done.status !== 'refunded') return;
+			const told = ['refund_processed'];
+			const order = await this.transactions.withTransaction(async (context) => {
+				const current = await this.orders.get(payment.orderId);
+				return this.orders.settle(current, current.revision, SYSTEM, now.toISOString(), context, {
+					kind: 'payment',
+					messages: this.orders.told(current, told),
+					detail: {
+						refund: done.reference,
+						outcome: 'accepted',
+						gateway: payment.gateway?.id ?? '',
+						amountINR: done.amountINR,
+					},
+				});
+			});
+			await this.notices?.send(order, told, { refundedINR: done.amountINR }, `refund:${payment.id}`);
+		} catch (error) {
+			this.logger.warn(`Refund ${voucher.number} is still to be sent or told: ${reasonOf(error)}`);
+		}
+	}
+
+	/**
+	 * A link at its end (£/$ links: owner, 1 Dec; a rupee link too, audit A-41; the round, every minute): the gateway is
+	 * asked once. Paid, the payment is recorded as Check payment status records it. Open at a gateway that stops
+	 * requests, its request is cancelled there without an email and the link ends. A payment the gateway is still
+	 * processing, a state it can't read, or no answer: that link waits and is asked again next pass (`lastCheckedAt`
+	 * moves it to the back of the queue). A gateway that can't stop a request has nothing to wait for: the link ends, and
+	 * is asked about for as long as it can still be paid there (`askAgain`).
 	 */
 	async closeAtEnd(request: PaymentRequest, now = new Date()): Promise<LinkEnd> {
 		const port = this.ports.get(request.gateway);
 		const id = request.gatewayRequestId;
 		if (!port || !id) return 'expired';
 		const wait = async (): Promise<LinkEnd> => {
-			await this.requests.save({ ...request, lastCheckedAt: now.toISOString() });
+			if (!port.stopsRequests) return 'expired';
+			await this.requests.change(request.id, null, { lastCheckedAt: now.toISOString() });
 			return 'waiting';
 		};
 		let report: PaymentRequestStatusReport;
@@ -539,17 +786,133 @@ export class PaymentRequestsService {
 			return wait();
 		}
 		if (report.state === 'paid' || report.payments.length) {
-			await this.apply(request.orderId, request, report, SYSTEM, now);
+			await this.apply(request, report, SYSTEM, now);
 			return report.state === 'paid' ? 'paid' : 'waiting';
 		}
 		if (report.state === 'cancelled' || report.state === 'expired') return 'expired';
 		if (report.state !== 'open') return wait();
+		if (!port.stopsRequests) return 'expired';
 		try {
 			await port.cancelPaymentRequest(id);
 		} catch {
 			return wait();
 		}
 		return 'cancelled';
+	}
+
+	/** Marks an active request that ran out as expired, with its order worked out again. False when it ended meanwhile. */
+	async expire(request: PaymentRequest, end: 'expired' | 'cancelled', now = new Date()): Promise<boolean> {
+		const at = now.toISOString();
+		const stops = this.ports.get(request.gateway)?.stopsRequests ?? true;
+		return this.transactions.withTransaction(async (context) => {
+			const ended = await this.requests.change(
+				request.id,
+				['active'],
+				{
+					status: 'expired',
+					// A gateway that stops requests has said it is over there, or has just stopped it.
+					askAgainAt: stops || !request.gatewayRequestId ? null : nextRequestAsk(request, stops, now),
+					...(end === 'cancelled' ? { gatewayCancelled: true } : {}),
+				},
+				context,
+			);
+			if (!ended) return false;
+			const order = await this.orders.get(request.orderId);
+			await this.orders.settle(order, order.revision, SYSTEM, at, context, {
+				kind: 'paymentRequest',
+				detail: { number: request.number, expired: true },
+			});
+			return true;
+		});
+	}
+
+	/**
+	 * A request that is no longer active here, or is still being made (the round, by `askAgainAt`): its gateway is asked
+	 * what became of it. Money that came is recorded (`apply`: refunded or flagged when the order doesn't owe it), one
+	 * that is still open is stopped where the gateway can, and one that can still be paid is asked about again.
+	 */
+	async askAgain(request: PaymentRequest, now = new Date()): Promise<void> {
+		const port = this.ports.get(request.gateway);
+		const stops = port?.stopsRequests ?? true;
+		let next = nextRequestAsk(request, stops, now);
+		try {
+			const found = port ? await this.lookUp(port, request) : null;
+			if (request.status === 'making') return await this.settleMaking(request, found, stops, now);
+			if (found) {
+				const known = { ...request, gatewayRequestId: found.gatewayRequestId ?? request.gatewayRequestId };
+				await this.apply(known, found.report, SYSTEM, now);
+				const { state } = found.report;
+				if (state === 'paid' || state === 'cancelled' || state === 'expired') next = null;
+				if (state === 'open' && stops && port && known.gatewayRequestId) {
+					await port.cancelPaymentRequest(known.gatewayRequestId);
+					next = null;
+				}
+			} else if (port && stops) next = null;
+		} catch (error) {
+			this.logger.warn(`Request ${request.number} could not be looked up: ${reasonOf(error)}`);
+			// Still being made: the buyer may hold a link this order does not show, so it is looked up again soon.
+			if (request.status === 'making') next = new Date(now.getTime() + REQUEST_MAKING_ASK_MS).toISOString();
+		}
+		await this.requests.change(request.id, null, { askAgainAt: next });
+	}
+
+	/** What the gateway holds of a request: by its own id, else by our number (its answer never came). */
+	private async lookUp(port: PaymentRequestPort, request: PaymentRequest): Promise<FoundPaymentRequest | null> {
+		const { gatewayRequestId, gatewayUrl, number, createdAt } = request;
+		if (gatewayRequestId)
+			return {
+				gatewayRequestId,
+				url: gatewayUrl,
+				report: await port.fetchPaymentRequestStatus(gatewayRequestId),
+			};
+		const { orderNumber } = await this.orders.get(request.orderId);
+		return port.findPaymentRequest({ reference: number, orderNumber, askedAt: createdAt });
+	}
+
+	/**
+	 * A request left being made (the gateway's answer never came, or this API stopped before it was kept): made there
+	 * after all, it becomes the order's request as if the answer had come, or is stopped when the order no longer owes
+	 * it; paid there already, its money is recorded. One the gateway shows nothing of is given up after ten minutes. At a
+	 * gateway that can't stop a request it is still asked about until such a link would have run out.
+	 */
+	private async settleMaking(
+		request: PaymentRequest,
+		found: FoundPaymentRequest | null,
+		stops: boolean,
+		now: Date,
+	): Promise<void> {
+		if (found?.gatewayRequestId)
+			await this.requests.change(request.id, null, {
+				gatewayRequestId: found.gatewayRequestId,
+				...(found.url ? { gatewayUrl: found.url } : {}),
+			});
+		if (found?.report.payments.length) {
+			await this.apply({ ...request, gatewayRequestId: found.gatewayRequestId }, found.report, SYSTEM, now);
+			return;
+		}
+		const { gatewayRequestId, url } = found ?? {};
+		if (gatewayRequestId && url) {
+			const order = await this.orders.get(request.orderId);
+			const rows = await this.requests.listByOrder(request.orderId);
+			const made: PaymentRequest = { ...request, gatewayRequestId, gatewayUrl: url, status: 'active' };
+			await this.finish(
+				{ request: made, order, replaces: rows.filter((row) => isRequestActive(row, now)) },
+				SYSTEM,
+				now,
+			).catch((error: unknown) => {
+				// Refused by the order: it is stopped at the gateway already. Anything else is tried again.
+				if (!(error instanceof HttpException)) throw error;
+			});
+			return;
+		}
+		const givenUp = now.getTime() - Date.parse(request.createdAt) >= REQUEST_MAKING_GIVE_UP_MS;
+		await this.requests.change(
+			request.id,
+			['making'],
+			givenUp
+				? { status: 'failed', askAgainAt: stops ? null : nextRequestAsk(request, stops, now) }
+				: { askAgainAt: new Date(now.getTime() + REQUEST_MAKING_ASK_MS).toISOString() },
+		);
 	}
 
 	/**
@@ -567,13 +930,19 @@ export class PaymentRequestsService {
 		const request = await this.requests.claimCancel(found.id, holder, PAYMENT_REQUEST_CANCEL_CLAIM_MS);
 		if (!request) throw notActive();
 		try {
-			if (request.gatewayRequestId)
-				await this.ports.get(request.gateway)?.cancelPaymentRequest(request.gatewayRequestId);
-			const order = await this.orders.get(orderId);
-			const at = now.toISOString();
+			const port = this.ports.get(request.gateway);
+			if (request.gatewayRequestId) await port?.cancelPaymentRequest(request.gatewayRequestId);
+			const stops = port?.stopsRequests ?? true;
 			await this.transactions.withTransaction(async (context) => {
-				await this.requests.save({ ...request, status: 'cancelled' }, context);
-				await this.orders.settle(order, order.revision, actor, at, context, {
+				const ended = await this.requests.change(
+					request.id,
+					['active'],
+					{ status: 'cancelled', askAgainAt: port && stops ? null : nextRequestAsk(request, stops, now) },
+					context,
+				);
+				if (!ended) throw notActive();
+				const order = await this.orders.get(orderId);
+				await this.orders.settle(order, order.revision, actor, now.toISOString(), context, {
 					kind: 'paymentRequest',
 					detail: { number: request.number, cancelled: true },
 				});
@@ -606,7 +975,7 @@ export class PaymentRequestsService {
 		if (order.paymentStatus === 'paid' || order.paymentStatus === 'paid_ahead' || current.status === 'paid') {
 			return { state: 'paid', orderNumber: order.orderNumber };
 		}
-		if (isRequestActive(current, now) && current.gatewayUrl) {
+		if (order.status !== 'cancelled' && isRequestActive(current, now) && current.gatewayUrl) {
 			return {
 				state: 'payable',
 				orderNumber: order.orderNumber,
@@ -733,12 +1102,9 @@ export class PaymentRequestsService {
 			idempotencyKey: `${request.id}:${channel}:${request.sends.length + 1}`,
 		});
 		const at = now.toISOString();
-		const sent: PaymentRequest = {
-			...request,
-			sends: [...request.sends, { channel, to: destination, at, by: actor.id ?? 'unknown' }],
-		};
+		const send = { channel, to: destination, at, by: actor.id ?? 'unknown' };
 		await this.transactions.withTransaction(async (context) => {
-			await this.requests.save(sent, context);
+			await this.requests.addSend(request.id, send, context);
 			const fresh = await this.orders.get(orderId);
 			await this.orders.settle(fresh, fresh.revision, actor, at, context, {
 				kind: 'message',
@@ -746,7 +1112,7 @@ export class PaymentRequestsService {
 				detail: { number: request.number, status: result.status },
 			});
 		});
-		return { request: links.withLink(sent), status: result.status };
+		return { request: links.withLink(await this.requestOf(orderId, requestId)), status: result.status };
 	}
 
 	private async requestOf(orderId: string, requestId: string): Promise<PaymentRequest> {

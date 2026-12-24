@@ -80,6 +80,7 @@ import {
 	isExport,
 	isPlaceable,
 	isRequestActive,
+	isRequestOpen,
 	istDay,
 	itemsIn,
 	type LedgerRepository,
@@ -112,6 +113,7 @@ import {
 	refundablePayments,
 	refundLeft,
 	refundVoucherActions,
+	requestsBeyondDue,
 	type RefundVoucherRepository,
 	remittanceFigures,
 	roundMoney,
@@ -345,7 +347,7 @@ export function attentionOf(
 	if (
 		order.status === 'awaiting_payment' &&
 		requests.length > 0 &&
-		!requests.some((request) => isRequestActive(request, now)) &&
+		!requests.some((request) => isRequestOpen(request, now)) &&
 		requests.some((request) => request.status !== 'paid')
 	) {
 		reasons.push('requestExpiredUnpaid');
@@ -1165,7 +1167,15 @@ export class AdminOrdersService implements OnModuleInit {
 		if (!order) return;
 		// R1-02: a refund sent or a dispute lost changes what a business owes on its account, in this same transaction.
 		await this.accountHold?.moneyFollows(order, null, now.toISOString(), context);
-		const next: Order = { ...order, ...(await this.summary(order, now)) };
+		const { money, payments } = await this.moneyOf(order);
+		const requests = await this.linksWithin(order, money, payments, now.toISOString(), context);
+		const next: Order = {
+			...order,
+			...this.summaryOf(order, money, {
+				activeRequest: requests.some((request) => isRequestActive(request, now)),
+				pendingAtBank: payments.some((payment) => payment.state === 'pending'),
+			}),
+		};
 		const same =
 			JSON.stringify([next.balance, next.paymentStatus, next.moneyLeft ?? null]) ===
 			JSON.stringify([order.balance, order.paymentStatus, order.moneyLeft ?? null]);
@@ -1392,6 +1402,7 @@ export class AdminOrdersService implements OnModuleInit {
 				// revision that left (read in this transaction; the caller's own revision is checked before).
 				if (within) cards = { ...cards, revision: (await this.get(id)).revision };
 				const worked = await this.moneyOf(cancelled);
+				await this.linksWithin(cancelled, worked.money, worked.payments, at, context);
 				money = this.summaryOf(cancelled, worked.money, { activeRequest: false, pendingAtBank: false });
 			}
 			const next: Order = {
@@ -2764,6 +2775,27 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
+	 * The order's payment requests, once each that asks for more than the order now owes has ended (audit A-40; delivery
+	 * charges brief SC6): paid another way, reduced, or cancelled, when it owes nothing. They end in the transaction that
+	 * changed the order, so a buyer can't pay a link our page still shows for money nobody asks for any more; the gateway's
+	 * own link is stopped after it, by the round that asks about every request ended here (`askAgainAt`).
+	 */
+	private async linksWithin(
+		order: Order,
+		money: OrderMoney,
+		payments: readonly OrderPayment[],
+		at: string,
+		context: TransactionContext,
+	): Promise<PaymentRequest[]> {
+		const requests = await this.requests.listByOrder(order.id);
+		const { dueINR } = orderSummary(money, order.status === 'cancelled');
+		const beyond = requestsBeyondDue(requests, payments, dueINR);
+		for (const { id } of beyond)
+			await this.requests.change(id, ['active', 'making'], { status: 'cancelled', askAgainAt: at }, context);
+		return requests.map((request) => (beyond.includes(request) ? { ...request, status: 'cancelled' } : request));
+	}
+
+	/**
 	 * Works the balance and payment status out again from every payment, places an order that was
 	 * waiting for its money, and records the change in the history.
 	 */
@@ -2778,7 +2810,7 @@ export class AdminOrdersService implements OnModuleInit {
 		// One read after the other: settle runs inside the caller's transaction, and both reads join its session, which
 		// takes one operation at a time (MC-04).
 		const { money, payments } = await this.moneyOf(order);
-		const requests = await this.requests.listByOrder(order.id);
+		const requests = await this.linksWithin(order, money, payments, at, context);
 		// The one order money rule: refund vouchers, credit notes, lost disputes, left-out pieces and held money count
 		// with the payments (A-38, A-58, L-06).
 		const summary = this.summaryOf(order, money, {
@@ -2813,7 +2845,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (
 			next.status === 'awaiting_payment' &&
 			requests.length > 0 &&
-			!requests.some((request) => isRequestActive(request, nowAt)) &&
+			!requests.some((request) => isRequestOpen(request, nowAt)) &&
 			requests.some((request) => request.status !== 'paid')
 		) {
 			meta.attention.push('requestExpiredUnpaid');

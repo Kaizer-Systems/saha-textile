@@ -22,6 +22,7 @@ import {
 	type PaymentIntent,
 	type PaymentReport,
 	type PaymentRequestPort,
+	type FoundPaymentRequest,
 	type PaymentRequestReach,
 	type PaymentRequestStatusReport,
 	type PaymentState,
@@ -411,6 +412,9 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 
 	/* ------------------------------------------------------------------ invoicing v2 (REST) */
 
+	/** PayPal cancels an invoice that was sent, and nobody can pay it after that. */
+	readonly stopsRequests = true;
+
 	/**
 	 * PayPal sends its invoice by email only (a recipient's `email_address`), and takes no phone, so a mobile of any
 	 * country is no help and no hindrance: a request needs an email address.
@@ -512,6 +516,47 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 					method: row.method ?? null,
 				})),
 			auditRecord: { invoice_id: gatewayRequestId, status: invoice.status ?? '' },
+		};
+	}
+
+	/**
+	 * The invoice made for our number since we asked, whose answer never came: PayPal's search by the order number, then
+	 * our own number among those found (or that number with the suffix a second try adds). One still a draft was never
+	 * sent, so the buyer has nothing: it does not count. An older invoice of the same number is someone else's.
+	 */
+	async findPaymentRequest(asked: {
+		reference: string;
+		orderNumber: string;
+		askedAt: string;
+	}): Promise<FoundPaymentRequest | null> {
+		const page = await this.#rest<{
+			items?: Array<{
+				id?: string;
+				status?: string;
+				detail?: { invoice_number?: string; metadata?: { create_time?: string } };
+			}>;
+		}>('POST', '/v2/invoicing/search-invoices?page=1&page_size=100', { reference: asked.orderNumber });
+		// PayPal's clock and ours may differ a little.
+		const since = Date.parse(asked.askedAt) - 60_000;
+		const found = (page.items ?? []).find(({ id, status, detail }) => {
+			const number = detail?.invoice_number ?? '';
+			const made = Date.parse(detail?.metadata?.create_time ?? '');
+			return (
+				id &&
+				status !== 'DRAFT' &&
+				(number === asked.reference || number.startsWith(`${asked.reference}-`)) &&
+				made >= since
+			);
+		});
+		if (!found?.id) return null;
+		const sent = await this.#rest<{ detail?: { metadata?: { recipient_view_url?: string } } }>(
+			'GET',
+			`/v2/invoicing/invoices/${encodeURIComponent(found.id)}`,
+		);
+		return {
+			gatewayRequestId: found.id,
+			url: sent.detail?.metadata?.recipient_view_url ?? null,
+			report: await this.fetchPaymentRequestStatus(found.id),
 		};
 	}
 

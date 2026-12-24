@@ -82,6 +82,7 @@ const request = (over: Partial<PaymentRequest> = {}) =>
 		orderId: 'ord_1',
 		number: 'ST-2611-482190/Q1',
 		gateway: 'ccavenue',
+		amountINR: 1_000,
 		status: 'expired',
 		expiresAt: '2026-11-19T10:00:00.000Z',
 		attempts: [],

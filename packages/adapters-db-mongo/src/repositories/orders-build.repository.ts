@@ -40,6 +40,7 @@ import {
 	type OrderSettingsRepository,
 	type PaymentAttemptRepository,
 	type PaymentRequestEnd,
+	type PaymentRequestChange,
 	type PaymentRequestRepository,
 	type PriceZoneRepository,
 	type ShipmentRepository,
@@ -977,6 +978,61 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 		return docs.map((doc) => requestOf(doc) as PaymentRequest);
 	}
 
+	async listToAskAgain(now: Date, limit: number): Promise<PaymentRequest[]> {
+		const docs = await PaymentRequestModel.find({
+			status: { $ne: 'active' },
+			askAgainAt: { $type: 'string', $lte: now.toISOString() },
+		})
+			.sort({ askAgainAt: 1 })
+			.limit(limit)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => requestOf(doc) as PaymentRequest);
+	}
+
+	async change(
+		id: string,
+		from: readonly PaymentRequest['status'][] | null,
+		set: PaymentRequestChange,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const session = sessionFrom(context);
+		const { gatewayRequestId } = set;
+		// `gatewayKey` is worked out from the gateway and its own id: it is written with the id, in this same write. A
+		// request's gateway never changes, so reading it first is safe.
+		const row = gatewayRequestId
+			? await PaymentRequestModel.findById(id)
+					.session(session ?? null)
+					.lean<OrdersBuildDoc>()
+					.exec()
+			: null;
+		const result = await PaymentRequestModel.updateOne(
+			{ _id: id, ...(from ? { status: { $in: [...from] } } : {}) },
+			{ $set: { ...set, ...(row ? { gatewayKey: `${String(row['gateway'])}:${gatewayRequestId}` } : {}) } },
+			{ session },
+		).exec();
+		return result.matchedCount === 1;
+	}
+
+	async addAttempts(id: string, attempts: PaymentRequest['attempts'], context?: TransactionContext): Promise<void> {
+		for (const attempt of attempts) {
+			const { gatewayReference } = attempt;
+			await PaymentRequestModel.updateOne(
+				{ _id: id, ...(gatewayReference ? { 'attempts.gatewayReference': { $ne: gatewayReference } } : {}) },
+				{ $push: { attempts: attempt } },
+				{ session: sessionFrom(context) },
+			).exec();
+		}
+	}
+
+	async addSend(id: string, send: PaymentRequest['sends'][number], context?: TransactionContext): Promise<void> {
+		await PaymentRequestModel.updateOne(
+			{ _id: id },
+			{ $push: { sends: send } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async claimCancel(id: string, holder: string, forMs: number): Promise<PaymentRequest | null> {
 		const doc = await PaymentRequestModel.findOneAndUpdate(
 			{
@@ -1003,7 +1059,7 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 	async endActive(id: string, end: PaymentRequestEnd, context: TransactionContext): Promise<boolean> {
 		const result = await PaymentRequestModel.updateOne(
 			{ _id: id, status: 'active' },
-			{ $set: { ...end } },
+			{ $set: { ...end, askAgainAt: new Date().toISOString() } },
 			{ session: sessionFrom(context) },
 		).exec();
 		return result.modifiedCount === 1;

@@ -546,7 +546,7 @@ export class Details {
 
 	requestPill(request: PaymentRequest): string {
 		if (request.status === 'paid') return 'success';
-		if (request.status === 'active') return 'pending';
+		if (request.status === 'active' || request.status === 'making') return 'pending';
 		if (request.status === 'expired' || request.status === 'failed') return 'failed';
 		return 'cancelled';
 	}

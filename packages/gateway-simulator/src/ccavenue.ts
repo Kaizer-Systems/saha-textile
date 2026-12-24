@@ -426,7 +426,12 @@ export class CcavenueSimulator {
 	}
 
 	#invoiceList(body: Record<string, string>): Answer {
-		const invoice = this.#deps.store.state.invoices[body['invoice_id'] ?? ''];
+		// By CCAvenue's own id, or by the merchant's number (`invoice_no`) given when it was made.
+		const { invoices } = this.#deps.store.state;
+		const number = body['invoice_no'];
+		const invoice = number
+			? Object.values(invoices).findLast((row) => row.gateway === 'ccavenue' && row.number === number)
+			: invoices[body['invoice_id'] ?? ''];
 		if (!invoice || invoice.gateway !== 'ccavenue') return this.#refused('51419');
 		return this.#envelope({
 			invoice_List: invoice.payments.map((payment) => ({

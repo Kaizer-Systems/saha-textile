@@ -401,7 +401,11 @@ export type PaymentAttempt = z.infer<typeof PaymentAttempt>;
 /* Payment requests                                                                               */
 /* ---------------------------------------------------------------------------------------------- */
 
-export const PaymentRequestStatus = z.enum(['active', 'paid', 'expired', 'cancelled', 'replaced', 'failed']);
+/**
+ * `making`: saved here and asked of the gateway, whose answer is not kept yet; it becomes `active`, or ends as `failed`
+ * (the gateway refused it, or holds none) or `cancelled` (the order no longer owes it).
+ */
+export const PaymentRequestStatus = z.enum(['making', 'active', 'paid', 'expired', 'cancelled', 'replaced', 'failed']);
 export type PaymentRequestStatus = z.infer<typeof PaymentRequestStatus>;
 
 export const PaymentRequestAttempt = z.object({
@@ -454,6 +458,11 @@ export const PaymentRequest = z.object({
 	sends: z.array(PaymentRequestSend).default([]),
 	replacedBy: Id.nullable().default(null),
 	lastCheckedAt: IsoDateTime.nullable().default(null),
+	/**
+	 * When the round asks the gateway about this request next, once it is no longer active here or is still being made:
+	 * the gateway's own link may have to be stopped, or may still be paid. Null when there is nothing left to ask.
+	 */
+	askAgainAt: IsoDateTime.nullable().default(null),
 	/** A £/$ link that ran out unpaid: the gateway's own request was cancelled too, with no email to the buyer. */
 	gatewayCancelled: z.boolean().optional(),
 	createdBy: z.string(),
@@ -496,6 +505,8 @@ export const PaymentRequestPreviewProblem = z.enum([
 	 */
 	'needs_email',
 	'needs_email_or_indian_mobile',
+	/** Another request for the order is still being made at its gateway; it is settled within minutes. */
+	'being_made',
 ]);
 export type PaymentRequestPreviewProblem = z.infer<typeof PaymentRequestPreviewProblem>;
 

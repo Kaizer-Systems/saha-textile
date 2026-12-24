@@ -1,4 +1,4 @@
-import type { OrderBalance, PaymentRequestStatus } from '@saha-textile/contracts';
+import type { OrderBalance, OrderPayment, PaymentRequestStatus } from '@saha-textile/contracts';
 
 import { roundMoney } from '../pricing/money';
 
@@ -84,6 +84,51 @@ export function foreignLinkNote(orderNumber: string, hours: number, expiresAt: s
 /** A request that is still usable now. */
 export function isRequestActive(request: { status: PaymentRequestStatus; expiresAt: string }, now: Date): boolean {
 	return request.status === 'active' && Date.parse(request.expiresAt) > now.getTime();
+}
+
+/** A request the buyer can pay now, or one being made at its gateway this moment: the order has a link, or is getting one. */
+export function isRequestOpen(request: { status: PaymentRequestStatus; expiresAt: string }, now: Date): boolean {
+	return request.status === 'making' || isRequestActive(request, now);
+}
+
+/**
+ * The open requests that ask for more than their order still owes (delivery charges brief SC6: a request is never for
+ * more than is due). `dueINR` is nothing for a cancelled order, so its links all end with it. What a request has
+ * already brought in counts as paid on it.
+ */
+export function requestsBeyondDue<T extends { id: string; status: PaymentRequestStatus; amountINR: number }>(
+	requests: readonly T[],
+	payments: readonly Pick<OrderPayment, 'amountINR' | 'gateway'>[],
+	dueINR: number,
+): T[] {
+	return requests.filter((request) => {
+		if (request.status !== 'active' && request.status !== 'making') return false;
+		const paid = payments
+			.filter((payment) => payment.gateway?.requestId === request.id)
+			.reduce((sum, payment) => sum + payment.amountINR, 0);
+		return roundMoney(request.amountINR - paid) > dueINR;
+	});
+}
+
+/** How long a request the gateway gave no answer about is left before it is looked up there, and between looks. */
+export const REQUEST_MAKING_ASK_MS = 2 * 60_000;
+/** After this long a request the gateway holds no trace of was never made. */
+export const REQUEST_MAKING_GIVE_UP_MS = 10 * 60_000;
+/** How often a gateway is asked about a link that has ended here and can still be paid there. */
+export const REQUEST_ASK_AGAIN_MS = 30 * 60_000;
+/** The last ask comes this long after the gateway's own link ended: a payment made at its last minute is seen too. */
+export const REQUEST_LAST_ASK_AFTER_MS = 10 * 60_000;
+
+/**
+ * When a request that has ended here is asked about next. A gateway that stops requests (`stops`) is asked every half hour
+ * until it has stopped this one. One that can't keeps its own link payable for the days it was made for, whatever ended
+ * the request here: it is asked every half hour until then, once more just after, then never (null).
+ */
+export function nextRequestAsk(request: { expiresAt: string }, stops: boolean, now: Date): string | null {
+	const next = now.getTime() + REQUEST_ASK_AGAIN_MS;
+	if (stops) return new Date(next).toISOString();
+	const last = Date.parse(request.expiresAt) + REQUEST_LAST_ASK_AFTER_MS;
+	return now.getTime() >= last ? null : new Date(Math.min(next, last)).toISOString();
 }
 
 /**

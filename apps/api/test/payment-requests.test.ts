@@ -65,10 +65,11 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 	const sent: Array<{ channel: string; destination: string; templateKey: string }> = [];
 	const ccavenue = {
 		gateway: 'ccavenue',
+		stopsRequests: true,
 		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: { reference: string; amountMinor: number }) => ({
 			gatewayRequestId: `qi_${input.reference}`,
-			url: `https://payit.cc/${requests.length + 1}`,
+			url: `https://payit.cc/${requests.length}`,
 			auditRecord: {},
 		}),
 		fetchPaymentRequestStatus: async (id: string) => ({
@@ -222,7 +223,7 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 	it('replaces and cancels the old request, and the old link forwards to the new one', async () => {
 		const { svc, requests, cancelled } = harness();
 		const first = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
-		await svc.create('ord_1', { amountINR: 20_000, currency: 'INR', revision: 1 }, actor, NOW);
+		await svc.create('ord_1', { amountINR: 20_000, currency: 'INR', revision: 0 }, actor, NOW);
 		expect(requests.map((row) => row.status)).toEqual(['replaced', 'active']);
 		expect(cancelled).toEqual(['qi_ST-2611-482190/Q1']);
 		const oldToken = (first.ourUrl as string).split('/pay/')[1] as string;

@@ -1,4 +1,4 @@
-import type { GiftCard, GiftCardDraw, GiftCardLot } from '@saha-textile/contracts';
+import type { GiftCardDraw, GiftCardLot } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

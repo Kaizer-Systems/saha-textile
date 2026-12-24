@@ -1,393 +1,444 @@
-/**
- * Payslips edited line by line before publishing (brief 26 PE2; approved 2026-11-26). Pure. A payslip is worked out
- * from its lines: each head earned (by the rules, or typed over), the lines the run worked out beside the heads
- * (arrears, extra-day pay, the welfare fund), lines added in any section, and the deductions worked from them (PF on
- * the PF wages, ESI on the gross, professional tax by the State, TDS on the year with this pay in it, the advance as
- * the run set it) unless typed over themselves. Paise throughout.
- */
+import { randomUUID } from 'node:crypto';
 
-import type { CommissionEarningCounts } from '@saha-textile/contracts';
-
-import { grossFor, wagesWithCommission } from './commission-earning';
-import { onChangedPay, tdsOfYear, type IncomeTaxRules, type MonthFigures, type TaxYear } from './income-tax';
 import {
-	codeWages,
-	CODE_WAGE_HEADS,
-	BASIC_DA_HEADS,
+	BadRequestException,
+	Body,
+	ConflictException,
+	Controller,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+	Param,
+	Post,
+	Put,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+	PayslipEditsInput,
+	type Employee,
+	type PayrollRow,
+	type PayrollRun,
+	type PayslipByRules,
+	PayslipKeepFiguresRequest,
+	PayslipEditRowParams,
+} from '@saha-textile/contracts';
+import {
+	keptLinesOf,
+	minimumWageShortfall,
+	NO_EDITS,
+	payslipChecks,
+	payslipFromLines,
+	pfEstablishmentCharges,
+	ptPersonOf,
+	statePt,
+	stateRulesFor,
+	taxForYear,
+	type AuditLogRepository,
+	type CompanyRepository,
+	type EmployeeRepository,
+	type IncomeTaxRules,
 	type PayrollRules,
+	type PayrollRunRepository,
+	type PayrollSchemes,
 	type SalaryStructure,
-	type WageHead,
-} from './payroll-rules';
+	type StateRules,
+	type SwitchedScheme,
+	type TaxYear,
+} from '@saha-textile/core-domain';
+import { z } from 'zod';
 
-/** PE2: what a line added to a payslip is. */
-export type AddedLineKind =
-	'taxable' | 'exempt' | 'reimbursement' | 'arrears' | 'after_tax' | 'before_tax' | 'tax_adjustment';
+import { Principal } from '../auth/ownership';
+import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import { API_TAGS } from '../openapi-tags';
+import { PayrollRulesService } from './payroll-rules.service';
+import { SalaryRevisionsService } from './salary-revisions';
+import { switchedOffSchemes } from './switched-off';
+import { NotPlaceBound } from '../locations/place.decorator';
 
-export interface AddedLine {
-	id: string;
-	kind: AddedLineKind;
-	name: string;
-	paise: number;
-	/** One-off lines are never carried into the salary (PE-D3). */
-	oneOff: boolean;
-}
+const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const monthEnd = (month: string) =>
+	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
 
-/** The deductions that can be typed over. */
-export type DeductionKey = 'pf' | 'esi' | 'pt' | 'tds' | 'advance';
-
-export interface PayslipEdits {
-	heads: Partial<Record<WageHead, number>>;
-	added: AddedLine[];
-	deductions: Partial<Record<DeductionKey, number>>;
-	/** Why each line typed over was changed, by its key (a head or a deduction). */
-	reasons: Partial<Record<string, string>>;
-}
-
-export const NO_EDITS: PayslipEdits = { heads: {}, added: [], deductions: {}, reasons: {} };
-
-/**
- * Payfix: what the run worked out beside the heads, which no edit types over and every edited payslip keeps: arrears of
- * a revision dated back (in the gross, their PF wages in the PF wages), pay for extra working days (in the gross, not
- * in the PF wages), staff claims paid back (beside the wages) and the labour welfare fund (off the net). As in the run, neither arrears nor extra-day pay takes
- * anyone out of ESI.
- */
-export interface KeptLines {
-	arrearsPaise: number;
-	arrearsPfWagesPaise: number;
-	extraDayPaise: number;
-	lwfEmployeePaise: number;
-	/** The run's own PF wages (rounded as it rounds them, arrears' in them), kept while no head is typed over. */
-	pfWagesPaise?: number;
-	/** Staff expense claims paid back with this salary: beside the wages, in the net and in nothing else. */
-	claimsPaise?: number;
-	/**
-	 * Sales commission (Salesman and commission brief, d3), which no edit types over: the month's earning inside the
-	 * gross, counted for PF, ESI and professional tax as the run counts it (the payroll rules' dated flags), and a
-	 * take-back deducted from the net when no commission covered it.
-	 */
-	commission?: { paise: number; counts: CommissionEarningCounts; deductionPaise: number };
-}
-
-const EARNING_KINDS: readonly AddedLineKind[] = ['taxable', 'exempt', 'arrears'];
-
-/**
- * Brief 26 SR4: what a month's salary heads paid, read off its row: the gross less the run's arrears, its extra-day pay
- * and the earnings added on its payslip, and the PF wages less the arrears in them (the run's, and arrears lines added
- * on the payslip). A later revision's arrears are owed against this, never against pay beside the heads (2 Dec 2026:
- * an extra working day in a month had cut that month's arrears by the day's pay).
- */
-export function headsPaid(row: {
-	grossPaise: number;
-	pfWagesPaise: number;
-	arrearsPaise?: number;
-	arrearsPfWagesPaise?: number;
-	arrearsExtraPaise?: number;
-	extraDayPaise?: number;
-	/** Sales commission in the gross, and what it added to the PF wages: pay beside the heads, as extra-day pay is. */
-	commission?: { earnedPaise: number; pfWagesPaise?: number };
-	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
-}): { paise: number; pfWagesPaise: number } {
-	const added = (kinds: readonly AddedLineKind[]) =>
-		(row.edits?.added ?? []).filter((l) => kinds.includes(l.kind)).reduce((sum, l) => sum + l.paise, 0);
+/** A year's tax as a payslip keeps it: what it came to, and what it was worked from. */
+export function taxKept(year: TaxYear, rules: IncomeTaxRules): NonNullable<PayrollRow['tax']> {
+	const working = taxForYear(year.input, rules);
 	return {
-		paise:
-			row.grossPaise -
-			(row.arrearsPaise ?? 0) -
-			(row.arrearsExtraPaise ?? 0) -
-			(row.extraDayPaise ?? 0) -
-			(row.commission?.earnedPaise ?? 0) -
-			added(EARNING_KINDS),
-		pfWagesPaise:
-			row.pfWagesPaise -
-			(row.arrearsPfWagesPaise ?? 0) -
-			(row.commission?.pfWagesPaise ?? 0) -
-			added(['arrears']),
+		regime: working.regime,
+		yearSalaryPaise: working.salaryPaise,
+		deductionsPaise:
+			working.hraExemptPaise +
+			working.standardDeductionPaise +
+			working.deductionsPaise +
+			working.professionalTaxPaise,
+		taxablePaise: working.taxablePaise,
+		yearTaxPaise: working.taxPaise,
+		deductedBeforePaise: year.deductedBeforePaise,
+		monthsLeft: year.monthsLeft,
+		slabTaxPaise: working.slabTaxPaise,
+		rebatePaise: working.rebatePaise,
+		surchargePaise: working.surchargePaise + working.marginalReliefPaise,
+		marginalReliefPaise: working.marginalReliefPaise,
+		cessPaise: working.cessPaise,
+		input: year.input,
 	};
 }
 
-/**
- * A line added to a payslip as a "Tax adjustment" is income tax taken from the person beside the TDS line, so it is
- * tax deducted in every sense: it is credited to TDS payable (never to the other salary deductions), it is in the tax
- * the year's working counts as deducted so far, in the month's salary TDS to deposit, in the TDS return and in Form 16.
- * On the payslip it stays a line of its own under the deductions, as it was added.
- */
-export function taxAdjustmentPaise(row: {
-	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
-}): number {
-	return (row.edits?.added ?? []).filter((l) => l.kind === 'tax_adjustment').reduce((sum, l) => sum + l.paise, 0);
+/** The payslip as the rules made it, kept the first time it is edited (payfix: with its PF wages and pension). */
+export function byRulesOf(row: PayrollRow): PayslipByRules {
+	return {
+		headsPaise: { ...(row.headsPaise ?? {}) },
+		grossPaise: row.grossPaise,
+		pfEmployeePaise: row.pfEmployeePaise,
+		pfEmployerPaise: row.pfEmployerPaise,
+		esiEmployeePaise: row.esiEmployeePaise,
+		esiEmployerPaise: row.esiEmployerPaise,
+		ptPaise: row.ptPaise,
+		tdsPaise: row.tdsPaise,
+		advancePaise: row.advancePaise,
+		netPaise: row.netPaise,
+		pfWagesPaise: row.pfWagesPaise,
+		epsPaise: row.epsPaise,
+		...(row.tax ? { tax: row.tax } : {}),
+	};
 }
 
-/** The income tax a payroll row took from the person: its TDS line and its tax adjustments. */
-export function incomeTaxDeducted(row: {
-	tdsPaise: number;
-	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
-}): number {
-	return row.tdsPaise + taxAdjustmentPaise(row);
-}
-
-/** The staff claims a payslip pays back beside the wages. */
-export function claimsOn(row: { claims?: readonly { paise: number }[] }): number {
-	return (row.claims ?? []).reduce((sum, claim) => sum + claim.paise, 0);
-}
-
-export const NO_KEPT_LINES: KeptLines = {
-	arrearsPaise: 0,
-	arrearsPfWagesPaise: 0,
-	extraDayPaise: 0,
-	lwfEmployeePaise: 0,
-	claimsPaise: 0,
-};
+/** Nothing typed over, nothing added: the payslip is the rules' again. */
+const unedited = (e: PayslipEditsInput) =>
+	!Object.values(e.heads).some((v) => v !== undefined) &&
+	!Object.values(e.deductions).some((v) => v !== undefined) &&
+	!e.added.length;
 
 /**
- * Payfix: a payroll row's lines beside the heads, with the PF wages of its payslip by the rules when they were kept.
- * The arrears are both parts: on the heads, and extra days topped up (XA, 3 Dec 2026), the second never in PF wages.
+ * Brief 26 PE2: a row with its edits applied: the payslip worked out from its lines (the rules' heads, typed over and
+ * added to, beside the run's arrears, extra-day pay and welfare fund, which no edit drops), its checks, and the payslip
+ * by the rules kept beside it. Edits that change nothing restore the rules'.
+ *
+ * The payslip is worked as the run works it: PF and ESI only for a person whose tick is on while the scheme's Feature
+ * switch is on (`off`: the schemes switched off for the run), and professional tax on the same pay as the run's, with
+ * what the State's tax period paid before this month (kept on the row) and the leaving month, for a State that taxes
+ * the period's actual pay. Income tax is worked on the year with this month's pay as edited; an edit that leaves the
+ * taxed pay alone keeps the run's figure.
  */
-export function keptLinesOf(
-	row: {
-		arrearsPaise?: number;
-		arrearsPfWagesPaise?: number;
-		arrearsExtraPaise?: number;
-		extraDayPaise?: number;
-		lwfEmployeePaise?: number;
-		claims?: readonly { paise: number }[];
-		commission?: { earnedPaise: number; deductionPaise: number; counts: CommissionEarningCounts };
+export function applyEdits(
+	row: PayrollRow,
+	edits: PayslipEditsInput,
+	ctx: {
+		e: Employee;
+		month: string;
+		rules: PayrollRules;
+		stateRules: StateRules | null;
+		off: ReadonlySet<SwitchedScheme>;
+		incomeTax: IncomeTaxRules;
 	},
-	pfWagesPaise: number | undefined,
-): KeptLines {
-	return {
-		...(row.commission
-			? {
-					commission: {
-						paise: row.commission.earnedPaise,
-						counts: row.commission.counts,
-						deductionPaise: row.commission.deductionPaise,
-					},
-				}
-			: {}),
-		arrearsPaise: (row.arrearsPaise ?? 0) + (row.arrearsExtraPaise ?? 0),
-		arrearsPfWagesPaise: row.arrearsPfWagesPaise ?? 0,
-		extraDayPaise: row.extraDayPaise ?? 0,
-		lwfEmployeePaise: row.lwfEmployeePaise ?? 0,
-		claimsPaise: claimsOn(row),
-		...(pfWagesPaise === undefined ? {} : { pfWagesPaise }),
+): PayrollRow {
+	const base: PayslipByRules = row.byRules ?? byRulesOf(row);
+	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...plain } = row;
+	if (unedited(edits)) return { ...plain, ...restore(base) };
+	const person = ptPersonOf(ctx.e, ctx.month);
+	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
+	// tax is worked on: without the Sales commission when the payroll rules leave it out).
+	const ptOutside = row.commission && !row.commission.counts.pt ? row.commission.earnedPaise : 0;
+	const period = (gross: number) => ({
+		grossPaise: (row.ptPeriodBeforePaise ?? 0) + gross,
+		leaving: ctx.e.leftOn?.slice(0, 7) === ctx.month,
+	});
+	const ptFor = (gross: number) =>
+		gross === base.grossPaise - ptOutside
+			? base.ptPaise
+			: ctx.stateRules
+				? statePt(ctx.month, gross, ctx.stateRules, person, period(gross))
+				: 0;
+	const head = (h: keyof SalaryStructure) => base.headsPaise[h] ?? 0;
+	const rulesHeads: SalaryStructure = {
+		basic: head('basic'),
+		da: head('da'),
+		hra: head('hra'),
+		conveyance: head('conveyance'),
+		special: head('special'),
+		other: head('other'),
 	};
-}
-
-const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
-const rupee = (paise: number) => Math.round(paise / 100) * 100;
-const rupeeUp = (paise: number) => Math.ceil(paise / 100) * 100;
-
-export interface PayslipLines {
-	heads: Record<WageHead, number>;
-	grossPaise: number;
-	pfWagesPaise: number;
-	pfEmployeePaise: number;
-	pfEmployerPaise: number;
-	epsPaise: number;
-	esiEmployeePaise: number;
-	esiEmployerPaise: number;
-	ptPaise: number;
-	tdsPaise: number;
-	advancePaise: number;
-	/** What the law asks for PF, ESI and TDS on the pay as edited, whatever was typed. */
-	lawPfPaise: number;
-	lawEsiPaise: number;
-	lawTdsPaise: number;
-	/** The year's tax worked with this pay in it, when it is not the pay the run worked it on. */
-	taxYear?: TaxYear;
-	/** Added deductions (after or before tax, tax adjustments), and reimbursements paid beside the wages. */
-	otherDeductionsPaise: number;
-	reimbursementsPaise: number;
-	/** Staff claims the run pays back, beside the wages as well. */
-	claimsPaise: number;
-	/** The gross professional tax is worked on: the gross, less the Sales commission when the rules leave it out. */
-	ptGrossPaise: number;
-	netPaise: number;
-}
-
-/**
- * PE2: a payslip from its lines. The heads earned are the rules' unless typed over; the run's arrears and extra-day
- * pay stay in the gross and added earnings join it (reimbursements are paid beside it, outside the wages); PF, ESI and
- * professional tax are worked from them as the run works them, TDS from the year with this month's pay as edited, the
- * advance stays as the run set it, each unless typed over, and the run's welfare fund stays off the net.
- */
-export function payslipFromLines(input: PayslipInput): PayslipLines {
-	const lines = worked(input, input.tdsPaise);
-	if (!input.tax) return lines;
-	const was = taxedPay(worked({ ...input, edits: NO_EDITS }, input.tdsPaise), input.kept, NO_EDITS);
-	const now = taxedPay(lines, input.kept, input.edits);
-	if ((Object.keys(was) as (keyof MonthFigures)[]).every((key) => was[key] === now[key])) return lines;
-	const taxYear = onChangedPay(input.tax.year, was, now);
-	const tdsPaise = Math.min(tdsOfYear(taxYear, input.tax.rules), lines.grossPaise);
-	return { ...worked(input, tdsPaise), taxYear };
-}
-
-/** A payslip's pay as the year's tax reads it: no exempt allowance, nor commission the payroll rules leave out. */
-function taxedPay(lines: PayslipLines, kept: KeptLines | undefined, edits: PayslipEdits): MonthFigures {
-	const commission = kept?.commission;
+	const common = {
+		rulesHeads,
+		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
+		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
+		rules: ctx.rules,
+		ptFor,
+		tdsPaise: base.tdsPaise,
+		tax: base.tax?.input ? { year: { ...base.tax, input: base.tax.input }, rules: ctx.incomeTax } : null,
+		advancePaise: base.advancePaise,
+		kept: keptLinesOf(row, base.pfWagesPaise),
+	};
+	const lines = payslipFromLines({ ...common, edits });
+	const byRules = payslipFromLines({ ...common, edits: NO_EDITS });
+	const checks = payslipChecks({
+		edited: lines,
+		byRules,
+		edits,
+		ptFor,
+		minimumWageShortfallPaise: minimumWageShortfall(
+			lines.heads,
+			ctx.e.skillLevel,
+			ctx.stateRules?.minimumWages,
+			monthEnd(ctx.month),
+		),
+	});
 	return {
-		grossPaise: grossFor('tds', {
-			grossPaise: lines.grossPaise,
-			edits,
-			...(commission ? { commission: { earnedPaise: commission.paise, counts: commission.counts } } : {}),
-		}),
-		pfPaise: lines.pfEmployeePaise,
+		...plain,
+		grossPaise: lines.grossPaise,
+		pfWagesPaise: lines.pfWagesPaise,
+		pfEmployeePaise: lines.pfEmployeePaise,
+		pfEmployerPaise: lines.pfEmployerPaise,
+		epsPaise: lines.epsPaise,
+		esiEmployeePaise: lines.esiEmployeePaise,
+		esiEmployerPaise: lines.esiEmployerPaise,
 		ptPaise: lines.ptPaise,
-		hraPaise: lines.heads.hra,
-		basicDaPaise: lines.heads.basic + lines.heads.da,
+		tdsPaise: lines.tdsPaise,
+		advancePaise: lines.advancePaise,
+		netPaise: lines.netPaise,
+		headsPaise: lines.heads,
+		otherDeductionsPaise: lines.otherDeductionsPaise,
+		reimbursementsPaise: lines.reimbursementsPaise,
+		...(base.tax ? { tax: lines.taxYear ? taxKept(lines.taxYear, ctx.incomeTax) : base.tax } : {}),
+		edits,
+		byRules: base,
+		checks,
 	};
 }
 
-export interface PayslipInput {
-	rulesHeads: Record<WageHead, number>;
-	edits: PayslipEdits;
-	pfOn: boolean;
-	esiOn: boolean;
-	rules: PayrollRules;
-	ptFor: (grossPaise: number) => number;
-	/** The run's own TDS, kept while the pay is the rules'. */
-	tdsPaise: number;
-	/** The year the run worked that TDS on, and the income tax rules: an edited pay is taxed again on them. */
-	tax?: { year: TaxYear; rules: IncomeTaxRules } | null;
-	advancePaise: number;
-	/** Payfix: the run's lines beside the heads; none when absent. */
-	kept?: KeptLines;
-}
-
-function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
-	const { edits, rules: r } = input;
-	const kept = input.kept ?? NO_KEPT_LINES;
-	const heads = { ...input.rulesHeads };
-	for (const h of HEADS) if (edits.heads[h] !== undefined) heads[h] = edits.heads[h] as number;
-	const added = (kinds: readonly AddedLineKind[]) =>
-		edits.added.filter((l) => kinds.includes(l.kind)).reduce((sum, l) => sum + l.paise, 0);
-	// The pay without the run's arrears, extra-day pay and commission: what ESI coverage is judged on, as in the run.
-	const headsPaise = HEADS.reduce((sum, h) => sum + heads[h], 0);
-	const ownPaise = headsPaise + added(EARNING_KINDS);
-	const commission = kept.commission?.paise ?? 0;
-	const counts = kept.commission?.counts;
-	const grossPaise = ownPaise + kept.arrearsPaise + kept.extraDayPaise + commission;
-	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
-	const headTyped = HEADS.some((h) => edits.heads[h] !== undefined);
-	const pfWagesPaise =
-		(!headTyped && kept.pfWagesPaise !== undefined
-			? kept.pfWagesPaise
-			: wagesWithCommission(
-					codeWages(heads as SalaryStructure, pfHeads),
-					headsPaise,
-					commission,
-					!!counts?.pfWages,
-					!!counts?.halfPayAddBack,
-				) + kept.arrearsPfWagesPaise) + added(['arrears']);
-	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
-	// As the run works them: commission is in the ESI wages and the professional tax gross only as the rules count it.
-	const esiBase = counts?.esi
-		? grossPaise
-		: wagesWithCommission(
-				grossPaise - commission,
-				grossPaise - commission,
-				commission,
-				false,
-				!!counts?.halfPayAddBack,
-			);
-	const ptGrossPaise = counts && !counts.pt ? grossPaise - commission : grossPaise;
-	const ruled = {
-		pf: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
-		esi:
-			input.esiOn && grossPaise > 0 && ownPaise <= r.esiGrossLimitPaise
-				? rupeeUp((esiBase * r.esiEmployeePct) / 100)
-				: 0,
-		pt: ptGrossPaise > 0 ? input.ptFor(ptGrossPaise) : 0,
-		tds: tdsPaise,
-		advance: input.advancePaise,
-	};
-	const take = (k: DeductionKey) => edits.deductions[k] ?? ruled[k];
-	const esiDue = ruled.esi > 0;
-	const otherDeductionsPaise = added(['after_tax', 'before_tax', 'tax_adjustment']);
-	const reimbursementsPaise = added(['reimbursement']);
-	const claimsPaise = kept.claimsPaise ?? 0;
-	const deductions =
-		take('pf') +
-		take('esi') +
-		take('pt') +
-		take('tds') +
-		take('advance') +
-		otherDeductionsPaise +
-		kept.lwfEmployeePaise +
-		(kept.commission?.deductionPaise ?? 0);
+/** The rules' figures back on a row whose edits were all undone (its PF wages and pension too, when they were kept). */
+function restore(b: PayslipByRules): Partial<PayrollRow> {
 	return {
-		heads,
-		grossPaise,
-		pfWagesPaise,
-		pfEmployeePaise: take('pf'),
-		pfEmployerPaise: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
-		epsPaise: input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0,
-		esiEmployeePaise: take('esi'),
-		esiEmployerPaise: esiDue ? rupeeUp((esiBase * r.esiEmployerPct) / 100) : 0,
-		lawPfPaise: ruled.pf,
-		lawEsiPaise: ruled.esi,
-		lawTdsPaise: ruled.tds,
-		ptPaise: take('pt'),
-		tdsPaise: take('tds'),
-		advancePaise: take('advance'),
-		otherDeductionsPaise,
-		reimbursementsPaise,
-		claimsPaise,
-		ptGrossPaise,
-		netPaise: grossPaise - deductions + reimbursementsPaise + claimsPaise,
+		...(b.pfWagesPaise === undefined ? {} : { pfWagesPaise: b.pfWagesPaise }),
+		...(b.epsPaise === undefined ? {} : { epsPaise: b.epsPaise }),
+		...(b.tax ? { tax: b.tax } : {}),
+		headsPaise: b.headsPaise,
+		grossPaise: b.grossPaise,
+		pfEmployeePaise: b.pfEmployeePaise,
+		pfEmployerPaise: b.pfEmployerPaise,
+		esiEmployeePaise: b.esiEmployeePaise,
+		esiEmployerPaise: b.esiEmployerPaise,
+		ptPaise: b.ptPaise,
+		tdsPaise: b.tdsPaise,
+		advancePaise: b.advancePaise,
+		netPaise: b.netPaise,
 	};
 }
 
-/** PE-D2: a check on an edited payslip: blocking ones stop publishing, the rest warn. */
-export interface PayslipCheck {
-	code:
-		| 'net_below_zero'
-		| 'deductions_over_half'
-		| 'pf_below_law'
-		| 'esi_below_law'
-		| 'tds_lowered_without_reason'
-		| 'reason_needed'
-		| 'pt_off_slab'
-		| 'below_minimum_wage';
-	blocking: boolean;
-	/** The line it is about, when there is one. */
-	line?: string;
+/** The employer's EPF admin charges and EDLI on the run's rows as they stand. */
+export function chargesOf(rows: readonly PayrollRow[], pay: PayrollRules, schemes: PayrollSchemes) {
+	return pfEstablishmentCharges(
+		rows.filter((r) => r.pfEmployeePaise > 0).map((r) => Math.min(r.pfWagesPaise, pay.pfWageCapPaise)),
+		schemes,
+	);
 }
 
 /**
- * PE-D2: what blocks publishing (net below nothing; deductions above half the wages, Code on Wages s.18; PF or ESI
- * typed below what the law asks; TDS typed below what the year's tax asks without a reason) and what only warns (a line changed without a reason,
- * professional tax off the slab, pay under the State's minimum wage).
+ * Editing payslips before publishing (brief 26 PE2; approved 2026-11-26): on a draft run only, by someone who may
+ * edit; each edit works the payslip out again, keeps its checks on the row, and is written to the audit log with who,
+ * when, the lines changed and why.
  */
-export function payslipChecks(input: {
-	edited: PayslipLines;
-	byRules: PayslipLines;
-	edits: PayslipEdits;
-	ptFor: (grossPaise: number) => number;
-	minimumWageShortfallPaise: number;
-}): PayslipCheck[] {
-	const { edited, byRules, edits } = input;
-	const out: PayslipCheck[] = [];
-	// A claim paid back is the person's own money: it never makes up for pay taken below nothing.
-	const pay = edited.netPaise - edited.claimsPaise;
-	if (pay < 0) out.push({ code: 'net_below_zero', blocking: true });
-	const wages = edited.grossPaise;
-	const deducted = edited.grossPaise + edited.reimbursementsPaise - pay;
-	if (wages > 0 && deducted * 2 > wages) out.push({ code: 'deductions_over_half', blocking: true });
-	// PF or ESI typed below what the law asks on the pay as edited is refused.
-	if (edited.pfEmployeePaise < edited.lawPfPaise) out.push({ code: 'pf_below_law', blocking: true, line: 'pf' });
-	if (edited.esiEmployeePaise < edited.lawEsiPaise) out.push({ code: 'esi_below_law', blocking: true, line: 'esi' });
-	if (
-		edits.deductions.tds !== undefined &&
-		edits.deductions.tds < edited.lawTdsPaise &&
-		!edits.reasons['tds']?.trim()
-	)
-		out.push({ code: 'tds_lowered_without_reason', blocking: true, line: 'tds' });
-	for (const key of [...Object.keys(edits.heads), ...Object.keys(edits.deductions)])
-		if (key !== 'tds' && !edits.reasons[key]?.trim())
-			out.push({ code: 'reason_needed', blocking: false, line: key });
-	if (edited.ptPaise !== (edited.ptGrossPaise > 0 ? input.ptFor(edited.ptGrossPaise) : 0))
-		out.push({ code: 'pt_off_slab', blocking: false, line: 'pt' });
-	if (input.minimumWageShortfallPaise > 0) out.push({ code: 'below_minimum_wage', blocking: false });
-	return out;
+@Injectable()
+export class PayslipEditsService {
+	constructor(
+		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'get' | 'save'>,
+		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'get' | 'save'>,
+		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'accept'>,
+		/** The Feature switches, for a draft prepared before the run kept the schemes switched off for it. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+	) {}
+
+	/**
+	 * PE4 "Yes", PE-D3: a published run's edited figures kept as each person's salary from the next month: the heads
+	 * typed (for a whole month) and lines added every month into the other allowance, saved as a revision (the old
+	 * salary kept as a dated version), and an advance's instalment typed; one-off lines never carry. A person refused
+	 * keeps the refusal on their result; the others go on.
+	 */
+	async keep(
+		month: string,
+		employeeIds: readonly string[],
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<{ employeeId: string; ok: boolean; problem: string | null }[]> {
+		const run = await this.runs.get(month);
+		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
+		if (run.status === 'draft') throw refuse('payroll_run_not_published');
+		const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
+			.toISOString()
+			.slice(0, 10);
+		const days = Number(monthEnd(month).slice(8));
+		const out: { employeeId: string; ok: boolean; problem: string | null }[] = [];
+		for (const id of employeeIds) {
+			const row = run.rows.find((r) => r.employeeId === id);
+			const e = await this.employees.get(id);
+			if (!row?.edits || !e) {
+				out.push({ employeeId: id, ok: false, problem: 'payroll_row_not_found' });
+				continue;
+			}
+			const edits = row.edits;
+			// A head typed for the days paid, as a whole month's.
+			const whole = (paise: number) =>
+				(row.paidDays > 0 ? Math.round((paise * days) / row.paidDays) : paise) / 100;
+			const recurring = edits.added
+				.filter((l) => !l.oneOff && ['taxable', 'exempt'].includes(l.kind))
+				.reduce((sum, l) => sum + l.paise, 0);
+			const structure = { ...e.structure };
+			for (const h of ['basic', 'da', 'hra', 'conveyance', 'special', 'other'] as const) {
+				const typed = edits.heads[h];
+				if (typed !== undefined) structure[h] = whole(typed);
+			}
+			structure.other += whole(recurring);
+			try {
+				const headsChanged = Object.values(edits.heads).some((v) => v !== undefined) || recurring > 0;
+				if (headsChanged) {
+					await this.revisions.accept(
+						id,
+						{
+							way: { kind: 'heads', structure },
+							from: next,
+							templateId: null,
+							typed: {},
+							lockCtc: false,
+							reason: `Kept from the payslip of ${month}`,
+							agreed: true,
+						},
+						principal,
+						now,
+					);
+				}
+				const advance = edits.deductions.advance;
+				if (advance !== undefined) {
+					const latest = (await this.employees.get(id)) as Employee;
+					await this.employees.save(
+						{ ...latest, advancePerMonthINR: advance / 100, updatedAt: now.toISOString() },
+						latest.version,
+					);
+				}
+				out.push({ employeeId: id, ok: true, problem: null });
+			} catch (error) {
+				out.push({
+					employeeId: id,
+					ok: false,
+					problem: (error as { response?: { message?: unknown } }).response?.message?.toString() ?? 'failed',
+				});
+			}
+		}
+		return out;
+	}
+
+	async edit(
+		month: string,
+		employeeId: string,
+		edits: PayslipEditsInput,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<PayrollRun> {
+		const run = await this.runs.get(month);
+		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
+		if (run.status !== 'draft') throw refuse('payroll_run_approved');
+		const row = run.rows.find((r) => r.employeeId === employeeId);
+		const e = await this.employees.get(employeeId);
+		if (!row || !e) throw new NotFoundException(accountsRefusal('payroll_row_not_found'));
+		const { pay, schemes, states, incomeTax } = await this.rules.forMonth(month);
+		const next = applyEdits(row, edits, {
+			e,
+			month,
+			rules: pay,
+			stateRules: stateRulesFor(states, row.stateCode ?? e.ptState),
+			// The schemes switched off for this run, as Prepare read them: every payslip of a draft follows the same
+			// switches until the draft is prepared again.
+			off: new Set(run.switchedOff ?? (await switchedOffSchemes(this.company))),
+			incomeTax,
+		});
+		const rows = run.rows.map((r) => (r.employeeId === employeeId ? next : r));
+		const charges = chargesOf(rows, pay, schemes);
+		let saved: PayrollRun;
+		try {
+			saved = await this.runs.save(
+				{
+					...run,
+					rows,
+					pfAdminPaise: charges.adminPaise,
+					edliPaise: charges.edliPaise,
+					updatedAt: now.toISOString(),
+				},
+				run.version,
+			);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'payroll_run_changed')
+				throw new ConflictException(accountsRefusal('payroll_run_changed'));
+			throw error;
+		}
+		await this.audit.append({
+			id: `aud_${randomUUID()}`,
+			actorUserId: principal?.userId ?? null,
+			targetUserId: null,
+			audience: 'admin',
+			action: 'payroll.payslip.edit',
+			entityType: 'payrollRun',
+			entityId: run.id,
+			severity: 'info',
+			retentionTier: 'financial_security',
+			diffs: [],
+			metadata: {
+				month,
+				employeeId,
+				lines: [
+					...Object.keys(edits.heads),
+					...Object.keys(edits.deductions),
+					...edits.added.map((l) => l.name),
+				],
+				reasons: edits.reasons,
+				netBeforePaise: row.netPaise,
+				netAfterPaise: next.netPaise,
+			},
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: now.toISOString(),
+		});
+		return saved;
+	}
+}
+
+@ApiTags(API_TAGS.payroll)
+@Audience('admin')
+@NotPlaceBound(
+	'payroll is run for the whole company by the people given the Payroll permissions (Users and Roles round 2); a person’s shop decides their attendance, not who prepares their pay',
+)
+@Controller('admin/payroll/runs/:month')
+export class PayslipEditsController {
+	constructor(private readonly edits: PayslipEditsService) {}
+
+	@Post('keep-figures')
+	@RequirePermissions('payroll.edit')
+	@ApiOperation({
+		operationId: 'payrollKeepFigures',
+		summary: 'Keep a published run’s edited figures as the salary (PE4)',
+	})
+	keep(
+		@Param('month') month: string,
+		@Body(new ZodValidationPipe(PayslipKeepFiguresRequest)) body: z.infer<typeof PayslipKeepFiguresRequest>,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.edits.keep(month, body.employeeIds, principal);
+	}
+
+	@Put('rows/:employeeId/edits')
+	@RequirePermissions('payroll.edit')
+	@ApiOperation({ operationId: 'payrollPayslipEdit', summary: 'Edit a payslip on a draft run (PE2)' })
+	edit(
+		@Param(new ZodValidationPipe(PayslipEditRowParams)) p: z.infer<typeof PayslipEditRowParams>,
+		@Body(new ZodValidationPipe(PayslipEditsInput)) body: PayslipEditsInput,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.edits.edit(p.month, p.employeeId, body, principal);
+	}
 }

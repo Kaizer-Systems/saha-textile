@@ -4085,7 +4085,6 @@
 	"count_problem_reverse_super_admin_only": "Only a super admin can reverse a stock count.",
 	"count_problem_count_already_reversed": "This count is already reversed. Reload the page to see it.",
 	"count_problem_count_changed_nothing": "This count found no difference, so there is nothing to reverse.",
-	"count_problem_count_gst_filed": "Input tax on these pieces was taken back in a GST return that is filed, so this count can't be reversed. Take a new count, or add the pieces back.",
 	"count_problem_stock_moved_meanwhile": "Pieces this count added have been sold, moved or kept for orders since, so it can't be reversed. Take a new count.",
 	"filter_out": "Out",
 	"free_to_sell": "Free to sell",

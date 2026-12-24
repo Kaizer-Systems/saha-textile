@@ -65,7 +65,6 @@ describe.skipIf(!hasMongoEnv())('reversing a posted stock count, on the replica 
 		{ id: string; number: string; date: string; paise: number; reversedById: string | null }
 	>();
 	const reversals: string[] = [];
-	let filed = false;
 	let numbers = 0;
 
 	const support = () => {
@@ -102,7 +101,6 @@ describe.skipIf(!hasMongoEnv())('reversing a posted stock count, on the replica 
 	};
 	const ledger = {
 		isSuperAdmin: async (principal: unknown) => principal === BOSS,
-		undoHold: async () => (filed ? 'undo_gst_filed' : null),
 		voucherByKey: async (key: string) => vouchers.get(key) ?? null,
 		reverseForDocument: async (id: string, write: { idempotencyKey: string }) => {
 			reversals.push(write.idempotencyKey);
@@ -152,7 +150,6 @@ describe.skipIf(!hasMongoEnv())('reversing a posted stock count, on the replica 
 	beforeEach(async () => {
 		vouchers.clear();
 		reversals.length = 0;
-		filed = false;
 		for (const model of [
 			InventoryCostLayerModel,
 			InventoryLedgerModel,
@@ -285,7 +282,7 @@ describe.skipIf(!hasMongoEnv())('reversing a posted stock count, on the replica 
 		expect(await StockAdjustmentModel.countDocuments({}).exec()).toBe(1);
 	});
 
-	it('refuses whole when a piece it added was sold since, one in a filed return, and anyone but the super admin', async () => {
+	it('refuses whole when a piece it added was sold since, and anyone but the super admin', async () => {
 		await postCount();
 		const made = await InventoryCostLayerModel.findOne({ sourceType: 'manual_adjustment' }).lean().exec();
 		await new MongoStockMovement().consumeLayer(String(made?._id), 1);
@@ -293,9 +290,6 @@ describe.skipIf(!hasMongoEnv())('reversing a posted stock count, on the replica 
 		expect(await copy().undo.reverse('sc_1', REASON, BOSS).catch(reasonOf)).toContain('stock_moved_meanwhile');
 		// The short item had already gone back in the same transaction: nothing of it stays.
 		expect(await stockNow()).toEqual(mid);
-		filed = true;
-		expect(await copy().undo.reverse('sc_1', REASON, BOSS).catch(reasonOf)).toContain('count_gst_filed');
-		filed = false;
 		const clerk = { userId: 'adm_3', permissions: ['stock.approve'] } as never;
 		expect(await copy().undo.reverse('sc_1', REASON, clerk).catch(reasonOf)).toContain('reverse_super_admin_only');
 		expect(await StockAdjustmentModel.countDocuments({}).exec()).toBe(0);

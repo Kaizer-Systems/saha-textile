@@ -38,7 +38,6 @@ const COUNT_REVERSE_PROBLEMS = new Set([
 	'reverse_super_admin_only',
 	'count_already_reversed',
 	'count_changed_nothing',
-	'count_gst_filed',
 	'stock_moved_meanwhile',
 ]);
 

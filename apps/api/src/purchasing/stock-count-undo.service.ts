@@ -59,9 +59,10 @@ const isDuplicateKey = (error: unknown): boolean => (error as { code?: number } 
  * count stays posted and reads as it was, marked with its reversal; the reversal is a record of its own under Stock
  * approvals, with its own stock adjustment number.
  *
- * Dated the day it is reversed; a count booked to a closing year that is still open is turned round on that year's last
- * day, so the year closes as if it was never taken. Input tax taken back in a GST return already filed is not claimed
- * again here: such a count is refused, and a new count or an addition puts the pieces right.
+ * Dated the day it is reversed, as a hand adjustment's undo is; a count booked to a closing year that is still open is
+ * turned round on that year's last day, so the year closes as if it was never taken. The input tax such a count took
+ * back is an entry of its own, and it is given back on a day of its own: the undo's day or, when that month's GST return
+ * is filed or its purchases are locked, the first GST month still open. A filed month never changes.
  */
 @Injectable()
 export class StockCountUndoService {
@@ -75,12 +76,9 @@ export class StockCountUndoService {
 		@Inject(StockWriter) private readonly writer: Pick<StockWriter, 'placeOf'>,
 		@Inject(PurchasingSupport)
 		private readonly support: Pick<PurchasingSupport, 'inTransaction' | 'guardStale' | 'nameOf' | 'record'>,
-		@Inject(StockAdjustmentBooks) private readonly books: Pick<StockAdjustmentBooks, 'number'>,
+		@Inject(StockAdjustmentBooks) private readonly books: Pick<StockAdjustmentBooks, 'number' | 'inputTaxDay'>,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<
-			LedgerService,
-			'isSuperAdmin' | 'undoHold' | 'voucherByKey' | 'reverseForDocument'
-		>,
+		private readonly ledger: Pick<LedgerService, 'isSuperAdmin' | 'voucherByKey' | 'reverseForDocument'>,
 		/** Whether the closing year a count was booked to is still open. */
 		@Inject(YearEndStockService) private readonly years: Pick<YearEndStockService, 'nearestYearEnd'>,
 	) {}
@@ -114,15 +112,6 @@ export class StockCountUndoService {
 		const today = istDay(now);
 		const closingDay = await this.openClosingDay(seen);
 		const on = closingDay ?? today;
-		const keys = countReversalLines(seen).flatMap((line) => {
-			const key = `stockAdjustment:${seen.id}:${line.variantId}`;
-			return [key, `${key}:itc`];
-		});
-		if ((await this.ledger.undoHold(keys, on, today)) === 'undo_gst_filed')
-			throw refuse(
-				'count_gst_filed',
-				'Input tax on these pieces was taken back in a GST return that is filed, so this count cannot be reversed. Take a new count, or add the pieces back.',
-			);
 		const reversalId = `adj_${randomUUID()}`;
 		const at = now.toISOString();
 		try {
@@ -148,12 +137,20 @@ export class StockCountUndoService {
 							context,
 						);
 					const journalNumbers: string[] = [];
-					for (const key of keys) {
+					// Each item's entry, then the input tax a year-end count took back in an entry of its own.
+					const entries = lines.flatMap((line) => {
+						const key = `stockAdjustment:${count.id}:${line.variantId}`;
+						return [
+							{ key, inputTax: false },
+							{ key: `${key}:itc`, inputTax: true },
+						];
+					});
+					for (const { key, inputTax } of entries) {
 						const voucher = await this.ledger.voucherByKey(key, context);
 						// Nothing was posted under it, or the entry was already reversed on its own voucher page.
 						if (!voucher || voucher.reversedById) continue;
-						// Input tax a year-end count took back later is turned round today, never before its own day.
-						const date = on < voucher.date ? today : on;
+						const from = on < voucher.date ? voucher.date : on;
+						const date = inputTax ? await this.books.inputTaxDay(from, today, locationId) : on;
 						const reversal = await this.ledger.reverseForDocument(
 							voucher.id,
 							{
@@ -165,7 +162,7 @@ export class StockCountUndoService {
 							actor,
 							mayPostWhenClosed(principal),
 							// The closing year is open (checked above): its last day takes this like the count's own entry.
-							{ yearEndStep: closingDay !== null && date === closingDay },
+							{ yearEndStep: closingDay !== null && !inputTax },
 						);
 						journalNumbers.push(reversal.number);
 					}

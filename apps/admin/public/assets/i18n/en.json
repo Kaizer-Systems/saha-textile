@@ -10753,6 +10753,7 @@
 	"ord_hist_dispute_writeOffAsked": "Write-off asked",
 	"ord_hist_dispute_writtenOff": "Written off",
 	"ord_hist_dispute_writeOffDeclined": "Write-off declined",
+	"ord_hist_dispute_letGo": "Order let go on",
 	"ord_hist_dispute_held": "{{amount}} held by PayPal · case {{caseId}}",
 	"ord_hist_dispute_case": "case {{caseId}}",
 	"ord_hist_dispute_back": "{{amount}} back from PayPal",

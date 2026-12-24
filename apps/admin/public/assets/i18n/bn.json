@@ -10753,6 +10753,7 @@
 	"ord_hist_dispute_writeOffAsked": "মকুবের অনুরোধ",
 	"ord_hist_dispute_writtenOff": "মকুব",
 	"ord_hist_dispute_writeOffDeclined": "মকুব নাকচ",
+	"ord_hist_dispute_letGo": "অর্ডার এগোতে দেওয়া হয়েছে",
 	"ord_hist_dispute_held": "{{amount}} PayPal-এর কাছে আটকে · কেস {{caseId}}",
 	"ord_hist_dispute_case": "কেস {{caseId}}",
 	"ord_hist_dispute_back": "PayPal থেকে {{amount}} ফেরত",

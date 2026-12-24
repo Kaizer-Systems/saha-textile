@@ -33,7 +33,7 @@ export async function givePayoutsTheirReferences(): Promise<string> {
 		(row) => ({ ...row, id: String(row._id) }) as unknown as Parameters<typeof payoutPayer>[1][number],
 	);
 	const waiting = await SettlementModel.find(
-		{ holds: { $exists: false } },
+		{ holds: { $exists: false }, undone: null },
 		{ kind: 1, provider: 1, payoutReference: 1, bankAccountId: 1, date: 1, netPaise: 1, methodRowId: 1 },
 	)
 		.sort({ createdAt: 1, _id: 1 })

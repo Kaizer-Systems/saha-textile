@@ -41,6 +41,8 @@ const PaymentSchema = new Schema<OrdersBuildDoc>(
 		/** The day the money came in and, for cash on delivery, who collected it: the cash taken from one buyer in a day. */
 		receivedOn: { type: String },
 		collector: { type: String },
+		/** Counted up by every payout import that pays it, so two at once are taken in turn (`claimForPayout`). */
+		payoutsRevision: { type: Number },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Payment },
 );

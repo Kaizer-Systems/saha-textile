@@ -476,6 +476,7 @@ describe('importing a payout file', () => {
 			rows: page.read().rows,
 			locationId: null,
 			methodRowId: null,
+			acceptedPayouts: [],
 		});
 		expect(page.step()).toBe('check');
 		expect(page.preview()).toEqual(PREVIEW);
@@ -507,7 +508,7 @@ describe('importing a payout file', () => {
 	});
 
 	it('saves the new payouts, says how many, and closes', async () => {
-		const imported = vi.fn(() => of({ saved: [settlement()], skipped: ['UTR0'], unmatched: [] }));
+		const imported = vi.fn(() => of({ saved: [settlement()], skipped: ['UTR0'], unmatched: [], paidBefore: [] }));
 		const harness = mount(SettlementImportPopup, { preview: vi.fn(() => of(PREVIEW)), import: imported });
 		await settle(harness.fixture);
 		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
@@ -548,6 +549,98 @@ describe('importing a payout file', () => {
 		expect(page.heading()).toEqual([]);
 		// The stores aren't read yet, so there is none to choose.
 		expect(page.storeChoices()).toEqual([]);
+	});
+});
+
+describe('a payment paid out again, and a payout undone (C-13)', () => {
+	const beyond = {
+		currency: 'USD',
+		amount: 20,
+		paid: 20,
+		left: 0,
+		pays: 12.5,
+		by: [{ provider: 'PayPal', payoutReference: 'UTR0', date: '2026-11-12' }],
+	};
+	const again = { ...settlement({ rows: [payoutRow({ beyond })] }), already: false, accept: 'a1' };
+
+	it('shows what is paid, what is left and what the row pays, and books the payout only when ticked', async () => {
+		const imported = vi.fn((_write: { acceptedPayouts: string[] }) =>
+			of({ saved: [], skipped: [], unmatched: [], paidBefore: ['UTR1'] }),
+		);
+		const preview = vi.fn(() => of({ payouts: [again] }));
+		const harness = mount(SettlementImportPopup, { preview, import: imported });
+		await settle(harness.fixture);
+		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		harness.fixture.detectChanges();
+		expect(harness.fixture.nativeElement.textContent).toContain('stl_row_beyond');
+		// In the payment's own currency, with the payouts that paid it before.
+		const words = harness.page.beyondWords(beyond);
+		expect(words.params).toMatchObject({ amount: '$20.00', paid: '$20.00', left: '$0.00', pays: '$12.50' });
+		expect([words.key, words.params['by']]).toEqual(['stl_row_beyond', expect.stringContaining('PayPal UTR0, ')]);
+		// Never paid out before: the row alone is more than the payment.
+		expect(harness.page.beyondWords({ ...beyond, by: [] }).key).toBe('stl_row_beyond_first');
+
+		const save = () => element(harness.fixture, '#stl_save') as HTMLButtonElement;
+		const tick = () => element(harness.fixture, '#stl_accept_0') as HTMLInputElement;
+		expect([harness.page.fresh(), save().disabled]).toEqual([0, true]);
+		tick().click();
+		harness.fixture.detectChanges();
+		expect([harness.page.fresh(), save().disabled]).toEqual([1, false]);
+		tick().click();
+		tick().click();
+		await harness.page.save();
+		expect(imported.mock.calls[0]?.[0].acceptedPayouts).toEqual(['a1']);
+		// Another file paid it meanwhile: named, not booked.
+		expect(harness.notifier.showError).toHaveBeenCalledWith('stl_paid_before_left');
+		// Checked again: nothing stays ticked from an earlier check.
+		await harness.page.check();
+		expect(harness.page.accepted()).toEqual([]);
+	});
+
+	it('undoes a payout from its own view with a reason, and says when and why it was', async () => {
+		const undo = vi.fn((_id: string, _reason: string) => of(settlement()));
+		const harness = mount(SettlementView, { undo });
+		harness.page.start(settlement() as never, false);
+		harness.fixture.detectChanges();
+		expect(element(harness.fixture, '#stl_view_undone')).toBeNull();
+		(element(harness.fixture, '#stl_view_undo') as HTMLButtonElement).click();
+		const asked = harness.opened[0]?.componentInstance.start.mock.calls[0]?.[0] as {
+			act: (reason: string) => Promise<unknown>;
+		};
+		await settle(harness.fixture);
+		expect(harness.active.close).toHaveBeenCalledWith(true);
+		await asked.act('the wrong file');
+		expect(undo).toHaveBeenCalledWith('stl_1', 'the wrong file');
+
+		// Closed without undoing: the view stays.
+		harness.active.close.mockClear();
+		harness.closeWith(Promise.resolve(false));
+		await harness.page.undo(settlement() as never);
+		expect(harness.active.close).not.toHaveBeenCalled();
+
+		const undone = { on: '2026-11-28', reason: 'the wrong file', at: '', by: null, voucherId: null };
+		harness.page.start(settlement({ undone }) as never, false);
+		harness.fixture.detectChanges();
+		expect(element(harness.fixture, '#stl_view_undone')).not.toBeNull();
+		expect(element(harness.fixture, '#stl_view_undo')).toBeNull();
+	});
+
+	it('marks an undone payout in the list, says what is paid of a payment, and reads the list again after an undo', async () => {
+		const items = [settlement({ undone: { on: '2026-11-28', reason: 'x' } })];
+		const unsettled = [{ ...LIST.unsettled[0], paidINR: 600 }];
+		const harness = mount(SettlementsPage, { list: vi.fn(() => of({ ...LIST, items, unsettled })) });
+		await settle(harness.fixture);
+		expect(element(harness.fixture, '.status-danger')?.textContent).toContain('stl_undone');
+		expect(element(harness.fixture, '#stl_unsettled')?.textContent).toContain('stl_unsettled_part');
+		harness.closeWith(Promise.reject(new Error('closed')));
+		await harness.page.open(items[0] as never);
+		expect(harness.invalidate).not.toHaveBeenCalled();
+		harness.closeWith(Promise.resolve(true));
+		await harness.page.open(items[0] as never);
+		expect(harness.invalidate).toHaveBeenCalledWith({ queryKey: ['settlements'] });
+		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('undo_done');
 	});
 });
 
@@ -614,7 +707,7 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 	it('says which payouts were left out, with no card sales on their day', async () => {
 		const harness = mount(SettlementImportPopup, {
 			preview: vi.fn(() => of(CARD_PREVIEW)),
-			import: vi.fn(() => of({ saved: [settlement()], skipped: [], unmatched: ['UTR442'] })),
+			import: vi.fn(() => of({ saved: [settlement()], skipped: [], unmatched: ['UTR442'], paidBefore: [] })),
 		});
 		harness.page.start('card_machine');
 		harness.page.locationId.set('loc_gar');

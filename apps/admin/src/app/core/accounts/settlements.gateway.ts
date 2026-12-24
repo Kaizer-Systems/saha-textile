@@ -9,6 +9,7 @@ import type {
 	FeeInvoiceBooked,
 	FeeInvoiceWrite,
 	Settlement,
+	SettlementImported,
 	SettlementImportWrite,
 	SettlementList,
 	SettlementListQuery,
@@ -44,9 +45,17 @@ export class SettlementsGateway {
 		return this.http.post<SettlementPreview>(this.api('/preview'), write);
 	}
 
-	/** Revision 6, C2: a card machine's payouts with no card sales on their day come back unmatched, not posted. */
-	import(write: SettlementImportWrite): Observable<{ saved: Settlement[]; skipped: string[]; unmatched: string[] }> {
-		return this.http.post<{ saved: Settlement[]; skipped: string[]; unmatched: string[] }>(this.api(), write);
+	/**
+	 * Revision 6, C2: a card machine's payouts with no card sales on their day come back unmatched, not posted. C-13: so
+	 * do payouts that pay a payment again and were not chosen (`paidBefore`).
+	 */
+	import(write: SettlementImportWrite): Observable<SettlementImported> {
+		return this.http.post<SettlementImported>(this.api(), write);
+	}
+
+	/** C-13: undo a payout imported by mistake. */
+	undo(id: string, reason: string): Observable<Settlement> {
+		return this.http.post<Settlement>(this.api(`/${encodeURIComponent(id)}/undo`), { reason }, QUIET);
 	}
 
 	/** Revision 10, H8: providers' monthly fee invoices, what a provider's month of payouts booked, save and match. */

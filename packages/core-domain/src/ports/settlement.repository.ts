@@ -1,5 +1,7 @@
 import type { FeeInvoice, Settlement, SettlementKind, SettlementListQuery } from '@saha-textile/contracts';
 
+import type { PaidByPayout } from '../settlements/payout-paid';
+
 import type { TransactionContext } from './transaction-manager.port';
 
 /** Another payout holds one of these references: the same payout is in the books already (core `payoutHolds`). */
@@ -37,8 +39,18 @@ export interface SettlementRepository {
 		holds: readonly string[],
 		context?: TransactionContext,
 	): Promise<{ id: string; provider: string; date: string; holds: string[] }[]>;
-	/** Which of these order payments some payout has paid. */
+	/** Which of these order payments some standing payout has paid. */
 	settledPaymentIds(paymentIds: readonly string[]): Promise<Set<string>>;
+	/**
+	 * C-13: what each standing payout paid of these order payments, oldest payout first, one entry for each of its rows:
+	 * always read from the payouts, never from a figure kept on the payment. Joins the caller's transaction.
+	 */
+	paidOutOf(paymentIds: readonly string[], context?: TransactionContext): Promise<PaidByPayout[]>;
+	/**
+	 * C-13: marks a payout undone and lets go of the references it held, so its file can be imported again; only while it
+	 * stands. False when somebody undid it first: nothing is changed then.
+	 */
+	markUndone(id: string, undone: NonNullable<Settlement['undone']>, context: TransactionContext): Promise<boolean>;
 	/**
 	 * Brief "Refunds, fees and draft entries" F1: which of these refunds (refund voucher or credit note ids) a payout's
 	 * refund row took already.

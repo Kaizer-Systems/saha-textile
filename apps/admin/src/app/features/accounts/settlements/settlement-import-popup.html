@@ -243,6 +243,9 @@
 					<small [class]="what.bad ? 'text-danger' : 'text-muted'">
 						{{ what.key | transloco: what.params }}
 					</small>
+					@if (r.beyond; as b) { @let paid = beyondWords(b);
+					<small class="text-danger d-block">{{ paid.key | transloco: paid.params }}</small>
+					}
 				</div>
 				<div class="d-flex small flex-wrap gap-3">
 					@for (c of rowCells(r); track c.key) {
@@ -283,6 +286,9 @@
 								>
 									{{ what.key | transloco: what.params }}
 								</small>
+								@if (r.beyond; as b) { @let paid = beyondWords(b);
+								<small class="text-danger d-block">{{ paid.key | transloco: paid.params }}</small>
+								}
 							</td>
 							<td class="text-end text-nowrap">{{ r.refundPaise ? '' : amount(r.grossPaise) }}</td>
 							@if (takesRefunds()) {
@@ -325,7 +331,20 @@
 				</table>
 			</div>
 		</div>
-		@if (p.refundPaise) {
+		@if (p.accept; as accept) {
+		<!-- C-13: a payout that pays a payment again is booked only when the person says so. -->
+		<label class="form-check d-block mb-2">
+			<input
+				class="form-check-input"
+				type="checkbox"
+				[id]="'stl_accept_' + $index"
+				[checked]="accepted().includes(accept)"
+				(change)="choose(accept, $any($event.target).checked)"
+			/>
+			{{ 'stl_accept' | transloco }}
+			<small class="d-block text-muted">{{ 'stl_accept_help' | transloco }}</small>
+		</label>
+		} @if (p.refundPaise) {
 		<p class="small text-muted mb-0">{{ 'stl_refund_note_' + kind() | transloco: { provider: provider() } }}</p>
 		}
 	</div>

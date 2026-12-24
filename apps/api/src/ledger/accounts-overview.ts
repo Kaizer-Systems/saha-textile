@@ -17,6 +17,7 @@ import {
 	termsOn,
 	UNSETTLED_AFTER_DAYS,
 	UNSETTLED_LOOKBACK_DAYS,
+	stillWaiting,
 	type AccountsListsReader,
 	type BankStatementRepository,
 	type CashRepository,
@@ -107,7 +108,7 @@ export class AccountsOverviewService {
 		private readonly payments: Pick<OrderPaymentRepository, 'listGatewayReceived'> | null = null,
 		@Optional()
 		@Inject(SETTLEMENT_REPOSITORY)
-		private readonly settlements: Pick<SettlementRepository, 'settledPaymentIds'> | null = null,
+		private readonly settlements: Pick<SettlementRepository, 'paidOutOf'> | null = null,
 		/** Owner lock (12 Dec 2026): the GST due day comes from RS-DUE by each GSTIN's filing scheme and State. */
 		@Optional()
 		@Inject(AccountsTemplatesService)
@@ -194,8 +195,8 @@ export class AccountsOverviewService {
 				shiftDays(today, -UNSETTLED_LOOKBACK_DAYS),
 				shiftDays(today, -UNSETTLED_AFTER_DAYS),
 			);
-			const settled = await this.settlements.settledPaymentIds(received.map((p) => p.id));
-			unpaid = received.filter((p) => !settled.has(p.id)).length;
+			// The same rule as the list on Accounts › Settlements: paid only in part still waits (C-13).
+			unpaid = stillWaiting(received, await this.settlements.paidOutOf(received.map((p) => p.id))).length;
 		}
 		const waiting: OverviewWaiting[] = [
 			{ kind: 'bankLinesToMatch', count: toMatch },

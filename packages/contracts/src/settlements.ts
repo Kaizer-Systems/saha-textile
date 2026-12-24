@@ -61,6 +61,11 @@ export const SettlementImportWrite = z
 		 * machine's rows are then matched to its machines by terminal ID, at whatever store they are.
 		 */
 		methodRowId: Id.nullable().optional(),
+		/**
+		 * C-13: payouts the person chose to book though a row pays its payment more than is left of it: the `accept` of
+		 * each, as the check showed it. A payout that pays beyond and is not among these is left out and named.
+		 */
+		acceptedPayouts: z.array(z.string().trim().min(1).max(64)).max(5000).default([]),
 	})
 	.refine((write) => write.kind !== 'card_machine' || write.locationId !== null || !!write.methodRowId, {
 		message: 'settlement_store_needed',
@@ -153,8 +158,25 @@ export const Settlement = z.object({
 	fileName: z.string(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
+	/** C-13: an import taken back: its entry is turned round, and its file can be imported again (left out: it stands). */
+	undone: DocumentUndone.nullable().optional(),
 });
 export type Settlement = z.infer<typeof Settlement>;
+
+/**
+ * C-13: a row that pays its order payment more than is left of it, in the payment's own currency (rupees when the
+ * gateway never told its rate), with the payouts that paid it before, oldest first.
+ */
+export const SettlementRowBeyond = z.object({
+	currency: z.string().length(3),
+	/** The payment, what payouts already paid of it, what is left, and what this row pays. */
+	amount: z.number().nonnegative(),
+	paid: z.number().nonnegative(),
+	left: z.number().nonnegative(),
+	pays: z.number().nonnegative(),
+	by: z.array(z.object({ provider: z.string(), payoutReference: z.string(), date: IsoDate })),
+});
+export type SettlementRowBeyond = z.infer<typeof SettlementRowBeyond>;
 
 /** Q10 before saving: each payout of the file, its rows matched, and whether it was imported already. */
 export const SettlementPreview = z.object({
@@ -174,6 +196,12 @@ export const SettlementPreview = z.object({
 			differingRows: true,
 			matched: true,
 		}).extend({
+			rows: z.array(SettlementRow.extend({ beyond: SettlementRowBeyond.optional() })),
+			/**
+			 * C-13: set when a row pays its payment beyond what is left. Import books the payout only when this comes back in
+			 * `acceptedPayouts`; it changes with what other payouts have paid, so a tick counts only for what was shown.
+			 */
+			accept: z.string().nullable().default(null),
 			already: z.boolean(),
 			/** The payout of this reference that is in the books: the name and the day it was imported under. */
 			importedAs: z.object({ provider: z.string(), date: IsoDate }).nullable().optional(),
@@ -181,6 +209,18 @@ export const SettlementPreview = z.object({
 	),
 });
 export type SettlementPreview = z.infer<typeof SettlementPreview>;
+
+/** What Import did with each payout of the file. */
+export const SettlementImported = z.object({
+	saved: z.array(Settlement),
+	/** In the books already, by their references. */
+	skipped: z.array(z.string()),
+	/** A card machine's, with no card sales on their day. */
+	unmatched: z.array(z.string()),
+	/** C-13: left out because a row pays its payment beyond what is left, and nobody chose to book it. */
+	paidBefore: z.array(z.string()),
+});
+export type SettlementImported = z.infer<typeof SettlementImported>;
 
 export const SettlementListQuery = z.object({
 	kind: SettlementKind.default('gateway'),
@@ -201,7 +241,7 @@ export const SettlementList = z.object({
 	counts: z.record(SettlementKind, z.number().int().nonnegative()),
 	/** Revision 8 (E4): payouts of the kind in the period that differ from what was expected. */
 	differences: z.number().int().nonnegative().default(0),
-	/** Gateway payments received more than 7 days ago that no payout has paid yet. */
+	/** Gateway payments received more than 7 days ago that no payout has paid yet, or has paid only in part. */
 	unsettled: z.array(
 		z.object({
 			paymentId: Id,
@@ -209,7 +249,10 @@ export const SettlementList = z.object({
 			gateway: z.string(),
 			reference: z.string().nullable(),
 			receivedOn: IsoDate,
+			/** What is still to come. */
 			amountINR: z.number(),
+			/** C-13: what payouts have paid of it so far (0: none has). */
+			paidINR: z.number().default(0),
 		}),
 	),
 });

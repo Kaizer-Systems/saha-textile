@@ -30,7 +30,8 @@
 		<b>{{ 'stl_unsettled' | transloco: { count: query.data()?.unsettled?.length } }}</b>
 		@for (p of query.data()?.unsettled ?? []; track p.paymentId) {
 		<small class="d-block">
-			{{ day(p.receivedOn) }} · {{ p.gateway }} · {{ p.reference ?? '—' }} · {{ rupees(p.amountINR * 100) }}
+			{{ day(p.receivedOn) }} · {{ p.gateway }} · {{ p.reference ?? '—' }} · {{ rupees(p.amountINR * 100) }}@if
+			(p.paidINR) { · {{ 'stl_unsettled_part' | transloco: { paid: rupees(p.paidINR * 100) } }} }
 		</small>
 		}
 	</div>
@@ -249,11 +250,17 @@
 					<td>{{ row.stores?.join(' · ') || '—' }}</td>
 					}
 					<td>
+						@if (row.undone) {
+						<div class="status-danger">
+							<span>{{ 'stl_undone' | transloco }}</span>
+						</div>
+						} @else {
 						<div [class]="allMatched(row) ? 'status-success' : 'status-pending'">
 							<span>
 								{{ 'stl_matched_n' | transloco: { matched: row.matched, total: row.rows.length } }}
 							</span>
 						</div>
+						}
 					</td>
 					<td class="text-nowrap">
 						<ul class="list-unstyled d-flex mb-0 gap-2">

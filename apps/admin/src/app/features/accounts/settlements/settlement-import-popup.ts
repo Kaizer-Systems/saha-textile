@@ -11,6 +11,7 @@ import { PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payme
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
+import { money } from '@core/orders/order-format';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DATE_FORMATS, guessDateFormat } from '@features/accounts/banks/statement-columns';
@@ -26,6 +27,7 @@ import type {
 	SettlementKind,
 	SettlementPreview,
 	SettlementRow,
+	SettlementRowBeyond,
 	StatementDateFormat,
 } from '@saha-textile/contracts';
 
@@ -181,7 +183,32 @@ export class SettlementImportPopup {
 			this.read().rows.length > 0 &&
 			(this.kind() !== 'card_machine' || !!this.locationId() || !!this.methodRowId()),
 	);
-	readonly fresh = computed(() => (this.preview()?.payouts ?? []).filter((p) => !p.already).length);
+	/** C-13: payouts chosen to be booked though a row pays its payment beyond what is left of it (their `accept`). */
+	readonly accepted = signal<readonly string[]>([]);
+	/** The payouts Import would book: not in the books, and chosen when they pay a payment again. */
+	readonly fresh = computed(
+		() =>
+			(this.preview()?.payouts ?? []).filter(
+				(p) => !p.already && (!p.accept || this.accepted().includes(p.accept)),
+			).length,
+	);
+
+	choose(accept: string, chosen: boolean): void {
+		this.accepted.update((all) => [...all.filter((one) => one !== accept), ...(chosen ? [accept] : [])]);
+	}
+
+	/** C-13: a row's words when it pays more than what is left, each amount in the payment's own currency. */
+	beyondWords(beyond: SettlementRowBeyond): { key: string; params: Record<string, string> } {
+		const inOwn = (amount: number) => money(amount, beyond.currency);
+		const [paid, left, pays, amount] = [beyond.paid, beyond.left, beyond.pays, beyond.amount].map(inOwn) as [
+			string,
+			string,
+			string,
+			string,
+		];
+		const by = beyond.by.map((one) => `${one.provider} ${one.payoutReference}, ${this.day(one.date)}`).join('; ');
+		return { key: by ? 'stl_row_beyond' : 'stl_row_beyond_first', params: { amount, paid, left, pays, by } };
+	}
 
 	/** The bank Paid into was last filled with by itself (revision 8, E4). */
 	private filledBank = '';
@@ -243,6 +270,7 @@ export class SettlementImportPopup {
 			rows: this.read().rows,
 			locationId: this.kind() === 'card_machine' && !this.methodRowId() ? this.locationId() : null,
 			methodRowId: this.methodRowId() || null,
+			acceptedPayouts: [...this.accepted()],
 		};
 	}
 
@@ -258,6 +286,7 @@ export class SettlementImportPopup {
 	async check(): Promise<void> {
 		if (!this.ready()) return;
 		await this.run(async () => {
+			this.accepted.set([]);
 			this.preview.set(await firstValueFrom(this.gateway.preview(this.write())));
 			this.step.set('check');
 		});
@@ -272,6 +301,10 @@ export class SettlementImportPopup {
 			if (done.unmatched.length)
 				this.notifier.showError(
 					this.transloco.translate('stl_unmatched_left', { payouts: done.unmatched.join(', ') }),
+				);
+			if (done.paidBefore.length)
+				this.notifier.showError(
+					this.transloco.translate('stl_paid_before_left', { payouts: done.paidBefore.join(', ') }),
 				);
 			this.modal.close(true);
 		});

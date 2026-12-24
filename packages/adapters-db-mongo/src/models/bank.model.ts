@@ -78,6 +78,8 @@ const SettlementSchema = new Schema<AggregateDoc>(
 		methodRowId: String,
 		bankAccountId: String,
 		holds: { type: [String], default: undefined },
+		/** C-13: the mark of an import taken back; every read of what payouts paid leaves such a payout out. */
+		undone: { type: Schema.Types.Mixed },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Settlement },
 );

@@ -654,6 +654,16 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 		return paymentOf(await PaymentModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 	}
 
+	async claimForPayout(paymentIds: readonly string[], context: TransactionContext): Promise<void> {
+		if (!paymentIds.length) return;
+		// One order of ids for every import, so two files holding the same payments never wait for each other in a ring.
+		await PaymentModel.updateMany(
+			{ _id: { $in: [...paymentIds].sort() } },
+			{ $inc: { payoutsRevision: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async findByGatewayReference(gateway: string, reference: string): Promise<OrderPayment | null> {
 		return paymentOf(
 			await PaymentModel.findOne({ gatewayKey: `${gateway}:${reference}` })

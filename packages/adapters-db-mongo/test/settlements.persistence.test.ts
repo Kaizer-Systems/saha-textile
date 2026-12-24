@@ -153,6 +153,49 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		expect(await repo.payoutsOf([])).toEqual([]);
 	});
 
+	it('says what the payouts that stand paid of each payment, and leaves an undone one out of everything (C-13)', async () => {
+		const row = (paymentId: string | null, grossPaise: number) => ({
+			...(settlement('x').rows[0] as Settlement['rows'][number]),
+			paymentId,
+			grossPaise,
+		});
+		await repo.insert(settlement('u2', { date: '2026-12-09', rows: [row('pay_u', 40), row('pay_v', 7)] }));
+		await repo.insert(settlement('u1', { date: '2026-12-08', rows: [row('pay_u', 60), row(null, 5)] }));
+		const paid = (paise: number, payoutReference: string, date: string) => ({
+			paymentId: 'pay_u',
+			paise,
+			provider: 'CCAvenue',
+			payoutReference,
+			date,
+		});
+		expect(await repo.paidOutOf(['pay_u'])).toEqual([
+			paid(60, 'UTR_u1', '2026-12-08'),
+			paid(40, 'UTR_u2', '2026-12-09'),
+		]);
+		expect(await repo.paidOutOf([])).toEqual([]);
+
+		const undone = { on: '2026-12-10', reason: 'the wrong file', at, by: 'adm_1', voucherId: null };
+		expect(await tx.withTransaction((context) => repo.markUndone('u1', undone, context))).toBe(true);
+		// A second undo finds nothing standing, and changes nothing.
+		const second = { ...undone, reason: 'again' };
+		expect(await tx.withTransaction((context) => repo.markUndone('u1', second, context))).toBe(false);
+		expect((await repo.get('u1'))?.undone).toEqual(undone);
+		expect(await repo.paidOutOf(['pay_u'])).toEqual([paid(40, 'UTR_u2', '2026-12-09')]);
+		expect((await repo.payoutsOf(['pay_u'])).map((payout) => payout.payoutReference)).toEqual(['UTR_u2']);
+		expect(await repo.payoutsHolding(['gateway|bank:bank_1|UTR_u1'])).toEqual([]);
+		// Its references are free: the same payout is imported again.
+		await repo.insert(settlement('u3', { payoutReference: 'UTR_u1', date: '2026-12-08' }));
+	});
+
+	it('takes the payments a payout pays, whichever of two imports comes first (C-13)', async () => {
+		await payments.save(payment('stl_claim', { receivedOn: '2026-08-01' }));
+		await tx.withTransaction((context) => payments.claimForPayout(['stl_claim'], context));
+		await tx.withTransaction((context) => payments.claimForPayout([], context));
+		const kept = await PaymentModel.findById('stl_claim').lean<{ payoutsRevision?: number }>().exec();
+		expect(kept?.payoutsRevision).toBe(1);
+		expect(await payments.findById('stl_claim')).toMatchObject({ amountINR: 1, state: 'received' });
+	});
+
 	it('says which refunds a payout’s refund rows took already, and keeps each refund row’s refund (F1)', async () => {
 		const base = settlement('r1', { payoutReference: 'UTR_r1', refundPaise: 48_000 });
 		const refundRow = {
@@ -187,8 +230,7 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 			saved('m3', { kind: 'card_machine', provider: 'Pine Labs', payoutReference: 'P1', methodRowId: 'pm_pine' }),
 			saved('m4', { kind: 'cod', provider: 'Shiprocket', payoutReference: 'P1' }),
 		] as never[]);
-		const twice =
-			'UTR_1 of 2026-11-22, imported as "CC Avenue", ₹0.98). No money or voucher was changed';
+		const twice = 'UTR_1 of 2026-11-22, imported as "CC Avenue", ₹0.98). No money or voucher was changed';
 		const first = await givePayoutsTheirReferences();
 		expect(first).toContain('payouts: 3 given their references; 1 is a payout an older import already booked');
 		expect(first).toContain(twice);

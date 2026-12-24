@@ -77,12 +77,13 @@ export function payoutHolds(
 	];
 }
 
-/** Whether a payout is one of this provider's: its row or a row inside it. */
+/** Whether a payout in the books is one of this provider's: its row or a row inside it. An undone one is nobody's. */
 export function payoutOfProvider(
-	payout: Pick<Settlement, 'gateway' | 'methodRowId'>,
+	payout: Pick<Settlement, 'gateway' | 'methodRowId' | 'undone'>,
 	rows: readonly Pick<PaymentMethodNode, 'id' | 'parentId'>[],
 	row: Pick<PaymentMethodNode, 'id' | 'gateway'>,
 ): boolean {
+	if (payout.undone) return false;
 	if (row.gateway) return payout.gateway === row.gateway;
 	return !!payout.methodRowId && chainOf(rows, payout.methodRowId).some((level) => level.id === row.id);
 }

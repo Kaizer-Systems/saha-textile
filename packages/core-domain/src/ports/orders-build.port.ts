@@ -200,6 +200,12 @@ export interface PaymentAttemptRepository {
 export interface OrderPaymentRepository {
 	listByOrder(orderId: string): Promise<OrderPayment[]>;
 	findById(id: string): Promise<OrderPayment | null>;
+	/**
+	 * C-13: takes these payments for the payout being imported in this transaction: a write on the records every payout
+	 * that pays them shares. A second import holding one of them waits, starts again and reads what the first one paid,
+	 * so what was paid out is read after this, never before. Nothing of the payment itself changes.
+	 */
+	claimForPayout(paymentIds: readonly string[], context: TransactionContext): Promise<void>;
 	/** By the gateway's own payment id: a captured payment is recorded once, however often it is reported. */
 	findByGatewayReference(gateway: string, reference: string): Promise<OrderPayment | null>;
 	/** Gateway payments that came in between two days (Q10's check for payments no payout has paid). */

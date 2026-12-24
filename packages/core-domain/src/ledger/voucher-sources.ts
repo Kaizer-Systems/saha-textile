@@ -76,6 +76,8 @@ const ownPosting = (
  * - gstSetOff, gstChallan, compositionTax, isdDistribution: Undo the postings, until the return is marked filed and
  *   while no later return used what it paid in (gst/gst-set-off.service.ts undo); once filed, the next return
  * - tdsChallan: Undo this challan (ledger/tds.service.ts undoChallan)
+ * - settlement: Undo this import, on the payout (banks/settlements.service.ts undo); refused while a fee invoice
+ *   matched against that month's payouts of the provider stands
  * - orderPayment, businessReceipt: "Cheque bounced" and "Receipt entered wrongly", on the order page for a payment
  *   typed by hand and on the business's account for a receipt (admin-orders/receipt-undo.service.ts, audit A-31);
  *   the unpaid sweep voids an order's gift card payments (gift-cards/gift-cards.service.ts returnSpend)
@@ -145,7 +147,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	bankTransfer: byHand('bank'),
 	bankDeposit: byHand('bank'),
 	bankWithdrawal: byHand('bank'),
-	settlement: byHand('bank'),
+	settlement: document('bank'),
 	// Cash
 	cashMove: byHand('cash'),
 	cashSettlement: byHand('cash'),

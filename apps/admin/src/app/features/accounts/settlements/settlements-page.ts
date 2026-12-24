@@ -185,8 +185,8 @@ export class SettlementsPage {
 		if (done) await this.queries.invalidateQueries({ queryKey: SETTLEMENT_KEYS.all });
 	}
 
-	/** The payout's rows; with `print`, printed through the browser once shown. */
-	open(row: Settlement, print = false): void {
+	/** The payout's rows; with `print`, printed through the browser once shown. C-13: undone there, the list is read again. */
+	async open(row: Settlement, print = false): Promise<void> {
 		const popup = this.modals.open(SettlementView, {
 			centered: true,
 			size: 'lg',
@@ -194,5 +194,8 @@ export class SettlementsPage {
 			ariaLabelledBy: 'stl_view_title',
 		});
 		(popup.componentInstance as SettlementView).start(row, print);
+		if (!(await popup.result.catch(() => false))) return;
+		await this.queries.invalidateQueries({ queryKey: SETTLEMENT_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 }

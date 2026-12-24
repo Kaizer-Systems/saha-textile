@@ -1,13 +1,22 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import type {
 	ChartOfAccounts,
+	DocumentUndo,
 	GatewayCharge,
 	MoneyLanding,
 	OrderPayment,
 	PaymentMethodNode,
 	Settlement,
+	SettlementImported,
 	SettlementImportWrite,
 	SettlementKind,
 	SettlementList,
@@ -30,11 +39,14 @@ import {
 	ledgerClass,
 	payoutExpectation,
 	payoutHolds,
+	payoutOfProvider,
 	payoutPayer,
 	payoutProblem,
 	payoutsOf,
 	receiptLanding,
+	rowsPaidBeyond,
 	settlementRows,
+	stillWaiting,
 	machineRowExpected,
 	machineWayOf,
 	methodChargeFor,
@@ -129,6 +141,14 @@ export function refundRounds(
 const refundKey = (document: SettlementRefundDocument): string =>
 	document.type === 'refundVoucher' ? `refundVoucher:${document.id}` : `creditNoteRefund:${document.id}`;
 
+/** C-13: how a payout of a file that pays a payment beyond what is left of it is known: by all that was shown of it. */
+const acceptOf = (payoutReference: string, beyond: readonly unknown[]): string | null =>
+	beyond.some(Boolean)
+		? createHash('sha256')
+				.update(JSON.stringify([payoutReference, beyond]))
+				.digest('hex')
+		: null;
+
 /** Money that was taken and can be paid out: not a payment still waiting, failed or voided. */
 const TAKEN: ReadonlySet<OrderPayment['state']> = new Set(['received', 'refunded', 'partRefunded']);
 
@@ -153,7 +173,12 @@ export class SettlementsService {
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly payments: Pick<
 			OrderPaymentRepository,
-			'findByGatewayReference' | 'listByOrder' | 'listGatewayReceived' | 'listCardReceived'
+			| 'findById'
+			| 'findByGatewayReference'
+			| 'listByOrder'
+			| 'listGatewayReceived'
+			| 'listCardReceived'
+			| 'claimForPayout'
 		>,
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orders: Pick<AdminOrderRepository, 'findById' | 'findByNumber'>,
@@ -360,9 +385,7 @@ export class SettlementsService {
 			refundDocument: null,
 			...(row.terminalId ? { terminalId: row.terminalId } : {}),
 		};
-		const paid = payer.gateway
-			? await this.payments.findByGatewayReference(payer.gateway, row.reference)
-			: null;
+		const paid = payer.gateway ? await this.payments.findByGatewayReference(payer.gateway, row.reference) : null;
 		const order = paid ? await this.orders.findById(paid.orderId) : await this.orders.findByNumber(row.reference);
 		const orderId = paid?.orderId ?? order?.id;
 		if (!orderId) return base;
@@ -591,7 +614,34 @@ export class SettlementsService {
 		return new Map(found.flatMap((payout) => payout.holds.map((hold) => [hold, payout] as const)));
 	}
 
-	/** Q10 before saving: the file's payouts with their rows matched, each marked when imported already. */
+	/** The order payments that new payouts pay, by id. */
+	private async paymentsOf(
+		payouts: readonly { rows: readonly SettlementRow[] }[],
+	): Promise<Map<string, OrderPayment>> {
+		const ids = new Set(payouts.flatMap((payout) => payout.rows.flatMap((row) => row.paymentId ?? [])));
+		const found = await Promise.all([...ids].map((id) => this.payments.findById(id)));
+		return new Map(found.flatMap((payment) => (payment ? [[payment.id, payment] as const] : [])));
+	}
+
+	/**
+	 * C-13: the rows of these new payouts that pay a payment beyond what is left of it, worked out from the payouts in
+	 * the books each time (core `rowsPaidBeyond`): one entry for each row, null where nothing is beyond.
+	 */
+	private async beyondOf(
+		payouts: readonly { payoutReference: string; date: string; rows: readonly SettlementRow[] }[],
+		payer: PayoutPayer,
+		payments: ReadonlyMap<string, OrderPayment>,
+		context?: TransactionContext,
+	) {
+		const ids = [...new Set(payouts.flatMap((payout) => payout.rows.flatMap((row) => row.paymentId ?? [])))];
+		return rowsPaidBeyond(payouts, payer.name, payments, await this.repo.paidOutOf(ids, context));
+	}
+
+	/**
+	 * Q10 before saving: the file's payouts with their rows matched, each marked when imported already. C-13: a row that
+	 * pays its payment beyond what is left of it, counting the payouts in the books and those before it in the file,
+	 * says so.
+	 */
 	async preview(
 		write: SettlementImportWrite,
 		/** The chart, read once for the preview and the import that runs it. */
@@ -613,29 +663,44 @@ export class SettlementsService {
 					: write.kind === 'card_machine'
 						? this.matchCardRow(write.locationId as string, row, read)
 						: this.matchRow(write.kind, payer, row, chart);
-		return {
-			payouts: await Promise.all(
-				payouts.map(async (payout) => {
-					const holder = this.holdsOf(write, payer, payout).flatMap((hold) => heldBy.get(hold) ?? [])[0];
-					const done = !!holder;
-					const rows = await Promise.all(payout.rows.map((row) => match(row, done)));
-					return {
-						payoutReference: payout.payoutReference,
-						date: payout.date,
-						rows,
-						grossPaise: payout.grossPaise,
-						chargesPaise: payout.chargesPaise,
-						gstPaise: payout.gstPaise,
-						keptBackPaise: payout.keptBackPaise,
-						refundPaise: payout.refundPaise,
-						netPaise: payout.netPaise,
-						...payoutExpectation(rows),
-						matched: rows.filter((r) => r.paymentId || r.cardSalesPaise || r.refundDocument).length,
-						already: done,
-						...(holder ? { importedAs: { provider: holder.provider, date: holder.date } } : {}),
-					};
-				}),
+		const matched = await Promise.all(
+			payouts.map(async (payout) => {
+				const holder = this.holdsOf(write, payer, payout).flatMap((hold) => heldBy.get(hold) ?? [])[0];
+				const done = !!holder;
+				const rows = await Promise.all(payout.rows.map((row) => match(row, done)));
+				return {
+					payoutReference: payout.payoutReference,
+					date: payout.date,
+					rows,
+					grossPaise: payout.grossPaise,
+					chargesPaise: payout.chargesPaise,
+					gstPaise: payout.gstPaise,
+					keptBackPaise: payout.keptBackPaise,
+					refundPaise: payout.refundPaise,
+					netPaise: payout.netPaise,
+					...payoutExpectation(rows),
+					matched: rows.filter((r) => r.paymentId || r.cardSalesPaise || r.refundDocument).length,
+					already: done,
+					...(holder ? { importedAs: { provider: holder.provider, date: holder.date } } : {}),
+				};
+			}),
+		);
+		// A payout in the books already counts through the books, never a second time through the file.
+		const fresh = matched.filter((payout) => !payout.already);
+		const beyond = new Map(
+			(await this.beyondOf(fresh, payer, await this.paymentsOf(fresh))).map(
+				(rows, i) => [fresh[i], rows] as const,
 			),
+		);
+		return {
+			payouts: matched.map((payout) => {
+				const rows = beyond.get(payout);
+				return {
+					...payout,
+					rows: payout.rows.map((row, i) => ({ ...row, ...(rows?.[i] ? { beyond: rows[i] } : {}) })),
+					accept: acceptOf(payout.payoutReference, rows ?? []),
+				};
+			}),
 		};
 	}
 
@@ -644,8 +709,17 @@ export class SettlementsService {
 	 * card machine's payout whose batches have no card sales on their day is left out and listed, never posted. The
 	 * same file sent twice at once makes each payout once: the second finds its references held, posts nothing and is
 	 * answered with the payout as skipped.
+	 *
+	 * C-13: a payout with a row that pays its payment beyond what is left of it is booked only when the person chose it
+	 * from what the check showed (`acceptedPayouts`); any other is left out and named. It is asked again where the payout
+	 * is written, after this import has taken the payments it pays (`claimForPayout`), so of two files paying one payment
+	 * at the same moment the second sees what the first paid.
 	 */
-	async import(write: SettlementImportWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+	async import(
+		write: SettlementImportWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<SettlementImported> {
 		const account = await this.banks.get(write.bankAccountId);
 		if (!account) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		const [landing, locations] = await Promise.all([this.landing.get(), this.locations.list()]);
@@ -660,7 +734,10 @@ export class SettlementsService {
 		}
 		const card = write.kind === 'card_machine';
 		const unmatched = preview.payouts.filter((p) => card && !p.already && p.matched < p.rows.length);
-		const fresh = preview.payouts.filter((p) => !p.already && !unmatched.includes(p));
+		const chosen = new Set(write.acceptedPayouts);
+		const left = preview.payouts.filter((p) => p.accept && !chosen.has(p.accept));
+		const paidBefore = left.map((p) => p.payoutReference);
+		const fresh = preview.payouts.filter((p) => !p.already && !unmatched.includes(p) && !left.includes(p));
 		for (const payout of fresh) {
 			const problem = payoutProblem(payout);
 			if (problem) throw refuse(`${problem}:${payout.payoutReference}`);
@@ -678,13 +755,22 @@ export class SettlementsService {
 			payer,
 			locations.find((location) => location.id === locationId)?.stateCode ?? null,
 		);
+		const payments = await this.paymentsOf(fresh);
 		for (const payout of fresh) {
 			const id = `stl_${randomUUID()}`;
+			// What was shown stays out of the books: it is worked out again whenever it is asked.
+			const rows: SettlementRow[] = payout.rows.map(({ beyond: _beyond, ...row }) => row);
+			const pays = [...new Set(rows.flatMap((row) => row.paymentId ?? []))];
 			const clearing = posts ? await this.clearingFor(write, payer, payout.rows, landing, by) : [];
 			const settlement = await this.onceOnly(async (context) => {
+				await this.payments.claimForPayout(pays, context);
 				// Read again where it is written: another import of the same file may have finished since the check.
 				const held = await this.repo.payoutsHolding(this.holdsOf(write, payer, payout), context);
-				if (held.length) return null;
+				if (held.length) return 'held' as const;
+				// C-13: another payout may have paid one of these payments since the check: more than was shown is not chosen.
+				const [since] = await this.beyondOf([payout], payer, payments, context);
+				if (since?.some((row, i) => row && row.paid > (payout.rows[i]?.beyond?.paid ?? -1)))
+					return 'paid_before' as const;
 				const voucher = posts
 					? await this.ledger.post(
 							{
@@ -722,7 +808,7 @@ export class SettlementsService {
 					payoutReference: payout.payoutReference,
 					date: payout.date,
 					bankAccountId: account.id,
-					rows: payout.rows,
+					rows,
 					grossPaise: payout.grossPaise,
 					chargesPaise: payout.chargesPaise,
 					gstPaise: payout.gstPaise,
@@ -758,6 +844,15 @@ export class SettlementsService {
 							payoutReference: payout.payoutReference,
 							netPaise: payout.netPaise,
 							matched: `${payout.matched} of ${payout.rows.length}`,
+							// C-13: the orders whose payment the person chose to book beyond what was left of it.
+							...(payout.accept
+								? {
+										paidBeyond: payout.rows
+											.filter((row) => row.beyond)
+											.map((row) => row.orderNumber ?? row.reference)
+											.join(', '),
+									}
+								: {}),
 						},
 						requestId: null,
 						ipHash: null,
@@ -768,14 +863,109 @@ export class SettlementsService {
 				);
 				return entry;
 			});
-			if (settlement) saved.push(settlement);
-			else skipped.push(payout.payoutReference);
+			if (settlement === 'held') skipped.push(payout.payoutReference);
+			else if (settlement === 'paid_before') paidBefore.push(payout.payoutReference);
+			else saved.push(settlement);
 		}
 		return {
 			saved,
 			skipped,
 			unmatched: unmatched.map((p) => p.payoutReference),
+			paidBefore,
 		};
+	}
+
+	/** The key of the payout's entry that stands (its latest version, when it was edited on the voucher page). */
+	private async entryKey(settlement: Settlement): Promise<string | null> {
+		if (!settlement.voucherId) return null;
+		const entry = await this.ledger.voucher(settlement.voucherId);
+		const standing = entry.latestId ? await this.ledger.voucher(entry.latestId) : entry;
+		return standing.idempotencyKey;
+	}
+
+	/**
+	 * C-13, NB-04: takes back a payout imported by mistake. In one transaction its entry is turned round
+	 * (`reverseByKey`, keyed, so a second run posts nothing), the payout is marked undone and the references it held are
+	 * let go, so the right file can be imported; its payments are waiting for a payout again. Pressed twice, or by two
+	 * people at once, it is one undo and both are answered with the payout as undone.
+	 *
+	 * Refused like every document's undo (`undoHold`): dated after today, its bank line matched, or its month's GST return
+	 * filed; and by the ledger when its day is in a locked month. Refused too while a fee invoice of its provider is
+	 * matched for its month (`settlement_fee_invoice_matched`): what that match posted rests on this payout's charges.
+	 */
+	async undo(
+		id: string,
+		write: DocumentUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<Settlement> {
+		const settlement = await this.get(id);
+		if (settlement.undone) return settlement;
+		const on = write.on ?? istDay(now);
+		const key = await this.entryKey(settlement);
+		const keys = key ? [key] : [];
+		const hold = await this.ledger.undoHold(keys, on, istDay(now));
+		if (hold) throw refuse(hold);
+		await this.refuseFeeInvoiced(settlement);
+		const by = principal?.userId ?? null;
+		try {
+			await this.tx.withTransaction(async (context) => {
+				const reversal = await this.ledger.undoByKeys(
+					keys,
+					{ on, reason: `Payout ${settlement.payoutReference} undone: ${write.reason}` },
+					context,
+					by,
+					!!principal?.permissions.includes('accounts.lock'),
+				);
+				const undone = { on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null };
+				// Somebody undid it at the same moment: this transaction is dropped whole and theirs stands.
+				if (!(await this.repo.markUndone(id, undone, context)))
+					throw new ConflictException(accountsRefusal('settlement_undone'));
+				await this.audit.append(
+					{
+						id: `aud_${randomUUID()}`,
+						actorUserId: by,
+						targetUserId: null,
+						audience: 'admin',
+						action: 'settlement.undo',
+						entityType: 'settlement',
+						entityId: id,
+						severity: 'info',
+						retentionTier: 'books',
+						diffs: [],
+						metadata: { payoutReference: settlement.payoutReference, reason: write.reason, on },
+						requestId: null,
+						ipHash: null,
+						userAgentHash: null,
+						createdAt: now.toISOString(),
+					},
+					context,
+				);
+			});
+		} catch (error) {
+			const today = await this.get(id);
+			if (!today.undone) throw error;
+			return today;
+		}
+		return this.get(id);
+	}
+
+	/** C-13: a fee invoice matched against the payouts of this one's month and provider counted its charges. */
+	private async refuseFeeInvoiced(settlement: Settlement): Promise<void> {
+		const rows = (await this.paymentMethods?.rows()) ?? [];
+		const month = settlement.date.slice(0, 7);
+		for (const invoice of await this.repo.feeInvoices(month)) {
+			const row = rows.find((candidate) => candidate.id === invoice.methodRowId);
+			if (invoice.status !== 'matched' || !row || !payoutOfProvider(settlement, rows, row)) continue;
+			throw new BadRequestException(
+				codedRefusal(
+					'settlement_fee_invoice_matched',
+					`Fee invoice ${invoice.number} of ${month} is matched against this payout's charges. Undo that match first.`,
+					'id',
+					{ number: invoice.number, month },
+				),
+			);
+		}
 	}
 
 	/**
@@ -791,7 +981,10 @@ export class SettlementsService {
 		}
 	}
 
-	/** Q10's list: a kind's payouts in the period, and gateway payments no payout has paid after 7 days. */
+	/**
+	 * Q10's list: a kind's payouts in the period, and gateway payments no payout has paid after 7 days, or has paid only
+	 * in part (C-13), with what is still to come.
+	 */
 	async list(query: SettlementListQuery, now = new Date()): Promise<SettlementList> {
 		const today = istDay(now);
 		const methodRows = (await this.paymentMethods?.rows()) ?? [];
@@ -803,7 +996,7 @@ export class SettlementsService {
 				shift(today, -UNSETTLED_AFTER_DAYS),
 			),
 		]);
-		const settled = await this.repo.settledPaymentIds(received.map((p) => p.id));
+		const waiting = stillWaiting(received, await this.repo.paidOutOf(received.map((p) => p.id)));
 		const names = new Map((await this.locations.list()).map((l) => [l.id, l.name]));
 		return {
 			...page,
@@ -812,16 +1005,15 @@ export class SettlementsService {
 				stores: payoutStores(methodRows, item, names),
 				machines: payoutMachines(methodRows, item),
 			})),
-			unsettled: received
-				.filter((p) => !settled.has(p.id))
-				.map((p) => ({
-					paymentId: p.id,
-					orderId: p.orderId,
-					gateway: p.gateway?.id ?? 'gateway',
-					reference: p.gateway?.reference ?? p.reference,
-					receivedOn: p.receivedOn as string,
-					amountINR: p.amountINR,
-				})),
+			unsettled: waiting.map(({ payment: p, leftPaise, paidPaise }) => ({
+				paymentId: p.id,
+				orderId: p.orderId,
+				gateway: p.gateway?.id ?? 'gateway',
+				reference: p.gateway?.reference ?? p.reference,
+				receivedOn: p.receivedOn as string,
+				amountINR: leftPaise / 100,
+				paidINR: paidPaise / 100,
+			})),
 		};
 	}
 

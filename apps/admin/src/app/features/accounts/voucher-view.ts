@@ -53,6 +53,8 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	compositionTax: { page: '/accounts/gst/returns', byId: false },
 	isdDistribution: { page: '/accounts/gst/returns', byId: false },
 	tdsChallan: { page: '/accounts/tds', byId: false },
+	// C-13: an imported payout is undone from its own view on that page.
+	settlement: { page: '/accounts/settlements', byId: false },
 	payroll: { page: '/payroll/runs', byId: false },
 	payrollPay: { page: '/payroll/runs', byId: false },
 	bonus: { page: '/payroll/runs', byId: false },

@@ -33,12 +33,23 @@ function setup(
 	const payments = banks.received
 		? {
 				listGatewayReceived: vi.fn(async (_from: string, _to: string) =>
-					(banks.received ?? []).map((id) => ({ id })),
+					(banks.received ?? []).map((id) => ({ id, amountINR: 1_000, amount: 1_000, currency: 'INR' })),
 				),
 			}
 		: null;
 	const settlements = banks.settled
-		? { settledPaymentIds: vi.fn(async (_ids: string[]) => new Set(banks.settled)) }
+		? {
+				// Each paid whole, but one paid only in part.
+				paidOutOf: vi.fn(async (_ids: string[]) =>
+					(banks.settled ?? []).map((paymentId) => ({
+						paymentId,
+						paise: paymentId === 'pay_part' ? 60_000 : 100_000,
+						provider: 'CCAvenue',
+						payoutReference: 'UTR_1',
+						date: '2026-11-15',
+					})),
+				),
+			}
 		: null;
 	const cash = banks.cash
 		? {
@@ -74,17 +85,17 @@ describe('the banks on the overview (BA, Q10)', () => {
 		expect((await service.overview({}, owner, now)).waiting).toEqual([{ kind: 'bankLinesToMatch', count: 5 }]);
 	});
 
-	it('counts gateway payments 7 to 90 days old, by the day in India, that no payout has paid, after the cash', async () => {
+	it('counts gateway payments 7 to 90 days old, by the day in India, that no payout has paid whole, after the cash', async () => {
 		const { service, payments, settlements } = setup({
 			summary: { bank_1: { lastDate: '2026-11-26', toMatch: 0 } },
-			received: ['pay_a', 'pay_b', 'pay_c'],
-			settled: ['pay_b'],
+			received: ['pay_a', 'pay_b', 'pay_part'],
+			settled: ['pay_b', 'pay_part'],
 			cash: true,
 		});
 		const overview = await service.overview({}, owner, now);
 		// 01:30 on 28 Nov in India, still the 27th in UTC.
 		expect(payments?.listGatewayReceived).toHaveBeenCalledWith('2026-08-30', '2026-11-21');
-		expect(settlements?.settledPaymentIds).toHaveBeenCalledWith(['pay_a', 'pay_b', 'pay_c']);
+		expect(settlements?.paidOutOf).toHaveBeenCalledWith(['pay_a', 'pay_b', 'pay_part']);
 		expect(overview.waiting).toEqual([
 			{ kind: 'cashDifferences', count: 1 },
 			{ kind: 'paymentsNotInPayout', count: 2 },
@@ -99,6 +110,6 @@ describe('the banks on the overview (BA, Q10)', () => {
 		expect((await allPaid.service.overview({}, owner, now)).waiting).toEqual([]);
 		const settledOnly = setup({ settled: [] });
 		expect((await settledOnly.service.overview({}, owner, now)).waiting).toEqual([]);
-		expect(settledOnly.settlements?.settledPaymentIds).not.toHaveBeenCalled();
+		expect(settledOnly.settlements?.paidOutOf).not.toHaveBeenCalled();
 	});
 });

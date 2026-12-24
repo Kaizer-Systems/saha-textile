@@ -260,7 +260,13 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 
 	it('moves money between the two bank accounts and books the proprietor’s drawings', async () => {
 		await service(app, BanksService).transfer(
-			BankTransferWrite.parse({ fromId: ids.hdfc, toId: ids.sbi, amountPaise: rs(30_000), date: '2026-04-10' }),
+			BankTransferWrite.parse({
+				fromId: ids.hdfc,
+				toId: ids.sbi,
+				amountPaise: rs(30_000),
+				date: '2026-04-10',
+				requestKey: key(),
+			}),
 			owner,
 		);
 		await service(app, LedgerService).postByHand(

@@ -315,6 +315,14 @@ export const AuthRefusalReason = z.enum([
 ]);
 export type AuthRefusalReason = z.infer<typeof AuthRefusalReason>;
 
+/**
+ * A key a form that moves money makes once, when it opens, and sends with every press of its button: a double press, or
+ * a retry after an answer that never came, is then booked once and answered with what the first one booked. It is
+ * always made by the form: a key the server makes for each call guards nothing.
+ */
+export const FormKey = z.string().regex(/^[\w-]{8,80}$/, { message: 'form_key_shape' });
+export type FormKey = z.infer<typeof FormKey>;
+
 /** One field-level validation problem (Zod issue, flattened for transport). */
 export const FieldIssue = z.object({
 	path: z.array(z.union([z.string(), z.number()])).default([]),

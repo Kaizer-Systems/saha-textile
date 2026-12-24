@@ -36,6 +36,7 @@ const BANK_CODES = new Set([
 	'bank_link_entry_taken',
 	'bank_link_entry_not_on_account',
 	'bank_transfer_same_account',
+	'bank_transfer_already_booked',
 	'bank_account_off',
 	'location_unknown',
 	// Refunds brief D1: draft entries on Reconcile.

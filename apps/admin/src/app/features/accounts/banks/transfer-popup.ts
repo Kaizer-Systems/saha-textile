@@ -6,7 +6,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankProblemKey } from './bank-form';
@@ -38,6 +38,10 @@ export class BankTransferPopup {
 	readonly note = signal('');
 	readonly busy = signal(false);
 	readonly problem = signal<string | null>(null);
+	/** The values the words of a refusal name: the voucher already booked. */
+	readonly problemValues = signal<Record<string, string | number>>({});
+	/** This transfer's own key, sent with every press: the money moves once. */
+	private readonly key = requestKey('bank-transfer');
 	readonly ready = computed(
 		() =>
 			!!this.fromId() &&
@@ -67,10 +71,12 @@ export class BankTransferPopup {
 					date: this.date(),
 					reference: this.reference().trim(),
 					note: this.note().trim(),
+					requestKey: this.key,
 				}),
 			);
 			this.modal.close(true);
 		} catch (error) {
+			this.problemValues.set(apiIssueParams(error));
 			this.problem.set(bankProblemKey(apiProblem(error, '')));
 		} finally {
 			this.busy.set(false);

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime, SignedEnteredINR } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime, SignedEnteredINR } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -134,6 +134,8 @@ export const BankTransferWrite = z
 		date: IsoDate,
 		reference: z.string().trim().max(60).default(''),
 		note: z.string().trim().max(200).default(''),
+		/** Made when the pop-up opens, so a double press or a retry moves the money once. */
+		requestKey: FormKey,
 	})
 	.refine((t) => t.fromId !== t.toId, { message: 'bank_transfer_same_account', path: ['toId'] });
 export type BankTransferWrite = z.infer<typeof BankTransferWrite>;

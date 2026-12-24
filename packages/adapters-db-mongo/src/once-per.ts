@@ -149,6 +149,7 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	// the run counts its disposals, so one undone can be made again), `fixedAssetCreditNote:<id>:<run>` (that sale taken
 	// back with a credit note), `fixedAssetCorrection:<id>` (entered by mistake)
 	// and `depreciation:<month>`.
+	// `bankTransfer:btr_<form key>`: money moved between two banks, by the key the pop-up made when it opened (`FormKey`).
 	{
 		rule: 'one journal voucher per idempotency key',
 		collection: COLLECTION_NAMES.JournalVoucher,

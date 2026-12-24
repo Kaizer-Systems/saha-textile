@@ -335,15 +335,20 @@ export class BanksService {
 		});
 	}
 
-	/** B6: money moved between two of the business's bank accounts: one contra, booked where the paying account is. */
+	/**
+	 * B6: money moved between two of the business's bank accounts: one contra, booked where the paying account is. The
+	 * key the pop-up made when it opened names the transfer (`ONCE_PER`: one voucher per key), so a double press or a
+	 * retry is answered with the first one's voucher. The same key with other details is a person who changed the form
+	 * after an answer that never came: refused with the voucher already there, never answered as if it were the change.
+	 */
 	async transfer(write: BankTransferWrite, principal: AuthenticatedPrincipal | undefined): Promise<JournalVoucher> {
 		const [from, to] = await Promise.all([this.repo.get(write.fromId), this.repo.get(write.toId)]);
 		if (!from || !to) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		if (!from.active || !to.active) throw refuse('bank_account_off');
 		const locationId = from.locationId ?? to.locationId ?? defaultStockLocation(await this.locations.list());
 		if (!locationId) throw refuse('books_need_a_location');
-		const id = `btr_${randomUUID()}`;
-		return this.tx.withTransaction((context) =>
+		const id = `btr_${write.requestKey}`;
+		const voucher = await this.tx.withTransaction((context) =>
 			this.ledger.post(
 				{
 					kind: 'contra',
@@ -363,5 +368,18 @@ export class BanksService {
 				principal?.userId ?? null,
 			),
 		);
+		const booked = (ledgerId: string, debitPaise: number, creditPaise: number) =>
+			voucher.lines.some(
+				(line) =>
+					line.ledgerId === ledgerId && line.debitPaise === debitPaise && line.creditPaise === creditPaise,
+			);
+		if (
+			voucher.date !== write.date ||
+			(voucher.source?.number ?? '') !== write.reference ||
+			!booked(to.ledgerId, write.amountPaise, 0) ||
+			!booked(from.ledgerId, 0, write.amountPaise)
+		)
+			throw new ConflictException(accountsRefusal('bank_transfer_already_booked', { number: voucher.number }));
+		return voucher;
 	}
 }

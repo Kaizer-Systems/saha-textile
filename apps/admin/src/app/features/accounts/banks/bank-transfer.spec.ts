@@ -152,6 +152,7 @@ describe('the transfer pop-up (B6)', () => {
 					date: '2026-11-26',
 					reference: 'UTR 9981',
 					note: 'Rent float',
+					requestKey: expect.stringMatching(/^bank-transfer-[\w-]{36}$/),
 				},
 			],
 		]);
@@ -181,6 +182,9 @@ describe('the transfer pop-up (B6)', () => {
 		await transfer.transfer();
 		expect(transfer.problem()).toBe('bank_problem_failed');
 		expect(modal.close).not.toHaveBeenCalled();
+		// The retry carries the first press's key.
+		const keys = gateway.transfer.mock.calls.map((call) => (call as unknown[])[0]) as { requestKey: string }[];
+		expect(keys[1]?.requestKey).toBe(keys[0]?.requestKey);
 	});
 
 	it('closes without a transfer from the cross or Cancel', () => {
@@ -273,7 +277,15 @@ describe('the bank gateway’s transfer and location links (B6, B7)', () => {
 		const gateway = TestBed.inject(BanksGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/banks`;
-		const write = { fromId: 'b1', toId: 'b2', amountPaise: 100, date: '2026-11-28', reference: '', note: '' };
+		const write = {
+			fromId: 'b1',
+			toId: 'b2',
+			amountPaise: 100,
+			date: '2026-11-28',
+			reference: '',
+			note: '',
+			requestKey: 'bank-transfer-1',
+		};
 		gateway.transfer(write).subscribe();
 		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/transfer`);
 		expect(post.request.body).toEqual(write);

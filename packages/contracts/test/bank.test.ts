@@ -67,12 +67,21 @@ describe('bank account contracts', () => {
 
 describe('bank accounts at locations, and transfers between them (brief 26 B6, B7)', () => {
 	it('reads a transfer between two different accounts, and the accounts a location uses', () => {
-		const transfer = { fromId: 'bank_1', toId: 'bank_2', amountPaise: 20_000_000, date: '2026-11-28' };
+		const transfer = {
+			fromId: 'bank_1',
+			toId: 'bank_2',
+			amountPaise: 20_000_000,
+			date: '2026-11-28',
+			requestKey: 'bank-transfer-1',
+		};
 		expect(BankTransferWrite.parse(transfer)).toEqual({ ...transfer, reference: '', note: '' });
 		expect(BankTransferWrite.safeParse({ ...transfer, toId: 'bank_1' }).error?.issues[0]?.message).toBe(
 			'bank_transfer_same_account',
 		);
 		expect(BankTransferWrite.safeParse({ ...transfer, amountPaise: 0 }).success).toBe(false);
+		// The form's own key is always there, and is a plain one.
+		for (const requestKey of [undefined, 'short', 'a key:with marks'])
+			expect(BankTransferWrite.safeParse({ ...transfer, requestKey }).success).toBe(false);
 		expect(LocationBanksWrite.parse({ bankIds: ['bank_1'] })).toEqual({ bankIds: ['bank_1'] });
 	});
 });

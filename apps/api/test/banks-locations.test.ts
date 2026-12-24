@@ -65,7 +65,14 @@ const writeOf = (a: BankAccount, over: Record<string, unknown> = {}) => {
 	return { ...fields, version, ...over } as never;
 };
 
+interface Transfer {
+	date: string;
+	source: { type: string; id: string; number: string | null };
+	lines: { ledger: { id: string }; debitPaise?: number; creditPaise?: number }[];
+}
 interface Options {
+	/** What the books already hold under the transfer's key. */
+	booked?: Record<string, unknown>;
 	accounts?: BankAccount[];
 	landing?: Record<string, unknown> | null;
 	claims?: unknown[] | null;
@@ -84,7 +91,20 @@ function setup(options: Options = {}) {
 			ledgers: [],
 		}),
 		saveLedger: vi.fn(async () => undefined),
-		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_contra' })),
+		// The books answer a key they already hold with the voucher it first made (`options.booked`).
+		post: vi.fn(async (request: Transfer, _context: unknown, _by: string | null) => ({
+			id: 'jv_contra',
+			number: 'JV/26-27/000009',
+			...(options.booked ?? {
+				date: request.date,
+				source: request.source,
+				lines: request.lines.map((line) => ({
+					ledgerId: line.ledger.id,
+					debitPaise: line.debitPaise ?? 0,
+					creditPaise: line.creditPaise ?? 0,
+				})),
+			}),
+		})),
 	};
 	const listClaims = vi.fn(async () => ({ items: options.claims ?? [] }));
 	const service = new BanksService(
@@ -239,6 +259,7 @@ describe('moving money between two accounts (B6)', () => {
 			date: '2026-11-27',
 			reference: 'UTR 9981',
 			note: 'Rent float',
+			requestKey: 'bank-transfer-1',
 			...over,
 		}) as never;
 
@@ -249,7 +270,7 @@ describe('moving money between two accounts (B6)', () => {
 				account('bank_sbi', { locationId: 'loc_salt' }),
 			],
 		});
-		expect(await s.service.transfer(transfer(), manager)).toEqual({ id: 'jv_contra' });
+		expect(await s.service.transfer(transfer(), manager)).toMatchObject({ id: 'jv_contra' });
 		const [request, context, by] = s.ledger.post.mock.calls[0] as unknown as [
 			Record<string, unknown>,
 			unknown,
@@ -265,7 +286,7 @@ describe('moving money between two accounts (B6)', () => {
 			],
 			source: { type: 'bankTransfer', number: 'UTR 9981' },
 		});
-		expect(String(request['idempotencyKey'])).toMatch(/^bankTransfer:btr_/);
+		expect(request['idempotencyKey']).toBe('bankTransfer:btr_bank-transfer-1');
 		expect([context, by]).toEqual([{ session: 'tx' }, 'adm_owner']);
 	});
 
@@ -308,6 +329,43 @@ describe('moving money between two accounts (B6)', () => {
 	});
 });
 
+describe('a transfer sent again under its own key', () => {
+	const accounts = [account('bank_hdfc', { locationId: 'loc_shop' }), account('bank_sbi')];
+	const booked = {
+		date: '2026-11-27',
+		source: { type: 'bankTransfer', id: 'btr_bank-transfer-1', number: null },
+		lines: [
+			{ ledgerId: 'led_bank_sbi', debitPaise: 50_000_00, creditPaise: 0 },
+			{ ledgerId: 'led_bank_hdfc', debitPaise: 0, creditPaise: 50_000_00 },
+		],
+	};
+	const write = (over: Record<string, unknown> = {}) =>
+		({
+			fromId: 'bank_hdfc',
+			toId: 'bank_sbi',
+			amountPaise: 50_000_00,
+			date: '2026-11-27',
+			reference: '',
+			note: '',
+			requestKey: 'bank-transfer-1',
+			...over,
+		}) as never;
+
+	it('is answered with the voucher already booked, and never as if it were a change made meanwhile', async () => {
+		const s = setup({ accounts, booked });
+		expect(await s.service.transfer(write(), manager)).toMatchObject({ number: 'JV/26-27/000009' });
+		for (const over of [
+			{ amountPaise: 60_000_00 },
+			{ date: '2026-11-28' },
+			{ reference: 'UTR 1' },
+			{ fromId: 'bank_sbi', toId: 'bank_hdfc' },
+		]) {
+			const refused = await s.service.transfer(write(over), manager).catch((error: unknown) => error);
+			expect([status(refused), code(refused)]).toEqual([409, 'bank_transfer_already_booked']);
+		}
+	});
+});
+
 describe('the bank routes (B6, B7)', () => {
 	it('hand transfers and a location’s accounts on, for those who manage the accounts', () => {
 		const banks = { transfer: vi.fn(() => 'moved'), linkLocation: vi.fn(() => 'linked') };
@@ -319,6 +377,7 @@ describe('the bank routes (B6, B7)', () => {
 			date: '2026-11-27',
 			reference: '',
 			note: '',
+			requestKey: 'bank-transfer-1',
 		};
 		expect(c.transfer(body, manager)).toBe('moved');
 		expect(banks.transfer).toHaveBeenCalledWith(body, manager);

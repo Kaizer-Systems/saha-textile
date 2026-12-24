@@ -234,6 +234,15 @@ describe.skipIf(!hasMongoEnv())('a parcel’s end, exactly once (integration, rs
 		await shipments.save(parcel('p8', 'o6', ['a', 'b'], 'shipped'));
 		await notes.insert({ ...note(`${scope}cn6`, 'o6', 'p8', 'undelivered'), status: 'cancelled' });
 
+		// o7: a note undone by a debit note changes nothing either.
+		await seedOrder('o7');
+		await shipments.save(parcel('p9', 'o7', ['a', 'b'], 'shipped'));
+		await notes.insert({
+			...note(`${scope}cn7`, 'o7', 'p9', 'lost_in_transit'),
+			status: 'issued',
+			debitNoteId: `${scope}dn7`,
+		});
+
 		const said = await markParcelsThatCameBackOrWereLost(new Date('2026-12-24T08:00:00.000Z'));
 		expect(said).toContain(`${scope}o5/p7 (marked delivered, with a "came back" credit note in draft)`);
 		const o3 = await orders.findById(`${scope}o3`);
@@ -261,6 +270,11 @@ describe.skipIf(!hasMongoEnv())('a parcel’s end, exactly once (integration, rs
 			'shipped',
 		]);
 		expect([(await stored('p8')).status, (await orders.findById(`${scope}o6`))?.status]).toEqual([
+			'shipped',
+			'shipped',
+		]);
+
+		expect([(await stored('p9')).status, (await orders.findById(`${scope}o7`))?.status]).toEqual([
 			'shipped',
 			'shipped',
 		]);

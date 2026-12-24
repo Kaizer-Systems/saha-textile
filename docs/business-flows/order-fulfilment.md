@@ -227,7 +227,7 @@ A courier's wrong scan, or a wrong press, is put right with **Set back to Shippe
 
 - The parcel reads Shipped again; its delivery day and proof are taken off. What it was marked as, by whom, when and why stays on the parcel (`corrections`) and in the order's History.
 - The order's status is worked out again: a Delivered or Not delivered order with a parcel back on its way reads Shipped.
-- It is refused while a credit note made for the parcel still stands (`parcel_has_credit_note`) or a return of its pieces does (`parcel_has_return`). That document is cancelled first, on its own page, so no money or stock rests on a parcel that is travelling again.
+- It is refused while a credit note made for the parcel still stands (`parcel_has_credit_note`) or a return of its pieces does (`parcel_has_return`). That document is undone first, on its own page (a credit note is cancelled, or undone with a debit note once its month is filed), so no money or stock rests on a parcel that is travelling again.
 - It is refused for a parcel that is on its way already (`parcel_on_its_way`).
 
 ### The day a parcel left

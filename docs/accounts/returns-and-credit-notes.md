@@ -170,7 +170,7 @@ A debit note also bills money charged after an invoice (Section 34(3); a supplem
 
 The buyer's refund goes to the original payment, as for a parcel brought back. One draft exists per parcel and invoice: a second call returns the first draft, and a parcel already credited as undelivered is refused (`credit_note_parcel_already_credited`).
 
-The parcel is marked `lost` in the transaction that drafts the note, and the order's status follows its parcels. A delivered parcel can only be `damaged`: it stays Delivered, and `lost` is refused for it (`credit_note_parcel_delivered_not_lost`). A parcel marked as come back is refused too (`credit_note_parcel_ended_otherwise`) until its credit note is cancelled and it is set back to Shipped.
+The parcel is marked `lost` in the transaction that drafts the note, and the order's status follows its parcels. A delivered parcel can only be `damaged`: it stays Delivered, and `lost` is refused for it (`credit_note_parcel_delivered_not_lost`). A parcel marked as come back is refused too (`credit_note_parcel_ended_otherwise`) until its credit note is undone and it is set back to Shipped.
 
 What the courier pays for the parcel is recorded on the issued note with `POST /admin/accounts/credit-notes/:id/courier-claim` (`accounts.post`): the amount, the day it came in, a reference, and the cash, bank or COD receivable ledger it came into. It posts that ledger against Other income, outside GST, once per note (`credit_note_courier_claim_recorded` on a second try; `credit_note_courier_claim_not_open` for a note of another kind or one not issued). The buyer's refund is untouched by it.
 

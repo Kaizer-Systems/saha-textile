@@ -1,6 +1,7 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { AdminOrderDetail, Order, ParcelBackOnWayWrite, Shipment } from '@saha-textile/contracts';
 import {
+	creditNoteStands,
 	istDay,
 	orderMovedByParcels,
 	parcelBackOnWay,
@@ -168,7 +169,7 @@ export class ParcelEndStatesService {
 			const notes = await this.notes.listForOrder(orderId);
 			const returns = await this.returns.listForOrder(orderId);
 			const problem = parcelBackOnWayProblem(shipment, {
-				notes: notes.filter((note) => note.status !== 'cancelled'),
+				notes: notes.filter(creditNoteStands),
 				returns: returns.filter((entry) => entry.status !== 'cancelled'),
 			});
 			if (problem)

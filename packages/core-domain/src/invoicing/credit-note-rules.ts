@@ -162,6 +162,14 @@ export function piecesGoneBefore(
 	return pieces;
 }
 
+/**
+ * Whether a credit note still stands, a draft included: not cancelled, and not undone by a debit note (the way to undo
+ * one whose GST month is filed; the note itself then stays issued).
+ */
+export function creditNoteStands(note: { status: string; debitNoteId?: string | null }): boolean {
+	return note.status !== 'cancelled' && !note.debitNoteId;
+}
+
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
 export function returnWindow(
 	deliveredOn: string | null,

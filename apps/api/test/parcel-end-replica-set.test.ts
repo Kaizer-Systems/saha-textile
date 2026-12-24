@@ -32,7 +32,8 @@ import { ReturnsService } from '../src/returns/returns.service';
  * - "came back" pressed twice: the parcel ends once, one draft credit note, both presses answered with it;
  * - "came back" and "lost", or "came back" and "Delivered", at once: one of them holds, the other is refused;
  * - a step whose draft fails leaves the parcel and the order as they were;
- * - "Set back to Shipped" waits for the parcel's credit note to be cancelled, then holds once however often it is pressed.
+ * - "Set back to Shipped" waits for the parcel's credit note to be undone (cancelled, or by a debit note once its month is
+ *   filed), then holds once however often it is pressed.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/parcel-end-replica-set.test.ts
  */
@@ -356,5 +357,30 @@ describe.skipIf(!hasMongoEnv())('how a parcel ends, raced by two API copies on t
 		]);
 		const order = await stored();
 		expect([order.status, order.closedAt, order.revision]).toEqual(['shipped', null, 2]);
+	});
+
+	it('a note undone by a debit note stands no more: the parcel is set back, and a second loss makes its own note', async () => {
+		await seed(['a'], [parcelOf('shp_1', ['a'])]);
+		const lose = () =>
+			copy().returns.lostInTransit(
+				'ord_1',
+				'shp_1',
+				{ cause: 'lost', outcome: 'write_off', note: '' },
+				'adm_1',
+				NOW,
+			);
+		const first = await lose();
+		// Its GST month was filed, so it was undone by a debit note: the note itself stays issued.
+		await CreditNoteModel.updateOne(
+			{ _id: first.id },
+			{ $set: { status: 'issued', debitNoteId: 'dn_1' } },
+			{ strict: false },
+		);
+		await copy().parcels.backOnWay('ord_1', 'shp_1', { reason: 'Found at the depot', revision: 1 }, STAFF, NOW);
+		expect([(await parcel('shp_1')).status, (await stored()).status]).toEqual(['shipped', 'shipped']);
+		const second = await lose();
+		expect(second.id).not.toBe(first.id);
+		expect([second.status, second.totalINR, (await allNotes()).length]).toEqual(['draft', PRICE, 2]);
+		expect([(await parcel('shp_1')).status, (await stored()).status]).toEqual(['lost', 'not_delivered']);
 	});
 });

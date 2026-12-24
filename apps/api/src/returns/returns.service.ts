@@ -60,6 +60,7 @@ import {
 	creditNoteDeadline,
 	creditNotePosting,
 	creditNoteProblems,
+	creditNoteStands,
 	invoiceLeft,
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
@@ -1022,7 +1023,7 @@ export class ReturnsService {
 			const parcelNotes = (await this.notes.listForInvoice(invoice.id, context)).filter(
 				(n) => n.shipmentId === shipmentId,
 			);
-			const existing = parcelNotes.find((n) => n.status !== 'cancelled');
+			const existing = parcelNotes.find(creditNoteStands);
 			if (existing) {
 				if (existing.kind !== input.kind)
 					throw new ConflictException(accountsRefusal('credit_note_parcel_already_credited'));
@@ -1056,7 +1057,7 @@ export class ReturnsService {
 					now,
 				)),
 				// A-37 (audit 2): one draft per parcel and invoice, even for two presses at once: the id is the parcel's
-				// (a cancelled note's parcel gets the next one), so a second insert meets the first and is answered with it.
+				// (a parcel whose note was undone gets the next one), so a second insert meets the first and is answered with it.
 				id: `cn_parcel_${shipmentId}_${invoice.id}_${parcelNotes.length}`,
 			};
 			this.refuseIfProblems(note, invoice, credited, istDay(now));

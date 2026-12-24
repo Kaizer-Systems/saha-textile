@@ -135,7 +135,7 @@ export class OrderReturnsCard {
 			(p) =>
 				!p.delivered &&
 				p.status !== 'lost' &&
-				!v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled'),
+				!v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled' && !n.debitNoteId),
 		);
 	});
 	/** OD11: a split order lists each parcel; one parcel keeps the card as it was. */

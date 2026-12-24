@@ -158,7 +158,7 @@ The first three open **Give back ₹…**. Each payment gets back its share of t
 
 On the order's **Returns and credit notes** card, press **Returned to us: make the credit note** beside the parcel. A draft credit note is made for every piece on that parcel's invoice, back to stock, and the parcel reads **Came back to us**. When no parcel of the order reached the buyer, the order reads **Not delivered**. The note is issued and refunded as any other credit note.
 
-If the parcel was marked by mistake, cancel the credit note, then press **Set back to Shipped** beside the parcel on the **Shipments** card and type why.
+If the parcel was marked by mistake, [undo the credit note](#undo-a-credit-note-or-a-refund), then press **Set back to Shipped** beside the parcel on the **Shipments** card and type why.
 
 ## When a refund does not go through
 

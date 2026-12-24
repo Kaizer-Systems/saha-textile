@@ -56,6 +56,7 @@ import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade'
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
 import { listSavedAddressesToCorrect } from '../migrations/saved-addresses-to-correct';
+import { workOutEverySetAgain } from '../migrations/set-stock-worked-out-again';
 import { followFirstSendForPaymentReminders } from '../migrations/payment-reminder-schedule';
 import { markParcelsThatCameBackOrWereLost } from '../migrations/parcel-end-states';
 import { keepPayPalFeeAndExchangeApart } from '../migrations/paypal-fee-and-exchange';
@@ -578,7 +579,7 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 	{
 		id: '0082-parcels-that-came-back-or-were-lost',
 		description:
-			'Parcels (24 Dec 2026): a parcel that came back undelivered, or that the courier lost or damaged on the way, has an end of its own, and the order’s status is worked out from its parcels: Delivered when another parcel reached the buyer, Not delivered when none did. Before, the parcel and its order stayed Shipped for good. This step puts the orders already written right: each parcel still on its way that has a credit note for a parcel come back or lost (not cancelled) is marked so, dated the day its note was made, and its order’s status, the parcel counts the list filters by and a line in its History are worked out by the app’s own rule and saved through the order’s own save. A parcel marked delivered that has a "came back" credit note is not guessed at: it is named for a person, who sets the parcel back to Shipped on the order page or cancels the note. Nothing issued is edited: no credit note, tax invoice, voucher, payment or month, filed or not. Safe to run twice: a parcel already marked is skipped, a parcel’s save lands only while it is still on its way, and an order’s save lands only over the revision read (an order saved by someone meanwhile is counted, for the next run)',
+			'Parcels (24 Dec 2026): a parcel that came back undelivered, or that the courier lost or damaged on the way, has an end of its own, and the order’s status is worked out from its parcels: Delivered when another parcel reached the buyer, Not delivered when none did. Before, the parcel and its order stayed Shipped for good. This step puts the orders already written right: each parcel still on its way that has a credit note for a parcel come back or lost (neither cancelled nor undone by a debit note) is marked so, dated the day its note was made, and its order’s status, the parcel counts the list filters by and a line in its History are worked out by the app’s own rule and saved through the order’s own save. A parcel marked delivered that has a "came back" credit note is not guessed at: it is named for a person, who sets the parcel back to Shipped on the order page or cancels the note. Nothing issued is edited: no credit note, tax invoice, voucher, payment or month, filed or not. Safe to run twice: a parcel already marked is skipped, a parcel’s save lands only while it is still on its way, and an order’s save lands only over the revision read (an order saved by someone meanwhile is counted, for the next run)',
 		half: 'expand',
 		up: () => markParcelsThatCameBackOrWereLost(),
 	},
@@ -588,6 +589,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Business Insights (24 Dec 2026): profit takes off every credit note once, with its GST and the cost of pieces that came back, from summary rows of their own, and the summaries follow a list of changed orders written with each change of an order, payment, return, note, refund voucher or dispute. Orders summarised before have no credit note rows, and an order placed long before its return or refund still shows its old figures. This step makes the summary rows of every order again, through the Insights refresh itself. Only the summaries are written, a copy that can be made again at any time: no order, payment, return, note, voucher or month changes. Safe to run twice: the same rows are written by the same ids; a run that stops half-way leaves the rest listed for the next refresh',
 		half: 'expand',
 		up: () => remakeInsightsRows(),
+	},
+	{
+		id: '0084-set-stock-worked-out-again',
+		description:
+			'Sets (24 Dec 2026): the stock of a set is worked out from its pieces and kept on it. After an order sold or kept a piece, the sets holding it were worked out again from a timer in the memory of the API copy that took the order: a copy that stopped first, or an order slow to save, left the set showing pieces already sold, and a set with a level filled from a category was never worked out for a piece of that category. The request is written with the order now, and the worker does it. This step puts every set on the same queue once, so sets left wrong before are put right on the worker’s next passes. Only requests are written: no set, product, price, stock or order changes here. Safe to run twice: a set asked for again is worked out again to the same figure',
+		half: 'expand',
+		up: () => workOutEverySetAgain(),
 	},
 	{
 		id: '0086-see-with-every-extra',

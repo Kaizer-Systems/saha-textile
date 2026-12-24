@@ -299,7 +299,7 @@ export function parcelBackOnWay(
 export function parcelBackOnWayProblem(
 	shipment: Pick<Shipment, 'id' | 'lineIds'> & { pieces?: readonly ParcelPiece[] },
 	standing: {
-		/** The order's credit notes that are not cancelled. */
+		/** The order's credit notes that still stand (`creditNoteStands`). */
 		notes: ReadonlyArray<{ shipmentId: string | null }>;
 		/** The order's returns that are not cancelled. */
 		returns: ReadonlyArray<{ shipmentId: string | null; lines: ReadonlyArray<{ lineId: string }> }>;

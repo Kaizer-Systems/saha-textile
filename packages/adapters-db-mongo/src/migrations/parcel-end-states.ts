@@ -31,7 +31,7 @@ interface ParcelNote {
  * reached the buyer, Not delivered when none did. Before, the "came back" and "lost" steps only drafted the credit
  * note, so the parcel stayed "Shipped" and its order stayed "Shipped" for good.
  *
- * This step puts the orders already written right. For each credit note of a parcel that is not cancelled (the note
+ * This step puts the orders already written right. For each credit note of a parcel that still stands, neither cancelled nor undone by a debit note (the note
  * for a parcel come back, or for one lost or damaged by the courier):
  *  - a parcel still on its way is marked `returned` or `lost`, dated the day its note was made (the nearest day known),
  *    by the same guarded save the app uses, so a parcel that moved meanwhile is left as it is;
@@ -52,12 +52,15 @@ export async function markParcelsThatCameBackOrWereLost(now = new Date()): Promi
 	const shipments = new MongoShipmentRepository();
 	const orders = new MongoAdminOrderRepository();
 	const at = now.toISOString();
-	// `kind` and `shipmentId` are fields of the note's own document, not declared on its loose schema: the filter is
+	// `kind`, `shipmentId` and `debitNoteId` are fields of the note's own document, not declared on its loose schema: the filter is
 	// kept by saying so here.
 	const notes = await CreditNoteModel.find({
 		kind: { $in: ['undelivered', 'lost_in_transit'] },
 		shipmentId: { $type: 'string' },
 		status: { $ne: 'cancelled' },
+		// Undone by a debit note (its GST month was filed): the note stays issued, but it no longer says where the
+		// parcel is.
+		debitNoteId: null,
 	})
 		.setOptions({ strictQuery: false })
 		.sort({ _id: 1 })

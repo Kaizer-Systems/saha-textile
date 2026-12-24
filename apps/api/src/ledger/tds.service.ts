@@ -122,6 +122,14 @@ export interface TdsWorked {
 }
 
 /**
+ * A quote for a person who pays without seeing the books: why deducting is or is not required, and for which year,
+ * without the company's turnover and the limits it was compared with.
+ */
+export function quoteWithoutTurnover(quote: TdsQuote): TdsQuote {
+	return quote.duty ? { ...quote, duty: { ...quote.duty, turnover: null, limits: [] } } : quote;
+}
+
+/**
  * Brief 26 B2, B3: TDS on payments to suppliers. The sections, rates and limits come from the TDS sections rule set
  * (RS-TDS) installed for the company, as on the payment's day; the year's and month's payments to the payee come
  * from their payment vouchers. A deduction is kept with its payment and leaves when the payment is reversed; TDS

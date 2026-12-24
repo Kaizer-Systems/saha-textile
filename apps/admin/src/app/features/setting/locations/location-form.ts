@@ -117,8 +117,8 @@ export class LocationFormPage {
 	/** Brief 26 B7: who may link bank accounts here, the accounts to choose from, and those ticked. */
 	readonly canLinkBanks = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly banks = injectQuery(() => ({
-		queryKey: BANK_KEYS.list,
-		queryFn: () => firstValueFrom(this.banksGateway.list()),
+		queryKey: BANK_KEYS.choices,
+		queryFn: () => firstValueFrom(this.banksGateway.choices()),
 		enabled: this.canLinkBanks(),
 	}));
 	readonly bankChoices = computed(() => (this.banks.data()?.items ?? []).filter((b) => b.active));
@@ -259,7 +259,7 @@ export class LocationFormPage {
 			const ticks = this.bankTicks();
 			if (ticks && this.canLinkBanks()) {
 				await firstValueFrom(this.banksGateway.linkLocation(saved.id, ticks));
-				await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.list });
+				await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.all });
 			}
 			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
 			this.notifier.showSuccess(this.transloco.translate('location_saved'));

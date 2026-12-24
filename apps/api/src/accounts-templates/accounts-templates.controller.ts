@@ -47,7 +47,9 @@ export class AccountsTemplatesController {
 
 	@Get('opens')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// Settings › Company shows under the kind of business what it opens: See Settings pages is enough. It holds the
+	// templates' names, versions and counts, no figure.
+	@RequirePermissions(['accounts.index', 'setting.index'])
 	@ApiOperation({ operationId: 'accountsTemplatesOpen', summary: 'What a kind of company unlocks' })
 	opens(@Query(new ZodValidationPipe(TemplatesOpenQuery)) query: TemplatesOpenQuery) {
 		return this.templates.opens(query.kind);

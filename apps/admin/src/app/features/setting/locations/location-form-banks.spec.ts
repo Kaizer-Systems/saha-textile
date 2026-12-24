@@ -101,7 +101,7 @@ async function locationForm(options: Options = {}) {
 		...options.gateway,
 	};
 	const banks = {
-		list: vi.fn(() => of(options.banks === undefined ? BANKS : options.banks)),
+		choices: vi.fn(() => of(options.banks === undefined ? BANKS : options.banks)),
 		linkLocation: vi.fn(() => of([])),
 	};
 	TestBed.configureTestingModule({
@@ -166,9 +166,11 @@ describe('the bank accounts used at a location (B7)', () => {
 		const reader = await locationForm({ permissions: ['setting.index', 'accounts.edit'] });
 		expect([reader.tick('b1')?.disabled, reader.tick('b2')?.disabled]).toEqual([true, true]);
 		const noAccounts = await locationForm({ permissions: ['setting.index', 'location.edit'] });
-		expect([noAccounts.banks.list.mock.calls.length, noAccounts.tick('b1'), noAccounts.page.bankChoices()]).toEqual(
-			[0, null, []],
-		);
+		expect([
+			noAccounts.banks.choices.mock.calls.length,
+			noAccounts.tick('b1'),
+			noAccounts.page.bankChoices(),
+		]).toEqual([0, null, []]);
 		expect(noAccounts.el.textContent).not.toContain('location_banks_help');
 	});
 
@@ -196,7 +198,7 @@ describe('the bank accounts used at a location (B7)', () => {
 		await settle(fixture);
 		expect(locations.save.mock.calls[0]?.[0]).toBe('loc_b');
 		expect(banks.linkLocation.mock.calls).toEqual([['loc_b', ['b2']]]);
-		expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([BANK_KEYS.list, ['locations']]);
+		expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([BANK_KEYS.all, ['locations']]);
 		expect([notifier.showSuccess.mock.calls, navigate.mock.calls]).toEqual([
 			[['location_saved']],
 			[[['/setting/locations']]],

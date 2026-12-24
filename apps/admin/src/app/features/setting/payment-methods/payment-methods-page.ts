@@ -133,8 +133,8 @@ export class PaymentMethodsPage {
 		queryFn: () => firstValueFrom(this.gateway.view()),
 	}));
 	readonly banks = injectQuery(() => ({
-		queryKey: [...BANK_KEYS.all, 'list'],
-		queryFn: () => firstValueFrom(this.banksGateway.list()),
+		queryKey: BANK_KEYS.choices,
+		queryFn: () => firstValueFrom(this.banksGateway.choices()),
 	}));
 	readonly locations = injectQuery(() => ({
 		queryKey: ['locations', 'list'],

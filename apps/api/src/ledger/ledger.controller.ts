@@ -23,6 +23,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { LedgerService } from './ledger.service';
+import { seesBooks } from './may-post';
 import { AtPlace, EveryPlaceOnly, NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
@@ -37,10 +38,13 @@ export class LedgerController {
 	@NotPlaceBound('the chart of accounts is one for the whole company; it holds names, not figures')
 	@Get('chart')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// The books' own pages read it whole. The pay forms of payroll (runs, advances, statutory returns) and the Pay
+	// pop-up of an expense bill list the banks and the cash they pay from: See payroll or Record payments made to
+	// suppliers opens it too, and those people are answered with the cash, bank and overdraft ledgers only.
+	@RequirePermissions(['accounts.index', 'payroll.index', 'purchase.payment'])
 	@ApiOperation({ operationId: 'chartOfAccounts', summary: 'Groups and ledgers, made for the kind of business' })
-	chart() {
-		return this.ledger.chart();
+	chart(@Principal() principal?: AuthenticatedPrincipal) {
+		return seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart();
 	}
 
 	@EveryPlaceOnly('act')

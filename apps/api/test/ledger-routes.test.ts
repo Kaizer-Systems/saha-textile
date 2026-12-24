@@ -23,7 +23,7 @@ describe('Accounts routes', () => {
 		const routes = new LedgerController(service);
 		const principal = { userId: 'adm_owner' } as never;
 		const body = { any: 'thing' } as never;
-		await routes.chart();
+		await routes.chart({ userId: 'adm_owner', permissions: ['accounts.index'] } as never);
 		await routes.setUpBooks(principal);
 		await routes.setUpBooks();
 		await routes.addGroup(body, principal);
@@ -81,6 +81,15 @@ describe('Accounts routes', () => {
 			'2026-11',
 		]);
 		expect(calls[16]).toEqual(['taxRate', 'jv_1', '2026-05-14']);
+	});
+
+	it('give the whole chart to someone who sees the books, and the paying ledgers alone to anyone else', async () => {
+		const { calls, service } = recording();
+		const routes = new LedgerController(service);
+		for (const permissions of [['accounts.index'], ['payroll.index'], ['purchase.payment']])
+			await routes.chart({ userId: 'adm_1', permissions } as never);
+		await routes.chart();
+		expect(calls.map(([name]) => name)).toEqual(['chart', 'payingChart', 'payingChart', 'payingChart']);
 	});
 
 	it('pass document locks to the ledger', async () => {

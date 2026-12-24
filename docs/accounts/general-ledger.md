@@ -255,7 +255,7 @@ Every change to the books (vouchers posted or reversed, ledgers, groups and mont
 
 | Method and path                                                                        | Purpose                          |
 | -------------------------------------------------------------------------------------- | -------------------------------- |
-| `GET /admin/accounts/chart`                                                            | groups and ledgers               |
+| `GET /admin/accounts/chart` (see below)                                                | groups and ledgers               |
 | `POST /admin/accounts/chart/groups`, `POST …/chart/ledgers`, `PUT …/chart/ledgers/:id` | change the chart                 |
 | `GET /admin/accounts/balances?on=`                                                     | each ledger's balance on a day   |
 | `GET /admin/accounts/ledgers/:id/statement?from=&to=&locationIds=`                     | a ledger's statement             |
@@ -270,6 +270,7 @@ Every change to the books (vouchers posted or reversed, ledgers, groups and mont
 How these routes follow a person's locations ([the place guard](../backend/security-and-identity.md)):
 
 - The chart, its changes and the periods grid are the whole company's and hold no figure; they open with their permission alone.
+- The chart is read whole with `accounts.index`. It opens for `payroll.index` and `purchase.payment` too, because payroll's pay forms and an expense bill's Pay pop-up list the accounts money is paid from. Those people are answered with that part alone (`payingChart`): the groups playing cash in hand, bank accounts and bank overdraft, with their active ledgers. Every other group and ledger is left out.
 - Balances and a ledger's statement count only the locations the person may see.
 - A voucher, its history and its tax rate open when the person may see one of its lines' locations. An edit or a reversal needs the person to work at every location the voucher has a line at; a new voucher's lines must be at locations they work at (`403 location_out_of_scope`).
 - The voucher list, the drafts, locking and reopening months, marking a GST return filed, the lock checks, setting up the books, **Post them** and its count, and the TDS payable, challan, 26Q and receivable routes are the whole company's and need every location.

@@ -3,7 +3,7 @@ title: Bank accounts
 description: Current, savings, cash credit, overdraft and fixed deposit accounts as ledgers with the bank's details, the opening balance posted on its day, the number shown whole only to those who manage accounts, and statements imported line by line.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: fee invoice MDR card type rupay terminal rent provider state igst store filter credit card bank account ifsc current savings cash credit overdraft fixed deposit opening balance cheque book upi ledger masked number statement import csv layout columns bank lines reconcile matching rules suggested match accept link bank charges interest draft entry confirm edit before confirming split line reversed entry history
 source_of_truth:
     - packages/contracts/src/bank.ts
@@ -97,7 +97,9 @@ The result is checked against the statements' own balance (the first import's op
 
 ## API
 
-`GET /admin/accounts/banks`, `GET /admin/accounts/banks/:id`, `GET /admin/accounts/banks/ifsc?code=` (`accounts.index`); `POST /admin/accounts/banks`, `PUT /admin/accounts/banks/:id` (`accounts.edit`). Collection `bankAccounts` (unique ledger, unique IFSC and number).
+`GET /admin/accounts/banks` (`accounts.index` or `setting.index`), `GET /admin/accounts/banks/:id`, `GET /admin/accounts/banks/ifsc?code=` (`accounts.index`); `POST /admin/accounts/banks`, `PUT /admin/accounts/banks/:id` (`accounts.edit`). Collection `bankAccounts` (unique ledger, unique IFSC and number).
+
+The list answers by what the person may see. With `accounts.index` each account comes with its details, its balance in the books, its last statement day and the lines left to match. With `setting.index` alone, as Settings › Payment gateways, Payment methods and a location's form read it to choose an account, each comes as its `id`, `shortName`, `active` and `locationIds` only (`BankAccountChoices`): no number, IFSC, limit, balance or statement figure.
 
 Every route that names an account is judged by the account's own locations through [the place guard](../backend/security-and-identity.md): reading needs a location the person may see, any change one they work at (`403 location_out_of_scope` at a Can only look location; outside their reach the account answers as not found). A transfer needs both accounts, and a new account or a location link the locations it names. The layouts and matching rules are settings of the whole company.
 

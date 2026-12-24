@@ -249,6 +249,12 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			parentId: 'grp_current_assets',
 			roles: ['cash_in_hand'],
 		});
+		// Someone who pays without seeing the books reads the cash and bank ledgers alone.
+		const paying = await service.payingChart();
+		expect(paying.groups.map((g) => g.id).sort()).toEqual(['grp_bank_accounts', 'grp_bank_od', 'grp_cash_in_hand']);
+		expect(paying.ledgers.map((l) => l.id)).toEqual(
+			chart.ledgers.filter((l) => paying.groups.some((g) => g.id === l.groupId)).map((l) => l.id),
+		);
 		// A read never sets the books up: the kind stays the company's to choose (AT1).
 		expect(templates.installs.rows).toEqual([]);
 		expect(await templates.service.booksSetUp()).toBe(false);

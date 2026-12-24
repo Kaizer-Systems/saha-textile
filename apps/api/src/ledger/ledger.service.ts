@@ -120,6 +120,7 @@ import { CompanyService } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { payingChart } from '../cash/cash-books';
 import { yearStartMonthOf } from '../common/company-year';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -408,6 +409,11 @@ export class LedgerService {
 	async chart(): Promise<ChartOfAccounts> {
 		await this.ensureChart();
 		return this.books.chart();
+	}
+
+	/** The chart as a pay form reads it for a person who does not see the books: the ledgers money is paid from only. */
+	async payingChart(): Promise<ChartOfAccounts> {
+		return payingChart(await this.chart());
 	}
 
 	async addGroup(write: AccountGroupWrite, by: string | null): Promise<AccountGroup> {

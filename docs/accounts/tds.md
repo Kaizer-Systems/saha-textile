@@ -111,7 +111,7 @@ Each entry carries a deductor test (`tds.test`), and `tdsDuty` works out the com
 
 The preceding year's turnover is the figure confirmed on Settings › Company for the whole PAN, split into business and profession; each limit's `code` says which of the two it measures. A year with no confirmed turnover counts as a duty (`turnover_unconfirmed`), and so does a limits set that lacks the named limits (`limit_unknown`).
 
-The quote carries the answer as `duty`: `required`, the `basis`, the preceding financial year, the turnover confirmed for it and the limits it was measured against. A company with no duty under a section may still deduct by choice.
+The quote carries the answer as `duty`: `required`, the `basis`, the preceding financial year, the turnover confirmed for it and the limits it was measured against. A person who records payments without `accounts.index` is given `required`, the `basis` and the year; `turnover` is null and `limits` is empty. A company with no duty under a section may still deduct by choice.
 
 ### How the amount is worked out
 
@@ -301,19 +301,19 @@ An import writes one edit log entry (`tds.receivable.import`) with the format an
 
 All routes are under `/admin/accounts/tds`.
 
-| Method | Path                    | Permission       | Does                                                                           |
-| ------ | ----------------------- | ---------------- | ------------------------------------------------------------------------------ |
-| GET    | `/choices?day=`         | `accounts.index` | The sections a payment on a day can deduct under, each with the company's duty |
-| GET    | `/quote`                | `accounts.index` | Whether TDS applies to a payment, the rate and the amount                      |
-| GET    | `/payable`              | `accounts.index` | Each month and section: deducted, due day, challans                            |
-| POST   | `/challans`             | `accounts.edit`  | Record a challan and post it, once                                             |
-| POST   | `/challans/:id/undo`    | `accounts.edit`  | Undo a challan recorded wrongly                                                |
-| GET    | `/quarters`             | `accounts.index` | The return periods of this income-tax year and the one before, with their days |
-| GET    | `/interest-rates?day=`  | `accounts.index` | The interest rates on TDS deducted or paid late in force on a day              |
-| GET    | `/26q?quarter=`         | `accounts.index` | A return period's deductions                                                   |
-| GET    | `/receivable?from=&to=` | `accounts.index` | TDS customers deducted in a period                                             |
-| POST   | `/receivable/import`    | `accounts.edit`  | Tick **In 26AS** from a 26AS or AIS file                                       |
-| POST   | `/receivable/:id/26as`  | `accounts.edit`  | Tick or untick one deduction                                                   |
+| Method | Path                    | Permission                             | Does                                                                           |
+| ------ | ----------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
+| GET    | `/choices?day=`         | `accounts.index` or `purchase.payment` | The sections a payment on a day can deduct under, each with the company's duty |
+| GET    | `/quote`                | `accounts.index` or `purchase.payment` | Whether TDS applies to a payment, the rate and the amount                      |
+| GET    | `/payable`              | `accounts.index`                       | Each month and section: deducted, due day, challans                            |
+| POST   | `/challans`             | `accounts.edit`                        | Record a challan and post it, once                                             |
+| POST   | `/challans/:id/undo`    | `accounts.edit`                        | Undo a challan recorded wrongly                                                |
+| GET    | `/quarters`             | `accounts.index`                       | The return periods of this income-tax year and the one before, with their days |
+| GET    | `/interest-rates?day=`  | `accounts.index`                       | The interest rates on TDS deducted or paid late in force on a day              |
+| GET    | `/26q?quarter=`         | `accounts.index`                       | A return period's deductions                                                   |
+| GET    | `/receivable?from=&to=` | `accounts.index`                       | TDS customers deducted in a period                                             |
+| POST   | `/receivable/import`    | `accounts.edit`                        | Tick **In 26AS** from a 26AS or AIS file                                       |
+| POST   | `/receivable/:id/26as`  | `accounts.edit`                        | Tick or untick one deduction                                                   |
 
 `/choices`, `/quote`, `/quarters` and `/interest-rates` read only rule data and open with the permission alone. Every other route covers the whole company and needs every location; anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).
 

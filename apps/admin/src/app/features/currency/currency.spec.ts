@@ -139,7 +139,7 @@ const setup = async <T>(type: new (...args: never[]) => T) => {
 			{ provide: FxGateway, useValue: gateway },
 			{
 				provide: BanksGateway,
-				useValue: { list: () => of({ items: [{ id: 'bank_1', shortName: 'HDFC ··4521' }] }) },
+				useValue: { choices: () => of({ items: [{ id: 'bank_1', shortName: 'HDFC ··4521' }] }) },
 			},
 			{ provide: NotificationService, useValue: notifier },
 			{

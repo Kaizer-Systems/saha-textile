@@ -91,7 +91,8 @@ ours to pay under reverse charge, always IGST:
 
 Record payment on a posted bill (`POST /admin/expense-bills/:id/pay`, `purchase.payment`) pays it in part or in full
 with the same fields as a self-invoice's payment and issues its paper with it, all or nothing: Sundry
-creditors debited, the bank (or cash) credited at the bill's location. The paper is a **Supplier payment** (`SP/…`,
+creditors debited, the bank (or cash) credited at the bill's location. The pop-up reads the banks to pay from and the
+TDS sections with `purchase.payment` alone. The paper is a **Supplier payment** (`SP/…`,
 counted for the whole company) for a bill from India, and a **Payment voucher** (`PV/…`, counted by the bill
 location's GST registration) for a bill under reverse charge (`MONEY_PAPERS` in
 `packages/core-domain/src/orders/numbering.ts`); both are kept as payment vouchers (`paper` says which). The bill keeps `paidINR` and its vouchers
@@ -102,10 +103,10 @@ posting and the bill is owed that much again. Those vouchers sit under the "Supp
 
 A supplier's form says how a recharge paid before their bills is billed (`rechargeStyle`):
 
-| Choice                                                   | Example    | In the books                                                                                                                                                                                                                                                                                         |
-| -------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Held as an advance; their monthly bill is set against it | Shiprocket | **Pay in advance** on the supplier page issues a supplier payment (`SP/…`): Advances to suppliers debited, the bank credited. The bill's Pay pop-up first offers **Set against the advance**: Sundry creditors debited, Advances to suppliers credited, and the bill's `paidINR` and `setOffs` grow. |
-| They bill at each recharge; we use it up monthly         | MSG91      | The recharge bill's line goes to **Prepaid expenses** (offered on every line, chosen by itself for such a supplier). **Used this month** moves the amount used, from their usage report, to the expense ledger set on the supplier.                                                                  |
+| Choice                                                   | Example    | In the books                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Held as an advance; their monthly bill is set against it | Shiprocket | **Pay in advance** on the supplier page issues a supplier payment (`SP/…`): Advances to suppliers debited, the bank credited. The bill's Pay pop-up first offers **Set against the advance** to someone with `accounts.edit`: Sundry creditors debited, Advances to suppliers credited, and the bill's `paidINR` and `setOffs` grow. |
+| They bill at each recharge; we use it up monthly         | MSG91      | The recharge bill's line goes to **Prepaid expenses** (offered on every line, chosen by itself for such a supplier). **Used this month** moves the amount used, from their usage report, to the expense ledger set on the supplier.                                                                                                  |
 
 `GET /admin/suppliers/:id/prepayments` gives the advance held (advance vouchers less set-offs, never below nothing),
 the set-offs, what is still prepaid (the supplier's posted lines on Prepaid expenses less its uses) and each use.

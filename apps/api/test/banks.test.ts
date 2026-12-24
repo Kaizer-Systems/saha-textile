@@ -243,6 +243,7 @@ describe('bank routes', () => {
 	it('read behind accounts.index, change behind accounts.edit, wired into the API', async () => {
 		const svc = {
 			list: vi.fn(async () => 'list'),
+			choices: vi.fn(async () => 'choices'),
 			ifsc: vi.fn(() => 'ifsc'),
 			get: vi.fn(async () => 'get'),
 			add: vi.fn(async () => 'add'),
@@ -258,7 +259,11 @@ describe('bank routes', () => {
 			await c.edit('b', {} as never, p),
 		]).toEqual(['list', 'ifsc', 'get', 'add', 'edit']);
 		const perm = (m: keyof BanksController) => new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m]);
-		expect([perm('list'), perm('ifsc'), perm('get')]).toEqual(Array(3).fill(['accounts.index']));
+		expect([perm('ifsc'), perm('get')]).toEqual(Array(2).fill(['accounts.index']));
+		// Settings pages choose an account by its name: they are never given the list with numbers and balances.
+		expect(perm('list')).toEqual([['accounts.index', 'setting.index']]);
+		expect(await c.list({ userId: 'adm_1', permissions: ['setting.index'] } as never)).toBe('choices');
+		expect(await c.list()).toBe('choices');
 		expect([perm('add'), perm('edit')]).toEqual(Array(2).fill(['accounts.edit']));
 		expect(Reflect.getMetadata('providers', BanksModule)).toContain(BanksService);
 	});

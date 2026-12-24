@@ -3,7 +3,7 @@ title: Fixed assets
 description: The asset register, assets the books start with, the ledger each asset sits in, the monthly book depreciation, the asset rules as dated data, and the register tied to the books.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: fixed assets register depreciation straight line written down value WDV Schedule II residual books start earlier depreciation accumulated depreciation ledger tie opening balances block rate 180 days
 source_of_truth:
     - packages/contracts/src/assets.ts
@@ -72,7 +72,8 @@ entries cover the whole company and need every location. The categories are open
 The law's figures (Schedule II useful lives and the residual percentage, the Income-tax block rates, the half rate for
 an asset used under 180 days in its first year) are dated entries (`ASSET_RULE_SETS`, each with its from and to dates
 and its source), read by the asset's own day: the day it was put to use, or the year's first day for tax depreciation.
-A change in law is a new entry. `GET /admin/accounts/assets/categories` gives the presets in force today.
+A change in law is a new entry. `GET /admin/accounts/assets/categories` gives the presets in force today; it opens for
+`accounts.index`, and for `expense_bill.create`, because an expense bill's line for equipment names its kind of asset.
 
 ## The register against the books
 

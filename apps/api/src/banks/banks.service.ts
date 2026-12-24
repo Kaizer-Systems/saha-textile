@@ -8,17 +8,18 @@ import {
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
-import type {
-	BankAccount,
-	BankAccountList,
-	BankAccountRow,
-	BankAccountWrite,
-	BankChip,
-	BankTransferWrite,
-	IfscLookup,
-	JournalVoucher,
-	Location,
-	MoneyLanding,
+import {
+	BankAccountChoices,
+	type BankAccount,
+	type BankAccountList,
+	type BankAccountRow,
+	type BankAccountWrite,
+	type BankChip,
+	type BankTransferWrite,
+	type IfscLookup,
+	type JournalVoucher,
+	type Location,
+	type MoneyLanding,
 } from '@saha-textile/contracts';
 import {
 	bankGroupFor,
@@ -118,22 +119,33 @@ export class BanksService {
 
 	async list(principal: AuthenticatedPrincipal | undefined): Promise<BankAccountList> {
 		const whole = this.manages(principal);
-		const [every, landing, lines, places] = await Promise.all([
-			this.repo.list(),
+		const [accounts, landing, lines, places] = await Promise.all([
+			this.seen(principal),
 			this.landing.get(),
 			this.statements.summary(),
 			this.locations.list(),
 		]);
-		// The accounts used at the locations the person may see; one linked to no location is the whole company's.
-		// Outside a request (no reach on the principal) the list is as it was.
-		const accounts = principal?.reach
-			? seenRows(principal, every, (account) => [account.locationId, ...account.locationIds])
-			: every;
 		const items: BankAccountRow[] = [];
 		for (const account of accounts) items.push(await this.row(account, whole, landing, lines, places));
 		const counts = { all: accounts.length, current: 0, credit: 0, deposits: 0 };
 		for (const account of accounts) counts[chipOf(account.kind)] += 1;
 		return { items, counts, manage: whole };
+	}
+
+	/**
+	 * The accounts used at the locations the person may see; one linked to no location is the whole company's. Outside
+	 * a request (no reach on the principal) every account.
+	 */
+	private async seen(principal: AuthenticatedPrincipal | undefined): Promise<BankAccount[]> {
+		const every = await this.repo.list();
+		return principal?.reach
+			? seenRows(principal, every, (account) => [account.locationId, ...account.locationIds])
+			: every;
+	}
+
+	/** The same accounts for a Settings page that only chooses one: names and locations, no number and no figure. */
+	async choices(principal: AuthenticatedPrincipal | undefined): Promise<BankAccountChoices> {
+		return BankAccountChoices.parse({ items: await this.seen(principal) });
 	}
 
 	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<BankAccountRow> {

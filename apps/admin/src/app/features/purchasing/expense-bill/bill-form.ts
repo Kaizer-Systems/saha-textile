@@ -787,8 +787,11 @@ export class ExpenseBillFormPage {
 			this.notifier.showError(this.problem(error));
 			return;
 		}
-		// H3: an advance held offers itself first; a supplier with none shows nothing.
-		const held = await firstValueFrom(this.gateway.prepayments(bill.supplierId)).catch(() => null);
+		// H3: an advance held offers itself first, to someone who may set the bill against it (Edit the books); a
+		// supplier with none shows nothing.
+		const held = this.canBooksEdit()
+			? await firstValueFrom(this.gateway.prepayments(bill.supplierId)).catch(() => null)
+			: null;
 		this.advanceHeld.set(held?.advanceHeldINR ?? 0);
 		this.modal = this.modals.open(template, { centered: true });
 	}

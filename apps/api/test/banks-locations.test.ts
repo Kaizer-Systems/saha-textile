@@ -147,6 +147,15 @@ describe('the locations an account is used at (B6)', () => {
 		]);
 		expect((await s.service.get('bank_hdfc', manager)).usedAt).toHaveLength(2);
 	});
+
+	it('gives a Settings page the accounts to choose from by name, with no number and no figure', async () => {
+		const s = setup({ accounts: [account('bank_hdfc', { locationIds: ['loc_bar'] })] });
+		expect(await s.service.choices(manager)).toEqual({
+			items: [
+				{ id: 'bank_hdfc', shortName: account('bank_hdfc').shortName, active: true, locationIds: ['loc_bar'] },
+			],
+		});
+	});
 });
 
 describe('switching an account off (B8)', () => {

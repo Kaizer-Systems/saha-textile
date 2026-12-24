@@ -69,8 +69,8 @@ export class PaymentRouting {
 	readonly foreignCurrencies = LAUNCH_SYMBOLS.join(' · ');
 	/** Revision 8 (E1): the bank accounts a gateway may pay into, and the ways of paying it charges for. */
 	readonly accounts = injectQuery(() => ({
-		queryKey: BANK_KEYS.list,
-		queryFn: () => firstValueFrom(this.banks.list()),
+		queryKey: BANK_KEYS.choices,
+		queryFn: () => firstValueFrom(this.banks.choices()),
 	}));
 	/** The ways of paying a gateway charges for, in the contracts' order (types only: the browser can't load contracts). */
 	readonly ways: readonly GatewayWayOfPaying[] = ['card', 'upi', 'netBanking', 'wallet'];

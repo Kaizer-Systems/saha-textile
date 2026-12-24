@@ -83,7 +83,9 @@ export class AssetsController {
 	@NotPlaceBound('the asset categories and their rates are rule data of the whole company')
 	@Get('categories')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// An expense bill's line for equipment names the kind of asset it is: Enter expense bills is enough to read the
+	// list. It holds the law's presets (names, useful lives, rates), nothing of the company's own assets.
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'assetsCategories', summary: 'Kinds of asset with their presets' })
 	categories() {
 		// Dated rule data: the presets in force today.

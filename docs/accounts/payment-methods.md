@@ -3,7 +3,7 @@ title: Payment methods
 description: Settings › Payment methods, where every way a customer pays is set up as rows of a fixed kind holding card machines, QR codes and couriers at any depth, each with its own bank; the lists payment screens offer from it, payouts matched by terminal ID, and the clearing accounts in Money on its way to the bank.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: location where was this payment taken store manager default machine move store day-end by machine payments report fee invoices from charges go to payment methods instruments card machine pos terminal id tid merchant id mid pine labs mswipe upi qr code google pay phonepe courier cash on delivery shiprocket pays into bank clearing money on its way to the bank record payment business receipt counter take payment which settlements payout file setup to finish
 source_of_truth:
     - packages/contracts/src/payment-methods.ts
@@ -50,6 +50,8 @@ On first use the page seeds Cash, UPI (with "UPI ID on our invoices" for online 
 | Charges we expect  | Optional, empty by default: an agreed rate by way of paying (debit card, credit card, UPI on the machine, international card; a courier's collection fee) that only flags a payout whose fee differs; it never changes the books. A way with nothing typed expects nothing. A method is only a name with ledgers, so no way carries a fee of its own (a RuPay debit card is a debit card like any other). |
 
 A UPI or QR code, a card machine or a courier can't take a payment until it, or a level above it, has a bank. Until then it is greyed in every list with the reason, switching it on is refused, and the worklist's Setup to finish lists it ("Payment methods: choose the bank account Mswipe pays into"), opening its row on this page.
+
+The page opens with `setting.index`, and that is enough to list the bank accounts under Pays into and Straight into our bank: someone without `accounts.index` is given the accounts' names alone, never a number or a balance ([Bank accounts](./banks.md#api)).
 
 ## Where payments are marked
 

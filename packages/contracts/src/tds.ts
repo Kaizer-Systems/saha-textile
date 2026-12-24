@@ -65,6 +65,7 @@ export const TdsQuote = z.object({
 	 * MC-01 (audit, 12 Dec 2026): whether deducting is required this year, and why: not required for a proprietor whose
 	 * preceding year's turnover was under the section's limits (the year, the turnover confirmed for it and the limits are
 	 * given for the words "not required this year: last year's turnover ₹X is under ₹1 crore"); deducting stays allowed.
+	 * A person who pays without seeing the books is given the reason and the year alone: turnover null, no limits.
 	 */
 	duty: z
 		.object({

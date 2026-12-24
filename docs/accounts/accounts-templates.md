@@ -239,33 +239,33 @@ The library row for each template says which version is installed, by whom and w
 
 ## API
 
-| Method and path                                     | Purpose                                                                    | Permission               |
-| --------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------ |
-| `GET /admin/accounts/templates`                     | every template without its versions, with lock state and installed version | `accounts.index`         |
-| `GET /admin/accounts/templates/:code`               | one template with every version (404 when unknown)                         | `accounts.index`         |
-| `GET /admin/accounts/templates/opens?kind=`         | what a kind opens, and whether the books are set up                        | `accounts.index`         |
-| `POST /admin/accounts/templates/set-up-books`       | install the books from the unlocked templates, once                        | `accounts_template.edit` |
-| `POST /admin/accounts/templates`                    | New template (a draft)                                                     | `accounts_template.edit` |
-| `POST /admin/accounts/templates/import`             | Import a template from another deployment                                  | `accounts_template.edit` |
-| `PUT /admin/accounts/templates/:code/draft`         | Save draft                                                                 | `accounts_template.edit` |
-| `GET /admin/accounts/templates/:code/changes`       | what the draft changes from the newest version                             | `accounts.index`         |
-| `POST /admin/accounts/templates/:code/publish`      | Publish the draft as the next version (a rule set's answer has `impact`)   | `accounts_template.edit` |
-| `GET /admin/accounts/templates/:code/impact`        | documents of open periods a rule set version would change                  | `accounts.index`         |
-| `GET /admin/company/books-start`                    | the books start day, or the one proposed from the books                    | `setting.index`          |
-| `PUT /admin/company/books-start`                    | confirm or change it (`company.edit`; earlier: super admin)                | `setting.index`          |
-| `GET /admin/company/turnover?day=`                  | the preceding year's confirmed turnover, and every year confirmed          | `setting.index`          |
-| `PUT /admin/company/turnover`                       | confirm a year's turnover (`company.edit`)                                 | `setting.index`          |
-| `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books                                  | `accounts.index`         |
-| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes, what is kept and its impact              | `accounts.index`         |
-| `POST /admin/accounts/templates/:code/install`      | install that version (`{ version, reason }`, the one shown)                | `accounts_template.edit` |
-| `POST /admin/accounts/templates/:code/not-now`      | put off that version until the next release (`{ version, reason }`)        | `accounts_template.edit` |
-| `GET /admin/accounts/templates/attention`           | law updates waiting, newer versions to install, templates never installed  | `accounts.index`         |
-| `GET /admin/accounts/templates/law-updates`         | the law updates setting                                                    | `accounts.index`         |
-| `PUT /admin/accounts/templates/law-updates`         | save it (`{ lawUpdates, expectedUpdatedAt }`)                              | `accounts_template.edit` |
-| `GET /admin/accounts/roles`                         | roles in this company's books                                              | `accounts.index`         |
-| `PUT /admin/accounts/roles/:key`                    | point a ledger role at another ledger (super admin)                        | `accounts_template.edit` |
-| `GET /admin/company/convert/preview?kind=&lastDay=` | what converting would do (super admin)                                     | `accounts_template.edit` |
-| `POST /admin/company/convert`                       | convert to another kind (super admin)                                      | `accounts_template.edit` |
+| Method and path                                     | Purpose                                                                           | Permission                          |
+| --------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------- |
+| `GET /admin/accounts/templates`                     | every template without its versions, with lock state and installed version        | `accounts.index`                    |
+| `GET /admin/accounts/templates/:code`               | one template with every version (404 when unknown)                                | `accounts.index`                    |
+| `GET /admin/accounts/templates/opens?kind=`         | what a kind opens, and whether the books are set up (Settings › Company shows it) | `accounts.index` or `setting.index` |
+| `POST /admin/accounts/templates/set-up-books`       | install the books from the unlocked templates, once                               | `accounts_template.edit`            |
+| `POST /admin/accounts/templates`                    | New template (a draft)                                                            | `accounts_template.edit`            |
+| `POST /admin/accounts/templates/import`             | Import a template from another deployment                                         | `accounts_template.edit`            |
+| `PUT /admin/accounts/templates/:code/draft`         | Save draft                                                                        | `accounts_template.edit`            |
+| `GET /admin/accounts/templates/:code/changes`       | what the draft changes from the newest version                                    | `accounts.index`                    |
+| `POST /admin/accounts/templates/:code/publish`      | Publish the draft as the next version (a rule set's answer has `impact`)          | `accounts_template.edit`            |
+| `GET /admin/accounts/templates/:code/impact`        | documents of open periods a rule set version would change                         | `accounts.index`                    |
+| `GET /admin/company/books-start`                    | the books start day, or the one proposed from the books                           | `setting.index`                     |
+| `PUT /admin/company/books-start`                    | confirm or change it (`company.edit`; earlier: super admin)                       | `setting.index`                     |
+| `GET /admin/company/turnover?day=`                  | the preceding year's confirmed turnover, and every year confirmed                 | `setting.index`                     |
+| `PUT /admin/company/turnover`                       | confirm a year's turnover (`company.edit`)                                        | `setting.index`                     |
+| `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books                                         | `accounts.index`                    |
+| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes, what is kept and its impact                     | `accounts.index`                    |
+| `POST /admin/accounts/templates/:code/install`      | install that version (`{ version, reason }`, the one shown)                       | `accounts_template.edit`            |
+| `POST /admin/accounts/templates/:code/not-now`      | put off that version until the next release (`{ version, reason }`)               | `accounts_template.edit`            |
+| `GET /admin/accounts/templates/attention`           | law updates waiting, newer versions to install, templates never installed         | `accounts.index`                    |
+| `GET /admin/accounts/templates/law-updates`         | the law updates setting                                                           | `accounts.index`                    |
+| `PUT /admin/accounts/templates/law-updates`         | save it (`{ lawUpdates, expectedUpdatedAt }`)                                     | `accounts_template.edit`            |
+| `GET /admin/accounts/roles`                         | roles in this company's books                                                     | `accounts.index`                    |
+| `PUT /admin/accounts/roles/:key`                    | point a ledger role at another ledger (super admin)                               | `accounts_template.edit`            |
+| `GET /admin/company/convert/preview?kind=&lastDay=` | what converting would do (super admin)                                            | `accounts_template.edit`            |
+| `POST /admin/company/convert`                       | convert to another kind (super admin)                                             | `accounts_template.edit`            |
 
 Making and publishing templates and setting up the books need `accounts_template.edit`, held by the Administrator role and the CA login. `pnpm --filter @saha-textile/adapters-db-mongo seed:system-roles` writes every permission code to the Administrator role.
 

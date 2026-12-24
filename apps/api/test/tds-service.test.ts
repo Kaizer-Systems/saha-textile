@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { TdsController } from '../src/ledger/tds.controller';
-import { TdsService, quarterBounds } from '../src/ledger/tds.service';
+import { TdsService, quarterBounds, quoteWithoutTurnover } from '../src/ledger/tds.service';
 
 /**
  * TDS on payments to suppliers (brief 26 B2, B3): the sections in force from the TDS rule set, whether a payment
@@ -268,6 +268,17 @@ describe('whether a payment takes TDS (B2)', () => {
 				],
 			});
 			expect([quote.applies, quote.amountINR]).toEqual([true, 6_000]);
+			// Someone who pays without seeing the books is told why and for which year, never the turnover.
+			expect(quoteWithoutTurnover(quote)).toEqual({
+				...quote,
+				duty: {
+					required: false,
+					basis: 'turnover_not_above',
+					financialYear: '2025-26',
+					turnover: null,
+					limits: [],
+				},
+			});
 			// Deducting by choice is still allowed.
 			expect(
 				(await service.prepare({ key: 'rent_tested', baseINR: 60_000 }, 'sup_landlord', '2026-11-20'))
@@ -691,7 +702,7 @@ describe('TDS payable and its challans (B3)', () => {
 });
 
 describe('the TDS routes (B2, B3)', () => {
-	it('hand each call on; reading needs accounts.index, a challan accounts.edit', () => {
+	it('hand each call on; reading needs accounts.index, a challan accounts.edit', async () => {
 		const tds = new Proxy(
 			{},
 			{
@@ -712,7 +723,7 @@ describe('the TDS routes (B2, B3)', () => {
 		};
 		expect([
 			c.choices({ day: '2026-11-20' }),
-			c.quote(quote),
+			await c.quote(quote, owner),
 			c.payable(),
 			c.challan(write, owner),
 			c.quarter({ quarter: '2026-Q3' }),
@@ -745,8 +756,8 @@ describe('the TDS routes (B2, B3)', () => {
 		]);
 		const routes = ['choices', 'quote', 'payable', 'challan', 'quarter'] as const;
 		expect(routes.map((m) => new Reflector().get(PERMISSIONS_KEY, TdsController.prototype[m]))).toEqual([
-			['accounts.index'],
-			['accounts.index'],
+			[['accounts.index', 'purchase.payment']],
+			[['accounts.index', 'purchase.payment']],
 			['accounts.index'],
 			['accounts.edit'],
 			['accounts.index'],

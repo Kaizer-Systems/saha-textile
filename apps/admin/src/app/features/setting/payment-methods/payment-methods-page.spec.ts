@@ -154,7 +154,7 @@ function setup(
 			{
 				provide: BanksGateway,
 				useValue: {
-					list: () =>
+					choices: () =>
 						of({
 							items: [
 								{ id: 'bank_hdfc', shortName: 'HDFC ··4521', active: true },

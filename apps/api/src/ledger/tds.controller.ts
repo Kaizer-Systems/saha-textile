@@ -17,7 +17,8 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
-import { TdsService } from './tds.service';
+import { seesBooks } from './may-post';
+import { TdsService, quoteWithoutTurnover } from './tds.service';
 import { EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 
 /** Accounts › TDS payable (brief 26 B3) and the pay pop-ups' TDS block (B2). */
@@ -30,7 +31,8 @@ export class TdsController {
 	@NotPlaceBound('the TDS sections and rates are rule data of the whole company')
 	@Get('choices')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// The pay pop-ups' "Deduct TDS" block reads it: Record payments made to suppliers is enough.
+	@RequirePermissions(['accounts.index', 'purchase.payment'])
 	@ApiOperation({ operationId: 'tdsChoices', summary: 'The TDS sections a payment on a day can deduct under' })
 	choices(@Query(new ZodValidationPipe(TdsDayQuery)) query: TdsDayQuery) {
 		return this.tds.choices(query.day);
@@ -39,10 +41,15 @@ export class TdsController {
 	@NotPlaceBound('works out the TDS on an amount from the rule data; nothing of a location is read')
 	@Get('quote')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// As the choices above: the person paying is told what this payment's TDS is, without the company's turnover.
+	@RequirePermissions(['accounts.index', 'purchase.payment'])
 	@ApiOperation({ operationId: 'tdsQuote', summary: 'Whether TDS applies to a payment, its rate and amount' })
-	quote(@Query(new ZodValidationPipe(TdsQuoteQuery)) query: TdsQuoteQuery) {
-		return this.tds.quote(query);
+	async quote(
+		@Query(new ZodValidationPipe(TdsQuoteQuery)) query: TdsQuoteQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		const quote = await this.tds.quote(query);
+		return seesBooks(principal) ? quote : quoteWithoutTurnover(quote);
 	}
 
 	@EveryPlaceOnly('see')

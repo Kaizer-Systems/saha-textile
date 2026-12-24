@@ -473,7 +473,9 @@ describe('the asset routes and module', () => {
 		const c = new AssetsController({} as never, {} as never);
 		const rules = assetRulesOn(istDay(new Date()));
 		expect(c.categories()).toEqual({ categories: rules.categories, residualPercent: rules.residualPercent });
-		expect(new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype.categories)).toEqual(['accounts.index']);
+		expect(new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype.categories)).toEqual([
+			['accounts.index', 'expense_bill.create'],
+		]);
 		expect(Reflect.getMetadata('path', AssetsController.prototype.categories)).toBe('categories');
 		// Routes are matched in the order they are declared: "categories" must come before ":id".
 		const order = Object.getOwnPropertyNames(AssetsController.prototype);

@@ -122,7 +122,8 @@ An order placed under the whole-rupee rule ([Checkout](../business-flows/checkou
 - The Round off of every invoice is under ₹1, from any number of places, and the order's invoices always add up to what the order asks. No invoice needs to know whether it is the last.
 - With one invoice, it comes to the order's total. Two shops at ₹100.49 each on an order paid as ₹201 are invoiced ₹100 and ₹101. Four places at ₹1,000.25, ₹1,000.48, ₹1,000.48 and ₹1,000.48 on an order paid as ₹4,002 are invoiced ₹1,000, ₹1,001, ₹1,000 and ₹1,001.
 - When part of a line is left out, the invoice bills the line less the left-out share, to the paisa as the order takes it off.
-- Credit notes do not change it. A cancelled invoice is left out of the running total. A credit note that takes everything an invoice has left comes to exactly what the invoice has left ([Returns and credit notes](./returns-and-credit-notes.md)).
+- Credit notes do not change it: each closes on its own invoice. The order's worth is its invoices less its credit notes, because the order money rule reads the lines already billed from their tax invoices, to the paisa (`invoiceMoney`), and only the rest from the order. A piece cancelled after its invoice therefore never leaves a rupee due or owed back.
+- A cancelled invoice is left out of the running total. A credit note that takes everything an invoice has left comes to exactly what the invoice has left ([Returns and credit notes](./returns-and-credit-notes.md)).
 - The invoices issued so far are read inside the transaction that issues the invoice and saves the order over its revision, so of two invoices made at the same moment one is made after the other.
 
 On an order not placed under the whole-rupee rule each invoice rounds itself.

@@ -53,6 +53,7 @@ import {
 	disputeMoney,
 	giftCardUndoneOnCancel,
 	invoicedPieces,
+	invoiceMoney,
 	lineTrail,
 	paymentCameIn,
 	replacedByOrders,
@@ -1049,7 +1050,7 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/**
 	 * The order money rule's figures for an order as it stands (core-domain `orderMoney`; audit verdict, 23 Dec 2026):
-	 * its payments, refund vouchers, credit notes and lost disputes are read where the caller stands, so inside a
+	 * its payments, refund vouchers, credit notes, tax invoices and lost disputes are read where the caller stands, so inside a
 	 * transaction they are that transaction's own view. One read after the other: a session takes one operation at a time.
 	 */
 	async moneyOf(order: Order): Promise<{ money: OrderMoney; payments: OrderPayment[]; vouchers: RefundVoucher[] }> {
@@ -1057,6 +1058,8 @@ export class AdminOrdersService implements OnModuleInit {
 		const vouchers = (await this.refundVouchers?.listForOrder(order.id)) ?? [];
 		const notes = (await this.creditNotes?.listForOrder(order.id)) ?? [];
 		const disputes = (await this.disputes?.listForOrder(order.id)) ?? [];
+		// A whole-rupee order's billed lines are read from its tax invoices, so its worth is what its papers say.
+		const invoices = order.wholeRupees ? ((await this.taxInvoices?.listForOrder(order.id)) ?? []) : [];
 		const money = orderMoney({
 			cancelled: order.status === 'cancelled',
 			// The whole-rupee rule (owner, 19 Dec 2026): an order placed under it is rounded to the rupee by the rule.
@@ -1069,6 +1072,7 @@ export class AdminOrdersService implements OnModuleInit {
 			payments,
 			refundVouchers: vouchers,
 			creditNotes: notes.map((note) => noteMoney(note, !!order.buyer?.businessId)),
+			invoices: invoices.map(invoiceMoney),
 			disputesLost: disputes.flatMap(disputeMoney),
 			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});

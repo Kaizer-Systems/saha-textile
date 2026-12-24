@@ -39,6 +39,7 @@ import {
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type PaymentAttemptRepository,
+	type PaymentRequestEnd,
 	type PaymentRequestRepository,
 	type PriceZoneRepository,
 	type ShipmentRepository,
@@ -964,6 +965,15 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 			{ _id: id, cancelClaimBy: holder },
 			{ $set: { cancelClaimBy: null, cancelClaimUntil: null } },
 		).exec();
+	}
+
+	async endActive(id: string, end: PaymentRequestEnd, context: TransactionContext): Promise<boolean> {
+		const result = await PaymentRequestModel.updateOne(
+			{ _id: id, status: 'active' },
+			{ $set: { ...end } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 }
 

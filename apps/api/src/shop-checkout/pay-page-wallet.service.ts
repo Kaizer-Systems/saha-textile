@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
 	CheckoutWallet,
@@ -20,11 +22,16 @@ import {
 
 import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
 import { OrderNoticesService } from '../admin-orders/order-notices.service';
-import { hashPayToken, PaymentRequestsService } from '../admin-orders/payment-requests.service';
+import {
+	type AskedPaymentRequest,
+	hashPayToken,
+	PAYMENT_REQUEST_CANCEL_CLAIM_MS,
+	PaymentRequestsService,
+} from '../admin-orders/payment-requests.service';
 import { codedRefusal } from '../common/coded-refusal';
-import type { PaymentRequestPorts } from '../infra/payment-gateway-factory';
-import { PAYMENT_REQUEST_PORTS, PAYMENT_REQUEST_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { PAYMENT_REQUEST_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { WalletService } from '../wallet/wallet.service';
+import { lookAgain } from './look-again';
 import { ShopPaymentsService } from './shop-payments.service';
 
 /** The pay page acts for the customer who holds the link; its history reads "System", as the checkout's does. */
@@ -33,6 +40,11 @@ const PAY_PAGE: Actor = { id: null, name: 'System' };
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
 const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
+const notOpen = () =>
+	new ConflictException(codedRefusal('request_not_active', 'This payment link is no longer open', 'request'));
+
+/** The answer that opens a request at its gateway; one with no page of its own sends the shopper back to our pay page. */
+const opened = (request: PaymentRequest): PayPageWalletResult => ({ state: 'redirect', url: request.gatewayUrl ?? '' });
 
 /**
  * Delivery charges brief Q7 (approved 2026-11-30): the pay page offers the customer's wallet with the same step as
@@ -41,6 +53,14 @@ const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 1
  * the gateway's own new request, which replaces the old one as staff's "Request online payment" does. When the wallet
  * covers it all, the request is paid and the gateway's own request is cancelled.
  *
+ * One link is paid once, however often Pay is pressed and on however many API copies:
+ *
+ * - a press first claims the link (the claim a cancel takes too), so a second one waits for it, and the gateway makes
+ *   one request for the rest;
+ * - the end of the link, the wallet's spend, its payment and the new request for the rest are one transaction, which
+ *   starts with a guarded write of the link: a claim that ran out still never spends twice;
+ * - a press that finds the link paid by an earlier one gives that one's answer.
+ *
  * The link is the key, as for the pay page itself: it goes to the order's billing contact, and the wallet it shows can
  * only pay this same customer's order.
  */
@@ -48,11 +68,14 @@ const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 1
 export class PayPageWalletService {
 	constructor(
 		@Inject(PAYMENT_REQUEST_REPOSITORY)
-		private readonly requests: Pick<PaymentRequestRepository, 'findByTokenHash' | 'listByOrder' | 'save'>,
-		@Inject(PAYMENT_REQUEST_PORTS) private readonly ports: PaymentRequestPorts,
+		private readonly requests: Pick<
+			PaymentRequestRepository,
+			'findByTokenHash' | 'findById' | 'listByOrder' | 'claimCancel' | 'releaseCancel' | 'endActive'
+		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AdminOrdersService) private readonly orders: Pick<AdminOrdersService, 'get' | 'settle' | 'tell'>,
-		@Inject(PaymentRequestsService) private readonly paymentRequests: Pick<PaymentRequestsService, 'create'>,
+		@Inject(PaymentRequestsService)
+		private readonly paymentRequests: Pick<PaymentRequestsService, 'ask' | 'keep' | 'stopAtGateway'>,
 		@Inject(ShopPaymentsService) private readonly payments: Pick<ShopPaymentsService, 'spendWallet'>,
 		@Inject(WalletService) private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'>,
 		@Optional()
@@ -74,9 +97,41 @@ export class PayPageWalletService {
 	 * stays out of it.
 	 */
 	async pay(token: string, input: PayPageWalletPay, now = new Date()): Promise<PayPageWalletResult> {
+		const open = await this.current(token, now);
+		const holder = `wallet_${randomUUID()}`;
+		const claimed = open && (await this.claim(open.request.id, holder)) ? open.request.id : null;
+		try {
+			return await this.payOnce(token, input, claimed, now);
+		} finally {
+			if (claimed) await this.requests.releaseCancel(claimed, holder);
+		}
+	}
+
+	/**
+	 * Takes the right to end this link. A press that finds another one paying it waits until that one is done, so it can
+	 * answer what that one did. False when the link ended meanwhile, or the other press is still not done.
+	 */
+	private async claim(requestId: string, holder: string): Promise<boolean> {
+		const claimed = await lookAgain(async () => {
+			if (await this.requests.claimCancel(requestId, holder, PAYMENT_REQUEST_CANCEL_CLAIM_MS)) return true;
+			return (await this.requests.findById(requestId))?.status === 'active' ? null : false;
+		});
+		return claimed ?? false;
+	}
+
+	/** The press itself, once it has its claim (`claimed`: the link it claimed), over everything read again. */
+	private async payOnce(
+		token: string,
+		input: PayPageWalletPay,
+		claimed: string | null,
+		now: Date,
+	): Promise<PayPageWalletResult> {
 		const current = await this.current(token, now);
-		if (!current)
-			throw new ConflictException(codedRefusal('request_not_active', 'This payment link is no longer open'));
+		if (!current || moved(input.expected.amount, current.request.amount)) {
+			const earlier = await this.paidEarlier(token, input, now);
+			if (earlier) return earlier;
+		}
+		if (!current || current.request.id !== claimed) throw notOpen();
 		const { order, request } = current;
 		const wallet = await this.price(order, request);
 		if (!wallet || wallet.takesINR <= 0)
@@ -96,41 +151,72 @@ export class PayPageWalletService {
 					},
 				),
 			);
-		// The rest first: if the gateway can't take a new request, nothing has left the wallet yet. It keeps this link's
-		// rate, as the step priced it, with its own hours from now (£/$ links brief Q2 A).
+		// The gateway is asked for the rest first: if it can't take a new request, nothing has left the wallet yet. It keeps
+		// this link's rate, as the step priced it, with its own hours from now (£/$ links brief Q2 A). It is saved with the
+		// wallet's spend; when that fails, it is stopped again and this link stays as it was.
 		const restINR = round2(request.amountINR - wallet.takesINR);
 		const rest =
 			restINR > 0
-				? await this.paymentRequests.create(
+				? await this.paymentRequests.ask(
 						order.id,
-						{ amountINR: restINR, currency: request.currency, revision: order.revision },
+						{ amountINR: restINR, currency: request.currency },
 						PAY_PAGE,
 						now,
 						request,
 					)
 				: null;
-		const done = await this.spend(order.id, request, wallet, rest === null, now);
-		if (!rest && request.gatewayRequestId) {
-			// The gateway's own request stops working too; a failure here leaves it to expire by itself.
-			await this.ports
-				.get(request.gateway)
-				?.cancelPaymentRequest(request.gatewayRequestId)
-				.catch(() => undefined);
+		let done: Awaited<ReturnType<PayPageWalletService['spend']>>;
+		try {
+			done = await this.spend(order.id, request, wallet, rest, now);
+		} catch (error) {
+			if (rest) await this.paymentRequests.stopAtGateway([rest.request]);
+			throw error;
 		}
+		await this.paymentRequests.stopAtGateway(rest ? rest.replaces : [request]);
 		await this.orders.tell(done.before, done.after);
 		if (done.receipt.length)
 			await this.notices?.send(done.after, done.receipt, { payment: done.payment }, done.payment.id);
-		return rest ? { state: 'redirect', url: rest.gatewayUrl ?? '' } : { state: 'paid' };
+		return rest ? opened(rest.request) : { state: 'paid' };
+	}
+
+	/**
+	 * What an earlier press of this same Pay did, when the page showed a link the wallet has paid since: the same answer,
+	 * and nothing is taken again. The link is the newest one that asked the amount the page showed, and the order's
+	 * history names the links its wallet payments were for. A rest that was asked again since is followed to the link
+	 * open now. Null when the figures moved for another reason, or nothing is open for the rest any more.
+	 */
+	private async paidEarlier(token: string, input: PayPageWalletPay, now: Date): Promise<PayPageWalletResult | null> {
+		const { order, requests } = await this.linkOrder(token);
+		const shown = requests.findLast((row) => !moved(row.amount, input.expected.amount));
+		const byWallet = order.history.some(
+			({ detail }) => detail['method'] === 'wallet' && detail['request'] === shown?.number,
+		);
+		let link = byWallet ? shown : undefined;
+		while (link?.status === 'replaced') {
+			const { replacedBy } = link;
+			link = requests.find((row) => row.id === replacedBy);
+		}
+		if (link?.status === 'paid') return { state: 'paid' };
+		return link && isRequestActive(link, now) ? opened(link) : null;
 	}
 
 	/** The newest open request on the link's order, as the pay page shows it; null when none is open. */
 	private async current(token: string, now: Date): Promise<{ order: Order; request: PaymentRequest } | null> {
-		const found = await this.requests.findByTokenHash(hashPayToken(token));
-		if (!found) throw new NotFoundException('That payment link does not exist');
-		const request = (await this.requests.listByOrder(found.orderId))
+		const { order, requests } = await this.linkOrder(token);
+		const request = requests
 			.filter((row) => isRequestActive(row, now))
 			.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-		return request ? { order: await this.orders.get(found.orderId), request } : null;
+		return request ? { order, request } : null;
+	}
+
+	/** The order a link belongs to, with every request made for it. */
+	private async linkOrder(token: string): Promise<{ order: Order; requests: PaymentRequest[] }> {
+		const found = await this.requests.findByTokenHash(hashPayToken(token));
+		if (!found) throw new NotFoundException('That payment link does not exist');
+		return {
+			order: await this.orders.get(found.orderId),
+			requests: await this.requests.listByOrder(found.orderId),
+		};
 	}
 
 	/**
@@ -166,28 +252,37 @@ export class PayPageWalletService {
 	}
 
 	/**
-	 * The wallet's share as a payment of its own, in one transaction with the order worked out again (and the request
-	 * marked paid when the wallet covered it all). A payment on an order already placed sends its receipt.
+	 * The wallet's share as a payment of its own, in one transaction with the end of the link (paid, or replaced by the
+	 * request for the rest, which is saved here) and the order worked out again. The link's end is a guarded write and
+	 * comes first: when it has ended since, nothing is taken. A payment on an order already placed sends its receipt.
 	 */
 	private async spend(
 		orderId: string,
 		request: PaymentRequest,
 		wallet: CheckoutWallet,
-		whole: boolean,
+		rest: AskedPaymentRequest | null,
 		now: Date,
 	): Promise<{ before: Order; after: Order; payment: OrderPayment; receipt: string[] }> {
 		const at = now.toISOString();
 		return this.transactions.withTransaction(async (context) => {
 			const before = await this.orders.get(orderId);
+			const ended = await this.requests.endActive(
+				request.id,
+				rest ? { status: 'replaced', replacedBy: rest.request.id } : { status: 'paid' },
+				context,
+			);
+			if (!ended) throw notOpen();
 			// In the order's own currency: the request's when they match, else at the order's own rate.
 			const takes =
 				before.currency === request.currency
 					? wallet.takes
 					: round2(wallet.takesINR * (before.totalINR > 0 ? before.totalPaid / before.totalINR : 1));
 			const payment = await this.payments.spendWallet(before, { takesINR: wallet.takesINR, takes }, context, now);
-			if (whole) await this.requests.save({ ...request, status: 'paid' }, context);
+			const asked = rest
+				? await this.paymentRequests.keep(rest, before, before.revision, PAY_PAGE, now, context)
+				: before;
 			const receipt = before.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
-			const after = await this.orders.settle(before, before.revision, PAY_PAGE, at, context, {
+			const after = await this.orders.settle(asked, asked.revision, PAY_PAGE, at, context, {
 				kind: 'payment',
 				messages: this.notices?.plan(before, receipt) ?? [],
 				detail: { method: 'wallet', amountINR: wallet.takesINR, request: request.number },

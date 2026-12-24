@@ -34,6 +34,7 @@ import {
 	roundMoney,
 	type ShopDetailsRepository,
 	smsDestination,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -105,6 +106,13 @@ const UNREACHED_WORDS: Readonly<Record<'needs_email' | 'needs_email_or_indian_mo
 	needs_email_or_indian_mobile:
 		'This gateway sends its request by email, or by SMS to an Indian mobile only; the billing contact has neither',
 };
+
+/** A request the gateway has made and nothing is saved of yet, the order it is for, and the open ones it replaces. */
+export interface AskedPaymentRequest {
+	request: PaymentRequest;
+	order: Order;
+	replaces: PaymentRequest[];
+}
 
 @Injectable()
 export class PaymentRequestsService {
@@ -195,17 +203,37 @@ export class PaymentRequestsService {
 	}
 
 	/**
-	 * Creates the gateway's request; the answer carries our link (`ourUrl`), which is not stored. A £ or $ request is one
-	 * price for the store's `foreignLinkHours` (owner, 1 Dec), whatever `validDays` says; a rupee one lasts its days.
-	 * `from`: the link a wallet part-pay leaves a rest of (Q2 A): the rest keeps that link's price, with its own hours.
+	 * Requests a payment online: the gateway's request, saved in the place of the one open before it. The answer carries
+	 * our link (`ourUrl`), which is not stored. When the save is refused (the order changed meanwhile) the gateway's new
+	 * request is stopped too, so no link stays that the order knows nothing of.
 	 */
-	async create(
+	async create(orderId: string, input: PaymentRequestWrite, actor: Actor, now = new Date()): Promise<PaymentRequest> {
+		const asked = await this.ask(orderId, input, actor, now);
+		try {
+			await this.transactions.withTransaction((context) =>
+				this.keep(asked, asked.order, input.revision, actor, now, context),
+			);
+		} catch (error) {
+			await this.stopAtGateway([asked.request]);
+			throw error;
+		}
+		await this.stopAtGateway(asked.replaces);
+		return this.links.withLink(asked.request);
+	}
+
+	/**
+	 * Asks the gateway for a request, without saving anything: the caller saves it with `keep` in its own transaction, or
+	 * stops it with `stopAtGateway`. A £ or $ request is one price for the store's `foreignLinkHours` (owner, 1 Dec),
+	 * whatever `validDays` says; a rupee one lasts its days. `from`: the link a wallet part-pay leaves a rest of (Q2 A):
+	 * the rest keeps that link's price, with its own hours.
+	 */
+	async ask(
 		orderId: string,
-		input: PaymentRequestWrite,
+		input: Omit<PaymentRequestWrite, 'revision'>,
 		actor: Actor,
-		now = new Date(),
+		now: Date,
 		from: Pick<PaymentRequest, 'currency' | 'rateFromINR' | 'markupPercent'> | null = null,
-	): Promise<PaymentRequest> {
+	): Promise<AskedPaymentRequest> {
 		const order = await this.orders.get(orderId);
 		const settings = await this.settings.get();
 		if (!settings.adminPaymentMethods.paymentLink) {
@@ -307,26 +335,45 @@ export class PaymentRequestsService {
 			createdBy: actor.id ?? 'unknown',
 			createdAt: at,
 		};
-		// Taken before the save, so the new request is never among those it replaces.
-		const replaced = existing.filter((row) => isRequestActive(row, now));
-		await this.transactions.withTransaction(async (context) => {
-			for (const old of replaced) {
-				await this.requests.save({ ...old, status: 'replaced', replacedBy: request.id }, context);
-			}
-			await this.requests.save(request, context);
-			await this.orders.settle(order, input.revision, actor, at, context, {
-				kind: 'paymentRequest',
-				detail: { number, gateway, amountINR: input.amountINR, currency: conversion.currency },
-			});
+		return { request, order, replaces: existing.filter((row) => isRequestActive(row, now)) };
+	}
+
+	/**
+	 * Saves a request the gateway has made (`ask`) in the caller's transaction, in the place of those still open, and
+	 * settles the order again. One that ended meanwhile (paid, or cancelled) keeps its own end.
+	 */
+	async keep(
+		asked: Pick<AskedPaymentRequest, 'request' | 'replaces'>,
+		order: Order,
+		revision: number,
+		actor: Actor,
+		now: Date,
+		context: TransactionContext,
+	): Promise<Order> {
+		const { request, replaces } = asked;
+		for (const old of replaces)
+			await this.requests.endActive(old.id, { status: 'replaced', replacedBy: request.id }, context);
+		await this.requests.save(request, context);
+		return this.orders.settle(order, revision, actor, now.toISOString(), context, {
+			kind: 'paymentRequest',
+			detail: {
+				number: request.number,
+				gateway: request.gateway,
+				amountINR: request.amountINR,
+				currency: request.currency,
+			},
 		});
-		for (const old of replaced.filter((row) => row.gatewayRequestId)) {
-			// The gateway's own request stops working too; a failure here leaves it to expire by itself.
+	}
+
+	/** Our request ended, so the gateway's own stops working too; one it can't stop is left to expire by itself. */
+	async stopAtGateway(requests: readonly Pick<PaymentRequest, 'gateway' | 'gatewayRequestId'>[]): Promise<void> {
+		for (const { gateway, gatewayRequestId } of requests) {
+			if (!gatewayRequestId) continue;
 			await this.ports
-				.get(old.gateway)
-				?.cancelPaymentRequest(old.gatewayRequestId as string)
+				.get(gateway)
+				?.cancelPaymentRequest(gatewayRequestId)
 				.catch(() => undefined);
 		}
-		return this.links.withLink(request);
 	}
 
 	/** Check payment status (pl02, pl03): records each captured payment once, then the order is settled again. */

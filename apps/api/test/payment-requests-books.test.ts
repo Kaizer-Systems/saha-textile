@@ -63,6 +63,8 @@ interface Options {
 	noNotices?: boolean;
 	noBooks?: boolean;
 	cancelFails?: boolean;
+	/** The order changed while the gateway was asked: its save is refused. */
+	settleFails?: Error;
 	/** The request ends while its new link is being stored (another copy cancelled it). */
 	endsOnRekey?: boolean;
 }
@@ -110,7 +112,10 @@ function setup(o: Options = {}) {
 		{
 			get: async () => order,
 			tell: async () => void told.push('tell'),
-			settle: async () => order,
+			settle: async () => {
+				if (o.settleFails) throw o.settleFails;
+				return order;
+			},
 		} as never,
 		{
 			childNumber: async (_k: string, n: string, i: number) => `${n}/Q${i}`,
@@ -182,6 +187,19 @@ function setup(o: Options = {}) {
 const refusal = async (work: Promise<unknown>) =>
 	((await work.catch((e: unknown) => e)) as { response?: { issues?: { code: string }[] } }).response?.issues?.[0]
 		?.code;
+
+describe('a request the order did not take', () => {
+	it('is stopped at the gateway again when the order changed meanwhile', async () => {
+		const stale = new Error('Someone else changed this order first');
+		for (const cancelFails of [false, true]) {
+			const { svc, gatewayCancels } = setup({ settleFails: stale, cancelFails });
+			await expect(
+				svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW),
+			).rejects.toBe(stale);
+			expect(gatewayCancels).toEqual(['qi_ST-2611-482190/Q1']);
+		}
+	});
+});
 
 describe('the preview', () => {
 	it('names every reason a request can’t go', async () => {

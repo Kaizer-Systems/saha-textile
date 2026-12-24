@@ -253,6 +253,9 @@ export interface OrderPaymentRepository {
 	settleRefund(paymentId: string, paise: number, context: TransactionContext): Promise<OrderPayment>;
 }
 
+/** How a live payment request ends in the shop itself: its money came, or a newer request takes its place. */
+export type PaymentRequestEnd = { status: 'paid' } | { status: 'replaced'; replacedBy: string };
+
 export interface PaymentRequestRepository {
 	listByOrder(orderId: string): Promise<PaymentRequest[]>;
 	findById(id: string): Promise<PaymentRequest | null>;
@@ -274,14 +277,19 @@ export interface PaymentRequestRepository {
 	/** Active requests whose expiry has passed, for the sweep: never asked first, then the longest since last asked. */
 	listExpired(now: Date, limit: number): Promise<PaymentRequest[]>;
 	/**
-	 * Takes the right to cancel this request at its gateway, so two API copies sent the same cancel call the gateway
-	 * once (B1b's race test, 19 Dec 2026). One conditional write that only one caller wins: the request must still be
+	 * Takes the right to end this request at its gateway (a cancel, or the pay page's wallet payment), so two API copies
+	 * sent the same press call the gateway once (B1b's race test, 19 Dec 2026). One conditional write that only one caller wins: the request must still be
 	 * active and nobody else may hold it, unless the holder's `forMs` ran out on the database's clock (a copy that
 	 * stopped mid-cancel). The request as claimed, or null when another caller holds it or it is no longer active.
 	 */
 	claimCancel(id: string, holder: string, forMs: number): Promise<PaymentRequest | null>;
 	/** Gives the claim back when the cancel did not go through, so a person can try again; only the holder's own. */
 	releaseCancel(id: string, holder: string): Promise<void>;
+	/**
+	 * Ends a live request in the caller's transaction: `paid`, or `replaced` naming the newer one. One conditional
+	 * write that only one caller wins: false when the request is no longer active, and nothing changes.
+	 */
+	endActive(id: string, end: PaymentRequestEnd, context: TransactionContext): Promise<boolean>;
 }
 
 export interface ShipmentRepository {

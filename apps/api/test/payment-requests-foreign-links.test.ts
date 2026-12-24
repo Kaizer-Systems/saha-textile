@@ -184,9 +184,9 @@ describe('pound and dollar links: one price for 24 hours', () => {
 	it('prices the rest after a wallet part-pay at the link’s own rate, with its own 24 hours (Q2 A)', async () => {
 		const made = harness();
 		const link = { currency: 'USD', rateFromINR: 1 / 80, markupPercent: 6 };
-		const rest = await made.svc.create(
+		const { request: rest } = await made.svc.ask(
 			'ord_1',
-			{ amountINR: 500, currency: 'USD', revision: 0 },
+			{ amountINR: 500, currency: 'USD' },
 			actor,
 			new Date('2026-12-02T11:00:00.000Z'),
 			link,
@@ -194,11 +194,13 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		// ₹500 at the link's US$1 = ₹80 with 6%: US$6.63, not today's ₹90 rate.
 		expect(rest).toMatchObject({ amount: 6.63, rateFromINR: 1 / 80, expiresAt: '2026-12-03T11:00:00.000Z' });
 		// A link in another currency, or a rupee request, is priced today.
-		const other = await made.svc.create('ord_1', { amountINR: 500, currency: 'USD', revision: 0 }, actor, SENT, {
+		const other = await made.svc.ask('ord_1', { amountINR: 500, currency: 'USD' }, actor, SENT, {
 			...link,
 			currency: 'GBP',
 		});
-		expect(other.rateFromINR).toBe(1 / 90);
+		expect(other.request.rateFromINR).toBe(1 / 90);
+		// Asking saves nothing: the caller does, in its own transaction.
+		expect(made.requests).toEqual([]);
 	});
 
 	it('at its end, records a paid link, cancels an open one, and waits on anything it can’t be sure of', async () => {
@@ -245,12 +247,12 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		const made = harness({
 			status: { state: 'partlyPaid', payments: [{ gatewayReference: 'PAY-7', amountMinor: 11_778 }] },
 		});
-		const request = await made.svc.create(
-			'ord_1',
-			{ amountINR: 20_000.01, currency: 'USD', revision: 0 },
-			actor,
-			SENT,
-		);
+		// Only what a wallet part-pay leaves is in paise: staff ask for whole rupees.
+		const { request } = await made.svc.ask('ord_1', { amountINR: 20_000.01, currency: 'USD' }, actor, SENT, {
+			currency: 'USD',
+			rateFromINR: 1 / 90,
+			markupPercent: 6,
+		});
 		expect(request.amount).toBe(235.56);
 		await made.svc.closeAtEnd(request, new Date('2026-12-02T11:42:00.000Z'));
 		// Half the US$235.56 link is half its ₹20,000.01: ₹10,000.005, so ₹10,000.01 (the old rounding gave ₹10,000.00).

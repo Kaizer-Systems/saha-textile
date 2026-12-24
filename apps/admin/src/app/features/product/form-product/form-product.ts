@@ -115,7 +115,9 @@ import {
 	categoryRefill,
 	metreProblem,
 	metresToTenths,
+	priceLessPercent,
 	type SoldBy,
+	startingPrices,
 	stockFigures,
 	stockStatusKey,
 	tenthsToMetres,
@@ -841,10 +843,7 @@ export class FormProduct implements DraftMarks {
 	}
 
 	saleRupee(price: unknown, percent: unknown): number {
-		const mrp = Number(price);
-		const off = Number(percent);
-		if (!Number.isFinite(mrp) || !Number.isFinite(off)) return 0;
-		return Math.round((mrp * (100 - off)) / 100);
+		return priceLessPercent(price, percent);
 	}
 
 	/** Fills the form from the catalogue API. Fields the API does not hold keep their defaults. */
@@ -1543,18 +1542,16 @@ export class FormProduct implements DraftMarks {
 	/** Makes the product, then saves everything typed so far onto it. */
 	private create(raw: Record<string, unknown>) {
 		const typed = this.snapshot();
-		// A new Simple product's Discount: Price is its MRP, and it sells at Price less that percent, in whole rupees.
-		// A Price with paise is sent as typed, so the refusal comes before anything is made.
-		const typedPrice = blankToNull(raw['price']) ?? 0;
-		const percent = blankToNull(raw['discount']) ?? 0;
-		const discounted =
-			raw['type'] === 'simple' && Number.isInteger(typedPrice) && typedPrice > 0 && percent > 0 && percent <= 100;
-		const startPrice = discounted ? this.saleRupee(typedPrice, percent) : typedPrice;
+		const start = startingPrices({
+			simple: raw['type'] === 'simple',
+			price: blankToNull(raw['price']),
+			percent: blankToNull(raw['discount']),
+		});
 		const body: ProductCreate = {
 			type: raw['type'] === 'classified' ? 'variable' : (raw['type'] as ProductCreate['type']),
 			sku: String(raw['sku']).trim(),
 			title: { en: this.fields.text('name')['en'] as string },
-			basePriceINR: startPrice,
+			basePriceINR: start.sellingINR,
 		};
 		this.productService
 			.createCatalogProduct(body)
@@ -1566,7 +1563,8 @@ export class FormProduct implements DraftMarks {
 				this.restore(typed);
 				if (!textOrNull(raw['slug'])) this.form.get('slug')?.setValue(detail.slug, { emitEvent: false });
 				this.variationControl.at(0)?.patchValue({ quantity: blankToNull(raw['quantity']) ?? 0 });
-				if (discounted) this.variationControl.at(0)?.patchValue({ mrp: typedPrice, price: startPrice });
+				if (start.mrpINR !== null)
+					this.variationControl.at(0)?.patchValue({ mrp: start.mrpINR, price: start.sellingINR });
 				this.save(detail, this.form.getRawValue() as Record<string, unknown>);
 			});
 	}

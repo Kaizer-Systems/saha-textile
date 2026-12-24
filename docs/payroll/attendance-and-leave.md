@@ -89,7 +89,19 @@ One function gives this answer everywhere (`personShift` in `packages/core-domai
 | At least half of them                               | `half`       |
 | Less                                                | `absent`     |
 
-Minutes late are the minutes after the shift's start and its grace. Minutes early are the minutes a mark out came before the shift's end. For a shift that crosses midnight, a mark in after midnight is late by the minutes since the start the evening before.
+Minutes late are the minutes after the shift's start and its grace. Minutes early are the minutes a mark out came before the shift's end. For a shift that crosses midnight, a mark in after midnight is late by the minutes since the start the evening before. A change to a day counts its lateness again from the times it now has.
+
+**On a day with leave** the leave stands beside the marks:
+
+| Leave on the day | Hours worked                 | The day becomes                                                        |
+| ---------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| Half a day       | At least half the full day's | `half`: half worked, half of the leave type                            |
+| Half a day       | Less                         | `half` with `halfAbsent`: the leave stands, the other half is not paid |
+| A whole day      | At least half the full day's | `half`: half worked, half of the leave type                            |
+| A whole day      | Less                         | `leave`                                                                |
+| Either           | The full day's               | `present`: the leave is not used                                       |
+
+On half a day of leave the person is due for the other half only: a 10:00 to 19:00 shift with its first half on leave runs from 14:30 to 19:00, with half the hours. Late, early and short of hours are against that half. The half on leave is the one asked for; when the request did not say, it is the one the mark in leaves over. Half a day of leave applied for, or approved, on a day already marked keeps the marks.
 
 ### Days nobody works
 
@@ -163,14 +175,15 @@ A month still running is counted so far: days after today are upcoming, never un
 
 How a person's month is counted (`monthFromDays`):
 
-| Day                                     | Paid | Without pay |
-| --------------------------------------- | ---- | ----------- |
-| Present, weekly off, holiday            | 1    | 0           |
-| Half day                                | 0.5  | 0.5         |
-| Leave of a type paid in full            | 1    | 0           |
-| Leave of a type at half pay             | 0.5  | 0.5         |
-| Leave of an unpaid type                 | 0    | 1           |
-| Absent, or closed by the company unpaid | 0    | 1           |
+| Day                                     | Paid                                                    | Without pay |
+| --------------------------------------- | ------------------------------------------------------- | ----------- |
+| Present, weekly off, holiday            | 1                                                       | 0           |
+| Half day                                | 0.5                                                     | 0.5         |
+| Leave of a type paid in full            | 1                                                       | 0           |
+| Leave of a type at half pay             | 0.5                                                     | 0.5         |
+| Leave of an unpaid type                 | 0                                                       | 1           |
+| Half a day of leave, the rest worked    | 0.5 for the half worked, and half of what the type pays | The rest    |
+| Absent, or closed by the company unpaid | 0                                                       | 1           |
 
 A person in a 30-day month with 22 days present, one half day, one day of casual leave paid in full, one day absent, four Sundays off and one holiday is paid 28.5 days (22 + 0.5 + 1 + 4 + 1), with 1.5 days without pay.
 

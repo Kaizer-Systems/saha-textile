@@ -52,19 +52,23 @@ import {
 	biometricPlan,
 	crossesMidnight,
 	extraDayEarned,
+	halfOnLeave,
+	halfShift,
 	locationShift,
 	daysOfMonth,
 	lateMinutes,
 	leaveLeft,
 	leaveYearOn,
-	markedStatus,
+	markedDay,
 	monthFromDays,
 	personShift,
 	readDay,
 	readTime,
 	ruleFor,
 	settledMonth,
+	shiftToWork,
 	shiftOf,
+	workedShare,
 	storeCalendar,
 	type AttendanceDayRepository,
 	type AttendanceRepository,
@@ -146,6 +150,22 @@ export function shiftWords(
 		end: shift.end,
 		graceMinutes: shift.graceMinutes,
 	};
+}
+
+/**
+ * A day as a change leaves it, its lateness counted again from the times it now has. Half a day of leave applied for
+ * (`leave`) says nothing of the other half: the marks already made stay, and their hours say whether it was worked.
+ */
+export function changedDay(base: AttendanceDay, change: DayChange, shift: Shift, leave: boolean): AttendanceDay {
+	const next: AttendanceDay = { ...base, ...change, halfOf: change.halfOf ?? null };
+	delete next.halfAbsent;
+	if (leave && change.status === 'half' && change.leaveKey && !change.inAt && !change.outAt) {
+		Object.assign(next, { inAt: base.inAt, outAt: base.outAt });
+		next.halfOf = halfOnLeave(next, shift);
+		if (base.inAt) Object.assign(next, markedDay(next, { key: change.leaveKey, half: true }, shift));
+	}
+	next.lateMinutes = next.inAt ? lateMinutes(next.inAt, shiftToWork(next, shift)) : 0;
+	return next;
 }
 
 /** PN3: a person's month with no correction yet. */
@@ -300,9 +320,7 @@ export class AttendanceDaysService {
 			? {
 					since,
 					between: (from: string, to: string) =>
-						marked
-							.filter((d) => d.day >= from && d.day <= to)
-							.reduce((sum, d) => sum + (d.status === 'present' ? 1 : d.status === 'half' ? 0.5 : 0), 0),
+						marked.filter((d) => d.day >= from && d.day <= to).reduce((sum, d) => sum + workedShare(d), 0),
 				}
 			: null;
 		return types.flatMap((type) => {
@@ -346,7 +364,7 @@ export class AttendanceDaysService {
 			today,
 			shift: { start: shift.start, end: shift.end },
 			day: set.find((d) => d.day === today) ?? null,
-			present: set.reduce((n, d) => n + (d.status === 'present' ? 1 : d.status === 'half' ? 0.5 : 0), 0),
+			present: set.reduce((n, d) => n + workedShare(d), 0),
 			leaveByType,
 			penalties: ((await this.penalties?.fired(e, monthOf(today)))?.fired ?? []).map((f) => ({
 				ruleName: f.ruleName,
@@ -478,7 +496,7 @@ export class AttendanceDaysService {
 		const credited: Record<string, number> = {};
 		for (const m of context.marked.filter((x) => x.kind === 'extra' && x.locationId === e.locationId)) {
 			const record = records.find((d) => d.day === m.day && isSet(d));
-			const earned = extraDayEarned(m.rules, e.id, record?.status ?? null);
+			const earned = extraDayEarned(m.rules, e.id, record && workedShare(record) ? record.status : null);
 			for (const pay of earned.pay) extraDays.push({ day: m.day, reason: m.reason, pay, share: earned.share });
 			for (const [key, days] of Object.entries(earned.compOff)) credited[key] = (credited[key] ?? 0) + days;
 		}
@@ -624,19 +642,22 @@ export class AttendanceDaysService {
 		const at = now.toISOString();
 		const base = saved ?? blankDay(e, day);
 		const shift = (await this.monthContext(monthOf(day))).shiftFor(e);
+		// On half a day of leave the person is due for the other half: late against it, and the day keeps which half.
+		const halfOf = halfOnLeave({ ...base, inAt: at }, shift);
 		return this.saveOrConflict(
 			{
 				...base,
 				status: 'incomplete',
+				...(halfOf ? { halfOf } : {}),
 				inAt: at,
-				lateMinutes: lateMinutes(at, shift),
+				lateMinutes: lateMinutes(at, halfOf ? halfShift(shift, halfOf) : shift),
 				markedBy: userId,
 			},
 			saved ? saved.version : null,
 		);
 	}
 
-	/** AT1: mark out after marking in; the day's status follows the hours. */
+	/** AT1: mark out after marking in; the day's status follows the hours, and leave on the day stands beside them. */
 	async markOut(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<AttendanceDay> {
 		const { e } = await this.me(principal, now);
 		const today = istDay(now);
@@ -650,7 +671,12 @@ export class AttendanceDaysService {
 		if (!saved?.inAt) throw refuse('attendance_not_in');
 		const at = now.toISOString();
 		const shift = (await this.monthContext(monthOf(day))).shiftFor(e);
-		return this.saveOrConflict({ ...saved, outAt: at, status: markedStatus(saved.inAt, at, shift) }, saved.version);
+		const out = { ...saved, outAt: at };
+		const next = { ...out, ...markedDay(out, { key: saved.leaveKey, half: !!saved.halfOf }, shift) };
+		// Leave on the day: late against the half that was to be worked, and never on a day that stays leave.
+		if (saved.leaveKey)
+			next.lateMinutes = next.status === 'leave' ? 0 : lateMinutes(saved.inAt, shiftToWork(next, shift));
+		return this.saveOrConflict(next, saved.version);
 	}
 
 	/** AT1: my month's days. */
@@ -728,7 +754,16 @@ export class AttendanceDaysService {
 			out.push(
 				await this.saveOrConflict(
 					direct
-						? { ...(saved ?? blankDay(e, d)), ...change, changedBy: userId, pending: null }
+						? {
+								...changedDay(
+									saved ?? blankDay(e, d),
+									change,
+									(await this.monthContext(monthOf(d))).shiftFor(e),
+									true,
+								),
+								changedBy: userId,
+								pending: null,
+							}
 						: {
 								...(saved ?? blankDay(e, d)),
 								pending: { ...change, askedBy: userId, askedAt: now.toISOString() },
@@ -955,8 +990,9 @@ export class AttendanceDaysService {
 		const locked = await this.lockedFor(who, monthOf(day));
 		const saved = await this.days.get(employeeId, day);
 		const base = saved ?? blankDay(e, day);
+		const shift = (await this.monthContext(monthOf(day))).shiftFor(e);
 		const next: AttendanceDay = who.permissions.includes('attendance.edit')
-			? { ...base, ...change, changedBy: who.userId, pending: null }
+			? { ...changedDay(base, change, shift, false), changedBy: who.userId, pending: null }
 			: { ...base, pending: { ...change, askedBy: who.userId, askedAt: now.toISOString() } };
 		const done = await this.saveOrConflict(next, saved ? saved.version : null);
 		if (locked) await this.recount(locked, e);
@@ -1006,11 +1042,13 @@ export class AttendanceDaysService {
 			throw new ForbiddenException(accountsRefusal('attendance_own_request'));
 		const locked = await this.lockedFor(who, monthOf(day));
 		const { askedBy: _a, askedAt: _b, ...change } = saved.pending;
+		const e = (await this.employees.list()).find((x) => x.id === employeeId);
+		const context = await this.monthContext(monthOf(day));
+		const shift = e ? context.shiftFor(e) : context.shiftFor({ locationId: saved.locationId });
 		const next: AttendanceDay = approve
-			? { ...saved, ...change, changedBy: who.userId, pending: null }
+			? { ...changedDay(saved, change, shift, true), changedBy: who.userId, pending: null }
 			: { ...saved, pending: null };
 		const done = await this.saveOrConflict(next, saved.version);
-		const e = (await this.employees.list()).find((x) => x.id === employeeId);
 		if (locked && approve && e) await this.recount(locked, e);
 		await this.log(
 			who.userId,

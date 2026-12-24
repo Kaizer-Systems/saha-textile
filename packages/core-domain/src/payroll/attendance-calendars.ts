@@ -3,7 +3,7 @@
  * on the calendars, from their record, their location's calendar and their shift, so every calendar (the organisation's
  * month, a store's week and day, a person's month and year) draws a day the same way; and a day's count across people.
  */
-import { earlyMinutes, type DayStatus, type Shift, type StoreCalendar } from './attendance-days';
+import { earlyMinutes, shiftToWork, type DayStatus, type Shift, type StoreCalendar } from './attendance-days';
 
 /**
  * Each kind of day the calendars draw in its own colour or pattern: worked (on time, late, left early, half day, in
@@ -33,6 +33,8 @@ export interface CalendarRecord {
 	inAt?: string | null;
 	outAt?: string | null;
 	lateMinutes?: number;
+	/** The half of the day taken as leave. */
+	halfOf?: 'first' | 'second' | null;
 	markedBy?: string | null;
 	changedBy?: string | null;
 	pending?: { status: DayStatus; leaveKey?: string | null } | null;
@@ -115,7 +117,8 @@ function ofRecord(
 	shift: Shift,
 ): Pick<CalendarDayOf, 'kind' | 'leaveKey' | 'half' | 'lateMinutes' | 'earlyMinutes'> {
 	const late = r.lateMinutes ?? 0;
-	const early = r.outAt ? earlyMinutes(r.outAt, shift) : 0;
+	// On half a day of leave, early is against the half worked.
+	const early = r.outAt ? earlyMinutes(r.outAt, shiftToWork(r, shift)) : 0;
 	const worked = { leaveKey: null, half: false, lateMinutes: late, earlyMinutes: early };
 	switch (r.status) {
 		case 'present':

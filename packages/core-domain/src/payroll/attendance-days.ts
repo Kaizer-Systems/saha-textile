@@ -214,6 +214,69 @@ export function earlyMinutes(outAt: string, shift: Shift): number {
 	return Math.max(0, (evening ? end + 24 * 60 : end) - at);
 }
 
+const hhmmOf = (minutes: number) => {
+	const at = ((minutes % 1440) + 1440) % 1440;
+	return `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+};
+
+/** The half of a shift left to work when the other half is taken as leave: it ends, or starts, at the middle. */
+export function halfShift(shift: Shift, off: 'first' | 'second'): Shift {
+	const start = minutesOf(shift.start);
+	const end = minutesOf(shift.end) + (crossesMidnight(shift) ? 1440 : 0);
+	const middle = hhmmOf(Math.round((start + end) / 2));
+	const half = { ...shift, fullDayHours: shift.fullDayHours / 2 };
+	return off === 'first' ? { ...half, start: middle } : { ...half, end: middle };
+}
+
+/** A day as far as its hours and its leave go. */
+export interface LeaveDay {
+	status: DayStatus;
+	leaveKey?: string | null;
+	/** The half of the day taken as leave. */
+	halfOf?: 'first' | 'second' | null;
+	inAt?: string | null;
+}
+
+/**
+ * Which half of a day is taken as leave, null when none is: the half it was asked for; when nobody said which, the one
+ * the mark in leaves over (in nearer the shift's start than its middle: the second half is the leave).
+ */
+export function halfOnLeave(day: LeaveDay, shift: Shift): 'first' | 'second' | null {
+	if (!day.leaveKey) return null;
+	if (day.halfOf && day.status !== 'leave') return day.halfOf;
+	if (day.status !== 'half' || !day.inAt) return null;
+	const length = minutesOf(shift.end) + (crossesMidnight(shift) ? 1440 : 0) - minutesOf(shift.start);
+	return lateMinutes(day.inAt, { ...shift, graceMinutes: 0 }) > length / 4 ? 'first' : 'second';
+}
+
+/** The hours a person was to work on a day: their shift, or on half a day of leave its other half. */
+export function shiftToWork(day: LeaveDay, shift: Shift): Shift {
+	const off = halfOnLeave(day, shift);
+	return off ? halfShift(shift, off) : shift;
+}
+
+/**
+ * AT1: a marked day's status beside its leave. Without leave the hours decide (`markedStatus`). On half a day of leave
+ * the other half is worked by half the full day's hours; under them that half is absent and the leave stands. On a
+ * whole day of leave worked after all, half the hours make half a day worked beside half a day of leave, and under
+ * them the leave stands. A full day's hours are a day present, and its leave is not used.
+ */
+export function markedDay(
+	marks: { inAt: string | null; outAt: string | null },
+	leave: { key: string | null; half: boolean },
+	shift: Shift,
+): { status: DayStatus; halfAbsent: boolean } {
+	const status = markedStatus(marks.inAt, marks.outAt, shift);
+	if (!leave.key || status === 'present' || status === 'incomplete' || (status === 'half' && !leave.half))
+		return { status, halfAbsent: false };
+	return leave.half ? { status: 'half', halfAbsent: status === 'absent' } : { status: 'leave', halfAbsent: false };
+}
+
+/** The part of a day a person worked: a day present is one, a half day half (none when that half was not worked). */
+export function workedShare(day: { status: DayStatus; halfAbsent?: boolean }): number {
+	return day.status === 'present' ? 1 : day.status === 'half' && !day.halfAbsent ? 0.5 : 0;
+}
+
 /** PN1: minutes a marked day fell short of the shift's full day (0 for a full day or a day not marked out). */
 export function shortMinutes(inAt: string | null, outAt: string | null, shift: Shift): number {
 	if (!inAt || !outAt) return 0;
@@ -225,12 +288,15 @@ export interface DayRecord {
 	status: DayStatus;
 	/** The leave type of a leave day (or of a half day taken as half leave). */
 	leaveKey?: string | null;
+	/** Half a day of leave whose other half was not worked. */
+	halfAbsent?: boolean;
 }
 
 /**
  * AT2: a person's month counted from their days. Present, weekly offs and holidays are paid; a half day is half paid;
- * leave is paid as its type says (full, half or not at all); absent and incomplete days are not paid. Days with no
- * record are not paid either, so a month is locked only once every day is settled.
+ * leave is paid as its type says (full, half or not at all), a half day of it for its half, beside the half worked;
+ * absent and incomplete days are not paid. Days with no record are not paid either, so a month is locked only once
+ * every day is settled.
  */
 export function monthFromDays(
 	days: readonly DayRecord[],
@@ -242,16 +308,19 @@ export function monthFromDays(
 	const leaveByType: Record<string, number> = {};
 	for (const d of days) {
 		if (d.status === 'present' || d.status === 'weekly_off' || d.status === 'holiday') paid += 1;
-		else if (d.status === 'half') {
-			paid += 0.5;
-			withoutPay += 0.5;
-		} else if (d.status === 'leave' && d.leaveKey) {
-			leaveByType[d.leaveKey] = (leaveByType[d.leaveKey] ?? 0) + 1;
-			const as = paidAs(d.leaveKey);
-			paid += as === 'full' ? 1 : as === 'half' ? 0.5 : 0;
-			withoutPay += as === 'full' ? 0 : as === 'half' ? 0.5 : 1;
-		} else if (d.status === 'incomplete') incomplete += 1;
-		else withoutPay += 1;
+		else if (d.status === 'incomplete') incomplete += 1;
+		else {
+			const worked = workedShare(d);
+			const taken = !d.leaveKey ? 0 : d.status === 'leave' ? 1 : d.status === 'half' ? 0.5 : 0;
+			let forLeave = 0;
+			if (d.leaveKey && taken) {
+				leaveByType[d.leaveKey] = (leaveByType[d.leaveKey] ?? 0) + taken;
+				const as = paidAs(d.leaveKey);
+				forLeave = as === 'full' ? taken : as === 'half' ? taken / 2 : 0;
+			}
+			paid += worked + forLeave;
+			withoutPay += 1 - worked - forLeave;
+		}
 	}
 	return { paidDays: paid, leaveByType, withoutPay, incomplete };
 }

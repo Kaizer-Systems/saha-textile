@@ -1,9 +1,10 @@
 import type { Attendance, AttendanceDay, Employee } from '@saha-textile/contracts';
-import { WEST_BENGAL_LEAVE, daysOfMonth, type LeaveType } from '@saha-textile/core-domain';
+import { WEST_BENGAL_LEAVE, daysOfMonth, monthFromDays, type LeaveType } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
+import { penaltyDay } from '../src/payroll/penalties';
 
 /**
  * Brief 26 AT1-AT3: marking one's own day at the server's time, asking for leave, a store's month for those in charge
@@ -763,6 +764,83 @@ describe('a night shift (PN-D3)', () => {
 		} finally {
 			PEOPLE.pop();
 		}
+	});
+});
+
+describe('half a day of paid leave (AT1, AT2)', () => {
+	const DAY = '2026-11-25';
+	const ist = (time: string) => new Date(`${DAY}T${time}:00+05:30`);
+	const accountant = { userId: 'adm_books', permissions: ['attendance.index', 'attendance.edit'] } as never;
+	const leave = { status: 'half', leaveKey: 'CL', inAt: null, outAt: null, reason: 'Bank work' } as const;
+	/** Half a day of casual leave on the day, at once, and the day as it then stands. */
+	const withLeave = async (halfOf?: 'first' | 'second') => {
+		const b = build();
+		await b.service.change(accountant, 'priya', DAY, { ...leave, ...(halfOf ? { halfOf } : {}) }, ist('09:00'));
+		const priyas = async () => {
+			const grid = await b.service.grid(accountant, '2026-11', 'loc_gariahat', new Date('2026-12-02T05:00:00Z'));
+			const row = grid.people.find((p) => p.employeeId === 'priya');
+			return { day: b.store.get(`priya_${DAY}`), leaveByType: row?.leaveByType, lateMarks: row?.lateMarks };
+		};
+		return { ...b, priyas };
+	};
+
+	it('worked: the whole day is paid, half of it leave, and nobody is late for the half on leave', async () => {
+		for (const halfOf of ['first', undefined] as const) {
+			const { service, priyas } = await withLeave(halfOf);
+			const marked = await service.markIn(staff('priya'), ist('14:30'));
+			expect(marked).toMatchObject({ status: 'incomplete', lateMinutes: 0, halfOf: 'first', leaveKey: 'CL' });
+			await service.markOut(staff('priya'), ist('19:00'));
+			const { day, leaveByType, lateMarks } = await priyas();
+			expect(day).toMatchObject({ status: 'half', halfAbsent: false, leaveKey: 'CL', lateMinutes: 0 });
+			expect({ leaveByType, lateMarks }).toEqual({ leaveByType: { CL: 0.5 }, lateMarks: 0 });
+			const shift = (await service.monthContext('2026-11')).shiftFor(person('priya'));
+			expect(penaltyDay(day as AttendanceDay, shift)).toMatchObject({
+				lateMinutes: 0,
+				earlyMinutes: 0,
+				shortMinutes: 0,
+				absent: false,
+			});
+			expect(monthFromDays([day as AttendanceDay], () => 'full')).toMatchObject({ paidDays: 1, withoutPay: 0 });
+		}
+	});
+
+	it('left after an hour: the leave stands and is paid, the other half is not', async () => {
+		const { service, priyas } = await withLeave('first');
+		expect(await service.markIn(staff('priya'), ist('14:45'))).toMatchObject({ lateMinutes: 15 });
+		await service.markOut(staff('priya'), ist('15:45'));
+		const { day } = await priyas();
+		expect(day).toMatchObject({ status: 'half', halfAbsent: true, leaveKey: 'CL' });
+		expect(monthFromDays([day as AttendanceDay], () => 'full')).toMatchObject({ paidDays: 0.5, withoutPay: 0.5 });
+	});
+
+	it('asked for after a morning at work: approving it keeps the marks and counts the half they show', async () => {
+		const { service, store } = build();
+		await service.markIn(staff('priya'), ist('10:10'));
+		await service.markOut(staff('priya'), ist('14:20'));
+		await service.askLeave(
+			staff('priya'),
+			{ leaveKey: 'CL', from: DAY, to: DAY, half: true, reason: 'Unwell' },
+			ist('14:25'),
+		);
+		await service.decide(accountant, 'priya', DAY, true, ist('18:00'));
+		expect(store.get(`priya_${DAY}`)).toMatchObject({
+			status: 'half',
+			leaveKey: 'CL',
+			halfOf: 'second',
+			halfAbsent: false,
+			lateMinutes: 10,
+			inAt: ist('10:10').toISOString(),
+			outAt: ist('14:20').toISOString(),
+		});
+	});
+
+	it('a change of the time in counts the lateness again', async () => {
+		const { service } = build();
+		await service.markIn(staff('priya'), ist('11:00'));
+		const put = { status: 'present', leaveKey: null, inAt: ist('10:05').toISOString(), reason: 'Machine was down' };
+		const outAt = ist('19:00').toISOString();
+		const saved = await service.change(accountant, 'priya', DAY, { ...put, outAt } as never, ist('19:30'));
+		expect(saved.lateMinutes).toBe(5);
 	});
 });
 

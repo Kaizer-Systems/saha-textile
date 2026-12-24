@@ -462,8 +462,10 @@ export const AttendanceDay = z.object({
 	markedBy: Id.nullable().default(null),
 	changedBy: Id.nullable().default(null),
 	reason: z.string().nullable().default(null),
-	/** L A: a half day of leave's half, as it was asked for. */
+	/** L A: a half day of leave's half, as it was asked for (or as the mark in shows it). */
 	halfOf: z.enum(['first', 'second']).nullable().optional(),
+	/** Half a day of leave whose other half was marked for less than half a day's hours: the leave stands, that half is unpaid. */
+	halfAbsent: z.boolean().optional(),
 	pending: DayChange.extend({ askedBy: Id, askedAt: IsoDateTime }).nullable().default(null),
 	version: z.number().int().nonnegative().default(0),
 	/** Brief 26 B1: marked from the biometric machine's report (a later upload may replace it). */

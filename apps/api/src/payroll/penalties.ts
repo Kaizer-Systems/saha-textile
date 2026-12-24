@@ -8,6 +8,7 @@ import {
 	penaltySetFor,
 	personShift,
 	settlePenalties,
+	shiftToWork,
 	shortMinutes,
 	type AttendanceDayRepository,
 	type LocationRepository,
@@ -31,11 +32,13 @@ export const yearStartOf = (month: string) => {
 export function penaltyDay(d: AttendanceDay, shift: Shift): PenaltyDay | null {
 	if (d.status !== 'present' && d.status !== 'half' && d.status !== 'incomplete' && d.status !== 'absent')
 		return null;
+	// On half a day of leave only the other half was theirs to work.
+	const hours = shiftToWork(d, shift);
 	return {
 		day: d.day,
 		lateMinutes: d.inAt ? d.lateMinutes : 0,
-		earlyMinutes: d.outAt ? earlyMinutes(d.outAt, shift) : 0,
-		shortMinutes: shortMinutes(d.inAt, d.outAt, shift),
+		earlyMinutes: d.outAt ? earlyMinutes(d.outAt, hours) : 0,
+		shortMinutes: shortMinutes(d.inAt, d.outAt, hours),
 		incomplete: d.status === 'incomplete',
 		absent: d.status === 'absent' && !d.leaveKey,
 	};

@@ -1864,22 +1864,6 @@
 									}
 									<p class="help-text">{{ 'delivery_text_help' | transloco }}</p>
 								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'return_policy_text'"
-									[for]="'return_policy_text'"
-									[required]="false"
-								>
-									<input
-										class="form-control"
-										id="return_policy_text"
-										type="text"
-										placeholder="{{ 'enter_return_policy_text' | transloco }}"
-										formControlName="return_policy_text"
-									/>
-									<p class="help-text">{{ 'not_saved_return_text' | transloco }}</p>
-								</app-form-fields>
 							</div>
 						</ng-template>
 					</li>
@@ -1950,44 +1934,6 @@
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
 									[gridClass]="'col-sm-9'"
-									[label]="'safe_checkout'"
-									[for]="'safe_checkout'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="safe_checkout"
-												formControlName="safe_checkout"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">{{ 'not_saved_checkout_picture' | transloco }}</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'secure_checkout'"
-									[for]="'secure_checkout'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="secure_checkout"
-												formControlName="secure_checkout"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">{{ 'not_saved_checkout_picture' | transloco }}</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
 									[label]="'social_share'"
 									[for]="'social_share'"
 									[required]="false"
@@ -2002,44 +1948,6 @@
 											<span class="switch-state"></span>
 										</label>
 										<p class="help-text">{{ 'not_saved_social_share' | transloco }}</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'encourage_order'"
-									[for]="'encourage_order'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="encourage_order"
-												formControlName="encourage_order"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">{{ 'not_saved_encourage' | transloco }}</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'encourage_view'"
-									[for]="'encourage_view'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="encourage_view"
-												formControlName="encourage_view"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">{{ 'not_saved_encourage' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								@if (goLiveGaps().length) {

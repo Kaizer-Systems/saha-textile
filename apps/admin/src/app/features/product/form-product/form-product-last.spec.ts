@@ -10,6 +10,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StockGateway } from '@core/purchasing/stock.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
@@ -156,6 +157,12 @@ const render = (
 			{ provide: Router, useValue: router },
 			{ provide: HttpClient, useValue: {} },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: {

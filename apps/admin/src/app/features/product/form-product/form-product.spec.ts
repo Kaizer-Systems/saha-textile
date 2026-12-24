@@ -9,6 +9,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
@@ -149,6 +150,12 @@ const render = (
 			{ provide: Router, useValue: router },
 			{ provide: HttpClient, useValue: {} },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: {
@@ -400,10 +407,10 @@ describe('FormProduct pickers', () => {
 		const { page } = render();
 		page.selectCategoryItem([1] as never);
 		page.selectTagItem([2] as never);
-		expect(page.form.value).toMatchObject({ categories: [1], tags: [2] });
+		expect(page.form.value).toMatchObject({ categories: [1], tags: ['2'] });
 		page.selectCategoryItem('x' as never);
 		page.selectTagItem('x' as never);
-		expect(page.form.value).toMatchObject({ categories: [1], tags: [2] });
+		expect(page.form.value).toMatchObject({ categories: [1], tags: ['2'] });
 	});
 
 	it('stores single images, clears them, and ignores lists', () => {
@@ -595,6 +602,7 @@ describe('FormProduct.submit', () => {
 			hsnCode: null,
 			soldBy: 'piece',
 			returnable: null,
+			tags: [],
 			variants: [
 				{
 					id: 'v1',
@@ -997,6 +1005,46 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		expect(page.form.get('weight')?.value).toBe(700);
 		expect(page.conflicts()).toEqual([]);
 		expect(service.saveCatalogProduct).toHaveBeenCalled();
+	});
+
+	it('opens and saves a draft of changes kept while the form had boxes it no longer has', async () => {
+		const mine = editing();
+		await flush();
+		mine.page.form.get('low_stock_threshold')?.setValue(9);
+		const kept = mine.page.snapshot();
+		const gone = { safe_checkout: 0, encourage_view: 0, return_policy_text: 'Within a week' };
+		const { page, service } = render({
+			params: { id: 'p1' },
+			product: detail({}),
+			query: { draft: 'pdr_3' },
+			drafts: {
+				get: vi.fn(() =>
+					of({
+						id: 'pdr_3',
+						kind: 'edit',
+						productId: 'p1',
+						form: { ...kept, raw: { ...kept.raw, ...gone } },
+						changes: [
+							{ path: 'raw.safe_checkout', from: 1 },
+							{ path: 'raw.encourage_view', from: 1 },
+							{ path: 'raw.return_policy_text', from: null },
+							{ path: 'raw.low_stock_threshold', from: 2 },
+						],
+						updatedAt: 'u',
+						createdAt: 'c',
+					}),
+				),
+			},
+		});
+		await flush();
+		expect(page.conflicts()).toEqual([]);
+		expect(page.form.get('low_stock_threshold')?.value).toBe(9);
+		page.submit();
+		await flush();
+		expect(service.saveCatalogProduct).toHaveBeenCalledWith(
+			'p1',
+			expect.objectContaining({ lowStockThreshold: 9 }),
+		);
 	});
 
 	it('names a waiting draft: yours to continue or discard, a colleague’s as a note', async () => {

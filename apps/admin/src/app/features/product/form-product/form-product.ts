@@ -703,11 +703,7 @@ export class FormProduct implements DraftMarks {
 			meta_title: new FormControl(),
 			meta_description: new FormControl(),
 			product_meta_image_id: new FormControl(),
-			safe_checkout: new FormControl(1),
-			secure_checkout: new FormControl(1),
 			social_share: new FormControl(1),
-			encourage_order: new FormControl(1),
-			encourage_view: new FormControl(1),
 			is_free_shipping: new FormControl(0),
 			tax_id: new FormControl(''),
 			estimated_delivery_text: new FormControl(),
@@ -721,7 +717,6 @@ export class FormProduct implements DraftMarks {
 			height_cm: new FormControl(),
 			hsn_code: new FormControl<string | null>(null, [hsnField]),
 			addon_price_inr: new FormControl(null),
-			return_policy_text: new FormControl(),
 			is_featured: new FormControl(0),
 			show_on_shop: new FormControl(true),
 			status: new FormControl<string>('disabled'),
@@ -1891,9 +1886,14 @@ export class FormProduct implements DraftMarks {
 		const mine = draft.form as unknown as ProductFormSnapshot;
 		const now = flattenSnapshot(this.base);
 		const drafted = flattenSnapshot(mine);
+		// A box taken off the form since the draft was kept has nothing to put back, and nothing to ask about.
+		const changes = draft.changes.filter(({ path }) => {
+			const [part, name = ''] = path.split('.');
+			return part !== 'raw' || name in this.form.controls;
+		});
 		// Someone saved the field after the draft began, and to something other than the draft's value.
 		this.conflicts.set(
-			draft.changes
+			changes
 				.filter(
 					(change) =>
 						stable(now.get(change.path)) !== stable(change.from) &&
@@ -1906,7 +1906,7 @@ export class FormProduct implements DraftMarks {
 					mine: describeValue(drafted.get(change.path)),
 				})),
 		);
-		this.restore(mine, new Set(draft.changes.map((change) => change.path)));
+		this.restore(mine, new Set(changes.map((change) => change.path)));
 		this.draft.set({ id: draft.id, kind: 'edit', savedAt: draft.updatedAt, createdAt: draft.createdAt });
 		this.waitingDraft.set(null);
 		this.recomputeChanges();

@@ -366,13 +366,10 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 
 - Some controls are shown by the form and are not part of the save. Each says so in the line under it:
 
-    | Control                                  | Tab            | What holds the answer instead                                                                          |
-    | ---------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
-    | **Stock Status** on a new Simple product | Inventory      | The status is worked out from stock                                                                    |
-    | **Tax**                                  | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list                                  |
-    | **Return Policy Text**                   | Shipping & Tax | **Can be returned** on Setup; the shop shows its one Refund & Returns page, no text of a product's own |
-    | **Safe checkout**, **Secure checkout**   | Status         | The shop shows no checkout picture on the product page                                                 |
-    | **Social share**                         | Status         | The shop shows the Share button on every product page                                                  |
-    | **Encourage order**, **Encourage view**  | Status         | The shop shows no order or view counts                                                                 |
+    | Control                                  | Tab            | What holds the answer instead                                         |
+    | ---------------------------------------- | -------------- | --------------------------------------------------------------------- |
+    | **Stock Status** on a new Simple product | Inventory      | The status is worked out from stock                                   |
+    | **Tax**                                  | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list |
+    | **Social share**                         | Status         | The shop shows the Share button on every product page                 |
 
 - The **Tags** list is read from a file the admin ships (`public/assets/data/tag.json`), not from the database, and a product stores the ids of that list as text. Tags are not sent to the search index, and the shop does not show them.

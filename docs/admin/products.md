@@ -309,7 +309,7 @@ Go Live is one check, run by the form's button, the list's switch and the bulk a
 | A colour for each value of a colour look; a picture for each value of a picture swatch or picture chip |                |
 | Each question and answer, while the product's FAQ is switched on                                       | Every language |
 | The lead-time text, once it is written in English                                                      | Every language |
-| An add-on template, when a value needs measurements                                                    |                |
+| An add-on template that still exists, when a value needs measurements                                  |                |
 | At least one category                                                                                  |                |
 | A selling price above zero on every variant that is available                                          |                |
 | An HSN code on the product, on each variant, or on the main category                                   |                |

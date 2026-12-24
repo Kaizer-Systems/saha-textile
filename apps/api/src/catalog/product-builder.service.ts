@@ -182,6 +182,9 @@ export class ProductBuilderService {
 			// Brief 26 B8: an empty product HSN follows its main category's.
 			categoryHsn: (await this.catalog.mainCategoryOf(product))?.hsnCode ?? null,
 			hsnRates: await this.hsnRates?.ratesToday(),
+			addonTemplateFound: product.addonTemplateCode
+				? await this.catalog.hasAddonTemplate(product.addonTemplateCode)
+				: undefined,
 		});
 		return gaps;
 	}

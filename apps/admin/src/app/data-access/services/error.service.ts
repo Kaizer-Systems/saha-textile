@@ -21,6 +21,8 @@ const CODED_WORDS: Readonly<Record<string, string>> = {
 	product_hsn_no_rate: 'prod_problem_product_hsn_no_rate',
 	product_hsn_missing: 'prod_problem_product_hsn_missing',
 	product_no_price: 'prod_problem_product_no_price',
+	addon_template_in_use: 'prod_problem_addon_template_in_use',
+	addon_template_missing: 'prod_problem_addon_template_missing',
 };
 
 /** The word key of a refusal that has the same words on every screen; null for any other failure. */

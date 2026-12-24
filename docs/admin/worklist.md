@@ -74,6 +74,7 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `bank_below_zero`                                              | Accounts   | Check   | `accounts.post`                             | No (opens the bank account)                                            |
 | `reversal_waiting`                                             | Accounts   | Fix     | `accounts.post`                             | No (opens the voucher)                                                 |
 | `hsn_no_rate`                                                  | Accounts   | Fix     | `product.edit`                              | No (opens the product)                                                 |
+| `addon_template_gone`                                          | Content    | Fix     | `product.edit`                              | No (opens the product)                                                 |
 
 A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, people whose pay from before the books start is not brought in ([Employees and pay](../payroll/employees-and-pay.md#pay-from-before-the-books-start)), missing payment gateway keys for the environment, MSG91 not set up, missing PF and ESI numbers on the last payroll, the go-live question on document numbers left unanswered (it opens [Settings › Document numbering](./document-numbering.md)), the day the books start not set, or not yet confirmed by a person (it opens Settings › Company), or Tax invoices switched off in a shop that has an active GST registration (it opens Settings › Features; until it is on, no order can be invoiced or packed and the counter cannot sell).
 
@@ -87,7 +88,9 @@ A `reversal_waiting` row is a voucher whose **Reverse on** day has gone by and w
 
 An `hsn_no_rate` row is a live product with a variant sold under an HSN code that has no GST rate today, so its tax invoice can't be made: the code was changed on its category, or its rate ended. It names the code and the variant and opens the tab the code is on ([HSN and GST](./products.md#hsn-and-gst)). It goes when the code has a rate or the product is off the shop.
 
-A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock, bank, reversal, HSN and template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
+An `addon_template_gone` row is a live product with an option made to measure whose add-on template no longer exists. The shop leaves those options off the page, because there are no limits to check a measurement against. The row opens the Inventory tab, where another template is chosen, and goes once the product names one that exists.
+
+A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock, bank, reversal, HSN, measurement template and message template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
 
 ## API
 

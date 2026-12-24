@@ -5,7 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildMongoConfig } from '../src/config';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { AddonTemplateModel } from '../src/models/merchandising.model';
+import { ProductModel } from '../src/models/index';
 import { MongoAddonTemplateRepository } from '../src/repositories/addon-template.repository';
+import { MongoProductRepository } from '../src/repositories/product.repository';
+import { MongoTransactionManager, sessionFrom } from '../src/transaction-manager';
 
 /**
  * A price edit from the admin's add-on list must not replace a template's measurement fields.
@@ -70,5 +73,60 @@ describe.runIf(hasMongoEnv())('add-on template persistence (rs0)', () => {
 			['waist', 22, 48],
 			['sleeve', 4, 26],
 		]);
+	});
+
+	it('is deleted or named by a product, never both, when the two come at once (B-18)', async () => {
+		const products = new MongoProductRepository();
+		const transactions = new MongoTransactionManager();
+		const stamp = randomUUID().slice(0, 8);
+		await AddonTemplateModel.init();
+		await ProductModel.init();
+		try {
+			for (let round = 0; round < 12; round += 1) {
+				const own = `race-${stamp}-${round}`;
+				const productId = `prd-${own}`;
+				await AddonTemplateModel.create({ _id: randomUUID(), code: own, label: 'Race', priceINR: 1 });
+				await ProductModel.collection.insertOne({
+					_id: productId,
+					sku: own,
+					slug: own,
+					status: 'draft',
+					addonTemplateCode: null,
+				} as never);
+				const name = transactions.withTransaction(async () => {
+					if (!(await repo.claim(own))) return false;
+					await ProductModel.updateOne(
+						{ _id: productId },
+						{ $set: { addonTemplateCode: own } },
+						{ session: sessionFrom() },
+					).exec();
+					return true;
+				});
+				const remove = transactions.withTransaction(async () => {
+					if ((await products.usingAddonTemplate(own)).count) return false;
+					await repo.remove(own);
+					return true;
+				});
+				const [named, removed] = await Promise.all([name, remove]);
+				expect([named, removed].filter(Boolean)).toHaveLength(1);
+				expect((await repo.findByCode(own)) === null).toBe(removed);
+				expect(await products.usingAddonTemplate(own)).toEqual(
+					named ? { count: 1, skus: [own] } : { count: 0, skus: [] },
+				);
+			}
+			await ProductModel.collection.insertOne({
+				_id: `prd-gone-${stamp}`,
+				sku: `gone-${stamp}`,
+				slug: `gone-${stamp}`,
+				status: 'live',
+				addonTemplateCode: `gone-${stamp}`,
+				optionGroups: [{ terms: [{ code: 'sewn', requiresMeasurements: true }] }],
+			} as never);
+			const gone = await products.listLiveWithoutAddonTemplate(500);
+			expect(gone.filter((row) => row.sku.includes(stamp)).map((row) => row.sku)).toEqual([`gone-${stamp}`]);
+		} finally {
+			await ProductModel.deleteMany({ sku: { $regex: stamp } }).exec();
+			await AddonTemplateModel.deleteMany({ code: { $regex: stamp } }).exec();
+		}
 	});
 });

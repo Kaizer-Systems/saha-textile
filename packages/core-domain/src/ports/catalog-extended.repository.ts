@@ -353,5 +353,10 @@ export interface AddonTemplateRepository {
 	list(): Promise<AddonTemplateRow[]>;
 	findByCode(code: string): Promise<AddonTemplateRow | null>;
 	save(row: AddonTemplateRow): Promise<AddonTemplateRow>;
+	/**
+	 * Takes the template for a product about to name it, in the caller's transaction; false when it is not there. It
+	 * writes to the template, so a delete of it at the same moment runs again and finds the product.
+	 */
+	claim(code: string): Promise<boolean>;
 	remove(code: string): Promise<void>;
 }

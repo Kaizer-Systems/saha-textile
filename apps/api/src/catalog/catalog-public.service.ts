@@ -24,6 +24,7 @@ import {
 	liveRelations,
 	stepperStep,
 	type AddonTemplateRepository,
+	type AddonTemplateRow,
 	type CategoryPlacementRepository,
 	type CategoryRepository,
 	type FaqRepository,
@@ -89,6 +90,17 @@ const RELATED_MINIMUM = 6;
 const GALLERY_FRAME_ROLES = ['gallery', 'zoom', 'card'];
 /** The width chat apps and search draw a link preview at (the Link preview 1.91:1 profile's size). */
 const SHARE_WIDTH = 1200;
+
+/** The option groups without the add-on values made to measure, for a product whose measurement template is gone. */
+function withoutMeasuredOptions(groups: Product['optionGroups']): Product['optionGroups'] {
+	return groups.flatMap((group) => {
+		if (group.semanticRole !== 'named_add_on') return [group];
+		const terms = group.terms.filter((term) => !term.requiresMeasurements);
+		if (!terms.length) return [];
+		const kept = terms.some((term) => term.code === group.defaultTermCode);
+		return [{ ...group, terms, defaultTermCode: kept ? group.defaultTermCode : null }];
+	});
+}
 
 @Injectable()
 export class CatalogPublicService {
@@ -253,7 +265,13 @@ export class CatalogPublicService {
 			groups.filter((group) => group.semanticRole === 'variation_axis').map((group) => group.attributeCode),
 		);
 		const selected = read.selected ? skuView(read.selected, read.madeToOrder) : null;
-		const measurements = await this.measurementsFor(product);
+		const template =
+			product.addonTemplateCode && this.addonTemplates
+				? await this.addonTemplates.findByCode(product.addonTemplateCode)
+				: null;
+		// A template it names that is gone: no limits to hold a measurement to and no price, so its options are not offered.
+		const templateGone = !!product.addonTemplateCode && !!this.addonTemplates && !template;
+		const measurements = templateGone ? null : this.measurementsFor(product, template);
 		const title = localized(product.title);
 		const description = product.description ? localized(product.description) : '';
 		const framesOf = (row: ProductVariant): number[] =>
@@ -308,7 +326,7 @@ export class CatalogPublicService {
 			code: product.sku,
 			// A video YouTube no longer plays (weekly check) is left off the page.
 			videos: product.videos.filter((video) => !video.unavailableSince),
-			optionGroups: groups.map((group) => ({
+			optionGroups: (templateGone ? withoutMeasuredOptions(groups) : groups).map((group) => ({
 				code: group.attributeCode,
 				label: localized(group.label),
 				role: group.semanticRole,
@@ -388,11 +406,7 @@ export class CatalogPublicService {
 		return retired ? { slug: retired.slug, title: localized(retired.title), page: null } : null;
 	}
 
-	private async measurementsFor(product: Product) {
-		const template =
-			product.addonTemplateCode && this.addonTemplates
-				? await this.addonTemplates.findByCode(product.addonTemplateCode)
-				: null;
+	private measurementsFor(product: Product, template: AddonTemplateRow | null) {
 		if (template && template.fields.length > 0) {
 			return {
 				templateCode: template.code,

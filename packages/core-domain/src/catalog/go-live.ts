@@ -22,6 +22,8 @@ export interface GoLiveInput {
 	categoryHsn?: string | null;
 	/** The GST rates of the day. Given, a code with no rate at a variant's price is a gap that names the variant. */
 	hsnRates?: HsnRatesOnDay | null;
+	/** The add-on template the product names is still there. Left out, it isn't checked. */
+	addonTemplateFound?: boolean;
 	/** The product's own FAQ questions, checked only while its FAQ is switched on. */
 	faq?: readonly { question: Readonly<Record<string, string>>; answer: Readonly<Record<string, string>> }[];
 }
@@ -59,6 +61,7 @@ export function goLiveGaps({
 	faq = [],
 	categoryHsn,
 	hsnRates,
+	addonTemplateFound = true,
 }: GoLiveInput): GoLiveGap[] {
 	const gaps: GoLiveGap[] = [
 		...text('title', product.title, locales),
@@ -92,7 +95,9 @@ export function goLiveGaps({
 	const leadTime = product.estimatedDeliveryText;
 	if (leadTime && filled(leadTime['en'])) gaps.push(...text('lead_time', leadTime, locales));
 	const measures = product.optionGroups.some((group) => group.terms.some((term) => term.requiresMeasurements));
-	if (measures && !product.addonTemplateCode) gaps.push({ field: 'addon_template', locale: null });
+	// One named but deleted has no limits left to measure against.
+	if (measures && !(product.addonTemplateCode && addonTemplateFound))
+		gaps.push({ field: 'addon_template', locale: null });
 	if (!product.categoryIds.length) gaps.push({ field: 'category', locale: null });
 	// A bundle has no price of its own: its pieces are priced, and its own checks run in the builder (V2, V4).
 	const priced =

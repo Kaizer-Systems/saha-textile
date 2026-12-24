@@ -60,6 +60,10 @@ export interface ProductRepository {
 	listWithVideos(): Promise<Product[]>;
 	/** Every product, any status, whose main (first) category is this one (F03 HSN refill, PD3). */
 	listByMainCategory(categoryId: string): Promise<Product[]>;
+	/** How many products take their measurements from an add-on template, drafts included, and the first few SKUs. */
+	usingAddonTemplate(code: string): Promise<{ count: number; skus: string[] }>;
+	/** Live products with a made-to-measure option whose add-on template is gone, up to `limit`. */
+	listLiveWithoutAddonTemplate(limit: number): Promise<Product[]>;
 	/** The HSN codes live products hold themselves, and those any variant holds of its own, each once. */
 	liveHsnCodes(): Promise<string[]>;
 	/**

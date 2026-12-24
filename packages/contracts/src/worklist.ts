@@ -56,6 +56,8 @@ export const WorklistKind = z.enum([
 	'reversal_waiting',
 	// A live product whose HSN gives no GST rate today: it would sell, and its tax invoice could not be made.
 	'hsn_no_rate',
+	// A live product whose measurement template was deleted: its made-to-measure options are off the shop.
+	'addon_template_gone',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

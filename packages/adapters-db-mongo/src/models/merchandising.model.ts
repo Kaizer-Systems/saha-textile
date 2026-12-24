@@ -156,6 +156,8 @@ export interface AddonTemplateDoc {
 	priceINR: number;
 	fields?: unknown[];
 	sizeGuide?: Array<{ size: string; values: Record<string, number> }>;
+	/** Raised by each product save that names the template, so such a save and a delete never pass each other. */
+	claims?: number;
 }
 
 const AddonTemplateSchema = new Schema<AddonTemplateDoc>(
@@ -166,6 +168,7 @@ const AddonTemplateSchema = new Schema<AddonTemplateDoc>(
 		priceINR: { type: Number, required: true },
 		fields: { type: [Schema.Types.Mixed], default: [] },
 		sizeGuide: { type: [Schema.Types.Mixed], default: [] },
+		claims: { type: Number },
 	},
 	{ collection: 'addonTemplates', timestamps: true },
 );

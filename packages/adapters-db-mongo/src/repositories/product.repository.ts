@@ -10,6 +10,7 @@ import {
 
 import { toProduct } from '../mappers';
 import { type ProductDoc, ProductModel, ProductVariantModel } from '../models/index';
+import { AddonTemplateModel } from '../models/merchandising.model';
 import { sessionFrom } from '../transaction-manager';
 
 function escapeRegex(input: string): string {
@@ -124,6 +125,33 @@ export class MongoProductRepository implements ProductRepository {
 
 	async listByMainCategory(categoryId: string): Promise<Product[]> {
 		const docs = await ProductModel.find({ 'categoryIds.0': categoryId }).lean<ProductDoc[]>().exec();
+		return docs.map(toProduct);
+	}
+
+	async usingAddonTemplate(code: string): Promise<{ count: number; skus: string[] }> {
+		const using = { addonTemplateCode: code, status: { $ne: 'discontinued' } };
+		const session = sessionFrom() ?? null;
+		const count = await ProductModel.countDocuments(using).session(session).exec();
+		const first = await ProductModel.find(using, { sku: 1 })
+			.sort({ _id: 1 })
+			.limit(4)
+			.session(session)
+			.lean<Array<{ sku: string }>>()
+			.exec();
+		return { count, skus: first.map((row) => row.sku) };
+	}
+
+	async listLiveWithoutAddonTemplate(limit: number): Promise<Product[]> {
+		const there = await AddonTemplateModel.distinct('code').exec();
+		const docs = await ProductModel.find({
+			...statusClause('public'),
+			addonTemplateCode: { $type: 'string', $nin: there },
+			'optionGroups.terms.requiresMeasurements': true,
+		})
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<ProductDoc[]>()
+			.exec();
 		return docs.map(toProduct);
 	}
 

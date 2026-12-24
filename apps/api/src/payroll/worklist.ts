@@ -36,6 +36,7 @@ import {
 	type LocationRepository,
 	type LocationUsePort,
 	type PayrollRunRepository,
+	type ProductRepository,
 } from '@saha-textile/core-domain';
 
 import { TemplateInstallsService } from '../accounts-templates/template-installs.service';
@@ -51,6 +52,7 @@ import {
 	LOCATION_REPOSITORY,
 	LOCATION_USE,
 	PAYROLL_RUN_REPOSITORY,
+	PRODUCT_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
@@ -193,6 +195,9 @@ export class WorklistService {
 		private readonly ledger: Pick<LedgerService, 'reversalsWaiting'> | null = null,
 		/** Live products whose HSN gives no GST rate today. Not optional where the app wires it. */
 		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'liveWithoutRate'> | null = null,
+		/** Live products whose measurement template is gone. Not optional where the app wires it. */
+		@Inject(PRODUCT_REPOSITORY)
+		private readonly products: Pick<ProductRepository, 'listLiveWithoutAddonTemplate'> | null = null,
 	) {}
 
 	/**
@@ -302,6 +307,22 @@ export class WorklistService {
 			askedBy: null,
 			since: product.lifecycle.liveAt ?? now.toISOString(),
 			open: { path: ['/product/edit', product.id], query: { tab: onVariant ? 'inventory' : 'setup' } },
+			answerable: false,
+		}));
+	}
+
+	/** Live products whose measurement template was deleted, opened at the field that chooses another. */
+	private async templateGoneRows(now: Date): Promise<WorklistRow[]> {
+		const gone = (await this.products?.listLiveWithoutAddonTemplate(WorklistService.SHORT_ROWS)) ?? [];
+		return gone.map((product) => ({
+			id: `addon_template_gone:${product.id}`,
+			kind: 'addon_template_gone',
+			needs: 'fix',
+			area: 'content',
+			params: { title: product.title.en, sku: product.sku, template: product.addonTemplateCode ?? '' },
+			askedBy: null,
+			since: product.lifecycle.liveAt ?? now.toISOString(),
+			open: { path: ['/product/edit', product.id], query: { tab: 'inventory' } },
 			answerable: false,
 		}));
 	}
@@ -514,6 +535,13 @@ export class WorklistService {
 			out.push(
 				...(await this.unratedRows(now).catch((error: unknown) => {
 					this.logger.warn(`Product rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('product.edit') && this.products)
+			out.push(
+				...(await this.templateGoneRows(now).catch((error: unknown) => {
+					this.logger.warn(`Measurement template rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

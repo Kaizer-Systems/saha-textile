@@ -1,4 +1,12 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	Logger,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	AdminProductDetail,
 	AdminProductList,
@@ -784,6 +792,17 @@ export class CatalogService {
 				},
 			);
 		await this.inTransaction(async () => {
+			// A template named now is held first, so it can't be deleted in the same moment. One already gone stays savable.
+			const template = next.addonTemplateCode;
+			if (
+				template &&
+				template !== product.addonTemplateCode &&
+				this.addons &&
+				!(await this.addons.claim(template))
+			)
+				throw new BadRequestException(
+					codedRefusal('addon_template_missing', 'That add-on template was deleted', 'addonTemplateCode'),
+				);
 			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
 			await this.products.save(next);
 			for (const row of nextRows) await this.variants.save(row);
@@ -1083,9 +1102,31 @@ export class CatalogService {
 		return saved;
 	}
 
+	/** Whether an add-on template is still there: a product whose template is gone can't go live. */
+	async hasAddonTemplate(code: string): Promise<boolean> {
+		return !this.addons || !!(await this.addons.findByCode(code));
+	}
+
 	async removeAddonTemplate(code: string, actorUserId: string | null = null): Promise<void> {
-		if (!this.addons) throw new NotFoundException('Add-on templates are unavailable');
-		await this.addons.remove(code);
+		const addons = this.addons;
+		if (!addons) throw new NotFoundException('Add-on templates are unavailable');
+		// Counted and deleted in one transaction, so a product saved with it at the same moment is seen (`claim`).
+		await this.inTransaction(async () => {
+			const using = await this.products.usingAddonTemplate(code);
+			if (using.count)
+				throw new ConflictException(
+					codedRefusal(
+						'addon_template_in_use',
+						`${using.count} products use it: ${namedSkus(using.skus)}`,
+						'code',
+						{
+							count: using.count,
+							sku: using.skus.slice(0, 3).join(', '),
+						},
+					),
+				);
+			await addons.remove(code);
+		});
 		await this.record(actorUserId, 'catalog.addon-template.remove', code, { code });
 	}
 

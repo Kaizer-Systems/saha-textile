@@ -83,6 +83,8 @@ The list shows **Name**, **Code** and **Price**, with search, and the row action
 - **Add Measurement** adds a field. Each field has a label per language (the English label makes its code), a unit (inches or centimetres), **Min**, **Max** and **Step**. An empty range allows any value. A range must have **Min** below **Max** and divide evenly by the step.
 - **Size guide**: rows of a **Size** and a value for each measurement. It is written once and shown on every product that uses the template. Leaving it empty hides the link on the product page.
 
+A template that a product uses can't be deleted (`409 addon_template_in_use`, with how many products and the first SKUs); drafts count, a discontinued product does not. Give those products another template first. The count and the delete are one transaction, and a product's save that newly names a template holds it in its own, so neither passes the other; a save that names a template already deleted is refused (`400 addon_template_missing`). Should a product still name a template that is gone, Go Live refuses it, the shop leaves its made-to-measure options off the page, and the [Worklist](./worklist.md) lists it while it is live.
+
 A product points at its template with `addonTemplateCode`. The customer's measurements are saved on the cart line.
 
 | Method and path                               | Permission                         |

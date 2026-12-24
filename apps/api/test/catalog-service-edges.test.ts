@@ -106,6 +106,7 @@ const build = (options: Options = {}) => {
 		findBySlug: vi.fn(async (slug: string) => (row && slug === row.slug ? row : (options.taken ?? null))),
 		list: vi.fn(async () => ({ items: row ? [row] : [], total: row ? 1 : 0, page: 1, pageSize: 20 })),
 		save: vi.fn(async (saved: unknown) => saved),
+		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
 		tree: vi.fn(async () => TREE as unknown[]),
@@ -810,6 +811,18 @@ describe('add-on templates', () => {
 		await service.removeAddonTemplate('fall');
 		expect(addons.remove).toHaveBeenCalledWith('fall');
 		expect(actions(audit)).toEqual(['catalog.addon-template.save', 'catalog.addon-template.remove']);
+	});
+
+	it('keeps a template that products still use, and says how many (B-18)', async () => {
+		const { service, audit, addons, products } = build();
+		products.usingAddonTemplate.mockResolvedValue({ count: 5, skus: ['A', 'B', 'C', 'D'] });
+		await expect(service.removeAddonTemplate('blouse')).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'addon_template_in_use', path: 'code', params: { count: 5, sku: 'A, B, C' } }],
+			},
+		});
+		expect(addons.remove).not.toHaveBeenCalled();
+		expect(actions(audit)).toEqual([]);
 	});
 
 	it('answers nothing, or refuses, with no store', async () => {

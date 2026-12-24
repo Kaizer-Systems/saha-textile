@@ -56,6 +56,8 @@ const advance = (id: string, amountINR: number, status: PaymentVoucher['status']
 		against: { kind: 'supplierAdvance', id: 'sup_ship', number: `PV/${id}`, detail: 'advance' },
 	}) as unknown as PaymentVoucher;
 
+type PrepaidUse = NonNullable<Supplier['prepaidUses']>[number];
+
 function setup(
 	options: {
 		suppliers?: Record<string, Supplier>;
@@ -65,12 +67,13 @@ function setup(
 		noLocation?: boolean;
 	} = {},
 ) {
-	const saved: Supplier[] = [];
+	const uses: PrepaidUse[] = [];
 	const suppliers = {
 		findById: vi.fn(
 			async (id: string) => (options.suppliers ?? { sup_ship: SHIPROCKET, sup_msg: MSG91 })[id] ?? null,
 		),
-		save: vi.fn(async (supplier: Supplier) => void saved.push(supplier)),
+		claimPrepayments: vi.fn(async () => undefined),
+		addPrepaidUse: vi.fn(async (_id: string, use: PrepaidUse) => void uses.push(use)),
 	};
 	const bills = {
 		list: vi.fn(async () => options.bills ?? []),
@@ -78,6 +81,7 @@ function setup(
 		save: vi.fn(async (next: ExpenseBill, _expected: number, _context?: unknown) => next),
 	};
 	const vouchers = {
+		get: vi.fn(async (id: string) => (options.vouchers ?? []).find((v) => v.id === id) ?? null),
 		insert: vi.fn(async () => undefined),
 		forSupplier: vi.fn(async () => options.vouchers ?? []),
 	};
@@ -92,7 +96,13 @@ function setup(
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 		chart: async () => options.chart ?? CHART,
 	};
-	const numbers = { issue: vi.fn(async () => 'PV/26-27/000020') };
+	const numbers = {
+		issueMoney: vi.fn(async () => ({
+			number: 'PV/26-27/000020',
+			paper: 'supplierPayment',
+			gstRegistrationId: null,
+		})),
+	};
 	const transactions = { withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) };
 	const log = { append: vi.fn(async () => undefined) };
 	const service = payingCash(
@@ -107,16 +117,17 @@ function setup(
 			log as never,
 		),
 	);
-	return { service, suppliers, bills, vouchers, ledger, log, saved };
+	return { service, suppliers, bills, vouchers, ledger, log, uses };
 }
 
-const principal = { userId: 'adm_1' } as never;
+const principal = { userId: 'adm_1', permissions: [] } as never;
 const pay = {
 	amountINR: 20_000,
 	paidOn: '2026-11-02',
 	mode: 'upi' as const,
 	reference: 'UTR9',
 	paidFromLedgerId: null,
+	requestKey: 'advance-1',
 };
 
 describe('the supplier page’s money paid before their bills', () => {
@@ -221,6 +232,30 @@ describe('Pay in advance', () => {
 		expect([cash.payeeAddress, cash.paidFromLedgerId, cash.createdBy]).toEqual(['', null, null]);
 	});
 
+	it('answers the same form sent again with the first voucher, and refuses it with other details', async () => {
+		const first = {
+			...advance('pv_advance-1', 20_000),
+			supplierId: 'sup_ship',
+			mode: 'upi',
+			reference: 'UTR9',
+			paidFromLedgerId: 'led_hdfc',
+		} as PaymentVoucher;
+		const { service, ledger, vouchers, suppliers, log } = setup({ vouchers: [first] });
+		const again = (over: Partial<typeof pay> = {}, from: { id: string } | { role: string } = { id: 'led_hdfc' }) =>
+			service.payAdvance('sup_ship', { ...pay, ...over }, from, principal, NOW);
+		expect(await again()).toBe(first);
+		expect(suppliers.claimPrepayments).toHaveBeenCalledWith('sup_ship', {});
+		for (const changed of [
+			again({ amountINR: 25_000 }),
+			again({ paidOn: '2026-11-03' }),
+			again({ reference: null as never }),
+			again({}, { role: 'cash' }),
+			service.payAdvance('sup_msg', pay, { id: 'led_hdfc' }, principal, NOW),
+		])
+			await expect(changed).rejects.toThrow('supplier_advance_already_booked');
+		expect([ledger.post, vouchers.insert, log.append].map((made) => made.mock.calls.length)).toEqual([0, 0, 0]);
+	});
+
 	it('refuses a payment dated ahead, an unknown supplier, and books with no stock location', async () => {
 		await expect(
 			setup().service.payAdvance('sup_ship', { ...pay, paidOn: '2026-12-01' }, { role: 'cash' }, principal, NOW),
@@ -317,10 +352,10 @@ describe('Used this month', () => {
 	};
 
 	it('moves what was used to the supplier’s expense ledger and keeps the use on the supplier', async () => {
-		const { service, ledger, saved, log } = setup(recharge);
+		const { service, ledger, uses, log } = setup(recharge);
 		const view = await service.useUp(
 			'sup_msg',
-			{ amountINR: 3_250, date: '2026-11-30', note: 'Nov' },
+			{ amountINR: 3_250, date: '2026-11-30', note: 'Nov', requestKey: 'november-1' },
 			principal,
 			NOW,
 		);
@@ -332,9 +367,9 @@ describe('Used this month', () => {
 			],
 			source: { type: 'prepaidUse' },
 		});
-		expect(saved[0]?.prepaidUses?.map((u) => [u.amountINR, u.journalVoucherId])).toEqual([
-			[1_000, 'jv_old'],
-			[3_250, 'jv_1'],
+		// Added beside the uses already there, never the supplier saved whole.
+		expect(uses).toEqual([
+			{ id: 'ppu_november-1', date: '2026-11-30', amountINR: 3_250, note: 'Nov', journalVoucherId: 'jv_1' },
 		]);
 		expect(log.append).toHaveBeenCalledWith('adm_1', 'supplier.prepaidUse', 'supplier', 'sup_msg', [], {
 			amountINR: 3_250,
@@ -342,13 +377,43 @@ describe('Used this month', () => {
 		expect(view.prepaidLedgerId).toBe('led_prepaid');
 		// No note, no prepaid uses before, and nobody signed in.
 		const fresh = setup({ ...recharge, suppliers: { sup_msg: { ...MSG91, prepaidUses: undefined } as Supplier } });
-		await fresh.service.useUp('sup_msg', { amountINR: 1, date: '2026-11-30', note: '' }, undefined, NOW);
+		await fresh.service.useUp(
+			'sup_msg',
+			{ amountINR: 1, date: '2026-11-30', note: '', requestKey: 'november-2' },
+			undefined,
+			NOW,
+		);
 		expect(fresh.ledger.post.mock.calls[0]?.[0]).toMatchObject({ narration: 'Used this month · MSG91' });
-		expect(fresh.saved[0]?.prepaidUses).toHaveLength(1);
+		expect(fresh.uses).toHaveLength(1);
+	});
+
+	it('books one use for one form sent twice, and refuses it with other details', async () => {
+		const booked = {
+			id: 'ppu_november-1',
+			date: '2026-11-30',
+			amountINR: 100,
+			note: 'Nov',
+			journalVoucherId: 'jv',
+		};
+		const { service, ledger, uses } = setup({
+			...recharge,
+			suppliers: { sup_msg: { ...MSG91, prepaidUses: [booked] } as Supplier },
+		});
+		const again = (over: Partial<typeof booked> = {}) =>
+			service.useUp(
+				'sup_msg',
+				{ amountINR: 100, date: '2026-11-30', note: 'Nov', requestKey: 'november-1', ...over },
+				principal,
+				NOW,
+			);
+		expect((await again()).used).toEqual([booked]);
+		for (const changed of [{ amountINR: 90 }, { date: '2026-11-29' }, { note: '' }])
+			await expect(again(changed)).rejects.toThrow('supplier_prepaid_already_used');
+		expect([ledger.post.mock.calls.length, uses.length]).toEqual([0, 0]);
 	});
 
 	it('refuses a supplier not billed at recharge, a day ahead, or more than is still prepaid', async () => {
-		const use = { amountINR: 100, date: '2026-11-30', note: '' };
+		const use = { amountINR: 100, date: '2026-11-30', note: '', requestKey: 'november-3' };
 		await expect(setup(recharge).service.useUp('sup_ship', use, principal, NOW)).rejects.toThrow(
 			'supplier_not_prepaid',
 		);
@@ -378,7 +443,7 @@ describe('the supplier prepayment routes', () => {
 		expect(await routes.view('sup_ship')).toBe('view');
 		expect(await routes.advance('sup_ship', pay, principal)).toBe('paid');
 		expect(prepayments.payAdvance).toHaveBeenCalledWith('sup_ship', pay, { id: 'led_hdfc' }, principal);
-		const use = { amountINR: 1, date: '2026-11-30', note: '' };
+		const use = { amountINR: 1, date: '2026-11-30', note: '', requestKey: 'november-4' };
 		expect(await routes.useUp('sup_msg', use, principal)).toBe('used');
 		expect(prepayments.useUp).toHaveBeenCalledWith('sup_msg', use, principal);
 		expect(Reflect.getMetadata('path', SupplierPrepaymentsController)).toBe('admin/suppliers');

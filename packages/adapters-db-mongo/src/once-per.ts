@@ -150,6 +150,7 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	// back with a credit note), `fixedAssetCorrection:<id>` (entered by mistake)
 	// and `depreciation:<month>`, then `depreciation:<month>:<run>` (that month posted again after Undo this month).
 	// `bankTransfer:btr_<form key>`: money moved between two banks, by the key the pop-up made when it opened (`FormKey`).
+	// `paymentVoucher:pv_<form key>` and `prepaidUse:ppu_<form key>`: a supplier paid in advance, and "Used this month".
 	{
 		rule: 'one journal voucher per idempotency key',
 		collection: COLLECTION_NAMES.JournalVoucher,

@@ -70,6 +70,7 @@ function setup(
 	const log = vi.fn(async () => undefined);
 	const post = vi.fn(async () => ({ id: `jv_${++n}` }));
 	const suppliers = {
+		claimPrepayments: async () => undefined,
 		findById: async (id: string) =>
 			({
 				sup_bose: supplier('sup_bose'),

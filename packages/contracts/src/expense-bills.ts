@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { BOOKS_INR_MAX, EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
+import { BOOKS_INR_MAX, EnteredINR, FormKey, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { DocumentUndo, DocumentUndone, VoucherAttachment } from './ledger';
 import { IsoDate } from './purchasing';
 import { RcmChoice, RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
@@ -274,7 +274,10 @@ export const ExpenseBillSetOffWrite = z.object({
 export type ExpenseBillSetOffWrite = z.infer<typeof ExpenseBillSetOffWrite>;
 
 /** H3: money paid to a supplier before their bill (a recharge held as an advance): a payment voucher to the advance. */
-export const SupplierAdvanceWrite = SelfInvoicePayWrite.omit({ version: true, tds: true });
+export const SupplierAdvanceWrite = SelfInvoicePayWrite.omit({ version: true, tds: true }).extend({
+	/** Made when the form opens and sent with every press: the advance is paid once. */
+	requestKey: FormKey,
+});
 export type SupplierAdvanceWrite = z.infer<typeof SupplierAdvanceWrite>;
 
 /** H3: "Used this month": what of a prepaid recharge was used, moved to the supplier's expense ledger. */
@@ -282,6 +285,8 @@ export const PrepaidUseWrite = z.object({
 	amountINR: EnteredINR.positive().max(BOOKS_INR_MAX),
 	date: IsoDate,
 	note: z.string().trim().max(200).default(''),
+	/** Made when the form opens and sent with every press: the use is booked once. */
+	requestKey: FormKey,
 });
 export type PrepaidUseWrite = z.infer<typeof PrepaidUseWrite>;
 

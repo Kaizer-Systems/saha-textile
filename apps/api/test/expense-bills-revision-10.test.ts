@@ -109,7 +109,10 @@ function build(
 	};
 	const service = new ExpenseBillsService(
 		bills as never,
-		{ findById: async (id: string) => (id === 'sup_msg' ? (options.supplier ?? SUPPLIER) : null) } as never,
+		{
+			findById: async (id: string) => (id === 'sup_msg' ? (options.supplier ?? SUPPLIER) : null),
+			claimPrepayments: async () => undefined,
+		} as never,
 		{ list: async () => LOCATIONS } as never,
 		{ listRegistrations: async () => REGISTRATIONS } as never,
 		ledger as never,

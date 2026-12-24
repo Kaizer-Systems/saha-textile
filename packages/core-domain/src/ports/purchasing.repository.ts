@@ -113,7 +113,21 @@ export interface SupplierRepository {
 	 */
 	hasDocuments(id: string): Promise<boolean>;
 	/** Raises `GstinTakenError` when another party holds the GSTIN (the index decides between two saves at once). */
+	/** Never writes `prepaidUses`: a form open since before a use would put the old list back (`addPrepaidUse`). */
 	save(supplier: Supplier, context?: TransactionContext): Promise<void>;
+	/**
+	 * Takes the supplier's money paid ahead (advances, prepaid recharges) for this transaction: a write on the one record
+	 * every use of it shares. A second transaction doing the same waits, starts again and reads what the first one left,
+	 * so what is held is read after this, never before.
+	 */
+	claimPrepayments(id: string, context: TransactionContext): Promise<void>;
+	/** Adds one use of a prepaid recharge to the supplier, beside whatever else is saved on the record. */
+	addPrepaidUse(
+		id: string,
+		use: NonNullable<Supplier['prepaidUses']>[number],
+		at: string,
+		context: TransactionContext,
+	): Promise<void>;
 	/** Soft delete: the record stays for history and audit, hidden from lists and pickers. */
 	softDelete(id: string, actorId: string | null, at: string): Promise<void>;
 	countActive(): Promise<{ all: number; inactive: number }>;

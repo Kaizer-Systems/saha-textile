@@ -345,7 +345,7 @@ export class MongoSupplierRepository implements SupplierRepository {
 	}
 
 	async save(supplier: Supplier, context?: TransactionContext): Promise<void> {
-		const { _id, ...rest } = toDoc(supplier);
+		const { _id, prepaidUses: _uses, ...rest } = toDoc(supplier) as AggregateDoc & { prepaidUses?: unknown };
 		try {
 			await SupplierModel.updateOne(
 				{ _id },
@@ -357,6 +357,27 @@ export class MongoSupplierRepository implements SupplierRepository {
 			if (isGstinClash(error)) throw new GstinTakenError(supplier.gstin);
 			throw error;
 		}
+	}
+
+	async claimPrepayments(id: string, context: TransactionContext): Promise<void> {
+		await SupplierModel.updateOne(
+			{ _id: id },
+			{ $inc: { prepaymentsRevision: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	async addPrepaidUse(
+		id: string,
+		use: NonNullable<Supplier['prepaidUses']>[number],
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		await SupplierModel.updateOne(
+			{ _id: id },
+			{ $push: { prepaidUses: use }, $set: { updatedAt: at } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async softDelete(id: string, actorId: string | null, at: string): Promise<void> {

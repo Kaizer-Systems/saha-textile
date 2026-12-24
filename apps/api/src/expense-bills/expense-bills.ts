@@ -82,6 +82,7 @@ import {
 	type PaymentVoucherRepository,
 	type SelfInvoiceRepository,
 	type SupplierRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 	rateNotInForce,
 	rateNotInForceWords,
@@ -155,7 +156,8 @@ export const expenseLedgers = (chart: ChartOfAccounts) => {
 export class ExpenseBillsService {
 	constructor(
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: ExpenseBillRepository,
-		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
+		@Inject(SUPPLIER_REPOSITORY)
+		private readonly suppliers: Pick<SupplierRepository, 'findById' | 'claimPrepayments'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
 		@Inject(LedgerService)
@@ -618,11 +620,13 @@ export class ExpenseBillsService {
 
 	/**
 	 * H3: cancelling a bill, or their credit note on it (`taking`), takes back what it put into Prepaid expenses; refused
-	 * when the supplier's uses ("Used this month") would then be more than its recharges hold.
+	 * when the supplier's uses ("Used this month") would then be more than its recharges hold. Read in the transaction that
+	 * takes it back, after the claim every use of the supplier's money takes, so a use at the same moment is counted.
 	 */
 	private async prepaidStaysCovered(
 		bill: ExpenseBill,
-		taking: readonly { line: number; taxableINR: number }[] | null = null,
+		taking: readonly { line: number; taxableINR: number }[] | null,
+		context: TransactionContext,
 	): Promise<void> {
 		const [prepaid] = prepaidLedgers(await this.ledger.chart());
 		if (!prepaid) return;
@@ -631,6 +635,7 @@ export class ExpenseBillsService {
 			? prepaidPut([{ ...bill, creditNotes: [...(bill.creditNotes ?? []), { lines: taking }] }], prepaid.id)
 			: 0;
 		if (before - after < 0.005) return;
+		await this.suppliers.claimPrepayments(bill.supplierId, context);
 		const [supplier, posted] = await Promise.all([
 			this.suppliers.findById(bill.supplierId),
 			this.bills.list({ supplierId: bill.supplierId, status: 'posted' }),
@@ -650,8 +655,6 @@ export class ExpenseBillsService {
 		if (bill.paidINR > 0.005) throw refuse('expense_bill_paid');
 		// H4: a bill a credit note was recorded on keeps it; it can't be cancelled under it.
 		if (bill.creditNotes?.length) throw refuse('expense_bill_has_credit_notes');
-		// H3: a recharge whose credits were moved out as used can't be taken out from under those uses.
-		if (bill.status === 'posted') await this.prepaidStaysCovered(bill);
 		const by = principal?.userId ?? null;
 		// A-03: a self-invoice's tax in a return already filed is never taken back out of it; nor is its bill then.
 		const taxKey = bill.reverseChargeRule && bill.selfInvoiceId ? `selfInvoice:${bill.selfInvoiceId}` : null;
@@ -660,6 +663,8 @@ export class ExpenseBillsService {
 		// Its tax may count in an earlier month than its voucher's, when the bill was paid first (NB-09).
 		if (taxKey && (await this.taxDays.inFiledReturn(bill))) throw refuse('expense_bill_self_invoice_filed');
 		return this.transactions.withTransaction(async (context) => {
+			// H3: a recharge whose credits were moved out as used can't be taken out from under those uses.
+			if (bill.status === 'posted') await this.prepaidStaysCovered(bill, null, context);
 			// A-19: the equipment it put in the asset register leaves with it, while nothing is charged or sold; else
 			// the bill stays and the refusal names the asset, whose own page corrects it.
 			if (bill.assets?.length) {
@@ -1120,8 +1125,6 @@ export class ExpenseBillsService {
 		if (write.date < bill.billDate) throw refuse('expense_bill_note_before_bill');
 		const lines = creditNoteLines(bill.lines, bill.creditNotes ?? [], write.lines);
 		if (typeof lines === 'string') throw refuse(lines);
-		// H3: a note on a recharge line takes it back out of Prepaid expenses, never from under what was used.
-		await this.prepaidStaysCovered(bill, write.lines);
 		const totals = expenseBillTotals(lines, bill.interState);
 		const by = principal?.userId ?? null;
 		const noteId = `ebcn_${randomUUID()}`;
@@ -1143,6 +1146,8 @@ export class ExpenseBillsService {
 		});
 		await this.register.refuseIfSeen(noteKeys, null);
 		const noting = this.transactions.withTransaction(async (context) => {
+			// H3: a note on a recharge line takes it back out of Prepaid expenses, never from under what was used.
+			await this.prepaidStaysCovered(bill, write.lines, context);
 			await this.register.hold(noteHolder, noteKeys, context, now);
 			const posted = await this.ledger.post(
 				{

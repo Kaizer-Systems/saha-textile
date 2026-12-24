@@ -174,6 +174,9 @@ const KNOWN = new Set([
 	'expense_bill_advance_short',
 	'supplier_not_prepaid',
 	'supplier_prepaid_short',
+	// The form's key already booked an advance or a use with other details.
+	'supplier_advance_already_booked',
+	'supplier_prepaid_already_used',
 	// H4.
 	'expense_bill_note_reverse_charge',
 	'expense_bill_note_before_bill',
@@ -203,7 +206,11 @@ export function expenseBillProblemKey(
 	message: string,
 	values: Readonly<Record<string, string | number>> = {},
 ): { key: string; params: Record<string, string> } | null {
-	if (KNOWN.has(message)) return { key: `eb_problem_${message}`, params: {} };
+	if (KNOWN.has(message))
+		return {
+			key: `eb_problem_${message}`,
+			params: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, String(value)])),
+		};
 	// The supplier bill (or their credit note) is already in the books as another document, named in the words.
 	return billSeenKey(message) ?? booksRefusalKey(message, values);
 }

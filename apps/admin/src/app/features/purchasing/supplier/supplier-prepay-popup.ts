@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -213,6 +213,8 @@ export class SupplierPrepayPopup {
 	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
+	/** This form's own key, sent with every press: the money moves once. */
+	private readonly key = requestKey('supplier-prepay');
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 
@@ -254,6 +256,7 @@ export class SupplierPrepayPopup {
 									reference: this.reference().trim() || null,
 									paidFromLedgerId: this.choosesFrom() ? this.from() : null,
 									cashOverLimit,
+									requestKey: this.key,
 								}),
 							),
 						)()
@@ -262,6 +265,7 @@ export class SupplierPrepayPopup {
 								amountINR: value,
 								date: this.date(),
 								note: this.note().trim(),
+								requestKey: this.key,
 							}),
 						);
 			this.modal.close(done);

@@ -146,7 +146,20 @@ the set-offs, what is still prepaid (the supplier's posted lines on Prepaid expe
 `POST /admin/suppliers/:id/advances`, `POST /admin/expense-bills/:id/set-off` and
 `POST /admin/suppliers/:id/prepaid-use` post them (`accounts.edit`), each refused in a locked month and written to the
 edit log. An advance's payment voucher can be cancelled only while nothing of it was set against a bill
-(`payment_voucher_advance_used`). Advances to suppliers, Prepaid expenses and TDS receivable come with the shared chart's
+(`payment_voucher_advance_used`).
+
+**One use at a time.** Every step that uses a supplier's money paid ahead (a bill set against the advance, **Used this
+month**, an advance cancelled, a recharge bill cancelled or credited) first takes the supplier's record for its own
+transaction (`SupplierRepository.claimPrepayments`) and only then reads what is held. Two at the same moment are taken
+one after the other, so the same money is never used twice: the second is refused with `expense_bill_advance_short`,
+`supplier_prepaid_short`, `payment_voucher_advance_used` or `expense_bill_prepaid_used`.
+
+**One form, one payment.** **Pay in advance** and **Used this month** send the key their pop-up made when it opened
+(`requestKey`). A double press, or a retry after an answer that never came, is answered with the first one's result; the
+same key with other details is refused, naming what is already booked (`supplier_advance_already_booked`,
+`supplier_prepaid_already_used`).
+
+Advances to suppliers, Prepaid expenses and TDS receivable come with the shared chart's
 version 10 (Loans and advances); books on an earlier version make them at first use.
 
 ## Their credit and debit notes

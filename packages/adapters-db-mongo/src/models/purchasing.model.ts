@@ -40,6 +40,8 @@ const SupplierSchema = new Schema<AggregateDoc>(
 		contacts: { type: Schema.Types.Mixed },
 		setOff: { type: Schema.Types.Mixed },
 		businessRevision: { type: Number },
+		/** Counted up by every step that uses the supplier's money paid ahead, so two at once are taken in turn. */
+		prepaymentsRevision: { type: Number },
 		/** The registered address (line, city, PIN); declared so the Suppliers search can match the city. */
 		address: { type: Schema.Types.Mixed },
 		/* The supplier's own fields: declared because the Suppliers list and the "to complete" list filter on their

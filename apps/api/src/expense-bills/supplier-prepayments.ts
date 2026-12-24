@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	PaymentVoucher,
@@ -25,6 +23,7 @@ import {
 	type PaymentVoucherRepository,
 	roundMoney,
 	type SupplierRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -44,6 +43,9 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { BillTaxDay } from '../self-invoices/reverse-charge-tax-day';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+/** The form's key already booked something else: the person changed the form after an answer that never came. */
+const bookedAlready = (code: string, params: Record<string, string | number>) =>
+	new ConflictException(accountsRefusal(code, params));
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
 
@@ -60,10 +62,11 @@ export const PREPAID_EXPENSES = ['prepaid_expenses', 'Prepaid expenses', 'loans_
 @Injectable()
 export class SupplierPrepaymentsService {
 	constructor(
-		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById' | 'save'>,
+		@Inject(SUPPLIER_REPOSITORY)
+		private readonly suppliers: Pick<SupplierRepository, 'findById' | 'claimPrepayments' | 'addPrepaidUse'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: Pick<ExpenseBillRepository, 'list' | 'get' | 'save'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY)
-		private readonly vouchers: Pick<PaymentVoucherRepository, 'insert' | 'forSupplier'>,
+		private readonly vouchers: Pick<PaymentVoucherRepository, 'get' | 'insert' | 'forSupplier'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'post' | 'ensureRoleLedger' | 'chart'>,
@@ -125,7 +128,21 @@ export class SupplierPrepaymentsService {
 		};
 	}
 
-	/** "Pay in advance": a supplier payment (SP) to Advances to suppliers, from the bank or cash. */
+	/**
+	 * What is held, read once this transaction has the supplier's money paid ahead to itself: every step that uses it
+	 * (a bill set against it, "Used this month", an advance cancelled) takes the same claim, so two at once can't both
+	 * use the same money.
+	 */
+	private async held(supplierId: string, context: TransactionContext): Promise<SupplierPrepayments> {
+		await this.suppliers.claimPrepayments(supplierId, context);
+		return this.view(supplierId);
+	}
+
+	/**
+	 * "Pay in advance": a supplier payment (SP) to Advances to suppliers, from the bank or cash. The key the form made
+	 * when it opened names the voucher, so a double press or a retry is answered with the first one's; the same key with
+	 * other details is refused with the number already booked.
+	 */
 	async payAdvance(
 		supplierId: string,
 		write: SupplierAdvanceWrite,
@@ -140,7 +157,12 @@ export class SupplierPrepaymentsService {
 		const locationId = await this.bookedAt();
 		const at = now.toISOString();
 		if (write.mode === 'cash' && !this.cashPayments) throw refuse('cash_limit_unavailable');
-		const voucher = await this.transactions.withTransaction(async (context) => {
+		const voucherId = `pv_${write.requestKey}`;
+		const paidFromLedgerId = 'id' in paidFrom ? paidFrom.id : null;
+		const { voucher, made } = await this.transactions.withTransaction(async (context) => {
+			await this.suppliers.claimPrepayments(supplierId, context);
+			const earlier = await this.vouchers.get(voucherId, context);
+			if (earlier) return { voucher: earlier, made: false };
 			const cashOverLimit =
 				write.mode === 'cash' && this.cashPayments
 					? await this.cashPayments.answerFor(
@@ -155,7 +177,6 @@ export class SupplierPrepaymentsService {
 							context,
 						)
 					: null;
-			const voucherId = `pv_${randomUUID()}`;
 			// N4: an advance to a supplier is not a payment under reverse charge, so it takes a supplier payment number,
 			// which the company counts (core `MONEY_PAPERS`, where the CA's answer on advances would move it).
 			const issued = await this.numbers.issueMoney(
@@ -180,7 +201,7 @@ export class SupplierPrepaymentsService {
 				context,
 				by,
 			);
-			const made = PaymentVoucher.parse({
+			const paid = PaymentVoucher.parse({
 				id: voucherId,
 				number,
 				// Copied values: the paper and the registration are kept as issued on purpose.
@@ -199,7 +220,7 @@ export class SupplierPrepaymentsService {
 				amountINR: write.amountINR,
 				mode: write.mode,
 				reference: write.reference,
-				paidFromLedgerId: 'id' in paidFrom ? paidFrom.id : null,
+				paidFromLedgerId,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
 				cashOverLimit,
@@ -208,9 +229,20 @@ export class SupplierPrepaymentsService {
 				createdAt: at,
 				createdBy: by,
 			});
-			await this.vouchers.insert(made, context);
-			return made;
+			await this.vouchers.insert(paid, context);
+			return { voucher: paid, made: true };
 		});
+		if (!made) {
+			const same =
+				voucher.supplierId === supplierId &&
+				voucher.amountINR === write.amountINR &&
+				voucher.date === write.paidOn &&
+				voucher.mode === write.mode &&
+				(voucher.reference ?? null) === (write.reference ?? null) &&
+				(voucher.paidFromLedgerId ?? null) === paidFromLedgerId;
+			if (!same) throw bookedAlready('supplier_advance_already_booked', { number: voucher.number });
+			return voucher;
+		}
 		await this.log.append(by, 'paymentVoucher.advance', 'paymentVoucher', voucher.id, [], {
 			number: voucher.number,
 			supplier: supplier.legalName,
@@ -234,14 +266,14 @@ export class SupplierPrepaymentsService {
 		if (write.amountINR > billLeft(bill) + 0.005) throw refuse('overpayment');
 		if (write.date > istDay(now)) throw refuse('paid_in_future');
 		if (write.date < bill.billDate) throw refuse('expense_bill_paid_before_bill');
-		const { advanceHeldINR } = await this.view(bill.supplierId);
-		if (write.amountINR > advanceHeldINR + 0.005) throw refuse('expense_bill_advance_short');
 		const by = principal?.userId ?? null;
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
 		const { billTaxDay } = this;
 		if (bill.selfInvoiceId && !billTaxDay) throw refuse('self_invoices_unavailable');
 		const at = now.toISOString();
 		const saved = await this.transactions.withTransaction(async (context) => {
+			const { advanceHeldINR } = await this.held(bill.supplierId, context);
+			if (write.amountINR > advanceHeldINR + 0.005) throw refuse('expense_bill_advance_short');
 			const posted = await this.ledger.post(
 				{
 					date: write.date,
@@ -280,7 +312,10 @@ export class SupplierPrepaymentsService {
 		return saved;
 	}
 
-	/** "Used this month": moves what was used of the supplier's prepaid recharges to their expense ledger. */
+	/**
+	 * "Used this month": moves what was used of the supplier's prepaid recharges to their expense ledger. Booked once for
+	 * the key the form made when it opened, as `payAdvance`.
+	 */
 	async useUp(
 		supplierId: string,
 		write: PrepaidUseWrite,
@@ -290,13 +325,15 @@ export class SupplierPrepaymentsService {
 		const supplier = await this.supplier(supplierId);
 		if (supplier.rechargeStyle !== 'prepaid' || !supplier.usedUpLedgerId) throw refuse('supplier_not_prepaid');
 		if (write.date > istDay(now)) throw refuse('paid_in_future');
-		const { prepaidLedgerId, prepaidINR } = await this.view(supplierId);
-		if (!prepaidLedgerId || write.amountINR > prepaidINR + 0.005) throw refuse('supplier_prepaid_short');
 		const by = principal?.userId ?? null;
 		const locationId = await this.bookedAt();
-		const id = `ppu_${randomUUID()}`;
+		const id = `ppu_${write.requestKey}`;
 		const expenseId = supplier.usedUpLedgerId;
-		await this.transactions.withTransaction(async (context) => {
+		const earlier = await this.transactions.withTransaction(async (context) => {
+			const { prepaidLedgerId, prepaidINR, used } = await this.held(supplierId, context);
+			const booked = used.find((use) => use.id === id);
+			if (booked) return booked;
+			if (!prepaidLedgerId || write.amountINR > prepaidINR + 0.005) throw refuse('supplier_prepaid_short');
 			const posted = await this.ledger.post(
 				{
 					date: write.date,
@@ -312,24 +349,21 @@ export class SupplierPrepaymentsService {
 				context,
 				by,
 			);
-			await this.suppliers.save(
-				{
-					...supplier,
-					prepaidUses: [
-						...(supplier.prepaidUses ?? []),
-						{
-							id,
-							date: write.date,
-							amountINR: write.amountINR,
-							note: write.note,
-							journalVoucherId: posted.id,
-						},
-					],
-					updatedAt: now.toISOString(),
-				},
+			await this.suppliers.addPrepaidUse(
+				supplierId,
+				{ id, date: write.date, amountINR: write.amountINR, note: write.note, journalVoucherId: posted.id },
+				now.toISOString(),
 				context,
 			);
+			return null;
 		});
+		if (earlier) {
+			const same =
+				earlier.date === write.date && earlier.amountINR === write.amountINR && earlier.note === write.note;
+			if (!same)
+				throw bookedAlready('supplier_prepaid_already_used', { date: earlier.date, amount: earlier.amountINR });
+			return this.view(supplierId);
+		}
 		await this.log.append(by, 'supplier.prepaidUse', 'supplier', supplierId, [], { amountINR: write.amountINR });
 		return this.view(supplierId);
 	}

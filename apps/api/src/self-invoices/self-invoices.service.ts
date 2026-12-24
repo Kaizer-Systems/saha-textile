@@ -107,7 +107,8 @@ export class SelfInvoicesService {
 	constructor(
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly invoices: SelfInvoiceRepository,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: PaymentVoucherRepository,
-		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById' | 'list'>,
+		@Inject(SUPPLIER_REPOSITORY)
+		private readonly suppliers: Pick<SupplierRepository, 'findById' | 'list' | 'claimPrepayments'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
@@ -839,6 +840,13 @@ export class SelfInvoicesService {
 						.then(() => this.vouchers.cancel(cancelled))
 						.then(() => cancelled)
 				: await this.tx.withTransaction(async (context) => {
+						// An advance a bill was set against at the same moment stays: asked again once this transaction
+						// has the supplier's money paid ahead to itself.
+						if (voucher.against.kind === 'supplierAdvance') {
+							await this.suppliers.claimPrepayments(voucher.supplierId, context);
+							const [used] = await this.advanceUsed(voucher);
+							if (used) throw new ConflictException(accountsRefusal(used));
+						}
 						const invoice =
 							voucher.against.kind === 'selfInvoice' ? await this.get(voucher.against.id) : null;
 						// MC-08, C5-1 (audit, 23 Dec 2026): the payment's own voucher is turned round line for line by the

@@ -70,6 +70,7 @@ describe('paying a supplier before the bill', () => {
 			reference: 'NEFT 9',
 			paidFromLedgerId: 'led_1',
 			cashOverLimit: null,
+			requestKey: expect.stringMatching(/^supplier-prepay-[\w-]{36}$/),
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'pv_1' });
 		popup.mode.set('cash');
@@ -109,6 +110,7 @@ describe('paying a supplier before the bill', () => {
 			amountINR: 3_250,
 			date: popup.today,
 			note: 'November SMS',
+			requestKey: expect.stringMatching(/^supplier-prepay-[\w-]{36}$/),
 		});
 		popup.amount.set('3250.01');
 		expect(popup.canSave()).toBe(false);

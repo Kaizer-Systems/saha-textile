@@ -146,7 +146,8 @@ Extras are their own records in `adminUserExtraPermissions`: the person, the cod
 Each extra keeps its module's See:
 
 - **Giving.** `POST /admin/users/:id/extras` gives the codes asked and each See they need that the person does not hold, and checks the giver against all of them. The audit row lists the extras before and after; when a See came along, its metadata says `reason: see_comes_with_an_extra` with the Sees.
-- **A role given or taken away.** When a person's role changes, or their role is taken away, a See they held through the old role that an extra of theirs needs is given to them as an extra in the same transaction, with its own audit row (`reason: see_kept_for_extras`). Only a See the person already held is kept this way, so nothing opens wider than before.
+- **A role given or taken away.** When a person's role changes, or their role is taken away, a See they held through the old role that an extra of theirs needs is given to them as an extra in the same transaction, with its own audit row (`reason: see_kept_for_extras`). Only a See the person already held is kept this way (core `seesToKeep`), so nothing opens wider than before.
+- **A role edited.** Saving a role without a See does the same for each of its holders whose extra needs that See: they keep it as an extra, with an audit row of their own (the same reason, with the role's key), and the role's own audit row says how many did (`peopleKeepingSee`). A holder with no such extra loses the See with the role, and nobody is given one they did not hold. The holders are read and written 100 at a time inside the role's one transaction, so a role held by many is saved whole or not at all, and a second save, an extra given or a role changed at the same moment is worked out again on what the first one left.
 - **Taking away.** A See held as an extra cannot be taken away while another extra of that module needs it and the role does not give it (`see_needed_by_extra`); the other extra is taken away first.
 - A See given with an extra is an extra of its own from then on: it stays when the extra that brought it is taken away.
 
@@ -221,15 +222,16 @@ The list (`features/role/roles-list`) shows each role's name and description, **
 
 The role page (`features/role/role-page`) has **Name**, **Description**, **Level** (**Staff** or **Admin**, fixed once saved) and, on Add Role, **Start from**. A new role's key is made from its name (`Catalog Editor` becomes `catalog-editor`); if that key is taken, a number is put after it. Under **What this role can do** every permission is shown in plain words in 19 modules (`core/admin-roles/permission-modules.ts`; words `perm_module_<key>`, `perm_name_<code>`, `perm_covers_<code>`). Each module shows how many of its permissions are ticked and has a switch for all of them. Permissions marked **Needs care** move money, delete or hand out authority. A permission that is **Not in use yet** cannot be ticked. A permission the editor does not hold cannot be added; one already on the role can be taken off. Ticking any action of a group also ticks its See permission, and taking See off takes the group off. A permission the module list does not name shows in a last group under its code.
 
-A role opens read only for a built-in role and for someone without `role.update`. Saving a role that people hold first shows who holds it and each permission added or removed.
+A role opens read only for a built-in role and for someone without `role.update`. Saving a role that people hold first shows who holds it, each permission added or removed and, when a See is taken out, how many of them keep it because an extra permission of theirs needs it.
 
-| Method and path           | Permission     | Behaviour                                                      |
-| ------------------------- | -------------- | -------------------------------------------------------------- |
-| `GET /admin/roles`        | `role.index`   | Every role.                                                    |
-| `GET /admin/roles/:id`    | `role.index`   | One role.                                                      |
-| `POST /admin/roles`       | `role.create`  | Create. A key already in use answers `409`. Audited.           |
-| `PATCH /admin/roles/:id`  | `role.update`  | Label, description, permissions (at least one field). Audited. |
-| `DELETE /admin/roles/:id` | `role.destroy` | Delete a role nobody holds (`role_in_use` otherwise). Audited. |
+| Method and path                 | Permission                           | Behaviour                                                                                                                   |
+| ------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/roles`              | `role.index`                         | Every role.                                                                                                                 |
+| `GET /admin/roles/:id`          | `role.index`                         | One role.                                                                                                                   |
+| `POST /admin/roles`             | `role.create`                        | Create. A key already in use answers `409`. Audited.                                                                        |
+| `PATCH /admin/roles/:id`        | `role.update`                        | Label, description, permissions (at least one field). Audited.                                                              |
+| `GET /admin/roles/:id/see-kept` | `role.update` and `admin_user.index` | `without` (codes, separated by commas). How many holders would keep a See if the role were saved without these. Reads only. |
+| `DELETE /admin/roles/:id`       | `role.destroy`                       | Delete a role nobody holds (`role_in_use` otherwise). Audited.                                                              |
 
 Making or editing a role follows the grant rules: the permissions added must be ones the actor holds and that are in use, and the role's level must be within the actor's own. Removing permissions from a role is not restricted.
 

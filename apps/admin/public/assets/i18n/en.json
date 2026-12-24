@@ -755,6 +755,7 @@
 	"ur_change_add": "Add",
 	"ur_change_remove": "Remove",
 	"ur_role_reaches_next_click": "It reaches them on their next click; they don't sign in again. Their extra permissions stay. The change is kept in the Audit trail with your name.",
+	"ur_role_keep_see": "People who keep a “See” you take out, because an extra permission of theirs needs it: {{n}}. It becomes an extra permission of their own.",
 	"ur_role_save_for": "Save for everyone with this role ({{n}})",
 	"ur_role_saved": "{{role}} is saved.",
 	"ur_sign_in_name": "Email, staff ID or username",

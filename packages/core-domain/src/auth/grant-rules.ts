@@ -108,6 +108,23 @@ export function extrasNeedingSee<C extends string>(
 	return extras.filter((extra) => seeOf(extra, registry, notInUse) === code);
 }
 
+/**
+ * The Sees a person keeps when what their role gives changes (the role is given, taken away or edited): each See
+ * they held before, would not hold after, and that one of their extras needs. `before` and `after` are what the roles
+ * give, or all the person holds. A See they did not hold before is never among them, so nobody gains anything.
+ */
+export function seesToKeep<C extends string>(
+	extras: readonly C[],
+	before: readonly string[],
+	after: readonly string[],
+	registry: readonly C[],
+	notInUse: readonly string[],
+): C[] {
+	return extrasWithSee(extras, [...after, ...extras], registry, notInUse).filter(
+		(code) => !extras.includes(code) && before.includes(code),
+	);
+}
+
 /** Whether a role is the system Administrator role. */
 export const isAdministratorRole = (role: Pick<Role, 'key' | 'isSystem'>): boolean =>
 	role.isSystem && role.key === SUPER_ADMIN_ROLE_KEY;

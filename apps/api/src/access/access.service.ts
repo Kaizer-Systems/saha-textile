@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 import type {
 	AdminRole,
@@ -12,6 +14,7 @@ import {
 	type AdminUserAuthRepository,
 	type AdminUserExtraPermissionRepository,
 	type AdminUserRoleAssignmentRepository,
+	ExtraAlreadyGivenError,
 	type Giver,
 	type GrantRefusal,
 	isAdministrator,
@@ -78,6 +81,19 @@ const GRANT_WORDS: Readonly<Record<GrantRefusal | PlacesRefusal, string>> = {
  */
 export function refuseGrant(reason: GrantRefusal | PlacesRefusal): never {
 	throw domainRefusal(reason, GRANT_WORDS[reason]);
+}
+
+/**
+ * Runs a change that gives extras, and once more when another request gave one of them at the same moment and
+ * committed first: the second run reads what is there now and gives only what is still missing.
+ */
+export async function onceMoreIfGiven<T>(change: () => Promise<T>): Promise<T> {
+	try {
+		return await change();
+	} catch (error) {
+		if (!(error instanceof ExtraAlreadyGivenError)) throw error;
+		return change();
+	}
 }
 
 /**
@@ -153,6 +169,39 @@ export class AccessService {
 			holders.push({ userId, administrator: access.administrator, roleLabel: access.roles[0]?.label ?? null });
 		}
 		return holders;
+	}
+
+	/** The live extras of several people, by person; someone with none is not in the answer. */
+	async extrasOf(userIds: readonly string[], context?: TransactionContext): Promise<Map<string, PermissionCode[]>> {
+		const held = new Map<string, PermissionCode[]>();
+		for (const extra of await this.extras.listLiveForUsers(userIds, context))
+			held.set(extra.userId, [...(held.get(extra.userId) ?? []), extra.code]);
+		return held;
+	}
+
+	/**
+	 * Writes the Sees a person keeps after a change to their role (core `seesToKeep`) as extras of theirs, inside the
+	 * change's own transaction. Each is an extra of its own from then on, kept as given on purpose: it does not follow
+	 * the role or the extra it came for. The caller writes the audit row and the person's permission version.
+	 */
+	async giveKeptSees(
+		input: { userId: string; sees: readonly PermissionCode[]; actorUserId: string },
+		context: TransactionContext,
+	): Promise<void> {
+		const at = new Date().toISOString();
+		for (const code of input.sees)
+			await this.extras.give(
+				{
+					id: `xp_${randomUUID()}`,
+					userId: input.userId,
+					code,
+					givenByUserId: input.actorUserId,
+					givenAt: at,
+					takenAwayAt: null,
+					takenAwayByUserId: null,
+				},
+				context,
+			);
 	}
 
 	/** A person as the one giving, for the grant rules. */

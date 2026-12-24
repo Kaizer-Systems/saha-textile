@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	type AuditLog,
+	PERMISSION_CODES,
+	type PermissionCode,
 	PERMISSIONS_NOT_IN_USE,
 	type Role,
 	type RoleCreateRequest,
+	type RoleSeeKeptResponse,
 	type RoleUpdateRequest,
 } from '@saha-textile/contracts';
 import {
@@ -14,12 +17,13 @@ import {
 	type AuditLogRepository,
 	mayWriteRole,
 	type RoleRepository,
+	seesToKeep,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import { AccessService, refuseGrant } from '../access/access.service';
+import { AccessService, onceMoreIfGiven, refuseGrant } from '../access/access.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import {
 	ADMIN_USER_AUTH_REPOSITORY,
@@ -34,6 +38,16 @@ export interface RoleMutationResult {
 	role: Role;
 	/** How many live holders had their permission version bumped. */
 	invalidatedSessions: number;
+}
+
+/** How many of a role's holders are read and written at a time, so a role held by many is never one long list. */
+const HOLDERS_A_PAGE = 100;
+
+/** One holder who keeps a See the edited role no longer gives. */
+interface SeeKeeper {
+	userId: string;
+	extras: PermissionCode[];
+	sees: PermissionCode[];
 }
 
 /**
@@ -112,6 +126,9 @@ export class RolesService {
 	 * set actually changed. A rename must not force everyone holding the role through a token rotation for a
 	 * cosmetic edit — and conversely, a permission change that did NOT invalidate would leave the admin screens of
 	 * its holders showing what they could do a moment ago.
+	 *
+	 * A See taken out of the role stays with each holder whose extra permission needs it, as an extra of theirs
+	 * (`reachHolders`), so an extra never opens a page whose own list the server refuses.
 	 */
 	async update(
 		actorUserId: string,
@@ -119,42 +136,62 @@ export class RolesService {
 		request: RoleUpdateRequest,
 		requestId: string | null,
 	): Promise<RoleMutationResult> {
-		return this.transactions.withTransaction(async (context) => {
-			const giver = await this.giver(actorUserId, context);
-			const before = await this.roles.findById(roleId, context);
-			if (!before) throw new NotFoundException('Role not found');
-			const refusal = mayWriteRole(
-				giver,
-				before,
-				{ baseRole: before.baseRole, permissions: request.permissions ?? before.permissions },
-				PERMISSIONS_NOT_IN_USE,
-			);
-			if (refusal) refuseGrant(refusal);
+		const change = () =>
+			this.transactions.withTransaction(async (context) => {
+				const giver = await this.giver(actorUserId, context);
+				const before = await this.roles.findById(roleId, context);
+				if (!before) throw new NotFoundException('Role not found');
+				const refusal = mayWriteRole(
+					giver,
+					before,
+					{ baseRole: before.baseRole, permissions: request.permissions ?? before.permissions },
+					PERMISSIONS_NOT_IN_USE,
+				);
+				if (refusal) refuseGrant(refusal);
 
-			const updated = await this.roles.update(
-				roleId,
-				{
-					...(request.label === undefined ? {} : { label: request.label }),
-					...(request.description === undefined ? {} : { description: request.description }),
-					...(request.permissions === undefined ? {} : { permissions: request.permissions }),
-				},
-				context,
-			);
-			if (!updated) throw new NotFoundException('Role not found');
+				const updated = await this.roles.update(
+					roleId,
+					{
+						...(request.label === undefined ? {} : { label: request.label }),
+						...(request.description === undefined ? {} : { description: request.description }),
+						...(request.permissions === undefined ? {} : { permissions: request.permissions }),
+					},
+					context,
+				);
+				if (!updated) throw new NotFoundException('Role not found');
 
-			const permissionsChanged =
-				request.permissions !== undefined && !sameCodes(before.permissions, updated.permissions);
-			const invalidated = permissionsChanged ? await this.invalidateHolders(roleId, context) : 0;
+				const permissionsChanged =
+					request.permissions !== undefined && !sameCodes(before.permissions, updated.permissions);
+				const reached = permissionsChanged
+					? await this.reachHolders(actorUserId, before, updated.permissions, requestId, context)
+					: { invalidated: 0, keptSee: 0 };
 
-			await this.audit.append(
-				this.entry(actorUserId, 'admin.role.update', updated, requestId, [
-					{ field: 'label', before: before.label, after: updated.label },
-					{ field: 'permissions', before: before.permissions, after: updated.permissions },
-				]),
-				context,
-			);
-			return { role: updated, invalidatedSessions: invalidated };
-		});
+				await this.audit.append(
+					{
+						...this.entry(actorUserId, 'admin.role.update', updated, requestId, [
+							{ field: 'label', before: before.label, after: updated.label },
+							{ field: 'permissions', before: before.permissions, after: updated.permissions },
+						]),
+						metadata: reached.keptSee ? { peopleKeepingSee: reached.keptSee } : {},
+					},
+					context,
+				);
+				return { role: updated, invalidatedSessions: reached.invalidated };
+			});
+		return onceMoreIfGiven(change);
+	}
+
+	/**
+	 * How many people would keep a See if the role were saved without these permissions: what the role page says before
+	 * the save. A forecast only; the save works it out again inside its own transaction.
+	 */
+	async seeKept(roleId: string, without: readonly PermissionCode[]): Promise<RoleSeeKeptResponse> {
+		const role = await this.get(roleId);
+		const next = role.permissions.filter((code) => !without.includes(code));
+		let people = 0;
+		for await (const userIds of this.holdersByPage(roleId))
+			people += (await this.seeKeepers(userIds, role, next)).length;
+		return { people };
 	}
 
 	/**
@@ -211,13 +248,82 @@ export class RolesService {
 		return this.access.giver(actor);
 	}
 
-	/** Every live holder re-reads what they hold on their next request: one write, in the role's transaction. */
-	private async invalidateHolders(roleId: string, context: TransactionContext): Promise<number> {
-		const holders = await this.assignments.listActiveForRole(roleId, context);
-		return this.users.bumpPermissionsVersions(
-			holders.map((holder) => holder.userId),
-			context,
-		);
+	/** The ids of a role's live holders, a page at a time. */
+	private async *holdersByPage(roleId: string, context?: TransactionContext): AsyncGenerator<string[]> {
+		let afterId: string | null = null;
+		for (;;) {
+			const page = await this.assignments.pageActiveForRole(roleId, { afterId, limit: HOLDERS_A_PAGE }, context);
+			const last = page.at(-1);
+			if (!last) return;
+			yield page.map((row) => row.userId);
+			afterId = last.id;
+		}
+	}
+
+	/**
+	 * Carries a role's new permissions to its live holders, in the role's own transaction, a page at a time.
+	 *
+	 * Each page's people re-read what they hold on their next request (their permission version moves). That write comes
+	 * first, and giving, taking away or changing anything a person holds writes the same record, so such a change
+	 * made at the same moment cannot cross this one: the database runs the later of the two again on what the first
+	 * left. Then each person whose extra needs a See this edit takes out is given that See as an extra, with an audit
+	 * row of their own that says why. Only what they held through this role is kept, so nobody gains anything.
+	 */
+	private async reachHolders(
+		actorUserId: string,
+		role: Role,
+		next: readonly PermissionCode[],
+		requestId: string | null,
+		context: TransactionContext,
+	): Promise<{ invalidated: number; keptSee: number }> {
+		let invalidated = 0;
+		let keptSee = 0;
+		for await (const userIds of this.holdersByPage(role.id, context)) {
+			invalidated += await this.users.bumpPermissionsVersions(userIds, context);
+			for (const { userId, extras, sees } of await this.seeKeepers(userIds, role, next, context)) {
+				await this.access.giveKeptSees({ userId, sees, actorUserId }, context);
+				await this.audit.append(
+					{
+						...this.entry(actorUserId, 'admin.user.extra.give', role, requestId, [
+							{ field: 'extras', before: [...extras].sort(), after: [...extras, ...sees].sort() },
+						]),
+						targetUserId: userId,
+						entityType: 'adminUserRoleAssignment',
+						metadata: { reason: 'see_kept_for_extras', sees, roleKey: role.key },
+					},
+					context,
+				);
+				keptSee += 1;
+			}
+		}
+		return { invalidated, keptSee };
+	}
+
+	/**
+	 * Which of these people keep a See when `role` gives `next` in place of what it gives now, and which Sees. What a
+	 * person holds is read as every check reads it (`AccessService`), so a role above their level counts for nothing;
+	 * only someone whose extras need a See this edit takes out is read in full.
+	 */
+	private async seeKeepers(
+		userIds: readonly string[],
+		role: Role,
+		next: readonly PermissionCode[],
+		context?: TransactionContext,
+	): Promise<SeeKeeper[]> {
+		const keepers: SeeKeeper[] = [];
+		const kept = (extras: readonly PermissionCode[], before: readonly string[], after: readonly string[]) =>
+			seesToKeep(extras, before, after, PERMISSION_CODES, PERMISSIONS_NOT_IN_USE);
+		for (const [userId, extras] of await this.access.extrasOf(userIds, context)) {
+			if (!kept(extras, role.permissions, next).length) continue;
+			const roles = (await this.access.of(userId, context))?.roles ?? [];
+			const sees = kept(
+				extras,
+				roles.flatMap((held) => (held.id === role.id ? role.permissions : held.permissions)),
+				roles.flatMap((held) => (held.id === role.id ? next : held.permissions)),
+			);
+			if (sees.length) keepers.push({ userId, extras, sees });
+		}
+		return keepers;
 	}
 
 	private entry(

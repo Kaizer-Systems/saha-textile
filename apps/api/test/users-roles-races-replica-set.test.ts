@@ -55,7 +55,9 @@ import { AuthService, PIN_MAX_ATTEMPTS } from '../src/auth/auth.service';
  * A double press, a retry and two API copies each end with ONE change:
  * - the last Administrator is never demoted or switched off, even when two changes that each look safe cross;
  * - the same role given twice is one assignment and one audit row; two roles given at once leave one, with its level;
- * - the same extra given twice is one live row and one audit row;
+ * - the same extra given twice is one live row and one audit row, with its module's See given once beside it;
+ * - a role saved twice without a See leaves it once with each holder whose extra needs it, and with nobody else; an
+ *   extra given, a role given or a See taken away at the same moment never leaves an extra without its See;
  * - a role is never given and deleted in the same moment;
  * - an invitation sent twice is one invitation and one email; accepted twice, it makes one account;
  * - a staff ID claimed by two copies goes to one, and an account's ID is written once;
@@ -313,7 +315,123 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 			}),
 		).toBe(1);
 		expect(await audits('admin.user.extra.give', { targetUserId: target })).toBe(1);
-		expect((await copy().access.of(target))?.permissions).toEqual(['stock.approve']);
+		expect((await copy().access.of(target))?.permissions).toEqual(['stock.approve', 'stock.index']);
+	});
+
+	describe('a role saved without a See its holders’ extras need', () => {
+		const liveExtras = async (userId: string) =>
+			(
+				await AdminUserExtraPermissionModel.find({ userId, takenAwayAt: null }).sort({ code: 1 }).lean().exec()
+			).map((row) => row.code);
+		const extra = (userId: string, code: PermissionCode) => ({
+			_id: `xp_${randomUUID()}`,
+			userId,
+			code,
+			givenByUserId: null,
+			givenAt: new Date(),
+			takenAwayAt: null,
+			takenAwayByUserId: null,
+		});
+		const keptRows = (targetUserId: string) =>
+			audits('admin.user.extra.give', { targetUserId, 'metadata.reason': 'see_kept_for_extras' });
+		const withoutSee = { permissions: ['order.index'] as PermissionCode[] };
+
+		it('leaves the See once with each of many holders whose extra needs it, and gives nobody anything, when saved twice at once', async () => {
+			const owner = await administrator();
+			const edited = await role('staff', ['order.index', 'product.index']);
+			// More than two pages of holders; every third holds an extra that needs the See the edit takes out.
+			const holders = Array.from({ length: 205 }, () => `adm_${randomUUID()}`);
+			const keepers = holders.filter((_, at) => at % 3 === 0);
+			await AdminUserModel.insertMany(
+				holders.map((id) => ({
+					_id: id,
+					email: `${id}@example.test`,
+					emailVerified: true,
+					displayName: 'Test Person',
+					role: 'staff',
+					status: 'active',
+				})),
+			);
+			await AdminUserRoleAssignmentModel.insertMany(
+				holders.map((userId) => ({
+					_id: `ura_${randomUUID()}`,
+					userId,
+					roleId: edited,
+					assignedByUserId: null,
+					assignedAt: new Date(),
+				})),
+			);
+			await AdminUserExtraPermissionModel.insertMany(keepers.map((userId) => extra(userId, 'product.edit')));
+			// An extra of a module the role never let them see: the edit must not give that See.
+			const never = holders[1] as string;
+			await AdminUserExtraPermissionModel.create([extra(never, 'coupon.edit')]);
+			// The role is above this one's level, so it gave them nothing to keep.
+			const adminRole = await role('admin', ['product.index']);
+			const above = await person('staff', adminRole);
+			await AdminUserExtraPermissionModel.create([extra(above, 'product.edit')]);
+
+			expect(await copy().roles.seeKept(edited, ['product.index'])).toEqual({ people: keepers.length });
+			const results = await raceAtOnce(2, () => copy().roles.update(owner, edited, withoutSee, null));
+			await copy().roles.update(owner, adminRole, withoutSee, null);
+
+			expect(results.filter((result) => !result.ok)).toEqual([]);
+			const sees = await AdminUserExtraPermissionModel.find({
+				userId: { $in: holders },
+				code: 'product.index',
+				takenAwayAt: null,
+			})
+				.lean()
+				.exec();
+			expect(sees.map((row) => row.userId).sort()).toEqual([...keepers].sort());
+			expect(await audits('admin.user.extra.give', { targetUserId: { $in: holders } })).toBe(keepers.length);
+			expect(await keptRows(keepers[0] as string)).toBe(1);
+			expect(await liveExtras(never)).toEqual(['coupon.edit']);
+			expect(await liveExtras(above)).toEqual(['product.edit']);
+			expect((await copy().access.of(keepers[0] as string))?.permissions).toEqual([
+				'order.index',
+				'product.edit',
+				'product.index',
+			]);
+			expect((await copy().access.of(holders[1] as string))?.permissions).toEqual(['coupon.edit', 'order.index']);
+		});
+
+		it('never leaves an extra without its See when the extra, the role or the See changes hands at the same moment', async () => {
+			const owner = await administrator();
+			for (let round = 0; round < 5; round += 1) {
+				const edited = await role('staff', ['order.index', 'product.index']);
+				const other = await role('staff', ['order.index']);
+				const [given, moved, joins, stripped] = await Promise.all([
+					person('staff', edited),
+					person('staff', edited),
+					person('staff', other),
+					person('staff', edited),
+				]);
+				await AdminUserExtraPermissionModel.insertMany([
+					extra(moved, 'product.edit'),
+					extra(stripped, 'product.edit'),
+					extra(stripped, 'product.index'),
+				]);
+
+				const results = await raceAtOnce(5, async (index) => {
+					if (index === 0) await copy().roles.update(owner, edited, withoutSee, null);
+					else if (index === 1) await copy().users.giveExtras(owner, given, ['product.edit'], null);
+					else if (index === 2) await copy().users.setRole(owner, moved, other, null);
+					else if (index === 3) await copy().users.setRole(owner, joins, edited, null);
+					else await copy().users.takeExtraAway(owner, stripped, 'product.index', null);
+				});
+
+				// Only the See being taken away may be refused, in words, when the edit went first.
+				expect(results.filter((result) => !result.ok && result.index !== 4)).toEqual([]);
+				for (const userId of [given, moved, stripped])
+					expect((await copy().access.of(userId))?.permissions).toEqual([
+						'order.index',
+						'product.edit',
+						'product.index',
+					]);
+				expect((await copy().access.of(joins))?.permissions).toEqual(['order.index']);
+				expect(await liveExtras(joins)).toEqual([]);
+			}
+		});
 	});
 
 	it('never gives a role and deletes it in the same moment', async () => {
@@ -373,7 +491,11 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		expect(account?.staffId).toMatch(/^ghpr\d{4}$/);
 		expect(account?.role).toBe('staff');
 		expect((await liveRoles(String(account?._id))).map((row) => row.roleId)).toEqual([packer]);
-		expect(await AdminUserExtraPermissionModel.countDocuments({ userId: account?._id, takenAwayAt: null })).toBe(1);
+		// The extra it carried, and its module's See, which the role does not give: one row each.
+		const extras = await AdminUserExtraPermissionModel.find({ userId: account?._id, takenAwayAt: null })
+			.lean()
+			.exec();
+		expect(extras.map((row) => row.code).sort()).toEqual(['stock.hold', 'stock.index']);
 		expect(await audits('admin.invite.accept', { entityId: invite.id })).toBe(1);
 	});
 

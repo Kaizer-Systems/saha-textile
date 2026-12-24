@@ -171,7 +171,7 @@ Change a role when everyone who holds it should gain or lose something. Give an 
 2. Press **Save role**. The software first shows who holds the role and each permission that is added or removed for them.
 3. Press **Save for everyone with this role**.
 
-The change reaches those people on their next click. Their extra permissions stay.
+The change reaches those people on their next click. Their extra permissions stay. When you take a module's **See** out of the role, anyone with an extra permission of that module keeps that See as an extra of their own; the question before saving says how many people that is.
 
 A role that people hold cannot be deleted. Move them to another role first. The two built-in roles open read only.
 

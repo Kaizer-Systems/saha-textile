@@ -121,6 +121,20 @@ export const RoleListResponse = z.object({ items: z.array(Role) });
 export type RoleListResponse = z.infer<typeof RoleListResponse>;
 
 /**
+ * How many people keep a See when a role is saved without it (`GET /admin/roles/:id/see-kept?without=a.index,b.index`):
+ * those whose extra permission needs it. The role page says it before the save; the save works it out again.
+ */
+export const RoleSeeKeptQuery = z.object({
+	without: z.preprocess(
+		(value) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value),
+		z.array(PermissionCode).min(1).max(PermissionCode.options.length),
+	),
+});
+export type RoleSeeKeptQuery = z.infer<typeof RoleSeeKeptQuery>;
+export const RoleSeeKeptResponse = z.object({ people: z.number().int().nonnegative() });
+export type RoleSeeKeptResponse = z.infer<typeof RoleSeeKeptResponse>;
+
+/**
  * Permissions nothing uses yet (Users and Roles Q5, approved 22 Dec 2026): no screen and no server check reads them,
  * so the role page shows them greyed and the server refuses to add one to a role, to a person as an extra or to an
  * invitation. A code leaves this list in the change that starts using it. Roles made before the list existed lose

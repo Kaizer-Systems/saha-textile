@@ -8,7 +8,7 @@ import { PERMISSION_CODES } from '@saha-textile/contracts';
 import { isWithinTier, mayGivePermissions } from '@saha-textile/core-domain';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
-import { firstValueFrom, map } from 'rxjs';
+import { type Subscription, catchError, firstValueFrom, map, of } from 'rxjs';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import {
@@ -132,6 +132,9 @@ export class RolePage {
 	readonly opened = signal<string[]>([]);
 	readonly touched = signal(false);
 	readonly busy = signal(false);
+	/** How many people keep a See this save takes out, because an extra of theirs needs it (the question before saving). */
+	readonly keepSee = signal(0);
+	private keepSeeAsk: Subscription | null = null;
 
 	readonly steps = Array.from({ length: ADMINISTRATOR_ONLY_STEPS }, (_, at) => `perm_admin_only_${at + 1}`);
 	readonly moduleCount = PERMISSION_MODULES.length;
@@ -343,10 +346,31 @@ export class RolePage {
 			this.mode() === 'edit' && this.holderCount() > 0 && changes.added.length + changes.removed.length > 0;
 		const template = this.savePopup();
 		if (reaches && template) {
+			this.askWhoKeepsSee();
 			this.popup = this.modals.open(template, { centered: true });
 			return;
 		}
 		void this.save();
+	}
+
+	/**
+	 * Asks the server how many of the role's people keep a See being taken out, each time the question opens: what
+	 * extras they hold may have changed since. The save works it out again; this is what the question says.
+	 */
+	private askWhoKeepsSee(): void {
+		this.keepSeeAsk?.unsubscribe();
+		this.keepSee.set(0);
+		const after = this.set();
+		const sees = [...this.before()].filter((code) => code.endsWith('.index') && !after.has(code));
+		if (!sees.length) return;
+		this.keepSeeAsk = this.gateway
+			.seeKept(this.roleId(), sees)
+			.pipe(
+				map((answer) => answer.people),
+				// The shared toast has said why; the question then stands without the line.
+				catchError(() => of(0)),
+			)
+			.subscribe((people) => this.keepSee.set(people));
 	}
 
 	async save(): Promise<void> {

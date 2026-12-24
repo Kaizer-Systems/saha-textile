@@ -27,7 +27,6 @@ import {
 	type AuditLogRepository,
 	type AuthSessionRepository,
 	everyPlaceOf,
-	ExtraAlreadyGivenError,
 	extrasNeedingSee,
 	extrasWithSee,
 	isAdministratorRole,
@@ -37,12 +36,13 @@ import {
 	mayGivePermissions,
 	mayGiveRole,
 	type RoleRepository,
+	seesToKeep,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import { AccessService, type PersonAccess, refuseGrant } from '../access/access.service';
+import { AccessService, onceMoreIfGiven, type PersonAccess, refuseGrant } from '../access/access.service';
 import { EXTRA_PERMISSION_REPOSITORY } from '../access/access.tokens';
 import { StaffIdService } from '../access/staff-id.service';
 import { STAFF_NAMES_TOPIC } from '../common/change-topics';
@@ -271,59 +271,61 @@ export class AdminUsersService {
 		roleId: string,
 		requestId: string | null,
 	): Promise<AdminUserAuthorityResponse> {
-		await this.transactions.withTransaction(async (context) => {
-			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
-			const role = await this.roles.findById(roleId, context);
-			if (!role) throw new NotFoundException('Role not found');
-			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
-			this.allow(mayGiveRole(this.access.giver(actor), role));
+		const change = () =>
+			this.transactions.withTransaction(async (context) => {
+				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+				const role = await this.roles.findById(roleId, context);
+				if (!role) throw new NotFoundException('Role not found');
+				this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
+				this.allow(mayGiveRole(this.access.giver(actor), role));
 
-			const alreadyTheirs =
-				target.assignments.length === 1 &&
-				target.assignments[0]?.roleId === role.id &&
-				target.level === role.baseRole;
-			if (alreadyTheirs) return;
+				const alreadyTheirs =
+					target.assignments.length === 1 &&
+					target.assignments[0]?.roleId === role.id &&
+					target.level === role.baseRole;
+				if (alreadyTheirs) return;
 
-			// The role's own record is written first: giving a role and deleting it, or two changes of who holds the
-			// Administrator role, can then never both commit on what each read.
-			if (!(await this.roles.markHoldersChanging(role.id, context)))
-				throw new NotFoundException('Role not found');
-			if (target.roles.some(isAdministratorRole) && !isAdministratorRole(role))
-				await this.access.assertAdministratorRemains(targetUserId, context);
+				// The role's own record is written first: giving a role and deleting it, or two changes of who holds the
+				// Administrator role, can then never both commit on what each read.
+				if (!(await this.roles.markHoldersChanging(role.id, context)))
+					throw new NotFoundException('Role not found');
+				if (target.roles.some(isAdministratorRole) && !isAdministratorRole(role))
+					await this.access.assertAdministratorRemains(targetUserId, context);
 
-			const at = new Date().toISOString();
-			const ended = await this.assignments.revokeAllForUser(
-				{ userId: targetUserId, revokedByUserId: actorUserId, reason: 'role_changed', revokedAt: at },
-				context,
-			);
-			await this.assignments.assign(
-				{
-					id: `ura_${randomUUID()}`,
-					userId: targetUserId,
-					roleId: role.id,
-					assignedByUserId: actorUserId,
-					assignedAt: at,
-					revokedAt: null,
-					revokedByUserId: null,
-					revokeReason: null,
-				},
-				context,
-			);
-			await this.users.setLevel(targetUserId, role.baseRole, context);
-			const before = this.roleKeys(
-				target.roles,
-				ended.map((row) => row.roleId),
-			);
-			await this.audit.append(
-				this.entry(actorUserId, targetUserId, 'admin.user.role.assign', role.id, requestId, [
-					{ field: 'roleKey', before: before.length ? before.join(', ') : null, after: role.key },
-					{ field: 'baseRole', before: target.level, after: role.baseRole },
-				]),
-				context,
-			);
-			// The new role may not give a See the old one gave: each extra keeps its module's See.
-			await this.keepSee(actorUserId, target, role.permissions, requestId, context);
-		});
+				const at = new Date().toISOString();
+				const ended = await this.assignments.revokeAllForUser(
+					{ userId: targetUserId, revokedByUserId: actorUserId, reason: 'role_changed', revokedAt: at },
+					context,
+				);
+				await this.assignments.assign(
+					{
+						id: `ura_${randomUUID()}`,
+						userId: targetUserId,
+						roleId: role.id,
+						assignedByUserId: actorUserId,
+						assignedAt: at,
+						revokedAt: null,
+						revokedByUserId: null,
+						revokeReason: null,
+					},
+					context,
+				);
+				await this.users.setLevel(targetUserId, role.baseRole, context);
+				const before = this.roleKeys(
+					target.roles,
+					ended.map((row) => row.roleId),
+				);
+				await this.audit.append(
+					this.entry(actorUserId, targetUserId, 'admin.user.role.assign', role.id, requestId, [
+						{ field: 'roleKey', before: before.length ? before.join(', ') : null, after: role.key },
+						{ field: 'baseRole', before: target.level, after: role.baseRole },
+					]),
+					context,
+				);
+				// The new role may not give a See the old one gave: each extra keeps its module's See.
+				await this.keepSee(actorUserId, target, role.permissions, requestId, context);
+			});
+		await onceMoreIfGiven(change);
 		return this.authority(targetUserId);
 	}
 
@@ -337,37 +339,40 @@ export class AdminUsersService {
 		roleId: string,
 		requestId: string | null,
 	): Promise<AdminUserAuthorityResponse> {
-		await this.transactions.withTransaction(async (context) => {
-			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
-			const role = await this.roles.findById(roleId, context);
-			if (!role) throw new NotFoundException('Role not found');
-			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
+		const change = () =>
+			this.transactions.withTransaction(async (context) => {
+				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+				const role = await this.roles.findById(roleId, context);
+				if (!role) throw new NotFoundException('Role not found');
+				this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
 
-			await this.roles.markHoldersChanging(role.id, context);
-			if (isAdministratorRole(role) && target.roles.some(isAdministratorRole))
-				await this.access.assertAdministratorRemains(targetUserId, context);
+				await this.roles.markHoldersChanging(role.id, context);
+				if (isAdministratorRole(role) && target.roles.some(isAdministratorRole))
+					await this.access.assertAdministratorRemains(targetUserId, context);
 
-			const revoked = await this.assignments.revoke(
-				{
-					userId: targetUserId,
-					roleId,
-					revokedByUserId: actorUserId,
-					reason: 'admin_revoked',
-					revokedAt: new Date().toISOString(),
-				},
-				context,
-			);
-			if (!revoked) throw new NotFoundException('That role is not assigned to this user');
-			await this.users.bumpPermissionsVersion(targetUserId, context);
-			await this.audit.append(
-				this.entry(actorUserId, targetUserId, 'admin.user.role.revoke', roleId, requestId, [
-					{ field: 'roleKey', before: role.key },
-				]),
-				context,
-			);
-			// With no role, nothing gives a See any more: each extra keeps its module's See.
-			await this.keepSee(actorUserId, target, [], requestId, context);
-		});
+				const revoked = await this.assignments.revoke(
+					{
+						userId: targetUserId,
+						roleId,
+						revokedByUserId: actorUserId,
+						reason: 'admin_revoked',
+						revokedAt: new Date().toISOString(),
+					},
+					context,
+				);
+				if (!revoked) throw new NotFoundException('That role is not assigned to this user');
+				await this.users.bumpPermissionsVersion(targetUserId, context);
+				await this.audit.append(
+					this.entry(actorUserId, targetUserId, 'admin.user.role.revoke', roleId, requestId, [
+						{ field: 'roleKey', before: role.key },
+					]),
+					context,
+				);
+				// What the role gave goes with it: each extra keeps its module's See.
+				const left = target.roles.filter((held) => held.id !== roleId).flatMap((held) => held.permissions);
+				await this.keepSee(actorUserId, target, left, requestId, context);
+			});
+		await onceMoreIfGiven(change);
 		return this.authority(targetUserId);
 	}
 
@@ -420,14 +425,7 @@ export class AdminUsersService {
 					context,
 				);
 			});
-		try {
-			await give();
-		} catch (error) {
-			// Another request gave one of these at the same moment and committed first: this one starts again on what is
-			// there now, and gives only what is still missing.
-			if (!(error instanceof ExtraAlreadyGivenError)) throw error;
-			await give();
-		}
+		await onceMoreIfGiven(give);
 		return this.authority(targetUserId);
 	}
 
@@ -599,7 +597,7 @@ export class AdminUsersService {
 	}
 
 	/**
-	 * Each extra a person holds keeps its module's See (the rule of `extrasWithSee`) after a change to their role: a
+	 * Each extra a person holds keeps its module's See (core `seesToKeep`) after a change to their role: a
 	 * See they held before the change (by the role they had) and that their new role no longer gives is given as an
 	 * extra, in the same transaction, with its own audit row naming it. Only a See the person already held is kept,
 	 * so nothing is opened wider than before, and the actor, who may act on the person, holds it too (the grant
@@ -613,32 +611,14 @@ export class AdminUsersService {
 		context: TransactionContext,
 	): Promise<void> {
 		const extras = target.extras.map((extra) => extra.code);
-		const missing = extrasWithSee(
-			extras,
-			[...rolePermissions, ...extras],
-			PERMISSION_CODES,
-			PERMISSIONS_NOT_IN_USE,
-		).filter((code) => !extras.includes(code) && target.permissions.includes(code));
-		if (!missing.length) return;
-		const at = new Date().toISOString();
-		for (const code of missing)
-			await this.extras.give(
-				{
-					id: `xp_${randomUUID()}`,
-					userId: target.userId,
-					code,
-					givenByUserId: actorUserId,
-					givenAt: at,
-					takenAwayAt: null,
-					takenAwayByUserId: null,
-				},
-				context,
-			);
+		const sees = seesToKeep(extras, target.permissions, rolePermissions, PERMISSION_CODES, PERMISSIONS_NOT_IN_USE);
+		if (!sees.length) return;
+		await this.access.giveKeptSees({ userId: target.userId, sees, actorUserId }, context);
 		await this.users.bumpPermissionsVersion(target.userId, context);
 		const entry = this.entry(actorUserId, target.userId, 'admin.user.extra.give', null, requestId, [
-			{ field: 'extras', before: [...extras].sort(), after: [...extras, ...missing].sort() },
+			{ field: 'extras', before: [...extras].sort(), after: [...extras, ...sees].sort() },
 		]);
-		await this.audit.append({ ...entry, metadata: { reason: 'see_kept_for_extras', sees: missing } }, context);
+		await this.audit.append({ ...entry, metadata: { reason: 'see_kept_for_extras', sees } }, context);
 	}
 
 	/**

@@ -164,6 +164,24 @@ export class MongoAdminUserRoleAssignmentRepository implements AdminUserRoleAssi
 		return docs.map(toAssignment);
 	}
 
+	async pageActiveForRole(
+		roleId: string,
+		page: { afterId: string | null; limit: number },
+		context?: TransactionContext,
+	): Promise<AdminUserRoleAssignment[]> {
+		const docs = await AdminUserRoleAssignmentModel.find({
+			roleId,
+			revokedAt: null,
+			...(page.afterId === null ? {} : { _id: { $gt: page.afterId } }),
+		})
+			.sort({ _id: 1 })
+			.limit(page.limit)
+			.session(within(context) ?? null)
+			.lean<AdminUserRoleAssignmentDoc[]>()
+			.exec();
+		return docs.map(toAssignment);
+	}
+
 	async findActive(
 		userId: string,
 		roleId: string,

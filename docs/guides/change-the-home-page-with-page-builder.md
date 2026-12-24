@@ -3,7 +3,7 @@ title: Change the home page with Page Builder
 description: Make a new layout of the shop's home page, arrange its sections and pictures, preview it at every screen size, pass the Go Live checks, put it live at once or on a schedule, and put the earlier layout back.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: page builder home page layout new layout template section banner arrangement promo banners product row recently viewed youtube videos blog posts newsletter outline add section slider pictures alt text link word colour backing preview screen size go live schedule ask for review put back cancel switch safe mode history bring back saved blocks page settings search title main heading
 source_of_truth:
     - apps/admin/src/app/features/page-builder

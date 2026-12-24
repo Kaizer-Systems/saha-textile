@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1307 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1308 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -266,29 +266,30 @@ The command generates a password, prints it once, stores only its Argon2 hash an
 
 Every route needs an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.
 
-| Method   | Route                                | Access                   | Purpose                                                                                |
-| -------- | ------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/users`                       | `admin_user.index`       | Paginated operator directory                                                           |
-| `GET`    | `/admin/users/givable`               | `admin_user_role.assign` | The roles and extra permissions the signed-in person may give, by the grant rules      |
-| `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`       | Roles held above the person’s own tier, which grant nothing (read-only)                |
-| `GET`    | `/admin/users/without-staff-id`      | `admin_user.index`       | Accounts still waiting for a first name and surname, so for their staff ID             |
-| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`       | The role, extras, places and the resolved permission set of one person                 |
-| `PUT`    | `/admin/users/:userId/role`          | `admin_user_role.assign` | Give a person their one role; the level follows it, in one step (audited)              |
-| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign` | Give a role, replacing the one held; refused above the actor’s own authority (audited) |
-| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Take a role away; refused for the last Administrator (audited)                         |
-| `POST`   | `/admin/users/:userId/extras`        | `admin_user_role.assign` | Give extra permissions; only ones the giver holds and that are in use (audited)        |
-| `DELETE` | `/admin/users/:userId/extras/:code`  | `admin_user_role.revoke` | Take one extra permission away (audited)                                               |
-| `PATCH`  | `/admin/users/:userId/name`          | `admin_user.update`      | Set a person’s first name and surname; an account with no staff ID gets one (audited)  |
-| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`      | Enable or disable an account; disabling revokes every session (audited)                |
-| `GET`    | `/admin/audit-logs`                  | `audit.index`            | Read the admin audit trail (newest first, filterable, bounded page size)               |
-| `GET`    | `/admin/audit-logs/people`           | `audit.index`            | Everyone who can appear in the trail, by name                                          |
-| `GET`    | `/admin/audit-logs/records`          | `audit.index`            | The employees and locations records are about, by name, so the trail shows names       |
-| `GET`    | `/admin/permissions`                 | `permission.index`       | The full permission registry                                                           |
-| `GET`    | `/admin/roles`                       | `role.index`             | List every role definition                                                             |
-| `GET`    | `/admin/roles/:id`                   | `role.index`             | Get one role definition                                                                |
-| `POST`   | `/admin/roles`                       | `role.create`            | Create a role (audited)                                                                |
-| `PATCH`  | `/admin/roles/:id`                   | `role.update`            | Edit a role; live holders are re-authorized (audited)                                  |
-| `DELETE` | `/admin/roles/:id`                   | `role.destroy`           | Delete a role; live holders are re-authorized (audited)                                |
+| Method   | Route                                | Access                            | Purpose                                                                                       |
+| -------- | ------------------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/users`                       | `admin_user.index`                | Paginated operator directory                                                                  |
+| `GET`    | `/admin/users/givable`               | `admin_user_role.assign`          | The roles and extra permissions the signed-in person may give, by the grant rules             |
+| `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`                | Roles held above the person’s own tier, which grant nothing (read-only)                       |
+| `GET`    | `/admin/users/without-staff-id`      | `admin_user.index`                | Accounts still waiting for a first name and surname, so for their staff ID                    |
+| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`                | The role, extras, places and the resolved permission set of one person                        |
+| `PUT`    | `/admin/users/:userId/role`          | `admin_user_role.assign`          | Give a person their one role; the level follows it, in one step (audited)                     |
+| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign`          | Give a role, replacing the one held; refused above the actor’s own authority (audited)        |
+| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke`          | Take a role away; refused for the last Administrator (audited)                                |
+| `POST`   | `/admin/users/:userId/extras`        | `admin_user_role.assign`          | Give extra permissions; only ones the giver holds and that are in use (audited)               |
+| `DELETE` | `/admin/users/:userId/extras/:code`  | `admin_user_role.revoke`          | Take one extra permission away (audited)                                                      |
+| `PATCH`  | `/admin/users/:userId/name`          | `admin_user.update`               | Set a person’s first name and surname; an account with no staff ID gets one (audited)         |
+| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`               | Enable or disable an account; disabling revokes every session (audited)                       |
+| `GET`    | `/admin/audit-logs`                  | `audit.index`                     | Read the admin audit trail (newest first, filterable, bounded page size)                      |
+| `GET`    | `/admin/audit-logs/people`           | `audit.index`                     | Everyone who can appear in the trail, by name                                                 |
+| `GET`    | `/admin/audit-logs/records`          | `audit.index`                     | The employees and locations records are about, by name, so the trail shows names              |
+| `GET`    | `/admin/permissions`                 | `permission.index`                | The full permission registry                                                                  |
+| `GET`    | `/admin/roles`                       | `role.index`                      | List every role definition                                                                    |
+| `GET`    | `/admin/roles/:id`                   | `role.index`                      | Get one role definition                                                                       |
+| `GET`    | `/admin/roles/:id/see-kept`          | `role.update`, `admin_user.index` | How many people keep a See an edit takes out of the role, because an extra of theirs needs it |
+| `POST`   | `/admin/roles`                       | `role.create`                     | Create a role (audited)                                                                       |
+| `PATCH`  | `/admin/roles/:id`                   | `role.update`                     | Edit a role; live holders are re-authorized (audited)                                         |
+| `DELETE` | `/admin/roles/:id`                   | `role.destroy`                    | Delete a role; live holders are re-authorized (audited)                                       |
 
 ## Admin dashboard routes
 

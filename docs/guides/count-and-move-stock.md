@@ -76,6 +76,12 @@ The shop keeps selling during a count. The count remembers the stock at its star
 
 Each difference posts as a count correction with the counter's note, and the count's status becomes **Posted**.
 
+A line may say that pieces left or came into stock after it was counted. They are not part of the difference: they tell you why the shelf holds another figure at that moment.
+
+### Reverse a posted count
+
+A count posted by mistake can be reversed by a super admin (the Administrator role). Open the count, press **Reverse** and give the reason. Every piece the count took out goes back at its own cost, every piece it added comes out, and its entries in the books are reversed. The count stays in the list, marked **Reversed**, and the reversal has a row of its own in **Stock › Approvals**. If pieces the count added have been sold or kept for orders since, it cannot be reversed: take a new count.
+
 ## Write off, add or hold pieces
 
 Use an adjustment for a single item: a saree found torn, a piece used as a sample, a piece that turned up after being written off.

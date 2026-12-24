@@ -74,7 +74,7 @@ An expense bill is a supplier's bill for something that is not stock: rent, soft
 5. Press **Post**. The bill takes its number, each expense is debited, the claimable input tax is debited at the billed location and the supplier is credited the total. The screen confirms "Posted as" with the number.
 6. When the bill is paid, open it and press **Record payment**. Type the amount, **Paid on**, **How** and the **Reference**, choose **Paid from**, and press **Pay and issue the voucher**. The payment and its voucher go into the books together.
 
-A supplier without a GSTIN cannot charge GST. For tax the business pays under reverse charge, press **Record a self-invoice** on the form instead.
+A supplier without a GSTIN cannot charge GST. On a few services, such as shop rent from such a landlord, goods transport or an advocate's fees, the business pays the GST itself (reverse charge). When a line may be one of these, the form asks **Reverse charge?**: pick the rule it falls under, or choose **Not under reverse charge** and say why. For a supplier with a GSTIN, enter the bill as it is, with the GST rate at 0%, and the form asks the same. Posting then books the GST and makes the self-invoice.
 
 Rent and other entries that repeat are listed under **Accounts › Rent and recurring entries**. Each one makes a draft on its day for someone to check and post; step 5 clears those drafts.
 

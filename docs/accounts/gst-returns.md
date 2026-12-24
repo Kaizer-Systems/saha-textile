@@ -214,6 +214,21 @@ rules (`RS-GST-RETURNS`), read by the return's own period:
 
 Whatever is recorded for a note stays.
 
+### A bill under reverse charge in 2B
+
+An expense bill on which the business pays the GST itself ([Expense bills](./expense-bills.md#a-bill-on-which-we-pay-the-gst))
+is looked for like any other, marked (`BooksBill.reverseCharge`), with all the tax we pay on it. Its line in 2B finds it
+and claims nothing: the tax is paid in 3.1(d) and claimed in 4(A)(3) through its self-invoice. So the line never reads
+**Only in 2B**, and accepting it holds nothing up.
+
+- A line is under reverse charge when the supplier marked it so or when our bill is, so a line the supplier did not mark
+  claims nothing either.
+- When both are, only the taxable value is compared, because the tax is not the supplier's to state.
+- Such a bill with no line in any 2B is not listed under **Only in our books**: its credit waits for no supplier.
+- Rule 37 and the credit lost under section 16(4) leave these bills out.
+
+### GSTR-9 beside the books
+
 **GSTR-9** sets the year's filed returns beside the books. Table 6's books side is the input credit the books took:
 purchase entries with credit, expense bills' claimable tax less their credit notes, branch invoices received, and
 reverse charge, each at the GSTIN's locations.

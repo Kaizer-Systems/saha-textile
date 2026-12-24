@@ -1,14 +1,15 @@
 ---
 title: Self-invoices and payment vouchers
-description: Reverse-charge supplies from unregistered suppliers (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
+description: Reverse-charge supplies, from suppliers without a GSTIN and of the services the buyer pays the GST on whoever supplies them (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-24'
-search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier shop rent GTA advocate RS-RCM SAC input GST reverse charge payable supplier payment
+search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier registered supplier GSTIN goods transporter shop rent house rent GTA advocate RS-RCM same month reason SAC input GST reverse charge payable supplier payment
 source_of_truth:
     - packages/contracts/src/self-invoices.ts
     - packages/core-domain/src/invoicing/self-invoice-rules.ts
     - packages/core-domain/src/templates/starter.ts
+    - packages/core-domain/src/templates/reverse-charge-rules.ts
     - packages/adapters-db-mongo/src/repositories/self-invoices.repository.ts
     - apps/api/src/self-invoices
     - apps/api/src/documents/self-invoice-print.ts
@@ -21,22 +22,29 @@ source_of_truth:
 
 # Self-invoices and payment vouchers
 
-Some purchases put the GST on the buyer: shop rent from a landlord without GST registration, goods transport, an advocate's fees. For these the business makes a self-invoice within the days CGST Rule 47A allows after receiving the supply, and a payment voucher when it pays (Rule 52). The days are RS-GST's `self_invoice_days` in force on the day received (30, from 1 November 2024; before that no limit), never a figure in code: the API gives each self-invoice its last day (`dueBy`, also on the form for the day received), and the screens show the clock from it. Finished goods bought from an unregistered seller are not reverse charge.
+Some purchases put the GST on the buyer: shop rent from a landlord without GST registration, and a few services whoever supplies them, such as goods transport or an advocate's fees. For these the business makes a self-invoice within the days CGST Rule 47A allows after receiving the supply, and a payment voucher when it pays (Rule 52). The days are RS-GST's `self_invoice_days` in force on the day received (30, from 1 November 2024; before that no limit), never a figure in code: the API gives each self-invoice its last day (`dueBy`, also on the form for the day received), and the screens show the clock from it. Finished goods bought from an unregistered seller are not reverse charge.
 
 ## The reverse-charge list
 
 The "What" choices are the [accounts template](./accounts-templates.md) `RS-RCM`, a tax rule set. Each entry has its name, SAC, rate, the role of the expense ledger it posts to, the kinds of company it applies to, and the dates it applies from and to. The form offers the entries in force on the day the supply was received for the company's kind, from the version of `RS-RCM` the company has installed (the newest, on first use).
 
-| Entry                                  | SAC    | Rate | Expense role             | Applies to                          | From        |
-| -------------------------------------- | ------ | ---- | ------------------------ | ----------------------------------- | ----------- |
-| Rent of the shop (commercial property) | 997212 | 18%  | `rent`                   | every kind                          | 10 Oct 2024 |
-| Goods transport agency                 | 996511 | 5%   | `freight_inward`         | every kind                          | 1 Jul 2017  |
-| Advocate's fees                        | 998212 | 18%  | `legal_fees`             | every kind                          | 1 Jul 2017  |
-| Security services by a non-company     | 998525 | 18%  | `security_services`      | every kind                          | 1 Jan 2019  |
-| Sponsorship                            | 998397 | 18%  | `advertising`            | partnership firm, LLP, companies    | 1 Jul 2017  |
-| A director's services to the company   | 999799 | 18%  | `directors_remuneration` | private limited, one person company | 1 Jul 2017  |
+| Entry                                    | SAC    | Rate | Supplier        | Expense role             | Applies to                          | From        |
+| ---------------------------------------- | ------ | ---- | --------------- | ------------------------ | ----------------------------------- | ----------- |
+| Rent of the shop (commercial property)   | 997212 | 18%  | without a GSTIN | `rent`                   | every kind                          | 10 Oct 2024 |
+| Rent of a house or flat for the business | 997211 | 18%  | any             | `rent`                   | every kind                          | 18 Jul 2022 |
+| Goods transport agency                   | 996511 | 5%   | any             | `freight_inward`         | every kind                          | 1 Jul 2017  |
+| Advocate's fees                          | 998212 | 18%  | any             | `legal_fees`             | every kind                          | 1 Jul 2017  |
+| Security services by a non-company       | 998525 | 18%  | any             | `security_services`      | every kind                          | 1 Jan 2019  |
+| Sponsorship                              | 998397 | 18%  | any             | `advertising`            | partnership firm, LLP, companies    | 1 Jul 2017  |
+| A director's services to the company     | 999799 | 18%  | any             | `directors_remuneration` | private limited, one person company | 1 Jul 2017  |
 
-These starter entries are marked for CA review. A self-invoice keeps a copy of the entry it used (`rule`, with the template code and version), so a later version never changes it.
+Besides these, an entry's `reverseCharge` says:
+
+- **Whose supplies it is for** (`supplier`): only a supplier without a GSTIN (`unregistered`), or any supplier (`any`). An entry that does not say is read as only for one without a GSTIN.
+- **Which buyers it leaves out** (`exceptBuyers`): a buyer on composition, for security services, and for shop rent under the entry in force from the day the rule changed.
+- **Which paper a supply from a supplier with a GSTIN takes** (`registeredPaper`): a self-invoice of ours (`self_invoice`), or the supplier's own bill alone (`supplier_bill`). Every starter entry says `self_invoice`. The tax is ours to pay either way.
+
+Which services are on the list, from whom, at what rate and on which paper is this data alone: a change is a new version of `RS-RCM`. These starter entries are marked for CA review. A self-invoice keeps a copy of the entry it used (`rule`, with the template code and version), so a later version never changes it.
 
 The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds Legal and professional fees, Security services, Advertising and sponsorship and Freight inward; `CH-PVT` and `CH-OPC` add Directors' remuneration). New books are installed from the newest version. Books installed from version 1 see version 2 as an update; until it is installed, issuing against an entry whose expense ledger is missing is refused with `voucher_problem:role_not_mapped:<role>`.
 
@@ -44,8 +52,8 @@ The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds
 
 | Step           | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Record (draft) | Supplier without a GSTIN, What, For (month), Received on, Taxable value. The tax is worked out: CGST and SGST at half the rate each within our State, IGST from another State.                                                                                                                                                                                                                                                                                                                                                   |
-| Issue          | The SI number (`SI/26-27/000002`), the posting, and the Rule 47A check: issued after its last day it is still made, and marked late; with no limit in force it is never late.                                                                                                                                                                                                                                                                                                                                                    |
+| Record (draft) | Supplier, What, For (month), Received on, Taxable value. A supplier with a GSTIN is offered too, for the services on the list for any supplier; the self-invoice keeps that GSTIN (`supplierGstin`). The tax is worked out: CGST and SGST at half the rate each within our State, IGST from another State (the GSTIN's State, else the supplier's).                                                                                                                                                                              |
+| Issue          | The SI number (`SI/26-27/000002`), the posting, and the Rule 47A check: issued after its last day it is still made, and marked late; with no limit in force it is never late. When one is already issued to the same supplier for the same What and month, it asks why this is a supply of its own (`self_invoice_same_month`, sent again with `sameMonthReason`); the reason is in the History.                                                                                                                                 |
 | Pay            | Amount (up to what is owed), Paid on (not before the supply was received, not in the future; it may be before the self-invoice was made), Mode, Reference. A payment voucher is issued with it. A Paid on in a month shut for its part of the books is offered the first open day ("Book it on"); the voucher keeps its own day. Cash above the day's limit for one person asks for an exception or "paid anyway" first, and the voucher's page shows the answer ([Cash paid to one person](./cash.md#cash-paid-to-one-person)). |
 | Cancel         | A super admin, while nothing is paid and the month's return isn't filed. The posting is reversed; the number is kept.                                                                                                                                                                                                                                                                                                                                                                                                            |
 
@@ -79,6 +87,12 @@ outside India"): an import of services, `importOfServices` and `expenseBillId` s
 claims it in 4(A)(2) rather than 4(A)(3). Paying or cancelling it here is refused (`self_invoice_from_bill`); its bill
 is paid and cancelled instead, and the supplier's statement leaves it out.
 
+### Made by a bill under reverse charge
+
+An expense bill with a line on the reverse-charge list makes its self-invoice when posted, on the bill's own voucher (`expenseBillId`): a bill from a supplier without a GSTIN, or one from a supplier with a GSTIN that shows no GST for such a service ([Expense bills](./expense-bills.md#a-bill-on-which-we-pay-the-gst)). It is paid and cancelled through the bill, and its tax follows the bill's payments: the days of the bill's payment vouchers, and of the advances set against it, oldest first, are the days of payment the rule above reads. The day is written with each payment, set-off and cancelled voucher, in the same transaction (`followBillPayments`). The bill can't be cancelled once the return its tax counts in is filed (`expense_bill_self_invoice_filed`).
+
+Where the entry's paper is the supplier's own bill (`supplier_bill`), posting still makes the record, so the returns, the tax payable and the input tax are the same. It takes no SI number, names the supplier's bill (`supplierBillNumber`), is never late and is not printed (`self_invoice_on_supplier_bill`). The lists show the bill's number in its place.
+
 ## Payment vouchers
 
 Every payment to a supplier gets a paper, made with the payment and never edited. Which paper follows what the payment is (`MONEY_PAPERS` in `packages/core-domain/src/orders/numbering.ts`):
@@ -93,6 +107,7 @@ A self-invoice is numbered in the Self-invoice series of the GST registration it
 The papers:
 
 - **Against a self-invoice**: issued by Pay, with the reverse-charge tax shown on it, and posted as above.
+- **Against an expense bill under reverse charge**: issued by the bill's Pay, with the reverse-charge tax of the whole bill on it (`reverseChargeTaxINR`, copied from the bill and kept as issued).
 - **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment as the purchases step does and issues its supplier payment in the same transaction, at the entry's own location, so both are saved or neither. The payment's own posting is the purchases step's (`supplierPayment:<id>`, see [General ledger](./general-ledger.md)), which follows the late-document rule with the person's right to post into a month closed for staff and the `bookOn` day they accepted; the paper posts nothing more. The entry's Payments table shows each payment's voucher.
 
 ### The paper's print
@@ -118,27 +133,27 @@ A supplier's page (Purchases › Suppliers) lists their self-invoices and the pa
 
 - Accounts › Self-invoices: chips All, Drafts, Due soon (drafts received within the days in force today, never before the limit began), Unpaid, Paid, each counted; period and search (number, supplier, what); the Rule 47A clock (none for a supply with no last day); Record a reverse-charge supply.
 - Record a reverse-charge supply, and a self-invoice's page with Print, Record payment, Cancel, its payment vouchers, files, edit log and what it changed.
-- Accounts › Payment vouchers: chips All, Reverse charge, Supplier bills, Cancelled; period and search; view, print, Export CSV.
+- Accounts › Payment vouchers: chips All, Reverse charge (every voucher with reverse-charge tax on it, against a self-invoice or an expense bill), Supplier bills, Cancelled; period and search; view, print, Export CSV.
 - A payment voucher's page with its print and edit log.
 
 ## API
 
-| Method and path                                                     | Purpose                                              | Permission         |
-| ------------------------------------------------------------------- | ---------------------------------------------------- | ------------------ |
-| `GET /admin/accounts/self-invoices?from=&to=&search=&filter=&page=` | list with counts                                     | `accounts.index`   |
-| `GET /admin/accounts/self-invoices/form?receivedOn=`                | suppliers without a GSTIN, the list, our State       | `accounts.index`   |
-| `POST /admin/accounts/self-invoices`, `PUT …/:id`, `DELETE …/:id`   | drafts                                               | `accounts.post`    |
-| `POST /admin/accounts/self-invoices/:id/issue`                      | issue                                                | `accounts.post`    |
-| `POST /admin/accounts/self-invoices/:id/pay`                        | pay, with its voucher                                | `purchase.payment` |
-| `POST /admin/accounts/self-invoices/:id/cancel`                     | cancel (super admin)                                 | `accounts.post`    |
-| `GET …/self-invoices/:id`, `…/log`, `…/pdf`, `…/payment-vouchers`   | read                                                 | `accounts.index`   |
-| `GET`, `POST …/self-invoices/:id/attachments`                       | its files (`accounts.index`; saving `accounts.edit`) | `accounts.index`   |
-| `GET /admin/accounts/payment-vouchers?…`, `…/:id`, `…/log`, `…/pdf` | list and one voucher                                 | `accounts.index`   |
-| `POST /admin/accounts/payment-vouchers/:id/cancel`                  | cancel a voucher (super admin)                       | `purchase.payment` |
-| `POST /admin/purchases/entries/:id/pay-with-voucher`                | a purchase entry's payment with its voucher          | `purchase.payment` |
-| `GET /admin/purchases/entries/:id/payment-vouchers`                 | its vouchers                                         | `purchase.index`   |
+| Method and path                                                     | Purpose                                                                | Permission         |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------ |
+| `GET /admin/accounts/self-invoices?from=&to=&search=&filter=&page=` | list with counts                                                       | `accounts.index`   |
+| `GET /admin/accounts/self-invoices/form?receivedOn=`                | the suppliers (`registered` for one with a GSTIN), the list, our State | `accounts.index`   |
+| `POST /admin/accounts/self-invoices`, `PUT …/:id`, `DELETE …/:id`   | drafts                                                                 | `accounts.post`    |
+| `POST /admin/accounts/self-invoices/:id/issue`                      | issue                                                                  | `accounts.post`    |
+| `POST /admin/accounts/self-invoices/:id/pay`                        | pay, with its voucher                                                  | `purchase.payment` |
+| `POST /admin/accounts/self-invoices/:id/cancel`                     | cancel (super admin)                                                   | `accounts.post`    |
+| `GET …/self-invoices/:id`, `…/log`, `…/pdf`, `…/payment-vouchers`   | read                                                                   | `accounts.index`   |
+| `GET`, `POST …/self-invoices/:id/attachments`                       | its files (`accounts.index`; saving `accounts.edit`)                   | `accounts.index`   |
+| `GET /admin/accounts/payment-vouchers?…`, `…/:id`, `…/log`, `…/pdf` | list and one voucher                                                   | `accounts.index`   |
+| `POST /admin/accounts/payment-vouchers/:id/cancel`                  | cancel a voucher (super admin)                                         | `purchase.payment` |
+| `POST /admin/purchases/entries/:id/pay-with-voucher`                | a purchase entry's payment with its voucher                            | `purchase.payment` |
+| `GET /admin/purchases/entries/:id/payment-vouchers`                 | its vouchers                                                           | `purchase.index`   |
 
-Refusals travel as coded issues: `supplier_has_gstin`, `not_on_reverse_charge_list`, `received_in_future`, `self_invoice_not_draft`, `self_invoice_changed`, `self_invoice_not_issued`, `self_invoice_paid`, `self_invoice_needs_a_location`, `self_invoice_needs_a_gstin`, `overpayment`, `paid_in_future`, `paid_before_received`, `payment_needs_a_bank_ledger`, `payment_choose_bank_ledger`, `only_super_admin`, `month_filed`, `payment_not_recorded`, `payment_voucher_cancelled`, `month_locked`, `voucher_problem:role_not_mapped:<role>`.
+Refusals travel as coded issues: `supplier_has_gstin`, `not_on_reverse_charge_list`, `received_in_future`, `self_invoice_not_draft`, `self_invoice_changed`, `self_invoice_not_issued`, `self_invoice_same_month`, `self_invoice_on_supplier_bill`, `self_invoice_paid`, `self_invoice_needs_a_location`, `self_invoice_needs_a_gstin`, `overpayment`, `paid_in_future`, `paid_before_received`, `payment_needs_a_bank_ledger`, `payment_choose_bank_ledger`, `only_super_admin`, `month_filed`, `payment_not_recorded`, `payment_voucher_cancelled`, `month_locked`, `voucher_problem:role_not_mapped:<role>`.
 
 The lists show the self-invoices and vouchers at the locations the person may see. A self-invoice or a voucher opens at such a location, and every change (a draft's save, issue, pay, cancel, its files, cancelling a voucher, paying a purchase entry) needs the person to work at its location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
 
@@ -146,5 +161,5 @@ A self-invoice keeps up to 20 files beside it, such as the supplier's papers (`G
 
 ## Collections
 
-- `selfInvoices`: one per supply; the SI number is unique once issued; it keeps the rule it used and its payment vouchers' numbers.
+- `selfInvoices`: one per supply; the SI number is unique once issued (a record a supplier's bill stands in for has none); it keeps the rule it used and its payment vouchers' numbers.
 - `paymentVouchers`: payment vouchers and supplier payments (`paper`), numbers unique; one per supplier payment (unique `supplierPaymentId`).

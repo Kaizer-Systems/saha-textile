@@ -199,6 +199,25 @@ Every purchase names one of the business's locations: a purchase order's **Deliv
 - **Supplier payments** post at the default stock location. A payment dated in a month shut for its part of the books follows the late-document rule: the refusal offers the first open day, the pay pop-up asks "Book it on _day_?" with the reason, and the payment is sent again with `bookOn`; the payment keeps its own day. Holders of Close and lock months post into a month closed for staff. A payment in cash names the cash it leaves where there are several, and above the day's limit for one person asks for an exception or "paid anyway" first ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 - **A late entry's page.** A posted entry whose entry in the books is dated another day than the goods were received, or whose input tax waited for the first unfiled return, says so under its title (`PurchaseEntryRead.booked`, read from its vouchers each time the entry is read).
 
+## One supplier credit note for several returns
+
+A supplier may send one credit note for several purchase returns. Settling a return with a credit note
+(`POST /admin/purchase-returns/:id/settle`) takes the note's own date (`noteDate`) and the total printed on it
+(`noteTotalINR`); each return keeps its own share (`amountINR`).
+
+- **Never beyond its total.** The shares of every return the note settles never come to more than its total (core
+  `creditNoteShare`, `credit_note_over_total`). A total typed wrongly is corrected by typing it with a later share, never
+  below what is used (`credit_note_below_used`).
+- **One note.** A note is known by its supplier, its number however typed, and the GST year of its own date. It is one
+  record in `supplierReturnNotes` (its key in `once-per.ts`), written in the settlement's own transaction. When two
+  returns take a share at the same moment, the one that lost reads the note again.
+- **The pop-up** shows how much of the note is used, on which returns, and what is left.
+- **Copied value.** The note's used amount is the sum of the shares kept on its returns, written with each share. Shares
+  settled before totals were kept are counted.
+
+The note posts nothing by itself: sending the return already took its amount off what the supplier is owed. The register
+of supplier papers does not hold these notes; it holds the credit notes recorded on expense bills.
+
 ## Cancelling a sent purchase return
 
 A sent purchase return can be cancelled while nothing is settled on it. **Cancel this return** (`purchase_return.send`) sits beside Purchase return note PDF (Debit note PDF on a return sent before the `PR` series, which keeps that paper) and Challan PDF on such a return. The return's page, its total and its row in an entry's list of returns name the paper the same way.
@@ -363,6 +382,37 @@ A line still waiting for its count adds back everything since the count began.
 Saving a counted line again with the same figure, or only its note, keeps when and by whom it was counted; a changed
 figure is a new count of the line.
 
+## What moved after a line was counted
+
+On the review, a line shows under it what left or came into stock after it was counted, by the time each move was
+recorded. It is not part of the difference: it tells the reviewer why the shelf holds another figure at that moment.
+
+## Reversing a posted count
+
+A super admin can reverse a posted count, with a reason (`POST /admin/stock-counts/:id/reverse`;
+`reverse_super_admin_only` for anyone else). In one transaction every difference is turned round where it was
+corrected:
+
+- the pieces a shortage took out go back onto the cost layers they were drawn from, and the pieces a surplus added leave
+  the layer the count made (`posting.layers`; a count that keeps none puts its pieces back at the cost they left at);
+- each voucher the count posted is reversed line for line.
+
+The count stays **Posted** and reads as it was, marked **Reversed**. Its reversal is a record of its own under Stock ›
+Approvals, with its own `SA/…` number and a link to the count.
+
+- **Once.** One reversal per count: its request key `count-reversal:<count>` is listed in `once-per.ts`, and the count is
+  read again inside the transaction (`count_already_reversed`). A count that found no difference has nothing to reverse
+  (`count_changed_nothing`).
+- **Pieces moved on.** Pieces the count added and since sold, moved or kept for orders refuse the whole reversal
+  (`stock_moved_meanwhile`).
+- **Its day.** The day it is made. A count booked to a closing year that is still open is turned round on that year's
+  last day, and the input tax its own voucher took back is given back on the day of the reversal, or in the first GST
+  month still open. A filed month never changes.
+- **Afterwards.** A reversed count settles no year end, is left out of the CARO figures, and is not "what differed last
+  time" for a new count.
+
+A count's own entries are turned round only by the count, never one by one on the voucher page.
+
 ## Stock counts at the year end
 
 - **None found for the rest**: `POST /admin/stock-counts/:id/zero-lines` counts every line not counted that the
@@ -441,6 +491,5 @@ On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -
 ## Limitations
 
 - No rule covers a cut that would leave a scrap shorter than the shortest cut.
-- A self-invoice has no supplier bill number, and a petty cash payment with no GST bill names no supplier: neither is checked against the register beyond the bill photo.
-- One supplier credit note settling several purchase returns is not keyed in the register.
+- A self-invoice has no supplier bill number, and a petty cash payment with no GST bill names no supplier: neither is in the register beyond the bill photo. Each asks why when it looks like one already made ([Self-invoices](../accounts/self-invoices.md#self-invoice), [Petty expenses](../accounts/cash.md#petty-expenses-and-refills)).
 - A purchase entry does not read `countedSurplus`: a receipt dated on or before a posted count and entered after it adds its pieces in full.

@@ -4,13 +4,14 @@ description: Bills from registered suppliers for services and expenses (rent, so
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-24'
-search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
+search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC reverse charge registered supplier goods transporter GTA advocate import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
     - packages/core-domain/src/ledger/expense-bills.ts
     - packages/core-domain/src/gst/gst-schemes.ts
     - apps/api/src/expense-bills/expense-bills.ts
     - apps/api/src/expense-bills/supplier-prepayments.ts
+    - apps/api/src/self-invoices/reverse-charge-tax-day.ts
     - apps/admin/src/app/features/purchasing/expense-bill
 ---
 
@@ -63,6 +64,30 @@ form marks every line Blocked. The bill keeps the supplier's name and GSTIN as t
 
 The list's filters (supplier, status, from and to), a draft's edit with its version, and the reason for a cancel (3 to 300
 characters) are the shared contracts `ExpenseBillListQuery`, `ExpenseBillEditRequest` and `ExpenseBillCancelRequest`.
+
+## A bill on which we pay the GST
+
+On some services the buyer pays the GST, not the supplier. Which ones, from whom and at what rate is the reverse-charge
+list (`RS-RCM`, by the bill's date; [The reverse-charge list](./self-invoices.md#the-reverse-charge-list)): shop rent
+only from a landlord without a GSTIN; goods transport, an advocate's fees and a few others from any supplier.
+
+- **The form asks.** A line with no GST on it, whose SAC or expense ledger is on the list for this supplier, asks
+  **Reverse charge?** The person picks the rule it falls under, or says why it falls under none. For a supplier with a
+  GSTIN the question comes when the line's rate is 0%, and only for the rules that cover any supplier. A draft can wait
+  without the answer; posting can't (`expense_bill_reverse_charge_ask`).
+- **The figures.** The line takes the rule's rate. The bill is marked `reverseCharge`, and its total, which is what the
+  supplier is owed, leaves the tax out.
+- **Posting** debits the expense with the taxable value (and blocked tax), debits Input GST (reverse charge) with the
+  claimable tax, credits GST payable on reverse charge with all of it, and credits the supplier the bill. It makes the
+  self-invoice in the same transaction ([Made by a bill under reverse charge](./self-invoices.md#made-by-a-bill-under-reverse-charge)).
+- **One rule, one bill.** A bill under two rules is refused (`expense_bill_reverse_charge_two_rules`), and so is one that
+  also has a line on which the supplier charged GST (`expense_bill_reverse_charge_mixed`): enter two bills.
+- **Paying it** issues a payment voucher that states the reverse-charge tax.
+- **In the returns** the tax is in GSTR-3B 3.1(d) and 4(A)(3) through the self-invoice, once. The bill's line in the
+  supplier's GSTR-2B claims nothing ([GSTR-2B](./gst-returns.md#a-bill-under-reverse-charge-in-2b)), and rule 37 leaves
+  the bill out, because the supplier was never owed the tax.
+- **Cancelling it** cancels its self-invoice, and is refused once the return holding the tax is filed
+  (`expense_bill_self_invoice_filed`).
 
 ## A bill from a supplier outside India
 
@@ -181,10 +206,13 @@ company and need every location.
   the supplier and the TDS deducted from it (the TDS is paid to the Government on the supplier's behalf), by an
   advance set against it, and lowered by the supplier's credit notes.
 - **GSTR-9.** The books' input credit for table 6 counts each bill's claimable tax in the month of its date, less its
-  credit notes' tax in the month of theirs; a bill from abroad counts through its self-invoice.
+  credit notes' tax in the month of theirs; a bill under reverse charge, from abroad or not, counts through its
+  self-invoice.
 - **GSTR-2B.** Posted bills billed to the GSTIN's locations are matched with 2B on their claimable tax only, so
-  accepting one never claims blocked tax; a fully blocked bill still matches and claims nothing.
-- **GSTR-6.** An input service distributor's bills are expense bills billed to the ISD's location. Each invoice in
+  accepting one never claims blocked tax; a fully blocked bill still matches and claims nothing. A bill under reverse
+  charge matches and claims nothing too.
+- **GSTR-6.** An input service distributor's bills are expense bills billed to the ISD's location, except those under
+  reverse charge. Each invoice in
   GSTR-6A must be one of them (same supplier GSTIN and bill number, tax within ₹1 a head), or the return lists
   `isd_bill_not_in_books` or `isd_bill_tax_differs` and can't be approved; so the credit it distributes is credit the
   books hold.
@@ -193,4 +221,5 @@ company and need every location.
 
 - TDS under section 195 isn't deducted on a bill from abroad (`expense_bill_tds_abroad_waits`).
 - TDS on an advance paid to a supplier (section 194C) isn't deducted.
-- A credit note on a bill from abroad is refused (`expense_bill_note_reverse_charge`), because its self-invoice would change too.
+- A bill whose rate changed between the supply and the bill is entered at the rate in force on the bill's date.
+- A credit note on a bill under reverse charge, from abroad or not, is refused (`expense_bill_note_reverse_charge`), because its self-invoice would change too.

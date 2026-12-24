@@ -103,9 +103,13 @@ export function draftTab(path: string): string {
 	return CONTROL_TAB[name] ?? 'general';
 }
 
-/** One JSON text per value, with object keys in order, so equal values compare equal. */
+/**
+ * One JSON text per value, with object keys in order, so equal values compare equal. An empty list is the same as
+ * no value: a list nobody touched is empty on one snapshot and not there on another.
+ */
 export function stable(value: unknown): string {
 	if (value === undefined || value === null || value === '') return 'null';
+	if (Array.isArray(value) && value.length === 0) return 'null';
 	if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
 	if (typeof value === 'object') {
 		const entries = Object.entries(value as Record<string, unknown>)

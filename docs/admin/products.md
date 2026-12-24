@@ -4,7 +4,7 @@ wide: true
 description: The product form tab by tab, options and variants, prices in whole rupees, HSN and GST, fabric sold by the metre, free items, videos, the product's own FAQ, Show on shop, the Go Live checks and the permissions behind price and status.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: product form add product edit product variants options variation add-on no stitching blouse design colour MRP selling price HSN GST sold by metre quick lengths free with this product videos FAQ show on shop go live discontinue SKU made to order badges
 source_of_truth:
     - apps/admin/src/app/features/product/product.routes.ts
@@ -52,7 +52,7 @@ Three product types exist. The type is chosen on creation and fixed afterwards.
 
 ## The life of a product
 
-1. **Create.** **Save Product** on a new form first calls `POST /admin/catalog/products` with the type, the SKU, the English name and the price. The API gives the product an address made from its English name (`tant-saree`, then `tant-saree-2` when that is taken), status `disabled`, and one base variant at that price. The form then saves everything else typed so far onto the created product.
+1. **Create.** **Save Product** on a new form first calls `POST /admin/catalog/products` with the type, the SKU, the English name and the selling price (**Price**, less the **Discount** when one is typed). The API gives the product an address made from its English name (`tant-saree`, then `tant-saree-2` when that is taken), status `disabled`, and one base variant at that price. The form then puts everything typed so far back on the created product (categories, HSN, sizes and weight, options, photos, tags, related products, badges, delivery charges, FAQ, videos) and saves it in one go.
 2. **Fill in.** Each later **Update Product** writes the whole form through `POST /admin/catalog/products/:idOrSlug`. Stock arrives separately, through a purchase entry or opening stock.
 3. **Go Live.** The **Go Live** button on the Status tab runs the checks below. With no gaps the product becomes `live`; otherwise nothing changes and the form lists what to fix.
 4. **Sell.** A live product is listed, searched and sold. A live product with **Show on shop** off stays stocked and sellable inside sets and as a free item, but the shop does not list it and its own page answers "not found".
@@ -73,7 +73,7 @@ Three buttons sit under every tab: **Save and next** (on edit, when the form was
 | **Short Description** | Per language. The summary on cards and in search results. |
 | **Description**       | Per language, written in the rich-text editor.            |
 
-When the type is Bundle, a **Bundle** tab appears after General. It explains that a set is built in the bundle builder and carries **Open the bundle builder**. A set that does not exist yet is created from its English name first and receives a `BND-0001` style number of its own.
+When the type is Bundle, a **Bundle** tab appears after General. It explains that a set is built in the bundle builder and carries **Open the bundle builder**. A set that does not exist yet is created from its English name first and receives a `BND-0001` style number of its own. Whatever else was typed that a set also has (its texts in every language, categories, tags, SEO, FAQ, Featured, Show on shop) is saved on it before the builder opens.
 
 ### Inventory
 
@@ -87,6 +87,7 @@ When the type is Bundle, a **Bundle** tab appears after General. It explains tha
 | **Stock**                                            | On a saved product: **on hand**, **held** and **free to sell**, summed over its variants. The form never changes stock. **Stock history**, **Adjust** and **Receive stock** open the stock screens and show only to people who hold `stock.index`, `stock.adjust` and `purchase.create`. |
 | **Stock Status**                                     | Worked out from free to sell: **In stock**, **Low stock** (at or under the low-stock threshold, 2 when none is set), **Out of stock**, or **Made to order**. On a new Simple product it is a choice; on a saved product it is read-only.                                                 |
 | **Price**                                            | On a new Simple product only: the price the base variant starts with, in whole rupees. On a saved product, prices are on the variant rows.                                                                                                                                               |
+| **Discount**                                         | On a new Simple product only: a percentage off. With a discount, **Price** is saved as the base variant's MRP and the variant sells at Price less the percentage, rounded to the whole rupee. Empty or zero saves Price as the selling price with no MRP.                                |
 
 Below these sit the **Options** and, once the product is saved or its type is Variable, the product-wide fields and the **Variants**.
 
@@ -104,6 +105,7 @@ The badges are Sale, Featured, Bestseller, Trending, New, Low stock and Back in 
 
 | Field                                                               | Rule                                                                                                                                                   |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Tags**                                                            | Up to 40, ticked in the Tags list. A stored tag the list does not hold stays on the product; the form cannot show or untick it.                        |
 | **Categories**                                                      | Up to 50. The first is the main category. A product with no category cannot go live.                                                                   |
 | **HSN**                                                             | 4, 6 or 8 digits, or empty. See [HSN and GST](#hsn-and-gst).                                                                                           |
 | **Can be returned**                                                 | Shows the main category's answer until the switch is flipped; from then it is this product's own answer. **Follow … again** returns to the category's. |
@@ -215,7 +217,7 @@ A Tant saree comes in three colours. It can be bought unstitched, or stitched to
 
 The rules behind it:
 
-- An add-on group must offer a base value that means "none" and must default to it, so the plain product is always what a shopper gets without choosing. The base value is a value the attribute itself marks as its "none" value (`isBase`); **Base value** on the product chooses it as the group's default. A save with an add-on group that has no such value, or that defaults to another value, is refused.
+- An add-on group must offer a base value that means "none" and must start on it, so the plain product is always what a shopper gets without choosing. **Base value** on the product chooses it among the group's values: the chosen value becomes the group's default (`defaultTermCode`) and is marked as the base on the product's own copy of the value (`isBase`), and no other value of the group keeps the mark. A group whose attribute already marks one of the offered values as its "none" value starts on that value. Removing the base value from **Values** clears the choice. The form does not save while an add-on group has no base value, and says so under **Base value**; the API refuses such a group, and one that starts on another value, with a sentence that names the option.
 - One add-on template serves the whole product. A product with a value that needs measurements cannot go live without one. Templates are made under [Add-on templates and Measurements](./catalogue-setup.md#add-on-templates-and-measurements).
 - An add-on value adds its **Override ₹** to the variant's selling price. With the box empty, a value that needs measurements adds the product's **Add-on price**, or the template's price when that is empty too; any other value adds nothing.
 - Stock is counted on the three colour rows only. Stitching and designs never have stock.
@@ -330,7 +332,7 @@ The bulk routes are listed on [Product list bulk actions and drafts](./product-b
 
 ### What a save writes
 
-One save writes, in one transaction: the product, every variant row, the rows the options add or switch off, a `301` when the address changed, and the product's entry in the search change queue. After the commit the API syncs the product's own FAQ, sends the product to search, replaces its related, upsell and cross-sell lists, refreshes the stock of every set that contains it, and writes the audit line `catalog.product.save` with each price that changed. Creating writes `catalog.product.create`, Go Live `catalog.product.go-live`, and discontinuing `catalog.product.discontinue`.
+One save writes, in one transaction: the product with its tags, every variant row, the rows the options add or switch off, a `301` when the address changed, and the product's entry in the search change queue. After the commit the API syncs the product's own FAQ, sends the product to search, replaces its related, upsell and cross-sell lists, refreshes the stock of every set that contains it, and writes the audit line `catalog.product.save` with each price that changed. Creating writes `catalog.product.create`, Go Live `catalog.product.go-live`, and discontinuing `catalog.product.discontinue`.
 
 The stock quantity is never part of a save: on-hand and held stock stay exactly as the stock documents left them. See [Purchases and stock](./purchases-and-stock.md).
 
@@ -350,6 +352,7 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 | `400` "A product cannot be free with itself", "A bundle cannot be a free item" | A free item that breaks the rule                                                                                                                                           |
 | `400` "The replacement must be a live product or collection"                   | A replacement that is not live, or is the product itself                                                                                                                   |
 | `400` "A product needs an English name"                                        | An empty English name                                                                                                                                                      |
+| `400` "The add-on option … needs a base value …"                               | An add-on group with no base value, or one that starts on another value                                                                                                    |
 | `400` validation issues                                                        | The contract's own rules: a selling price above the MRP, a badge both pinned and hidden, made to order without a live status or a lead time, a variant or SKU listed twice |
 
 ## Extending the form
@@ -361,7 +364,16 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 
 ## Limitations
 
-- **Tags** on Setup, **Tax** and **Return Policy Text** on Shipping & Tax, and **Safe checkout**, **Secure checkout**, **Social share**, **Encourage order** and **Encourage view** on Status are shown by the form and are not part of the save. The tax on a sale comes from the HSN code.
-- **Discount** and the sale dates on a new Simple product are not sent on creation. A discount is set as an MRP above the selling price, or as a sale event.
-- The **Stock Status** choice on a new Simple product is not stored. The status is worked out from stock.
-- No screen marks an attribute's value as its base ("none") value. An add-on group can be saved only with an attribute whose data already carries the mark on one of its values.
+- Some controls are shown by the form and are not part of the save. Each says so in the line under it:
+
+    | Control                                  | Tab            | What holds the answer instead                                                                                      |
+    | ---------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------ |
+    | **Sale Start Date**, **Sale End Date**   | Inventory      | A sale for a period is a sale event: **Put on sale** on the product list, or [Events](../business-flows/events.md) |
+    | **Stock Status** on a new Simple product | Inventory      | The status is worked out from stock                                                                                |
+    | **Tax**                                  | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list                                              |
+    | **Return Policy Text**                   | Shipping & Tax | **Can be returned** on Setup; the shop shows no return text of a product's own                                     |
+    | **Safe checkout**, **Secure checkout**   | Status         | The shop shows no checkout picture on the product page                                                             |
+    | **Social share**                         | Status         | The shop shows the Share button on every product page                                                              |
+    | **Encourage order**, **Encourage view**  | Status         | The shop shows no order or view counts                                                                             |
+
+- The **Tags** list is read from a file the admin ships (`public/assets/data/tag.json`), not from the database, and a product stores the ids of that list as text. Tags are not sent to the search index, and the shop does not show them.

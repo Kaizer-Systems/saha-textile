@@ -137,7 +137,7 @@
 										rows="3"
 										formControlName="short_description"
 									></textarea>
-									<p class="help-text">{{ '*Maximum length should be 300 characters.' }}</p>
+									<p class="help-text">{{ 'short_description_help' | transloco }}</p>
 									@if (fields.source('short_description'); as guide) {
 									<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
 									}
@@ -432,10 +432,10 @@
 										class="form-control"
 										id="weight"
 										type="number"
-										placeholder="Enter weight Gms (e.g 100)"
+										placeholder="{{ 'weight_grams_placeholder' | transloco }}"
 										formControlName="weight"
 									/>
-									<p class="help-text">{{ '*Specify the weight of this product in Gms.' }}</p>
+									<p class="help-text">{{ 'weight_grams_help' | transloco }}</p>
 								</app-form-fields>
 								@if (form.controls['type'].value === 'simple' && !catalogProduct) {
 								<app-form-fields
@@ -457,6 +457,7 @@
 									form.controls['stock_status'].errors?.['required']) {
 									<div class="invalid-feedback">{{ 'stock_is_required' | transloco }}</div>
 									}
+									<p class="help-text">{{ 'not_saved_stock_status' | transloco }}</p>
 								</app-form-fields>
 								}
 
@@ -630,6 +631,7 @@
 										/>
 										<span class="input-group-text">%</span>
 									</div>
+									<p class="help-text">{{ 'new_discount_help' | transloco }}</p>
 								</app-form-fields>
 								}
 
@@ -698,6 +700,7 @@
 										form.controls['sale_starts_at'].errors?.['required']) {
 										<div class="invalid-feedback">{{ 'start_date_is_required' | transloco }}</div>
 										}
+										<p class="help-text">{{ 'not_saved_sale_dates' | transloco }}</p>
 									</app-form-fields>
 									<app-form-fields
 										[labelClass]="'form-label-title col-sm-3 mb-0'"
@@ -729,6 +732,7 @@
 										form.controls['sale_expired_at'].errors?.['required']) {
 										<div class="invalid-feedback">{{ 'end_date_is_required' | transloco }}</div>
 										}
+										<p class="help-text">{{ 'not_saved_sale_dates' | transloco }}</p>
 									</app-form-fields>
 								</div>
 								@if (form.controls['type'].value !== 'bundle') {
@@ -1405,9 +1409,7 @@
 										</ng-template>
 									</select2>
 									}
-									<p class="help-text">
-										{{ '*Choose a maximum of 3 products for effective cross-selling display.' }}
-									</p>
+									<p class="help-text">{{ 'cross_sell_help' | transloco }}</p>
 								</app-form-fields>
 
 								<!-- Free with this product (brief P8.0–P8.8): the same search multi-select; hidden products can be picked. -->
@@ -1798,6 +1800,7 @@
 									form.controls['tax_id'].errors?.['required']) {
 									<div class="invalid-feedback">{{ 'tax_is_required' | transloco }}</div>
 									}
+									<p class="help-text">{{ 'not_saved_tax' | transloco }}</p>
 								</app-form-fields>
 								<h5 class="mt-4 mb-3">{{ 'ship_product_charges' | transloco }}</h5>
 								@for (kind of chargeKinds; track kind) { @let own = ownCharges()[kind]; @let inherited =
@@ -1961,10 +1964,7 @@
 									} @if (form.controls['estimated_delivery_text'].errors?.['leadTimeRequired']) {
 									<div class="invalid-feedback">{{ 'lead_time_is_required' | transloco }}</div>
 									}
-									<p class="help-text">
-										{{ '*Specify delivery text e.g Your order is likely to reach you within 5 to 10
-										days.' }}
-									</p>
+									<p class="help-text">{{ 'delivery_text_help' | transloco }}</p>
 								</app-form-fields>
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
@@ -1980,10 +1980,7 @@
 										placeholder="{{ 'enter_return_policy_text' | transloco }}"
 										formControlName="return_policy_text"
 									/>
-									<p class="help-text">
-										{{ '*Specify return text e.g Hassle free 7, 15 and 30 days return might be
-										available.' }}
-									</p>
+									<p class="help-text">{{ 'not_saved_return_text' | transloco }}</p>
 								</app-form-fields>
 							</div>
 						</ng-template>
@@ -2049,9 +2046,7 @@
 											/>
 											<span class="switch-state"></span>
 										</label>
-										<p class="help-text">
-											{{ '*Enabling this option will display a Featured tag on the product.' }}
-										</p>
+										<p class="help-text">{{ 'featured_help' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								<app-form-fields
@@ -2070,10 +2065,7 @@
 											/>
 											<span class="switch-state"></span>
 										</label>
-										<p class="help-text">
-											{{ '*A safe checkout image will appear on the product page. Modify the image
-											in the theme options.' }}
-										</p>
+										<p class="help-text">{{ 'not_saved_checkout_picture' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								<app-form-fields
@@ -2092,10 +2084,7 @@
 											/>
 											<span class="switch-state"></span>
 										</label>
-										<p class="help-text">
-											{{ '*A secure checkout image will appear on the product page. Modify the
-											image in the theme options.' }}
-										</p>
+										<p class="help-text">{{ 'not_saved_checkout_picture' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								<app-form-fields
@@ -2114,10 +2103,7 @@
 											/>
 											<span class="switch-state"></span>
 										</label>
-										<p class="help-text">
-											{{ '*Enable this option to allow users to share the product on social media
-											platforms.' }}
-										</p>
+										<p class="help-text">{{ 'not_saved_social_share' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								<app-form-fields
@@ -2136,10 +2122,7 @@
 											/>
 											<span class="switch-state"></span>
 										</label>
-										<p class="help-text">
-											{{ '*A random order count between 1 and 100 will be displayed to motivate
-											user purchases.' }}
-										</p>
+										<p class="help-text">{{ 'not_saved_encourage' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								<app-form-fields
@@ -2158,10 +2141,7 @@
 											/>
 											<span class="switch-state"></span>
 										</label>
-										<p class="help-text">
-											{{ '*this feature encourages users to view products by presenting engaging
-											content or prompts.' }}
-										</p>
+										<p class="help-text">{{ 'not_saved_encourage' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								@if (goLiveGaps().length) {

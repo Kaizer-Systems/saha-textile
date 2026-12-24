@@ -4,7 +4,7 @@ wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/app/pages/collections
     - apps/storefront/src/app/pages/product/[slug].page.ts
@@ -115,7 +115,7 @@ Variant rows exist only for `variation_axis` groups. Named add-ons belong to the
 - A selling price cannot exceed the MRP, and a sale window cannot end before it starts.
 - A product cannot go live without an HSN code: a variant's own, the product's, or its main category's.
 
-A named add-on group must offer a base term, such as `No Design`, and default to it.
+A named add-on group must offer a base term, such as `No Design`, and default to it. **Base value** on the product form chooses it among the values the product offers; a save without one is refused with a sentence that names the option.
 
 ## Bundles (sets)
 

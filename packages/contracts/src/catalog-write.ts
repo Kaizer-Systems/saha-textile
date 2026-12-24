@@ -119,6 +119,10 @@ export const AdminVariantWrite = z
 	});
 export type AdminVariantWrite = z.infer<typeof AdminVariantWrite>;
 
+/** The tags the product form may store on a product (the bundle builder's Details keep a set's tags to the same limits). */
+export const ProductTagsWrite = z.array(z.string().trim().min(1).max(60)).max(40);
+export type ProductTagsWrite = z.infer<typeof ProductTagsWrite>;
+
 /**
  * The admin product form. Status is only live or disabled here; discontinuing is its own
  * action. Relations are replaced only when sent.
@@ -160,6 +164,8 @@ export const ProductMerchandisingWrite = z
 		showOnShop: z.boolean().optional(),
 		/** Free with this product (P8). Null removes them; absent keeps them. */
 		freeWith: FreeWith.nullable().optional(),
+		/** The product's tags, as the Tags list of the form names them. Absent keeps them. */
+		tags: ProductTagsWrite.optional(),
 	})
 	.superRefine((body, ctx) => {
 		if (body.madeToOrder && body.status !== 'live') {
@@ -277,6 +283,8 @@ export const AdminProductDetail = z.object({
 	featured: z.boolean(),
 	showOnShop: z.boolean().default(true),
 	freeWith: FreeWith.nullable().default(null),
+	/** The product's tags, as stored. */
+	tags: z.array(z.string()).default([]),
 	madeToOrder: z.boolean(),
 	estimatedDeliveryText: z.string().nullable(),
 	lowStockThreshold: z.number().int().nullable(),

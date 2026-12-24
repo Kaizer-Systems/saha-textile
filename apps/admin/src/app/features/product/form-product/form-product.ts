@@ -55,7 +55,7 @@ import { chargeableGrams, volumetricGrams } from '@saha-textile/core-domain/ship
 import { Select2, Select2Data, Select2SearchEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom, Observable, of, Subject } from 'rxjs';
-import { debounceTime, switchMap, takeUntil } from 'rxjs/operators';
+import { catchError, debounceTime, map, switchMap, takeUntil } from 'rxjs/operators';
 
 import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { nextInProductQueue } from '@core/catalog/product-queue';
@@ -89,6 +89,7 @@ import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { injectTaxesQuery } from '@data-access/queries/tax.queries';
 import { AddonTemplateRow, AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
+import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
@@ -119,7 +120,7 @@ import {
 	stockStatusKey,
 	tenthsToMetres,
 } from './inventory-fields';
-import { OptionGroups } from './option-groups/option-groups';
+import { OptionGroups, groupsWithoutBase, withBase } from './option-groups/option-groups';
 import { ProductBundleForm } from './product-bundle/product-bundle';
 import {
 	DRAFT_VERSION,
@@ -138,6 +139,7 @@ import { variantCombinations } from './variant-combinations';
 
 import type {
 	AttributeDefinition,
+	BundleDetailsWrite,
 	GoLiveGap,
 	ProductDraft,
 	ProductContentWrite,
@@ -270,6 +272,7 @@ export class FormProduct implements DraftMarks {
 	private modals = inject(NgbModal);
 	private stockGateway = inject(StockGateway);
 	private drafts = inject(ProductDraftService);
+	private bundles = inject(BundleService);
 	private menu = inject(MenuStore);
 	private auth = inject(AuthStore);
 
@@ -498,7 +501,7 @@ export class FormProduct implements DraftMarks {
 		const sarees = sareeCategoryIds(this.categoriesQuery.data()?.data ?? []);
 		return this.chosenCategories().some((id) => sarees.has(String(id)));
 	});
-	public selectedTags: Number[] = [];
+	public selectedTags: (string | number)[] = [];
 	public fromDate: NgbDate | null;
 	public toDate: NgbDate | null;
 	public hoveredDate: NgbDate | null = null;
@@ -582,7 +585,10 @@ export class FormProduct implements DraftMarks {
 	/** Type is Bundle: the rest of the form steps aside; the builder holds every part of a bundle (V1). */
 	readonly isBundle = signal(false);
 
-	/** Opens the bundle builder: a new bundle is made from its name first, with a BND number of its own. */
+	/**
+	 * Opens the bundle builder: a new bundle is made from its name first, with a BND number of its own, and whatever
+	 * else was typed that a bundle also has (its texts in every language, categories, tags, SEO, FAQ) is saved on it.
+	 */
 	openBuilder(): void {
 		const existing = this.catalogProduct;
 		if (existing) {
@@ -594,10 +600,60 @@ export class FormProduct implements DraftMarks {
 		this.openingBuilder.set(true);
 		this.productService
 			.createCatalogProduct({ type: 'bundle', sku: 'BND', title: { en: name['en'].trim() }, basePriceINR: 0 })
+			.pipe(
+				switchMap(({ id }) => {
+					const details = this.bundleDetails();
+					if (!details) return of(id);
+					// The bundle exists by now, so the builder opens either way; a refused save has shown its reason.
+					return this.bundles.details(id, details).pipe(
+						map(() => id),
+						catchError(() => of(id)),
+					);
+				}),
+			)
 			.subscribe({
-				next: ({ id }) => void this.router.navigate(['/product/bundle', id]),
+				next: (id) => {
+					this.leaving = true;
+					this.endDraft();
+					void this.router.navigate(['/product/bundle', id]);
+				},
 				error: () => this.openingBuilder.set(false),
 			});
+	}
+
+	/** What the form holds for a new bundle besides its English name; null when nothing else was typed. */
+	private bundleDetails(): BundleDetailsWrite | null {
+		const raw = this.form.getRawValue() as Record<string, unknown>;
+		const written = (field: string): LocalizedText =>
+			Object.fromEntries(Object.entries(this.fields.text(field)).filter(([, text]) => text.trim()));
+		const details: BundleDetailsWrite = {
+			title: written('name'),
+			shortDescription: written('short_description'),
+			description: written('description'),
+			categoryIds: Array.isArray(raw['categories']) ? raw['categories'].map(String) : [],
+			tags: this.tagsToKeep(raw['tags']),
+			seo: { title: written('meta_title'), description: written('meta_description') },
+			faqEnabled: this.faq().enabled,
+			faq: this.faq().rows,
+			featured: Boolean(raw['is_featured']),
+			showOnShop: raw['show_on_shop'] !== false,
+			// The form's low-stock level counts pieces; a bundle's own counts sets and is typed in the builder.
+			lowStockThreshold: null,
+		};
+		const nameOnly: BundleDetailsWrite = {
+			title: { en: this.fields.text('name')['en'] ?? '' },
+			shortDescription: {},
+			description: {},
+			categoryIds: [],
+			tags: [],
+			seo: { title: {}, description: {} },
+			faqEnabled: false,
+			faq: [],
+			featured: false,
+			showOnShop: true,
+			lowStockThreshold: null,
+		};
+		return stable(details) === stable(nameOnly) ? null : details;
 	}
 
 	/** Every combination of the variation axes, for the compound image galleries. */
@@ -830,9 +886,11 @@ export class FormProduct implements DraftMarks {
 				free_from: detail.freeWith?.from ?? null,
 				free_required: detail.freeWith?.required ?? true,
 				videos: detail.videos,
+				tags: detail.tags ?? [],
 			},
 			{ emitEvent: false },
 		);
+		this.selectedTags = detail.tags ?? [];
 		const { content } = detail;
 		this.fields.load({
 			name: content.title,
@@ -887,7 +945,7 @@ export class FormProduct implements DraftMarks {
 			{ saree_length_m: content.sareeLengthM, blouse_piece_m: content.blousePieceM },
 			{ emitEvent: false },
 		);
-		this.optionGroups.set(content.optionGroups);
+		this.optionGroups.set(content.optionGroups.map(withBase));
 		this.faq.set({ enabled: content.faqEnabled ?? false, rows: content.faq ?? [] });
 		this.addonTemplateCode.set(content.addonTemplateCode);
 		this.images.set({
@@ -1017,7 +1075,7 @@ export class FormProduct implements DraftMarks {
 			if (this.catalogProduct) return;
 			if (value == 'simple') {
 				this.form.setControl('quantity', new FormControl(0));
-				this.form.setControl('price', new FormControl('', [Validators.required]));
+				this.form.setControl('price', new FormControl('', [Validators.required, priceValidator]));
 				this.form.setControl('discount', new FormControl());
 				this.followRights();
 			} else {
@@ -1229,8 +1287,19 @@ export class FormProduct implements DraftMarks {
 
 	selectTagItem(data: (string | number)[]) {
 		if (Array.isArray(data)) {
-			this.form.controls['tags'].setValue(data);
+			this.form.controls['tags'].setValue(this.tagsToKeep(data));
 		}
+	}
+
+	/**
+	 * The tags a save stores: those ticked in the Tags list, then any stored tag the list does not hold. The list
+	 * can show and untick only its own entries, so a stored tag it does not know stays on the product.
+	 */
+	private tagsToKeep(picked: unknown): string[] {
+		const listed = new Set((this.tagsQuery.data()?.data ?? []).map((tag) => String(tag.id)));
+		const chosen = Array.isArray(picked) ? picked.map(String) : [];
+		const unlisted = (this.catalogProduct?.tags ?? []).filter((tag) => !listed.has(tag));
+		return [...new Set([...chosen, ...unlisted])];
 	}
 
 	/** "Meta image": the link-preview picture and the version chosen, kept for the save (owner, 17 Nov). */
@@ -1394,16 +1463,19 @@ export class FormProduct implements DraftMarks {
 	/** Where a successful save goes: the next product for Save and next, else the list. */
 	private afterSave: string | null = null;
 
+	/** A saved product ends its draft; the product now holds everything the draft held. */
+	private endDraft(): void {
+		const draft = this.draft();
+		if (!draft) return;
+		this.drafts.discard(draft.id).subscribe({ next: () => this.refreshDraftBadge(), error: () => undefined });
+		this.draft.set(null);
+	}
+
 	private leaveAfterSave() {
 		const next = this.afterSave;
 		this.afterSave = null;
 		this.leaving = true;
-		// A saved product ends its draft; the product now holds everything the draft held.
-		const draft = this.draft();
-		if (draft) {
-			this.drafts.discard(draft.id).subscribe({ next: () => this.refreshDraftBadge(), error: () => undefined });
-			this.draft.set(null);
-		}
+		this.endDraft();
 		void Promise.resolve(this.router.navigateByUrl(next ? `/product/edit/${next}` : '/product')).then((moved) => {
 			if (moved === false) this.leaving = false;
 		});
@@ -1441,6 +1513,15 @@ export class FormProduct implements DraftMarks {
 			this.tabError = 'inventory';
 			return;
 		}
+		// An add-on option with no base value is refused by the server; its own line under Base value says what to do.
+		const [noBase] = groupsWithoutBase(this.optionGroups());
+		if (noBase) {
+			this.nav()?.select('inventory');
+			this.tabError = 'inventory';
+			this.notifier.showError(this.transloco.translate('base_value_missing'));
+			revealOpened(this.document, `[id="base_${this.optionGroups().indexOf(noBase)}"]`);
+			return;
+		}
 		if (!this.form.valid) {
 			this.showInvalidTab();
 			return;
@@ -1461,38 +1542,31 @@ export class FormProduct implements DraftMarks {
 
 	/** Makes the product, then saves everything typed so far onto it. */
 	private create(raw: Record<string, unknown>) {
-		const typed = Object.fromEntries(LANGUAGE_FIELDS.map((field) => [field, this.fields.text(field)]));
-		const groups = this.optionGroups();
-		const images = this.images();
-		const kept = {
-			soldBy: this.soldBy(),
-			returnable: this.returnableChoice(),
-			cut: this.metreCut(),
-			width: this.metreWidth(),
-			weight: this.metreWeight(),
-			lengths: this.quickLengths(),
-		};
+		const typed = this.snapshot();
+		// A new Simple product's Discount: Price is its MRP, and it sells at Price less that percent, in whole rupees.
+		// A Price with paise is sent as typed, so the refusal comes before anything is made.
+		const typedPrice = blankToNull(raw['price']) ?? 0;
+		const percent = blankToNull(raw['discount']) ?? 0;
+		const discounted =
+			raw['type'] === 'simple' && Number.isInteger(typedPrice) && typedPrice > 0 && percent > 0 && percent <= 100;
+		const startPrice = discounted ? this.saleRupee(typedPrice, percent) : typedPrice;
 		const body: ProductCreate = {
 			type: raw['type'] === 'classified' ? 'variable' : (raw['type'] as ProductCreate['type']),
 			sku: String(raw['sku']).trim(),
-			title: { en: (typed['name'] as LocalizedText)['en'] as string },
-			basePriceINR: blankToNull(raw['price']) ?? 0,
+			title: { en: this.fields.text('name')['en'] as string },
+			basePriceINR: startPrice,
 		};
 		this.productService
 			.createCatalogProduct(body)
 			.pipe(switchMap(({ id }) => this.productService.getCatalogProduct(id)))
 			.subscribe((detail) => {
+				// The new product fills the form with its id, its variant row and its own empty values; then everything
+				// typed before it existed goes back on the form, the same way a draft does, and is saved.
 				this.applyCatalogProduct(detail);
-				this.fields.load({ ...typed });
-				this.optionGroups.set(groups);
-				this.images.set(images);
-				this.soldBy.set(kept.soldBy);
-				this.returnableChoice.set(kept.returnable);
-				this.metreCut.set(kept.cut);
-				this.metreWidth.set(kept.width);
-				this.metreWeight.set(kept.weight);
-				this.quickLengths.set(kept.lengths);
+				this.restore(typed);
+				if (!textOrNull(raw['slug'])) this.form.get('slug')?.setValue(detail.slug, { emitEvent: false });
 				this.variationControl.at(0)?.patchValue({ quantity: blankToNull(raw['quantity']) ?? 0 });
+				if (discounted) this.variationControl.at(0)?.patchValue({ mrp: typedPrice, price: startPrice });
 				this.save(detail, this.form.getRawValue() as Record<string, unknown>);
 			});
 	}
@@ -1570,6 +1644,7 @@ export class FormProduct implements DraftMarks {
 			crossSellProductIds: ids(raw['cross_sell_products']),
 			freeWith: freeWithOf(raw),
 			videos: (raw['videos'] as ProductVideo[] | undefined) ?? [],
+			tags: this.tagsToKeep(raw['tags']),
 		};
 		const finished: Observable<unknown> = this.productService.saveCatalogProduct(product.id, body);
 		finished.subscribe({
@@ -1652,7 +1727,8 @@ export class FormProduct implements DraftMarks {
 			this.selectedCategories = ids;
 			this.chosenCategories.set(ids);
 		}
-		if (wanted('raw.tags')) this.selectedTags = Array.isArray(raw['tags']) ? (raw['tags'] as Number[]) : [];
+		if (wanted('raw.tags'))
+			this.selectedTags = Array.isArray(raw['tags']) ? (raw['tags'] as (string | number)[]) : [];
 		const text = Object.fromEntries(LANGUAGE_FIELDS.map((field) => [field, this.fields.text(field)]));
 		for (const [field, byLocale] of Object.entries(snapshot.text ?? {})) {
 			for (const [locale, value] of Object.entries(byLocale ?? {})) {
@@ -1673,7 +1749,7 @@ export class FormProduct implements DraftMarks {
 			this.quickLengths.set(value),
 		);
 		take<Record<ShippingChargeKind, number | null>>('ownCharges', (value) => this.ownCharges.set(value));
-		take<ProductOptionGroup[]>('optionGroups', (value) => this.optionGroups.set(value));
+		take<ProductOptionGroup[]>('optionGroups', (value) => this.optionGroups.set(value.map(withBase)));
 		take<FaqValue>('faq', (value) => this.faq.set(value));
 		take<string | null>('addonTemplateCode', (value) => this.addonTemplateCode.set(value));
 		take<ReturnType<typeof this.images>>('images', (value) => this.images.set(value));

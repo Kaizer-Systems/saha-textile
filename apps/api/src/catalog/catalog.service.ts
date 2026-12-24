@@ -491,6 +491,7 @@ export class CatalogService {
 			featured: product.featured,
 			showOnShop: product.showOnShop !== false,
 			freeWith: product.freeWith ?? null,
+			tags: product.tags,
 			madeToOrder: product.madeToOrder,
 			estimatedDeliveryText: product.estimatedDeliveryText?.en ?? null,
 			lowStockThreshold: product.lowStockThreshold,
@@ -713,6 +714,7 @@ export class CatalogService {
 			featured: body.featured,
 			showOnShop: body.showOnShop === undefined ? product.showOnShop : body.showOnShop,
 			freeWith: body.freeWith === undefined ? product.freeWith : body.freeWith,
+			tags: body.tags === undefined ? product.tags : [...new Set(body.tags)],
 			madeToOrder: body.madeToOrder,
 			estimatedDeliveryText: body.estimatedDeliveryText
 				? { ...(product.estimatedDeliveryText ?? {}), en: body.estimatedDeliveryText }

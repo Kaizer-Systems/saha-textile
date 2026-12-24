@@ -166,6 +166,10 @@
 								[value]="group.defaultTermCode ?? ''"
 								(update)="update(index, { defaultTermCode: $any($event.value) })"
 							/>
+							@if (!group.defaultTermCode) {
+							<div class="invalid-feedback d-block">{{ 'base_value_missing' | transloco }}</div>
+							}
+							<p class="help-text">{{ 'base_value_help' | transloco }}</p>
 						</app-form-fields>
 						<app-form-fields
 							[labelClass]="'form-label-title col-sm-3 mb-0'"

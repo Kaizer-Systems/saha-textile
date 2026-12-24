@@ -75,8 +75,14 @@ export const ProductOptionGroup = z
 			});
 		}
 
+		// The sentences below reach the person who saved the product, so they name what to do on the form.
+		const named = `"${group.label.en || group.attributeCode}"`;
 		if (group.terms.filter((term) => term.isBase).length > 1) {
-			ctx.addIssue({ code: 'custom', message: 'a group may declare at most one base term', path: ['terms'] });
+			ctx.addIssue({
+				code: 'custom',
+				message: `The option ${named} may have only one base value.`,
+				path: ['terms'],
+			});
 		}
 
 		if (group.semanticRole === 'named_add_on') {
@@ -84,20 +90,20 @@ export const ProductOptionGroup = z
 			if (!base) {
 				ctx.addIssue({
 					code: 'custom',
-					message: 'a named add-on group must offer an opt-out base term (the locked "No Design" behavior)',
+					message: `The add-on option ${named} needs a base value: the value a shopper gets without choosing anything, such as "No Stitching". Choose it under Base value.`,
 					path: ['terms'],
 				});
 			}
-			if (!group.defaultTermCode) {
+			if (base && !group.defaultTermCode) {
 				ctx.addIssue({
 					code: 'custom',
-					message: 'a named add-on group must declare `defaultTermCode`',
+					message: `The add-on option ${named} needs its base value chosen under Base value.`,
 					path: ['defaultTermCode'],
 				});
 			} else if (base && group.defaultTermCode !== base.code) {
 				ctx.addIssue({
 					code: 'custom',
-					message: 'a named add-on group must default to its base (opt-out) term',
+					message: `The add-on option ${named} must start on its base value.`,
 					path: ['defaultTermCode'],
 				});
 			}

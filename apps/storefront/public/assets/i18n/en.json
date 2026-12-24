@@ -1562,7 +1562,7 @@
 	"email_confirmed": "Your email address is confirmed.",
 	"link_used": "This link has already been used.",
 	"link_expired": "This link has expired.",
-	"link_invalid": "This link isn’t valid.",
+	"link_invalid": "This link no longer works. Please ask for a new one.",
 	"ofr_title": "Offers by email and SMS",
 	"ofr_intro": "Sales and new collections. Order, delivery and account messages come either way.",
 	"ofr_by_email": "Offers by email",

@@ -3,7 +3,7 @@ title: Marketing consent
 description: How the shop collects, keeps and withdraws each person's consent to offers by email and SMS, the stop links in every offer, the newsletter for guests, activation of accounts staff create, and coupons only for people who get offers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/marketing-consent.ts
     - packages/core-domain/src/consent
@@ -201,7 +201,7 @@ terms row and, when ticked, both offer switches. Staff-created accounts always s
 - **The "verify your email" link** (`/auth/verify-email?token=`) has no screen: the page sends the token after it opens
   and lands on the home page with "Your email address is confirmed." (signed in when the account is active).
 - **Any account link that did nothing** lands on the home page with the shop's error toast: "This link has already been
-  used.", "This link has expired." or "This link isn't valid.".
+  used.", "This link has expired.", or, for any other link that can't be used, a line that asks them to get a new one.
 - **Account › Notifications** shows both switches with where they go, since when and where each was last set ("on since
   22 Dec 2026, at sign-up"), read live from the history row the switch follows; each saves at once and says
   "Saved. …". The switch rows are the cookie settings' rows (`cookie-group`, `cookie-switch`).

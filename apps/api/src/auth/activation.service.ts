@@ -30,7 +30,7 @@ import { assertPasswordAcceptable } from './password-policy';
 const LINK_WORDS: Readonly<Record<AccountLinkErrorCode, string>> = {
 	link_used: 'This link has already been used.',
 	link_expired: 'This link has expired.',
-	link_invalid: 'This link isn’t valid.',
+	link_invalid: 'This link no longer works. Please ask for a new one.',
 };
 
 /** A link refused for the shop's toast. The three reasons say nothing about whose account it is. */

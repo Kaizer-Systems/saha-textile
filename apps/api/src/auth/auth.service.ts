@@ -64,7 +64,7 @@ import { tooManyRequests } from './rate-limit-response';
 
 /**
  * How long an account link's row is kept after it stops working (consent brief, 23 Dec 2026): long enough for a late tap
- * to be told "This link has expired." rather than "This link isn't valid."
+ * to be told "This link has expired." rather than "This link no longer works."
  */
 export const LINK_ROW_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 

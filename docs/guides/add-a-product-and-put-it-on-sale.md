@@ -3,7 +3,7 @@ title: Add a product and put it on sale
 description: Create a product, describe it in English and Bengali, set its type, variants, prices, HSN code and photos, bring in its stock, pass the Go Live checks and take it off the shop again.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: add product new product product form general inventory setup images seo faq shipping status simple variable variants options colour design mrp selling price hsn category sold by metre photos primary image alt text language bengali save as draft go live show on shop take off shop discontinue
 source_of_truth:
     - apps/admin/src/app/features/product/form-product

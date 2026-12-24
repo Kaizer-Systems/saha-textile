@@ -60,8 +60,9 @@ export function commissionPicksIn(body: CommissionRuleSetBody): Record<Commissio
  * The products and sale events a commission rule's conditions pick from (Salesman and commission brief, picture c2:
  * "Product", "Sale event"). Nobody types an id: each is the theme dropdown with its search box asking the server, by
  * the calls the admin's other product and sale pickers use (the product list by name or SKU, the events list of
- * sales by name). What a rule set already names stays in the list under its own name, read once by its id. A reader
- * who may not read products (or events) elsewhere is given no list here either, and the value box stays a typed one.
+ * sales by name). What a rule set already names stays in the list under its own name, read once by its id. The two
+ * lists open for whoever may write commission rules; a reader who may do neither is given no list, and the value box
+ * stays a typed one.
  * One of these belongs to one builder page (the page provides it).
  */
 @Injectable()
@@ -72,9 +73,16 @@ export class CommissionPicks {
 	private readonly http = inject(HttpClient);
 
 	private readonly may: Record<CommissionPickKind, () => boolean> = {
-		product: () => this.auth.permissions().includes('product.index'),
-		saleEvent: () => this.auth.permissions().includes('event.index'),
+		// Each list opens for its own See, and for whoever may write commission rules (Edit payroll or Pay payroll),
+		// exactly as the two list routes ask on the server.
+		product: () => this.holdsAny('product.index', 'payroll.edit', 'payroll.post'),
+		saleEvent: () => this.holdsAny('event.index', 'payroll.edit', 'payroll.post'),
 	};
+	private holdsAny(...codes: string[]): boolean {
+		const held = this.auth.permissions();
+		return codes.some((code) => held.includes(code));
+	}
+
 	/** Names learnt from searches and from reading what the rule set names. */
 	private readonly names = signal<ReadonlyMap<string, string>>(new Map());
 	private readonly found: Record<CommissionPickKind, ReturnType<typeof signal<Found[]>>> = {

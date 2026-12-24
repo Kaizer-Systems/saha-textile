@@ -3,7 +3,7 @@ title: Run a sale event
 description: Set up a sale with its dates, discounts, popup and customer message, check every sale price, publish it, watch it run, change or end it early, and read its results - with the differences for a launch.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: sale event launch new sale discount percent off rupees off fixed sale price category rule exception held back sets bundles countdown top bar popup pictures preview message offers email SMS send me a test review publish unpublish end now cancel event results units sold revenue discount given India time
 source_of_truth:
     - apps/admin/src/app/features/event

@@ -48,7 +48,9 @@ export class AdminEventsController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('event.index')
+	// The events list is also what a commission rule's Sale event condition picks from: whoever may write commission
+	// rules (Edit payroll or Pay payroll, as the commission routes ask) may read it.
+	@RequirePermissions(['event.index', 'payroll.edit', 'payroll.post'])
 	@ApiOperation({ operationId: 'listAdminShopEvents', summary: 'Every event, any state' })
 	list(@Query(new ZodValidationPipe(AdminShopEventListQuery)) query: AdminShopEventListQuery) {
 		return this.events.list(query);

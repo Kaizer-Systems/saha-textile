@@ -33,7 +33,9 @@ export class AdminProductsController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.index')
+	// The product list is also what a commission rule's Product condition picks from: whoever may write commission
+	// rules (Edit payroll or Pay payroll, as the commission routes ask) may read it. Changing a product has its own codes.
+	@RequirePermissions(['product.index', 'payroll.edit', 'payroll.post'])
 	@ApiOperation({ operationId: 'listAdminProducts', summary: 'List products for the admin, every status' })
 	list(@Query(new ZodValidationPipe(AdminProductListQuery)) query: AdminProductListQuery) {
 		return this.catalog.adminList(query);

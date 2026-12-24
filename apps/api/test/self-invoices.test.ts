@@ -16,8 +16,8 @@ import { payingCash } from './cash-memory';
 /** Reverse charge: self-invoices and payment vouchers (accounts brief D2–D4, decision D5). */
 
 const NOW = new Date('2026-11-21T06:30:00.000Z');
-const owner = { userId: 'adm_owner' } as never;
-const manager = { userId: 'adm_manager' } as never;
+const owner = { userId: 'adm_owner', permissions: ['accounts.lock'] } as never;
+const manager = { userId: 'adm_manager', permissions: [] } as never;
 const choice = (key: string, patch: Partial<RcmChoice> = {}): RcmChoice => ({
 	templateCode: 'RS-RCM',
 	templateVersion: 1,
@@ -44,6 +44,7 @@ const write = (patch: Record<string, unknown> = {}) => ({
 	forMonth: '2026-11',
 	receivedOn: '2026-11-01',
 	taxableINR: 60_000,
+	locationId: 'loc_bar',
 	version: null,
 	...patch,
 });
@@ -93,8 +94,18 @@ function setup(
 		systemKey: null,
 		roles: [],
 	}));
+	/** As the ledger turns round the voucher posted under a key. */
+	const reverseByKey = vi.fn(async (_key: string, _write: object, _context: object, _by: string | null) => ({
+		id: `jv_${++n}`,
+	}));
+	const places = [
+		{ id: 'loc_bar', active: true, gstRegistrationId: 'reg_wb' },
+		{ id: 'loc_office', active: true, gstRegistrationId: null },
+		{ id: 'loc_lost', active: true, gstRegistrationId: 'reg_gone' },
+	];
 	const ledger = {
 		post,
+		reverseByKey,
 		chart: async () => ({
 			groups: [{ id: 'grp_bank_accounts', systemKey: 'bank_accounts', roles: [], parentId: null }],
 			ledgers: [...banks, { id: 'led_rent', groupId: 'grp_x', active: true, systemKey: 'rent', roles: [] }],
@@ -109,17 +120,37 @@ function setup(
 	const purchases = {
 		paymentsFor: async () => [...paymentsMade],
 		recordPayment: vi.fn(
-			async (id: string, w: { amountINR: number; paidOn: string; mode: string; reference: string | null }) => {
-				if (id !== 'pe_lost') paymentsMade.push({ id: `pay_${paymentsMade.length + 1}`, ...w });
-				return {
+			// As the purchases page records a payment: its paper is issued in the same step.
+			async (
+				id: string,
+				w: { amountINR: number; paidOn: string; mode: string; reference: string | null },
+				_by: string | null,
+				paper: (payment: object, entry: object, context: object) => Promise<void>,
+			) => {
+				const entry = {
 					id,
 					number: 'PE/26-27/00031',
 					supplierId: id === 'pe_unknown' ? 'sup_none' : 'sup_bose',
 					supplierName: 'Nadia Weavers Co-op',
 				};
+				if (id === 'pe_lost') return entry;
+				const payment = { id: `pay_${paymentsMade.length + 1}`, tdsINR: 0, ...w };
+				paymentsMade.push(payment);
+				await paper(payment, entry, {});
+				return entry;
 			},
 		),
-		reversePayment: vi.fn(async () => ({})),
+		// As the purchases page reverses a payment: its voucher is cancelled with it.
+		reversePayment: vi.fn(async (_entry: string, paymentId: string, reason: string, by: string | null) => {
+			const paper = [...vouchers.values()].find((v) => v.supplierPaymentId === paymentId) as PaymentVoucher;
+			vouchers.set(paper.id, {
+				...paper,
+				status: 'cancelled',
+				cancelledBy: by,
+				cancelReason: reason,
+				reversalVoucherId: 'jv_back',
+			});
+		}),
 	};
 	const service = payingCash(
 		new SelfInvoicesService(
@@ -157,20 +188,27 @@ function setup(
 				getRegistration: async (id: string) => (id === 'reg_wb' ? { id, gstin: '19DBYPS6736R1ZZ' } : null),
 			} as never,
 			{
-				list: async () => [
-					{ id: 'loc_bar', gstRegistrationId: 'reg_wb' },
-					{ id: 'loc_office', gstRegistrationId: null },
-					{ id: 'loc_lost', gstRegistrationId: 'reg_gone' },
-				],
+				list: async () => places,
 			} as never,
 			{
 				list: async () =>
-					options.filed ? [{ gstRegistrationId: 'reg_wb', month: '2026-11', returnType: 'gstr3b' }] : [],
+					options.filed
+						? [{ gstRegistrationId: 'reg_wb', month: '2026-11', months: [], returnType: 'gstr3b' }]
+						: [],
 			} as never,
 			{ withTransaction: (work: (c: object) => Promise<unknown>) => work({}) } as never,
-			{ issue: async (type: string) => `${type === 'selfInvoice' ? 'SI' : 'PV'}/26-27/00000${++n}` } as never,
+			{
+				issue: async () => `SI/26-27/00000${++n}`,
+				issueMoney: async ({ money }: { money: string }) =>
+					money === 'supplierBill'
+						? { number: `SP/26-27/00000${++n}`, paper: 'supplierPayment', gstRegistrationId: null }
+						: { number: `PV/26-27/00000${++n}`, paper: 'paymentVoucher', gstRegistrationId: 'reg_wb' },
+				registrationAt: async (id: string) => places.find((l) => l.id === id)?.gstRegistrationId ?? null,
+			} as never,
 			ledger as never,
-			{ scope: async () => options.scope ?? { current: 'loc_bar', ids: ['loc_bar'] } } as never,
+			{
+				scope: async () => ({ all: false, ...(options.scope ?? { current: 'loc_bar', ids: ['loc_bar'] }) }),
+			} as never,
 			{
 				rcmChoices: async (day: string) =>
 					day >= '2024-10-10'
@@ -193,7 +231,7 @@ function setup(
 			} as never,
 		),
 	);
-	return { service, invoices, vouchers, log, post, purchases, raced, ledger };
+	return { service, invoices, vouchers, log, post, reverseByKey, purchases, raced, ledger };
 }
 
 const issueOne = async (s: ReturnType<typeof setup>, patch: Record<string, unknown> = {}, now = NOW) => {
@@ -247,12 +285,17 @@ describe('a reverse-charge supply (D2)', () => {
 	it('needs a location with a GSTIN to make one', async () => {
 		const firstWithGstin = setup({ scope: { current: null, ids: ['loc_office', 'loc_bar'] } });
 		expect((await firstWithGstin.service.form('2026-11-01', owner)).placeOfSupply).toBe('19');
-		for (const [scope, refusal] of [
-			[{ current: null, ids: [] }, 'self_invoice_needs_a_location'],
-			[{ current: 'loc_office', ids: ['loc_office', 'loc_bar'] }, 'self_invoice_needs_a_gstin'],
-			[{ current: 'loc_lost', ids: ['loc_lost'] }, 'self_invoice_needs_a_gstin'],
+		const codeOf = (error: { response: { message: string; issues?: { code: string }[] } }) =>
+			error.response.issues?.[0]?.code ?? error.response.message;
+		for (const [ids, locationId, refusal] of [
+			[[], null, 'location_needed'],
+			[['loc_office', 'loc_lost'], 'loc_none', 'self_invoice_needs_a_location'],
+			[['loc_bar'], 'loc_office', 'location_out_of_scope'],
+			[['loc_office', 'loc_bar'], 'loc_office', 'self_invoice_needs_a_gstin'],
+			[['loc_lost'], 'loc_lost', 'self_invoice_needs_a_gstin'],
 		] as const) {
-			await expect(setup({ scope }).service.form('2026-11-01', owner)).rejects.toThrow(refusal);
+			const { service } = setup({ scope: { current: null, ids } });
+			expect(await service.form('2026-11-01', owner, locationId).catch(codeOf)).toBe(refusal);
 		}
 	});
 
@@ -556,9 +599,13 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 			'pe_31',
 			expect.objectContaining({ amountINR: 48_400 }),
 			'adm_owner',
+			expect.any(Function),
+			{ principal: owner, mayPostWhenClosed: true },
 		);
 		expect(paid.voucher).toMatchObject({
-			number: 'PV/26-27/000001',
+			number: 'SP/26-27/000001',
+			paper: 'supplierPayment',
+			gstRegistrationId: null,
 			against: { kind: 'purchaseEntry', id: 'pe_31', number: 'PE/26-27/00031' },
 			supplierPaymentId: 'pay_1',
 			reverseChargeTaxINR: null,
@@ -820,43 +867,22 @@ describe('cancelling a payment voucher', () => {
 			cancelledBy: 'adm_owner',
 			reversalVoucherId: 'jv_5',
 		});
-		expect(s.post).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				idempotencyKey: `paymentVoucher:${voucher.id}:cancel`,
-				lines: [
-					{
-						ledger: { role: 'creditors_control' },
-						locationId: 'loc_bar',
-						debitPaise: undefined,
-						creditPaise: 6_000_000,
-					},
-					{
-						ledger: { id: 'led_bank0' },
-						locationId: 'loc_bar',
-						debitPaise: 6_000_000,
-						creditPaise: undefined,
-					},
-				],
-			}),
-			{},
-			'adm_owner',
-		);
+		// Its own voucher in the books turned round, on the day it is cancelled.
+		expect(s.reverseByKey.mock.calls).toEqual([
+			[
+				`paymentVoucher:${voucher.id}`,
+				{
+					date: '2026-11-21',
+					reason: `Cancelled payment voucher ${voucher.number} · Paid twice`,
+					idempotencyKey: `paymentVoucher:${voucher.id}:cancel`,
+				},
+				{},
+				'adm_owner',
+			],
+		]);
 		expect(s.invoices.get(issued.id)).toMatchObject({ paidINR: 0, paymentVouchers: [] });
 		await expect(s.service.cancelPaymentVoucher(voucher.id, { reason: 'Again' }, owner, NOW)).rejects.toThrow(
 			'payment_voucher_cancelled',
-		);
-		const cash = setup();
-		const other = await issueOne(cash);
-		const paidInCash = await cash.service.pay(other.id, pay({ mode: 'cash' }) as never, owner, NOW);
-		await cash.service.cancelPaymentVoucher(paidInCash.voucher.id, { reason: 'Wrong mode' }, owner, NOW);
-		expect(cash.post).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				lines: expect.arrayContaining([
-					expect.objectContaining({ ledger: { role: 'cash' }, debitPaise: 6_000_000 }),
-				]),
-			}),
-			{},
-			'adm_owner',
 		);
 	});
 
@@ -883,7 +909,12 @@ describe('cancelling a payment voucher', () => {
 		);
 		const done = await s.service.cancelPaymentVoucher(voucher.id, { reason: 'Wrong bill' }, owner, NOW);
 		expect(s.purchases.reversePayment).toHaveBeenCalledWith('pe_31', 'pay_1', 'Wrong bill', 'adm_owner');
-		expect(done).toMatchObject({ status: 'cancelled', reversalVoucherId: null });
+		expect(done).toMatchObject({
+			status: 'cancelled',
+			cancelledBy: 'adm_owner',
+			cancelReason: 'Wrong bill',
+			reversalVoucherId: 'jv_back',
+		});
 		const locked = setup({ locked: true });
 		const paid = await locked.service.payPurchaseEntry(
 			'pe_31',
@@ -973,24 +1004,10 @@ describe('cancelling an advance’s payment voucher (brief 26 revision 10, H3)',
 		s.vouchers.set('pv_a', advance('pv_a', 20_000));
 		const done = await s.service.cancelPaymentVoucher('pv_a', { reason: 'Paid to the wrong wallet' }, owner, NOW);
 		expect(done).toMatchObject({ status: 'cancelled', reversalVoucherId: 'jv_1' });
-		expect(s.post).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				lines: [
-					{
-						ledger: { role: 'advances_to_suppliers' },
-						locationId: 'loc_bar',
-						debitPaise: undefined,
-						creditPaise: 2_000_000,
-					},
-					{
-						ledger: { id: 'led_bank0' },
-						locationId: 'loc_bar',
-						debitPaise: 2_000_000,
-						creditPaise: undefined,
-					},
-				],
-			}),
-			expect.anything(),
+		expect(s.reverseByKey).toHaveBeenLastCalledWith(
+			'paymentVoucher:pv_a',
+			expect.objectContaining({ idempotencyKey: 'paymentVoucher:pv_a:cancel' }),
+			{},
 			'adm_owner',
 		);
 		// Without the bills' set-offs to read (an older composition), the advance is whole.

@@ -24,6 +24,7 @@ import {
 	MongoMediaAssetRepository,
 	MongoNumberAllocator,
 	MongoOpeningStockRepository,
+	MongoPaymentVoucherRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	MongoPurchaseEntryRepository,
@@ -250,6 +251,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		bills,
 		outbox,
 	);
+	// The papers of its payments, from the same store the payment vouchers' own page reads.
+	Object.assign(entries, { paymentVouchers: new MongoPaymentVoucherRepository() });
 	const orders = new PurchaseOrdersService(
 		repos.orders,
 		repos.entries,

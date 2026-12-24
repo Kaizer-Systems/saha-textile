@@ -130,6 +130,8 @@ interface Options {
 	layers?: Row[];
 	returns?: Row[];
 	payments?: Row[];
+	/** The payment vouchers issued with the payments. */
+	vouchers?: Row[];
 	orders?: Row[];
 	products?: Record<string, Row | null>;
 	variants?: Record<string, Row[]>;
@@ -173,6 +175,10 @@ function setupEntries(o: Options = {}) {
 		supplierPaymentReversed: vi.fn(async () => null),
 	};
 	const payments = o.payments ?? [];
+	const vouchers = {
+		forDocument: vi.fn(async () => o.vouchers ?? []),
+		cancel: vi.fn(async (_voucher: Row, _context: unknown) => undefined),
+	};
 	const entryRepo = {
 		findById: async (id: string) => store.get(id) ?? null,
 		// The store sorts the supplier's same number by GST year (April to March) as the Mongo adapter does.
@@ -288,8 +294,10 @@ function setupEntries(o: Options = {}) {
 					} as never),
 		),
 	);
+	Object.assign(service, { paymentVouchers: vouchers });
 	return {
 		service,
+		vouchers,
 		store,
 		audit,
 		saved,
@@ -1056,6 +1064,42 @@ describe('paying a bill', () => {
 			);
 			expect(audit[0]?.text).toContain(`by ${words}${mode === 'cash' ? '.' : ', ref R1.'}`);
 		}
+	});
+
+	it('cancels the payment’s own voucher with the reversal, in the reversal’s transaction', async () => {
+		const pay = {
+			id: 'pay_1',
+			purchaseEntryId: 'pe_1',
+			amountINR: 500,
+			paidOn: '2026-11-22',
+			reversedAt: null,
+			tdsINR: 0,
+		};
+		const { service, books, vouchers } = setupEntries({
+			entries: [posted({ paidINR: 500 })],
+			payments: [pay],
+			vouchers: [
+				{ id: 'pv_other', supplierPaymentId: 'pay_0', status: 'paid' },
+				{ id: 'pv_1', number: 'SP/26-27/000001', supplierPaymentId: 'pay_1', status: 'paid' },
+			],
+		});
+		books.supplierPaymentReversed.mockResolvedValueOnce({ id: 'jv_9' } as never);
+		await service.reversePayment('pe_1', 'pay_1', 'Paid twice', 'adm_b');
+		expect(vouchers.cancel.mock.calls).toEqual([
+			[
+				{
+					id: 'pv_1',
+					number: 'SP/26-27/000001',
+					supplierPaymentId: 'pay_1',
+					status: 'cancelled',
+					cancelledAt: expect.any(String),
+					cancelledBy: 'adm_b',
+					cancelReason: 'Paid twice',
+					reversalVoucherId: 'jv_9',
+				},
+				{},
+			],
+		]);
 	});
 
 	it('reverses a payment with its posting, and refuses one gone, of another bill, reversed or in closed books', async () => {

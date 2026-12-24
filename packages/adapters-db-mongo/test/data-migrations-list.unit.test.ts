@@ -230,6 +230,9 @@ vi.mock('../src/migrations/reverse-charge-bills-to-check', () => ({
 vi.mock('../src/migrations/recurring-entries-stuck', () => ({
 	moveStuckRecurringEntriesOn: step('moveStuckRecurringEntriesOn'),
 }));
+vi.mock('../src/migrations/payment-vouchers-of-reversed-payments', () => ({
+	cancelVouchersOfReversedPayments: step('cancelVouchersOfReversedPayments'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -320,6 +323,7 @@ describe('the release data migrations list', () => {
 			'givePayoutsTheirReferences',
 			'listAdvancesReadWrongly',
 			'moveStuckRecurringEntriesOn',
+			'cancelVouchersOfReversedPayments',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

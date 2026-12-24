@@ -803,8 +803,8 @@ export class SelfInvoicesService {
 
 	/**
 	 * Cancel a payment voucher (brief table: while its month is open for its cash or bank part; the bill is owed again;
-	 * a reversing voucher). A self-invoice's payment is reversed in the books here; a purchase entry's goes through the
-	 * purchases page's own reversal, unchanged.
+	 * a reversing voucher). A self-invoice's payment is reversed in the books here; a purchase entry's by the purchases
+	 * page's own reversal, which cancels this voucher in the same transaction (R5-07).
 	 */
 	async cancelPaymentVoucher(
 		id: string,
@@ -837,8 +837,7 @@ export class SelfInvoicesService {
 			voucher.against.kind === 'purchaseEntry'
 				? await this.purchases
 						.reversePayment(voucher.against.id, voucher.supplierPaymentId as string, write.reason, actor)
-						.then(() => this.vouchers.cancel(cancelled))
-						.then(() => cancelled)
+						.then(() => this.paymentVoucher(id))
 				: await this.tx.withTransaction(async (context) => {
 						// An advance a bill was set against at the same moment stays: asked again once this transaction
 						// has the supplier's money paid ahead to itself.

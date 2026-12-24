@@ -148,7 +148,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 
 Each payment gets its own paper, a supplier payment numbered `SP/…`, which can be printed. A GST payment voucher (`PV/…`) is only for a payment under reverse charge. The entry's **Payments** list shows it with its voucher.
 
-To undo a payment typed by mistake, press the **Reverse payment** icon beside it and give the reason. The payment stays in the history marked "Reversed", and the bill shows what is left again.
+To undo a payment typed by mistake, press the **Reverse payment** icon beside it and give the reason. The payment stays in the history marked "Reversed", its `SP/…` paper reads Cancelled, and the bill shows what is left again.
 
 The supplier's page (**Purchases › Suppliers**, then the supplier) shows **We owe them**, the oldest unpaid bill, and a statement of every bill, payment and return. It warns when a bill is near the 180-day limit after which input tax credit on an unpaid bill must be given back.
 

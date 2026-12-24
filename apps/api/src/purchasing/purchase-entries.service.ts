@@ -24,6 +24,7 @@ import {
 	EITHER_RATE_NOTE,
 	type EntryMathResult,
 	type InventoryCostLayerRepository,
+	type PaymentVoucherRepository,
 	type ProductRepository,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
@@ -61,6 +62,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
+	PAYMENT_VOUCHER_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
@@ -160,6 +162,12 @@ export class PurchaseEntriesService {
 		 * API (a missing provider stops the start); a service built by hand without it refuses a payment in cash.
 		 */
 		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
+		/**
+		 * R5-07: the paper of a payment, cancelled with the payment. Not optional to the API (a missing provider stops
+		 * the start); a service built by hand without it refuses to reverse a payment.
+		 */
+		@Inject(PAYMENT_VOUCHER_REPOSITORY)
+		private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'forDocument' | 'cancel'> | null = null,
 	) {}
 
 	private get cash(): Pick<CashPayments, 'leaves' | 'answerFor'> {
@@ -1188,6 +1196,11 @@ export class PurchaseEntriesService {
 		return this.tds.prepare(write, supplierId, day);
 	}
 
+	/**
+	 * A payment reversed: its entry in the books turned round, its TDS taken back, the bill owed again, and the voucher
+	 * issued with it cancelled, all in one transaction. The voucher's own page cancels it through here, so the two
+	 * never part whichever page it starts from. Pressed twice, the second finds the bill changed or the payment reversed.
+	 */
 	async reversePayment(id: string, paymentId: string, reason: string, actor: string | null): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
 		const payment = await this.payments.findById(paymentId);
@@ -1201,8 +1214,9 @@ export class PurchaseEntriesService {
 			this.support.inTransaction(async (context) => {
 				const reversed = { ...payment, reversedAt: now, reversedBy: actor, reverseReason: reason };
 				await this.payments.save(reversed, context);
-				await this.books.supplierPaymentReversed(reversed, context, actor);
+				const turned = await this.books.supplierPaymentReversed(reversed, context, actor);
 				await this.tds?.reverse('supplierPayment', payment.id, context);
+				await this.cancelPaperOf(reversed, turned?.id ?? null, context);
 				const paidINR = Math.max(0, roundMoney(entry.paidINR - payment.amountINR - payment.tdsINR));
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);
@@ -1219,6 +1233,31 @@ export class PurchaseEntriesService {
 				);
 				return { ...next, version };
 			}),
+		);
+	}
+
+	/** The voucher issued with a payment, cancelled as the payment is reversed; a payment recorded without one has none. */
+	private async cancelPaperOf(
+		payment: SupplierPayment,
+		reversalVoucherId: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		if (!this.paymentVouchers)
+			throw refuse('payment_vouchers_unavailable', 'The payment’s voucher cannot be cancelled here.');
+		const paper = (await this.paymentVouchers.forDocument('purchaseEntry', payment.purchaseEntryId)).find(
+			(voucher) => voucher.supplierPaymentId === payment.id && voucher.status !== 'cancelled',
+		);
+		if (!paper) return;
+		await this.paymentVouchers.cancel(
+			{
+				...paper,
+				status: 'cancelled',
+				cancelledAt: payment.reversedAt,
+				cancelledBy: payment.reversedBy,
+				cancelReason: payment.reverseReason,
+				reversalVoucherId,
+			},
+			context,
 		);
 	}
 

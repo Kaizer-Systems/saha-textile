@@ -3673,7 +3673,7 @@
 	"ordered_on": "Ordered on",
 	"payment_due": "Payment due",
 	"payment_recorded": "Recorded",
-	"payment_reverse_body": "The payment of ₹{{amount}} is undone and the bill shows what is left again. The payment stays in the history.",
+	"payment_reverse_body": "The payment of ₹{{amount}} is undone, its voucher is cancelled with it, and the bill shows what is left again. The payment stays in the history.",
 	"payment_reverse_confirm": "Reverse payment",
 	"payment_reverse_title": "Reverse this payment?",
 	"payment_reversed": "Payment reversed.",

@@ -26,6 +26,7 @@ import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
 import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
+import { cancelVouchersOfReversedPayments } from '../migrations/payment-vouchers-of-reversed-payments';
 import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
 import {
 	listPenaltyMonthsOnNamedShifts,
@@ -698,5 +699,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Rent and recurring entries (24 Dec 2026): an entry changed on the day its draft was made was put back on that same day, and made nothing from then on, because that day’s draft was there already. This step moves each such entry to its next day still to come and keeps the days that went by meanwhile on the entry, for a person to make each draft on Accounts › Rent and recurring entries or let it go. It makes no draft itself, and touches no voucher and no month. Safe to run twice: an entry that is ahead of its last draft is left alone',
 		half: 'expand',
 		up: () => moveStuckRecurringEntriesOn(),
+	},
+	{
+		id: '0114-vouchers-of-reversed-payments',
+		description:
+			'Payment vouchers (24 Dec 2026): a supplier’s payment reversed on the purchase entry’s page left the voucher issued with it saying "Paid", so it stayed on the voucher list and in the year’s TDS total, and could not be cancelled afterwards. This step cancels each such voucher with the day, the person and the reason of its payment’s reversal; the payment, the bill, its TDS and the books were put right by the reversal and are not touched. A voucher whose entry was reversed by itself on Accounts › Vouchers while its bill still shows the payment is only named, for a person to cancel on its own page. No month changes. Safe to run twice: a cancelled voucher is left alone',
+		half: 'expand',
+		up: () => cancelVouchersOfReversedPayments(),
 	},
 ];

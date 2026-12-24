@@ -123,7 +123,7 @@ When TDS was deducted with the payment (any voucher: a self-invoice's, a purchas
 A super admin cancels a voucher while its month is open for its cash or bank part (`month_locked` otherwise); the number is kept and the voucher reads Cancelled.
 
 - Against a self-invoice: the payment's posting is reversed (a voucher dated the day of the cancel) and the self-invoice is owed again.
-- Against a purchase entry: the purchases page's own payment reversal runs, so the bill is owed again.
+- Against a purchase entry: the purchases page's own payment reversal runs (`PurchaseEntriesService.reversePayment`). In one transaction it reverses the payment's posting, takes its TDS back, puts the amount back on the bill and cancels the voucher with the reversal's day, person, reason and reversing entry. The same step runs when the payment is reversed on the purchase entry's page, so the voucher and its payment always go together, and a cancelled voucher leaves the TDS total paid so far.
 
 ## On the supplier's statement
 

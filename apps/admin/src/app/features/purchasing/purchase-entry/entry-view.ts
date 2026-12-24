@@ -7,6 +7,7 @@ import { entryOutstanding } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import {
 	PILLS,
@@ -27,6 +28,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 
 import { ENTRY_STEPS, entryStep } from './entry-steps';
 import { VoidRefused } from './void-refused';
+import { claimedCredit } from '../shared/claimed-credit';
 import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
 import { injectPurchasePlaces } from '../shared/purchase-places';
@@ -61,6 +63,7 @@ export class EntryView {
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly paymentVouchers = inject(SelfInvoicesGateway);
+	private readonly gst = inject(GstReturnsGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -131,7 +134,8 @@ export class EntryView {
 	private refresh(): void {
 		void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.entries });
 		void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
-		void this.queryClient.invalidateQueries({ queryKey: SELF_INVOICE_KEYS.entryVouchers(this.id()) });
+		// Every voucher read: a payment issues one, and its reversal cancels it.
+		void this.queryClient.invalidateQueries({ queryKey: ['payment-vouchers'] });
 	}
 
 	edit(): void {
@@ -193,14 +197,15 @@ export class EntryView {
 		}
 	}
 
-	/** Void (restricted): a reason, then either done, or p12 naming the pieces that moved on. */
+	/** Void (restricted): a reason, then either done, or p12 naming the pieces that moved on. Credit claimed on it is said. */
 	async voidEntry(): Promise<void> {
 		const entry = this.entry();
 		if (!entry) return;
+		const claimed = await claimedCredit(this.gst, 'purchase-entry', entry.id, this.transloco.getActiveLang());
 		const done = (await askReason(this.modals, {
 			title: 'void_title',
-			body: 'void_body',
-			params: { number: entry.number ?? '' },
+			body: claimed ? 'void_body_claimed' : 'void_body',
+			params: { number: entry.number ?? '', ...claimed },
 			label: 'reason',
 			help: 'void_help',
 			confirm: 'void_confirm',

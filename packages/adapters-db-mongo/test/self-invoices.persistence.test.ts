@@ -2,6 +2,9 @@ import { PaymentVoucher, SelfInvoice } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { cancelVouchersOfReversedPayments } from '../src/migrations/payment-vouchers-of-reversed-payments';
+import { JournalVoucherModel } from '../src/models/ledger.model';
+import { SupplierPaymentModel } from '../src/models/purchasing.model';
 import { PaymentVoucherModel, SelfInvoiceModel } from '../src/models/self-invoices.model';
 import {
 	MongoPaymentVoucherRepository,
@@ -16,7 +19,7 @@ import { hasMongoEnv } from './mongo-test-env';
  */
 describe.skipIf(!hasMongoEnv())('self-invoices and payment vouchers persistence (integration, rs0)', () => {
 	const at = '2026-11-21T10:00:00.000Z';
-	const models = [SelfInvoiceModel, PaymentVoucherModel];
+	const models = [SelfInvoiceModel, PaymentVoucherModel, SupplierPaymentModel, JournalVoucherModel];
 	const draft = SelfInvoice.parse({
 		id: 'si_1',
 		number: null,
@@ -141,6 +144,75 @@ describe.skipIf(!hasMongoEnv())('self-invoices and payment vouchers persistence 
 		await expect(vouchers.cancel({ ...paid, status: 'cancelled' })).rejects.toThrow('payment_voucher_changed');
 	});
 
+	it('release step 0114: a voucher follows its reversed payment, and one reversed by itself is only named', async () => {
+		await wipe();
+		const vouchers = new MongoPaymentVoucherRepository();
+		const back = '2026-12-01T05:00:00.000Z';
+		// [voucher, the payment's reversal, the entry's reversal, replaced by a newer version, the voucher after the step]
+		const cases = [
+			['stands', null, null, false, 'paid'],
+			['reversed', back, 'jv_r1', false, 'cancelled'],
+			['before_books', back, undefined, false, 'cancelled'],
+			['by_itself', null, 'jv_r2', false, 'paid'],
+			['edited', null, 'jv_r3', true, 'paid'],
+		] as const;
+		for (const [index, [name, reversedAt, entryReversedBy, replaced]] of cases.entries()) {
+			await vouchers.insert({
+				...voucher,
+				id: `pv_${name}`,
+				number: `SP/26-27/00000${index}`,
+				against: { kind: 'purchaseEntry', id: `pe_${name}`, number: `PE/${index}`, detail: '' },
+				supplierPaymentId: `pay_${name}`,
+			});
+			await SupplierPaymentModel.create({
+				_id: `pay_${name}`,
+				supplierId: 'sup_bose',
+				purchaseEntryId: `pe_${name}`,
+				amountINR: 60_000,
+				paidOn: '2026-11-21',
+				reversedAt,
+				...(reversedAt ? { reversedBy: 'adm_owner', reverseReason: 'Bounced cheque' } : {}),
+			});
+			if (entryReversedBy !== undefined)
+				await JournalVoucherModel.collection.insertOne({
+					_id: `jv_${name}`,
+					number: `JV/${index}`,
+					idempotencyKey: `supplierPayment:pay_${name}`,
+					reversedById: entryReversedBy,
+					supersededById: replaced ? 'jv_new' : null,
+				} as never);
+		}
+		// A payment of a self-invoice has no supplier payment: its entry carries the voucher's own key.
+		await vouchers.insert({ ...voucher, id: 'pv_si', number: 'PV/26-27/000009' });
+		await JournalVoucherModel.collection.insertOne({
+			_id: 'jv_si',
+			number: 'JV/9',
+			idempotencyKey: 'paymentVoucher:pv_si',
+			reversedById: 'jv_r4',
+		} as never);
+
+		const said = await cancelVouchersOfReversedPayments();
+		expect(said).toContain(
+			'cancelled with the payment they were issued for: SP/26-27/000001 (PE/1), SP/26-27/000002',
+		);
+		expect(said).toContain(
+			'while the voucher still says "Paid": PV/26-27/000009 (SI/26-27/000002), SP/26-27/000003 (PE/3).',
+		);
+		for (const [name, , , , status] of cases) expect((await vouchers.get(`pv_${name}`))?.status).toBe(status);
+		const reversed = {
+			cancelledAt: back,
+			cancelledBy: 'adm_owner',
+			cancelReason: 'Bounced cheque',
+			amountINR: 60_000,
+		};
+		expect(await vouchers.get('pv_reversed')).toMatchObject({ ...reversed, reversalVoucherId: 'jv_r1' });
+		expect(await vouchers.get('pv_before_books')).toMatchObject({ ...reversed, reversalVoucherId: null });
+		// Run again: nothing more to cancel.
+		expect(await cancelVouchersOfReversedPayments()).not.toContain('cancelled with');
+		await wipe();
+		expect(await cancelVouchersOfReversedPayments()).toContain('stands for a payment that stands');
+	});
+
 	it('lists self-invoices by the day received with every chip counted, and vouchers by date', async () => {
 		const invoices = new MongoSelfInvoiceRepository();
 		await Promise.all([SelfInvoiceModel.deleteMany({}), PaymentVoucherModel.deleteMany({})]);
@@ -177,6 +249,8 @@ describe.skipIf(!hasMongoEnv())('self-invoices and payment vouchers persistence 
 			against: { kind: 'purchaseEntry', id: 'pe_31', number: 'PE/26-27/00031', detail: '' },
 			supplierPaymentId: 'pay_9',
 			reference: '8821 1092',
+			// A stock bill is not under reverse charge.
+			reverseChargeTaxINR: null,
 		});
 		const page = await vouchers.list({
 			from: '2026-11-01',

@@ -59,6 +59,8 @@ export interface InsightStockItem {
 	sku: string;
 	/** Sold by the piece or by the metre: `inStock` and `onOrder` are pieces, or metres. */
 	soldBy: 'piece' | 'metre';
+	/** False for a draft, switched-off or discontinued saree: its stock is still the shop's, but it is not selling. */
+	onSale: boolean;
 	categoryPath: string[];
 	inStock: number;
 	onOrder: number;
@@ -69,6 +71,8 @@ export interface InsightStockItem {
 	valueAtCost: number;
 	/** The last day a piece of it sold, from the summaries. */
 	lastSoldDay: string | null;
+	/** The day the oldest of what is on the shelf came in. */
+	onShelfSince: string | null;
 	terms: Record<string, string>;
 }
 
@@ -207,8 +211,10 @@ export interface InsightsRepository {
 
 	orderPaths(range: InsightRange): Promise<InsightOrderPath[]>;
 	deliveries(range: InsightRange): Promise<InsightDelivery[]>;
-	returnReasons(range: InsightRange): Promise<Array<{ reason: string; count: number }>>;
-	undeliveredByState(range: InsightRange): Promise<Map<string, number>>;
+	/** Returns whose goods came back in the slice, by reason. */
+	returnReasons(slice: InsightSlice): Promise<Array<{ reason: string; count: number }>>;
+	/** Orders of the slice whose parcel came back undelivered or was lost, by State. */
+	undeliveredByState(slice: InsightSlice): Promise<Map<string, number>>;
 
 	hearts(range: InsightRange): Promise<Map<string, number>>;
 	alerts(range: InsightRange): Promise<Map<string, number>>;

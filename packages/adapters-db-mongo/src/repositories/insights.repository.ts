@@ -394,6 +394,7 @@ export const supplierName = (doc: Record<string, unknown>): string =>
 
 interface ProductRow {
 	_id: string;
+	status?: string;
 	title?: I18nString;
 	soldBy?: 'piece' | 'metre';
 	/** Sold under it when the variant has no code of its own. */
@@ -403,6 +404,7 @@ interface ProductRow {
 }
 interface VariantRow {
 	_id: string;
+	status?: string;
 	productId: string;
 	sku: string;
 	optionSelections?: Array<{ attributeCode: string; termCode: string }>;
@@ -564,8 +566,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 			orders += written.orders;
 			rows += written.rows;
 			// A short batch was the end of the list. What was added since waits for the next refresh, so a busy shop
-			// never keeps one refresh (and the page waiting for it) running.
-			if (next.length < this.batchSize) break;
+			// never keeps one refresh (and the page waiting for it) running. The same customers' orders this batch listed
+			// again (`wronglyMarked`) are this batch's own work, so they are done now.
+			if (next.length < this.batchSize && !written.again) break;
 		}
 		return { orders, rows };
 	}
@@ -705,7 +708,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		listed: readonly InsightOrderChangeRow[],
 		categories: Map<string, string[]>,
 		settings: InsightSettings,
-	): Promise<{ orders: number; rows: number } | null> {
+	): Promise<{ orders: number; rows: number; again: number } | null> {
 		const replaced = [...new Set(listed.map((row) => row.orderId))];
 		// Read after the list, so whatever listed these orders is in what is read here.
 		const docs = await OrderModel.find({ _id: { $in: replaced } })
@@ -720,6 +723,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 				paid.flatMap((order) => order.lines.flatMap((line) => (line.variationId ? [line.variationId] : []))),
 			),
 		];
+		const customers = await this.customersOf(paid, replaced);
 		// Owner lock (12 Dec 2026): a line with no invoice yet takes the dated rate list's GST, never a fixed 5%.
 		const [gstRates, taxSetup, categoryHsn] = await Promise.all([
 			this.gstRates(),
@@ -750,7 +754,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					}>
 				>()
 				.exec(),
-			this.firstOrders(paid),
+			this.firstOrders(customers),
 			OrderReturnModel.find({ orderId: { $in: ids }, status: { $in: RETURNED_STATUSES } })
 				.lean<
 					Array<{
@@ -871,7 +875,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					{
 						key: `${item._id}:${line.lineId}`,
 						date: day,
-						dims: { ...sale.dims, reason: item.reason ?? null },
+						dims: { ...sale.dims, reason: item.reason ?? null, returnId: item._id },
 						metrics: {
 							returns: line.quantity * line.unitPriceINR,
 							// Counted as the sale counts them: a cut of fabric is one piece, so part of it back is part of one.
@@ -891,6 +895,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			})),
 			byLine,
 		);
+		const wronglyMarked = await this.wronglyMarked(firsts, replaced);
 		const now = new Date();
 		const docsToWrite = [
 			...rows.map((row) => ({
@@ -934,6 +939,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					{ session },
 				).exec();
 				if (taken.deletedCount !== listed.length) throw new ListedOrdersTaken();
+				await orderChanged(wronglyMarked, session);
 				if (docsToWrite.length)
 					await AnalyticsDailyAggregateModel.bulkWrite(
 						docsToWrite.map(({ _id, dims, metrics, ...row }) => ({
@@ -960,19 +966,64 @@ export class MongoInsightsRepository implements InsightsRepository {
 				if (error instanceof ListedOrdersTaken) return false;
 				throw error;
 			});
-		return saved ? { orders: docs.length, rows: docsToWrite.length } : null;
+		return saved ? { orders: docs.length, rows: docsToWrite.length, again: wronglyMarked.length } : null;
+	}
+
+	/** The customers of these orders, and those the orders' rows were last written for (an order can change hands). */
+	private async customersOf(
+		orders: ReturnType<typeof toOrder>[],
+		orderIds: readonly string[],
+	): Promise<readonly string[]> {
+		const before = await AnalyticsDailyAggregateModel.aggregate<{ _id: string | null }>([
+			{ $match: { grain: 'sales', 'dims.orderId': { $in: [...orderIds] } } },
+			{ $group: { _id: '$dims.customerId' } },
+		]).exec();
+		const keys = [...orders.map(insightCustomerKey), ...before.map((row) => row._id)];
+		return [...new Set(keys.filter((key): key is string => !!key))];
+	}
+
+	/**
+	 * The same customers' other orders whose rows call them new, or not new, wrongly now: the first order was cancelled,
+	 * or an earlier one was paid at last. Their mark follows their customer's first paid order by this queued refresh.
+	 */
+	private async wronglyMarked(firsts: ReadonlyMap<string, number>, but: readonly string[]): Promise<string[]> {
+		if (!firsts.size) return [];
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{
+			_id: { order: string; customer: string };
+			type: string;
+		}>([
+			{
+				$match: {
+					grain: 'sales',
+					'dims.customerId': { $in: [...firsts.keys()] },
+					'dims.orderId': { $nin: [...but] },
+					$or: [
+						{ 'dims.customerType': 'new' },
+						{ date: { $in: [...new Set([...firsts.values()].map((first) => indiaDay(new Date(first))))] } },
+					],
+				},
+			},
+			{
+				$group: {
+					_id: { order: '$dims.orderId', customer: '$dims.customerId' },
+					type: { $first: '$dims.customerType' },
+				},
+			},
+		]).exec();
+		const placed = await OrderModel.find({ _id: { $in: rows.map((row) => row._id.order) } }, { createdAt: 1 })
+			.lean<Array<{ _id: string; createdAt: Date }>>()
+			.exec();
+		const placedAt = new Map(placed.map((order) => [order._id, new Date(order.createdAt).getTime()]));
+		return rows
+			.filter(({ _id, type }) => {
+				const at = placedAt.get(_id.order);
+				return at !== undefined && (firsts.get(_id.customer) as number) >= at !== (type === 'new');
+			})
+			.map((row) => row._id.order);
 	}
 
 	/** Each customer's first paid order time, over all their orders. */
-	private async firstOrders(orders: ReturnType<typeof toOrder>[]): Promise<Map<string, number>> {
-		const keys = [
-			...new Set(
-				orders.flatMap((order) => {
-					const key = insightCustomerKey(order);
-					return key ? [key] : [];
-				}),
-			),
-		];
+	private async firstOrders(keys: readonly string[]): Promise<Map<string, number>> {
 		if (!keys.length) return new Map();
 		const plain = keys.filter((key) => !key.startsWith('business:'));
 		const businesses = keys
@@ -1385,8 +1436,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async stock(): Promise<InsightStockItem[]> {
 		const variants = await ProductVariantModel.find(
-			{ status: 'live', 'stock.tracked': true },
-			{ productId: 1, sku: 1, stock: 1, optionSelections: 1 },
+			{ 'stock.tracked': true },
+			{ status: 1, productId: 1, sku: 1, stock: 1, optionSelections: 1 },
 		)
 			.lean<VariantRow[]>()
 			.exec();
@@ -1394,8 +1445,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const productIds = [...new Set(variants.map((variant) => variant.productId))];
 		const [products, layers, openOrders, entries, lastSold, categories] = await Promise.all([
 			ProductModel.find(
-				{ _id: { $in: productIds }, status: 'live' },
-				{ title: 1, categoryIds: 1, attributes: 1, soldBy: 1 },
+				{ _id: { $in: productIds } },
+				{ status: 1, title: 1, categoryIds: 1, attributes: 1, soldBy: 1 },
 			)
 				.lean<ProductRow[]>()
 				.exec(),
@@ -1472,7 +1523,11 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const supplierOfInvoice = new Map(invoices.map((invoice) => [invoice._id, invoice.supplierId ?? '']));
 		const supplierOf = new Map<string, { id: string; name: string } | null>();
 		const value = new Map<string, number>();
+		const oldest = new Map<string, string>();
 		for (const layer of layers) {
+			// Oldest first, so the first layer with pieces left is the one that has been on the shelf longest.
+			if (layer.quantityRemaining > 0 && !oldest.has(layer.variantId))
+				oldest.set(layer.variantId, indiaDay(layer.receivedAt as Date));
 			value.set(layer.variantId, (value.get(layer.variantId) ?? 0) + layer.unitCostINR * layer.quantityRemaining);
 			if (layer.purchaseInvoiceId)
 				supplierOf.set(
@@ -1495,6 +1550,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					title: product.title ?? { en: variant.sku },
 					sku: variant.sku,
 					soldBy,
+					onSale: variant.status === 'live' && product.status === 'live',
 					categoryPath: main ? (categories.get(main) ?? [main]) : [],
 					inStock: billedUnits(Number(variant.stock?.quantity ?? 0), soldBy),
 					onOrder: billedUnits(onOrder.get(variant._id) ?? 0, soldBy),
@@ -1502,6 +1558,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					supplier: supplierOf.get(variant._id) ?? null,
 					valueAtCost: value.get(variant._id) ?? 0,
 					lastSoldDay: soldOn.get(variant._id) ?? null,
+					onShelfSince: oldest.get(variant._id) ?? null,
 					terms: { ...productTerms(product), ...variantTerms(variant) },
 				},
 			];
@@ -1620,7 +1677,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const from = isoAt(range.from);
 		const to = isoAt(addDays(range.to, 1));
 		const [orders, entries, returns] = await Promise.all([
-			PurchaseOrderModel.find({ status: { $ne: 'cancelled' }, createdAt: { $gte: from, $lt: to } })
+			// A draft has not been ordered yet, and a return counts once its goods have gone back.
+			PurchaseOrderModel.find({ status: { $nin: ['draft', 'cancelled'] }, createdAt: { $gte: from, $lt: to } })
 				.lean<
 					Array<{
 						_id: string;
@@ -1644,7 +1702,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					}>
 				>()
 				.exec(),
-			PurchaseReturnModel.find({ createdAt: { $gte: from, $lt: to } })
+			PurchaseReturnModel.find({ status: { $in: ['sent', 'settled'] }, sentAt: { $gte: from, $lt: to } })
 				.lean<Array<{ supplierId?: string; lines?: Array<{ variantId?: string; quantity?: number }> }>>()
 				.exec(),
 		]);
@@ -1793,37 +1851,26 @@ export class MongoInsightsRepository implements InsightsRepository {
 		});
 	}
 
-	async returnReasons(range: InsightRange): Promise<Array<{ reason: string; count: number }>> {
-		const rows = await OrderReturnModel.aggregate<{ _id: string | null; count: number }>([
-			{
-				$match: {
-					status: { $ne: 'cancelled' },
-					createdAt: { $gte: isoAt(range.from), $lt: isoAt(addDays(range.to, 1)) },
-				},
-			},
-			{ $group: { _id: '$reason', count: { $sum: 1 } } },
+	async returnReasons(slice: InsightSlice): Promise<Array<{ reason: string; count: number }>> {
+		// The returns rows, as every other returns figure reads them: goods received, and the page's own filters.
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: string | null; count: number }>([
+			{ $match: sliceMatch('returns', slice) },
+			{ $group: { _id: { reason: '$dims.reason', id: '$dims.returnId' } } },
+			{ $group: { _id: '$_id.reason', count: { $sum: 1 } } },
 		]).exec();
 		return rows.map((row) => ({ reason: row._id ?? 'other', count: row.count })).sort((a, b) => b.count - a.count);
 	}
 
-	async undeliveredByState(range: InsightRange): Promise<Map<string, number>> {
-		const notes = await CreditNoteModel.find(
-			{
-				kind: { $in: ['undelivered', 'lost_in_transit'] },
-				status: 'issued',
-				date: { $gte: range.from, $lte: range.to },
-			},
-			{ orderId: 1 },
-		)
-			.lean<Array<{ orderId: string }>>()
-			.exec();
-		const states = await AnalyticsDailyAggregateModel.aggregate<{ _id: string; state: string | null }>([
-			{ $match: { grain: 'sales', 'dims.orderId': { $in: notes.map((note) => note.orderId) } } },
-			{ $group: { _id: '$dims.orderId', state: { $first: '$dims.state' } } },
+	async undeliveredByState(slice: InsightSlice): Promise<Map<string, number>> {
+		// The credit notes' rows, so a filter or a country narrows these parcels as it narrows the sales beside them. A
+		// courier's later payment for a lost parcel has a row of its own (`credited` 0) and is no second parcel.
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: string; count: number }>([
+			{ $match: sliceMatch('credits', slice) },
+			{ $match: { 'dims.part': 'undelivered', 'metrics.credited': { $gt: 0 }, 'dims.state': { $ne: null } } },
+			{ $group: { _id: { state: '$dims.state', order: '$dims.orderId' } } },
+			{ $group: { _id: '$_id.state', count: { $sum: 1 } } },
 		]).exec();
-		const out = new Map<string, number>();
-		for (const row of states) if (row.state) out.set(row.state, (out.get(row.state) ?? 0) + 1);
-		return out;
+		return new Map(rows.map((row) => [row._id, row.count]));
 	}
 
 	/* ----- demand ----- */
@@ -2116,11 +2163,11 @@ export class MongoInsightsRepository implements InsightsRepository {
 	}
 
 	async costFacts(range: InsightRange): Promise<InsightFact[]> {
-		const rows = await JournalLineModel.aggregate<{ _id: { l: string; m: string }; paise: number }>([
+		const rows = await JournalLineModel.aggregate<{ _id: { l: string; d: string }; paise: number }>([
 			{ $match: { date: { $gte: range.from, $lte: range.to }, closing: { $ne: true } } },
 			{
 				$group: {
-					_id: { l: '$ledgerId', m: { $substrBytes: ['$date', 0, 7] } },
+					_id: { l: '$ledgerId', d: '$date' },
 					paise: { $sum: { $subtract: [{ $ifNull: ['$debitPaise', 0] }, { $ifNull: ['$creditPaise', 0] }] } },
 				},
 			},
@@ -2143,7 +2190,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			if (!ledger) return [];
 			return [
 				{
-					day: `${row._id.m}-01`,
+					day: row._id.d,
 					path: [],
 					dims: { ledger: ledger._id, ledgerGroup: ledger.groupId },
 					attrs: {

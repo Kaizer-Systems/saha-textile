@@ -227,7 +227,10 @@ export class InsightsReportSources {
 	}
 
 	private async stock(level: number): Promise<Row[]> {
-		const items = await this.repo.stock();
+		// What is on sale, and what is not on sale but still on the shelf or on order.
+		const items = (await this.repo.stock()).filter(
+			(item) => item.onSale || item.inStock !== 0 || item.onOrder > 0 || item.valueAtCost > 0,
+		);
 		const kinds = [...new Set(items.map((item) => kindOf(item, level)))].filter((key): key is string => !!key);
 		const leaves = [...new Set(items.map((item) => item.categoryPath[item.categoryPath.length - 1]))].filter(
 			(key): key is string => !!key,

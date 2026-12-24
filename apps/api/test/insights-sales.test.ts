@@ -839,8 +839,9 @@ describe('G, demand', () => {
 			alerts: vi.fn(async () => new Map([['p1', 2]])),
 			searchClicks: vi.fn(async () => new Map([['p2', 9]])),
 			stock: vi.fn(async () => [
-				{ productId: 'p1', variantId: 'v1' },
-				{ productId: 'p9', variantId: 'v9' },
+				{ productId: 'p1', variantId: 'v1', onSale: true },
+				{ productId: 'p1', variantId: 'v2', onSale: false },
+				{ productId: 'p9', variantId: 'v9', onSale: true },
 			]),
 			balances: vi.fn(async () => new Map([['v1', [0, 0, 3]]])),
 		});

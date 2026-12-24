@@ -339,6 +339,48 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		expect(await rowsOf('sales', 'o1')).toHaveLength(0);
 	});
 
+	it('a cancelled first order makes the customer’s next one their first, and paying it again undoes that', async () => {
+		const later = new Date('2030-04-10T06:00:00.000Z');
+		await seedOrder('o1');
+		await seedOrder('o2');
+		await seedOrder('o3');
+		for (const id of ['o1', 'o2', 'o3'])
+			await OrderModel.collection.updateOne(raw({ _id: `${P}${id}` }), {
+				$set: { buyer: { kind: 'person', customerId: `${P}c1` }, ...(id === 'o1' ? {} : { createdAt: later }) },
+			});
+		await OrderModel.collection.updateOne(raw({ _id: `${P}o3` }), {
+			$set: { createdAt: new Date('2030-05-10T06:00:00.000Z') },
+		});
+		const types = async () => {
+			const rows = await AnalyticsDailyAggregateModel.find(raw({ grain: 'sales', 'dims.customerId': `${P}c1` }))
+				.sort({ date: 1 })
+				.lean<Array<{ dims: { orderId: string; customerType: string } }>>()
+				.exec();
+			return rows.map((row) => [row.dims.orderId.slice(P.length), row.dims.customerType]);
+		};
+		await refresh('all');
+		expect(await types()).toEqual([
+			['o1', 'new'],
+			['o2', 'returning'],
+			['o3', 'returning'],
+		]);
+		const orders = new MongoOrderRepository();
+		await orders.updateStatus(`${P}o1`, 'cancelled');
+		await refresh();
+		expect(await types()).toEqual([
+			['o2', 'new'],
+			['o3', 'returning'],
+		]);
+		await orders.updateStatus(`${P}o1`, 'placed');
+		await refresh();
+		expect(await types()).toEqual([
+			['o1', 'new'],
+			['o2', 'returning'],
+			['o3', 'returning'],
+		]);
+		expect(await InsightOrderChangeModel.countDocuments({}).exec()).toBe(0);
+	});
+
 	it('a write made outside any transaction is listed with it, and a refused one lists nothing', async () => {
 		await seedOrder('o1');
 		await notes.insert(creditNote('cn1', 'o1'));

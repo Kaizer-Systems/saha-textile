@@ -111,6 +111,20 @@ const line = (over: Record<string, unknown>) => ({
 	...over,
 });
 
+/** One line of a credit note, as far as the Insights rows read it. */
+const noteLine = (lineId: string, totalINR: number) => ({
+	lineId,
+	sku: lineId,
+	title: lineId,
+	hsn: '5007',
+	quantity: 1,
+	unitPriceINR: totalINR,
+	ratePercent: 5,
+	taxableINR: totalINR,
+	totalINR,
+	outcome: 'write_off',
+});
+
 const order = (id: string, over: Record<string, unknown>) => ({
 	_id: `${P}${id}`,
 	orderNumber: `INS-${id}`,
@@ -438,13 +452,34 @@ async function seed(): Promise<void> {
 		insertRaw(PurchaseReturnModel, {
 			_id: `${P}pr1`,
 			supplierId: `${P}s1`,
-			createdAt: '2031-02-25T05:00:00.000Z',
+			status: 'settled',
+			createdAt: '2031-01-31T05:00:00.000Z',
+			sentAt: '2031-02-25T05:00:00.000Z',
 			lines: [{ quantity: 2 }, {}],
 		}),
-		insertRaw(PurchaseReturnModel, { _id: `${P}pr3`, supplierId: `${P}s3`, createdAt: '2031-02-26T06:00:00.000Z' }),
+		// Not gone back: still a draft, and one that was cancelled.
+		...(['draft', 'cancelled'] as const).map((status) =>
+			insertRaw(PurchaseReturnModel, {
+				_id: `${P}pr_${status}`,
+				supplierId: `${P}s1`,
+				status,
+				createdAt: '2031-02-25T05:00:00.000Z',
+				sentAt: status === 'cancelled' ? '2031-02-25T05:30:00.000Z' : null,
+				lines: [{ quantity: 7 }],
+			}),
+		),
+		insertRaw(PurchaseReturnModel, {
+			_id: `${P}pr3`,
+			supplierId: `${P}s3`,
+			status: 'sent',
+			createdAt: '2031-02-26T06:00:00.000Z',
+			sentAt: '2031-02-26T06:00:00.000Z',
+		}),
 		insertRaw(PurchaseReturnModel, {
 			_id: `${P}pr2`,
+			status: 'sent',
 			createdAt: '2031-02-25T06:00:00.000Z',
+			sentAt: '2031-02-25T06:00:00.000Z',
 			lines: [{ quantity: 1 }],
 		}),
 		insertRaw(InventoryLedgerModel, {
@@ -746,6 +781,7 @@ async function seed(): Promise<void> {
 			kind: 'undelivered',
 			status: 'issued',
 			date: '2031-03-20',
+			lines: [noteLine('a1', 4000)],
 		}),
 		insertRaw(CreditNoteModel, {
 			_id: `${P}cn2`,
@@ -753,6 +789,7 @@ async function seed(): Promise<void> {
 			kind: 'lost_in_transit',
 			status: 'issued',
 			date: '2031-03-21',
+			lines: [noteLine('b1', 8000)],
 		}),
 		insertRaw(CreditNoteModel, {
 			_id: `${P}cn3`,
@@ -767,6 +804,7 @@ async function seed(): Promise<void> {
 			kind: 'undelivered',
 			status: 'issued',
 			date: '2031-03-22',
+			lines: [noteLine('g1', 5000)],
 		}),
 		insertRaw(CreditNoteModel, {
 			_id: `${P}cn5`,
@@ -774,6 +812,7 @@ async function seed(): Promise<void> {
 			kind: 'undelivered',
 			status: 'issued',
 			date: '2031-03-23',
+			lines: [noteLine('a1', 0)],
 		}),
 		// B3: one customer with a name, one without.
 		insertRaw(CustomerModel, { _id: `${P}c1`, email: null, displayName: 'Rina Das' }),
@@ -1275,8 +1314,9 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			const gone = await repo.purchaseFacts({ from: '2031-02-24', to: '2031-02-24' }, roles);
 			expect(gone.find((fact) => fact.dims['supplier'] === `${P}sgone`)?.attrs['supplier']).toBe(`${P}sgone`);
 			const costs = (await repo.costFacts(MARCH)).filter((fact) => String(fact.dims['ledger']).startsWith(P));
+			// On the day it was booked, so part of a month holds what was spent in it.
 			expect(costs.find((fact) => fact.dims['ledger'] === `${P}L1`)).toMatchObject({
-				day: '2031-03-01',
+				day: '2031-03-02',
 				dims: { ledgerGroup: `${P}g1` },
 				attrs: { ledger: 'Rent', ledgerGroup: 'Indirect expenses', systemKey: `${P}rent` },
 				values: { runningCost: 400 },
@@ -1369,15 +1409,18 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 	});
 
 	describe('stock and buying', () => {
-		it('lists live tracked variants with stock, orders, lead time, supplier and value', async () => {
+		it('lists tracked variants, on sale or not, with stock, orders, lead time, supplier and value', async () => {
 			const items = (await repo.stock()).filter((item) => item.variantId.startsWith(P));
 			expect(items.map((item) => item.variantId).sort()).toEqual([
 				`${P}v1`,
 				`${P}v2`,
+				`${P}v3`,
 				`${P}v4`,
 				`${P}v5`,
 				`${P}v6`,
 			]);
+			// Its product is off sale: the stock is still listed, marked so.
+			expect(items.filter((item) => !item.onSale).map((item) => item.variantId)).toEqual([`${P}v3`]);
 			const v1 = items.find((item) => item.variantId === `${P}v1`);
 			expect(v1).toMatchObject({
 				inStock: 5,
@@ -1493,12 +1536,21 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 		});
 
 		it('counts return reasons and parcels that came back by State', async () => {
-			expect((await repo.returnReasons(MARCH)).sort((a, b) => a.reason.localeCompare(b.reason))).toEqual([
+			expect(
+				(await repo.returnReasons({ range: MARCH, filters: {} })).sort((a, b) =>
+					a.reason.localeCompare(b.reason),
+				),
+			).toEqual([
 				{ reason: 'damaged_on_arrival', count: 1 },
 				{ reason: 'other', count: 1 },
 			]);
-			const lost = await repo.undeliveredByState(MARCH);
+			const lost = await repo.undeliveredByState({ range: MARCH, filters: {} });
 			expect(Object.fromEntries(lost)).toEqual({ TRIPURA: 1, CA: 1 });
+			// Both follow the page's filters.
+			expect(await repo.undeliveredByState({ range: MARCH, filters: { country: 'US' } })).toEqual(
+				new Map([['CA', 1]]),
+			);
+			expect(await repo.returnReasons({ range: MARCH, filters: { country: 'US' } })).toEqual([]);
 		});
 	});
 

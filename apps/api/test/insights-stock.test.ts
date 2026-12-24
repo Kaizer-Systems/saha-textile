@@ -23,6 +23,7 @@ const item = (variantId: string, over: Record<string, unknown> = {}) => ({
 	title: { en: `Saree ${variantId}` },
 	sku: variantId.toUpperCase(),
 	soldBy: 'piece' as const,
+	onSale: true,
 	categoryPath: ['kind-a', 'type-a'],
 	inStock: 10,
 	onOrder: 0,
@@ -30,6 +31,7 @@ const item = (variantId: string, over: Record<string, unknown> = {}) => ({
 	supplier: null,
 	valueAtCost: 1000,
 	lastSoldDay: '2026-11-20',
+	onShelfSince: '2026-01-05',
 	terms: { fabric: 'silk', colour: 'red' },
 	...over,
 });
@@ -162,6 +164,26 @@ describe('stock health', () => {
 		expect(await service(fabric).stock.ageing(NO_COST)).toMatchObject({ basis: 'pieces', metres: true });
 		expect((await service(fabric).stock.ageing(OWNER)).metres).toBe(false);
 		expect(pieces.rows[0]?.values.reduce((a, b) => a + b, 0)).toBe(30);
+	});
+
+	it('counts stock that is not on sale, and ages stock that never sold from the day it came in', async () => {
+		const repo = fakeRepo({
+			stock: vi.fn(async () => [
+				// Never sold: in the shop for a few days, and since spring.
+				item('new', { lastSoldDay: null, onShelfSince: '2026-11-18', valueAtCost: 400 }),
+				item('old', { lastSoldDay: null, onShelfSince: '2026-04-01', valueAtCost: 700 }),
+				// Taken off sale with ten pieces on the shelf: the money is still in it.
+				item('off', { onSale: false, lastSoldDay: '2026-05-01', valueAtCost: 900 }),
+			]),
+		});
+		expect((await service(repo).stock.ageing(OWNER)).rows[0]?.values).toEqual([400, 0, 0, 1600]);
+		// It neither runs out nor is ordered again, and its weeks of stock are not counted.
+		const selling = fakeRepo({
+			stock: vi.fn(async () => [item('off', { onSale: false })]),
+			variantDaily: vi.fn(async () => [daily('off', '2026-11-20', 16)]),
+		});
+		expect((await service(selling).stock.restock(OWNER)).rows).toEqual([]);
+		expect((await service(selling).stock.cover(OWNER)).rows).toEqual([]);
 	});
 
 	it('works out weeks of stock per kind', async () => {

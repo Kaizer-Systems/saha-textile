@@ -96,6 +96,11 @@ export class InsightsStockService {
 		return out;
 	}
 
+	/** The stock on sale in the shop: what can run out, sell out or be ordered again. */
+	private async onSale(): Promise<InsightStockItem[]> {
+		return (await this.repo.stock()).filter((item) => item.onSale);
+	}
+
 	private async kindLabels(ids: readonly string[]): Promise<Record<string, InsightLabel>> {
 		return this.repo.labels('kind', ids);
 	}
@@ -105,7 +110,7 @@ export class InsightsStockService {
 	private async restockRows(): Promise<InsightRestockRow[]> {
 		const today = this.ctx.today();
 		const [stock, daily] = await Promise.all([
-			this.repo.stock(),
+			this.onSale(),
 			this.dailySold({ from: addDays(today, -27), to: today }),
 		]);
 		return stock
@@ -157,7 +162,7 @@ export class InsightsStockService {
 		await this.ctx.fresh();
 		const to = this.ctx.today();
 		const range = { from: addDays(to, -89), to };
-		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.repo.stock()]);
+		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.onSale()]);
 		const sales = new Map<string, number>();
 		for (const row of rows) sales.set(row.variantId, (sales.get(row.variantId) ?? 0) + row.sales);
 		const top = stock
@@ -202,7 +207,9 @@ export class InsightsStockService {
 		for (const item of stock) {
 			if (item.inStock <= 0) continue;
 			const kind = kindOf(item, viewer.settings.kindLevel) ?? 'none';
-			const age = item.lastSoldDay ? daysFrom(item.lastSoldDay, today) : Number.POSITIVE_INFINITY;
+			// Stock that has never sold has waited since it came in, so a saree received last week is not old stock.
+			const since = item.lastSoldDay ?? item.onShelfSince;
+			const age = since ? daysFrom(since, today) : Number.POSITIVE_INFINITY;
 			const bucket = age <= 30 ? 0 : age <= 90 ? 1 : age <= 180 ? 2 : 3;
 			const values = rows.get(kind) ?? [0, 0, 0, 0];
 			values[bucket] = (values[bucket] as number) + (cost ? item.valueAtCost : item.inStock);
@@ -225,7 +232,7 @@ export class InsightsStockService {
 		const refreshedAt = await this.ctx.fresh();
 		const today = this.ctx.today();
 		const range = { from: addDays(today, -55), to: today };
-		const [stock, daily] = await Promise.all([this.repo.stock(), this.dailySold(range)]);
+		const [stock, daily] = await Promise.all([this.onSale(), this.dailySold(range)]);
 		const kinds = new Map<string, { stock: number; sold: number }>();
 		for (const item of stock) {
 			const kind = kindOf(item, viewer.settings.kindLevel);
@@ -406,7 +413,7 @@ export class InsightsStockService {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
-		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.repo.stock()]);
+		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.onSale()]);
 		const sales = new Map<string, number>();
 		for (const row of rows) sales.set(row.variantId, (sales.get(row.variantId) ?? 0) + row.sales);
 		const top = stock.filter((item) => sales.has(item.variantId)).slice(0, 300);
@@ -447,7 +454,7 @@ export class InsightsStockService {
 		const today = this.ctx.today();
 		const range = { from: addDays(today, -119), to: today };
 		const rows = await this.restockRows();
-		const stock = await this.repo.stock();
+		const stock = await this.onSale();
 		const chosen =
 			stock.find((item) => item.variantId === variantId) ??
 			stock.find((item) => item.variantId === [...rows].sort((a, b) => b.perWeek - a.perWeek)[0]?.variantId);

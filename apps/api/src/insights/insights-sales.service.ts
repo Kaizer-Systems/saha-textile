@@ -873,7 +873,7 @@ export class InsightsSalesService {
 		const [sold, returned, lost] = await Promise.all([
 			this.repo.grouped(slice, 'state', null),
 			this.repo.returnsGrouped(slice, 'state'),
-			this.repo.undeliveredByState(range),
+			this.repo.undeliveredByState(slice),
 		]);
 		const states = sold
 			.filter((row) => row.key !== null)
@@ -909,7 +909,7 @@ export class InsightsSalesService {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
-		const rows = await this.repo.returnReasons(range);
+		const rows = await this.repo.returnReasons(this.ctx.slice(range, query));
 		const all = rows.reduce((total, row) => total + row.count, 0);
 		return {
 			range,
@@ -950,7 +950,7 @@ export class InsightsSalesService {
 		]);
 		const latePieces = new Map(lateRows.map((row) => [String(row.key), row.sums.pieces]));
 		// Days sold out: each live variant's days at zero in the range, for the products asked about.
-		const variants = stock.filter((item) => ids.has(item.productId)).slice(0, 200);
+		const variants = stock.filter((item) => item.onSale && ids.has(item.productId)).slice(0, 200);
 		const balances = await this.repo.balances(
 			variants.map((item) => item.variantId),
 			range,

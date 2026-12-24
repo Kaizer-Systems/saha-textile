@@ -133,6 +133,14 @@ path ^/admin/notifications
 
 These routes manage non-secret settings. The MSG91 key stays in the API environment.
 
+## Admin offer SMS hours routes
+
+<!-- routes
+path ^/admin/offer-sms-hours
+-->
+
+Settings › Offer SMS hours: when offer SMS go to each country. `setting.index` reads; `setting.edit` adds hours and sets the time zone of a country the standard table has none for. A country whose hours are set by law (India) is refused with `administrator_only` to anyone but the Administrator role. New hours are always a new dated row; nothing edits or deletes one that has started. The preview saves nothing. See [Offer SMS by each country's hours](/business-flows/marketing-consent#offer-sms-by-each-countrys-hours).
+
 ## Admin communications routes
 
 <!-- routes

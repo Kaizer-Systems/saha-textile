@@ -68,6 +68,8 @@ export const COUNTRY_TIME_ZONES_REPOSITORY = Symbol('CountryTimeZonesRepository'
 export const PROMOTIONAL_SMS_HOURS_REPOSITORY = Symbol('PromotionalSmsHoursRepository');
 /** Each country's public holidays, for the sending hours that allow nothing on them (empty until entered). */
 export const COUNTRY_HOLIDAYS_REPOSITORY = Symbol('CountryHolidaysRepository');
+/** How many promotional SMS a number got in 24 hours, for the countries that limit them (Vietnam, Bangladesh). */
+export const PROMOTIONAL_SMS_COUNT_REPOSITORY = Symbol('PromotionalSmsCountRepository');
 /** The countries and zones of the tz data this copy's Node ships. */
 export const TIME_ZONE_DATA_PORT = Symbol('TimeZoneDataPort');
 /** The offer SMS sending window: per country hours, all of a country's zones, daylight saving from the tz data. */

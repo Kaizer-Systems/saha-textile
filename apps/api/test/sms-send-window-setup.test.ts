@@ -1,4 +1,4 @@
-import { COUNTRY_TIME_ZONE_ADDITIONS, PROMOTIONAL_SMS_HOURS } from '@saha-textile/core-domain';
+import { COUNTRY_HOLIDAYS, COUNTRY_TIME_ZONE_ADDITIONS, PROMOTIONAL_SMS_HOURS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SmsSendWindowSetup } from '../src/events/sms-send-window.setup';
@@ -10,8 +10,10 @@ function setup() {
 		zonesOf: vi.fn(),
 		refreshFromTz: vi.fn(async () => 245),
 		addMissing: vi.fn(async () => 3),
+		setAdded: vi.fn(),
 	};
-	const hours = { list: vi.fn(), seed: vi.fn(async () => 2) };
+	const hours = { list: vi.fn(), stored: vi.fn(), seed: vi.fn(async () => 2), save: vi.fn() };
+	const holidays = { holidaysOf: vi.fn(), holidaysIn: vi.fn(), seed: vi.fn(async () => 123) };
 	const tz = {
 		countryZones: () => ({
 			version: '2026b',
@@ -20,13 +22,13 @@ function setup() {
 		}),
 	};
 	const startup = { register: vi.fn() };
-	const service = new SmsSendWindowSetup(zones, hours, tz, startup as never);
-	return { zones, hours, startup, service };
+	const service = new SmsSendWindowSetup(zones, hours, holidays, tz, startup as never);
+	return { zones, hours, holidays, startup, service };
 }
 
 describe('the offer SMS window’s start-up work', () => {
 	it('registers the zone table as versioned and the starting hours as keyed, each running its own step', async () => {
-		const { startup, service, zones, hours } = setup();
+		const { startup, service, zones, hours, holidays } = setup();
 		service.onModuleInit();
 		const tasks = startup.register.mock.calls.map(([task]) => task as StartupTaskDefinition);
 		expect(tasks.map(({ name, safeTwice }) => [name, safeTwice])).toEqual([
@@ -35,7 +37,7 @@ describe('the offer SMS window’s start-up work', () => {
 		]);
 		const context = { releaseId: 'release-1', signal: new AbortController().signal };
 		expect(await tasks[0]?.run(context)).toBe('1 countries in tz data 2026b: 245 rows written, 3 added by hand');
-		expect(await tasks[1]?.run(context)).toBe('2 sending-hours entries added');
+		expect(await tasks[1]?.run(context)).toBe('2 sending-hours entries and 123 public holidays added');
 		expect(zones.refreshFromTz).toHaveBeenCalledWith(
 			'2026b',
 			'IANA tz data 2026b',
@@ -44,10 +46,11 @@ describe('the offer SMS window’s start-up work', () => {
 		);
 		expect(zones.addMissing).toHaveBeenCalledWith(COUNTRY_TIME_ZONE_ADDITIONS, expect.any(String));
 		expect(hours.seed).toHaveBeenCalledWith(PROMOTIONAL_SMS_HOURS);
+		expect(holidays.seed).toHaveBeenCalledWith(COUNTRY_HOLIDAYS);
 	});
 
 	it('stamps the rows with the moment given, and registers nothing without the registry (a script)', async () => {
-		const { zones, service } = setup();
+		const { zones, hours, holidays, service } = setup();
 		await service.loadZones(new Date('2026-12-24T00:00:00.000Z'));
 		expect(zones.refreshFromTz).toHaveBeenCalledWith(
 			'2026b',
@@ -55,7 +58,7 @@ describe('the offer SMS window’s start-up work', () => {
 			expect.any(Array),
 			'2026-12-24T00:00:00.000Z',
 		);
-		const bare = new SmsSendWindowSetup(zones, { list: vi.fn(), seed: vi.fn() }, { countryZones: vi.fn() });
+		const bare = new SmsSendWindowSetup(zones, hours, holidays, { countryZones: vi.fn() });
 		expect(() => bare.onModuleInit()).not.toThrow();
 	});
 });

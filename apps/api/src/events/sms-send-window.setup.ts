@@ -1,6 +1,8 @@
 import { Inject, Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 import {
+	COUNTRY_HOLIDAYS,
 	COUNTRY_TIME_ZONE_ADDITIONS,
+	type CountryHolidaysRepository,
 	type CountryTimeZonesRepository,
 	PROMOTIONAL_SMS_HOURS,
 	type PromotionalSmsHoursRepository,
@@ -8,7 +10,12 @@ import {
 } from '@saha-textile/core-domain';
 
 import { StartupTasks } from '../infra/cluster/startup-tasks';
-import { COUNTRY_TIME_ZONES_REPOSITORY, PROMOTIONAL_SMS_HOURS_REPOSITORY, TIME_ZONE_DATA_PORT } from '../infra/tokens';
+import {
+	COUNTRY_HOLIDAYS_REPOSITORY,
+	COUNTRY_TIME_ZONES_REPOSITORY,
+	PROMOTIONAL_SMS_HOURS_REPOSITORY,
+	TIME_ZONE_DATA_PORT,
+} from '../infra/tokens';
 
 /**
  * Loads the offer SMS window's data at every start, in every copy (owner, 24 Dec 2026: "a time zone table in the
@@ -17,14 +24,16 @@ import { COUNTRY_TIME_ZONES_REPOSITORY, PROMOTIONAL_SMS_HOURS_REPOSITORY, TIME_Z
  * - `country-time-zones` (safeTwice `versioned`): every country and its zones from the tz data this copy's Node ships,
  *   written only where a row is missing or of an older tz version, so a Node upgrade with newer tz data reloads the
  *   table by itself; then the rows for countries the tz data has no zone for, added where missing.
- * - `promotional-sms-hours` (safeTwice `keyed`): the starting sending hours, added where their key is not stored yet;
- *   a stored entry is never overwritten, so an edit made in the collection stays.
+ * - `promotional-sms-hours` (safeTwice `keyed`): the starting sending hours of each country with none stored, and the
+ *   starting public holidays of each country's year with none; a country or year with any stored entry is left alone,
+ *   so what was changed on Settings › Offer SMS hours stays.
  */
 @Injectable()
 export class SmsSendWindowSetup implements OnModuleInit {
 	constructor(
 		@Inject(COUNTRY_TIME_ZONES_REPOSITORY) private readonly zones: CountryTimeZonesRepository,
 		@Inject(PROMOTIONAL_SMS_HOURS_REPOSITORY) private readonly hours: PromotionalSmsHoursRepository,
+		@Inject(COUNTRY_HOLIDAYS_REPOSITORY) private readonly holidays: CountryHolidaysRepository,
 		@Inject(TIME_ZONE_DATA_PORT) private readonly tz: TimeZoneDataPort,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
@@ -43,8 +52,10 @@ export class SmsSendWindowSetup implements OnModuleInit {
 		return `${data.countries.length} countries in tz data ${data.version}: ${written} rows written, ${added} added by hand`;
 	}
 
-	/** The starting sending hours, where missing; says how many it added. */
+	/** The starting sending hours and public holidays, where missing; says how many it added. */
 	async seedHours(): Promise<string> {
-		return `${await this.hours.seed(PROMOTIONAL_SMS_HOURS)} sending-hours entries added`;
+		const hours = await this.hours.seed(PROMOTIONAL_SMS_HOURS);
+		const holidays = await this.holidays.seed(COUNTRY_HOLIDAYS);
+		return `${hours} sending-hours entries and ${holidays} public holidays added`;
 	}
 }

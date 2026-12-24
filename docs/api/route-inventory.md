@@ -86,7 +86,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1355 routes in 55 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1360 routes in 56 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -321,6 +321,18 @@ These routes manage non-secret settings. The MSG91 key stays in the API environm
 | `GET`   | `/admin/notifications/templates` | `setting.index` | List notification templates (provider ids only; no secrets)                                                 |
 | `PUT`   | `/admin/notifications/templates` | `setting.edit`  | Upsert one template row (message and channel): metadata and DLT/MSG91/WhatsApp ids (audited)                |
 | `PUT`   | `/admin/notifications/messages`  | `setting.edit`  | Save one message of Settings › Notifications: its SMS, email and WhatsApp rows in one transaction (audited) |
+
+## Admin offer SMS hours routes
+
+Settings › Offer SMS hours: when offer SMS go to each country. `setting.index` reads; `setting.edit` adds hours and sets the time zone of a country the standard table has none for. A country whose hours are set by law (India) is refused with `administrator_only` to anyone but the Administrator role. New hours are always a new dated row; nothing edits or deletes one that has started. The preview saves nothing. See [Offer SMS by each country's hours](/business-flows/marketing-consent#offer-sms-by-each-countrys-hours).
+
+| Method | Route                            | Access          | Purpose                                                                                            |
+| ------ | -------------------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
+| `GET`  | `/admin/offer-sms-hours`         | `setting.index` | Offer SMS hours by country: every dated row, ended ones too, and the public holiday lists          |
+| `GET`  | `/admin/offer-sms-hours/when`    | `setting.index` | When offer SMS go to one country on one day, in each of its time zones                             |
+| `POST` | `/admin/offer-sms-hours/preview` | `setting.edit`  | What new hours would send, as they are typed; nothing is saved                                     |
+| `POST` | `/admin/offer-sms-hours`         | `setting.edit`  | New hours for a country from a date: a new dated row, the row before ends the day before (audited) |
+| `PUT`  | `/admin/offer-sms-hours/zone`    | `setting.edit`  | Set the time zone of a country the standard table has none for (audited)                           |
 
 ## Admin communications routes
 

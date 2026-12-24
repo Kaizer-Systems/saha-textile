@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
-import type { HeldOfferSms, HeldOfferSmsDrop } from '@saha-textile/contracts';
+import type { HeldOfferSms, HeldOfferSmsDrop, ShopEvent, SmsPlace } from '@saha-textile/contracts';
 import {
 	type HeldOfferSmsRepository,
 	type NotificationResult,
+	type PromotionalSmsCountRepository,
 	type ShopEventRepository,
 	type SmsSendWindow,
 	type SmsWindowRound,
@@ -11,7 +12,12 @@ import {
 
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
-import { HELD_OFFER_SMS_REPOSITORY, SHOP_EVENT_REPOSITORY, SMS_SEND_WINDOW } from '../infra/tokens';
+import {
+	HELD_OFFER_SMS_REPOSITORY,
+	PROMOTIONAL_SMS_COUNT_REPOSITORY,
+	SHOP_EVENT_REPOSITORY,
+	SMS_SEND_WINDOW,
+} from '../infra/tokens';
 import { EventMessenger } from './event-messenger';
 
 /** How often the job looks for batched offer SMS whose window has opened. */
@@ -34,12 +40,14 @@ const add = (tally: Tally, key: string) => tally.set(key, (tally.get(key) ?? 0) 
  * dropped.").
  *
  * The timed job `held-offer-sms` runs every minute, all day, in one API copy at a time (a lease); a row is due only once
- * its window has opened, so an Indian batch goes at 09:00 India time and an American one at its own hour. Each due row
+ * its window has opened, so an Indian batch goes when India's hours open and an American one at its own hour. Each due row
  * is taken in one conditional write, so a second copy or an overlapping run never takes it too. At the send everything
  * is read again: the event must still be published and not over, and the person's SMS switch still on for their proven
  * mobile; otherwise the row is dropped with the reason. The number's window is worked out again from the number and the
  * hours in force: shut (the run came late, past the window's close), the row waits for its next opening, never tried
- * outside it. The SMS then goes through the sender under the key it was batched with, which checks the kill switches,
+ * outside it. Where the country limits promotional SMS (Vietnam, Bangladesh: three a day to a number), the SMS takes one of
+ * the number's places first, in one shared count for every copy; with none left it waits for the first opening after one
+ * comes free. The SMS then goes through the sender under the key it was batched with, which checks the kill switches,
  * the switch for that number, its window and the template once more, and claims the key, so it goes at most once. What
  * each run did is its run row (Release Console › Schedules); a run that found nothing writes none.
  */
@@ -53,6 +61,7 @@ export class HeldOfferSmsJob implements OnModuleInit {
 		@Inject(MarketingConsentService) private readonly consents: MarketingConsentService,
 		@Inject(EventMessenger) private readonly messenger: EventMessenger,
 		@Inject(SMS_SEND_WINDOW) private readonly window: SmsSendWindow,
+		@Inject(PROMOTIONAL_SMS_COUNT_REPOSITORY) private readonly counts: PromotionalSmsCountRepository,
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 	) {}
 
@@ -95,11 +104,21 @@ export class HeldOfferSmsJob implements OnModuleInit {
 		const place = await round.placeOf(person.destination);
 		const batch = round.batchFor(place, now);
 		if ('drop' in batch) return this.drop(row, batch.drop, now);
-		if (batch.dueAt > now) {
-			const over = heldOfferSmsEventCheck(event, batch.dueAt);
-			if (over) return this.drop(row, over, now);
-			await this.held.defer(row.id, { dueAt: batch.dueAt.toISOString(), ...place });
-			return 'waiting for its window';
+		if (batch.dueAt > now) return this.wait(row, event, place, batch.dueAt, now, 'waiting for its window');
+		const limit = round.dailyLimit(place, now);
+		if (limit !== null) {
+			// Counted before the send, under the send's own key: a run that takes this row over does not count it again.
+			const counted = await this.counts.take({
+				mobile: person.destination,
+				key: row.idempotencyKey,
+				limit,
+				at: now,
+			});
+			if (!counted.taken) {
+				const next = round.batchFor(place, new Date(counted.freeAt));
+				if ('drop' in next) return this.drop(row, next.drop, now);
+				return this.wait(row, event, place, next.dueAt, now, 'waiting for the daily limit');
+			}
 		}
 		let result: NotificationResult;
 		try {
@@ -118,6 +137,21 @@ export class HeldOfferSmsJob implements OnModuleInit {
 			doneAt: now.toISOString(),
 		});
 		return result.status;
+	}
+
+	/** Puts a row back until a later moment, or drops it when the event is over by then. */
+	private async wait(
+		row: HeldOfferSms,
+		event: ShopEvent,
+		place: SmsPlace,
+		dueAt: Date,
+		now: Date,
+		why: string,
+	): Promise<string> {
+		const over = heldOfferSmsEventCheck(event, dueAt);
+		if (over) return this.drop(row, over, now);
+		await this.held.defer(row.id, { dueAt: dueAt.toISOString(), ...place });
+		return why;
 	}
 
 	private async drop(row: HeldOfferSms, why: HeldOfferSmsDrop, now: Date): Promise<string> {

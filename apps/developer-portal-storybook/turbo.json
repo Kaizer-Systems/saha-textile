@@ -1,0 +1,35 @@
+{
+	"$schema": "https://turbo.build/schema.json",
+	"extends": ["//"],
+	"tasks": {
+		"build": {
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/admin/src/**",
+				"$TURBO_ROOT$/apps/storefront/src/**",
+				"$TURBO_ROOT$/apps/admin/public/**",
+				"$TURBO_ROOT$/apps/storefront/public/**",
+				"!$TURBO_ROOT$/apps/admin/**/*.gen.css",
+				"!$TURBO_ROOT$/apps/storefront/**/*.gen.css"
+			]
+		},
+		"lint": {
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/admin/src/**",
+				"$TURBO_ROOT$/apps/storefront/src/**",
+				"!$TURBO_ROOT$/apps/admin/**/*.gen.css",
+				"!$TURBO_ROOT$/apps/storefront/**/*.gen.css"
+			]
+		},
+		"typecheck": {
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/admin/src/**",
+				"$TURBO_ROOT$/apps/storefront/src/**",
+				"!$TURBO_ROOT$/apps/admin/**/*.gen.css",
+				"!$TURBO_ROOT$/apps/storefront/**/*.gen.css"
+			]
+		}
+	}
+}

@@ -652,6 +652,18 @@ export const PurchaseEntry = z.object({
 });
 export type PurchaseEntry = z.infer<typeof PurchaseEntry>;
 
+/**
+ * A-21: where a posted entry booked late sits in the books, worked out when the entry is read and never stored: the day
+ * its entry in the books is dated when that is not the day the goods were received, and the day its input tax was
+ * claimed when the tax waited on "GST input awaiting claim". Null on an entry booked on its own day with its tax.
+ */
+export const PurchaseEntryBooked = z.object({ on: IsoDate, inputTaxClaimedOn: IsoDate.nullable() });
+export type PurchaseEntryBooked = z.infer<typeof PurchaseEntryBooked>;
+
+/** One entry as its page reads it: the entry, and where a late one was booked. */
+export const PurchaseEntryRead = PurchaseEntry.extend({ booked: PurchaseEntryBooked.nullable().default(null) });
+export type PurchaseEntryRead = z.infer<typeof PurchaseEntryRead>;
+
 export const PurchaseEntryLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
@@ -903,6 +915,12 @@ export const SupplierPaymentWrite = z.object({
 	proofAssetId: Id.nullable().default(null),
 	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the supplier. */
 	tds: TdsOnPayment.nullable().default(null),
+	/**
+	 * The late-document rule: the first open day the person accepted when the day the money left lies in a month shut
+	 * for its part of the books. The payment keeps its own day; only its entry in the books takes this one. Left out,
+	 * a payment in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type SupplierPaymentWrite = z.infer<typeof SupplierPaymentWrite>;
 

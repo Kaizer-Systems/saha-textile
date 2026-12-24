@@ -18,7 +18,7 @@ import { ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
 import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { askBookOn, bookOnOffer } from '@features/accounts/book-on';
+import { BookOnDeclined, askBookOn, bookOnOffer, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { askUndo } from '@features/accounts/document-undo';
@@ -533,6 +533,8 @@ export class ExpenseBillFormPage {
 
 	/** A refusal in words: the bill's own, the books', or the message as it came. */
 	problem(error: unknown): string {
+		// A day offered and declined: why the payment's own month could not take it.
+		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
 		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
 		const known = expenseBillProblemKey(message);
 		return known ? this.transloco.translate(known.key, known.params) : message;
@@ -802,28 +804,33 @@ export class ExpenseBillFormPage {
 
 	pay(bill: ExpenseBill): Promise<void> {
 		return this.run(async () => {
-			const { bill: paid, voucher } = await firstValueFrom(
-				this.gateway.pay(bill.id, {
-					amountINR: this.amountValue() ?? 0,
-					paidOn: this.paidOn(),
-					mode: this.mode(),
-					reference: this.reference().trim() || null,
-					paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
-					version: bill.version,
-					tds: this.payForeign() ? null : this.tdsWrite(),
-					...(this.payForeign()
-						? {
-								foreignAmount: this.foreignPaidValue(),
-								remittance: {
-									form15caAck: this.form15caAck().trim() || null,
-									form15cbMediaId: this.remittanceNotNeeded()
-										? null
-										: (this.form15cb()?.assetId ?? null),
-									notNeeded: this.remittanceNotNeeded(),
-								},
-							}
-						: {}),
-				}),
+			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it on
+			// <day>?", saying why); the voucher keeps its own day, only its entry in the books takes the day accepted.
+			const { bill: paid, voucher } = await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.pay(bill.id, {
+						amountINR: this.amountValue() ?? 0,
+						paidOn: this.paidOn(),
+						mode: this.mode(),
+						reference: this.reference().trim() || null,
+						paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
+						version: bill.version,
+						tds: this.payForeign() ? null : this.tdsWrite(),
+						...(this.payForeign()
+							? {
+									foreignAmount: this.foreignPaidValue(),
+									remittance: {
+										form15caAck: this.form15caAck().trim() || null,
+										form15cbMediaId: this.remittanceNotNeeded()
+											? null
+											: (this.form15cb()?.assetId ?? null),
+										notNeeded: this.remittanceNotNeeded(),
+									},
+								}
+							: {}),
+						bookOn,
+					}),
+				),
 			);
 			this.modal?.close();
 			await this.settle(paid);

@@ -148,6 +148,12 @@ export const SelfInvoicePayWrite = z.object({
 	version: z.number().int().nonnegative(),
 	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the payee. */
 	tds: TdsOnPayment.nullable().default(null),
+	/**
+	 * The late-document rule: the first open day the person accepted when the day the money left lies in a month shut
+	 * for its part of the books. The payment and its voucher keep their own day; only the entry in the books takes this
+	 * one. Left out, a payment in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type SelfInvoicePayWrite = z.infer<typeof SelfInvoicePayWrite>;
 

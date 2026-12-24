@@ -13,6 +13,7 @@ import type {
 	GstRates,
 	LabelSheetRequest,
 	PurchaseEntry,
+	PurchaseEntryRead,
 	PurchaseEntryListQuery,
 	PurchaseEntryListResponse,
 	PurchaseEntryWrite,
@@ -215,8 +216,9 @@ export class PurchasingGateway {
 	entries(query: Partial<PurchaseEntryListQuery>): Observable<PurchaseEntryListResponse> {
 		return this.http.get<PurchaseEntryListResponse>(this.api('purchases/entries'), { params: queryParams(query) });
 	}
-	entry(id: string): Observable<PurchaseEntry> {
-		return this.http.get<PurchaseEntry>(this.api(`purchases/entries/${this.id(id)}`));
+	/** The entry with where a late one was booked (A-21). */
+	entry(id: string): Observable<PurchaseEntryRead> {
+		return this.http.get<PurchaseEntryRead>(this.api(`purchases/entries/${this.id(id)}`));
 	}
 	saveEntry(id: string | null, body: PurchaseEntryWrite): Observable<PurchaseEntry> {
 		return id

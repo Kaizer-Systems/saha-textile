@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import type {
 	PurchaseEntry,
+	PurchaseEntryBooked,
+	PurchaseEntryRead,
 	PurchaseEntryListQuery,
 	PurchaseEntryListResponse,
 	PurchaseEntryWrite,
@@ -69,6 +71,7 @@ import {
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { TdsService } from '../ledger/tds.service';
+import { LedgerService, claimKey } from '../ledger/ledger.service';
 import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { gstLaw } from '../gst/gst-law-entries';
@@ -141,6 +144,8 @@ export class PurchaseEntriesService {
 		 * save then refuses instead of skipping the check.
 		 */
 		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
+		/** A-21: the entry's vouchers, read for where a late entry was booked (a service built by hand shows none). */
+		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'voucherByKey'> | null = null,
 	) {}
 
 	private get register(): BillRegister {
@@ -174,8 +179,24 @@ export class PurchaseEntriesService {
 		return entry;
 	}
 
-	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PurchaseEntry> {
-		return entryView(await this.load(id), canSeeCost(principal));
+	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PurchaseEntryRead> {
+		const entry = await this.load(id);
+		return { ...entryView(entry, canSeeCost(principal)), booked: await this.bookedLate(entry) };
+	}
+
+	/**
+	 * A-21: where a posted entry booked late sits in the books, read from its vouchers each time and never kept on the
+	 * entry: the day its entry in the books is dated when that is not the day the goods were received (its month was
+	 * shut), and the day its input tax was claimed when the tax waited for the first unfiled return.
+	 */
+	private async bookedLate(entry: PurchaseEntry): Promise<PurchaseEntryBooked | null> {
+		if (entry.status !== 'posted' || !this.ledger) return null;
+		const key = `purchaseEntry:${entry.id}`;
+		const voucher = await this.ledger.voucherByKey(key);
+		const claim = await this.ledger.voucherByKey(claimKey(key));
+		const moved = !!voucher && voucher.date !== entry.goodsReceivedOn;
+		const claimed = claim && !claim.reversedById ? claim.date : null;
+		return voucher && (moved || claimed) ? { on: voucher.date, inputTaxClaimedOn: claimed } : null;
 	}
 
 	private async stale(entry: PurchaseEntry, version: number | undefined): Promise<void> {
@@ -1008,13 +1029,16 @@ export class PurchaseEntriesService {
 	 * Records a payment of a posted entry. `withPayment` is work the caller needs done in the payment's own
 	 * transaction, given the payment as saved and the entry it pays: the payment's paper is issued there (numbering
 	 * review, 23 Dec 2026: the payment and its paper were two steps, so a paper that failed left a payment with none).
-	 * If it fails, the payment is not saved either.
+	 * If it fails, the payment is not saved either. `how.mayPostWhenClosed` is the person's right, read from the session,
+	 * to post into a month closed for staff; `write.bookOn` the first open day they accepted when the payment's month is
+	 * shut (the late-document rule: the payment keeps its own day, only its entry in the books moves).
 	 */
 	async recordPayment(
 		id: string,
 		write: SupplierPaymentWrite,
 		actor: string | null,
 		withPayment?: (payment: SupplierPayment, entry: PurchaseEntry, context: TransactionContext) => Promise<void>,
+		how: { mayPostWhenClosed?: boolean } = {},
 	): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted') throw refuse('wrong_status', 'Payments are recorded against a posted entry.');
@@ -1069,7 +1093,10 @@ export class PurchaseEntriesService {
 						actor,
 						context,
 					);
-				await this.books.supplierPaid(payment, entry, context, actor);
+				await this.books.supplierPaid(payment, entry, context, actor, {
+					mayPostWhenClosed: !!how.mayPostWhenClosed,
+					bookOn: write.bookOn ?? null,
+				});
 				const paidINR = roundMoney(entry.paidINR + write.amountINR + tdsINR);
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);

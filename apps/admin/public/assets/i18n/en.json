@@ -15457,6 +15457,8 @@
 	"eb_form_line": "Posted, the expense and its input credit go into the books at the billed location, and the supplier is owed the bill.",
 	"eb_booked_on": "Its month was shut, so its entry in the books is dated {{day}}. The bill keeps its own dates.",
 	"eb_input_claimed_in": "Its month's GST return was already filed, so its input tax is claimed in the return for {{month}}.",
+	"pe_booked_on": "Its month was shut, so its entry in the books is dated {{day}}. The entry keeps its own dates.",
+	"pe_input_claimed_in": "Its month's GST return was already filed, so its input tax is claimed in the return for {{month}}.",
 	"eb_save_draft": "Save draft",
 	"eb_post": "Post",
 	"eb_cancel": "Cancel bill",

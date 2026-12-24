@@ -54,6 +54,7 @@ import {
 
 import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
@@ -485,6 +486,9 @@ export class SelfInvoicesService {
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
+					// on the first open day the person accepted.
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
 				context,
 				actor,
@@ -623,7 +627,12 @@ export class SelfInvoicesService {
 	) {
 		const actor = actorOf(principal);
 		const papers: PaymentVoucher[] = [];
-		const paid = await this.purchases.recordPayment(entryId, write, actor, async (payment, entry, context) => {
+		// The payment's paper, issued in the payment's own transaction.
+		const issuePaper: NonNullable<Parameters<PurchaseEntriesService['recordPayment']>[3]> = async (
+			payment,
+			entry,
+			context,
+		) => {
 			const supplier = await this.suppliers.findById(entry.supplierId);
 			const voucherId = `pv_${randomUUID()}`;
 			const issued = await this.numbers.issueMoney(
@@ -664,6 +673,10 @@ export class SelfInvoicesService {
 			await this.vouchers.insert(made, context);
 			// The transaction may be run again after a passing fault: the paper of the run that is kept is the last one.
 			papers.push(made);
+		};
+		const paid = await this.purchases.recordPayment(entryId, write, actor, issuePaper, {
+			// The late-document rule: the right to post into a month closed for staff is the person's, from the session.
+			mayPostWhenClosed: mayPostWhenClosed(principal),
 		});
 		const voucher = papers.at(-1);
 		if (!voucher) throw new ConflictException(accountsRefusal('payment_not_recorded'));

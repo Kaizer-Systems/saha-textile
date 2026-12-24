@@ -22,6 +22,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
 
+import { BookOnDeclined, sendOrBookOn } from './book-on';
 import { bankLedgers } from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
@@ -178,6 +179,8 @@ export class SelfInvoicePage {
 	}
 
 	private translateProblem(error: unknown): string {
+		// A day offered and declined: why the payment's own month could not take it.
+		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
 		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
 		const known = selfInvoiceProblemKey(message);
 		return known ? this.transloco.translate(known.key, known.params) : message;
@@ -221,16 +224,21 @@ export class SelfInvoicePage {
 
 	pay(invoice: SelfInvoice): Promise<void> {
 		return this.run(async () => {
-			const { voucher } = await firstValueFrom(
-				this.gateway.pay(invoice.id, {
-					amountINR: this.amountValue() ?? 0,
-					paidOn: this.paidOn(),
-					mode: this.mode(),
-					reference: this.reference().trim() || null,
-					paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
-					version: invoice.version,
-					tds: this.tdsWrite(),
-				}),
+			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it on
+			// <day>?", saying why); the voucher keeps its own day, only its entry in the books takes the day accepted.
+			const { voucher } = await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.pay(invoice.id, {
+						amountINR: this.amountValue() ?? 0,
+						paidOn: this.paidOn(),
+						mode: this.mode(),
+						reference: this.reference().trim() || null,
+						paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
+						version: invoice.version,
+						tds: this.tdsWrite(),
+						bookOn,
+					}),
+				),
 			);
 			this.notifier.showSuccess(this.transloco.translate('si_paid_done', { number: voucher.number }));
 		});

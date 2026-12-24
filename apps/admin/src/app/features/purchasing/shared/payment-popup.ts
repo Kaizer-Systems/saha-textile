@@ -10,6 +10,7 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -178,23 +179,37 @@ export class PaymentPopup {
 			reference: this.reference().trim() || null,
 			tds: tdsWriteOf(this.tds()),
 		};
+		const version = bill.expenseBillVersion;
 		try {
-			if (bill.expenseBillVersion === undefined) {
-				const { entry } = await firstValueFrom(
-					this.vouchers.payPurchaseEntry(bill.id, { ...write, proofAssetId: this.proof()?.assetId ?? null }),
-				);
-				this.modal.close(entry);
-			} else {
-				const { bill: paid } = await firstValueFrom(
+			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it
+			// on <day>?", saying why); it keeps its own day, only its entry in the books takes the day accepted.
+			const paid = await sendOrBookOn(this.modals, async (bookOn) => {
+				if (version === undefined) {
+					const { entry } = await firstValueFrom(
+						this.vouchers.payPurchaseEntry(bill.id, {
+							...write,
+							proofAssetId: this.proof()?.assetId ?? null,
+							bookOn,
+						}),
+					);
+					return entry;
+				}
+				const { bill: settled } = await firstValueFrom(
 					this.expenseBills.pay(bill.id, {
 						...write,
 						paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
-						version: bill.expenseBillVersion,
+						version,
+						bookOn,
 					}),
 				);
-				this.modal.close(paid);
-			}
+				return settled;
+			});
+			this.modal.close(paid);
 		} catch (error) {
+			if (error instanceof BookOnDeclined) {
+				this.error.set(this.transloco.translate(error.message));
+				return;
+			}
 			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
 			const known = bill.expenseBillVersion === undefined ? null : expenseBillProblemKey(message);
 			this.error.set(known ? this.transloco.translate(known.key, known.params) : message);

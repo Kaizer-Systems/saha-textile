@@ -20,6 +20,7 @@ import {
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -120,6 +121,10 @@ export class EntryView {
 	);
 
 	t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+	/** A-21: the month a late entry's input tax was claimed in, in words ("January 2027"). */
+	monthWords(day: string): string {
+		return monthLabel(day.slice(0, 7), this.transloco.getActiveLang());
+	}
 	returnStatus = returnStatus;
 	returnWhy = returnWhy;
 

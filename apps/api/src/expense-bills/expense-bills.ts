@@ -754,6 +754,9 @@ export class ExpenseBillsService {
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
+					// on the first open day the person accepted.
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
 				context,
 				by,

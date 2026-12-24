@@ -406,6 +406,11 @@ export class BooksPostingService {
 		entry: Pick<PurchaseEntry, 'number' | 'supplierName'>,
 		context: TransactionContext,
 		by: string | null,
+		/**
+		 * The late-document rule: whether the person paying may post into a month closed for staff, and the first open
+		 * day they accepted when the month the money left in is shut (the payment keeps its own day).
+		 */
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		const from = await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
@@ -416,6 +421,8 @@ export class BooksPostingService {
 				narration: `Payment to ${entry.supplierName} for ${entry.number}`,
 				source: { type: 'supplierPayment', id: payment.id, number: entry.number },
 				key: `supplierPayment:${payment.id}`,
+				mayPostWhenClosed: !!how.mayPostWhenClosed,
+				bookOn: how.bookOn ?? null,
 			},
 			await this.stockLocation(),
 			context,

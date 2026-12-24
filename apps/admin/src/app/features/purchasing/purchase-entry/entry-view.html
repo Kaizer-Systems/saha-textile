@@ -102,6 +102,17 @@
 				</button>
 				}
 			</div>
+			@if (current.booked; as booked) {
+			<!-- A-21: an entry booked late says where it sits in the books; its own dates stay as they are. -->
+			<small
+				class="d-block text-muted mb-2"
+				id="pe_booked"
+			>
+				@if (booked.on !== current.goodsReceivedOn) { {{ 'pe_booked_on' | transloco: { day: (booked.on |
+				shortDate) } }} } @if (booked.inputTaxClaimedOn) { {{ 'pe_input_claimed_in' | transloco: { month:
+				monthWords(booked.inputTaxClaimedOn) } }} }
+			</small>
+			}
 			<ul class="nav nav-tabs mb-3">
 				@for (item of tabs; track item) {
 				<li class="nav-item">

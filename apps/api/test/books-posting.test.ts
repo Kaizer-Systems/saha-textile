@@ -54,6 +54,10 @@ function setup(
 			return { id: `jv_${request.idempotencyKey}`, number: 'JV/26-27/000013', lines: request.lines };
 		}),
 		voucherByKey: vi.fn(async (key: string) => vouchers.get(key) ?? null),
+		/** The ledger's linked reversal (`ledger.persistence` proves it): nothing for a document that never posted. */
+		reverseByKey: vi.fn(async (key: string, write: { idempotencyKey: string }) =>
+			vouchers.has(key) ? { id: `jv_${write.idempotencyKey}`, number: 'JV/26-27/000013' } : null,
+		),
 		ensureRoleLedger: vi.fn(async (role: string, _name?: string, group?: string) => {
 			if (options.groupMissing && group === 'money_on_its_way') throw new Error('books_not_set_up');
 			return `led_role_${role}`;
@@ -157,22 +161,28 @@ describe('purchases in the books', () => {
 	});
 
 	it('reverses what an entry posted when it is voided, and nothing when it never posted', async () => {
-		const original = {
-			lines: [
-				{ ledgerId: 'led_stock', locationId: 'loc_wh', debitPaise: 100_000, creditPaise: 0 },
-				{ ledgerId: 'led_cred', locationId: 'loc_wh', debitPaise: 0, creditPaise: 100_000 },
-			],
+		const undone = async (vouchers: Record<string, { lines: Line[] }>) => {
+			const { service, ledger } = setup({ vouchers });
+			const voucher = await service.purchaseEntryVoided(entry, ctx, 'adm_1');
+			return { voucher, ledger };
 		};
-		const { service, posted } = setup({ vouchers: { 'purchaseEntry:pe_1': original } });
-		await service.purchaseEntryVoided(entry, ctx, 'adm_1');
-		expect(posted()[0]).toMatchObject({
-			date: '2026-11-25',
-			idempotencyKey: 'purchaseEntry:pe_1:void',
-			lines: [
-				{ ledger: { id: 'led_stock' }, locationId: 'loc_wh', debitPaise: 0, creditPaise: 100_000 },
-				{ ledger: { id: 'led_cred' }, locationId: 'loc_wh', debitPaise: 100_000, creditPaise: 0 },
-			],
+		const { voucher, ledger } = await undone({ 'purchaseEntry:pe_1': { lines: [] } });
+		expect(voucher).toMatchObject({ id: 'jv_purchaseEntry:pe_1:void' });
+		expect(ledger.reverseByKey).toHaveBeenCalledWith(
+			'purchaseEntry:pe_1',
+			expect.objectContaining({ date: '2026-11-25', idempotencyKey: 'purchaseEntry:pe_1:void' }),
+			ctx,
+			'adm_1',
+		);
+		// Its credit written off as time-barred before: that journal goes back with it, under a key of its own.
+		const lapsed = await undone({
+			'purchaseEntry:pe_1': { lines: [] },
+			'gstLapsedCredit:purchase:pe_1': { lines: [] },
 		});
+		expect(lapsed.ledger.reverseByKey.mock.calls.map(([key, write]) => [key, write.idempotencyKey])).toEqual([
+			['gstLapsedCredit:purchase:pe_1', 'gstLapsedCredit:purchase:pe_1:void'],
+			['purchaseEntry:pe_1', 'purchaseEntry:pe_1:void'],
+		]);
 		const never = setup();
 		expect(
 			await never.service.purchaseEntryVoided({ ...(entry as object), voidedAt: null } as never, ctx, null),
@@ -212,10 +222,12 @@ describe('purchases in the books', () => {
 			},
 		});
 		await reversing.service.supplierPaymentReversed(payment, ctx, null);
-		expect(reversing.posted()[0]).toMatchObject({
-			date: '2026-11-26',
-			idempotencyKey: 'supplierPayment:pay_9:reversed',
-		});
+		expect(reversing.ledger.reverseByKey).toHaveBeenCalledWith(
+			'supplierPayment:pay_9',
+			expect.objectContaining({ date: '2026-11-26', idempotencyKey: 'supplierPayment:pay_9:reversed' }),
+			ctx,
+			null,
+		);
 		expect(
 			await setup().service.supplierPaymentReversed(
 				{ ...(payment as object), reversedAt: null } as never,
@@ -434,7 +446,7 @@ describe('receipts in the books', () => {
 	});
 
 	it('reverses a received payment that is undone, and nothing for one never posted', async () => {
-		const { service, posted } = setup({
+		const { service, ledger } = setup({
 			vouchers: {
 				'receipt:pay_1': {
 					lines: [{ ledgerId: 'led_hdfc', locationId: 'loc_shop', debitPaise: 468_000, creditPaise: 0 }],
@@ -442,7 +454,12 @@ describe('receipts in the books', () => {
 			},
 		});
 		await service.paymentUndone(payment as never, '2026-11-25', ctx, null);
-		expect(posted()[0]).toMatchObject({ date: '2026-11-25', idempotencyKey: 'receipt:pay_1:void' });
+		expect(ledger.reverseByKey).toHaveBeenCalledWith(
+			'receipt:pay_1',
+			expect.objectContaining({ date: '2026-11-25', idempotencyKey: 'receipt:pay_1:void' }),
+			ctx,
+			null,
+		);
 		expect(
 			await setup().service.paymentUndone({ ...payment, receivedOn: null } as never, '2026-11-25', ctx, null),
 		).toBeNull();
@@ -668,7 +685,7 @@ describe('stock adjustments in the books (D5)', () => {
 		const original = {
 			lines: [{ ledgerId: 'led_loss', locationId: 'loc_wh', debitPaise: 62_000, creditPaise: 0 }],
 		};
-		const { service, posted } = setup({ vouchers: { 'stockAdjustment:sa_1': original as never } });
+		const { service, ledger } = setup({ vouchers: { 'stockAdjustment:sa_1': original as never } });
 		const reversal = {
 			id: 'sa_1',
 			number: 'SA/26-27/0004',
@@ -677,12 +694,15 @@ describe('stock adjustments in the books (D5)', () => {
 			at: adjustment.at,
 		};
 		expect(await service.stockAdjustmentReversed(reversal, ctx, 'adm_owner')).toBe('JV/26-27/000013');
-		expect(posted()[0]).toMatchObject({
-			idempotencyKey: 'stockAdjustment:sa_1:reversed',
-			narration: 'Reversal of stock adjustment SA/26-27/0004 by SA/26-27/0005',
-			source: { type: 'stockAdjustment', id: 'sa_2', number: 'SA/26-27/0005' },
-			lines: [{ ledger: { id: 'led_loss' }, debitPaise: 0, creditPaise: 62_000 }],
-		});
+		expect(ledger.reverseByKey).toHaveBeenCalledWith(
+			'stockAdjustment:sa_1',
+			expect.objectContaining({
+				idempotencyKey: 'stockAdjustment:sa_1:reversed',
+				reason: 'Stock adjustment SA/26-27/0004 reversed by SA/26-27/0005',
+			}),
+			ctx,
+			'adm_owner',
+		);
 		expect(await setup().service.stockAdjustmentReversed(reversal, ctx, null)).toBeNull();
 	});
 });

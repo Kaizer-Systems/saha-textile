@@ -239,6 +239,14 @@ export const GstReturnDraft = z.object({
 	 * `approvedBy`; the tables, portal file and set-off are worked out from them. Missing on a return worked out here.
 	 */
 	filedOutside: GstFiledFigures.optional(),
+	/**
+	 * GSTR-3B only: what the return did to the credit of each supplier's document. Kept as issued on purpose: once the
+	 * return is approved the list never follows a change to its bills; the next open return takes the difference
+	 * (core `match2b`). Missing on a return worked out before the list was kept.
+	 */
+	credit: z.array(GstReturnCredit).optional(),
+	/** GSTR-3B only: credit in the books this return does not claim; worked out again with the return's figures. */
+	waiting: z.array(GstCreditWaiting).optional(),
 	/** GSTR-3B only: the set-off journal and the challan's payment, once posted (Q7 Post the set-off). */
 	setOffVoucherId: Id.nullable().default(null),
 	challanVoucherId: Id.nullable().default(null),

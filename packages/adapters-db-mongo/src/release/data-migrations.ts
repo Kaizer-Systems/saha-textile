@@ -64,6 +64,7 @@ import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade'
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
 import { listAdvancesReadWrongly } from '../migrations/advances-read-wrongly';
+import { keepWhatReturnsClaimed } from '../migrations/gst-credit-by-return';
 import { givePayoutsTheirReferences } from '../migrations/payout-holds';
 import { listPlannedReversalsNotMade } from '../migrations/planned-reversals-to-check';
 import { moveStuckRecurringEntriesOn } from '../migrations/recurring-entries-stuck';
@@ -683,6 +684,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Reverse charge (24 Dec 2026): on a few services the buyer pays the GST whoever supplies them (a goods transporter, an advocate). Such a bill from a supplier with a GSTIN shows no GST, and it could be entered only at 0%, so the GST we owe on it was never booked and never reached GSTR-3B. The bill form asks about such a line now, and posting books that GST with its self-invoice. This step names the bills already posted at 0% whose service is on the list on the bill’s date, and petty cash payments on such a head, for a person to check with the CA. It changes nothing: which services are on the list waits for the CA, and the month may be filed, so no bill, voucher, self-invoice or return is touched. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listReverseChargeBillsToCheck(),
+	},
+	{
+		id: '0103-gst-returns-say-what-they-claimed',
+		description:
+			'GSTR-3B (24 Dec 2026): each return now keeps what it did to the credit of every supplier’s bill, and the ones after it start from that, so a bill is claimed once, the 180-day rule gives back only what it took, and a bill cancelled after it was claimed gives its credit back in the next return. A return approved or filed before has no such list, and the next one would take its bills for unclaimed. This step writes it for each, oldest first, from its bills, its GSTR-2B and the payments as they stood when it was approved, by the rules it was worked out with, and compares it with the return’s own figures. Where they differ the bills are kept as worked out, the difference is shown on the return and the return is named here for the accountant. No figure, file for the portal, voucher, bill or month changes. A GSTR-3B prepared but not approved yet asks to be prepared again. Safe to run twice: a return with its list is left alone',
+		half: 'expand',
+		up: () => keepWhatReturnsClaimed(),
 	},
 	{
 		id: '0104-payouts-known-by-gateway-and-bank',

@@ -16,8 +16,10 @@ import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
 import { GstModule } from '../src/gst/gst.module';
 import { Gstr2bController } from '../src/gst/gstr2b.controller';
+import { CreditReturns } from '../src/gst/credit-returns';
+import { GstBillCreditController } from '../src/gst/gst-bill-credit.controller';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
-import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
+import { type Gstr3bBooks, Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { IssuedPapers } from '../src/gst/issued-papers';
 import { LateInputClaims } from '../src/gst/late-input-claims';
 import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
@@ -155,7 +157,7 @@ function build(
 		/** The installed due-date rule set's entries (RS-DUE); the starter rules unless given. */
 		rules?: readonly TaxRuleEntry[];
 		/** GSTR-3B's figures from the books and 2B; nothing happened unless given. */
-		books?: typeof NO_BOOKS;
+		books?: Gstr3bBooks;
 		/** Stock sent to the company's other GSTINs on a branch invoice (REQUEST-37). */
 		branches?: unknown[];
 		/** The company profile (its books start, for the period order of approvals, audit 2 C-18). */
@@ -219,8 +221,11 @@ function build(
 				carried: heads(),
 			},
 			reverseChargeCash: heads(),
+			credit: [],
+			waiting: [],
 			deposited: heads(100),
 		})),
+		quarterMonths: vi.fn(async () => [options.books ?? NO_BOOKS]),
 		quarterDeposits: vi.fn(async () => heads(100)),
 		compositionRate: vi.fn(async () => 1),
 	};
@@ -252,7 +257,7 @@ function build(
 }
 
 /** GSTR-3B's figures from the books when nothing happened in the month. */
-const NO_BOOKS = {
+const NO_BOOKS: Gstr3bBooks = {
 	selfInvoices: [],
 	twoBImported: false,
 	itc2b: { igst: 0, cgst: 0, sgst: 0 },
@@ -260,6 +265,8 @@ const NO_BOOKS = {
 	reversedInBooks: { igst: 0, cgst: 0, sgst: 0 },
 	rule37: { igst: 0, cgst: 0, sgst: 0 },
 	reclaimed: { igst: 0, cgst: 0, sgst: 0 },
+	credit: [],
+	waiting: [],
 };
 
 /** The people who take the steps: by display name, else email, else username. */
@@ -520,7 +527,7 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 				twoBImported: true,
 				rule37: { igst: 18_000, cgst: 0, sgst: 0 },
 				rule37Reversals: [{ entryId: 'pe_1', dueOn: '2026-10-17', tax: { igst: 18_000, cgst: 0, sgst: 0 } }],
-			} as typeof NO_BOOKS,
+			},
 		});
 		const gstr3b = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
 		// 18 Oct to 20 Dec 2026 (GSTR-3B's due day): 64 days at 18% on ₹180: ₹5.68.
@@ -587,6 +594,17 @@ describe('a return filed outside the app (R2-05)', () => {
 	const october = (over: Record<string, unknown> = {}) =>
 		({ gstRegistrationId: 'reg_wb', month: '2026-10', filed: typed(over) }) as never;
 	const profile = { booksStartOn: '2026-09-01' };
+	/** October's 2B gives a bill's credit of the rupees a head. */
+	const bill = (rupees: number) => ({
+		why: 'claimed' as const,
+		supplierGstin: '27AAKFR1234M1Z2',
+		supplierName: 'Rang Mahal',
+		number: 'RM/101',
+		date: '2026-10-05',
+		billId: 'pe_1',
+		tax: each(rupees),
+	});
+	const books = { ...NO_BOOKS, twoBImported: true, credit: [bill(32)] };
 
 	it('is where the next return starts from, whatever its draft’s own step says', async () => {
 		// The finding: September carried ₹3 a head, October ₹10 but only "checked" when it was marked filed.
@@ -622,6 +640,7 @@ describe('a return filed outside the app (R2-05)', () => {
 				three('gsr_oct', '2026-10', { status: 'checked' }),
 			],
 			profile,
+			books,
 		});
 		expect((await service.view('gsr_oct', now)).filing).toEqual({
 			waits: 'gst_earlier_period_unfiled:2026-09',
@@ -637,11 +656,19 @@ describe('a return filed outside the app (R2-05)', () => {
 			filedOutside: typed(),
 			approvedBy: 'adm_ca',
 			setOff: { liability: each(25), credit: each(35), carried: each(10), cash: NIL },
+			// Which bills it claimed, so the next return neither claims them again nor forgets them.
+			credit: [bill(32)],
+			waiting: [],
 		});
 		// A wrong figure is typed again while nothing stands on it.
 		expect(
 			await service.filedOutside(october({ carried: each(9), cash: NIL, credit: each(31) }), ca, now),
-		).toMatchObject({ id: 'gsr_oct', setOff: { carried: each(9) } });
+		).toMatchObject({
+			id: 'gsr_oct',
+			setOff: { carried: each(9) },
+			// ₹1 a head less than the books and the 2B give: said on the return.
+			waiting: [{ why: 'credit_not_as_filed', billId: null, tax: each(-1) }],
+		});
 		expect(store.size).toBe(2);
 		// Once November is approved on it, or its set-off is in the books, it stays.
 		store.set('gsr_nov', three('gsr_nov', '2026-11'));
@@ -654,7 +681,7 @@ describe('a return filed outside the app (R2-05)', () => {
 	it('is refused for a running month, out of order, already filed, approved here, or with figures that don’t add up', async () => {
 		const september = three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never });
 		const ask = async (options: Parameters<typeof build>[0], body = october()) =>
-			build({ profile, ...options })
+			build({ profile, books, ...options })
 				.service.filedOutside(body, ca, now)
 				.then(
 					() => null,
@@ -666,6 +693,10 @@ describe('a return filed outside the app (R2-05)', () => {
 		expect(await ask({ drafts: [september], filings: [filing('GSTR-3B', '2026-10')] })).toBe('gst_return_filed');
 		expect(await ask({ drafts: [september, three('gsr_oct', '2026-10')] })).toBe('gst_return_approved');
 		expect(await ask({ drafts: [september] }, october({ credit: each(20) }))).toBe('gst_filed_tax_does_not_add_up');
+		// Its credit came from bills, and no 2B says which.
+		expect(await ask({ drafts: [september], books: { ...books, twoBImported: false } })).toBe('gst_filed_2b_first');
+		const noCredit = october({ credit: NIL, cash: each(12), carried: NIL, outputTax: each(15) });
+		expect(await ask({ drafts: [september], books: NO_BOOKS }, noCredit)).toBeNull();
 		expect(await ask({ drafts: [september] })).toBeNull();
 	});
 
@@ -676,6 +707,7 @@ describe('a return filed outside the app (R2-05)', () => {
 				three('gsr_oct', '2026-10', { status: 'checked' }),
 			],
 			profile,
+			books,
 		});
 		const done = await Promise.allSettled([
 			service.filedOutside(october(), ca, now),
@@ -1002,6 +1034,7 @@ describe('the GST return routes', () => {
 		expect(Reflect.getMetadata('providers', GstModule)).toEqual([
 			GstReturnsService,
 			GstSchemesService,
+			CreditReturns,
 			Gstr2bService,
 			Gstr3bInputs,
 			LateInputClaims,
@@ -1014,6 +1047,7 @@ describe('the GST return routes', () => {
 		expect(Reflect.getMetadata('controllers', GstModule)).toEqual([
 			GstReturnsController,
 			Gstr2bController,
+			GstBillCreditController,
 			GstByMonthController,
 			GstRatesController,
 			GstHsnRatesController,

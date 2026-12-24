@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
 	GstLapsedCredit,
 	GstLapsedCreditPost,
@@ -9,18 +9,17 @@ import {
 	LAPSED_CREDIT_LEDGER,
 	annualFiledOn,
 	claimMonths,
-	billMatchKey,
 	defaultStockLocation,
 	financialYear,
 	istDay,
 	lapseVoucherDay,
 	lapsedCredit,
+	lapsedCreditKey,
 	lapsedCreditPosting,
 	schemeOn,
 	type CompanyRepository,
 	type ExpenseBillRepository,
 	type GstReturnRepository,
-	type Gstr2bRepository,
 	type LapseBill,
 	type PurchaseEntryRepository,
 	type TransactionManagerPort,
@@ -32,25 +31,22 @@ import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	GST_RETURN_REPOSITORY,
-	GSTR2B_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { CreditReturns } from './credit-returns';
 import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
-import { LateInputClaims } from './late-input-claims';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
-/** The write-off's key: one journal per bill, whoever asks and however often. */
-const keyOf = (kind: string, billId: string) => `gstLapsedCredit:${kind}:${billId}`;
 
 /**
  * Audit 2 C-07 (s.16(4)): credit the books took on a bill and can no longer claim, by GSTIN and GST year: never claimed
  * in a GSTR-3B filed by the day the claim ended (RS-GST by the supplier's invoice date, or the GSTR-9 of the bill's GST
- * year if filed earlier), or claimed in one filed after it, read from the GSTIN's 2Bs and its filings. Each bill's lost
+ * year if filed earlier), or claimed in one filed after it, read from what the GSTIN's returns claimed and its filings. Each bill's lost
  * credit is written off once, by a journal: the time-barred input tax ledger (an expense; whether a purchase's should
  * join the stock's cost is the CA's point) against the input tax heads at the bill's location, dated in the first month
  * still open for input tax on or after the day it was lost.
@@ -61,7 +57,7 @@ export class GstLapsedCreditService {
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration' | 'getProfile'>,
 		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
-		@Inject(GSTR2B_REPOSITORY) private readonly imports: Pick<Gstr2bRepository, 'listForRegistration'>,
+		@Inject(CreditReturns) private readonly credits: Pick<CreditReturns, 'of'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
@@ -71,10 +67,6 @@ export class GstLapsedCreditService {
 			'post' | 'ensureRoleLedger' | 'voucherByKey' | 'closedForInputTax'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		/** Audit A-21: a bill booked late is claimed in the month its claim voucher is dated; without it, none. */
-		@Optional()
-		@Inject(LateInputClaims)
-		private readonly lateClaims: Pick<LateInputClaims, 'at'> | null = null,
 	) {}
 
 	/** The GSTIN's lost credit, bill by bill, with each GST year's totals. */
@@ -82,11 +74,11 @@ export class GstLapsedCreditService {
 		const registration = await this.company.getRegistration(query.gstRegistrationId);
 		if (!registration) throw new NotFoundException(accountsRefusal('gst_registration_unknown'));
 		const today = istDay(now);
-		const [places, law, filings, imports, profile] = await Promise.all([
+		const [places, law, filings, returns, profile] = await Promise.all([
 			this.places.under(registration.id),
 			gstLaw(this.templates),
 			this.filings.list(),
-			this.imports.listForRegistration(registration.id),
+			this.credits.of(registration.id),
 			this.company.getProfile(),
 		]);
 		const from = profile?.booksStartOn ?? null;
@@ -164,21 +156,9 @@ export class GstLapsedCreditService {
 				.filter((f) => f.gstRegistrationId === registration.id && f.returnType === 'GSTR-3B')
 				.map((f) => [f.month, f.filedOn] as const),
 		);
-		// A-21: a bill booked late claims by its own voucher: the month that voucher is dated is the return it was
-		// claimed in, whatever 2B said of its month.
-		const claims = new Map(claimMonths(imports, bills, law));
-		const billOf = new Map(bills.map((b) => [b.entryId, b]));
-		for (const claim of (await this.lateClaims?.at(places.here)) ?? []) {
-			const late = billOf.get(claim.billId);
-			if (late)
-				claims.set(
-					billMatchKey(late.supplierGstin, late.billNumber, late.billDate, law),
-					claim.date.slice(0, 7),
-				);
-		}
 		const lost = lapsedCredit({
 			bills,
-			claims,
+			claims: claimMonths(returns, law),
 			filed3b,
 			law,
 			annual: annualFiledOn(filings, registration.id, law),
@@ -187,7 +167,7 @@ export class GstLapsedCreditService {
 		});
 		const rows: GstLapsedCreditRow[] = [];
 		for (const l of lost) {
-			const voucher = await this.ledger.voucherByKey(keyOf(l.bill.kind, l.bill.entryId));
+			const voucher = await this.ledger.voucherByKey(lapsedCreditKey(l.bill.kind, l.bill.entryId));
 			rows.push({
 				billId: l.bill.entryId,
 				kind: l.bill.kind,
@@ -245,7 +225,7 @@ export class GstLapsedCreditService {
 					date,
 					narration: `Input tax time-barred (s.16(4)): ${row.supplierName} bill ${row.billNumber} of ${row.billDate}, claim ended ${row.endsOn}`,
 					source: { type: 'gstLapsedCredit', id: row.billId, number: row.number || null },
-					idempotencyKey: keyOf(row.kind, row.billId),
+					idempotencyKey: lapsedCreditKey(row.kind, row.billId),
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: lapsedCreditPosting(row.tax).map(({ role, ...amounts }) => ({
 						ledger: role === LAPSED_CREDIT_LEDGER.role ? { id: ledgerId } : { role },

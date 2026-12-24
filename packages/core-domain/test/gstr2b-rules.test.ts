@@ -401,25 +401,6 @@ describe('the credit GSTR-3B may claim from 2B', () => {
 		expect(claimFrom2b(rows)).toEqual({ igst: 0, cgst: 90_000, sgst: 89_900 });
 	});
 
-	it('A-21: a bill booked late claims nothing through 2B, in any month; its claim voucher claims it once', () => {
-		const rows = reconcile2b(
-			[
-				line('LATE', { igst: 0, cgst: 45_000, sgst: 45_000 }),
-				line('ON-TIME', { igst: 18_000, cgst: 0, sgst: 0 }),
-			],
-			[
-				bill('late-bill', 'LATE', { igst: 0, cgst: 45_000, sgst: 45_000 }),
-				bill('on-time-bill', 'ON-TIME', { igst: 18_000, cgst: 0, sgst: 0 }),
-			],
-			{},
-			YEARS,
-		);
-		// Both are matched and accepted; without the late list both would be claimed.
-		expect(claimFrom2b(rows)).toEqual({ igst: 18_000, cgst: 45_000, sgst: 45_000 });
-		expect(claimFrom2b(rows, new Set(['late-bill']))).toEqual({ igst: 18_000, cgst: 0, sgst: 0 });
-		expect(claimFrom2b(rows, new Set(['another-bill']))).toEqual({ igst: 18_000, cgst: 45_000, sgst: 45_000 });
-	});
-
 	it('takes credit back for a supplier’s credit note and adds a debit note', () => {
 		const rows = reconcile2b(
 			[line('A'), line('CN-1', { igst: 18_000 }, 'credit'), line('DN-1', { igst: 9_000 }, 'debit')],

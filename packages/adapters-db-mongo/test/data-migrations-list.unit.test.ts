@@ -218,6 +218,9 @@ vi.mock('../src/migrations/planned-reversals-to-check', () => ({
 vi.mock('../src/migrations/books-start-with-import', () => ({
 	compareBooksStartWithImport: step('compareBooksStartWithImport'),
 }));
+vi.mock('../src/migrations/gst-credit-by-return', () => ({
+	keepWhatReturnsClaimed: step('keepWhatReturnsClaimed'),
+}));
 vi.mock('../src/migrations/payout-holds', () => ({
 	givePayoutsTheirReferences: step('givePayoutsTheirReferences'),
 }));
@@ -335,6 +338,7 @@ describe('the release data migrations list', () => {
 			'listBillsToCheck',
 			'listPlannedReversalsNotMade',
 			'listReverseChargeBillsToCheck',
+			'keepWhatReturnsClaimed',
 			'givePayoutsTheirReferences',
 			'listAdvancesReadWrongly',
 			'remakeInsightsRows',

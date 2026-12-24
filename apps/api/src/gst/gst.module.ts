@@ -3,6 +3,8 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 
 import { AssetSales } from './asset-sales';
+import { CreditReturns } from './credit-returns';
+import { GstBillCreditController } from './gst-bill-credit.controller';
 import { GstByMonthController } from './gst-by-month.controller';
 import { GstByMonthService } from './gst-by-month.service';
 import { GstLocations } from './gst-locations';
@@ -23,6 +25,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 	controllers: [
 		GstReturnsController,
 		Gstr2bController,
+		GstBillCreditController,
 		GstByMonthController,
 		GstRatesController,
 		GstHsnRatesController,
@@ -30,6 +33,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 	providers: [
 		GstReturnsService,
 		GstSchemesService,
+		CreditReturns,
 		Gstr2bService,
 		Gstr3bInputs,
 		LateInputClaims,
@@ -39,6 +43,14 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		IssuedPapers,
 		AssetSales,
 	],
-	exports: [AssetSales, GstReturnsService, Gstr3bInputs, GstLocations, LateInputClaims, OpeningGstCredit],
+	exports: [
+		AssetSales,
+		CreditReturns,
+		GstReturnsService,
+		Gstr3bInputs,
+		GstLocations,
+		LateInputClaims,
+		OpeningGstCredit,
+	],
 })
 export class GstModule {}

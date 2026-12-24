@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { unpaidLimitDay } from '../src/gst/gst-law';
-import { GST_LAW } from '../src/templates/law-packs';
+import { GST_LAW, GST_RETURN_RULES } from '../src/templates/law-packs';
 import {
 	ITC_REVERSAL_SOURCES,
 	type Gstr3bInput,
-	type Rule37Bill,
 	gstr3b,
 	inwardSupplies,
 	outwardFromGstr1,
 	reversedInBooks,
-	rule37,
 	setOff,
 } from '../src/gst/gstr3b-rules';
+
+import { rule37, type ClaimedBill } from './rule37-claimed-in-full';
 
 /**
  * GSTR-3B (accounts brief G6, Q7), checked against the law: the set-off order of s.49(5), s.49A and rule 88A; reverse
@@ -311,28 +311,16 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 		expect(lowered.problems).toEqual([]);
 	});
 
-	it('A-21: a late bill’s claim adds to 4A(5) with 2B’s credit, once, and a period without one adds nothing', () => {
-		const other = (input: Gstr3bInput) =>
-			(
-				gstr3b(input).portal['itc_elg'] as {
-					itc_avl: { ty: string; iamt: number; camt: number; samt: number }[];
-				}
-			).itc_avl.find((row) => row.ty === 'OTH');
-		// 2B gives ₹100 IGST; a bill booked late is claimed this month: ₹450 CGST and ₹450 SGST.
-		const withClaim = { ...bare, itc2b: heads(10_000, 0, 0), lateClaims: heads(0, 45_000, 45_000) };
-		expect(other(withClaim)).toMatchObject({ iamt: 100, camt: 450, samt: 450 });
-		expect(gstr3b(withClaim).summary.find((row) => row.table === '4C')?.tax).toBe(1_000);
-		// The same month without the claim (the month before, or a bill claimed elsewhere): 2B's credit alone.
-		expect(other({ ...bare, itc2b: heads(10_000, 0, 0) })).toMatchObject({ iamt: 100, camt: 0, samt: 0 });
-		expect(gstr3b({ ...bare, itc2b: heads(10_000, 0, 0) }).summary.find((row) => row.table === '4C')?.tax).toBe(
-			100,
-		);
-		// A claim alone, with nothing in 2B.
-		expect(other({ ...bare, lateClaims: heads(0, 45_000, 45_000) })).toMatchObject({
-			iamt: 0,
-			camt: 450,
-			samt: 450,
+	it('gives credit claimed on a bill since cancelled back in 4(B)(2), as a mistake in an earlier return', () => {
+		const given = gstr3b({
+			...bare,
+			itc2b: heads(100_000, 0, 0),
+			changed: heads(18_000, 0, 0),
+			returnRules: GST_RETURN_RULES.entries,
 		});
+		expect(given.problems).toEqual([]);
+		const tax = (table: string) => given.summary.find((row) => row.table === table)?.tax;
+		expect([tax('4A'), tax('4B1'), tax('4B2'), tax('4C')]).toEqual([1_000, 0, 180, 820]);
 	});
 
 	it('adds a change to reverse charge to the cash, to 4A’s credit and to its credit taken back', () => {
@@ -461,7 +449,7 @@ describe('rule 37: bills unpaid past their limit (RS-GST: 180 days today)', () =
 	});
 
 	/** ₹11,800 with ₹1,800 IGST, dated 12 December 2025: its 180 days end on 10 June 2026. */
-	const bill = (over: Partial<Rule37Bill> = {}): Rule37Bill => ({
+	const bill = (over: Partial<ClaimedBill> = {}): ClaimedBill => ({
 		entryId: 'pe_1',
 		billDate: '2025-12-12',
 		totalPaise: 1_180_000,
@@ -471,7 +459,7 @@ describe('rule 37: bills unpaid past their limit (RS-GST: 180 days today)', () =
 		dueOn: '2026-06-10',
 		...over,
 	});
-	const months = (bills: Rule37Bill[], list: string[]) => list.map((m) => rule37(bills, m));
+	const months = (bills: ClaimedBill[], list: string[]) => list.map((m) => rule37(bills, m));
 	const sum = (results: ReturnType<typeof rule37>[], pick: 'reversed' | 'reclaimed') =>
 		results.reduce((total, r) => total + r[pick].igst + r[pick].cgst + r[pick].sgst, 0);
 

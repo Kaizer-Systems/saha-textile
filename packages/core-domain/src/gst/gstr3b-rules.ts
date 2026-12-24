@@ -2,6 +2,7 @@ import type { TaxRuleEntry, VoucherSourceType } from '@saha-textile/contracts';
 
 import { entriesInForce } from '../templates/rule-lookup';
 
+import type { Rule37Reversal } from './credit-moves';
 import type { TaxHeads } from './gstr2b-rules';
 
 /**
@@ -170,6 +171,7 @@ export interface Gstr3bAdjustment extends TaxHeads {
 /** The grounds of the reversals the books work out by themselves (codes of `itc_reversal_row`). */
 export const REVERSAL_IN_BOOKS = 's17_5';
 export const REVERSAL_RULE_37 = 'rule_37';
+export const REVERSAL_MISTAKE = 'mistake';
 /** Table 4(B)'s row of credit that may be claimed again. */
 const MAY_COME_BACK = 2;
 
@@ -208,13 +210,6 @@ export function reclaimBalance(
 	return balance;
 }
 
-/** A bill's credit rule 37 takes back in the month, and the day its unpaid limit ended (paise). */
-export interface Rule37Reversal {
-	entryId: string;
-	dueOn: string;
-	tax: TaxHeads;
-}
-
 export interface Gstr3bInput {
 	gstin: string;
 	month: string;
@@ -227,11 +222,6 @@ export interface Gstr3bInput {
 	twoBImported: boolean;
 	/** Credit from 2B's accepted lines (4A(5)). */
 	itc2b: TaxHeads;
-	/**
-	 * Audit A-21: credit of bills booked late, claimed in this period by their claim vouchers (4A(5) with the rest).
-	 * Such a bill is left out of `itc2b` in every month, so its credit counts once.
-	 */
-	lateClaims?: TaxHeads;
 	/** How many lines are accepted on the portal but not yet entered in our books. */
 	acceptedNotInBooks: number;
 	/** Credit taken back in the books this month: goods lost, stolen or written off (s.17(5)(h), 4B(1)). */
@@ -241,6 +231,11 @@ export interface Gstr3bInput {
 	 * claimed in 4(A)(2) or 4(A)(3) with the rest of their tax and taken back in 4(B)(1); the books keep it in the cost.
 	 */
 	blockedReverseCharge?: TaxHeads;
+	/**
+	 * Credit an earlier return claimed on a bill cancelled since, or entered again with less tax (core `match2b`): given
+	 * back in the row of a mistake in an earlier return.
+	 */
+	changed?: TaxHeads;
 	/** Bills unpaid past rule 37's limit (4B(2)), and credit claimed back on paying them (4D(1)). */
 	rule37: TaxHeads;
 	reclaimed: TaxHeads;
@@ -381,7 +376,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const reclaimedByHand = adjusted(input.adjustments, '4D1');
 	const reclaimed = add(input.reclaimed, reclaimedByHand);
 	// Audit V-04: 4(A)(5) is never below nil; a head where 2B's credit notes beat its invoices goes to 4(B)(2).
-	const otherIn = add(add(add(input.itc2b, input.lateClaims ?? zero()), reclaimed), adjusted4A);
+	const otherIn = add(add(input.itc2b, reclaimed), adjusted4A);
 	const itcOther = nilFloor(otherIn);
 	const isd = input.isdCredit ?? zero();
 	const available = add(add(itcOther, rcm), isd);
@@ -391,6 +386,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const reversals4B = [
 		{ ground: REVERSAL_IN_BOOKS, tax: add(input.reversedInBooks, input.blockedReverseCharge ?? zero()), row: 1 },
 		{ ground: REVERSAL_RULE_37, tax: input.rule37, row: MAY_COME_BACK },
+		{ ground: REVERSAL_MISTAKE, tax: input.changed ?? zero(), row: MAY_COME_BACK },
 		...input.adjustments
 			.filter((a) => a.table === '4B')
 			.map((a) => ({ ground: a.reversal ?? null, tax: a as TaxHeads, row: 1 })),
@@ -558,6 +554,9 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
  * The postings that take input credit back in the books, and their undoing: goods lost, stolen, destroyed or written
  * off (s.17(5)(h)), from stock adjustments, a year-end count's differences (whose input tax is a voucher of its own, in
  * the first open GST month) and written-off returned pieces.
+ *
+ * A bill cancelled is not among them, nor credit written off as time-barred: the return gives back what a filed return
+ * claimed on the bill, not what the books took (`settleDocument`).
  */
 export const ITC_REVERSAL_SOURCES: readonly VoucherSourceType[] = [
 	'stockAdjustment',
@@ -588,82 +587,6 @@ export function reversedInBooks(
 		}
 	}
 	return reversed;
-}
-
-/** A posted purchase bill as rule 37 looks at it (paise). */
-export interface Rule37Bill {
-	entryId: string;
-	billDate: string;
-	totalPaise: number;
-	/** Debit notes against it, which lower what is owed. */
-	creditedPaise: number;
-	tax: TaxHeads;
-	payments: readonly { paidOn: string; paise: number }[];
-	/** The day its unpaid limit ends (core `unpaidLimitDay` over the RS-GST rule set: the bill's date plus its days). */
-	dueOn: string;
-}
-
-/** A part of a bill's tax, in proportion; only called for a bill with a total above zero. */
-const share = (tax: TaxHeads, part: number, whole: number): TaxHeads => ({
-	igst: Math.round((tax.igst * part) / whole),
-	cgst: Math.round((tax.cgst * part) / whole),
-	sgst: Math.round((tax.sgst * part) / whole),
-});
-
-/** The month after a `YYYY-MM-DD` day's month, `YYYY-MM`. */
-function monthAfter(day: string): string {
-	const [y, m] = day.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
-}
-
-/**
- * Rule 37(2), as amended from 1 October 2022: a bill not paid in full by the day its unpaid limit ends (`dueOn`, from
- * the RS-GST rule set) has the credit on the part unpaid then taken back in the return for the month after the one the
- * limit ends in (4B(2)). Paying it later brings that credit back (4A(5), shown in 4D(1)): in the reversal month for what
- * was paid from the day after to its end, then in the month paid, never more than was taken back. `reversals` names each
- * bill's part taken back in the month, for table 5.1's interest (audit V-04).
- */
-export function rule37(
-	bills: readonly Rule37Bill[],
-	month: string,
-): {
-	reversed: TaxHeads;
-	reclaimed: TaxHeads;
-	entries: { entryId: string; reversed: number; reclaimed: number }[];
-	reversals: Rule37Reversal[];
-} {
-	const first = `${month}-01`;
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-	let reversed = zero();
-	let reclaimed = zero();
-	const entries: { entryId: string; reversed: number; reclaimed: number }[] = [];
-	const reversals: Rule37Reversal[] = [];
-	const before = new Date(`${first}T00:00:00Z`);
-	before.setUTCDate(before.getUTCDate() - 1);
-	const lastOfPrevious = before.toISOString().slice(0, 10);
-	for (const bill of bills) {
-		const due = bill.dueOn;
-		const reverseIn = monthAfter(due);
-		if (reverseIn > month) continue;
-		const paidBy = (day: string, after = '') =>
-			bill.payments.filter((p) => p.paidOn <= day && p.paidOn > after).reduce((sum, p) => sum + p.paise, 0);
-		const owedAtDue = Math.max(0, bill.totalPaise - bill.creditedPaise - paidBy(due));
-		if (!owedAtDue) continue;
-		const reversalMonth = reverseIn === month;
-		const taken = reversalMonth ? share(bill.tax, owedAtDue, bill.totalPaise) : zero();
-		// Paid after the limit: up to the end of this month, less what earlier months already brought back.
-		const paidEarlier = reversalMonth ? 0 : paidBy(lastOfPrevious, due);
-		const paidNow = paidBy(last, reversalMonth ? due : lastOfPrevious);
-		const back = Math.max(0, Math.min(paidNow, owedAtDue - paidEarlier));
-		const returned = back ? share(bill.tax, back, bill.totalPaise) : zero();
-		if (!reversalMonth && !back) continue;
-		reversed = add(reversed, taken);
-		reclaimed = add(reclaimed, returned);
-		entries.push({ entryId: bill.entryId, reversed: total(taken), reclaimed: total(returned) });
-		if (total(taken)) reversals.push({ entryId: bill.entryId, dueOn: due, tax: taken });
-	}
-	return { reversed, reclaimed, entries, reversals };
 }
 
 /** A posting row by role (paise), as the books' posting rules write them. */

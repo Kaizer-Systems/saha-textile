@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Gstr2bLine } from '../src/gst/gstr2b-rules';
 import {
 	LAPSED_CREDIT_LEDGER,
 	claimMonths,
@@ -33,39 +32,30 @@ const bill = (entryId: string, billNumber: string, billDate: string, over: Parti
 	sgst: 0,
 	...over,
 });
-const line = (number: string, date: string): Gstr2bLine => ({
-	key: `${RANG}|invoice|${number}`,
-	kind: 'invoice',
-	supplierGstin: RANG,
-	supplierName: 'Rang Textiles',
-	number,
-	date,
-	supplierPeriod: date.slice(0, 7),
-	filedOn: date,
-	taxable: 10_000,
-	igst: 1_800,
-	cgst: 0,
-	sgst: 0,
-	reverseCharge: false,
-	itcAvailable: true,
-	reason: null,
-	amends: null,
-});
 const key = (number: string, year: string) => `${RANG}|invoice|${number}|${year}`;
 
-describe('the 2B month that claimed each bill', () => {
-	it('is the earliest month an accepted line matched it, whatever order the imports come in', () => {
-		const bills = [bill('pe_a', 'A1', '2024-06-10'), bill('pe_b', 'B1', '2024-06-12')];
+describe('the return that claimed each bill', () => {
+	const took = (number: string, igst: number, why: 'claimed' | 'changed' | 'unpaid' = 'claimed') => ({
+		why,
+		supplierGstin: RANG,
+		supplierName: 'Rang Textiles',
+		number,
+		date: '2024-06-10',
+		billId: 'pe_a',
+		tax: { igst, cgst: 0, sgst: 0 },
+	});
+
+	it('is the first approved return that counted it, whatever order they come in; a claim given back is none', () => {
 		const months = claimMonths(
 			[
-				{ month: '2024-08', lines: [line('A1', '2024-06-10'), line('B1', '2024-06-12')], decisions: {} },
-				{ month: '2024-07', lines: [line('A1', '2024-06-10')], decisions: {} },
+				{ months: ['2024-08'], credit: [took('A1', 200), took('B1', 1_800), took('C1', -900, 'changed')] },
+				{ months: ['2024-04', '2024-05', '2024-06'], credit: [took('A1', 1_600), took('C1', 900)] },
+				{ months: ['2024-09'], credit: [took('A1', -1_800, 'unpaid')] },
 			],
-			bills,
 			LAW,
 		);
 		expect([...months]).toEqual([
-			[key('A1', '2024-25'), '2024-07'],
+			[key('A1', '2024-25'), '2024-06'],
 			[key('B1', '2024-25'), '2024-08'],
 		]);
 	});

@@ -73,6 +73,7 @@ import {
 	inRupees,
 	inrPerUnitOf,
 	istDay,
+	lapsedCreditKey,
 	ledgerClass,
 	registrationOfLocation,
 	rolesOf,
@@ -692,6 +693,19 @@ export class ExpenseBillsService {
 					date: istDay(now),
 					reason: `Cancelled expense bill ${bill.number ?? bill.billNumber}: ${reason}`,
 					idempotencyKey: `expenseBill:${bill.id}:cancel`,
+				},
+				context,
+				by,
+			);
+			// Its credit already written off as time-barred (s.16(4)) went out once by that journal, and once more with the
+			// bill's own entry just turned round: the write-off is turned round too.
+			const writeOff = lapsedCreditKey('expense', bill.id);
+			await this.ledger.reverseByKey(
+				writeOff,
+				{
+					date: istDay(now),
+					reason: `Cancelled expense bill ${bill.number ?? bill.billNumber}: ${reason}`,
+					idempotencyKey: `${writeOff}:cancel`,
 				},
 				context,
 				by,

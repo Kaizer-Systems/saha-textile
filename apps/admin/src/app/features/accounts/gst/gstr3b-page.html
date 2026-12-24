@@ -211,6 +211,35 @@
 						</li>
 						}
 					</ul>
+					} @if (creditMoves(d); as moves) { @if (moves.length) {
+					<b class="d-block small mt-3">{{ 'gstr3b_credit_moves' | transloco }}</b>
+					<ul
+						class="list-unstyled small mb-0"
+						id="gst_credit_moves"
+					>
+						@for (c of moves; track $index) {
+						<li class="border-bottom py-2">
+							<b>{{ c.supplierName }} · {{ c.number }}</b>
+							· {{ headsText(c.tax) }}
+							<div class="text-muted">{{ 'gstr3b_credit_why_' + c.why | transloco }}</div>
+						</li>
+						}
+					</ul>
+					} } @if (d.waiting?.length) {
+					<b class="d-block small mt-3">{{ 'gstr3b_waiting_title' | transloco }}</b>
+					<ul
+						class="list-unstyled small mb-0"
+						id="gst_credit_waiting"
+					>
+						@for (c of d.waiting; track $index) {
+						<li class="border-bottom py-2">
+							@if (c.number) {
+							<b>{{ c.supplierName }} · {{ c.number }}</b>
+							· } {{ signedHeads(c.tax) }}
+							<div class="text-muted">{{ 'gstr3b_waiting_' + c.why | transloco }}</div>
+						</li>
+						}
+					</ul>
 					}
 				</div>
 			</div>

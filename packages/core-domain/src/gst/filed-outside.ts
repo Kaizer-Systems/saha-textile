@@ -1,3 +1,6 @@
+import type { GstReturnCredit } from '@saha-textile/contracts';
+
+import { creditTotals } from './credit-moves';
 import { cmp08 } from './gst-schemes';
 import { outwardFromGstr1, type Gstr3bResult, type SetOff } from './gstr3b-rules';
 
@@ -232,6 +235,33 @@ export function gstr3bFiledOutside(
 			intr_ltfee: { intr_details: amt(filed.interest) },
 		},
 	};
+}
+
+/**
+ * The part of a filed GSTR-3B's credit that came from suppliers' bills: 4(A) less reverse charge and what an ISD
+ * distributed to the GSTIN. `claimed` says any was; `net` is it less 4(B)(2), where credit taken back on a bill goes.
+ */
+export function billCreditFiled(
+	filed: Pick<FiledGstr3bInput['filed'], 'credit' | 'reverseCharge' | 'reversedMayReturn'>,
+	isd: readonly TaxHeads[],
+): { claimed: boolean; net: TaxHeads } {
+	const others = isd.reduce((sum, one) => add(sum, one), filed.reverseCharge);
+	const from = add(filed.credit, others, -1);
+	return { claimed: total(nilFloor(from)) > 0, net: add(from, filed.reversedMayReturn, -1) };
+}
+
+/** Table 4's figures may be typed in whole rupees: a difference below one says nothing. */
+const RUPEE = 100;
+
+/**
+ * How far the bills' credit in a return filed outside is from what the books and its 2B give, by head: more was claimed
+ * (plus) or less (minus); null when they agree. The bills are then listed as worked out, so the difference is looked at.
+ */
+export function creditNotAsFiled(net: TaxHeads, credit: readonly GstReturnCredit[]): TaxHeads | null {
+	const worked = creditTotals(credit);
+	const given = add(worked.changed, worked.unpaid);
+	const differs = add(net, add(add(worked.from2b, worked.paid), given, -1), -1);
+	return HEADS.some((head) => Math.abs(differs[head]) >= RUPEE) ? differs : null;
 }
 
 /** A CMP-08 as filed: the quarter's turnover, its tax by half, and reverse charge. */

@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import type { GstReturnCredit } from '@saha-textile/contracts';
+import { GST_LAW, LAW_YEARS, type CreditByReturn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -45,24 +46,15 @@ const expense = (id: string, over: Record<string, unknown> = {}) => ({
 	sgstINR: 90,
 	...over,
 });
-/** A 2B line matching a bill, accepted by default. */
-const line = (number: string, date: string) => ({
-	key: `${RANG.toUpperCase()}|invoice|${number}`,
-	kind: 'invoice',
+/** A bill's whole credit as an approved return's list claims it. */
+const claimed = (number: string, date: string): GstReturnCredit => ({
+	why: 'claimed',
 	supplierGstin: RANG.toUpperCase(),
 	supplierName: 'Rang Textiles',
 	number,
 	date,
-	supplierPeriod: date.slice(0, 7),
-	filedOn: date,
-	taxable: 10_000,
-	igst: 1_800,
-	cgst: 0,
-	sgst: 0,
-	reverseCharge: false,
-	itcAvailable: true,
-	reason: null,
-	amends: null,
+	billId: null,
+	tax: { igst: 1_800, cgst: 0, sgst: 0 },
 });
 
 function build(
@@ -73,7 +65,8 @@ function build(
 		entries?: unknown[];
 		expenseBills?: unknown[];
 		filings?: unknown[];
-		imports?: unknown[];
+		/** What the GSTIN's approved GSTR-3Bs claimed. */
+		returns?: CreditByReturn[];
 		vouchers?: Record<string, { id: string; number: string }>;
 		closed?: string[];
 		law?: unknown[];
@@ -108,7 +101,7 @@ function build(
 			under: async () => ({ here: new Set(options.here ?? ['loc_wh']), all: LOCATIONS }),
 		} as never,
 		{ list: async () => options.filings ?? [] } as never,
-		{ listForRegistration: async () => options.imports ?? [] } as never,
+		{ of: async () => options.returns ?? [] },
 		entries as never,
 		expenseBills as never,
 		{ ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
@@ -155,12 +148,12 @@ describe('credit lost under s.16(4), by GSTIN and GST year', () => {
 		]);
 	});
 
-	it('reads claims from the 2Bs and their GSTR-3B’s filing: in time kept, late listed', async () => {
+	it('reads claims from what the returns claimed and their filing: in time kept, late listed', async () => {
 		const { service } = build({
 			entries: [purchase('pe_ok'), purchase('pe_late', { billDate: '2024-06-12' })],
-			imports: [
-				{ month: '2024-07', lines: [line('B-pe_ok', '2024-06-10')], decisions: {} },
-				{ month: '2025-10', lines: [line('B-pe_late', '2024-06-12')], decisions: {} },
+			returns: [
+				{ months: ['2024-07'], credit: [claimed('B-pe_ok', '2024-06-10')] },
+				{ months: ['2025-10'], credit: [claimed('B-pe_late', '2024-06-12')] },
 			],
 			filings: [
 				{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2024-07', filedOn: '2024-08-20' },
@@ -206,7 +199,7 @@ describe('credit lost under s.16(4), by GSTIN and GST year', () => {
 			} as never,
 			{ under: async () => ({ here: new Set(['loc_wh']), all: [] }) } as never,
 			{ list: async () => [] } as never,
-			{ listForRegistration: async () => [] } as never,
+			{ of: async () => [] },
 			{ postedBetween: async () => [purchase('pe_stock', { locationId: null })] } as never,
 			{ list: async () => [] } as never,
 			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
@@ -245,7 +238,7 @@ describe('writing lost credit off', () => {
 		const { service, ledger, transactions } = build({ expenseBills: [expense('eb_1')] });
 		const row = await service.writeOff(
 			{ gstRegistrationId: 'reg_wb', kind: 'expense', billId: 'eb_1' },
-			{ userId: 'adm_acc' } as never,
+			{ userId: 'adm_acc', permissions: ['accounts.post'] } as never,
 			NOW,
 		);
 		expect(ledger.closedForInputTax).toHaveBeenCalledWith('reg_wb');
@@ -263,6 +256,7 @@ describe('writing lost credit off', () => {
 				'Input tax time-barred (s.16(4)): Rang Textiles bill E-eb_1 of 2024-07-01, claim ended 2025-11-30',
 			source: { type: 'gstLapsedCredit', id: 'eb_1', number: 'EB/24-25/eb_1' },
 			idempotencyKey: 'gstLapsedCredit:expense:eb_1',
+			mayPostWhenClosed: false,
 			lines: [
 				{ ledger: { id: 'led_input_tax_time_barred' }, locationId: 'loc_wh', debitPaise: 18_000 },
 				{ ledger: { role: 'input_cgst' }, locationId: 'loc_wh', creditPaise: 9_000 },

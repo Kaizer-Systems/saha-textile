@@ -12,14 +12,14 @@ import {
 	gstr3b,
 	reclaimBalance,
 	reversalGrounds,
-	rule37,
 	setOffPostings,
 	type Gstr3bAdjustment,
 	type Gstr3bInput,
-	type Rule37Bill,
 } from '../src/gst/gstr3b-rules';
 import { unpaidLimitDay } from '../src/gst/gst-law';
 import { GST_LAW, GST_RETURN_RULES, LAW_YEARS } from '../src/templates/law-packs';
+
+import { rule37, type ClaimedBill } from './rule37-claimed-in-full';
 
 /**
  * Money truth table: every table of a GSTR-3B, and what its set-off leaves on the Input and Output ledgers, over the
@@ -161,7 +161,7 @@ describe('an amended supplier bill: ₹200 claimed in April, amended to ₹250 i
 });
 
 describe('rule 37: a ₹59,000 bill of 1 June unpaid on 28 November, paid in January (CA round 4, H1.2)', () => {
-	const unpaid: Rule37Bill = {
+	const unpaid: ClaimedBill = {
 		entryId: 'pe_9',
 		billDate: '2026-06-01',
 		dueOn: unpaidLimitDay('2026-06-01', LAW) as string,

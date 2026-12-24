@@ -46,7 +46,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
-import { Gstr3bInputs } from './gstr3b-inputs';
+import { Gstr3bInputs, type Gstr3bBooks } from './gstr3b-inputs';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -83,6 +83,9 @@ export interface SchemeWork {
 	setOff: GstSetOff | null;
 	inward6a: Record<string, unknown> | null;
 	isdShares: GstReturnDraft['isdShares'];
+	/** GSTR-3B's own: what it does to each document's credit, and the credit it doesn't claim yet. */
+	credit?: GstReturnDraft['credit'];
+	waiting?: GstReturnDraft['waiting'];
 }
 
 /** A set-off with only cash to pay (PMT-06's deposit, CMP-08's tax): nothing set against credit. */
@@ -96,6 +99,15 @@ export const cashOnly = (cash: TaxHeads, reverseChargeCash: TaxHeads): GstSetOff
 	carried: zero(),
 	reverseChargeCash,
 	deposited: null,
+});
+
+/**
+ * A quarter's credit list, month by month, and what its last month leaves unclaimed: each month is worked out from the
+ * ones before it, so a bill waiting in the first and claimed in the third is not listed.
+ */
+export const quarterCredit = (months: readonly Gstr3bBooks[]): Pick<Gstr3bBooks, 'credit' | 'waiting'> => ({
+	credit: months.flatMap(({ credit }) => credit),
+	waiting: months.at(-1)?.waiting ?? [],
 });
 
 /**
@@ -169,19 +181,25 @@ export class GstSchemesService {
 		> = {},
 	) {
 		if (!isQuarterEnd(write.month)) throw refuse('gst_return_quarter_end_only');
-		const quarter = quarterOf(write.month);
-		const books = quarterBooks(
-			await Promise.all(quarter.months.map((m) => this.inputs.collect(registration.id, m))),
-		);
+		const months = await this.quarterMonths(registration.id, write.month);
 		const result = gstr3b({
 			gstin: registration.gstin,
 			month: write.month,
 			gstr1Portal,
-			...books,
+			...quarterBooks(months),
 			adjustments: write.adjustments,
 			...carry,
 		});
-		return { ...result, deposited: await this.quarterDeposits(registration.id, write.month) };
+		return {
+			...result,
+			...quarterCredit(months),
+			deposited: await this.quarterDeposits(registration.id, write.month),
+		};
+	}
+
+	/** A quarter's three months from the books and 2B, each starting from what the one before it did. */
+	async quarterMonths(gstRegistrationId: string, quarterEnd: string): Promise<Gstr3bBooks[]> {
+		return Promise.all(quarterOf(quarterEnd).months.map((m) => this.inputs.collect(gstRegistrationId, m)));
 	}
 
 	/** What the PMT-06 payments of a quarter's first two months put in the GST cash ledger, as posted. */

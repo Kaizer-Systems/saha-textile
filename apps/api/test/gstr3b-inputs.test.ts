@@ -1,8 +1,10 @@
 import { VoucherKind } from '@saha-textile/contracts';
-import { GST_LAW, LAW_YEARS, locationsUnder } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS, locationsUnder, type CreditByReturn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
+import type { LateInputClaim } from '../src/gst/late-input-claims';
 
 /** GSTR-3B's figures from the books and 2B (accounts brief G6): self-invoices, 2B credit, reversals, rule 37. */
 
@@ -59,33 +61,109 @@ const VOUCHERS = [
 	},
 ];
 
-const row = (over: Record<string, unknown>) => ({
-	key: 'k',
-	result: 'matched',
+const RANG = '27AAKFR1234M1Z2';
+const LAW = [...GST_LAW.entries, ...LAW_YEARS.entries];
+
+/** A line of a month's 2B: ₹5 of IGST on a supplier's bill, credit available. */
+const line2b = (number: string, over: Record<string, unknown> = {}) => ({
+	key: `${RANG}|invoice|${number}`,
 	kind: 'invoice',
-	supplierGstin: '27AAKFR1234M1Z2',
+	supplierGstin: RANG,
 	supplierName: 'Rang Mahal',
-	number: 'RM/101',
+	number,
 	date: '2026-11-05',
+	supplierPeriod: null,
+	filedOn: null,
+	taxable: 10_000,
+	igst: 500,
+	cgst: 0,
+	sgst: 0,
 	reverseCharge: false,
 	itcAvailable: true,
-	books: { taxable: 10_000, igst: 500, cgst: 0, sgst: 0 },
-	twoB: { taxable: 10_000, igst: 500, cgst: 0, sgst: 0 },
-	entryId: 'pe_1',
-	entryNumber: 'PE/1',
-	action: 'accept',
+	reason: null,
+	amends: null,
 	...over,
 });
-const TWO_B_ROWS = [
-	row({ key: 'a' }),
-	row({ key: 'b', result: 'only_2b', books: null, entryId: null, entryNumber: null }),
-	row({ key: 'c', result: 'only_2b', books: null, entryId: null, entryNumber: null, action: 'pending' }),
-];
+const import2b = (month: string, lines: unknown[], decisions: Record<string, string> = {}) => ({
+	id: `g2b_${month}`,
+	gstRegistrationId: 'reg_wb',
+	month,
+	lines,
+	decisions,
+});
+
+/** The bills of a test, by id: their supplier, number, date and tax in paise. */
+interface Claimable {
+	id: string;
+	supplierGstin?: string | null;
+	billNumber: string;
+	billDate: string;
+	totals?: { igstINR: number; cgstINR: number; sgstINR: number };
+	igstINR?: number;
+	cgstINR?: number;
+	sgstINR?: number;
+}
+/** An approved GSTR-3B that claimed the whole credit of these bills. */
+const claimedIn = (month: string, ...bills: unknown[]): CreditByReturn => ({
+	months: [month],
+	credit: (bills as Claimable[]).map((bill) => {
+		const tax = bill.totals ?? {
+			igstINR: bill.igstINR ?? 0,
+			cgstINR: bill.cgstINR ?? 0,
+			sgstINR: bill.sgstINR ?? 0,
+		};
+		return {
+			why: 'claimed',
+			supplierGstin: bill.supplierGstin ?? '',
+			supplierName: 'Rang Mahal',
+			number: bill.billNumber,
+			date: bill.billDate,
+			billId: bill.id,
+			tax: { igst: tax.igstINR * 100, cgst: tax.cgstINR * 100, sgst: tax.sgstINR * 100 },
+		};
+	}),
+});
+
+/** The 2B side worked out for real, from the same bills, the 2Bs imported and what earlier returns claimed. */
+const twoBOf = (from: {
+	places: unknown;
+	entries: unknown[];
+	expense?: unknown[];
+	branches?: unknown[];
+	imports?: unknown[];
+	returns?: CreditByReturn[];
+	/** The GSTIN the returns are of; left out, whichever is asked. */
+	of?: string;
+}) => {
+	const service = new Gstr2bService(
+		{ listForRegistration: async () => from.imports ?? [] } as never,
+		{ getRegistration: async (id: string) => ({ id, gstin: '19ABCDE1234F1Z5', terms: [] }) } as never,
+		{
+			postedBetween: async (first: string, last: string) =>
+				(from.entries as { billDate: string }[]).filter((e) => e.billDate >= first && e.billDate <= last),
+		} as never,
+		from.places as never,
+		{ list: async () => [] } as never,
+		{} as never,
+		{ list: async () => from.expense ?? [] } as never,
+		{ branchInvoicesTo: async () => [] } as never,
+		{ forSupplier: async () => [] } as never,
+		{ ruleSetEntries: async () => LAW } as never,
+		{ of: async (id: string) => (id === (from.of ?? id) ? (from.returns ?? []) : []) },
+	);
+	return {
+		working: vi.fn(service.working.bind(service)),
+		receivedBranchInvoices: vi.fn(async () => from.branches ?? []),
+	};
+};
 
 const entry = (id: string, over: Record<string, unknown> = {}) => ({
 	id,
+	number: `PE/${id}`,
+	billNumber: id,
 	itcClaimable: true,
-	supplierGstin: '27AAKFR1234M1Z2',
+	supplierGstin: RANG,
+	supplierName: 'Rang Mahal',
 	supplierKind: 'regular',
 	supplierStateCode: '27',
 	locationId: null,
@@ -107,7 +185,30 @@ const ENTRIES = [
 	entry('pe_later', { billDate: '2026-11-01' }),
 	entry('pe_no_credit', { itcClaimable: false }),
 	entry('pe_no_gstin', { supplierGstin: null }),
+	entry('pe_nov', {
+		billNumber: 'RM/101',
+		billDate: '2026-11-05',
+		totals: { taxableINR: 100, igstINR: 5, cgstINR: 0, sgstINR: 0, totalINR: 105 },
+	}),
 ];
+const billed = (id: string) => ENTRIES.find((e) => e.id === id);
+/** What the returns of the bills' own months claimed, and September's reversal of the one paid since. */
+const RETURNS: CreditByReturn[] = [
+	claimedIn('2026-03', billed('pe_reclaim')),
+	claimedIn('2026-04', billed('pe_due')),
+	{
+		months: ['2026-09'],
+		credit: claimedIn('2026-09', billed('pe_reclaim')).credit.map((row) => ({
+			...row,
+			why: 'unpaid' as const,
+			tax: { igst: 0, cgst: -2_500, sgst: -2_500 },
+		})),
+	},
+];
+/** November's 2B: the matched bill, one not entered but accepted, and one nobody decided. */
+const NOVEMBER = import2b('2026-11', [line2b('RM/101'), line2b('RM/102'), line2b('RM/103')], {
+	[`${RANG}|invoice|RM/102`]: 'accept',
+});
 const PAYMENTS: Record<string, unknown[]> = {
 	pe_due: [
 		{ paidOn: '2026-06-01', amountINR: 500, tdsINR: 0, reversedAt: null },
@@ -115,6 +216,13 @@ const PAYMENTS: Record<string, unknown[]> = {
 	],
 	pe_reclaim: [{ paidOn: '2026-11-10', amountINR: 1050, tdsINR: 0, reversedAt: null }],
 };
+
+/** A bill as a return's list names it. */
+const rowOf = (id: string) => {
+	const { supplierGstin, supplierName, billNumber, billDate } = billed(id) as Claimable & { supplierName: string };
+	return { supplierGstin, supplierName, number: billNumber, date: billDate, billId: id };
+};
+const NOVEMBER_ROW = { supplierGstin: RANG, supplierName: 'Rang Mahal', number: 'RM/101', date: '2026-11-05' };
 
 /** Audit V-02: the GSTIN's locations, by core `locationsUnder`. */
 const placesOf = (all: unknown[], home: { id: string; stateCode: string } | null = null) => ({
@@ -126,7 +234,7 @@ function build(
 		locations?: unknown[];
 		chart?: unknown;
 		pages?: { items: unknown[]; total: number }[];
-		doc?: unknown;
+		imports?: unknown[];
 		invoices?: unknown[];
 		bills?: Record<string, unknown>;
 	} = {},
@@ -135,9 +243,14 @@ function build(
 		{ items: VOUCHERS.slice(0, 2), total: 3 },
 		{ items: VOUCHERS.slice(2), total: 3 },
 	];
-	const gstr2b = {
-		rows: vi.fn(async () => ({ doc: options.doc === undefined ? { id: 'g2b_1' } : options.doc, rows: TWO_B_ROWS })),
-	};
+	const places = placesOf(options.locations ?? LOCATIONS);
+	const gstr2b = twoBOf({
+		places,
+		entries: ENTRIES,
+		imports: options.imports ?? [NOVEMBER],
+		returns: RETURNS,
+		of: 'reg_wb',
+	});
 	const selfInvoices = {
 		issuedForGstin: vi.fn(
 			async (_registration: string, _from: string, _to: string) =>
@@ -158,12 +271,12 @@ function build(
 		gstr2b as never,
 		selfInvoices as never,
 		ledger as never,
-		placesOf(options.locations ?? LOCATIONS) as never,
+		places as never,
 		entries as never,
 		payments as never,
 		{ list: async () => [], get: async (id: string) => options.bills?.[id] ?? null } as never,
 		{ forDocument: async () => [] } as never,
-		{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
+		{ ruleSetEntries: async () => LAW } as never,
 	);
 	return { inputs, gstr2b, selfInvoices, ledger, entries, payments };
 }
@@ -173,7 +286,7 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 		const { inputs, gstr2b, selfInvoices, ledger, entries, payments } = build();
 		const books = await inputs.collect('reg_wb', '2026-11');
 		expect(selfInvoices.issuedForGstin).toHaveBeenCalledWith('reg_wb', '2026-11-01', '2026-11-30');
-		expect(gstr2b.rows).toHaveBeenCalledWith('reg_wb', '2026-11');
+		expect(gstr2b.working).toHaveBeenCalledWith('reg_wb', '2026-11');
 		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30');
 		expect(payments.forEntry.mock.calls.map(([id]) => id)).toEqual(['pe_due', 'pe_reclaim']);
 		expect(ledger.listVouchers).toHaveBeenCalledTimes(2);
@@ -191,12 +304,13 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 				{ taxable: 404_160, igst: 72_749, cgst: 0, sgst: 0, importOfServices: true },
 			],
 			twoBImported: true,
-			// The matched row and the accepted bill only in 2B; the pending one claims nothing.
+			// The matched bill; the one accepted before it is entered and the one nobody decided claim nothing.
 			itc2b: { igst: 500, cgst: 0, sgst: 0 },
 			acceptedNotInBooks: 1,
-			lateClaims: { igst: 0, cgst: 0, sgst: 0 },
 			restricted: { igst: 0, cgst: 0, sgst: 0 },
 			reversedInBooks: { igst: 300, cgst: 0, sgst: 50 },
+			// No bill claimed earlier was cancelled or changed.
+			changed: { igst: 0, cgst: 0, sgst: 0 },
 			// 680 of 1,180 unpaid: 18,000 × 68,000 / 118,000 paise of IGST.
 			rule37: { igst: 10_373, cgst: 0, sgst: 0 },
 			reclaimed: { igst: 0, cgst: 2_500, sgst: 2_500 },
@@ -208,6 +322,13 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			blockedReverseCharge: { igst: 0, cgst: 0, sgst: 0 },
 			// No bill of the month without tax (table 5).
 			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
+			// The return's own list: each document's credit it moves.
+			credit: [
+				{ ...NOVEMBER_ROW, why: 'claimed', billId: 'pe_nov', tax: { igst: 500, cgst: 0, sgst: 0 } },
+				{ ...rowOf('pe_reclaim'), why: 'paid', tax: { igst: 0, cgst: 2_500, sgst: 2_500 } },
+				{ ...rowOf('pe_due'), why: 'unpaid', tax: { igst: -10_373, cgst: 0, sgst: 0 } },
+			],
+			waiting: [],
 		});
 	});
 
@@ -253,7 +374,7 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 	});
 
 	it('takes nothing back before the input tax ledgers are mapped, and runs rule 37 on purchases received at the GSTIN’s locations', async () => {
-		const { inputs, ledger } = build({ chart: { groups: [], ledgers: [] }, doc: null });
+		const { inputs, ledger } = build({ chart: { groups: [], ledgers: [] }, imports: [] });
 		// The entries came in at the stock location, which is West Bengal's: none of them is Tripura's.
 		const other = await inputs.collect('reg_tr', '2026-11');
 		expect(ledger.listVouchers).not.toHaveBeenCalled();
@@ -307,8 +428,11 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 	const HOME = { id: 'reg_wb', stateCode: '19' };
 	const expenseBill = (id: string, over: Record<string, unknown> = {}) => ({
 		id,
+		number: `EB/${id}`,
+		billNumber: id,
 		locationId: 'loc_hp',
 		supplierGstin: '19AABCK1234A1Z5',
+		supplierName: 'Kolkata Traders',
 		billDate: '2026-05-20',
 		interState: false,
 		reverseCharge: false,
@@ -330,6 +454,9 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			branches?: unknown[];
 			places?: unknown[];
 			pages?: { items: unknown[]; total: number }[];
+			imports?: unknown[];
+			returns?: CreditByReturn[];
+			late?: LateInputClaim[];
 		} = {},
 	) {
 		const ledger = {
@@ -339,40 +466,42 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			),
 		};
 		const expenseBills = { list: vi.fn(async () => options.expense ?? []), get: async () => null };
-		const gstr2b = {
-			rows: async () => ({ doc: { id: 'g2b' }, rows: [] }),
-			receivedBranchInvoices: vi.fn(async () => options.branches ?? []),
-		};
+		const places = placesOf(options.places ?? PLACES, HOME);
+		const { entries = [], expense, branches, imports, returns } = options;
+		const gstr2b = twoBOf({ places, entries, expense, branches, imports, returns });
 		const inputs = new Gstr3bInputs(
 			gstr2b as never,
 			{ issuedForGstin: async () => [] } as never,
 			ledger as never,
-			placesOf(options.places ?? PLACES, HOME) as never,
-			{ postedBetween: vi.fn(async () => options.entries ?? []) } as never,
+			places as never,
+			{ postedBetween: async () => entries } as never,
 			{ forEntry: async (id: string) => options.payments?.[id] ?? [] } as never,
 			expenseBills as never,
 			{ forDocument: async (_kind: string, id: string) => options.vouchers?.[id] ?? [] } as never,
-			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
+			{ ruleSetEntries: async () => LAW } as never,
+			options.late ? { at: async () => options.late as LateInputClaim[] } : null,
 		);
 		return { inputs, expenseBills, gstr2b };
 	}
 
 	it('counts the TDS deducted, an advance set against the bill and credit notes as settling it for rule 37 (V-03, CA J1.1 (a))', async () => {
 		// Rent ₹70,800 on 20 May: ₹64,800 by bank and ₹6,000 TDS, within 180 days. Nothing goes back in December.
+		const rent = expenseBill('eb_rent', { totalINR: 70_800, cgstINR: 5_400, sgstINR: 5_400, taxableINR: 60_000 });
 		const settled = wide({
-			expense: [expenseBill('eb_rent', { totalINR: 70_800, cgstINR: 5_400, sgstINR: 5_400, taxableINR: 60_000 })],
+			expense: [rent],
+			returns: [claimedIn('2026-05', rent)],
 			vouchers: { eb_rent: [{ status: 'paid', date: '2026-06-10', amountINR: 64_800, tdsINR: 6_000 }] },
 		});
 		expect((await settled.inputs.collect('reg_wb', '2026-12')).rule37).toEqual({ igst: 0, cgst: 0, sgst: 0 });
 		// The same bill paid by bank alone: the TDS part's tax went back before this fix; now only what is truly unpaid.
+		const partly = expenseBill('eb_part', {
+			totalINR: 11_800,
+			creditedINR: 1_180,
+			setOffs: [{ date: '2026-06-01', amountINR: 2_000, journalVoucherId: 'jv_s' }],
+		});
 		const part = wide({
-			expense: [
-				expenseBill('eb_part', {
-					totalINR: 11_800,
-					creditedINR: 1_180,
-					setOffs: [{ date: '2026-06-01', amountINR: 2_000, journalVoucherId: 'jv_s' }],
-				}),
-			],
+			expense: [partly],
+			returns: [claimedIn('2026-05', partly)],
 			vouchers: {
 				eb_part: [
 					{ status: 'paid', date: '2026-06-10', amountINR: 5_000, tdsINR: 200 },
@@ -395,6 +524,7 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		];
 		const tds = wide({
 			entries,
+			returns: [claimedIn('2026-05', entries[0])],
 			payments: { pe_tds: [{ paidOn: '2026-06-01', amountINR: 1_000, tdsINR: 180, reversedAt: null }] },
 		});
 		expect((await tds.inputs.collect('reg_wb', '2026-12')).rule37).toEqual({ igst: 0, cgst: 0, sgst: 0 });
@@ -419,10 +549,17 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		});
 		// An unpaid bill received at Agartala reaches 180 days: Tripura takes it back, West Bengal does not.
 		const agartala = [entry('pe_agt', { locationId: 'loc_tr', billDate: '2026-04-20' })];
-		expect((await wide({ entries: agartala }).inputs.collect('reg_tr', '2026-11')).rule37).toEqual({
+		const returns = [claimedIn('2026-04', agartala[0])];
+		expect((await wide({ entries: agartala, returns }).inputs.collect('reg_tr', '2026-11')).rule37).toEqual({
 			igst: 18_000,
 			cgst: 0,
 			sgst: 0,
+		});
+		// The store moved to another GSTIN since: the bill is still the credit of the one that claimed it, not cancelled.
+		const moved = [{ ...agartala[0], locationId: 'loc_bar' }];
+		expect(await wide({ entries: moved, returns }).inputs.collect('reg_tr', '2026-11')).toMatchObject({
+			rule37: { igst: 18_000, cgst: 0, sgst: 0 },
+			changed: { igst: 0, cgst: 0, sgst: 0 },
 		});
 		expect((await wide({ entries: agartala }).inputs.collect('reg_wb', '2026-11')).rule37).toEqual({
 			igst: 0,
@@ -433,6 +570,62 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		const shops = [{ ...PLACES[2], warehouse: false }];
 		const nowhere = wide({ places: shops, entries: [entry('pe_old', { billDate: '2026-04-20' })] });
 		expect((await nowhere.inputs.collect('reg_tr', '2026-11')).rule37).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+	});
+
+	it('takes nothing back on a bill no return claimed, and gives back what was claimed on one cancelled since (R2-03, R2-04)', async () => {
+		const unclaimed = [entry('pe_due', { locationId: 'loc_bar', billDate: '2026-04-20' })];
+		const nil = { igst: 0, cgst: 0, sgst: 0 };
+		expect(await wide({ entries: unclaimed }).inputs.collect('reg_wb', '2026-11')).toMatchObject({
+			rule37: nil,
+			reclaimed: nil,
+			rule37Reversals: [],
+		});
+		// Cancelled before its limit ended: its whole credit goes back in the next return, and the limit takes none.
+		const returns = [claimedIn('2026-09', entry('pe_gone', { billDate: '2026-09-02' }))];
+		expect(await wide({ returns }).inputs.collect('reg_wb', '2026-10')).toMatchObject({
+			changed: { igst: 18_000, cgst: 0, sgst: 0 },
+			credit: [{ why: 'changed', billId: 'pe_gone', tax: { igst: -18_000, cgst: 0, sgst: 0 } }],
+		});
+	});
+
+	it('lists a bill booked late until a 2B gives its credit, and claims it then (R2-07)', async () => {
+		const late = [
+			{
+				billId: 'pe_late',
+				sourceType: 'purchaseEntry',
+				date: '2026-12-01',
+				tax: { igst: 500, cgst: 0, sgst: 0 },
+			},
+			// Moved in the books after the month, and a bill of another GSTIN: not this return's.
+			{
+				billId: 'pe_next',
+				sourceType: 'purchaseEntry',
+				date: '2027-01-01',
+				tax: { igst: 500, cgst: 0, sgst: 0 },
+			},
+			{ billId: 'pe_other', sourceType: 'purchaseEntry', date: '2026-12-01', tax: { igst: 9, cgst: 0, sgst: 0 } },
+		];
+		const small = { taxableINR: 100, igstINR: 5, cgstINR: 0, sgstINR: 0, totalINR: 105 };
+		const entries = ['pe_late', 'pe_next'].map((id, n) =>
+			entry(id, { locationId: 'loc_bar', billNumber: `RM/${201 + n}`, billDate: '2026-11-05', totals: small }),
+		);
+		const december = async (lines: unknown[]) =>
+			wide({
+				entries,
+				late,
+				returns: [{ months: ['2026-11'], credit: [] }],
+				imports: [import2b('2026-11', []), import2b('2026-12', lines)],
+			}).inputs.collect('reg_wb', '2026-12');
+		const listed = { supplierName: 'Rang Mahal', number: 'RM/201', billId: 'pe_late', tax: late[0]?.tax };
+		const missing = await december([]);
+		expect(missing.itc2b).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+		expect(missing.waiting).toEqual([{ why: 'late_bill_not_in_2b', ...listed }]);
+		const refused = await december([line2b('RM/201', { itcAvailable: false })]);
+		expect(refused.itc2b).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+		expect(refused.waiting).toEqual([{ why: 'late_bill_not_accepted', ...listed }]);
+		const given = await december([line2b('RM/201')]);
+		expect(given.itc2b).toEqual({ igst: 500, cgst: 0, sgst: 0 });
+		expect(given.waiting).toEqual([]);
 	});
 
 	it('fills table 5 from the month’s bills without tax (V-04)', async () => {

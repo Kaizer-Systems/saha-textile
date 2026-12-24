@@ -98,6 +98,8 @@ const NO_BOOKS = {
 	reversedInBooks: heads(0),
 	rule37: heads(0),
 	reclaimed: heads(0),
+	credit: [],
+	waiting: [],
 };
 
 function build(earlier: GstReturnDraft[]) {

@@ -1,7 +1,17 @@
 import { GstReturnDraft } from '@saha-textile/contracts';
 
-/** The parts of a GST return draft worked out from the books: what Approve compares (copy check 6). */
-const FIGURES = GstReturnDraft.pick({ summary: true, problems: true, portal: true, setOff: true, isdShares: true });
+/**
+ * The parts of a GST return draft worked out from the books: what Approve compares (copy check 6). A GSTR-3B's credit
+ * list is one of them: a bill entered again in place of another moves no total, but is another bill's credit.
+ */
+const FIGURES = GstReturnDraft.pick({
+	summary: true,
+	problems: true,
+	portal: true,
+	setOff: true,
+	isdShares: true,
+	credit: true,
+});
 
 /** Rounds away float noise from adding the same amounts in another order; real amounts carry at most paise. */
 const steady = (value: number): number => Math.round(value * 1e6) / 1e6;

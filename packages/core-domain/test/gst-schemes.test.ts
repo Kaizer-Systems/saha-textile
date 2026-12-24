@@ -177,7 +177,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			blockedReverseCharge: heads(90, 45, 45),
 			inward: { gst: { inter: 1_000, intra: 5_000 }, nonGst: { inter: 700, intra: 500 } },
 			rule37Reversals: [],
-			lateClaims: ZERO,
+			changed: ZERO,
 			restricted: ZERO,
 		});
 		expect(quarterBooks([october, december]).twoBImported).toBe(true);
@@ -187,7 +187,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			blockedReverseCharge: ZERO,
 			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
 			rule37Reversals: [],
-			lateClaims: ZERO,
+			changed: ZERO,
 			restricted: ZERO,
 		});
 	});

@@ -145,7 +145,7 @@ The pop-up that marks a return filed, here and on the GST return pages, says eac
 A supplier's bill often arrives after its month's return is filed. One rule, `lateDocumentPlan`, places the voucher of every document that posts:
 
 1. **The month takes it.** While the document's month is open for its part and no filed return covers its GST lines, the voucher is dated the document's own day.
-2. **Only the input tax is caught.** When the month is open and the filed return covers only the input tax lines, the voucher still posts on the document's own day. Its input tax goes to **GST input awaiting claim** in place of the input tax ledgers. A second voucher, dated the first day of the first month whose return is not filed and whose purchases can still be posted, moves the tax to the input ledgers there.
+2. **Only the input tax is caught.** When the month is open and the filed return covers only the input tax lines, the voucher still posts on the document's own day. Its input tax goes to **GST input awaiting claim** in place of the input tax ledgers. A second voucher, dated the first day of the first month whose return is not filed and whose purchases can still be posted, moves the tax to the input ledgers there. The voucher places the credit in the books; a GSTR-3B claims it once a GSTR-2B shows the bill ([A bill booked late](./gst-returns.md#a-bill-booked-late)).
 3. **The whole voucher moves.** When the month itself is shut for the part, or the filed return covers output tax, the value of sales or reverse-charge tax, the whole voucher posts on the first open day. Its narration ends with the true day, as in `· dated 2026-05-28, booked on the first open day`. The document keeps its own dates, and the voucher keeps the document's day as `ownDate`, which cash is judged by ([Cash](./cash.md#what-a-box-can-give)).
 
 When no month up to today's can take the voucher, the posting is refused by the ordinary checks.
@@ -180,7 +180,7 @@ A courier's bill dated 28 May arrives on 24 June. May's GSTR-3B was marked filed
 
 1. Posting the bill finds its month open and its input tax lines covered by the filed return. The rest of the bill carries no GST line.
 2. The voucher posts on 28 May: the expense Dr, GST input awaiting claim Dr, the supplier Cr.
-3. A second voucher posts on 1 June: Input IGST Dr, GST input awaiting claim Cr. June's GSTR-3B claims the credit.
+3. A second voucher posts on 1 June: Input IGST Dr, GST input awaiting claim Cr. June's GSTR-3B claims the credit when June's GSTR-2B shows the bill; until a GSTR-2B does, each return lists it as credit it does not claim.
 
 Had May's purchases part been locked, the bill's post would have been refused with `voucher_problem:period_locked` and `bookOn` of 1 June.
 

@@ -4,7 +4,9 @@ import {
 	ExpenseBillPayWrite,
 	ExpenseBillWrite,
 	Gstr2bImportWrite,
+	GstOpeningWrite,
 	GstReturnFilingWrite,
+	GstReturnPrepare,
 } from '@saha-textile/contracts';
 import { getMongoose, MongoSelfInvoiceRepository } from '@saha-textile/adapters-db-mongo';
 import { gstr3b } from '@saha-textile/core-domain';
@@ -12,6 +14,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { GstOpeningService } from '../src/gst/gst-opening.service';
+import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { LedgerService } from '../src/ledger/ledger.service';
@@ -223,22 +227,60 @@ describe.skipIf(!canRun())('a supplier with a GSTIN bills a service we pay the G
 	});
 
 	describe('once the rule data puts the tax in the month of the earlier of payment and self-invoice', () => {
-		/** A return is filed after every one before it. */
+		const approvedAndFiled = async (returnType: 'GSTR-1' | 'GSTR-3B', month: string) => {
+			const returns = service(app, GstReturnsService);
+			let draft = await returns.prepare(
+				GstReturnPrepare.parse({ gstRegistrationId: registrationId, returnType, month }),
+				owner,
+			);
+			expect(draft.problems).toEqual([]);
+			for (const to of ['checked', 'approved'] as const)
+				draft = await returns.step(draft.id, { to, version: draft.version }, owner);
+			await service(app, LedgerService).markFiled(
+				GstReturnFilingWrite.parse({
+					gstRegistrationId: registrationId,
+					returnType,
+					month,
+					arn: `AA${month.replace('-', '')}1234567`,
+					filedOn: TODAY,
+					acknowledgement: null,
+				}),
+				owner,
+			);
+		};
+		/** A return is approved, then filed, after every one before it; a month's GSTR-1 before its GSTR-3B. */
 		const filedUpTo = async (last: string) => {
 			for (const month of ['2026-04', '2026-05', '2026-06'].filter((each) => each <= last))
-				await service(app, LedgerService).markFiled(
-					GstReturnFilingWrite.parse({
+				for (const returnType of ['GSTR-1', 'GSTR-3B'] as const) await approvedAndFiled(returnType, month);
+		};
+		beforeAll(async () => {
+			await service(app, GstOpeningService).record(
+				GstOpeningWrite.parse({
+					gstRegistrationId: registrationId,
+					month: '2026-04',
+					basis: 'none',
+					lastPeriod: null,
+					credit: { igst: 0, cgst: 0, sgst: 0 },
+					toReclaim: { igst: 0, cgst: 0, sgst: 0 },
+				}),
+				owner,
+			);
+			// June's GSTR-2B is in; the months before it brought no bill.
+			for (const month of ['04', '05'])
+				await service(app, Gstr2bService).import(
+					Gstr2bImportWrite.parse({
 						gstRegistrationId: registrationId,
-						returnType: 'GSTR-3B',
-						month,
-						arn: `AA${month.replace('-', '')}1234567`,
-						filedOn: TODAY,
-						acknowledgement: null,
+						file: {
+							data: {
+								gstin: ONE_STORE_GSTIN,
+								rtnprd: `${month}2026`,
+								gendt: `14-0${Number(month) + 1}-2026`,
+								docdata: { b2b: [] },
+							},
+						},
 					}),
 					owner,
 				);
-		};
-		beforeAll(async () => {
 			await store()
 				.collection('accountsTemplates')
 				.updateOne(
@@ -248,7 +290,7 @@ describe.skipIf(!canRun())('a supplier with a GSTIN bills a service we pay the G
 				);
 		});
 		beforeEach(async () => {
-			await store().collection('gstReturns').deleteMany({});
+			for (const made of ['gstReturns', 'gstReturnDrafts']) await store().collection(made).deleteMany({});
 		});
 		const taxMonth = async (bill: ExpenseBill) =>
 			(await invoices.get(bill.selfInvoiceId as string))?.taxOn?.slice(0, 7);

@@ -1,6 +1,16 @@
 export * from './gstr1-rules';
 export * from './asset-supplies';
 export * from './gstr2b-rules';
+export {
+	claimedOnBill,
+	creditTotals,
+	settleDocument,
+	unpaidCredit,
+	type Rule37Bill,
+	type Rule37Reversal,
+} from './credit-moves';
+export * from './supplier-bills';
+export * from './credit-catch-up';
 export * from './gstr3b-rules';
 export * from './opening-gst-credit';
 export * from './gst-annual';

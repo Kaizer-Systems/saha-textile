@@ -1,13 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import {
-	BadRequestException,
-	ConflictException,
-	Inject,
-	Injectable,
-	NotFoundException,
-	Optional,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
 	Gstr2bDecision,
 	Gstr2bImport,
@@ -16,6 +9,7 @@ import type {
 	Gstr2bRow,
 	Gstr2bView,
 	GstRegistration,
+	PurchaseReturn,
 	TaxRuleEntry,
 } from '@saha-textile/contracts';
 import {
@@ -23,25 +17,32 @@ import {
 	billClaimEndsOn,
 	claimFrom2b,
 	claimPeriodOf,
+	billMatchKey,
+	branchInvoiceBill,
 	claimableIn,
 	countResults,
+	creditTotals,
 	defaultStockLocation,
-	istDay,
+	expenseBill,
 	match2b,
 	mayStayPending,
 	noteNumberKey,
 	parseGstr2b,
-	oldestOpenYearStart,
+	purchaseBill,
 	schemeOn,
+	supplierNotePairs,
 	type AdminUserRepository,
 	type BooksBill,
 	type CompanyRepository,
+	type CreditByReturn,
 	type ExpenseBillRepository,
 	type GstReturnRepository,
 	type Gstr2bRepository,
 	type Match2b,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
+	type Rule37Bill,
+	type SupplierNotePair,
 	type TaxHeads,
 	type TransferRepository,
 } from '@saha-textile/core-domain';
@@ -59,23 +60,41 @@ import {
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { billsReadFrom, CreditReturns } from './credit-returns';
 import { gstLaw, gstReturnRules } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
-import { LateInputClaims } from './late-input-claims';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const paise = (inr: number) => Math.round(inr * 100);
-/** Our bill a supplier's note is on, and our own note to the supplier it settled. */
-type NotePair = Omit<NonNullable<Gstr2bRow['pair']>, 'claimed'>;
+
 /** A month's match with what it was worked out from. */
 interface MonthMatch {
 	doc: Gstr2bImport | null;
 	bills: BooksBill[];
 	claimable: (billDate: string, month: string) => boolean;
-	pairs: Map<string, NotePair>;
+	pairs: Map<string, SupplierNotePair>;
 	rules: TaxRuleEntry[];
 	registration: GstRegistration | null;
+	/** The approved returns read, and the first day whose bills were. */
+	returns: CreditByReturn[];
+	from: string;
+	upTo: Gstr2bImport[];
+	law: TaxRuleEntry[];
+	/** The match with each bill's payments, as the month's own return works it out. */
+	settle: (unpaid: ReadonlyMap<string, Rule37Bill>) => Match2b;
 	matched: Match2b;
+}
+/** A month as its GSTR-3B is worked out: what the 2B gives, and what is still needed of our bills to settle them. */
+export interface WorkingMonth {
+	doc: Gstr2bImport | null;
+	/** The first day whose bills count. */
+	from: string;
+	/** Whether a bill of a day may still be claimed in the month (s.16(4)), and whether any 2B up to it lists a bill. */
+	claimable: (billDate: string) => boolean;
+	in2b: (supplierGstin: string, number: string, date: string) => boolean;
+	/** Bill id → the credit standing on it, and what earlier returns took back of it for not being paid. */
+	standing: ReadonlyMap<string, TaxHeads>;
+	held: ReadonlyMap<string, TaxHeads>;
+	settle: (unpaid: ReadonlyMap<string, Rule37Bill>) => Match2b;
 }
 /** Months from one `YYYY-MM` to another. */
 const monthsApart = (from: string, to: string) =>
@@ -108,10 +127,8 @@ export class Gstr2bService {
 		@Inject(PURCHASE_RETURN_REPOSITORY) private readonly returns: Pick<PurchaseReturnRepository, 'forSupplier'>,
 		/** Owner lock 12 Dec 2026: GST's law values (RS-GST), the s.16(4) limit among them, as dated rule data. */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
-		/** Audit A-21: bills booked late claim by their own voucher, so 2B's claim leaves them out; without it, none. */
-		@Optional()
-		@Inject(LateInputClaims)
-		private readonly lateClaims: Pick<LateInputClaims, 'at'> | null = null,
+		/** What each approved GSTR-3B really claimed, bill by bill: where every match starts from. */
+		@Inject(CreditReturns) private readonly credits: Pick<CreditReturns, 'of'>,
 	) {}
 
 	private async registration(id: string) {
@@ -141,56 +158,29 @@ export class Gstr2bService {
 	 * looked for too, marked, with all the tax we pay on it: its line then finds it and claims nothing (NB-09; left out,
 	 * the line would ask for a bill we have). A branch invoice another GSTIN of
 	 * the company sent here counts once its goods arrived, with the tax on what arrived, as the receipt booked it (audit
-	 * V-16). Which of them a month may still claim, and which earlier months did, core `match2b` works out.
+	 * V-16). A bill one of the GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not
+	 * cancelled. Which of them a month may still claim, and which earlier returns did, core `match2b` works out.
 	 */
-	private async billsUpTo(gstRegistrationId: string, from: string, to: string): Promise<BooksBill[]> {
+	private async billsUpTo(
+		gstRegistrationId: string,
+		from: string,
+		to: string,
+		returns: readonly CreditByReturn[],
+	): Promise<BooksBill[]> {
 		const places = await this.places.under(gstRegistrationId);
 		if (!places.here.size) return [];
+		const claimed = new Set(returns.flatMap(({ credit }) => credit.map(({ billId }) => billId)));
+		const ours = (billId: string, locationId: string) => places.here.has(locationId) || claimed.has(billId);
 		const stock = defaultStockLocation(places.all);
 		const [entries, expenseBills, branches] = await Promise.all([
 			this.entries.postedBetween(from, to),
 			this.expenseBills.list({ status: 'posted', from, to }),
 			this.receivedBranchInvoices(gstRegistrationId, from, to),
 		]);
-		const expense: BooksBill[] = expenseBills
-			.filter(
-				(b) =>
-					places.here.has(b.locationId) &&
-					!!b.supplierGstin &&
-					b.cgstINR + b.sgstINR + b.igstINR + b.blockedTaxINR > 0,
-			)
-			.map((b) => {
-				const blocked = b.reverseCharge ? paise(b.blockedTaxINR) : 0;
-				const half = b.interState ? 0 : Math.floor(blocked / 2);
-				return {
-					entryId: b.id,
-					entryNumber: b.number ?? '',
-					supplierGstin: (b.supplierGstin as string).toUpperCase(),
-					supplierName: b.supplierName,
-					billNumber: b.billNumber,
-					billDate: b.billDate,
-					taxable: paise(b.taxableINR),
-					igst: paise(b.igstINR) + (b.interState ? blocked : 0),
-					cgst: paise(b.cgstINR) + (b.interState ? 0 : blocked - half),
-					sgst: paise(b.sgstINR) + half,
-					...(b.reverseCharge ? { reverseCharge: true } : {}),
-				};
-			});
-		const purchases: BooksBill[] = entries
-			.filter((e) => places.here.has(e.locationId ?? stock ?? '') && e.itcClaimable && !!e.supplierGstin)
-			.map((e) => ({
-				entryId: e.id,
-				entryNumber: e.number ?? '',
-				supplierGstin: (e.supplierGstin as string).toUpperCase(),
-				supplierName: e.supplierName,
-				billNumber: e.billNumber,
-				billDate: e.billDate,
-				taxable: paise(e.totals.taxableINR),
-				igst: paise(e.totals.igstINR),
-				cgst: paise(e.totals.cgstINR),
-				sgst: paise(e.totals.sgstINR),
-			}))
-			.filter((b) => b.igst + b.cgst + b.sgst > 0);
+		const purchases = entries
+			.filter((e) => ours(e.id, e.locationId ?? stock ?? ''))
+			.flatMap((e) => purchaseBill(e) ?? []);
+		const expense = expenseBills.filter((b) => ours(b.id, b.locationId)).flatMap((b) => expenseBill(b) ?? []);
 		const received = branches.filter((b) => b.receivedOn <= to).map((b) => b.bill);
 		return [...purchases, ...expense, ...received];
 	}
@@ -199,19 +189,21 @@ export class Gstr2bService {
 	 * The month's match, worked out from every 2B imported up to it (core `match2b`): the bills it may still claim under
 	 * s.16(4) — read from RS-GST by the supplier's invoice date, the GSTIN's scheme (a quarterly filer's last return is
 	 * the July–September quarter) and its GSTR-9 of the bill's year if filed earlier (audit 2 C-07) — less those an
-	 * earlier month's 2B claimed; amendments against what earlier months took; supplier notes with the bill each is on.
+	 * earlier return claimed; amendments against what earlier returns took; supplier notes with the bill each is on.
+	 * `working` leaves the month's own return out, to work it out; without it the month shows what its return counted.
 	 */
-	private async match(gstRegistrationId: string, month: string): Promise<MonthMatch> {
+	private async match(gstRegistrationId: string, month: string, working = false): Promise<MonthMatch> {
 		const to = monthEnd(month);
-		const [registration, law, rules, filings, imports, late] = await Promise.all([
+		const [registration, law, rules, filings, imports, credits] = await Promise.all([
 			this.company.getRegistration(gstRegistrationId),
 			gstLaw(this.templates),
 			gstReturnRules(this.templates),
 			this.filings.list(),
 			this.imports.listForRegistration(gstRegistrationId),
-			this.lateClaimsOf(gstRegistrationId),
+			this.credits.of(gstRegistrationId),
 		]);
-		const from = oldestOpenYearStart(to, law);
+		const returns = working ? credits.filter(({ months }) => !months.includes(month)) : credits;
+		const from = billsReadFrom(returns, to, law);
 		const annual = annualFiledOn(filings, gstRegistrationId, law);
 		const claimable = (billDate: string, at: string) =>
 			claimableIn(at, schemeOn(registration, at), billClaimEndsOn(billDate, law, annual));
@@ -220,19 +212,21 @@ export class Gstr2bService {
 			doc.lines.filter((l) => l.kind !== 'invoice').map((l) => l.supplierGstin),
 		);
 		const [bills, pairs] = await Promise.all([
-			this.billsUpTo(gstRegistrationId, from, to),
+			this.billsUpTo(gstRegistrationId, from, to, returns),
 			this.notePairs(withNotes, from, to),
 		]);
-		const matched = match2b({
-			month,
-			imports: upTo,
-			bills,
-			claimable,
-			late,
-			noteBill: new Map([...pairs].map(([key, pair]) => [key, pair.entryId])),
-			law,
-			rules,
-		});
+		const settle = (unpaid?: ReadonlyMap<string, Rule37Bill>) =>
+			match2b({
+				month,
+				imports: upTo,
+				bills,
+				claimable,
+				returns,
+				unpaid,
+				noteBill: new Map([...pairs].map(([key, pair]) => [key, pair.entryId])),
+				law,
+				rules,
+			});
 		return {
 			doc: upTo.find((doc) => doc.month === month) ?? null,
 			bills,
@@ -240,7 +234,36 @@ export class Gstr2bService {
 			pairs,
 			rules,
 			registration,
-			matched,
+			returns,
+			from,
+			upTo,
+			law,
+			settle,
+			matched: settle(),
+		};
+	}
+
+	/**
+	 * The month as its GSTR-3B is worked out, from what the returns before it claimed. `settle` gives the month's credit
+	 * list once the caller has the payments of the bills whose credit stands (rule 37).
+	 */
+	async working(gstRegistrationId: string, month: string): Promise<WorkingMonth> {
+		const { doc, from, upTo, law, claimable, matched, settle } = await this.match(gstRegistrationId, month, true);
+		const listed = new Set(
+			upTo.flatMap((one) =>
+				one.lines
+					.filter((l) => l.kind === 'invoice')
+					.map((l) => billMatchKey(l.supplierGstin, l.number, l.date, law)),
+			),
+		);
+		return {
+			doc,
+			from,
+			claimable: (billDate) => claimable(billDate, month),
+			in2b: (...bill) => listed.has(billMatchKey(...bill, law)),
+			standing: matched.standing,
+			held: matched.held,
+			settle,
 		};
 	}
 
@@ -263,41 +286,27 @@ export class Gstr2bService {
 		if (!registration) return [];
 		const bills: { bill: BooksBill; receivedOn: string }[] = [];
 		for (const transfer of await this.transfers.branchInvoicesTo(registration.gstin, from, to)) {
-			const receipt = transfer.timeline.find((s) => s.status === 'received' || s.status === 'received_short');
-			if (!receipt) continue;
-			const invoice = transfer.branchInvoice;
-			const cost = paise(transfer.valueINR);
-			const arrived = cost - paise(transfer.shortValueINR);
-			const share = (inr: number) => (cost ? Math.round((paise(inr) * arrived) / cost) : 0);
-			bills.push({
-				bill: {
-					entryId: transfer.id,
-					entryNumber: transfer.number,
-					supplierGstin: invoice.fromGstin.toUpperCase(),
-					// Two registrations of one PAN carry one legal name.
-					supplierName: registration.legalName,
-					billNumber: invoice.number,
-					billDate: invoice.date,
-					taxable: paise(invoice.taxableINR),
-					igst: share(invoice.igstINR),
-					cgst: share(invoice.cgstINR),
-					sgst: share(invoice.sgstINR),
-				},
-				receivedOn: istDay(receipt.at),
-			});
+			const received = branchInvoiceBill(transfer, registration.legalName);
+			if (received) bills.push(received);
 		}
 		return bills;
 	}
 
 	/**
-	 * The month's rows (every result) and the import they come from. A supplier's note carries the bill our books tie it
-	 * to, our own note to the supplier it settled, and the credit claimed on that bill before the month (audit C-15), so
-	 * a note on a bill never claimed is seen as one.
+	 * The month's rows (every result), the import they come from and the credit they give. A supplier's note carries the
+	 * bill our books tie it to, our own note to the supplier it settled, and the credit claimed on that bill before the
+	 * month (audit C-15), so a note on a bill never claimed is seen as one. A month with an approved return of its own
+	 * gives what that return claimed, also on a bill cancelled since.
 	 */
-	async rows(gstRegistrationId: string, month: string): Promise<{ doc: Gstr2bImport | null; rows: Gstr2bRow[] }> {
-		const { doc, pairs, matched } = await this.match(gstRegistrationId, month);
+	async rows(
+		gstRegistrationId: string,
+		month: string,
+	): Promise<{ doc: Gstr2bImport | null; rows: Gstr2bRow[]; claim: TaxHeads }> {
+		const { doc, pairs, returns, matched } = await this.match(gstRegistrationId, month);
+		const own = returns.find(({ months }) => months.length === 1 && months[0] === month);
 		return {
 			doc,
+			claim: own ? creditTotals(own.credit).from2b : claimFrom2b(matched.rows),
 			rows: matched.rows.map((row) => {
 				const pair =
 					row.kind === 'invoice' ? undefined : pairs.get(noteNumberKey(row.supplierGstin, row.number));
@@ -309,62 +318,33 @@ export class Gstr2bService {
 	}
 
 	/**
-	 * Audit C-15: the bill each supplier's note is on (core `noteNumberKey` → the pair): by our note to the supplier it
-	 * settled (its settlement names the supplier's note), or by the credit notes recorded on an expense bill. Only
-	 * suppliers with a note in the 2Bs read are looked at.
+	 * Audit C-15: the bill each supplier's note is on (core `supplierNotePairs`). Only suppliers with a note in the 2Bs
+	 * read are looked at.
 	 */
-	private async notePairs(gstins: readonly string[], from: string, to: string): Promise<Map<string, NotePair>> {
+	private async notePairs(
+		gstins: readonly string[],
+		from: string,
+		to: string,
+	): Promise<Map<string, SupplierNotePair>> {
 		const suppliers = new Set(gstins.map((gstin) => gstin.toUpperCase()));
-		const pairs = new Map<string, NotePair>();
-		if (!suppliers.size) return pairs;
+		if (!suppliers.size) return new Map();
+		const theirs = <T extends { supplierGstin?: string | null }>(bills: readonly T[]) =>
+			bills.filter((bill) => suppliers.has((bill.supplierGstin ?? '').toUpperCase()));
 		const [entries, expenseBills] = await Promise.all([
-			this.entries.postedBetween(from, to),
-			this.expenseBills.list({ status: 'posted', from, to }),
+			this.entries.postedBetween(from, to).then(theirs),
+			this.expenseBills.list({ status: 'posted', from, to }).then(theirs),
 		]);
-		const theirs = new Map(
-			entries.flatMap((e) =>
-				e.supplierGstin && suppliers.has(e.supplierGstin.toUpperCase())
-					? [[e.id, { ...e, supplierGstin: e.supplierGstin }]]
-					: [],
-			),
-		);
-		// Our notes to the supplier, read once per supplier (audit R P9), each tied back to its bill.
-		for (const supplierId of new Set([...theirs.values()].map((e) => e.supplierId)))
-			for (const ret of await this.returns.forSupplier(supplierId)) {
-				const e = theirs.get(ret.purchaseEntryId);
-				if (!e) continue;
-				for (const settled of ret.settlements)
-					if (settled.how === 'credit_note' && settled.reference)
-						pairs.set(noteNumberKey(e.supplierGstin, settled.reference), {
-							billNumber: e.billNumber,
-							entryId: e.id,
-							entryNumber: e.number ?? '',
-							ourNote: ret.number,
-						});
-			}
-		for (const b of expenseBills)
-			if (b.supplierGstin && suppliers.has(b.supplierGstin.toUpperCase()))
-				for (const credit of b.creditNotes ?? [])
-					pairs.set(noteNumberKey(b.supplierGstin, credit.number), {
-						billNumber: b.billNumber,
-						entryId: b.id,
-						entryNumber: b.number ?? '',
-						ourNote: null,
-					});
-		return pairs;
-	}
-
-	/** A-21: the bills of a GSTIN's locations whose credit is claimed by their own late-claim voucher, with that credit. */
-	private async lateClaimsOf(gstRegistrationId: string): Promise<Map<string, TaxHeads>> {
-		if (!this.lateClaims) return new Map();
-		const { here } = await this.places.under(gstRegistrationId);
-		return new Map((await this.lateClaims.at(here)).map((claim) => [claim.billId, claim.tax]));
+		// Our notes to the supplier, read once per supplier (audit R P9).
+		const returns: PurchaseReturn[] = [];
+		for (const supplierId of new Set(entries.map((e) => e.supplierId)))
+			returns.push(...(await this.returns.forSupplier(supplierId)));
+		return supplierNotePairs(entries, returns, expenseBills);
 	}
 
 	/** G5: the month's 2B against our bills, one chip at a time, with the credit 3B may claim. */
 	async view(query: Gstr2bQuery): Promise<Gstr2bView> {
 		const registration = await this.registration(query.gstRegistrationId);
-		const [{ doc, rows }, locked] = await Promise.all([
+		const [{ doc, rows, claim }, locked] = await Promise.all([
 			this.rows(registration.id, query.month),
 			this.locked(registration.id, query.month),
 		]);
@@ -378,7 +358,7 @@ export class Gstr2bService {
 			notRead: doc?.notRead ?? [],
 			counts: countResults(rows),
 			rows: query.chip === 'all' ? rows : rows.filter((r) => r.result === query.chip),
-			claim: claimFrom2b(rows),
+			claim,
 			locked,
 			version: doc?.version ?? 0,
 		};

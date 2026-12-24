@@ -114,7 +114,7 @@ Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
 GSTR-3B takes its sales from the filed GSTR-1 and its credit from the accepted lines of GSTR-2B. The month's GSTR-1 must be marked filed first.
 
 1. On the calendar find the month's **GSTR-3B** row and press **Prepare from the books**. On a GSTIN's first GSTR-3B in the app, press **Record it** on the card **Credit it starts from** and copy the electronic credit ledger's balance after the last return filed outside the app from the portal; the return is prepared again from it.
-2. Read the tables. Each row says where its figure **Comes from** and whether it **Can change here**. The link **GSTR-2B accepted lines** on the credit row opens the input credit check.
+2. Read the tables. Each row says where its figure **Comes from** and whether it **Can change here**. The link **GSTR-2B accepted lines** on the credit row opens the input credit check. Two lists may follow. **Credit taken back or claimed again, by bill** names each bill that was not paid in time, was paid since, or was cancelled or changed after a return claimed it. **Credit this return does not claim** names the bills booked late that no GSTR-2B shows yet: ask the supplier, and a later return claims them.
 3. To change a figure that allows it, press **Change** on its row, type the amounts and the **Reason (kept with the return)**, and press **Save and prepare again**. Credit taken back (4B) and credit claimed again (4D(1)) also ask why it is or was taken back, which decides its row. The interest in 5.1 is a suggestion: its **Change** says how it was counted. Your changes are listed under **Changes made here** and can be removed while the return is open.
 4. Read the **Set-off (CGST Act s.49)** table: output tax, the credit used against it, the amount **To pay in cash**, reverse charge (always paid in cash) and the **Credit carried forward**.
 5. Press **Send for approval**. The status becomes **Waiting for the CA**.
@@ -138,7 +138,7 @@ A month with nothing to set off and nothing to pay has no set-off to post; the r
 | GSTR-6          | Purchases                        |
 | PMT-06, GSTR-4  | Nothing                          |
 
-A quarterly return locks all three months of its quarter. Nobody reopens these parts, the Administrator included: a correction goes into an open period. A document that arrives late for a filed month is handled by the software in one of two ways: its input tax waits in **GST input awaiting claim** and moves to the first month whose return is open, or the whole entry posts on the first open day with its true date in the narration.
+A quarterly return locks all three months of its quarter. Nobody reopens these parts, the Administrator included: a correction goes into an open period. A document that arrives late for a filed month is handled by the software in one of two ways: its input tax waits in **GST input awaiting claim** and moves to the first month whose return is open, where a GSTR-3B claims it once a GSTR-2B shows the bill, or the whole entry posts on the first open day with its true date in the narration.
 
 ## Other kinds of filer
 

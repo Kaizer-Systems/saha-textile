@@ -80,6 +80,8 @@ const books = (rcmIgst = 0) => ({
 	reversedInBooks: ZERO,
 	rule37: ZERO,
 	reclaimed: ZERO,
+	credit: [],
+	waiting: [],
 });
 
 const draft = (registrationId: string, returnType: string, month: string, over: Partial<GstReturnDraft> = {}) =>

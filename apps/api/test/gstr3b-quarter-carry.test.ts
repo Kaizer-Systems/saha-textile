@@ -41,7 +41,12 @@ const june = {
 } as unknown as GstReturnDraft;
 
 /** Audit V-04: table 5.1's interest runs to the quarter's GSTR-3B due date, at RS-GST's rate, read with the carry. */
-const rules = { returnRules: expect.any(Array), toReclaim: heads(0), opening: null };
+const rules = {
+	returnRules: expect.any(Array),
+	toReclaim: heads(0),
+	opening: null,
+	earlierWithoutFigures: null,
+};
 const interest = { returnDueOn: expect.any(String), law: expect.any(Array) };
 
 function build(earlier: GstReturnDraft[], openingMonth: string | null, cash = heads(0)) {

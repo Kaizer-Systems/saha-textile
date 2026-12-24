@@ -1,5 +1,11 @@
 import { ExpenseBill, PaymentVoucher } from '@saha-textile/contracts';
-import { GST_LAW, LAW_YEARS, locationsUnder, normalizeBillNumber, rule37 } from '@saha-textile/core-domain';
+import {
+	GST_LAW,
+	LAW_YEARS,
+	locationsUnder,
+	normalizeBillNumber,
+	type CreditByReturn,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr2bService } from '../src/gst/gstr2b.service';
@@ -225,6 +231,10 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 								supplierGstin: '19AAACK1234A1Z5',
 								number: 'KR/eb_seen',
 								date: '2026-10-05',
+								taxable: 20_000_00,
+								igst: 3_600_00,
+								cgst: 0,
+								sgst: 0,
 								itcAvailable: true,
 							},
 							{
@@ -233,6 +243,10 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 								supplierGstin: '19AAACK1234A1Z5',
 								number: 'KR/eb_note',
 								date: '2026-10-05',
+								taxable: 20_000_00,
+								igst: 3_600_00,
+								cgst: 0,
+								sgst: 0,
 								itcAvailable: true,
 							},
 						],
@@ -247,6 +261,10 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 								supplierGstin: '19AAACK1234A1Z5',
 								number: 'KR/eb_due',
 								date: '2026-10-05',
+								taxable: 20_000_00,
+								igst: 3_600_00,
+								cgst: 0,
+								sgst: 0,
 								itcAvailable: true,
 							},
 						],
@@ -262,6 +280,7 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 			{ branchInvoicesTo: async () => [] } as never,
 			{ forSupplier: async () => [] } as never,
 			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
+			{ of: async () => [] },
 		);
 		return { service, expenseBills, entries };
 	}
@@ -305,17 +324,30 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30');
 		const nowhere = twoB(BILLS);
 		expect(await nowhere.service.booksBills('reg_dl', '2026-11')).toEqual([]);
-		expect(nowhere.expenseBills.list).not.toHaveBeenCalled();
+		// Read once, for the bills the supplier's notes are on; never as this GSTIN's own.
+		expect(nowhere.expenseBills.list).toHaveBeenCalledTimes(1);
 	});
 });
 
 describe('rule 37 over expense bills (EB2)', () => {
 	/** December 2026: bills from 10 May reach 180 days on 6 November. */
-	function inputs(bills: ExpenseBill[], vouchers: PaymentVoucher[]) {
+	function inputs(bills: ExpenseBill[], vouchers: PaymentVoucher[], returns: CreditByReturn[]) {
 		const entries = { postedBetween: vi.fn(async () => []) };
 		const forDocument = vi.fn(async (_kind: string, id: string) => (id === 'eb_due' ? vouchers : []));
 		const service = new Gstr3bInputs(
-			{ rows: async () => ({ doc: null, rows: [] }) } as never,
+			new Gstr2bService(
+				{ listForRegistration: async () => [] } as never,
+				{ getRegistration: async () => null } as never,
+				entries as never,
+				placesOf(LOCATIONS) as never,
+				{ list: async () => [] } as never,
+				{} as never,
+				store(bills) as never,
+				{ branchInvoicesTo: async () => [] } as never,
+				{ forSupplier: async () => [] } as never,
+				{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
+				{ of: async () => returns },
+			),
 			{ issuedForGstin: async () => [] } as never,
 			{ chart: async () => ({ groups: [], ledgers: [] }), listVouchers: vi.fn() } as never,
 			placesOf(LOCATIONS) as never,
@@ -338,27 +370,28 @@ describe('rule 37 over expense bills (EB2)', () => {
 				bill('eb_recent', { billDate: '2026-11-01' }),
 			],
 			[voucher('pv_1', 5_000, '2026-06-01'), voucher('pv_2', 10_000, '2026-07-01', 'cancelled')],
-		);
-		const books = await service.collect('reg_mh', '2026-12');
-		const expected = rule37(
 			[
 				{
-					entryId: 'eb_due',
-					billDate: '2026-05-10',
-					totalPaise: 23_600_00,
-					creditedPaise: 0,
-					tax: { igst: 3_600_00, cgst: 0, sgst: 0 },
-					// The cancelled voucher paid nothing.
-					payments: [{ paidOn: '2026-06-01', paise: 5_000_00 }],
-					// RS-GST's 180 days from 10 May 2026.
-					dueOn: '2026-11-06',
+					months: ['2026-05'],
+					credit: [
+						{
+							why: 'claimed',
+							supplierGstin: '19AAACK1234A1Z5',
+							supplierName: 'Kolkata Rentals',
+							number: 'KR/eb_due',
+							date: '2026-05-10',
+							billId: 'eb_due',
+							tax: { igst: 3_600_00, cgst: 0, sgst: 0 },
+						},
+					],
 				},
 			],
-			'2026-12',
 		);
-		expect(books.rule37).toEqual(expected.reversed);
-		expect(books.rule37.igst).toBeGreaterThan(0);
-		expect(books.reclaimed).toEqual(expected.reclaimed);
+		const books = await service.collect('reg_mh', '2026-12');
+		// ₹18,600 of ₹23,600 unpaid on 6 November (RS-GST's 180 days from 10 May): that part of the ₹3,600 claimed. The
+		// cancelled voucher paid nothing, and the bill never claimed gives nothing back.
+		expect(books.rule37).toEqual({ igst: 2_837_29, cgst: 0, sgst: 0 });
+		expect(books.reclaimed).toEqual({ igst: 0, cgst: 0, sgst: 0 });
 		expect(forDocument.mock.calls).toEqual([['expenseBill', 'eb_due']]);
 		// Purchases are read as far back as credit may still be claimed (2025-26's ended on 30 November 2026), and none
 		// came in at a Maharashtra location.

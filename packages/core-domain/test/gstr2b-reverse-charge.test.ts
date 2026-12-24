@@ -62,11 +62,11 @@ describe('a reverse-charge bill in the 2B match', () => {
 		['not marked, and no tax on it', line({ ...NIL, reverseCharge: false }), 'different'],
 	] as const)('%s: found, marked, and nothing claimed whatever is recorded for it', (_what, one, result) => {
 		for (const decisions of [{}, { [one.key]: 'accept' as const }, { [one.key]: 'pending' as const }]) {
-			const { rows, claimedIn } = june([one], [ours()], decisions);
+			const { rows, credit } = june([one], [ours()], decisions);
 			expect(rows).toHaveLength(1);
 			expect(rows[0]).toMatchObject({ entryId: 'eb_1', result, reverseCharge: true });
 			expect(claimFrom2b(rows)).toEqual(NIL);
-			expect(claimedIn.size).toBe(0);
+			expect(credit).toEqual([]);
 		}
 	});
 

@@ -26,6 +26,7 @@ import {
 	inputTaxReversalPosting,
 	firstOpenGstMonth,
 	istDay,
+	lapsedCreditKey,
 	lastDayOfMonth,
 	orderAdvanceKeys,
 	purchaseEntryPosting,
@@ -386,19 +387,20 @@ export class BooksPostingService {
 		);
 	}
 
-	/** A posted entry voided: its posting reversed, dated the day it is voided. */
+	/**
+	 * A posted entry voided: its posting reversed, dated the day it is voided. Its credit already written off as
+	 * time-barred (s.16(4)) went out once by that journal, and goes out again with the entry: the write-off is reversed
+	 * too.
+	 */
 	async purchaseEntryVoided(entry: PurchaseEntry, context: TransactionContext, by: string | null) {
 		if (!(await this.templates.booksSetUp())) return null;
-		return this.reverse(
-			`purchaseEntry:${entry.id}`,
-			{
-				date: istDay(entry.voidedAt ?? new Date()),
-				narration: `Purchase entry ${entry.number} voided`,
-				key: `purchaseEntry:${entry.id}:void`,
-			},
-			context,
-			by,
-		);
+		const at = {
+			date: istDay(entry.voidedAt ?? new Date()),
+			narration: `Purchase entry ${entry.number} voided`,
+		};
+		const writeOff = lapsedCreditKey('purchase', entry.id);
+		await this.reverse(writeOff, { ...at, key: `${writeOff}:void` }, context, by);
+		return this.reverse(`purchaseEntry:${entry.id}`, { ...at, key: `purchaseEntry:${entry.id}:void` }, context, by);
 	}
 
 	/** A supplier paid: their account against the cash the payment names, or what "Where money lands" sets. */

@@ -457,6 +457,34 @@ describe('changing a GSTR-3B table (G6 “Can change here”)', () => {
 		expect(fresh.notifier.showSuccess).toHaveBeenLastCalledWith('gst_done_prepared');
 	});
 
+	it('lists each bill whose credit goes back or comes back, and the credit it does not claim', async () => {
+		const tax = (igst: number) => ({ igst, cgst: 0, sgst: 0 });
+		const row = { supplierGstin: 'G', supplierName: 'Rang Mahal', date: '2026-09-01', billId: 'pe_1' };
+		const { fixture } = await gstr3b({
+			credit: [
+				{ ...row, why: 'claimed', number: 'RM/1', tax: tax(500) },
+				{ ...row, why: 'changed', number: 'RM/2', tax: tax(-18_000) },
+				{ ...row, why: 'paid', number: 'RM/3', tax: tax(900) },
+			],
+			waiting: [
+				{ ...row, why: 'late_bill_not_in_2b', number: 'RM/4', tax: tax(700) },
+				{ why: 'credit_not_as_filed', supplierName: '', number: '', billId: null, tax: tax(-100) },
+			],
+		});
+		const lines = (id: string) =>
+			all(fixture, `#${id} li`).map((li) => li.textContent?.replace(/\s+/g, ' ').trim());
+		expect(lines('gst_credit_moves')).toEqual([
+			'Rang Mahal · RM/2 · IGST ₹180.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_credit_why_changed',
+			'Rang Mahal · RM/3 · IGST ₹9.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_credit_why_paid',
+		]);
+		expect(lines('gst_credit_waiting')).toEqual([
+			'Rang Mahal · RM/4 · IGST ₹7.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_late_bill_not_in_2b',
+			'IGST −₹1.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_credit_not_as_filed',
+		]);
+		const plain = await gstr3b();
+		expect(all(plain.fixture, '#gst_credit_moves, #gst_credit_waiting')).toHaveLength(0);
+	});
+
 	it('removes one change and prepares the return again without it', async () => {
 		const { fixture, calls } = await gstr3b();
 		(all(fixture, 'button[title="gstr3b_remove_change"]')[0] as HTMLButtonElement).click();

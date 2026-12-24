@@ -60,7 +60,9 @@ form marks every line Blocked. The bill keeps the supplier's name and GSTIN as t
 - **Cancel** (`POST /admin/expense-bills/:id/cancel` with a reason, `accounts.post`): a draft is cancelled as it
   stands; a posted bill by posting the opposite of its voucher on the day it is cancelled, as a voided purchase entry
   is. The number is kept and never reused. A bill with payments can't be cancelled (`expense_bill_paid`): cancel its
-  payment vouchers first.
+  payment vouchers first. When a GSTR-3B already claimed the bill's credit, the question names the return and the tax
+  the next one gives back ([What a return claimed on each bill](./gst-returns.md#what-a-return-claimed-on-each-bill)). A
+  bill whose credit was written off as time-barred takes that write-off back with it.
 
 The list's filters (supplier, status, from and to), a draft's edit with its version, and the reason for a cancel (3 to 300
 characters) are the shared contracts `ExpenseBillListQuery`, `ExpenseBillEditRequest` and `ExpenseBillCancelRequest`.
@@ -185,7 +187,7 @@ input tax go down at the billed location, and Sundry creditors is debited. The b
 and `creditedINR` lowers what is owed everywhere (the supplier page, unpaid bills, Pay). On a paid bill the supplier
 then owes us. A bill with a credit note can't be cancelled. A credit note on a recharge line, or cancelling a recharge bill, is refused when it would take back more of Prepaid expenses than the supplier's uses leave (`expense_bill_prepaid_used`); what is still prepaid counts their credit notes. GSTR-3B takes the credit back through 2B's credit note row.
 
-A posted bill booked late says so under its title: the day its entry is dated when its own month was shut, and the month of the return its input tax is claimed in when its month's return was already filed (`ExpenseBillRead.booked`, read from the bill's vouchers each time and never stored).
+A posted bill booked late says so under its title: the day its entry is dated when its own month was shut, and the month its input tax is in the books from when its month's return was already filed; a GSTR-3B claims it once a GSTR-2B shows the bill (`ExpenseBillRead.booked`, read from the bill's vouchers each time and never stored).
 
 **Undo** beside a credit note (`POST /admin/expense-bills/:id/credit-notes/:noteId/undo`, `accounts.edit`, over the bill's version) is for a note recorded wrongly. Its entry is turned round and the note moves from `creditNotes` to `creditNotesUndone` with its mark, so nothing that reads the bill's notes counts it: what is owed, the 2B match, the returns, prepaid use. It is refused once the note's month's GST return is filed (`undo_gst_filed`): the supplier's next note or bill corrects it.
 

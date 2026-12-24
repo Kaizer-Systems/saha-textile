@@ -12,7 +12,6 @@ import {
 	type Gstr2bMonth,
 	type TaxHeads,
 } from '../src/gst/gstr2b-rules';
-import { claimMonths } from '../src/gst/lapsed-credit';
 import { GST_LAW, GST_RETURN_RULES, LAW_YEARS } from '../src/templates/law-packs';
 
 /**
@@ -132,7 +131,6 @@ describe('a bill kept pending, then claimed (C-15)', () => {
 			match2b({ month: m, imports, bills: [bill('pe_1', 'B1', 250)], law: LAW, rules: RULES, claimable }).rows;
 		expect(at('2026-05')).toMatchObject([{ key: inv('B1'), fromMonth: '2026-04', action: 'pending' }]);
 		expect(at('2026-05', () => false)).toEqual([]);
-		expect(claimMonths(imports, [bill('pe_1', 'B1', 250)], LAW)).toEqual(new Map());
 	});
 });
 
@@ -171,16 +169,6 @@ describe('an amended bill (C4-1.04)', () => {
 		];
 		const over = { claimable: (_day: string, m: string) => m === '2026-04' };
 		expect(claims(up, [bill('pe_1', 'B1', 250)], over)).toEqual([200, 0]);
-	});
-
-	it('counts against the claim voucher of a bill booked late, whose own line adds nothing', () => {
-		const months = [
-			month('2026-04', [line('B1', 250)]),
-			month('2026-05', [amended('B1', 'B1', 200)]),
-			month('2026-06', [amended('B1', 'B1', 250)]),
-		];
-		const late = new Map([['pe_1', tax(250)]]);
-		expect(claims(months, [bill('pe_1', 'B1', 250)], { late })).toEqual([0, -50, 50]);
 	});
 
 	it('takes back the amount stated on the portal, from the October 2025 period on', () => {

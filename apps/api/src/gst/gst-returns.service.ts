@@ -32,7 +32,9 @@ import {
 	TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	billCreditFiled,
 	cmp08FiledOutside,
+	creditNotAsFiled,
 	dueFromRules,
 	filingHeldBy,
 	gstRatesOn,
@@ -77,7 +79,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { AssetSales } from './asset-sales';
 import { gstLaw, gstReturnRules, hsnRates } from './gst-law-entries';
-import { cashOnly, GstSchemesService, type SchemeWork } from './gst-schemes.service';
+import { cashOnly, GstSchemesService, quarterCredit, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
 import { IssuedPapers } from './issued-papers';
@@ -134,7 +136,7 @@ export class GstReturnsService {
 		@Inject(GstSchemesService)
 		private readonly schemes: Pick<
 			GstSchemesService,
-			'work' | 'quarterGstr1' | 'quarterGstr3b' | 'quarterDeposits' | 'compositionRate'
+			'work' | 'quarterGstr1' | 'quarterGstr3b' | 'quarterMonths' | 'quarterDeposits' | 'compositionRate'
 		>,
 		/** REQUEST-37: branch invoices of stock sent to another GSTIN of the company, B2B supplies in GSTR-1. */
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesFrom'>,
@@ -322,6 +324,8 @@ export class GstReturnsService {
 				adjustments: write.adjustments,
 				...carry,
 			}),
+			credit: books.credit,
+			waiting: books.waiting,
 			deposited: null,
 		};
 	}
@@ -394,6 +398,8 @@ export class GstReturnsService {
 				setOff: { ...r.setOff, reverseChargeCash: r.reverseChargeCash, deposited: r.deposited },
 				inward6a: null,
 				isdShares: null,
+				credit: r.credit,
+				waiting: r.waiting,
 			};
 		}
 		if (write.returnType === 'GSTR-1') {
@@ -445,6 +451,7 @@ export class GstReturnsService {
 			challanVoucherId: null,
 			inward6a: result.inward6a,
 			isdShares: result.isdShares,
+			...(result.credit ? { credit: result.credit, waiting: result.waiting ?? [] } : {}),
 			...this.keptRuns(existing),
 			version: existing?.version ?? 0,
 		};
@@ -506,6 +513,9 @@ export class GstReturnsService {
 	 * starts from the credit it left, its set-off can be posted and the year counts it; it is then marked filed with its
 	 * ARN like any other. In period order, for a period that is over. A GSTR-3B whose credit, cash and tax don't add up
 	 * is refused: those are not the figures filed. A draft worked out here is replaced; an approved one never is.
+	 *
+	 * Which bills a GSTR-3B's credit came from is worked out from its 2B, which must be imported first when it claimed any,
+	 * or the next return would claim them once more; a difference from the credit filed is listed on the return.
 	 */
 	async filedOutside(
 		write: GstReturnFiledOutside,
@@ -561,7 +571,7 @@ export class GstReturnsService {
 		registration: GstRegistration,
 		month: string,
 		filed: GstReturnFiledOutside['filed'],
-	): Promise<Pick<GstReturnDraft, 'summary' | 'portal' | 'setOff'>> {
+	): Promise<Pick<GstReturnDraft, 'summary' | 'portal' | 'setOff' | 'credit' | 'waiting'>> {
 		if (filed.returnType === 'GSTR-1') {
 			const worked = await this.gstr1For(registration, month);
 			const { summary, portal } = gstr1FiledOutside(
@@ -596,7 +606,21 @@ export class GstReturnsService {
 			throw new BadRequestException(
 				accountsRefusal(`gst_filed_${worked.problem}`, { used: worked.used, paid: worked.paid }),
 			);
+		const months = quarterly
+			? await this.schemes.quarterMonths(registration.id, month)
+			: [await this.inputs.collect(registration.id, month)];
+		const fromBills = billCreditFiled(
+			filed,
+			months.map((one) => one.isdCredit ?? none),
+		);
+		if (fromBills.claimed && months.some((one) => !one.twoBImported)) throw refuse('gst_filed_2b_first');
+		const { credit, waiting } = quarterCredit(months);
+		const differs = creditNotAsFiled(fromBills.net, credit);
 		return {
+			credit,
+			waiting: differs
+				? [{ why: 'credit_not_as_filed', supplierName: '', number: '', billId: null, tax: differs }, ...waiting]
+				: waiting,
 			summary: worked.summary,
 			portal: worked.portal,
 			setOff: {

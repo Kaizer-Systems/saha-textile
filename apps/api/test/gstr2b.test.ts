@@ -1,7 +1,13 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Gstr2bImport } from '@saha-textile/contracts';
-import { GST_LAW, LAW_YEARS, locationsUnder, normalizeBillNumber } from '@saha-textile/core-domain';
+import {
+	GST_LAW,
+	LAW_YEARS,
+	locationsUnder,
+	normalizeBillNumber,
+	type CreditByReturn,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -208,6 +214,8 @@ function build(
 		expenseBills?: unknown[];
 		returns?: Record<string, unknown[]>;
 		registrations?: Record<string, unknown>;
+		/** What the GSTIN's approved GSTR-3Bs claimed. */
+		credits?: CreditByReturn[];
 	} = {},
 ) {
 	const store = new Map((options.imports ?? [october]).map((doc) => [`${doc.gstRegistrationId}|${doc.month}`, doc]));
@@ -248,6 +256,7 @@ function build(
 				),
 		} as never,
 		{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
+		{ of: async () => options.credits ?? [] },
 	);
 	return { service, imports, entries, store, transfers };
 }

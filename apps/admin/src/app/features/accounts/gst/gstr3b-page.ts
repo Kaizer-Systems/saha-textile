@@ -38,6 +38,7 @@ import { signedPaise } from './typed-amount';
 
 import type {
 	GstOpeningCredit,
+	GstReturnCredit,
 	GstReturnDraft,
 	GstSetOff,
 	GstTaxHeads,
@@ -258,6 +259,16 @@ export class Gstr3bPage {
 		this.changeGround.set(String(event.value ?? ''));
 	}
 
+	/** Credit the return takes back or claims again on bills an earlier one claimed; 2B's own claims are on its page. */
+	creditMoves(draft: GstReturnDraft): GstReturnCredit[] {
+		return (draft.credit ?? [])
+			.filter(({ why }) => why === 'changed' || why === 'unpaid' || why === 'paid')
+			.map((one) => ({
+				...one,
+				tax: { igst: Math.abs(one.tax.igst), cgst: Math.abs(one.tax.cgst), sgst: Math.abs(one.tax.sgst) },
+			}));
+	}
+
 	/** Table 5's words: its value by kind. */
 	noGst(draft: GstReturnDraft): { gst: string; nonGst: string } {
 		const { gst, nonGst } = noGstPurchases(draft.portal);
@@ -368,6 +379,11 @@ export class Gstr3bPage {
 	/** "IGST ₹0.00 · CGST ₹7,000.00 · SGST ₹6,500.00". */
 	headsText(t: GstTaxHeads): string {
 		return `IGST ${rupees(t.igst)} · CGST ${rupees(t.cgst)} · SGST ${rupees(t.sgst)}`;
+	}
+
+	/** The same with a minus where a head is below nothing. */
+	signedHeads(t: GstTaxHeads): string {
+		return `IGST ${signedRupees(t.igst / 100)} · CGST ${signedRupees(t.cgst / 100)} · SGST ${signedRupees(t.sgst / 100)}`;
 	}
 
 	hasAny(t: GstTaxHeads | null | undefined): boolean {

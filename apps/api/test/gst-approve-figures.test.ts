@@ -88,6 +88,8 @@ const NO_BOOKS = {
 	reversedInBooks: { igst: 0, cgst: 0, sgst: 0 },
 	rule37: { igst: 0, cgst: 0, sgst: 0 },
 	reclaimed: { igst: 0, cgst: 0, sgst: 0 },
+	credit: [],
+	waiting: [],
 };
 
 function build(options: { filings?: unknown[] } = {}) {

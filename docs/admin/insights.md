@@ -59,21 +59,33 @@ flowchart LR
 - `insights-nightly` first lists every order placed or saved in the last 35 days and every paid order that has no rows at all (written by something other than the app's own stores, such as an import or a back-dated order), then works the list off. It also removes the rows of orders that have been deleted. Both are found with one `$lookup` each, through the `{ grain, dims.orderId }` index.
 - A delivery address that names its State only in words takes the State code its PIN or city gives in the postal-places reference, so "West Bengal" and "WB" count as one State; the words are kept only when nothing else is known. Rows that hold a State in words where its code is known are corrected by **Rebuild the figures**.
 - **Rebuild the figures** in Settings › Insights lists every order and writes its rows again. Figures stay on screen while it runs. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
-- Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question.
+- A piece a stock-out note leaves out of an order is not sold: a line's row holds only the pieces that go, with their share of the money, the coupon and the cost, and a line left out whole has no row.
+- When a customer's first order is cancelled, or an earlier one is paid, the refresh marks their other orders again, so exactly one order is a new customer's.
+- Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question. Money in stock counts what is not on sale in the shop as well; what can run out or be ordered again is only what is on sale. A saree's daily balance starts at its first stock movement, so the days before it came in are never sold-out days.
+- A return counts when its goods are received, a supplier's return on the day the goods have gone back, and a running cost on its own day. A purchase order still a draft is not on order.
 - How an order was paid (`dims.payment`) is its largest received payment, with an online payment named by its gateway. A set-off payment (a refund set against a business account's unpaid invoice) is never counted, because no money came in: an order with no other payment reads On account when it was placed on account, otherwise Not paid.
 
 ### The number dictionary
 
 Each figure is defined once in `core-domain/src/insights/measures.ts` (`measureValue`) and used everywhere:
 
-| Figure                    | Meaning                                                                             |
-| ------------------------- | ----------------------------------------------------------------------------------- |
-| Sales                     | What customers paid for goods after discounts, including GST, less cancelled orders |
-| Orders, pieces, customers | Distinct orders, pieces sold, distinct customers                                    |
-| Average bill              | Sales ÷ orders                                                                      |
-| Margin                    | Sales without GST less the first-in, first-out cost of the pieces                   |
-| Margin %                  | Margin ÷ sales without GST                                                          |
-| Discounts, GST, cost      | The summed parts                                                                    |
+| Figure                    | Meaning                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Sales                     | What customers paid for goods after discounts, including GST, less cancelled orders                                    |
+| Orders, pieces, customers | Distinct orders, pieces sold, customers counted once in the dates (or in each day, week or month of a chart over time) |
+| Average bill              | Sales ÷ orders                                                                                                         |
+| Margin                    | Sales without GST less the first-in, first-out cost of the pieces                                                      |
+| Margin %                  | Margin ÷ sales without GST                                                                                             |
+| Discounts, GST, cost      | The summed parts                                                                                                       |
+
+### Fabric sold by the metre
+
+Stock keeps fabric in tenths of a metre, and an order line does too. A sales row holds two quantities:
+
+- `pieces`: how many were bought. A cut of fabric is one piece and a set's own line is none. Best sellers, orders and the average bill read it.
+- `measured`: pieces, or metres of fabric. Whatever sets sales against stock reads it (days left, when to order again, sell-through, weeks of stock, how steady a seller is), and so do the price band, the discount and the price and volume bridge, which are per piece or per metre.
+
+The repository hands stock, stock on order, goods received and supplier figures over in the same unit, and the screens write metres as metres.
 
 ### Profit, step by step
 
@@ -87,15 +99,32 @@ Each figure is defined once in `core-domain/src/insights/measures.ts` (`measureV
 | Parcels not delivered | Money given back for parcels that came back undelivered or were lost, less what couriers paid for the ones they lost |
 | GST                   | GST on the sales, less the GST inside everything given back                                                          |
 | Cost                  | Cost of the pieces sold, less the cost of pieces that came back to stock or are held as damaged                      |
+| Delivery paid         | Delivery charged to customers, less its GST and what was given back of it                                            |
 | The running of it     | Couriers, payment fees, packing, and the running costs in the books                                                  |
 
 - Every issued credit note counts once, on its own date. Its lines are filtered and grouped by the sale they give back on. A courier's payment counts on the day it was received.
 - A cancelled credit note, and one a debit note undid, counts for nothing.
-- A credit note for pieces cancelled before they left counts for nothing here, because those pieces have left the order's lines and so its sales. The delivery line of a credit note is left out, as delivery charged is left out of sales.
+- A credit note for pieces cancelled before they left counts for nothing here, because those pieces have left the order's lines and so its sales. The delivery line of a credit note is taken off Delivery paid, as delivery charged is left out of sales.
+- With a filter on, couriers, running costs and the gateways' charges are left out, because the books keep them for the whole shop only. PayPal's fees are read from that part's own payments. The card says so, and its last step reads "Left before couriers and running costs".
+- Parcels paid for from petty cash (the Courier and postage head) count with the couriers.
 - Pieces written off keep their cost in the profit: they were bought and are gone.
 - The Returns charts elsewhere count returned lines at their price on the day the return was asked for, so they can differ from this step.
 
-A line's GST is the tax it stored, else the rate it stored, else the rate RS-HSN-RATES gives its HSN (the line's, else the product's) and its price (per piece, per metre of fabric) on the order's day, as installed for the company; with none known no GST is taken out of the line. No rate is fixed in code.
+A line's GST is what its issued tax invoice charges on that line. Issuing or cancelling an invoice lists its order for the next refresh in the same write. Before there is an invoice, `chargesNoGst` (`core-domain/src/insights/sale-tax.ts`) applies the invoice's own rules:
+
+1. A seller under composition charges none.
+2. Goods going abroad, while Settings › Shipping has export on, carry none under a letter of undertaking in force that day. With export off, a sale to a buyer abroad is taxed like any other.
+3. Otherwise it is the tax or the rate the line stored, else the rate RS-HSN-RATES gives for the HSN and the price (per piece, or per metre of fabric) on the order's day, as installed for the company. The HSN is the line's, else the one the piece is sold under: its variant's, its product's, or its main category's. With none known no GST is taken out of the line.
+
+No rate is fixed in code.
+
+### What one order leaves
+
+"What one order leaves behind" on the Deep dive works out an average order from India and one from abroad:
+
+- **Couriers**: what the couriers' posted bills charge for that market's own parcels, over the orders those bills name. When no bill names a parcel, one average stands for both markets and the card says so.
+- **Payment charges**: PayPal's fees from each payment. What the books hold as gateway charges beyond PayPal's is spread over the orders from India.
+- **Delivery paid** is a step of its own, as in "Did we make money?". A person who can't see Accounts is told that the courier and gateway steps are left out.
 
 Money is always rupees. Foreign orders count at the rupee amount the shop received; the currency is a filter. Average bill and margin % are ratios: they are never stacked or drawn as a pie.
 
@@ -122,6 +151,7 @@ Cost, margin and profit also need `stock.cost`; running costs and profit also ne
 - **Kinds, month by month** (Sales tab, under "Sales over time"): every month of the dates picked as a bar, stacked by kind of saree, with the same ₹ · Pieces · Share % switch. Share % draws each kind as its part of that month, so every bar reaches 100%. The eight kinds that sold the most over the dates keep a band of their own, in name order and in the colours "What sells, by kind" gives them; smaller kinds and sales filed under no kind add up to "Other", in grey. Each place in the stack is one series with a fixed id, so on a switch every bar grows or shrinks to its new height, and a kind that leaves (a filter, other dates) takes its band with it. The table view lists the months with a column per kind. It reads one `breakdown` by month split by kind (`measure` sales, or pieces for Pieces); a click on a band filters the page to its kind.
 - **Best sellers race**: **Play month by month** on "Best sellers" (with a one-line hint under the title) steps through the months of the dates picked, from the first with sales to the last, one a second, the month shown below the bars. Each frame is that month's own top ten: bars swap places as the ranking changes, a saree that makes a month's top ten enters, and one that drops out of it leaves. Pause holds it, it stops on the last month, and Back to the chart returns to the ordinary picture. With reduced motion the bars jump without moving. The race reads one `breakdown` by saree split by month, with `perSplit` (each month keeps its own top ten) and `withKind` (each row names the saree's kind, so a bar keeps its kind's colour).
 - **Right-click menu** (`app-ins-menu`): the Media page's menu look under the `ins-` prefix. On a mark it offers opening the saree, showing its orders, filtering the whole page to it, leaving it out, splitting a kind into its types, comparing, another chart shape, the table, adding to a board, copying the number, downloading the picture and a plain-words explanation.
+- **The filter line**: a card the filter bar does not narrow says "The page's filters don't change this card: it counts the whole shop." while a filter is on (`ins_whole_shop`, set on its definition in `widgets.ts`). "What ₹100 of stock earns" says that its margin is from this part of the sales and its stock is each kind's whole stock.
 - **What this shows**: every report card has one grey line under its title (`ins_<id>_what`, English and বাংলা), on the tabs, the Deep dive and boards. Deep dive cards keep their Read it and Act lines below the chart.
 - **Cards**: every report card has an edge (`--ins-grid`), a soft shadow and rounded corners, and the theme's `.card-hover` lifts it under the cursor; a card in full screen stays put.
 - **Notes on Sales over time**: after **Add a note** the button reads "Pinning a note: click a day" and a hint bar says what to do and who will see the note, with Cancel. A click inside the plot picks the day (the frame converts the click's x position on the time axis; a click outside the plot, on the legend or the zoom bar, picks nothing) and the words box takes the cursor.
@@ -212,6 +242,7 @@ Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `ins
 3. Add its definition to `WIDGETS` and, if it belongs on a tab, to `TAB_CARDS`.
 4. Add its words (`ins_<id>_title` plus either `_tells`/`_do` or `_read`/`_act`/`_how`) to both `en.json` and `bn.json`.
 5. Cover the builder, the definition and the route with tests.
+6. Add its expected figures to `apps/api/test/insights-reconcile-replica-set.test.ts`: one hand-worked month of orders, invoices, returns and stock (pieces, metres, a set, a return, an order from abroad, a second place) that every Insights route, chart, report source and the home page are checked against.
 
 ## Limitations
 

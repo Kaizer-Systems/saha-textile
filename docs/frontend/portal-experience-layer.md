@@ -3,7 +3,7 @@ title: Portal experience layer
 description: The developer portal's own interactive layer and its code map.
 status: implemented
 audience: [frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-23'
 source_of_truth:
     - docs/engineering-live-context/owner-decisions-log.mdx
     - docs/engineering-live-context/project-progress.mdx

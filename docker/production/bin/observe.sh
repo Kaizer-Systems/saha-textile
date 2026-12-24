@@ -13,7 +13,8 @@
 #                                                 monitor login (Release Path brief Q9), when it is set up
 #
 # Each prints one JSON document. It reads only: no restart, no exec, no file outside the releases'
-# own record files. The apps' and the edge's log lines are already masked where they are written.
+# own record files. The apps and the edge mask their request lines where they are written; an error
+# line of Nginx's holds the whole address, so every line is masked here again before it is given out.
 set -euo pipefail
 
 ROOT="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}"
@@ -82,6 +83,14 @@ if words[0] == 'containers':
     print(json.dumps({'containers': sorted(out, key=lambda c: (c['service'] or '', c['name']))}))
 
 elif words[0] == 'logs':
+    # The names whose values the edge's request log hides (nginx/edge.conf.template), and the payment link's token.
+    names = ('token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|'
+             'client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid')
+    value = r'(?!\{\{)(?:(?!%26|%23)[^&#"\'\s\\,])+'
+    secret = re.compile(rf'((?:[?&]|%3F|%26)({names})(?:=|%3D)){value}', re.I)
+    pay = re.compile(r'((?:/|%2F)pay(?:/|%2F))(?!\{\{)(?:(?!%2F|%3F|%26|%23)[^/?&#"\'\s\\,])+', re.I)
+    def masked(line):
+        return secret.sub(lambda m: m.group(1) + '{{' + m.group(2) + '}}', pay.sub(r'\1{{token}}', line))
     service = words[1]
     since = int(words[words.index('--since') + 1]) if '--since' in words else 15
     errors = '--errors' in words
@@ -89,7 +98,7 @@ elif words[0] == 'logs':
     for container in containers_of(service):
         result = subprocess.run(['docker', 'logs', '--since', f'{since}m', '--tail', '500', container],
                                 capture_output=True, text=True)
-        lines += (result.stdout + result.stderr).splitlines()
+        lines += [masked(line) for line in (result.stdout + result.stderr).splitlines()]
     if errors:
         lines = [l for l in lines if re.search(r'"level"\s*:\s*"(error|fatal)"|\b(error|fatal|panic)\b', l, re.I)]
     print(json.dumps({'service': service, 'sinceMinutes': since, 'lines': lines[-500:]}))

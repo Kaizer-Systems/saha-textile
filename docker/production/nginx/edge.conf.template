@@ -249,6 +249,12 @@ map $log_uri_4 $log_uri {
 }
 # --- end of the address masking --------------------------------------------------------------
 
+# Nginx writes a failed or limited request into its error log with the whole address and the page it came from, one-time
+# links and all, and no format can mask that. So of a request's own errors only the critical ones are written; what
+# happened to each request (its status, the copies tried and their answers) is in the masked line below. Nginx's own
+# messages, a list of copies it could not read among them, follow the image's main setting and carry no address.
+error_log /var/log/nginx/error.log crit;
+
 # One JSON line per request, read by the Release Console's agent. request_id is the id this
 # edge gave the request and passed on in X-Request-ID, so the app's log lines for the same
 # request carry it too. The agent masks emails and phone numbers in the address before it

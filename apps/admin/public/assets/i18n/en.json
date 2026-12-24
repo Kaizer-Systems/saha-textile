@@ -2571,7 +2571,7 @@
 	"lang_error_already_erased": "This language's text is already erased.",
 	"countries_not_offered": "Countries we don’t offer",
 	"cno_add": "Add a country",
-	"cno_intro": "A country on this list is left out of every country list and every phone-code list, in the shop and in the admin: sign-up, sign-in, profile, addresses, checkout, gift cards, Add customer, suppliers and shipping. Saved addresses and accounts that already use one keep it.",
+	"cno_intro": "A country on this list is left out of every country list and every phone-code list, in the shop and in the admin: sign-up, profile, addresses, checkout, gift cards, Add customer, suppliers and shipping. Saved addresses and accounts that already use one keep it.",
 	"cno_unused_one": "{{count}} country · it is in no saved address, account or order today.",
 	"cno_unused_other": "{{count}} countries · none of them is in a saved address, account or order today.",
 	"cno_used_one": "{{count}} country · used today in {{used}}.",

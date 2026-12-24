@@ -15573,6 +15573,7 @@
 	"eb_problem_overpayment": "এই বিলে যা বাকি তার চেয়ে বেশি।",
 	"eb_problem_paid_in_future": "আজকের পরের তারিখে পেমেন্ট দেওয়া যায় না।",
 	"eb_problem_expense_bill_remittance_needed": "বিদেশের সাপ্লায়ারকে পেমেন্টে Form 15CA-র প্রাপ্তিস্বীকার, Form 15CB সার্টিফিকেট, বা ‘দরকার নেই’ লাগবে।",
+	"eb_problem_expense_bill_too_large": "এই বিলের মোট টাকা খাতার একটা এন্ট্রিতে যতটা ধরে তার চেয়ে বেশি। অঙ্কগুলো মিলিয়ে দেখুন।",
 	"eb_problem_payment_needs_a_bank_ledger": "খাতায় এখনও পেমেন্ট দেওয়ার মতো কোনও ব্যাংক অ্যাকাউন্ট নেই। Accounts › Ledgers-এ যোগ করুন।",
 	"eb_problem_payment_choose_bank_ledger": "কোন ব্যাংক অ্যাকাউন্ট থেকে দেওয়া হল বেছে নিন।",
 	"gstr1_check_isd_bill_not_in_books": "GSTR-6A-র একটা ইনভয়েস এখনও ISD-র নামে খরচের বিল হিসেবে খাতায় ওঠেনি। Purchases › Expense bills-এ ISD-র লোকেশনের নামে তুলুন।",

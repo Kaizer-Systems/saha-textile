@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AuditFieldDiff } from './audit';
 import { BusinessKind } from './company';
-import { hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
+import { BOOKS_PAISE_MAX, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -77,7 +77,7 @@ export type LedgerWrite = z.infer<typeof LedgerWrite>;
 export const ChartOfAccounts = z.object({ groups: z.array(AccountGroup), ledgers: z.array(Ledger) });
 export type ChartOfAccounts = z.infer<typeof ChartOfAccounts>;
 
-export const Paise = z.number().int().nonnegative().max(1_000_000_000_000);
+export const Paise = z.number().int().nonnegative().max(BOOKS_PAISE_MAX);
 
 /**
  * Every kind of document or step that posts a voucher (audit A-15, NB-01), as one closed list: a posting names its

@@ -1,6 +1,16 @@
 import { z } from 'zod';
 
-import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime, isCalendarDate, PriceINR } from './common';
+import {
+	BOOKS_INR_MAX,
+	EnteredINR,
+	hasAtMostTwoDecimals,
+	Id,
+	IsoDateTime,
+	isCalendarDate,
+	LINE_UNITS_MAX,
+	PriceINR,
+	UNIT_PRICE_INR_MAX,
+} from './common';
 import { Gstin, GstStateCode, HsnCode, Pan } from './gst';
 import { ShopOnDocument } from './shop-details';
 
@@ -24,6 +34,12 @@ export type IsoDate = z.infer<typeof IsoDate>;
 export const StockUnits = z.number().int();
 export const PositiveUnits = z.number().int().positive();
 export const NonNegativeUnits = z.number().int().nonnegative();
+/** B-06: a quantity typed on a purchase line, within the line ceiling (`LINE_UNITS_MAX`). */
+export const EnteredUnits = PositiveUnits.max(LINE_UNITS_MAX);
+/** B-06: a price a unit typed from a supplier's bill or agreed on an order, within the unit ceiling. */
+export const EnteredUnitPriceINR = EnteredINR.max(UNIT_PRICE_INR_MAX);
+/** B-06: an amount typed for a whole bill (freight, its printed total), within the books' ceiling. */
+export const EnteredBillINR = EnteredINR.max(BOOKS_INR_MAX);
 
 const OptionalText = (max: number) =>
 	z
@@ -454,8 +470,8 @@ export type PurchaseOrder = z.infer<typeof PurchaseOrder>;
 export const PurchaseOrderLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
-	quantity: PositiveUnits,
-	agreedPriceINR: EnteredINR,
+	quantity: EnteredUnits,
+	agreedPriceINR: EnteredUnitPriceINR,
 	/** For the estimate only (example rate until the CA's table, round 2 B2.4). */
 	gstRatePct: z.number().min(0).max(40).default(5),
 	supplierItemCode: OptionalText(60),
@@ -690,8 +706,8 @@ export type PurchaseEntryRead = z.infer<typeof PurchaseEntryRead>;
 export const PurchaseEntryLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
-	quantity: PositiveUnits,
-	unitPriceINR: EnteredINR,
+	quantity: EnteredUnits,
+	unitPriceINR: EnteredUnitPriceINR,
 	freeOnBill: z.boolean().default(false),
 	hsnOnBill: z
 		.string()
@@ -739,11 +755,11 @@ export const PurchaseEntryWrite = z.object({
 	/** §1 Received at: required to save; left out, the purchase order's Deliver to is taken. */
 	locationId: Id.nullable().default(null),
 	pricesIncludeGst: z.boolean().default(false),
-	freightINR: EnteredINR.default(0),
+	freightINR: EnteredBillINR.default(0),
 	/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
 	freightGstRatePct: z.number().min(0).max(100).default(0),
 	roundOffINR: z.number().min(-10).max(10).refine(hasAtMostTwoDecimals, { message: 'two_decimals' }).default(0),
-	printedTotalINR: EnteredINR.nullable().default(null),
+	printedTotalINR: EnteredBillINR.nullable().default(null),
 	billAttachmentAssetId: Id.nullable().default(null),
 	lines: z.array(PurchaseEntryLineWrite).max(500),
 	version: z.number().int().optional(),
@@ -1130,7 +1146,7 @@ export const PurchaseReturnWrite = z.object({
 	noteToSupplier: OptionalText(1000),
 	photoAssetIds: z.array(Id).max(10).default([]),
 	lines: z
-		.array(z.object({ entryLineId: Id, quantity: PositiveUnits }))
+		.array(z.object({ entryLineId: Id, quantity: EnteredUnits }))
 		.min(1)
 		.max(500),
 	holdId: Id.nullable().default(null),

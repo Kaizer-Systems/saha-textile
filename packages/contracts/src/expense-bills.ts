@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
+import { BOOKS_INR_MAX, EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { DocumentUndo, DocumentUndone, VoucherAttachment } from './ledger';
 import { IsoDate } from './purchasing';
 import { RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
@@ -24,7 +24,7 @@ export const ExpenseBillLine = z
 			.trim()
 			.regex(/^(\d{4}|\d{6}|\d{8})?$/, { message: 'sac_shape' })
 			.default(''),
-		taxableINR: EnteredINR.max(1e10),
+		taxableINR: EnteredINR.max(BOOKS_INR_MAX),
 		/** Up to 40%, the rate the GST Council's September 2025 change added; 12% and 28% stay for earlier bills. */
 		gstRatePct: z.number().min(0).max(40),
 		credit: ExpenseCredit.default('claim'),
@@ -37,7 +37,7 @@ export const ExpenseBillLine = z
 		foreignAmount: z
 			.number()
 			.nonnegative()
-			.max(1e10)
+			.max(BOOKS_INR_MAX)
 			.refine(hasAtMostTwoDecimals, { message: 'two_decimals' })
 			.nullable()
 			.optional(),
@@ -217,7 +217,7 @@ export const ExpenseBillPayWrite = SelfInvoicePayWrite.extend({
 	foreignAmount: z
 		.number()
 		.positive()
-		.max(1e10)
+		.max(BOOKS_INR_MAX)
 		.refine(hasAtMostTwoDecimals, { message: 'two_decimals' })
 		.nullable()
 		.optional(),
@@ -228,7 +228,7 @@ export type ExpenseBillPayWrite = z.infer<typeof ExpenseBillPayWrite>;
 
 /** H3: set a posted bill against the supplier's advance held (a journal: the supplier debited, the advance credited). */
 export const ExpenseBillSetOffWrite = z.object({
-	amountINR: EnteredINR.positive().max(1e10),
+	amountINR: EnteredINR.positive().max(BOOKS_INR_MAX),
 	date: IsoDate,
 	version: z.number().int().nonnegative(),
 });
@@ -240,7 +240,7 @@ export type SupplierAdvanceWrite = z.infer<typeof SupplierAdvanceWrite>;
 
 /** H3: "Used this month": what of a prepaid recharge was used, moved to the supplier's expense ledger. */
 export const PrepaidUseWrite = z.object({
-	amountINR: EnteredINR.positive().max(1e10),
+	amountINR: EnteredINR.positive().max(BOOKS_INR_MAX),
 	date: IsoDate,
 	note: z.string().trim().max(200).default(''),
 });
@@ -265,7 +265,7 @@ export const ExpenseBillCreditNoteWrite = z.object({
 	number: z.string().trim().min(1).max(40),
 	date: IsoDate,
 	lines: z
-		.array(z.object({ line: z.number().int().nonnegative(), taxableINR: EnteredINR.positive().max(1e10) }))
+		.array(z.object({ line: z.number().int().nonnegative(), taxableINR: EnteredINR.positive().max(BOOKS_INR_MAX) }))
 		.min(1)
 		.max(50),
 	version: z.number().int().nonnegative(),

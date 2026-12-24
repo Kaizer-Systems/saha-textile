@@ -145,6 +145,22 @@ export function hasAtMostTwoDecimals(amount: number): boolean {
 export const EnteredINR = PriceINR.refine(hasAtMostTwoDecimals, { message: 'two_decimals' });
 
 /**
+ * B-06: the largest amount the books hold on one voucher line, in paise (₹1,000 crore). A technical ceiling of the
+ * ledger, not a law value: every document that posts is checked against it when it is saved, so a size the books
+ * cannot hold is refused at the field it was typed in, never first at posting.
+ */
+export const BOOKS_PAISE_MAX = 1_000_000_000_000;
+/** The books' ceiling in rupees. */
+export const BOOKS_INR_MAX = BOOKS_PAISE_MAX / 100;
+/**
+ * B-06: the factors of a line are bounded too, so quantity × price stays exact in a JavaScript number (below 2^53
+ * paise) before any total is checked: at most a million stock units on one line (pieces, or tenths of a metre) and at
+ * most ₹1 crore a unit. Technical ceilings, not law values.
+ */
+export const LINE_UNITS_MAX = 1_000_000;
+export const UNIT_PRICE_INR_MAX = 10_000_000;
+
+/**
  * A typed rupee amount that may go below nought (an overdrawn bank's opening balance): at most two decimals, either
  * sign (owner, 23 Dec 2026, B11-ED3T: every amount typed on an accounts document takes two decimals at most).
  */

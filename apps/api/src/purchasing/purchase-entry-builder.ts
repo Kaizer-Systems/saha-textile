@@ -9,6 +9,8 @@ import {
 	type PurchaseOrder,
 	type PurchaseWarning,
 	type Supplier,
+	BOOKS_PAISE_MAX,
+	BOOKS_INR_MAX,
 	purchaseWarningKey,
 } from '@saha-textile/contracts';
 import {
@@ -27,7 +29,9 @@ import {
 	entryDateWarnings,
 	entryDueOn,
 	formatQuantity,
+	formatRupees,
 	purchaseTaxType,
+	toPaise,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -214,6 +218,14 @@ export class PurchaseEntryBuilder {
 				};
 			}),
 		});
+		// B-06: a bill whose total the books cannot hold on one entry is refused at Save, never first at posting. Each
+		// line's quantity and price are bounded by the write's own contract, so the total is exact when it is read.
+		if (toPaise(math.totals.totalINR) > BOOKS_PAISE_MAX)
+			throw refuse(
+				'amount_too_large',
+				`This bill comes to more than the books hold on one entry (${formatRupees(BOOKS_INR_MAX)}). Check its quantities and prices.`,
+				'lines',
+			);
 
 		const warnings: PurchaseWarning[] = math.warnings.map((warning) => ({ ...warning }));
 		// More received than ordered: allowed, and the extra reads as "not ordered" (edge cases list).

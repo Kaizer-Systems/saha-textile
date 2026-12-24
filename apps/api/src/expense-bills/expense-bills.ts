@@ -39,6 +39,7 @@ import {
 	ExpenseBillCancelRequest,
 	ExpenseBillListQuery,
 	LateDocumentChoice,
+	BOOKS_PAISE_MAX,
 } from '@saha-textile/contracts';
 import {
 	billLeft,
@@ -56,6 +57,7 @@ import {
 	registrationOfLocation,
 	rolesOf,
 	roundMoney,
+	toPaise,
 	VOUCHER_TITLES,
 	supplierCreditNotePosting,
 	supplierPaymentPosting,
@@ -162,7 +164,7 @@ export class ExpenseBillsService {
 		/** H5: equipment on a bill goes to Accounts › Fixed assets. */
 		@Optional()
 		@Inject(AssetsService)
-		private readonly assets: Pick<AssetsService, 'assetLedgerFor' | 'fromBill'> | null = null,
+		private readonly assets: Pick<AssetsService, 'assetLedgerFor' | 'fromBill' | 'cancelWithBill'> | null = null,
 		/**
 		 * Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. Not
 		 * optional to the API: a missing provider stops the start, so a wiring mistake can never switch the rate check
@@ -320,6 +322,10 @@ export class ExpenseBillsService {
 		}
 		// An import of services is always inter-State (IGST).
 		const interState = !!abroad || (!!supplier.gstin && supplier.gstin.slice(0, 2) !== location.stateCode);
+		const totals = expenseBillTotals(lines, interState, !!abroad);
+		// B-06: a bill whose total (in rupees, a bill abroad at its rate) the books cannot hold on one entry is refused at
+		// Save, never first at posting.
+		if (toPaise(totals.totalINR) > BOOKS_PAISE_MAX) throw refuse('expense_bill_too_large');
 		return {
 			lines,
 			supplierName: supplier.shortName || supplier.legalName,
@@ -333,7 +339,7 @@ export class ExpenseBillsService {
 						currency,
 						foreignTotal: roundMoney(lines.reduce((sum, l) => sum + (l.foreignAmount ?? 0), 0)),
 					}),
-			...expenseBillTotals(lines, interState, !!abroad),
+			...totals,
 		};
 	}
 
@@ -545,12 +551,17 @@ export class ExpenseBillsService {
 		if (bill.paidINR > 0.005) throw refuse('expense_bill_paid');
 		// H4: a bill a credit note was recorded on keeps it; it can't be cancelled under it.
 		if (bill.creditNotes?.length) throw refuse('expense_bill_has_credit_notes');
-		// H5: its equipment is in the fixed asset register; that stays until the asset is disposed of there.
-		if (bill.assets?.length) throw refuse('expense_bill_has_assets');
 		// H3: a recharge whose credits were moved out as used can't be taken out from under those uses.
 		if (bill.status === 'posted') await this.prepaidStaysCovered(bill);
 		const by = principal?.userId ?? null;
 		return this.transactions.withTransaction(async (context) => {
+			// A-19: the equipment it put in the asset register leaves with it, while nothing is charged or sold; else
+			// the bill stays and the refusal names the asset, whose own page corrects it.
+			if (bill.assets?.length) {
+				if (!this.assets) throw refuse('expense_bill_assets_unavailable');
+				const ids = bill.assets.map((asset) => asset.id);
+				await this.assets.cancelWithBill(ids, reason, by, now, context);
+			}
 			// C5-1: the bill's voucher turned round by the ledger's linked reversal, with the voucher that claimed its
 			// input tax in a later return when the bill was booked late (the late-document rule).
 			await this.ledger.reverseByKey(

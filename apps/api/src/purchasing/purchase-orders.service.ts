@@ -10,7 +10,7 @@ import type {
 	PurchaseOrderWrite,
 	Supplier,
 } from '@saha-textile/contracts';
-import { shopOnDocument } from '@saha-textile/contracts';
+import { BOOKS_INR_MAX, BOOKS_PAISE_MAX, shopOnDocument } from '@saha-textile/contracts';
 import {
 	placeAddress,
 	type DocumentRendererPort,
@@ -176,8 +176,17 @@ export class PurchaseOrdersService {
 		const gst = taxed
 			? values.reduce((sum, value) => sum + roundPaise((value.paise * value.gstRatePct) / 100), 0)
 			: 0;
+		const ordered = values.reduce((sum, value) => sum + value.paise, 0);
+		// B-06: an order whose value the books could not hold on the entry made from it is refused at Save. Each line's
+		// quantity and price are bounded by the write's own contract, so the sum is exact when it is read.
+		if (ordered + gst > BOOKS_PAISE_MAX)
+			throw refuse(
+				'amount_too_large',
+				`This order comes to more than the books hold on one entry (${formatRupees(BOOKS_INR_MAX)}). Check its quantities and prices.`,
+				'lines',
+			);
 		return {
-			orderedValueINR: fromPaise(values.reduce((sum, value) => sum + value.paise, 0)),
+			orderedValueINR: fromPaise(ordered),
 			estimatedGstINR: fromPaise(gst),
 		};
 	}

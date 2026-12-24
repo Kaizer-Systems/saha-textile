@@ -57,9 +57,8 @@ new dated entry.
 
 - Email offers go to active customers and confirmed guests whose email switch is on, at the address the yes was given
   for, which the customer has proven. A guest whose email now belongs to an account is left to the account's record.
-- Offer SMS go to a proven mobile of any country with the SMS switch on (owner, 24 Dec 2026: "Same goes for offer SMS
-  as well, both to Indian and external countries"), each only inside the sending window of its own country (see
-  [Offer SMS by each country's hours](#offer-sms-by-each-countrys-hours)). The MSG91 adapter checks the switch for the
+- Offer SMS go to a proven mobile of any country with the SMS switch on, each only inside the sending window of its own
+  country (see [Offer SMS by each country's hours](#offer-sms-by-each-countrys-hours)). The MSG91 adapter checks the switch for the
   exact address and that number's window again before anything leaves, and a marketing template must be approved.
 - An event's emails go out once Publish has asked for them, by the timed job `event-message` (see [Customer message](./events.md#customer-message)); each SMS is batched for its own window's opening (see
   [Offer SMS held until the hours open](#offer-sms-held-until-the-hours-open)).
@@ -68,9 +67,8 @@ new dated entry.
 
 ## Offer SMS by each country's hours
 
-Owner, 24 Dec 2026: "Offer SMS should be 9 a.m. 9 p.m. Indian time, fine. But if we are sending other countries, then
-basis on that country's time zone along with daylight computation time saving, if any, should be calculated, and those
-SMS for those numbers should be triggered respectively in that particular window".
+An offer SMS to an Indian number goes between 9 AM and 9 PM India time. One to a number abroad goes inside the hours of
+that number's own country, worked out in its time zones with daylight saving.
 
 - **The number's country** comes from its calling code, and where several countries share a code, from its own digits
   (`LibphonenumberPhoneCountry`, libphonenumber's full data): +1 tells the USA, Canada and each Caribbean country apart
@@ -88,11 +86,11 @@ SMS for those numbers should be triggered respectively in that particular window
   local day by weekday, whether it allows nothing on the country's public holidays, whether its sources are uncertain
   (with a note), and its sources with their dates. Of a country's entries in force on a day, the one that started last
   applies, so a dated season (Saudi Arabia's Ramadan) can override the open-ended entry for its own dates.
-    - India: 09:00–21:00 India time (TRAI, since 19 Jul 2018), marked uncertain: some vendors read 10:00, MSG91 wrote
-      9:00 AM–9:00 PM IST and the owner kept 09:00.
-    - Every other country: 09:00–21:00 local, every day (the default, owner, 24 Dec 2026).
-    - 27 countries with rules of their own (research of 24 Dec 2026, `promotional-hours-by-country.ts`), each cut to the
-      owner's 09:00–21:00: for example the USA Monday–Saturday 09:00–19:00 and no legal holidays; France, Italy and
+    - India: 09:00–21:00 India time (TRAI, since 19 Jul 2018), marked uncertain: some vendors read 10:00, while MSG91
+      writes 9:00 AM–9:00 PM IST.
+    - Every other country: 09:00–21:00 local, every day (the default).
+    - 27 countries with rules of their own (`promotional-hours-by-country.ts`, each with its sources and their dates), each
+      cut to 09:00–21:00: for example the USA Monday–Saturday 09:00–19:00 and no legal holidays; France, Italy and
       Brazil Monday–Saturday; Colombia weekdays 09:00–19:00 and Saturday 09:00–15:00; South Africa weekdays to 20:00 and
       Saturday to 13:00; Egypt and Jordan Sunday–Thursday; Qatar no Fridays; Taiwan not 12:30–13:30; Malawi to 17:00;
       Kenya to 19:00. Where sources conflict the stricter reading is used and the entry is marked `uncertain` (UAE
@@ -100,20 +98,17 @@ SMS for those numbers should be triggered respectively in that particular window
       source gave its dates.
 - **Public holidays** come from `countryHolidays` (one row per country and date, with its name and source), for the
   entries that allow nothing on them. It is empty until the holidays are entered; no calendar is invented.
-- **A country with several zones** gets an SMS only while every one of its zones is inside its hours (owner, 24 Dec
-  2026: "send only while it's daytime in all of the countries' zones"). For the USA, with Alaska and Hawaii, the window
+- **A country with several zones** gets an SMS only while every one of its zones is inside its hours. For the USA, with Alaska and Hawaii, the window
   is 14:00–19:00 New York time in winter and 15:00–19:00 in summer (Hawaii keeps no daylight saving), Monday to
   Saturday; every zone the tz data lists for a country counts, so customers in Alaska and Hawaii are never left out.
   Russia, with zones from Kaliningrad (UTC+2) to Kamchatka (UTC+12), gets about two hours a day: 07:00–09:00 UTC
   (10:00–12:00 Moscow time). That is expected under the rule. A day with no hours common to all zones is skipped and named in the log; a window that opens on no day of
   the next 14 (and the first days of any later entry) drops the SMS as `no_promotional_hours`.
-- **A screen** to edit the hours by country is being briefed separately; until then they are changed as data in the
-  collection.
+- **Changing the hours.** The admin has no screen for them: they are changed as data in the collection.
 
 ## Offer SMS held until the hours open
 
-Every offer SMS is batched for the opening of its own window; nobody is tried outside it (owner, 24 Dec 2026: "each
-customer is put in a batch for their own next 9 AM. Nobody is tried.").
+Every offer SMS is batched for the opening of its own window; nobody is tried outside it.
 
 - **After Publish** the timed job `event-message` gives each person whose SMS offers are on one row in `heldOfferSms`: the event, their consent record,
   the number's country and zones (copied, kept as issued: the window the row was batched for), and when that window

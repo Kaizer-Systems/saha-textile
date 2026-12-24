@@ -262,6 +262,9 @@ describe('AdminNotificationsService', () => {
 		usedThisPeriod: 0,
 		warnThresholdPct: 80,
 		autoDisableAtLimit: false,
+		planPeriod: 'month',
+		periodResetAt: null,
+		stoppedAtLimitAt: null,
 		...overrides,
 	});
 	const harness = (
@@ -270,10 +273,8 @@ describe('AdminNotificationsService', () => {
 		const stored: unknown[] = [];
 		const settings = {
 			listSettings: vi.fn(async () => stored),
-			upsertSettings: vi.fn(async (entry: unknown) => {
-				stored.push(entry);
-				return entry;
-			}),
+			addMissingSettings: vi.fn(async (entry: unknown) => void stored.push(entry)),
+			saveChoices: vi.fn(async (_row: unknown, choices: object) => row(choices as Record<string, unknown>)),
 			findSettings: vi.fn(async () => row() as unknown),
 		};
 		const templates = {
@@ -324,7 +325,7 @@ describe('AdminNotificationsService', () => {
 		const { service, settings } = harness();
 		expect(await service.listChannels()).toHaveLength(6);
 		await service.listChannels();
-		expect(settings.upsertSettings).toHaveBeenCalledTimes(6);
+		expect(settings.addMissingSettings).toHaveBeenCalledTimes(6);
 	});
 
 	it('marks usage near the limit', async () => {
@@ -341,12 +342,11 @@ describe('AdminNotificationsService', () => {
 		expect(usage.slice(0, 3).map((entry) => entry.nearLimit)).toEqual([true, false, false]);
 	});
 
-	it('toggles, keeping what was not sent, and audits', async () => {
+	it('toggles, writing only what was sent, and audits', async () => {
 		const { service, settings, audit } = harness();
 		await service.toggle('a1', { channel: 'email', category: 'transactional' } as never, 'r1');
-		expect(settings.upsertSettings).toHaveBeenLastCalledWith(
-			expect.objectContaining({ enabled: true, planLimit: null, warnThresholdPct: 80 }),
-		);
+		const place = { channel: 'email', category: 'transactional' };
+		expect(settings.saveChoices).toHaveBeenLastCalledWith(place, {});
 		await service.toggle(
 			'a1',
 			{
@@ -359,9 +359,13 @@ describe('AdminNotificationsService', () => {
 			} as never,
 			null,
 		);
-		expect(settings.upsertSettings).toHaveBeenLastCalledWith(
-			expect.objectContaining({ enabled: false, planLimit: 5, warnThresholdPct: 50, autoDisableAtLimit: true }),
-		);
+		// The count is never among them: a send may be adding to it.
+		expect(settings.saveChoices).toHaveBeenLastCalledWith(place, {
+			enabled: false,
+			planLimit: 5,
+			warnThresholdPct: 50,
+			autoDisableAtLimit: true,
+		});
 		expect(audit.append).toHaveBeenCalledTimes(2);
 	});
 

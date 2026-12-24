@@ -6,6 +6,7 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { Msg91NotificationAdapter } from '../src/msg91-notification.adapter.js';
+import { NO_PLAN_CHANGES } from './plan-and-claims';
 
 function memoryOutbox(): MessageOutboxRepository & {
 	entries: Map<string, Record<string, unknown>>;
@@ -64,10 +65,13 @@ describe('Msg91NotificationAdapter', () => {
 					usedThisPeriod: 0,
 					warnThresholdPct: 80,
 					autoDisableAtLimit: false,
+					planPeriod: 'month' as const,
 					periodResetAt: null,
+					stoppedAtLimitAt: null,
 				}) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async () => 0,
 			reserveUsage: async () => true,
 			releaseUsage: async () => undefined,
@@ -127,10 +131,13 @@ describe('Msg91NotificationAdapter', () => {
 					usedThisPeriod: usage,
 					warnThresholdPct: 80,
 					autoDisableAtLimit: false,
+					planPeriod: 'month' as const,
 					periodResetAt: null,
+					stoppedAtLimitAt: null,
 				}) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async ({ by }) => {
 				usage += by;
 				return usage;
@@ -226,10 +233,13 @@ describe('Msg91NotificationAdapter', () => {
 					usedThisPeriod: 0,
 					warnThresholdPct: 80,
 					autoDisableAtLimit: false,
+					planPeriod: 'month' as const,
 					periodResetAt: null,
+					stoppedAtLimitAt: null,
 				}) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async () => 0,
 			reserveUsage: async () => true,
 			releaseUsage: async () => undefined,
@@ -298,6 +308,7 @@ describe('Msg91NotificationAdapter and Settings › Communications', () => {
 			findSettings: async () => ({ enabled, planLimit: null, usedThisPeriod: 0 }) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async () => 0,
 			reserveUsage: async () => true,
 			releaseUsage: async () => undefined,

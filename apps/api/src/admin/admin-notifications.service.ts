@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
 	AuditLog,
 	NotificationChannelSettings,
@@ -11,13 +11,16 @@ import type {
 	NotificationTemplateUpsertRequest,
 	NotificationUsageRow,
 } from '@saha-textile/contracts';
-import type {
-	AuditLogRepository,
-	NotificationSettingsRepository,
-	NotificationTemplateRepository,
-	TransactionManagerPort,
+import {
+	planPeriodAfter,
+	type AuditLogRepository,
+	type NotificationPlanChoices,
+	type NotificationSettingsRepository,
+	type NotificationTemplateRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -31,6 +34,10 @@ const CATEGORIES = ['transactional', 'marketing'] as const;
 
 /** A box's text, trimmed; an empty box is no ID at all. */
 const idOrNull = (value: string | null): string | null => value?.trim() || null;
+
+/** The fields a request carries, the ones left out dropped, so a save writes nothing nobody chose. */
+const definedOf = <T extends object>(row: T): Partial<T> =>
+	Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined)) as Partial<T>;
 
 type ChannelValues = Partial<
 	Pick<
@@ -95,31 +102,47 @@ export class AdminNotificationsService {
 		});
 	}
 
+	/**
+	 * What a person changed on one channel and category, and only that: the count a send may be adding to at the same
+	 * moment is never written back (NB-15). A new period starts its count's next start from today; turning a channel on
+	 * takes off the mark its limit left. One still used up and set to turn off at its limit is not turned on: it would
+	 * be turned off again within the minute.
+	 */
 	async toggle(
 		actorUserId: string,
 		body: NotificationChannelToggleRequest,
 		requestId: string | null,
+		now = new Date(),
 	): Promise<NotificationChannelSettings> {
 		await this.ensureDefaultChannelSettings();
 		const existing = await this.settings.findSettings(body.channel, body.category);
 		if (!existing) {
 			throw new NotFoundException('Channel settings missing');
 		}
-		const updated: NotificationChannelSettings = {
-			...existing,
-			enabled: body.enabled ?? existing.enabled,
-			planLimit: body.planLimit !== undefined ? body.planLimit : existing.planLimit,
-			warnThresholdPct: body.warnThresholdPct ?? existing.warnThresholdPct,
-			autoDisableAtLimit: body.autoDisableAtLimit ?? existing.autoDisableAtLimit,
-			updatedAt: new Date().toISOString(),
+		const { channel, category, ...chosen } = body;
+		const next = { ...existing, ...definedOf(chosen) };
+		const usedUp = next.planLimit !== null && next.usedThisPeriod >= next.planLimit;
+		if (body.enabled && !existing.enabled && next.autoDisableAtLimit && usedUp)
+			throw new BadRequestException(
+				codedRefusal('notification_limit_reached', 'Its limit is used up. Raise the limit first.'),
+			);
+		const choices: Partial<NotificationPlanChoices> = {
+			...definedOf(chosen),
+			...(body.enabled ? { stoppedAtLimitAt: null } : {}),
+			...(body.planPeriod && body.planPeriod !== existing.planPeriod
+				? { periodResetAt: planPeriodAfter(body.planPeriod, now).toISOString() }
+				: {}),
 		};
-		const saved = await this.settings.upsertSettings(updated);
+		const saved = await this.settings.saveChoices({ channel, category }, choices);
+		if (!saved) throw new NotFoundException('Channel settings missing');
 		await this.audit.append(
 			this.entry(actorUserId, 'notification.channel.toggle', saved.id, requestId, [
 				{ field: 'channel', after: saved.channel },
 				{ field: 'category', after: saved.category },
 				{ field: 'enabled', before: existing.enabled, after: saved.enabled },
 				{ field: 'planLimit', before: existing.planLimit, after: saved.planLimit },
+				{ field: 'planPeriod', before: existing.planPeriod, after: saved.planPeriod },
+				{ field: 'autoDisableAtLimit', before: existing.autoDisableAtLimit, after: saved.autoDisableAtLimit },
 			]),
 		);
 		return saved;
@@ -262,7 +285,7 @@ export class AdminNotificationsService {
 			for (const category of CATEGORIES) {
 				const key = `${channel}:${category}`;
 				if (have.has(key)) continue;
-				await this.settings.upsertSettings({
+				await this.settings.addMissingSettings({
 					id: `ncs_${channel}_${category}`,
 					channel,
 					category,
@@ -271,7 +294,9 @@ export class AdminNotificationsService {
 					usedThisPeriod: 0,
 					warnThresholdPct: 80,
 					autoDisableAtLimit: false,
-					periodResetAt: null,
+					planPeriod: 'month',
+					periodResetAt: planPeriodAfter('month', new Date(now)).toISOString(),
+					stoppedAtLimitAt: null,
 					updatedAt: now,
 				});
 			}

@@ -16,6 +16,7 @@ import type {
 	MessageOutboxClaim,
 	MessageOutboxFilter,
 	MessageOutboxRepository,
+	NotificationPlanChoices,
 	NotificationSettingsRepository,
 	NotificationTemplateRepository,
 	Paginated,
@@ -122,9 +123,23 @@ const toSettings = (doc: NotificationChannelSettingsDoc): NotificationChannelSet
 		usedThisPeriod: doc.usedThisPeriod ?? 0,
 		warnThresholdPct: doc.warnThresholdPct ?? 80,
 		autoDisableAtLimit: doc.autoDisableAtLimit ?? false,
+		planPeriod: doc.planPeriod ?? 'month',
 		periodResetAt: isoOrNull(doc.periodResetAt),
+		stoppedAtLimitAt: isoOrNull(doc.stoppedAtLimitAt),
 		updatedAt: doc.updatedAt ? iso(doc.updatedAt) : undefined,
 	}) as NotificationChannelSettings;
+
+/** The row's times as the database keeps them; a field left out stays out. */
+function withDates<T extends Partial<Pick<NotificationChannelSettings, 'periodResetAt' | 'stoppedAtLimitAt'>>>(row: T) {
+	const { periodResetAt, stoppedAtLimitAt, ...rest } = row;
+	return {
+		...rest,
+		...(periodResetAt === undefined ? {} : { periodResetAt: periodResetAt ? new Date(periodResetAt) : null }),
+		...(stoppedAtLimitAt === undefined
+			? {}
+			: { stoppedAtLimitAt: stoppedAtLimitAt ? new Date(stoppedAtLimitAt) : null }),
+	};
+}
 
 export class MongoNotificationSettingsRepository implements NotificationSettingsRepository {
 	async findSettings(
@@ -143,19 +158,79 @@ export class MongoNotificationSettingsRepository implements NotificationSettings
 	}
 
 	async upsertSettings(settings: NotificationChannelSettings): Promise<NotificationChannelSettings> {
-		const { id, periodResetAt, updatedAt: _updatedAt, ...rest } = settings;
+		const { id, updatedAt: _updatedAt, ...rest } = settings;
 		// Unique key is (channel, category), not _id — upserting by a fresh id for an
 		// existing pair collides with E11000. Preserve the first _id via $setOnInsert.
 		await NotificationChannelSettingsModel.findOneAndUpdate(
 			{ channel: settings.channel, category: settings.category },
 			{
-				$set: { ...rest, periodResetAt: periodResetAt ? new Date(periodResetAt) : null },
+				$set: withDates(rest),
 				$setOnInsert: { _id: id },
 			},
 			{ upsert: true, setDefaultsOnInsert: true },
 		).exec();
 		const saved = await this.findSettings(settings.channel, settings.category);
 		return saved ?? settings;
+	}
+
+	async addMissingSettings(settings: NotificationChannelSettings): Promise<void> {
+		const { id, updatedAt: _updatedAt, channel, category, ...rest } = settings;
+		// Only an insert writes anything: a row added meanwhile keeps its count and its choices.
+		await NotificationChannelSettingsModel.updateOne(
+			{ channel, category },
+			{ $setOnInsert: { _id: id, ...withDates(rest) } },
+			{ upsert: true },
+		).exec();
+	}
+
+	async saveChoices(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
+		choices: Partial<NotificationPlanChoices>,
+	): Promise<NotificationChannelSettings | null> {
+		const doc = await NotificationChannelSettingsModel.findOneAndUpdate(
+			{ channel: row.channel, category: row.category },
+			{ $set: withDates(choices) },
+			{ returnDocument: 'after' },
+		)
+			.lean<NotificationChannelSettingsDoc>()
+			.exec();
+		return doc ? toSettings(doc) : null;
+	}
+
+	async startPeriod(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category' | 'periodResetAt'>,
+		nextResetAt: string,
+		clear: boolean,
+	): Promise<boolean> {
+		const result = await NotificationChannelSettingsModel.updateOne(
+			{
+				channel: row.channel,
+				category: row.category,
+				periodResetAt: row.periodResetAt ? new Date(row.periodResetAt) : null,
+			},
+			{ $set: { periodResetAt: new Date(nextResetAt), ...(clear ? { usedThisPeriod: 0 } : {}) } },
+		).exec();
+		return result.modifiedCount === 1;
+	}
+
+	async stopAtLimit(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
+		at: string,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const result = await NotificationChannelSettingsModel.updateOne(
+			{
+				channel: row.channel,
+				category: row.category,
+				enabled: true,
+				autoDisableAtLimit: true,
+				planLimit: { $ne: null },
+				$expr: { $gte: ['$usedThisPeriod', '$planLimit'] },
+			},
+			{ $set: { enabled: false, stoppedAtLimitAt: new Date(at) } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 
 	/** Atomic: usage decides whether a plan limit has been hit, so it cannot be raced. */

@@ -15,6 +15,10 @@ export type NotificationChannel = z.infer<typeof NotificationChannel>;
 export const NotificationCategory = z.enum(['transactional', 'marketing']);
 export type NotificationCategory = z.infer<typeof NotificationCategory>;
 
+/** How often a message plan's count starts again: each day, each Monday or each month, by India's calendar. */
+export const NotificationPlanPeriod = z.enum(['day', 'week', 'month']);
+export type NotificationPlanPeriod = z.infer<typeof NotificationPlanPeriod>;
+
 /**
  * Per-(channel × category) settings entity (`notificationChannelSettings`).
  * Lives in DB (not env) — admin/RBAC controlled, server-authorized, audited.
@@ -30,9 +34,16 @@ export const NotificationChannelSettings = z.object({
 	usedThisPeriod: z.number().int().nonnegative().default(0),
 	/** Warn threshold as a percentage of `planLimit` (spend control). */
 	warnThresholdPct: z.number().int().min(1).max(100).default(80),
-	/** Auto-disable the (channel × category) when the limit is reached. */
+	/**
+	 * What reaching the limit does. Off: messages wait and go again by themselves when the count starts again. On: the
+	 * channel and category is turned off, and stays off until a person turns it on.
+	 */
 	autoDisableAtLimit: z.boolean().default(false),
+	planPeriod: NotificationPlanPeriod.default('month'),
+	/** When the count starts again next; null until the first round has set it. */
 	periodResetAt: IsoDateTime.nullable().default(null),
+	/** When the limit turned it off; null once a person turned it on. */
+	stoppedAtLimitAt: IsoDateTime.nullable().default(null),
 	updatedAt: IsoDateTime.optional(),
 });
 export type NotificationChannelSettings = z.infer<typeof NotificationChannelSettings>;
@@ -45,6 +56,7 @@ export const NotificationChannelToggleRequest = z.object({
 	planLimit: z.number().int().nonnegative().nullable().optional(),
 	warnThresholdPct: z.number().int().min(1).max(100).optional(),
 	autoDisableAtLimit: z.boolean().optional(),
+	planPeriod: NotificationPlanPeriod.optional(),
 });
 export type NotificationChannelToggleRequest = z.infer<typeof NotificationChannelToggleRequest>;
 

@@ -776,7 +776,14 @@ describe('NotificationSettings', () => {
 	const setup = () => {
 		const gateway = { toggleChannel: vi.fn(() => of({})), upsertMessage: vi.fn(() => of({ items: [] })) };
 		return {
-			...render(NotificationSettings, [{ provide: AdminNotificationsGateway, useValue: gateway }]),
+			...render(NotificationSettings, [
+				{ provide: AdminNotificationsGateway, useValue: gateway },
+				{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
+				{
+					provide: TranslocoService,
+					useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+				},
+			]),
 			gateway,
 		};
 	};

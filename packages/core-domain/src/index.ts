@@ -14,6 +14,7 @@ export * from './events/index';
 export * from './release/index';
 export * from './communications/index';
 export * from './consent/index';
+export * from './notifications/index';
 export * from './purchasing/index';
 export * from './page-builder/index';
 export * from './rule-builder/index';

@@ -4,6 +4,7 @@ import {
 	AuditSeverity,
 	MessageOutboxStatus,
 	NotificationCategory,
+	NotificationPlanPeriod,
 	NotificationChannel,
 	NotificationTemplateStatus,
 } from '@saha-textile/contracts';
@@ -74,7 +75,9 @@ export interface NotificationChannelSettingsDoc {
 	usedThisPeriod: number;
 	warnThresholdPct: number;
 	autoDisableAtLimit: boolean;
+	planPeriod: string;
 	periodResetAt: Date | null;
+	stoppedAtLimitAt: Date | null;
 	updatedAt?: Date;
 }
 
@@ -88,7 +91,9 @@ const NotificationChannelSettingsSchema = new Schema<NotificationChannelSettings
 		usedThisPeriod: { type: Number, default: 0 },
 		warnThresholdPct: { type: Number, default: 80 },
 		autoDisableAtLimit: { type: Boolean, default: false },
+		planPeriod: { type: String, enum: NotificationPlanPeriod.options, default: 'month' },
 		periodResetAt: { type: Date, default: null },
+		stoppedAtLimitAt: { type: Date, default: null },
 	},
 	{ collection: 'notificationChannelSettings', timestamps: { createdAt: false, updatedAt: true } },
 );

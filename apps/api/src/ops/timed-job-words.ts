@@ -43,6 +43,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Contact Us messages',
 		about: 'Puts messages from the Contact Us form into the mailbox again when the first try did not go through',
 	},
+	'notification-plan-round': {
+		title: 'Message limits',
+		about: 'Starts each channel’s message count again when its day, week or month is over, and turns a channel off at its limit when it is set to',
+	},
 	'event-clock': {
 		title: 'Sale events',
 		about: 'Starts and ends launches and sales on time',

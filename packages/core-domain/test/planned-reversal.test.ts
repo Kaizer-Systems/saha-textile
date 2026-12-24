@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { type FiledGstMonth, type PeriodLock, plannedReversalDay } from '../src';
+import { type FiledGstMonth, plannedReversalDay } from '../src';
 
-import type { JournalLine } from '@saha-textile/contracts';
+import type { JournalLine, PeriodLock } from '@saha-textile/contracts';
 
 /** IB-3: the day a voucher's planned reversal is booked, each case beside why. */
 const line = (ledgerId: string, side: 'debitPaise' | 'creditPaise', paise: number): JournalLine => ({

@@ -13,7 +13,7 @@ export interface VoucherSourceRule {
 	 * How an entry of this source is changed. `document`: only through the document, return, challan or run that posted
 	 * it, whose own state must follow the books, so Edit and Reverse on Accounts › Vouchers are refused and the page
 	 * names the document. `by_hand`: a plain book entry with no document state behind it (a bank line, a cash move, a
-	 * depreciation run), changed on its own voucher page.
+	 * petty refill), changed on its own voucher page.
 	 */
 	undo: 'document' | 'by_hand';
 	/**
@@ -79,6 +79,10 @@ const ownPosting = (
  * - orderPayment, businessReceipt: "Cheque bounced" and "Receipt entered wrongly", on the order page for a payment
  *   typed by hand and on the business's account for a receipt (admin-orders/receipt-undo.service.ts, audit A-31);
  *   the unpaid sweep voids an order's gift card payments (gift-cards/gift-cards.service.ts returnSpend)
+ * - depreciation: Undo this month, the latest month first (assets/assets.service.ts undoMonth)
+ * - fixedAsset: by the entry's key, each on the asset's own page (assets/assets.service.ts): its purchase
+ *   (undoPurchase, while nothing is charged on it), its disposal (undoDisposal); a correction and a credit note are
+ *   put right by the asset entered again
  * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing); import: undone (ledger/books-import.ts)
  *
  * Never undone, corrected by the next document (`next_document`):
@@ -155,8 +159,8 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	commissionRestore: byHand('journal'),
 	commissionTakeBack: byHand('journal'),
 	commissionSalesmanChange: byHand('journal'),
-	depreciation: byHand('journal'),
-	fixedAsset: byHand('journal'),
+	depreciation: document('journal'),
+	fixedAsset: document('journal'),
 	govCorrection: byHand('journal'),
 	gstSetOff: ownPosting('journal', 'document'),
 	gstChallan: ownPosting('journal', 'document'),

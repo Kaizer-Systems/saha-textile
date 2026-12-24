@@ -277,9 +277,9 @@ export interface VoucherCheckContext {
 	yearEndAdjustment?: boolean;
 }
 
-/** "2025-04-01" → "2025-03-31". */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+/** The day before the books start, on which the earlier books closed: "2025-04-01" → "2025-03-31". */
+export const booksEve = (booksStartOn: string): string =>
+	new Date(Date.parse(`${booksStartOn}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /**
  * V-18 (side point): whether a voucher's lines cancel out on every ledger at every location (cash debited and credited
@@ -297,18 +297,24 @@ export function movesNothing(
 }
 
 /**
- * V-14: whether a voucher's date lies before the books start. The opening balances are the one exception: brought in
- * (an import, or an opening entry) on the books' eve, the day the earlier books closed. Without a start day set, every
- * date is inside the books.
+ * V-14: whether a voucher's date lies before the books start. The books' eve, the day the earlier books closed, takes
+ * two kinds: the opening balances (an import, or an opening entry), and the reversal of an entry older than the books,
+ * so what it undoes never counts in a year of these books. Without a start day set, every date is inside the books.
  */
 export function beforeBooksStart(
-	voucher: { kind: VoucherKind; date: string },
+	voucher: {
+		kind: VoucherKind;
+		date: string;
+		/** For a reversal, the date of the voucher it undoes. */
+		undoes?: string | null;
+	},
 	booksStartOn: string | null | undefined,
 	sourceType?: string,
 ): boolean {
 	if (!booksStartOn || voucher.date >= booksStartOn) return false;
-	const opening = voucher.kind === 'opening' || sourceType === 'import';
-	return !(opening && voucher.date === dayBefore(booksStartOn));
+	const undoesOlder = !!voucher.undoes && voucher.undoes < booksStartOn;
+	const onTheEve = voucher.kind === 'opening' || sourceType === 'import' || undoesOlder;
+	return !(onTheEve && voucher.date === booksEve(booksStartOn));
 }
 
 export function voucherProblems(
@@ -319,6 +325,8 @@ export function voucherProblems(
 		lines: readonly JournalLine[];
 		/** Undoes another voucher: its sides are swapped on purpose, so the cash-side rules don't apply. */
 		reversal?: boolean;
+		/** The date of the voucher a reversal undoes. */
+		undoes?: string | null;
 	},
 	context: VoucherCheckContext,
 ): VoucherProblem[] {

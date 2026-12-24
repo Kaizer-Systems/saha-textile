@@ -443,6 +443,15 @@ export const VoucherPage = z.object({
 });
 export type VoucherPage = z.infer<typeof VoucherPage>;
 
+/** V-14: the entries dated before the books start that still stand, the opening balances on their eve left out. */
+export const VouchersBeforeBooksQuery = VoucherListQuery.pick({ page: true, pageSize: true });
+export type VouchersBeforeBooksQuery = z.infer<typeof VouchersBeforeBooksQuery>;
+export const VouchersBeforeBooks = VoucherPage.extend({
+	/** The first day of the books; null while it isn't set, when no day is before them. */
+	booksStartOn: IsoDate.nullable(),
+});
+export type VouchersBeforeBooks = z.infer<typeof VouchersBeforeBooks>;
+
 /** Q2's query string: one or several locations, or none for all the person may see. */
 export const AccountStatementSearch = z.object({
 	from: IsoDate,
@@ -537,6 +546,11 @@ export const VoucherDetail = JournalVoucher.extend({
 	 * never (the next document of its kind corrects it), or by an undo not built yet. Null on a plain book entry.
 	 */
 	undoWay: z.enum(['undo', 'next_document', 'owed']).nullable().default(null),
+	/**
+	 * For an entry dated before the books start, still standing and reversed on this page: the day before they start, on
+	 * which its reversal leaves the books' own years as they are. Null for any other entry.
+	 */
+	booksEve: IsoDate.nullable().default(null),
 	/** E1: how many versions the voucher has, and the latest one's id when a later version replaced this one. */
 	versionCount: z.number().int().min(1).default(1),
 	latestId: Id.nullable().default(null),

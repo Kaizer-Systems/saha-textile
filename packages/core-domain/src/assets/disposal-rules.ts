@@ -3,7 +3,16 @@ import type { AssetDisposalFigures, AssetExtraGst } from '@saha-textile/contract
 import { wholeRupeePaise } from '../orders/whole-rupees';
 import { roundPaise, toPaise } from '../purchasing/money';
 import { ASSET_SALE_RESULT } from './asset-ledgers';
-import { chargeMonths, monthPlus, monthsFrom, wdvRate, type AssetState, type MonthCharge } from './depreciation-rules';
+import {
+	chargedFromDay,
+	chargeMonths,
+	daysInMonth,
+	monthPlus,
+	monthsFrom,
+	wdvRate,
+	type AssetState,
+	type MonthCharge,
+} from './depreciation-rules';
 
 /**
  * A fixed asset sold, scrapped or given away. Pure: its depreciation up to the day it goes (Schedule II: pro rata up to
@@ -32,12 +41,13 @@ export interface DisposalDepreciation {
 	charges: MonthCharge[];
 }
 
-const lastDayOf = (month: string) =>
-	new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-
-/** The part of a month's charge up to a day of it, that day included. */
-export function chargeToDay(monthPaise: number, day: string): number {
-	return Math.round((monthPaise * Number(day.slice(8, 10))) / lastDayOf(day.slice(0, 7)));
+/**
+ * The part of a month's charge up to a day of it, that day included. `fromDay`: the day of the month the charge starts
+ * from (`chargedFromDay`), above 1 for a first month charged by days.
+ */
+export function chargeToDay(monthPaise: number, day: string, fromDay = 1): number {
+	const days = daysInMonth(day.slice(0, 7)) - fromDay + 1;
+	return Math.round((monthPaise * (Number(day.slice(8, 10)) - fromDay + 1)) / days);
 }
 
 /**
@@ -73,13 +83,14 @@ function usualCharge(asset: AssetToDispose): number {
  */
 export function depreciationToDay(asset: AssetToDispose, day: string, yearStartMonth: number): DisposalDepreciation {
 	const month = day.slice(0, 7);
+	const fromDay = chargedFromDay(asset, month);
 	const kept = asset.charges.filter((charge) => charge.month < month);
 	if (!asset.depreciatedThrough || asset.depreciatedThrough < month) {
 		const missed = monthsBehind(asset, day);
 		const due = chargeMonths({ ...asset, disposedOn: null }, missed[0] ?? month, month, yearStartMonth);
 		// The last of the months is the day's own.
 		const own = (due.charges.at(-1) as MonthCharge).paise;
-		const paise = chargeToDay(own, day);
+		const paise = chargeToDay(own, day, fromDay);
 		const accumulatedPaise = due.accumulatedPaise - own + paise;
 		return {
 			adjustPaise: accumulatedPaise - asset.accumulatedPaise,
@@ -90,7 +101,7 @@ export function depreciationToDay(asset: AssetToDispose, day: string, yearStartM
 	const chargeOf = (m: string): number =>
 		asset.charges.find((charge) => charge.month === m)?.paise ?? usualCharge(asset);
 	const own = chargeOf(month);
-	const upToDay = chargeToDay(own, day);
+	const upToDay = chargeToDay(own, day, fromDay);
 	const after = monthsFrom(monthPlus(month, 1), asset.depreciatedThrough).reduce((sum, m) => sum + chargeOf(m), 0);
 	// Never more than these books charged on it.
 	const back = Math.min(own - upToDay + after, Math.max(0, asset.accumulatedPaise - asset.earlierPaise));

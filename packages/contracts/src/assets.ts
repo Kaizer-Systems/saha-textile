@@ -47,7 +47,7 @@ export const FixedAssetWrite = z.object({
 	/**
 	 * V-14 (CA round 4 K1.1 a): an asset used before the books start comes in at its original cost and date with the
 	 * depreciation the earlier books charged up to the books' eve; these books depreciate it from their first month.
-	 * Left out: none.
+	 * Such an asset is refused until this is answered (0 when nothing was charged); any other leaves it out.
 	 */
 	depreciationBeforeBooksINR: EnteredINR.max(100_000_000_000).optional(),
 	acquisition: AssetAcquisition.default({ kind: 'books' }),
@@ -55,8 +55,15 @@ export const FixedAssetWrite = z.object({
 export type FixedAssetWrite = z.infer<typeof FixedAssetWrite>;
 export type FixedAssetWriteInput = z.input<typeof FixedAssetWrite>;
 
-/** A month's depreciation as it was charged on one asset. */
-export const AssetMonthCharge = z.object({ month: YearMonth, paise: z.number().int().nonnegative() });
+/**
+ * A month's depreciation as it was charged on one asset. `chargedIn`: the month whose run posted it, when that is a
+ * later one (an asset that joined after its month was posted, or one depreciated once a year).
+ */
+export const AssetMonthCharge = z.object({
+	month: YearMonth,
+	paise: z.number().int().nonnegative(),
+	chargedIn: YearMonth.optional(),
+});
 export type AssetMonthCharge = z.infer<typeof AssetMonthCharge>;
 
 const GstStateCode = z.string().regex(/^\d{2}$/);
@@ -168,10 +175,10 @@ export type AssetSaleTakenBack = z.infer<typeof AssetSaleTakenBack>;
 
 /** Why an asset left the register without being sold or scrapped. */
 export const AssetCancellation = z.object({
-	kind: z.enum(['bill_cancelled', 'not_an_asset']),
+	kind: z.enum(['bill_cancelled', 'not_an_asset', 'purchase_undone']),
 	on: IsoDate,
 	reason: z.string(),
-	/** The correction voucher, and the ledger the cost moved to, for an asset entered by mistake. */
+	/** The voucher that took its cost out; and, for an asset entered by mistake, the ledger the cost moved to. */
 	voucherId: Id.nullable().default(null),
 	ledgerId: Id.nullable().default(null),
 	by: Id.nullable(),
@@ -274,6 +281,14 @@ export const AssetCorrection = z
 export type AssetCorrection = z.infer<typeof AssetCorrection>;
 export type AssetCorrectionInput = z.input<typeof AssetCorrection>;
 
+/** The purchase the register posted for an asset, taken back: the asset leaves the register with it. */
+export const AssetPurchaseUndo = AssetDisposalUndo;
+export type AssetPurchaseUndo = z.infer<typeof AssetPurchaseUndo>;
+
+/** A month's posted depreciation taken back, the latest month first. */
+export const DepreciationUndo = z.object({ reason: z.string().trim().min(3).max(300) });
+export type DepreciationUndo = z.infer<typeof DepreciationUndo>;
+
 export const DepreciationRow = z.object({
 	assetId: Id,
 	tag: z.string(),
@@ -300,6 +315,11 @@ export const DepreciationRun = z.object({
 	 * one, so each is given a residual value or moved to straight line first.
 	 */
 	needResidual: z.array(z.string()).default([]),
+	/**
+	 * Tags of assets put to use before the books start with nothing said of what the earlier books charged, which hold
+	 * the month: these books would depreciate their whole value again.
+	 */
+	needEarlier: z.array(z.string()).default([]),
 });
 export type DepreciationRun = z.infer<typeof DepreciationRun>;
 

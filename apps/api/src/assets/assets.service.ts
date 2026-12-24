@@ -136,6 +136,19 @@ const stateOf = (asset: FixedAsset) => ({
 const lacksResidual = (asset: Pick<FixedAsset, 'method' | 'residualINR'>) =>
 	asset.method === 'wdv' && asset.residualINR <= 0;
 
+/**
+ * Put to use before the books start, with nothing said of what the earlier books charged and nothing charged by these:
+ * its whole value would be depreciated again, so it waits for the answer (0 when they charged nothing).
+ */
+const lacksEarlier = (
+	asset: Pick<FixedAsset, 'putToUseOn' | 'depreciationBeforeBooksINR' | 'depreciatedThrough'>,
+	booksStartOn: string | null,
+) =>
+	booksStartOn !== null &&
+	asset.putToUseOn < booksStartOn &&
+	asset.depreciationBeforeBooksINR === undefined &&
+	(asset.depreciatedThrough ?? '') < booksStartOn.slice(0, 7);
+
 /** The day an asset left the books: its disposal's day there, or the day it was taken out of the register. */
 const goneOn = (asset: FixedAsset): string | null => asset.disposal?.bookedOn ?? asset.cancellation?.on ?? null;
 
@@ -965,9 +978,10 @@ export class AssetsService {
 	private async rows(
 		month: string,
 		booksStartOn: string | null,
-	): Promise<{ rows: DueRow[]; behind: string | null; needResidual: string[] }> {
+	): Promise<{ rows: DueRow[]; behind: string | null; needResidual: string[]; needEarlier: string[] }> {
 		const rows: DueRow[] = [];
 		const needResidual: string[] = [];
+		const needEarlier: string[] = [];
 		let behind: string | null = null;
 		const yearStart = await this.yearStartMonth();
 		// Read once per month however many assets missed it.
@@ -982,6 +996,10 @@ export class AssetsService {
 			if (next > month) continue;
 			const state = stateOf(asset);
 			if (state.costPaise - state.residualPaise - state.accumulatedPaise <= 0) continue;
+			if (lacksEarlier(asset, booksStartOn)) {
+				needEarlier.push(asset.tag);
+				continue;
+			}
 			if (lacksResidual(asset)) {
 				needResidual.push(asset.tag);
 				continue;
@@ -1015,7 +1033,7 @@ export class AssetsService {
 				},
 			});
 		}
-		return { rows, behind, needResidual };
+		return { rows, behind, needResidual, needEarlier };
 	}
 
 	/** V-14: whether a month lies before the books start, where nothing is depreciated. */
@@ -1035,6 +1053,7 @@ export class AssetsService {
 			totalPaise: rows.reduce((sum, r) => sum + r.thisMonthPaise, 0),
 			voucherId: posted?.id ?? null,
 			needResidual: due?.needResidual ?? [],
+			needEarlier: due?.needEarlier ?? [],
 		};
 	}
 
@@ -1050,7 +1069,8 @@ export class AssetsService {
 		const booksStartOn = await this.booksStart();
 		if (this.beforeBooks(month, booksStartOn)) throw refuse('depreciation_before_books');
 		if (await this.books.findVoucherByKey(`depreciation:${month}`)) throw refuse('depreciation_posted');
-		const { rows, behind, needResidual } = await this.rows(month, booksStartOn);
+		const { rows, behind, needResidual, needEarlier } = await this.rows(month, booksStartOn);
+		if (needEarlier.length) throw refuse('asset_earlier_depreciation_needed', { tag: needEarlier.join(', ') });
 		if (needResidual.length) throw refuse('asset_wdv_needs_residual', { tag: needResidual.join(', ') });
 		if (!rows.length) throw refuse('depreciation_nothing');
 		if (behind) throw refuse('depreciation_earlier_month_first', { month: behind });
@@ -1106,6 +1126,7 @@ export class AssetsService {
 			totalPaise: rows.reduce((sum, r) => sum + r.row.thisMonthPaise, 0),
 			voucherId: voucher.id,
 			needResidual: [],
+			needEarlier: [],
 		};
 	}
 }

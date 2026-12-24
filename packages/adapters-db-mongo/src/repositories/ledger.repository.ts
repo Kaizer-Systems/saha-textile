@@ -206,6 +206,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		search: string;
 		page: number;
 		pageSize: number;
+		standingBefore?: string;
 	}): Promise<{ items: JournalVoucher[]; total: number }> {
 		// E1: one row per voucher, at its latest version.
 		const filter: Record<string, unknown> = { date: { $gte: query.from, $lte: query.to }, replaced: { $ne: true } };
@@ -213,6 +214,16 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		if (query.search.trim()) {
 			const re = new RegExp(escapeRegex(query.search.trim()), 'i');
 			filter['$or'] = [{ number: re }, { narration: re }, { 'source.number': re }];
+		}
+		if (query.standingBefore) {
+			// A missing field and null are one to this match: neither undone, nor the undoing of another.
+			filter['reversedById'] = null;
+			filter['reversalOfId'] = null;
+			// The opening balances (core `beforeBooksStart`): an opening entry, or an import, on the books' eve.
+			filter['$nor'] = [
+				{ date: query.standingBefore, kind: 'opening' },
+				{ date: query.standingBefore, 'source.type': 'import' },
+			];
 		}
 		const [docs, total] = await Promise.all([
 			JournalVoucherModel.find(filter)

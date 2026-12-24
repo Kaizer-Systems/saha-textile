@@ -13,6 +13,7 @@ import {
 	VoucherDraftWrite,
 	VoucherEdit,
 	VoucherListQuery,
+	VouchersBeforeBooksQuery,
 	VoucherReverse,
 	VoucherTaxRateQuery,
 } from '@saha-textile/contracts';
@@ -173,6 +174,18 @@ export class LedgerController {
 	@ApiOperation({ operationId: 'deleteVoucherDraft', summary: 'Throw a draft away (it was never posted)' })
 	async deleteDraft(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal): Promise<void> {
 		await this.ledger.deleteDraft(id, principal);
+	}
+
+	@EveryPlaceOnly('see')
+	@Get('vouchers/before-books')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'listVouchersBeforeBooks',
+		summary: 'Entries dated before the books start that still stand, newest first',
+	})
+	beforeBooks(@Query(new ZodValidationPipe(VouchersBeforeBooksQuery)) query: VouchersBeforeBooksQuery) {
+		return this.ledger.vouchersBeforeBooks(query);
 	}
 
 	@AtPlace('voucher', 'see')

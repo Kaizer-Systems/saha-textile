@@ -159,6 +159,28 @@ export const TurnoverStatus = z.object({
 });
 export type TurnoverStatus = z.infer<typeof TurnoverStatus>;
 
+/**
+ * What an asset's first month of use is charged for depreciation, an accounting policy of the company: the whole month,
+ * or its days from the day it was put to use.
+ */
+export const AssetFirstMonthBasis = z.enum(['full_month', 'by_days']);
+export type AssetFirstMonthBasis = z.infer<typeof AssetFirstMonthBasis>;
+
+/** The policy for the assets put to use from a day on, until the next choice's day. */
+export const AssetFirstMonthChoice = z.object({
+	from: IsoDate,
+	basis: AssetFirstMonthBasis,
+	by: Id.nullable(),
+	at: IsoDateTime,
+});
+export type AssetFirstMonthChoice = z.infer<typeof AssetFirstMonthChoice>;
+
+/** A choice for today on, never for a day already past: months already charged keep the policy they were charged by. */
+export const AssetFirstMonthWrite = AssetFirstMonthChoice.pick({ from: true, basis: true }).extend({
+	expectedUpdatedAt: z.string().nullable(),
+});
+export type AssetFirstMonthWrite = z.infer<typeof AssetFirstMonthWrite>;
+
 export const CompanyProfile = z.object({
 	kind: BusinessKind.default('private_limited'),
 	legalName: z.string().trim().max(200).default(''),
@@ -181,6 +203,11 @@ export const CompanyProfile = z.object({
 	booksStartConfirmedBy: Id.nullable().optional(),
 	/** MC-01: each year's confirmed turnover for the whole PAN, newest first; absent until the first is confirmed. */
 	yearTurnovers: z.array(YearTurnover).max(100).optional(),
+	/**
+	 * How an asset's first month of use is depreciated, by the day it was put to use, oldest choice first; absent until
+	 * one is made, and before the first of them the whole month is charged.
+	 */
+	assetFirstMonth: z.array(AssetFirstMonthChoice).max(50).optional(),
 	homeCurrency: z.literal('INR').default('INR'),
 	proprietor: Proprietor.nullable().default(null),
 	otherBusinesses: z.array(OtherBusiness).max(50).default([]),
@@ -212,6 +239,7 @@ export const CompanyProfileWrite = CompanyProfile.omit({
 	booksStartConfirmedAt: true,
 	booksStartConfirmedBy: true,
 	yearTurnovers: true,
+	assetFirstMonth: true,
 });
 export type CompanyProfileWrite = z.infer<typeof CompanyProfileWrite>;
 

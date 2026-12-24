@@ -11,7 +11,7 @@ import { VOUCHER_SOURCES, voucherSourceRule } from './voucher-sources';
  * E3 (owner, 19 Dec 2026) and NB-01 (owner, 23 Dec 2026): the source kinds whose entry follows a document and is
  * never changed on the voucher page: every source the one table marks `document` (`VOUCHER_SOURCES`, which also says
  * where each one's undo lives, or that it is owed). Every other source (a bank line, a bank transfer, a cash move, a
- * depreciation run, a petty refill…) is a plain book entry, editable and reversible on its own voucher page.
+ * petty refill…) is a plain book entry, editable and reversible on its own voucher page.
  */
 export const DOCUMENT_SOURCES: readonly string[] = Object.keys(VOUCHER_SOURCES).filter(
 	(type) => voucherSourceRule(type)?.undo === 'document',
@@ -29,6 +29,20 @@ export function postedByDocument(
 	if (!source || !DOCUMENT_SOURCES.includes(source.type)) return false;
 	// A supplier's refund on a debit note (`purchaseReturn:<id>:refund:<settlement>`) has no undo of its own.
 	return !(source.type === 'purchaseReturn' && voucher.idempotencyKey?.includes(':refund:'));
+}
+
+/**
+ * V-14: a document's entry that may still be reversed on its voucher page when it is dated before the books start,
+ * because the register that posted it hears of the reversal and follows it in the same transaction (the asset register,
+ * assets/assets.service.ts): a month's depreciation, which becomes part of what the earlier books charged, and an
+ * asset's purchase, which the opening balances hold. Any other document would be left saying "posted", so its entry is
+ * undone through it at any date.
+ */
+export function registerFollowsReversal(
+	voucher: Pick<JournalVoucher, 'source'> & { idempotencyKey?: string | null },
+): boolean {
+	const type = voucher.source?.type;
+	return type === 'depreciation' || (type === 'fixedAsset' && !!voucher.idempotencyKey?.startsWith('fixedAsset:'));
 }
 
 /** Why a voucher can't be edited into its next version, or null when it can (E1b's edge cases). */

@@ -110,7 +110,10 @@ const setup = (options: Options = {}) => {
 		{ list: async () => ({ items: [], total: 0, counts: {} }) } as never,
 		{ pendingCount: async () => 0 } as never,
 		{ list: async () => options.filings ?? [] } as never,
-		{ issue: async () => `JV/26-27/${String(++counter).padStart(6, '0')}` } as never,
+		{
+			issue: async () => `JV/26-27/${String(++counter).padStart(6, '0')}`,
+			keepIssued: async () => undefined,
+		} as never,
 		{
 			scope: async (principal?: { userId: string }) =>
 				principal?.userId === 'adm_owner'
@@ -186,6 +189,7 @@ const withReconcile = (made: ReturnType<typeof setup>, lines: BankLine[]) => {
 
 const owner = {
 	userId: 'adm_owner',
+	administrator: true,
 	sessionId: 's',
 	audience: 'admin',
 	role: 'admin',
@@ -297,7 +301,7 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			return voucher;
 		};
 		let n = 0;
-		for (const kind of ['bankTransfer', 'cashMove', 'depreciation', 'pettyRefill']) {
+		for (const kind of ['bankTransfer', 'cashMove', 'pettyRefill']) {
 			const voucher = await posted(kind, (n += 1));
 			expect((await service.voucher(voucher.id)).postedByDocument).toBe(false);
 			const reversal = await service.reverseEntry(
@@ -314,6 +318,8 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			'stockTransfer',
 			'purchaseReturn',
 			'creditNoteRefund',
+			'depreciation',
+			'fixedAsset',
 		]) {
 			const voucher = await posted(kind, (n += 1));
 			expect((await service.voucher(voucher.id)).postedByDocument).toBe(true);

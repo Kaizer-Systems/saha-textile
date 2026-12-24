@@ -49,6 +49,11 @@ export interface GeneralLedgerRepository {
 		search: string;
 		page: number;
 		pageSize: number;
+		/**
+		 * V-14: only entries still standing (not reversed, and no reversal), and not the opening balances on this day,
+		 * the books' eve: what a list of the entries older than the books holds.
+		 */
+		standingBefore?: string;
 	}): Promise<{ items: JournalVoucher[]; total: number }>;
 	/**
 	 * The first and the last day posted vouchers stand on, by kind and source, for the day the books start (core

@@ -94,7 +94,7 @@ Order history renders from the snapshot, not from the current product.
 
 ### Order
 
-`OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered` and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment. A step asked from a page left open sends the status it was opened on (`from`); when the order has moved on meanwhile, the step is refused with 409 `order_status_changed` (a parcel's step with `parcel_status_changed`), naming the status reached.
+`OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered`, `not_delivered` (never chosen: every parcel came back or was lost) and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment. A step asked from a page left open sends the status it was opened on (`from`); when the order has moved on meanwhile, the step is refused with 409 `order_status_changed` (a parcel's step with `parcel_status_changed`), naming the status reached.
 
 When an order is placed, Settings › Order routing chooses the place it goes from, or splits it between two places, before its pieces are kept there. A paid order's pieces are then checked on one stock-out note per place, and each note becomes that place's tax invoice; see [Order fulfilment](/business-flows/order-fulfilment#step-2-the-stock-out-note).
 
@@ -132,8 +132,8 @@ parcel's pieces were invoiced before. The order page names it on the Shipping ch
 or paid) and adds it to the Summary's total. Sending the parcel it is for while it is unpaid needs one tick in Send
 another parcel; it stays due.
 
-- **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, `delivered`) and
-  `pieces` (`{ lineId, quantity }`). A parcel saved without quantities holds its lines whole
+- **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, then one of the
+  three ends `delivered`, `returned` or `lost`) and `pieces` (`{ lineId, quantity }`). A parcel saved without quantities holds its lines whole
   (`piecesOf` in `core-domain/orders/shipments.ts`). Pieces invoiced from a checked stock-out note left stock when
   that invoice was made, before any parcel; a parcel with no invoice yet has its invoice issued in its own Shipped
   transaction and takes only its own pieces out of stock, at their recorded cost. When the pieces of one tax invoice
@@ -142,10 +142,14 @@ another parcel; it stays due.
 - **Status.** The order keeps one status: Shipped once the first parcel leaves. Delivered for the whole order is
   refused while pieces wait for a parcel (`piecesNotShipped`) or while two or more parcels are out
   (`parcelsNotDelivered`); with one parcel left it delivers that parcel too. The last parcel delivered makes the
-  order Delivered by itself.
+  order Delivered by itself. A parcel that came back or was lost is closed, not on its way: beside a delivered
+  parcel it leaves the order Delivered, and when no parcel reached the buyer the order reads Not delivered
+  ([How a parcel ends](./order-fulfilment.md#how-a-parcel-ends)).
 - **Routes.** `POST admin/orders/:id/parcels` sends another parcel; `POST admin/orders/:id/parcels/:shipmentId/status`
-  moves one parcel forward and/or corrects its courier, number and link (refused once delivered). A connected
-  courier's tracking event goes through the same step (`courierParcelEvent`), recorded as from the courier.
+  moves one parcel forward and/or corrects its courier, number and link (refused once the parcel has ended). A
+  connected courier's tracking event goes through the same step (`courierParcelEvent`), recorded as from the courier.
+  `POST admin/orders/:id/parcels/:shipmentId/back-on-way` sets a parcel marked by mistake back to Shipped, with a
+  reason.
 - **Pieces still at the shop.** Once a parcel has left, `POST admin/orders/:id/cancel-waiting-pieces` cancels pieces
   in no parcel: they go back on sale, their line shrinks or goes, and their money comes back on refund vouchers
   (a credit note draft for pieces already on a tax invoice). Refund vouchers refund part of a payment; a later

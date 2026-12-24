@@ -57,17 +57,18 @@ The steps a person presses, with the screens, are in [Pack, invoice and ship an 
 
 An order has one status. The status machine (`status-machine.ts`) lists what may follow each.
 
-| Status             | Meaning                                                  | Reached by                                                                                              | May move to                         |
-| ------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `open`             | An open order: pieces are collected over time.           | Create order with **Keep the order open**.                                                              | Awaiting payment, Placed, Cancelled |
-| `awaiting_payment` | Saved and waiting for its money.                         | Pay on the shop, or Create order with a payment link or a bank transfer that has not arrived.           | Placed, Cancelled                   |
-| `placed`           | Paid, on account or due on delivery.                     | The payment, or Create order with a payment that settles it.                                            | Processing, Cancelled               |
-| `processing`       | Its pieces are being checked.                            | The first print or mark of a stock-out note; or the status menu.                                        | Packed, Cancelled                   |
-| `packed`           | Every piece is on a tax invoice or left out.             | The last stock-out note decided, with at least one tax invoice. With tax invoices off, the status menu. | Shipped, Cancelled                  |
-| `shipped`          | The first parcel has left.                               | **Shipped** on the status menu, with the courier and tracking number.                                   | Out for delivery, Delivered         |
-| `out_for_delivery` | A connected courier reports the parcel out for delivery. | A courier's message.                                                                                    | Delivered                           |
-| `delivered`        | Every piece has shipped and every parcel is delivered.   | **Delivered** on the status menu or on the last parcel.                                                 | None                                |
-| `cancelled`        | Cancelled.                                               | The status menu, or **Cancel and refund**.                                                              | None                                |
+| Status             | Meaning                                                                                      | Reached by                                                                                                                              | May move to                         |
+| ------------------ | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `open`             | An open order: pieces are collected over time.                                               | Create order with **Keep the order open**.                                                                                              | Awaiting payment, Placed, Cancelled |
+| `awaiting_payment` | Saved and waiting for its money.                                                             | Pay on the shop, or Create order with a payment link or a bank transfer that has not arrived.                                           | Placed, Cancelled                   |
+| `placed`           | Paid, on account or due on delivery.                                                         | The payment, or Create order with a payment that settles it.                                                                            | Processing, Cancelled               |
+| `processing`       | Its pieces are being checked.                                                                | The first print or mark of a stock-out note; or the status menu.                                                                        | Packed, Cancelled                   |
+| `packed`           | Every piece is on a tax invoice or left out.                                                 | The last stock-out note decided, with at least one tax invoice. With tax invoices off, the status menu.                                 | Shipped, Cancelled                  |
+| `shipped`          | The first parcel has left.                                                                   | **Shipped** on the status menu, with the courier and tracking number.                                                                   | Out for delivery, Delivered         |
+| `out_for_delivery` | A connected courier reports the parcel out for delivery.                                     | A courier's message.                                                                                                                    | Delivered                           |
+| `delivered`        | Every piece has shipped, no parcel is on its way, and at least one parcel reached the buyer. | **Delivered** on the status menu or on the last parcel; or the last parcel on its way coming back or being lost beside a delivered one. | None                                |
+| `not_delivered`    | Every piece has shipped and no parcel reached the buyer: each came back or was lost.         | Never chosen: the last parcel marked come back or lost.                                                                                 | None                                |
+| `cancelled`        | Cancelled.                                                                                   | The status menu, or **Cancel and refund**.                                                                                              | None                                |
 
 A step the order cannot take is listed greyed with its reason (`StatusBlockReason`):
 
@@ -200,9 +201,34 @@ Every tax invoice in force is listed on the buyer's order page with a Download l
 - **The person works at the place.** A parcel takes pieces only from locations the person works at.
 - **A parcel abroad** while export is on needs its shipping bill and port code (`export_details_needed`).
 
-Each parcel keeps its own courier, tracking number and link, and moves through its own statuses: Shipped, Out for delivery, Delivered (`POST …/parcels/:shipmentId/status`). A parcel only moves forward. The courier details can be corrected on any parcel that is not delivered.
+Each parcel keeps its own courier, tracking number and link, and moves through its own statuses: Shipped, Out for delivery, Delivered (`POST …/parcels/:shipmentId/status`). A parcel only moves forward. The courier details can be corrected on any parcel that is still on its way.
 
-The order keeps one status. It becomes **Delivered** by itself when every piece has shipped and every parcel is delivered. Marking the order Delivered as a whole delivers the one parcel still on its way; with more than one on its way, each is marked on its own. The orders list has **Part shipped** and **Part delivered** filters, read from `order.parcelState`. Each parcel has its own return window ([Returns and credit notes](../accounts/returns-and-credit-notes.md)).
+The order keeps one status, worked out from its parcels by one rule (`orderStatusFromParcels` in `shipments.ts`). It becomes **Delivered** by itself when every piece has shipped, no parcel is on its way and at least one parcel reached the buyer. Marking the order Delivered as a whole delivers the one parcel still on its way; with more than one on its way, each is marked on its own. A parcel that came back or was lost is not on its way: it is never delivered by that step, and it does not hold the order open. The orders list has **Part shipped** and **Part delivered** filters, read from `order.parcelState`. Each parcel has its own return window ([Returns and credit notes](../accounts/returns-and-credit-notes.md)).
+
+### How a parcel ends
+
+A parcel ends in one of three ways, and its status says which.
+
+| Parcel status | Meaning                                                         | Set by                                                                                               |
+| ------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `delivered`   | It reached the buyer.                                           | **Delivered** on the parcel or on the order, or a courier's message.                                 |
+| `returned`    | It came back to us undelivered.                                 | **Returned to us: make the credit note** (`POST /admin/orders/:id/parcels/:shipmentId/undelivered`). |
+| `lost`        | The courier lost it, or damaged it before it reached the buyer. | The lost-parcel step (`POST /admin/orders/:id/parcels/:shipmentId/lost`).                            |
+
+- **The mark and the credit note are one step.** The parcel is marked in the transaction that drafts its credit note, by a save that lands only while the parcel is still on its way (`saveIfStatus`). Two presses, or two API copies, end a parcel once and make one draft.
+- **The order follows its parcels.** One parcel lost and one delivered is a Delivered order with a lost parcel. Only an order none of whose parcels reached the buyer reads **Not delivered** (`not_delivered`). An order with pieces still at the shop, or a parcel still on its way, stays Shipped.
+- **An ended parcel moves nowhere.** Every step and every courier correction is refused for a parcel that came back or was lost (`parcel_ended`), Delivered included. A parcel that ended one way is not credited the other way (`credit_note_parcel_ended_otherwise`).
+- **A parcel the buyer received damaged stays Delivered.** Its credit note is made by the same lost-parcel step with the cause "damaged"; "lost" is refused for a delivered parcel (`credit_note_parcel_delivered_not_lost`).
+- **Not delivered sends no message of its own.** The buyer hears of the money with the credit note's refund.
+
+#### A parcel marked by mistake
+
+A courier's wrong scan, or a wrong press, is put right with **Set back to Shipped** on the parcel's row (`POST /admin/orders/:id/parcels/:shipmentId/back-on-way`, **Parcels** `order.ship`). It asks for a reason.
+
+- The parcel reads Shipped again; its delivery day and proof are taken off. What it was marked as, by whom, when and why stays on the parcel (`corrections`) and in the order's History.
+- The order's status is worked out again: a Delivered or Not delivered order with a parcel back on its way reads Shipped.
+- It is refused while a credit note made for the parcel still stands (`parcel_has_credit_note`) or a return of its pieces does (`parcel_has_return`). That document is cancelled first, on its own page, so no money or stock rests on a parcel that is travelling again.
+- It is refused for a parcel that is on its way already (`parcel_on_its_way`).
 
 ### The day a parcel left
 
@@ -308,11 +334,12 @@ Each release lists the orders under way that need a person's look, among them pa
 
 ## Messages to the customer
 
-| Change                 | Message           | Channels                                                            |
-| ---------------------- | ----------------- | ------------------------------------------------------------------- |
-| A parcel leaves        | `order_shipped`   | Email and SMS; a parcel before the last one sends email only.       |
-| A parcel is delivered  | `order_delivered` | Email and SMS; a parcel delivered before the last sends email only. |
-| The order is cancelled | `order_cancelled` | Email and SMS.                                                      |
+| Change                         | Message           | Channels                                                            |
+| ------------------------------ | ----------------- | ------------------------------------------------------------------- |
+| A parcel leaves                | `order_shipped`   | Email and SMS; a parcel before the last one sends email only.       |
+| A parcel is delivered          | `order_delivered` | Email and SMS; a parcel delivered before the last sends email only. |
+| A parcel comes back or is lost | None              | The buyer hears of the money with the credit note's refund.         |
+| The order is cancelled         | `order_cancelled` | Email and SMS.                                                      |
 
 A message goes out only after the change is saved. The full list is in [Customer messages](./admin-ordering-and-zones.md#customer-messages).
 

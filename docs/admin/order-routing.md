@@ -3,7 +3,7 @@ title: Order routing
 description: Settings › Order routing and its three choices, how a courier order's ships-from location is worked out from free stock, the Ships from card and Assign location on the order page, and stock requests made from Create order.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: order routing ships from assign location split two parcels not assigned manager decides default stock location ships online orders free stock after a transfer request stock nearest city district State routeOrder auto auto_no_split manual
 source_of_truth:
     - packages/contracts/src/order-routing.ts
@@ -103,7 +103,7 @@ The order page shows **Ships from** above the stock-out notes. It reads `GET /ad
 - On an order that waits: "Not assigned." with the suggestion, and **Confirm** to apply it.
 - **Change** opens **Assign location**.
 
-The card stays read-only once the order is Shipped, Out for delivery, Delivered or Cancelled.
+The card stays read-only once the order is Shipped, Out for delivery, Delivered, Not delivered or Cancelled.
 
 ### Assign location
 

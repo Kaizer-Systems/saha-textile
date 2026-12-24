@@ -3,7 +3,7 @@ title: Returns, refunds and credit notes
 description: Take goods back on a delivered order, issue the credit note, give the money back the way it was paid, lower a price after the sale, and cancel an order with its refund.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: return goods back start a return return window check each piece back to stock damaged write off credit note issue refund now refund voucher price adjustment cancel order cancel and refund money held give back debit note reverse refund wallet bank transfer parcel came back
 source_of_truth:
     - apps/admin/src/app/features/order/details/order-returns.html
@@ -156,7 +156,9 @@ The first three open **Give back ₹…**. Each payment gets back its share of t
 
 ## A parcel that comes back undelivered
 
-On the order's **Returns and credit notes** card, press **Returned to us: make the credit note** beside the parcel. A draft credit note is made for every piece on that parcel's invoice, back to stock. It is issued and refunded as any other credit note.
+On the order's **Returns and credit notes** card, press **Returned to us: make the credit note** beside the parcel. A draft credit note is made for every piece on that parcel's invoice, back to stock, and the parcel reads **Came back to us**. When no parcel of the order reached the buyer, the order reads **Not delivered**. The note is issued and refunded as any other credit note.
+
+If the parcel was marked by mistake, cancel the credit note, then press **Set back to Shipped** beside the parcel on the **Shipments** card and type why.
 
 ## When a refund does not go through
 

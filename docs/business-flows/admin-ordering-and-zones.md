@@ -71,7 +71,7 @@ This page is the map of that area. Each part has its own page.
 | The pieces are checked | Each place the order goes from has a stock-out note. Staff take each piece off the shelf and mark it Good or Can't go.                                                 | Processing                       |
 | The invoice is made    | Each checked note becomes its place's tax invoice, for the good pieces only. Money paid for pieces left out is held for the buyer.                                     | Packed                           |
 | A parcel leaves        | Staff type the courier and tracking number. Pieces may leave in several parcels, each with its own status and, when it carries part of an invoice, a delivery challan. | Shipped                          |
-| The parcel arrives     | The order is delivered once every piece has shipped and every parcel is delivered.                                                                                     | Delivered                        |
+| The parcel arrives     | Delivered once every piece has shipped, no parcel is on its way and one reached the buyer. Not delivered when every parcel came back or was lost.                      | Delivered, or Not delivered      |
 
 An order can be cancelled until its first parcel leaves; how depends on whether it is paid and invoiced ([Cancelling](./order-fulfilment.md#cancelling)).
 

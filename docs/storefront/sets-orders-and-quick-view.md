@@ -4,7 +4,7 @@ wide: true
 description: How the shop shows sets on cards, in the cart and in orders, how a shopper's own orders read on phones and laptops, and how the quick view reuses the product page.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/catalog-read.ts
     - packages/contracts/src/shop-orders.ts
@@ -53,7 +53,7 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 
 ## One order (`/account/order/details/:number`)
 
-`GET /orders/mine/:number` (`ShopOrderView`) answers only for the shopper's own order, else 404. The page keeps the status steps across the top, then:
+`GET /orders/mine/:number` (`ShopOrderView`) answers only for the shopper's own order, else 404. The page keeps the status steps across the top; an order that was cancelled, or none of whose parcels reached the shopper, ends them with a box that says **Cancelled** or **Not delivered**. Then:
 
 - a row of facts: when placed, how many items, the pieces in the parcel, free items;
 - on phones and tablets, each item as a card (`OrderLines`): picture, name, choices as chips, unit price × quantity and line total; a set's pieces (numbered on their pictures), their free items and its extras hang beneath on a rail; on phones a child's price sits under its name; on laptops the table with the same tree;
@@ -66,7 +66,8 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 An order can go in more than one parcel. When several parcels have left, or pieces still wait for one, the page says
 "We're sending your order in N parcels" and shows one block per parcel: **Parcel N of M**, the courier, the tracking
 number with a **Track** link, and the parcel's own three steps (shipped, out for delivery, delivered). Pieces still at
-the shop sit in a block that reads **Being packed**. Each line says which parcel holds its pieces, and the orders
+the shop sit in a block that reads **Being packed**. A parcel that came back to us, or that the courier lost or damaged,
+ends its steps with a box that says so and shows that day. Each line says which parcel holds its pieces, and the orders
 list shows "N of M items shipped" for a split order.
 
 ### Money still due

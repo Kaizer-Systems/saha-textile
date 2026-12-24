@@ -4,7 +4,7 @@ wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/modal/refund-modal
     - apps/admin/src/app/features/refund
@@ -79,8 +79,8 @@ A credit note quotes one tax invoice and takes its lines and tax from that invoi
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `goods_returned`   | A checked return                                                                                                                                   |
 | `price_adjustment` | `POST /admin/orders/:id/price-adjustment` (`order.adjust`): a line's price lowered by an amount, tax included                                      |
-| `undelivered`      | `POST /admin/orders/:id/parcels/:shipmentId/undelivered` (`order.ship`): a parcel brought back (refused at the door)                               |
-| `lost_in_transit`  | `POST /admin/orders/:id/parcels/:shipmentId/lost` (`order.ship`): a parcel the courier lost or damaged                                             |
+| `undelivered`      | `POST /admin/orders/:id/parcels/:shipmentId/undelivered` (`order.ship`): a parcel brought back (refused at the door), marked `returned`            |
+| `lost_in_transit`  | `POST /admin/orders/:id/parcels/:shipmentId/lost` (`order.ship`): a parcel the courier lost or damaged, marked `lost` unless it was delivered      |
 | `not_sent`         | A cancel of pieces already on a tax invoice that no parcel has taken: drafted and issued inside the cancel's own transaction, one note per invoice |
 
 Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/credit-notes/:id/issue`, `accounts.post`, with the version last read) takes the number, puts the pieces back, posts to the books and moves the return, in one transaction. A credit note must go in a GST return by the last day CGST Act s.34(2) allows for its invoice; that day comes from the dated GST rule data, read by the original invoice's date (`creditNoteDeadline`), never from a date in code. Cancelling one (`POST …/cancel`, with a reason) is checked first (`GET …/cancel-checks`): whether the month is filed, the books are closed, the refund is paid and the person is a super admin. A cancelled note is undone by a debit note (`undoes_credit_note`); a debit note can also bill an extra charge on an earlier invoice (`extra_charge`). A courier's payment for a parcel it lost or damaged is recorded on the note (`POST …/courier-claim`, income outside GST) and never changes what the buyer gets back.

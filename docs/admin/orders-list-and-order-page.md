@@ -43,7 +43,7 @@ source_of_truth:
 
 ### Filters and search
 
-- **Status chips** with counts: All, Needs attention, Open orders, Awaiting payment, Placed, Processing, Packed, Shipped, Part shipped, Part delivered, Delivered, Cancelled. Part shipped lists shipped orders with pieces still at the shop; Part delivered lists shipped orders with a parcel delivered and the rest on the way or at the shop. Both also show under Shipped.
+- **Status chips** with counts: All, Needs attention, Open orders, Awaiting payment, Placed, Processing, Packed, Shipped, Part shipped, Part delivered, Delivered, Not delivered, Cancelled. Not delivered lists orders none of whose parcels reached the buyer: each came back or was lost. Part shipped lists shipped orders with pieces still at the shop; Part delivered lists shipped orders with a parcel delivered and the rest on the way or at the shop. Both also show under Shipped.
 - **Payment**: Any payment, Unpaid, Link sent, Pending at the bank, Paid, Part paid, Paid ahead, Due on delivery, On account, Refunded, Part refunded.
 - **Buyer**: All buyers, Shop customers, Businesses. **Channel**: Shop and admin, From the shop, Made in admin.
 - **A date range** on the order date, in India days, both ends included.
@@ -192,7 +192,7 @@ A request in pounds or dollars keeps the rate it was sent at: when the shopper p
 ## Shipping charge, shipments and documents
 
 - **Shipping charge** names the rule set and version that priced the delivery; they are kept on the order and later versions never change it. A split's extra charge shows with the parcel it was asked for and, once billed, "Billed on supplementary invoice DN/…, for tax invoice TI/…".
-- **Shipments** shows "2 of 5 items shipped · 1 of 5 delivered", each parcel with **Update this parcel**, its delivery challan with a print icon and "its share ₹…", and the pieces still waiting for a parcel.
+- **Shipments** shows "2 of 5 items shipped · 1 of 5 delivered", each parcel with **Update this parcel** while it is on its way, or **Set back to Shipped** once it is marked delivered, come back or lost (for a mark made by mistake, with the reason), its delivery challan with a print icon and "its share ₹…", and the pieces still waiting for a parcel.
 - **Documents** lists every document of the order; the eye opens one and the printer prints it. The packing slip (`GET /admin/orders/:id/packing-slip`) shows only for an order packed without stock-out notes.
 
 ## Summary and held money

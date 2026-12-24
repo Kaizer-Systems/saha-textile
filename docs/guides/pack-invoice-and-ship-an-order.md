@@ -150,9 +150,11 @@ Each parcel prints its own **Delivery challan** from the Shipments card, showing
 3. Set **Delivered on**, and under **Proof of delivery** type who received it or the courier's POD number.
 4. Press the button, which reads **Mark … delivered**.
 
-With one parcel, **Update status › Delivered** does the same for the whole order. The order becomes **Delivered** when every piece is in a parcel and every parcel is delivered. The buyer gets the delivered message, and the return window starts from the delivery day.
+With one parcel, **Update status › Delivered** does the same for the whole order. The order becomes **Delivered** when every piece is in a parcel, no parcel is still on its way, and at least one reached the buyer. The buyer gets the delivered message, and the return window starts from the delivery day.
 
 A parcel can also be corrected here: its courier, tracking number and link can change until it is delivered, and the correction reaches the buyer's order page.
+
+A parcel marked delivered by mistake is put right with the back arrow beside it (**Set back to Shipped**), with the reason. A credit note or a return made for that parcel is cancelled first.
 
 ## What can stop a step
 
@@ -182,7 +184,7 @@ A parcel can also be corrected here: its courier, tracking number and link can c
 
 ## If the parcel comes back or is cancelled
 
-- **A parcel the courier brings back** undelivered: on the order's **Returns and credit notes** card, press **Returned to us: make the credit note** beside the parcel. See [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md).
+- **A parcel the courier brings back** undelivered: on the order's **Returns and credit notes** card, press **Returned to us: make the credit note** beside the parcel. The parcel reads **Came back to us**, and the order **Not delivered** when no parcel of it reached the buyer. See [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md).
 - **Pieces still at the shop** on a part-shipped order that will not be sent: press **Cancel these pieces** on the same card.
 - **An order that has not shipped** is cancelled by choosing **Cancelled** under **Update status**. When money was received or a tax invoice was made, the same pop-up shows how the money goes back and its button reads **Cancel and refund ₹…**. An order cannot be cancelled after it has shipped.
 

@@ -186,7 +186,7 @@ describe('pound and dollar links: one price for 24 hours', () => {
 
 	it('prices the rest after a wallet part-pay at the link’s own rate, with its own 24 hours (Q2 A)', async () => {
 		const made = harness();
-		const link = { currency: 'USD', rateFromINR: 1 / 80, markupPercent: 6 };
+		const link = { id: 'req_1', currency: 'USD', rateFromINR: 1 / 80, markupPercent: 6 };
 		const { request: rest } = await made.svc.ask(
 			'ord_1',
 			{ amountINR: 500, currency: 'USD' },
@@ -203,7 +203,39 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		});
 		expect(other.request.rateFromINR).toBe(1 / 90);
 		// Asked for, and on record as being made: the caller makes it the order's own, in its own transaction.
-		expect(made.requests).toMatchObject([{ id: rest.id, status: 'making', gatewayRequestId: 'INV2-1' }]);
+		expect(made.requests).toMatchObject([
+			{ id: rest.id, status: 'making', gatewayRequestId: 'INV2-1', restOf: 'req_1' },
+		]);
+	});
+
+	it('ends a rest left being made instead of asking the shopper for it, and records one that was paid', async () => {
+		const left = async (options: Parameters<typeof harness>[0]) => {
+			const made = harness(options);
+			const link = await made.svc.create(
+				'ord_1',
+				{ amountINR: 1_500, currency: 'USD', revision: 0 },
+				actor,
+				SENT,
+			);
+			const at = new Date('2026-12-01T12:00:00.000Z');
+			await made.svc.ask('ord_1', { amountINR: 500, currency: 'USD' }, actor, at, link);
+			const rest = made.requests[1] as PaymentRequest;
+			await made.svc.askAgain({ ...rest }, new Date('2026-12-01T12:03:00.000Z'));
+			return { ...made, statuses: made.requests.map((request) => request.status) };
+		};
+		const open = await left({});
+		expect([open.statuses, open.cancelled]).toEqual([['active', 'cancelled'], ['INV2-2']]);
+		expect(open.requests[1]?.askAgainAt).toBeNull();
+		// The gateway doesn't stop it now: it is over here all the same, and asked about again.
+		const busy = await left({ cancelFails: true });
+		expect([busy.statuses, busy.cancelled]).toEqual([['active', 'cancelled'], []]);
+		expect(busy.requests[1]?.askAgainAt).not.toBeNull();
+		// The buyer paid it from the gateway's own email: the money is theirs on the order.
+		const paid = await left({
+			status: { state: 'paid', payments: [{ gatewayReference: 'PAY-6', amountMinor: 589 }] },
+		});
+		expect(paid.statuses).toEqual(['active', 'paid']);
+		expect(paid.payments).toMatchObject([{ reference: 'PAY-6', amountINR: 500 }]);
 	});
 
 	it('at its end, records a paid link, cancels an open one, and waits on anything it can’t be sure of', async () => {
@@ -252,6 +284,7 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		});
 		// Only what a wallet part-pay leaves is in paise: staff ask for whole rupees.
 		const { request } = await made.svc.ask('ord_1', { amountINR: 20_000.01, currency: 'USD' }, actor, SENT, {
+			id: 'req_1',
 			currency: 'USD',
 			rateFromINR: 1 / 90,
 			markupPercent: 6,

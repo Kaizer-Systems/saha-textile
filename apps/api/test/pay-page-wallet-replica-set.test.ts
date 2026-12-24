@@ -16,10 +16,12 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import { Order, OrderSettings, type PaymentRequest } from '@saha-textile/contracts';
+import { PaymentGatewayError } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import type { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { PaymentRequestSweep } from '../src/admin-orders/payment-request-sweep';
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import type { GiftCardsService } from '../src/gift-cards/gift-cards.service';
 import { PayPageWalletService } from '../src/shop-checkout/pay-page-wallet.service';
@@ -33,6 +35,8 @@ import { Bank, paymentsCopy } from './payments-copy';
  * - Pay pressed on two copies at once takes the wallet once, asks the gateway for the rest once, and answers both alike;
  * - with the claim out of the way (a copy that stopped for a minute) the guarded end of the link still lets one through;
  * - a wallet spent somewhere else meanwhile leaves the link as it was and no request for the rest;
+ * - a request for the rest whose answer was lost, or whose copy stopped, is ended by the round and never takes the
+ *   link's place; one the wallet did pay for keeps it, also when the round comes at the same moment;
  * - staff cancelling the link at the same moment: it is paid or cancelled, never both.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/pay-page-wallet-replica-set.test.ts
@@ -55,6 +59,8 @@ const NUMBER = 'ST-2612-000001';
 const NOW = new Date('2026-12-24T06:00:00.000Z');
 const STAFF = { id: 'adm_1', name: 'Ritu' };
 const DUE = 5_000;
+/** Past the time a request still being made is asked about. */
+const LATER = new Date(NOW.getTime() + 3 * 60_000);
 
 describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica set)', () => {
 	const orders = new MongoAdminOrderRepository();
@@ -62,7 +68,26 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 	const requests = new MongoPaymentRequestRepository();
 	const wallets = new MongoWalletRepository();
 	/** The gateway's side of the requests, shared by every copy: those it made, those it was told to stop. */
-	const gateway = { made: [] as string[], stopped: [] as string[], onAsk: async () => undefined as void };
+	const gateway = {
+		made: [] as string[],
+		stopped: [] as string[],
+		onAsk: async () => undefined as void,
+		/** Runs once the gateway has made the request, before its answer is here. */
+		onMade: async () => undefined as void,
+		/** The gateway makes the request, and its answer never comes. */
+		silent: false,
+	};
+	/** One of its requests as it answers for it; every one is open until it is stopped. */
+	const heldAt = (id: string) => ({
+		gatewayRequestId: id,
+		url: `https://gateway.test/${id}`,
+		report: {
+			gatewayRequestId: id,
+			state: gateway.stopped.includes(id) ? 'cancelled' : 'open',
+			payments: [],
+			auditRecord: {},
+		},
+	});
 
 	const copy = (over: Partial<MongoPaymentRequestRepository> = {}) => {
 		const wallet = new WalletService(wallets);
@@ -81,7 +106,14 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 				await gateway.onAsk();
 				gateway.made.push(reference);
 				const id = `cc_${gateway.made.length}`;
+				await gateway.onMade();
+				if (gateway.silent) throw new PaymentGatewayError('unavailable', 'no answer');
 				return { gatewayRequestId: id, url: `https://gateway.test/${id}`, auditRecord: {} };
+			},
+			fetchPaymentRequestStatus: async (id: string) => heldAt(id).report,
+			findPaymentRequest: async ({ reference }: { reference: string }) => {
+				const index = gateway.made.indexOf(reference);
+				return index < 0 ? null : heldAt(`cc_${index + 1}`);
 			},
 			cancelPaymentRequest: async (id: string) => void gateway.stopped.push(id),
 		};
@@ -111,7 +143,7 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		);
 		const own = Object.assign(new MongoPaymentRequestRepository(), over);
 		const page = new PayPageWalletService(own, new MongoTransactionManager(), steps, asking, shop, wallet);
-		return { page, asking };
+		return { page, asking, round: new PaymentRequestSweep(requests, asking, {} as never) };
 	};
 	/** Staff's link for all that is due, and the token its address carries. */
 	const link = async () => {
@@ -154,7 +186,13 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 	}, 180_000);
 
 	beforeEach(async () => {
-		Object.assign(gateway, { made: [], stopped: [], onAsk: async () => undefined });
+		Object.assign(gateway, {
+			made: [],
+			stopped: [],
+			onAsk: async () => undefined,
+			onMade: async () => undefined,
+			silent: false,
+		});
 		await Promise.all(models.map((model) => model.collection.deleteMany({})));
 		await CustomerWalletModel.create({ _id: ASMA, balancePaise: 0, heldPaise: 0 });
 		await orders.create(
@@ -200,6 +238,8 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		await getMongoose().connection.db?.dropDatabase();
 		await disconnectMongo();
 	}, 180_000);
+
+	const slow = { timeout: 120_000 };
 
 	it(
 		'takes a wallet that covers the link once, whichever copies the presses reach',
@@ -277,6 +317,64 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		expect(await pay(token, 500)).toEqual({ state: 'redirect', url: 'https://gateway.test/cc_3' });
 		expect(await spent(500)).toEqual([500]);
 		expect((await requests.findById(id))?.status).toBe('replaced');
+	});
+
+	it('keeps the link when the answer for the rest was lost: the round ends that request', slow, async () => {
+		await has(2_000);
+		const { token, id } = await link();
+		const before = await stored();
+		gateway.silent = true;
+		await expect(pay(token, 2_000)).rejects.toThrow('no answer');
+		expect(await statuses()).toEqual(['active', 'making']);
+		// Two copies of the round, one of them past its lease.
+		await raceAtOnce(2, () => copy().round.sweep(LATER));
+		expect(await statuses()).toEqual(['active', 'cancelled']);
+		expect([...new Set(gateway.stopped)]).toEqual(['cc_2']);
+		expect(await spent(2_000)).toEqual([]);
+		expect(await stored()).toEqual(before);
+		// The link still asks for all of it, and the wallet can pay its part now.
+		gateway.silent = false;
+		expect(await pay(token, 2_000)).toEqual({ state: 'redirect', url: 'https://gateway.test/cc_3' });
+		expect(await spent(2_000)).toEqual([2_000]);
+		expect(await requests.findById(id)).toMatchObject({ status: 'replaced', amountINR: DUE });
+	});
+
+	it('keeps the link when the copy stopped before the wallet was asked', slow, async () => {
+		await has(2_000);
+		const { id } = await link();
+		const open = (await requests.findById(id)) as PaymentRequest;
+		await copy().asking.ask(ORDER, { amountINR: 3_000, currency: 'INR' }, STAFF, NOW, open);
+		await copy().round.sweep(LATER);
+		expect(await statuses()).toEqual(['active', 'cancelled']);
+		expect(gateway.stopped).toEqual(['cc_2']);
+	});
+
+	it('leaves a rest the wallet did pay for, also with a copy read while it was being made', slow, async () => {
+		await has(2_000);
+		const { token } = await link();
+		let early: PaymentRequest | undefined;
+		gateway.onAsk = async () => void (early = (await requests.listByOrder(ORDER))[1]);
+		await pay(token, 2_000);
+		expect(early?.status).toBe('making');
+		await copy().asking.askAgain(early as PaymentRequest, LATER);
+		expect(await statuses()).toEqual(['replaced', 'active']);
+		expect(gateway.stopped).toEqual(['cc_1']);
+		expect(await spent(2_000)).toEqual([2_000]);
+	});
+
+	it.each([1, 2, 3])('is paid, or left as it was, when the round comes at that moment (%s)', slow, async () => {
+		await has(2_000);
+		const { token } = await link();
+		let round: Promise<number> | undefined;
+		gateway.onMade = async () => void (round = copy().round.sweep(LATER));
+		const went = await pay(token, 2_000).then(
+			() => true,
+			() => false,
+		);
+		await round;
+		expect(await spent(2_000)).toEqual(went ? [2_000] : []);
+		expect(await statuses()).toEqual(went ? ['replaced', 'active'] : ['active', 'cancelled']);
+		expect([...new Set(gateway.stopped)]).toEqual([went ? 'cc_1' : 'cc_2']);
 	});
 
 	it.each([1, 2, 3])(

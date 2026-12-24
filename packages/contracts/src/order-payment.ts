@@ -457,6 +457,11 @@ export const PaymentRequest = z.object({
 	attempts: z.array(PaymentRequestAttempt).default([]),
 	sends: z.array(PaymentRequestSend).default([]),
 	replacedBy: Id.nullable().default(null),
+	/**
+	 * The link this request is the rest of, when the buyer's wallet pays part of one on the pay page. Written with the
+	 * first save and never changed: only that wallet payment, in its own transaction, may put it in the link's place.
+	 */
+	restOf: Id.optional(),
 	lastCheckedAt: IsoDateTime.nullable().default(null),
 	/**
 	 * When the round asks the gateway about this request next, once it is no longer active here or is still being made:

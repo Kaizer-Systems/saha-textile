@@ -297,7 +297,8 @@ export class PaymentRequestsService {
 	 * also when its answer never came or this API stopped: the round then looks it up (`settleMaking`). The caller turns it
 	 * into the order's request with `keep` in its own transaction, or stops it with `stopAtGateway`. A £ or $ request is
 	 * one price for the store's `foreignLinkHours` (owner, 1 Dec), whatever `validDays` says; a rupee one lasts its days.
-	 * `from`: the link a wallet part-pay leaves a rest of (Q2 A): the rest keeps that link's price, with its own hours.
+	 * `from`: the link a wallet part-pay leaves a rest of (Q2 A): the rest keeps that link's price, with its own hours,
+	 * and is marked as its rest (`restOf`), so only the wallet's payment puts it in the link's place.
 	 * `revision`: the order as staff saw it, for a request they press for.
 	 */
 	async ask(
@@ -305,7 +306,7 @@ export class PaymentRequestsService {
 		input: Omit<PaymentRequestWrite, 'revision'>,
 		actor: Actor,
 		now: Date,
-		from: Pick<PaymentRequest, 'currency' | 'rateFromINR' | 'markupPercent'> | null = null,
+		from: Pick<PaymentRequest, 'id' | 'currency' | 'rateFromINR' | 'markupPercent'> | null = null,
 		revision: number | null = null,
 	): Promise<AskedPaymentRequest> {
 		const order = await this.orders.get(orderId);
@@ -401,6 +402,7 @@ export class PaymentRequestsService {
 				attempts: [],
 				sends: [],
 				replacedBy: null,
+				...(from ? { restOf: from.id } : {}),
 				lastCheckedAt: null,
 				askAgainAt: new Date(now.getTime() + REQUEST_MAKING_ASK_MS).toISOString(),
 				createdBy: actor.id ?? 'unknown',
@@ -874,6 +876,10 @@ export class PaymentRequestsService {
 	 * after all, it becomes the order's request as if the answer had come, or is stopped when the order no longer owes
 	 * it; paid there already, its money is recorded. One the gateway shows nothing of is given up after ten minutes. At a
 	 * gateway that can't stop a request it is still asked about until such a link would have run out.
+	 *
+	 * The rest of a wallet payment (`restOf`) is never made the order's here: the wallet's payment does that itself, in
+	 * its own transaction, so one still being made belongs to a payment that never happened. It is ended and stopped, and
+	 * the link it was the rest of stays as it is.
 	 */
 	private async settleMaking(
 		request: PaymentRequest,
@@ -891,6 +897,11 @@ export class PaymentRequestsService {
 			return;
 		}
 		const { gatewayRequestId, url } = found ?? {};
+		if (request.restOf && gatewayRequestId) {
+			// Paid for by the wallet meanwhile, it is the order's own by now, and stays open.
+			await this.stopAtGateway([{ ...request, gatewayRequestId }], now);
+			return;
+		}
 		if (gatewayRequestId && url) {
 			const order = await this.orders.get(request.orderId);
 			const rows = await this.requests.listByOrder(request.orderId);

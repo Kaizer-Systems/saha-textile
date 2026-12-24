@@ -409,6 +409,131 @@ const wordsOf = (html) =>
 		.replace(/ ([,.])/g, '$1')
 		.trim();
 
+describe('the payment link email (templates brief j3, version 1.1, approved 24 Dec 2026)', () => {
+	const link = TEMPLATES.find((template) => template.name === 'order_payment_link');
+	const html = render(link);
+	/** Version 1.0, as registered on 22 Dec 2026: three fixed rows where 1.1 has its own; nothing else differs. */
+	const TOTALS_1_0 = totals([
+		['Subtotal', '{{subtotal}}'],
+		['Shipping', '{{shipping}}'],
+		['Total to pay', '{{total}}', true],
+	]);
+	const from = html.indexOf(TOTALS_1_0.slice(0, TOTALS_1_0.indexOf('{{subtotal}}')));
+	const until = html.indexOf('</table>', from) + '</table>'.length;
+	const html10 = html.slice(0, from) + TOTALS_1_0 + html.slice(until);
+	const row = (name, options, price) => ({ image: '', name, options, quantity: '1', price, total: price, note: '' });
+	/** What version 1.0 reads, as the server sent it before. */
+	const RUPEES = {
+		name: 'Kavita',
+		order_number: 'ST-2612-810894',
+		items: [
+			row('Ivory Tussar Silk Saree, Pink Border', '', '₹6,800'),
+			row('Bottle Green Katan Silk Saree', '', '₹8,900'),
+			row('Grey Paithani Silk Saree', 'With blouse piece', '₹7,250'),
+		],
+		subtotal: '₹22,950',
+		shipping: '₹100',
+		total: '₹23,050',
+		pays_by: 'card, UPI or net banking',
+		pay_url: 'https://sahatextile.com/pay/k8Qz2a',
+		valid_until: '30 Dec 2026, 10:42 India time',
+	};
+	const POUNDS = {
+		...RUPEES,
+		items: [
+			row('Ivory Tussar Silk Saree, Pink Border', '', '£65.45'),
+			row('Bottle Green Katan Silk Saree', '', '£85.66'),
+			row('Grey Paithani Silk Saree', 'With blouse piece', '£69.78'),
+		],
+		subtotal: '£220.89',
+		shipping: '£23.10',
+		total: '£243.99',
+		pays_by: 'PayPal balance or card',
+	};
+	/** What the server adds for version 1.1 when none of its rows applies. */
+	const NONE = { discount: '', extra_delivery: '', order_total: '', paid: '', left_later: '', is_part: false };
+	const PART = { ...RUPEES, order_total: '₹23,050', paid: '−₹5,000', left_later: '₹8,050', total: '₹10,000' };
+	const read = (data, source = html) => wordsOf(renderSample(source, data));
+
+	it.each([
+		['rupees', { ...RUPEES, ...NONE, to_pay: '₹23,050' }],
+		['pounds', { ...POUNDS, ...NONE, to_pay: '£243.99' }],
+		['pounds, for an order in rupees', { ...RUPEES, ...NONE, to_pay: '', total: '£221.86' }],
+	])('renders a full payment in %s exactly as version 1.0 does', (_, data) => {
+		expect(renderSample(html, data)).toBe(renderSample(html10, data));
+		expect(read(data)).toContain(`Shipping ${data.shipping} Total to pay ${data.total} Pay ${data.total}`);
+	});
+
+	it('leaves version 1.0 as it was while 1.1 waits: none of the new values reaches it', () => {
+		const { order_total: _total, paid: _paid, left_later: _left, ...before } = PART;
+		const sent = { ...PART, discount: '−₹500', extra_delivery: '₹150', to_pay: '₹10,000', is_part: true };
+		expect(renderSample(html10, sent)).toBe(renderSample(html10, before));
+		expect(read(sent, html10)).toContain('Subtotal ₹22,950 Shipping ₹100 Total to pay ₹10,000 Pay ₹10,000');
+	});
+
+	it('shows a part payment’s rows, the last one the same as the button', () => {
+		expect(read({ ...PART, to_pay: '₹10,000', is_part: true })).toContain(
+			'Subtotal ₹22,950 Shipping ₹100 Order total ₹23,050 Already paid −₹5,000 Left to pay later ₹8,050 To pay now ₹10,000 Pay ₹10,000 The link works until',
+		);
+	});
+
+	it('shows a coupon under Subtotal and a split order’s extra delivery under Shipping', () => {
+		expect(
+			read({ ...PART, discount: '−₹500', extra_delivery: '₹150', order_total: '₹22,700', is_part: true }),
+		).toContain(
+			'Subtotal ₹22,950 Discount −₹500 Shipping ₹100 Extra delivery ₹150 Order total ₹22,700 Already paid',
+		);
+	});
+
+	it('holds the last line of a rupee order’s pound link, for the owner to decide (brief j2)', () => {
+		const pounds = { ...RUPEES, ...NONE, shipping: '₹2,400', to_pay: '₹25,350', total: '£243.99' };
+		expect(read({ ...pounds, other_currency: true })).toContain(
+			'Subtotal ₹22,950 Shipping ₹2,400 Total to pay ₹25,350 You pay £243.99 Pay £243.99',
+		);
+		expect(read(pounds)).not.toContain('You pay');
+	});
+
+	it('draws one strong row, the last, in every case', () => {
+		for (const data of [RUPEES, { ...PART, is_part: true }, { ...POUNDS, other_currency: true, to_pay: '₹1' }]) {
+			const drawn = renderSample(html, data);
+			const table = drawn.slice(drawn.indexOf('>Subtotal<'));
+			const rowsDrawn = table.slice(0, table.indexOf('</table>')).split('</tr>').slice(0, -1);
+			expect(rowsDrawn.map((one) => one.includes('font-weight:700'))).toEqual([
+				...rowsDrawn.slice(1).map(() => false),
+				true,
+			]);
+		}
+	});
+
+	it('is registered with its new variables under the same name and subject', () => {
+		const { index } = registrable(PRODUCTION);
+		expect(index.find((entry) => entry.key === 'order_payment_link')).toMatchObject({
+			name: 'saha_textile_email_order_payment_link',
+			c: 'C23',
+			subject: 'Pay for your Saha Textile order {{order_number}}',
+			variables: [
+				'name',
+				'order_number',
+				'items',
+				'subtotal',
+				'discount',
+				'shipping',
+				'extra_delivery',
+				'order_total',
+				'paid',
+				'left_later',
+				'to_pay',
+				'total',
+				'is_part',
+				'other_currency',
+				'pays_by',
+				'pay_url',
+				'valid_until',
+			],
+		});
+	});
+});
+
 describe('the tax invoice email (templates brief round 11, k, approved 24 Dec 2026)', () => {
 	const invoice = TEMPLATES.find((template) => template.name === 'tax_invoice');
 	const html = render(invoice);

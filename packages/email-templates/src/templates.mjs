@@ -3,7 +3,21 @@
 // reminder). Each has: name (registered in MSG91 as saha_textile_email_<name>, see register.mjs), c (its row in the
 // MSG91 templates brief, C1–C30, the order it is registered in), subject, preheader, group, the variables our server
 // sends, the body, and sample values used only for previews.
-import { layout, h1, p, small, code, panel, rows, items, totals, button, C, TAP_TO_SELECT } from './layout.mjs';
+import {
+	layout,
+	h1,
+	p,
+	small,
+	code,
+	panel,
+	rows,
+	items,
+	totals,
+	totalRows,
+	button,
+	C,
+	TAP_TO_SELECT,
+} from './layout.mjs';
 
 /** A rows() table whose last row shows only when the variable is set. */
 const lastRowIf = (table, variable) => {
@@ -21,6 +35,8 @@ const payOnline =
 	'{{else}}' +
 	p('To pay online, reply to this email and we’ll send you a payment link.') +
 	'{{/if}}';
+/** The payment link email's last line: what the gateway takes, for all that is due or for a part of it. */
+const TO_PAY = '{{#if is_part}}To pay now{{else}}Total to pay{{/if}}';
 const IMG = (n) => `[[preview_assets]]/p${n}.jpg`;
 const ITEMS = [
 	{
@@ -276,9 +292,19 @@ export const TEMPLATES = [
 			name: 'first name',
 			order_number: 'order number',
 			items: 'as in order_confirmed',
-			subtotal: 'formatted',
+			subtotal: 'formatted, in the order’s currency, as every row but the last',
+			discount: 'what coupons took off, “−₹500”; empty without one',
 			shipping: 'formatted',
-			total: 'formatted, in the order currency',
+			extra_delivery: 'what a split order’s later parcels add for delivery; empty without any',
+			order_total:
+				'what the order comes to; empty when the link asks for exactly that, so a full payment shows one total',
+			paid: 'what was paid already, less any refund, “−₹5,000”; empty when nothing was',
+			left_later: 'what stays due after this link; empty when it asks for all that is due',
+			to_pay: 'what the link asks, in the order’s currency; read only with other_currency',
+			total: 'what the link asks, in the link’s own currency: the last line and the button',
+			is_part: 'true when the link asks for a part of the order’s total (something was paid, or stays due)',
+			other_currency:
+				'true when the link’s currency is not the order’s; not sent yet (brief j2 waits for the owner)',
 			pays_by: 'e.g. “card, UPI or net banking” or “PayPal balance or card”',
 			pay_url: 'our pay page (sahatextile.com/pay/…)',
 			valid_until: 'date and time',
@@ -289,11 +315,26 @@ export const TEMPLATES = [
 				'Hello {{name}}, here is the order we put together for you. Pay with {{pays_by}} using the button below.',
 			) +
 			items() +
-			totals([
-				['Subtotal', '{{subtotal}}'],
-				['Shipping', '{{shipping}}'],
-				['Total to pay', '{{total}}', true],
-			]) +
+			// Version 1.1 (templates brief j3, approved 24 Dec 2026): the rows add up to what the gateway takes. Each shows
+			// only when the server gives it a value, so a full payment in the order's own currency reads word for word as
+			// version 1.0. The last line is always the link's own amount, the same as the button.
+			totals(
+				[
+					['Subtotal', '{{subtotal}}'],
+					['Discount', '{{discount}}', false, 'discount'],
+					['Shipping', '{{shipping}}'],
+					['Extra delivery', '{{extra_delivery}}', false, 'extra_delivery'],
+					['Order total', '{{order_total}}', false, 'order_total'],
+					['Already paid', '{{paid}}', false, 'paid'],
+					['Left to pay later', '{{left_later}}', false, 'left_later'],
+				],
+				// j2, a rupee order with a link in pounds, waits for the owner's answer: the server never sends
+				// other_currency, so "You pay £…" never shows. It is here so that a yes needs no second MSG91 approval.
+				`{{#if other_currency}}${totalRows([
+					[TO_PAY, '{{to_pay}}'],
+					['You pay', '{{total}}', true],
+				])}{{else}}${totalRows([[TO_PAY, '{{total}}', true]])}{{/if}}`,
+			) +
 			button('{{pay_url}}', 'Pay {{total}}') +
 			small(
 				'The link works until {{valid_until}}, and the price stays as shown until then. It opens our own page at sahatextile.com; we never ask for card details by email.',

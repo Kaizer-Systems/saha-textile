@@ -1,7 +1,9 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, indianToday, type Json } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL } from './support';
+import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { withDatabase } from './database';
+import { placeOrder, type StockOutNote } from './order-steps';
+import { ADMIN, ADMIN_STATE, API_URL, openDropdown } from './support';
 
 /**
  * Settings › Features › Tax invoices switched off (owner, 23 Dec 2026: "Tax invoices are obviously required"). An order
@@ -17,14 +19,18 @@ import { ADMIN, ADMIN_STATE, API_URL } from './support';
 const run = Date.now().toString(36);
 const PRODUCT = 'prd_1001';
 
-type Features = { rows: Array<{ key: string; on: boolean }>; updatedAt: string | null };
-
-async function switchTaxInvoices(api: AdminApi, on: boolean): Promise<void> {
-	const features = await api.ok<Features>('GET', '/admin/company/features');
-	if (features.rows.find((row) => row.key === 'tax_invoices')?.on === on) return;
-	const wanted = Object.fromEntries(features.rows.map((row) => [row.key, row.key === 'tax_invoices' ? on : row.on]));
-	await api.ok('PUT', '/admin/company/features', { on: wanted, expectedUpdatedAt: features.updatedAt });
-}
+/**
+ * The switch as it is stored. Settings › Features refuses to switch Tax invoices off once a tax invoice is issued
+ * (`feature_in_use`), and the specs before this one issue them: a shop is in this state only before its first invoice.
+ * So the row is written as such a shop holds it; every copy reads the switches from the database each time.
+ */
+const switchTaxInvoices = (on: boolean) =>
+	withDatabase(async (db) => {
+		const { matchedCount } = await db
+			.collection<{ _id: string }>('featureSwitches')
+			.updateOne({ _id: 'features' }, { $set: { 'on.tax_invoices': on } });
+		expect(matchedCount, 'the shop’s saved switches').toBe(1);
+	});
 
 /** A paid order for one saree, placed by staff for a shopper of this run; its id. */
 async function paidOrder(api: AdminApi): Promise<string> {
@@ -55,46 +61,11 @@ async function paidOrder(api: AdminApi): Promise<string> {
 		'GET',
 		`/admin/orders/buyer-addresses?kind=person&id=${customer.id}`,
 	);
-	const body = (amountINR: number) => ({
-		cart: {
-			buyer: { kind: 'person', customerId: customer.id },
-			currency: 'INR',
-			lines: [{ productId: PRODUCT, variationId: null, quantity: 1, addons: [] }],
-		},
-		billing: null,
-		indianInvoiceAddress: null,
-		couponCodes: [],
-		payment: {
-			method: 'manual',
-			payment: {
-				method: 'upi',
-				amountINR,
-				reference: '402112345678',
-				receivedOn: indianToday(),
-				received: true,
-				note: null,
-				proofMediaId: null,
-				collector: null,
-				collectedBy: null,
-			},
-		},
-		comment: null,
-		idempotencyKey: `e2e-taxoff-${run}-${amountINR}`,
-		delivery: { kind: 'saved', savedAddressId: saved[0]?.id },
+	return placeOrder(api, {
+		buyer: { kind: 'person', customerId: customer.id as string },
+		savedAddressId: saved[0]?.id as string,
+		productId: PRODUCT,
 	});
-	const quote = await api.ok<{ totals: { totalINR: number } }>('POST', '/admin/orders/checkout/quote', body(1));
-	const placed = await api.ok<Json & { order?: { id: string } }>(
-		'POST',
-		'/admin/orders',
-		body(quote.totals.totalINR),
-	);
-	return placed.order?.id ?? (placed.id as string);
-}
-
-interface Note {
-	id: string;
-	revision: number;
-	rows: Array<{ rowId: string }>;
 }
 
 /** The order page with its stock-out note drawn. */
@@ -106,7 +77,7 @@ async function openOrder(page: Page, orderId: string, noteId: string): Promise<v
 /** Update status, its list open: the Packed step as the list shows it. */
 async function packedStep(page: Page) {
 	await page.getByRole('button', { name: /Update status/i }).click();
-	await page.locator('.modal-content #order_status_to .select2-selection').click();
+	await openDropdown(page.locator('.modal-content #order_status_to'));
 	return page.locator('.select2-results__option', { hasText: /^\s*Packed/ });
 }
 
@@ -116,7 +87,7 @@ test.describe('Tax invoices switched off: the order page, Update status and the 
 	let context: BrowserContext;
 	let api: AdminApi;
 	let orderId = '';
-	let note: Note;
+	let note: StockOutNote;
 
 	test.beforeAll(async ({ browser }) => {
 		context = await browser.newContext({ storageState: ADMIN_STATE });
@@ -128,14 +99,14 @@ test.describe('Tax invoices switched off: the order page, Update status and the 
 		// Its stock-out note is made once the order is being worked on.
 		const placed = await api.ok<{ order: { revision: number } }>('GET', `/admin/orders/${orderId}`);
 		await api.ok('POST', `/admin/orders/${orderId}/status`, { to: 'processing', revision: placed.order.revision });
-		[note] = await api.ok<Note[]>('GET', `/admin/orders/${orderId}/stock-out-notes`);
+		[note] = await api.ok<StockOutNote[]>('GET', `/admin/orders/${orderId}/stock-out-notes`);
 		expect(note?.id, 'the paid order’s stock-out note').toBeTruthy();
-		await switchTaxInvoices(api, false);
+		await switchTaxInvoices(false);
 	});
 
 	test.afterAll(async () => {
 		try {
-			await switchTaxInvoices(api, true);
+			await switchTaxInvoices(true);
 		} finally {
 			await context.close();
 		}
@@ -159,7 +130,7 @@ test.describe('Tax invoices switched off: the order page, Update status and the 
 		expect(packed.status).toBeGreaterThanOrEqual(400);
 		expect(JSON.stringify(packed.body)).toContain('taxInvoicesOff');
 		// The piece can still be checked; the invoice waits for the switch.
-		const checked = await api.ok<Note>(
+		const checked = await api.ok<StockOutNote>(
 			'PUT',
 			`/admin/orders/${orderId}/stock-out-notes/${note.id}/rows/${note.rows[0]?.rowId}`,
 			{ check: 'good', revision: note.revision },
@@ -232,8 +203,11 @@ test.describe('Tax invoices switched off: the order page, Update status and the 
 		await expect(page).toHaveURL(/\/setting\/features/);
 	});
 
-	test('switched on again, the row is gone and Packed is no longer held by the switch', async () => {
-		await switchTaxInvoices(api, true);
+	test('switched on again in Settings › Features, the row is gone and Packed is no longer held by the switch', async () => {
+		type Features = { rows: Array<{ key: string; on: boolean }>; updatedAt: string | null };
+		const features = await api.ok<Features>('GET', '/admin/company/features');
+		const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || row.key === 'tax_invoices']));
+		await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
 		const rows = await api.ok<Array<{ params: { check?: string } }>>('GET', '/admin/worklist');
 		expect(rows.some((item) => item.params.check === 'tax_invoices_off')).toBe(false);
 		const detail = await api.ok<{

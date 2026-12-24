@@ -1,5 +1,30 @@
 [
 	{
+		"code": "DL",
+		"name": "Delhi",
+		"gstStateCode": "07"
+	},
+	{
+		"code": "KA",
+		"name": "Karnataka",
+		"gstStateCode": "29"
+	},
+	{
+		"code": "MH",
+		"name": "Maharashtra",
+		"gstStateCode": "27"
+	},
+	{
+		"code": "TN",
+		"name": "Tamil Nadu",
+		"gstStateCode": "33"
+	},
+	{
+		"code": "TG",
+		"name": "Telangana",
+		"gstStateCode": "36"
+	},
+	{
 		"code": "WB",
 		"name": "West Bengal",
 		"gstStateCode": "19"

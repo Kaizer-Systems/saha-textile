@@ -1,0 +1,97 @@
+import { type AdminApi, indianToday, type Json } from './business-setup';
+
+/**
+ * An order worked through the admin API, for the specs that look at what comes after: placed for one piece, packed from
+ * its stock-out notes, and moved along. The screens that do the same are walked by `orders.admin.spec.ts` and
+ * `split-shipments.admin.spec.ts`.
+ */
+
+/** A stock-out note as the order page reads it: its pieces and the revision a write is made over. */
+export interface StockOutNote {
+	id: string;
+	status: string;
+	revision: number;
+	rows: Array<{ rowId: string; check: string }>;
+}
+
+/** Who buys, and where it goes: a person's or a business's saved address. */
+export interface OrderFor {
+	buyer: { kind: 'person'; customerId: string } | { kind: 'business'; businessId: string };
+	savedAddressId: string;
+	productId: string;
+}
+
+/** A UPI payment staff took for the whole amount, with its reference. */
+export const paidByUpi = (amountINR: number): Json => ({
+	method: 'manual',
+	payment: {
+		method: 'upi',
+		amountINR,
+		reference: '402112345678',
+		receivedOn: indianToday(),
+		received: true,
+		note: null,
+		proofMediaId: null,
+		collector: null,
+		collectedBy: null,
+	},
+});
+
+/**
+ * An order for one piece, placed by staff; its id. Without a payment of its own it is paid in full by UPI, at the total
+ * the checkout's quote gives.
+ */
+export async function placeOrder(api: AdminApi, order: OrderFor, payment?: Json): Promise<string> {
+	const body = (pay: Json) => ({
+		cart: {
+			buyer: order.buyer,
+			currency: 'INR',
+			lines: [{ productId: order.productId, variationId: null, quantity: 1, addons: [] }],
+		},
+		billing: null,
+		indianInvoiceAddress: null,
+		couponCodes: [],
+		payment: pay,
+		comment: null,
+		idempotencyKey: `e2e-order-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+		delivery: { kind: 'saved', savedAddressId: order.savedAddressId },
+	});
+	const quote = await api.ok<{ totals: { totalINR: number } }>(
+		'POST',
+		'/admin/orders/checkout/quote',
+		body(payment ?? paidByUpi(1)),
+	);
+	const placed = await api.ok<Json & { order?: { id: string } }>(
+		'POST',
+		'/admin/orders',
+		body(payment ?? paidByUpi(quote.totals.totalINR)),
+	);
+	return placed.order?.id ?? (placed.id as string);
+}
+
+/** One step of an order's status, over its newest revision. */
+export async function moveOrder(api: AdminApi, orderId: string, to: string, extra: Json = {}): Promise<void> {
+	const { order } = await api.ok<{ order: { revision: number } }>('GET', `/admin/orders/${orderId}`);
+	await api.ok('POST', `/admin/orders/${orderId}/status`, { to, revision: order.revision, ...extra });
+}
+
+/**
+ * Packed comes from the order's stock-out notes (Order to Invoice): each piece is marked Good on the note of the place
+ * it goes from, and the note's tax invoice, made for the good pieces with any money left held, makes the order Packed
+ * once every note is invoiced. Nothing else packs an order.
+ */
+export async function packFromNotes(api: AdminApi, orderId: string): Promise<void> {
+	const notes = `/admin/orders/${orderId}/stock-out-notes`;
+	for (const listed of await api.ok<StockOutNote[]>('GET', notes)) {
+		if (listed.status !== 'open') continue;
+		let note = listed;
+		for (const row of listed.rows) {
+			if (row.check !== 'unchecked') continue;
+			note = await api.ok<StockOutNote>('PUT', `${notes}/${note.id}/rows/${row.rowId}`, {
+				check: 'good',
+				revision: note.revision,
+			});
+		}
+		await api.ok('POST', `${notes}/${note.id}/invoice`, { revision: note.revision, moneyLeft: 'hold' });
+	}
+}

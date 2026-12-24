@@ -8,8 +8,10 @@ import {
 	giveHsn,
 	gstinFor,
 	type Json,
+	tenPercentZone,
 } from './business-setup';
 import { withDatabase } from './database';
+import { packFromNotes } from './order-steps';
 import { ADMIN } from './support';
 
 /**
@@ -120,38 +122,11 @@ async function detail(api: Api, id: string): Promise<OrderDetail> {
 	return api.ok<OrderDetail>('GET', `/admin/orders/${id}`);
 }
 
-/** A stock-out note as the order page reads it: its pieces and the revision a write is made over. */
-interface StockOutNote {
-	id: string;
-	status: string;
-	revision: number;
-	rows: Array<{ rowId: string; check: string }>;
-}
-
-/**
- * Packed comes from the order's stock-out notes (Order to Invoice): each piece is marked Good on the note of the place
- * it goes from, and the note's tax invoice, made for the good pieces with any money left held, makes the order Packed
- * once every note is invoiced. Nothing else packs an order.
- */
-async function packFromNotes(api: Api, id: string): Promise<OrderDetail> {
-	const notes = `/admin/orders/${id}/stock-out-notes`;
-	for (const listed of await api.ok<StockOutNote[]>('GET', notes)) {
-		if (listed.status !== 'open') continue;
-		let note = listed;
-		for (const row of listed.rows) {
-			if (row.check !== 'unchecked') continue;
-			note = await api.ok<StockOutNote>('PUT', `${notes}/${note.id}/rows/${row.rowId}`, {
-				check: 'good',
-				revision: note.revision,
-			});
-		}
-		await api.ok('POST', `${notes}/${note.id}/invoice`, { revision: note.revision, moneyLeft: 'hold' });
-	}
-	return detail(api, id);
-}
-
 async function move(api: Api, id: string, to: string, extra: Record<string, unknown> = {}): Promise<OrderDetail> {
-	if (to === 'packed') return packFromNotes(api, id);
+	if (to === 'packed') {
+		await packFromNotes(api, id);
+		return detail(api, id);
+	}
 	const current = await detail(api, id);
 	return api.ok<OrderDetail>('POST', `/admin/orders/${id}/status`, {
 		to,
@@ -239,12 +214,12 @@ test.describe('The whole business, end to end', () => {
 		page,
 	}) => {
 		variant = await variantOf(PRODUCT);
-		stockBefore = await withDatabase(async (db) =>
-			Number(
-				(await db.collection('productVariants').findOne({ _id: variant.id as never }))?.['stock']?.quantity ??
-					0,
-			),
-		);
+		const stockNow = () =>
+			withDatabase(async (db) => {
+				const row = await db.collection('productVariants').findOne({ _id: variant.id as never });
+				return Number(row?.['stock']?.quantity ?? 0);
+			});
+		stockBefore = await stockNow();
 		const supplier = await api.ok('POST', '/admin/suppliers', {
 			legalName: `Banaras Weavers ${word(run)} Pvt Ltd`,
 			shortName: 'Banaras Weavers',
@@ -333,13 +308,7 @@ test.describe('The whole business, end to end', () => {
 			`/admin/stock/items/${variant.id}`,
 		);
 		expect(JSON.stringify(item)).toContain('3000');
-		const stockAfter = await withDatabase(async (db) =>
-			Number(
-				(await db.collection('productVariants').findOne({ _id: variant.id as never }))?.['stock']?.quantity ??
-					0,
-			),
-		);
-		expect(stockAfter - stockBefore).toBe(29);
+		expect((await stockNow()) - stockBefore).toBe(29);
 
 		// The supplier is paid part of the bill, then the damaged piece goes back for a credit note.
 		await api.ok('POST', `/admin/purchases/entries/${entry.id}/payments`, {
@@ -349,28 +318,40 @@ test.describe('The whole business, end to end', () => {
 			reference: 'NEFT-E2E-1',
 			proofAssetId: null,
 		});
-		const returnable = await api.ok<Json>('GET', `/admin/purchase-returns/for-entry/${entry.id}`);
-		const back = await api.ok('POST', '/admin/purchase-returns', {
+		// The goods check made the damaged piece's return itself. One typed by hand would take a good piece out of stock, so it
+		// is refused, by name, until the person says they have seen the check's own.
+		const [back, ...others] = await api.ok<Array<Json>>('GET', `/admin/purchase-returns/for-entry/${entry.id}`);
+		expect(others).toHaveLength(0);
+		expect(back).toMatchObject({
+			origin: 'goods_check',
+			status: 'draft',
+			kind: 'return_goods',
+			lines: [{ entryLineId: line, quantity: 1 }],
+		});
+		const byHand = await api.try('POST', '/admin/purchase-returns', {
 			purchaseEntryId: entry.id,
 			kind: 'return_goods',
 			reason: 'damaged_on_arrival',
 			noteToSupplier: 'Pulled thread along the border',
 			photoAssetIds: [],
 			lines: [{ entryLineId: line, quantity: 1 }],
-			holdId: ((returnable as { holds?: Array<{ id: string }> }).holds ?? [])[0]?.id ?? null,
+			holdId: null,
 		});
-		await api.ok('POST', `/admin/purchase-returns/${back.id}/send`, {
+		expect(codeOf(byHand.body)).toBe('goods_check_return_open');
+		await api.ok('POST', `/admin/purchase-returns/${back?.id}/send`, {
 			courier: 'DTDC',
 			docket: 'R123',
 			requestKey: key('return'),
 		});
-		await api.ok('POST', `/admin/purchase-returns/${back.id}/settle`, {
+		await api.ok('POST', `/admin/purchase-returns/${back?.id}/settle`, {
 			how: 'credit_note',
 			reference: 'CN-BW-1',
 			date: today,
 			amountINR: 3150,
 			attachmentAssetId: null,
 		});
+		// The damaged piece never joined stock, so sending it back takes none of the 29 good ones.
+		expect((await stockNow()) - stockBefore).toBe(29);
 		// The supplier is owed the bill less the payment and the credit note: ₹94,500 − ₹10,000 − ₹3,150.
 		const summary = await api.ok<Json>('GET', `/admin/suppliers/${supplier.id}/summary`);
 		expect(JSON.stringify(summary)).toContain('81350');
@@ -771,28 +752,7 @@ test.describe('The whole business, end to end', () => {
 	test('businesses: zone prices, orders on account within credit, the limit, standing, receipts and the e-document gate', async ({
 		page,
 	}) => {
-		const zone = await api.ok<{ id: string; revision: number }>('POST', '/admin/zones', {
-			code: `WHOLESALE-${word(run).toUpperCase()}`.slice(0, 24),
-			name: `Wholesale ${run}`,
-			description: '',
-			rules: [
-				{
-					id: 'r1',
-					name: '10% off everything',
-					enabled: true,
-					scope: { tier: 'allProducts' },
-					when: null,
-					price: { kind: 'percentOffBase', base: 'regularSelling', percent: 10 },
-					rounding: 'none',
-					floorINR: null,
-					ceilingINR: null,
-					minQuantityPerLine: null,
-					validFrom: null,
-					validUntil: null,
-				},
-			],
-		});
-		await api.ok('POST', `/admin/zones/${zone.id}/status`, { status: 'live', revision: zone.revision });
+		const zone = await tenPercentZone(api, `WHOLESALE-${word(run).toUpperCase()}`.slice(0, 24), `Wholesale ${run}`);
 		const business = await api.ok<{ id: string }>('POST', '/admin/businesses', {
 			legalName: `Bose Boutique ${word(run)} LLP`,
 			tradeName: 'Bose Boutique',

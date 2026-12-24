@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL, SHOP, signInWithCode } from './support';
+import { ADMIN, ADMIN_STATE, API_URL, SHOP, openDropdown, signInWithCode } from './support';
 
 /**
  * Split shipments on the real screens (owner OD11, picture brief approved 28 Nov): an order of two pieces ships
@@ -43,7 +43,7 @@ const popup = (page: Page) => page.locator('.modal-content');
  * pop-up; a step that can't be taken is greyed there and can't be picked.
  */
 async function pick(page: Page, steps: Locator, status: string): Promise<void> {
-	await steps.locator('.select2-selection').click();
+	await openDropdown(steps);
 	const step = page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${status}`) });
 	await expect(step).not.toHaveAttribute('aria-disabled', 'true');
 	await step.click();

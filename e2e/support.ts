@@ -1,6 +1,7 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
+import { withDatabase } from './database';
 
 /**
  * Where the stack runs. The defaults are the ports `pnpm e2e:stack` and the local servers use;
@@ -64,21 +65,49 @@ export const test = base.extend<{ problems: Problems }>({
 export { expect };
 
 /**
- * On the shop's login page: signs a seeded shopper in with the one-time code (the stack's fixed 123456), waits for the
- * sign-in's own answer, then for the shop to leave the login page.
+ * Waits until the one-time code asked for at `askedAt` or later is stored. The API answers a code's request before it
+ * looks the account up, makes the code and sends it, so the answer says nothing about the address; a shopper then has
+ * to read the email. The specs know the code already (the stack's fixed 123456), so they wait for the code itself: one
+ * typed before it is stored is refused as a wrong code, and every refused code spends one of the address's tries.
+ */
+export async function signInCodeStored(email: string, askedAt: Date): Promise<void> {
+	await expect
+		.poll(
+			() =>
+				withDatabase(async (db) => {
+					const customer = await db.collection('customers').findOne({ email: email.toLowerCase() });
+					if (!customer) return `no customer ${email}`;
+					const code = await db.collection('otpChallenges').findOne({
+						userId: String(customer._id),
+						purpose: 'login',
+						consumedAt: null,
+						createdAt: { $gte: askedAt },
+					});
+					return code ? 'stored' : 'not stored yet';
+				}),
+			{ message: `the sign-in code of ${email}` },
+		)
+		.toBe('stored');
+}
+
+/**
+ * On the shop's login page: signs a seeded shopper in with the one-time code (the stack's fixed 123456) once it is
+ * stored, waits for the sign-in's own answer, then for the shop to leave the login page.
  *
- * Both waits are for the thing itself, not for a number of seconds. After the answer the shop opens the page the
+ * Each wait is for the thing itself, not for a number of seconds. After the answer the shop opens the page the
  * shopper was headed for, by default the account dashboard, whose code comes in several files from the shop's server;
  * the address changes when they are in. While a whole run keeps that server drawing pages, one small file took up to
  * 2.7 s on a 16-core computer (24 Dec 2026), and on CI's runners "the login page is left within ten seconds" failed
- * for a sign-in that had worked, with nothing on the page to say why. So the first wait says what the API answered
- * (CI keeps no screenshots), and the second lasts as long as the test may.
+ * for a sign-in that had worked, with nothing on the page to say why. So the wait for the answer says what the
+ * API answered (CI keeps no screenshots), and the last wait lasts as long as the test may.
  */
 export async function signInWithCode(page: Page, email: string): Promise<void> {
 	await page.waitForLoadState('networkidle');
 	await page.locator('#email').fill(email);
 	await page.getByRole('button', { name: /one-time code/i }).click();
+	const askedAt = new Date();
 	await page.locator('#login_btn').click();
+	await signInCodeStored(email, askedAt);
 	await page.locator('input[formcontrolname="code"]').fill('123456');
 	const [answer] = await Promise.all([
 		page.waitForResponse((response) => response.url().includes('/auth/storefront/login/email-otp/verify')),
@@ -86,6 +115,17 @@ export async function signInWithCode(page: Page, email: string): Promise<void> {
 	]);
 	expect(answer.status(), `the sign-in answered ${answer.status()}: ${await answer.text()}`).toBe(200);
 	await page.waitForURL((url) => !url.pathname.includes('/auth/login'), { timeout: 0 });
+}
+
+/**
+ * Opens a theme dropdown. A pop-up that reads its record again keeps the field off until the answer is in, and a press
+ * before that does nothing, so the field is waited for first.
+ */
+export async function openDropdown(field: Locator): Promise<void> {
+	await expect(field.locator('.select2-selection')).toBeVisible();
+	await expect(field.locator('.select2-container--disabled')).toHaveCount(0);
+	await field.locator('.select2-selection').click();
+	await expect(field.locator('.select2-container--open').first()).toBeAttached();
 }
 
 export const cards = (page: Page) => page.locator('app-collection-products app-product-box');

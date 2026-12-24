@@ -390,3 +390,58 @@ export async function ensureSahaTextileShipping(api: AdminApi, run: string): Pro
 	if (answer.status >= 300)
 		expect(sahaTextileShippingSet(await api.ok<ShippingOverview>('GET', '/admin/shipping/overview'))).toBe(true);
 }
+
+/** A live price zone taking 10% off everything, for a business to buy in (every business customer has a zone). */
+export async function tenPercentZone(api: AdminApi, code: string, name: string): Promise<{ id: string }> {
+	const zone = await api.ok<{ id: string; revision: number }>('POST', '/admin/zones', {
+		code,
+		name,
+		description: '',
+		rules: [
+			{
+				id: 'r1',
+				name: '10% off everything',
+				enabled: true,
+				scope: { tier: 'allProducts' },
+				when: null,
+				price: { kind: 'percentOffBase', base: 'regularSelling', percent: 10 },
+				rounding: 'none',
+				floorINR: null,
+				ceilingINR: null,
+				minQuantityPerLine: null,
+				validFrom: null,
+				validUntil: null,
+			},
+		],
+	});
+	await api.ok('POST', `/admin/zones/${zone.id}/status`, { status: 'live', revision: zone.revision });
+	return zone;
+}
+
+/** One product's only variant, as a case that counts its pieces needs it; `kept` is what other orders already keep. */
+export type Piece = { productId: string; slug: string; title: string; variantId: string; kept: number };
+
+/**
+ * Test data in this database only: `free` pieces left to sell, where the shop's stock already stands (nowhere, before
+ * the shop's first warehouse).
+ */
+export const piecesLeft = (productId: string, free: number): Promise<Piece> =>
+	withDatabase(async (db) => {
+		const product = await db.collection('products').findOne({ _id: productId as never });
+		const variant = await db.collection('productVariants').findOne({ productId });
+		const variantId = String(variant?._id);
+		const { held = 0, reserved = 0 } = variant?.['stock'] as { held?: number; reserved?: number };
+		const quantity = held + reserved + free;
+		await db
+			.collection('productVariants')
+			.updateOne({ _id: variantId as never }, { $set: { 'stock.quantity': quantity } });
+		const places = await db.collection('locationStock').updateMany({ variantId }, { $set: { onHand: quantity } });
+		expect(places.matchedCount, 'places the piece stands in').toBeLessThanOrEqual(1);
+		return {
+			productId,
+			slug: String(product?.['slug']),
+			title: (product?.['title'] as { en: string }).en,
+			variantId,
+			kept: reserved,
+		};
+	});

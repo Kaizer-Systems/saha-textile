@@ -1,7 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL } from './support';
+import {
+	AdminApi,
+	ensureSahaTextileShipping,
+	ensureShopMakesTaxInvoices,
+	giveHsnAndCost,
+	UPI_METHOD,
+} from './business-setup';
+import { ADMIN, ADMIN_STATE, API_URL, openDropdown } from './support';
 
 /**
  * The admin ordering system on the real screens (orders and checkout brief, approved 2026-11-20):
@@ -90,7 +96,7 @@ async function pickStep(page: Page, status: string): Promise<Locator> {
 	await page.getByRole('button', { name: /Update status/i }).click();
 	const popup = page.locator('.modal-content');
 	const steps = popup.locator('#order_status_to');
-	await steps.locator('.select2-selection').click();
+	await openDropdown(steps);
 	// The list opens over the page, outside the pop-up. A step that can't be taken is greyed there and can't be picked.
 	const step = page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${status}`) });
 	await expect(step).not.toHaveAttribute('aria-disabled', 'true');
@@ -123,11 +129,13 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 	test.describe.configure({ mode: 'serial' });
 
 	// The checkout offers the shop's own payment methods where the payment is taken (UPI needs its bank), and an order
-	// is Packed by its stock-out note's tax invoice.
+	// is Packed by its stock-out note's tax invoice. The invoice's total has the shop's own delivery charge in it.
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: ADMIN_STATE });
 		try {
-			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+			const api = new AdminApi(context.request);
+			await ensureShopMakesTaxInvoices(api);
+			await ensureSahaTextileShipping(api, run);
 		} finally {
 			await context.close();
 		}

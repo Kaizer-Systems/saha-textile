@@ -21,10 +21,12 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	Id,
 	DocumentAttachmentsWrite,
+	DocumentUndo,
 	ExpenseBillCreditNoteUndo,
 	ExpenseBillCreditNoteWrite,
 	type ExpenseBillRead,
 	ExpenseBillPayWrite,
+	ExpenseBillSetOffUndo,
 	ExpenseBillSetOffWrite,
 	ExpenseBillWrite,
 	PrepaidUseWrite,
@@ -1492,6 +1494,22 @@ export class ExpenseBillsController {
 	}
 
 	@AtPlace('expenseBill', 'act')
+	@Post(':id/set-offs/:entryId/undo')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'expenseBillSetOffUndo',
+		summary: 'Undo a set-off against the advance: its entry is turned round and the bill is owed again',
+	})
+	undoSetOff(
+		@Param('id') id: string,
+		@Param('entryId', new ZodValidationPipe(Id)) entryId: string,
+		@Body(new ZodValidationPipe(ExpenseBillSetOffUndo)) body: ExpenseBillSetOffUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.prepayments.undoSetOff(id, entryId, body, principal);
+	}
+
+	@AtPlace('expenseBill', 'act')
 	@Post(':id/cancel')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'expenseBillCancel', summary: 'Cancel an expense bill (a posted one is reversed)' })
@@ -1549,6 +1567,22 @@ export class SupplierPrepaymentsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.prepayments.useUp(id, body, principal);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post(':id/prepaid-use/:useId/undo')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'supplierPrepaidUseUndo',
+		summary: 'Undo a use of a prepaid recharge: its entry is turned round and the recharge is prepaid again',
+	})
+	undoUse(
+		@Param('id') id: string,
+		@Param('useId', new ZodValidationPipe(Id)) useId: string,
+		@Body(new ZodValidationPipe(DocumentUndo)) body: DocumentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.prepayments.undoUse(id, useId, body, principal);
 	}
 }
 

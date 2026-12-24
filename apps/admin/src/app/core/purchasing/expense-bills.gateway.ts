@@ -129,6 +129,10 @@ export class ExpenseBillsGateway {
 	setOff(id: string, write: ExpenseBillSetOffWrite): Observable<ExpenseBill> {
 		return this.http.post<ExpenseBill>(this.one(id, '/set-off'), write, QUIET);
 	}
+	/** R5-10: undo one set-off (by its entry): the bill is owed again and the advance holds it again. */
+	undoSetOff(id: string, entryId: string, write: { reason: string; version: number }): Observable<ExpenseBill> {
+		return this.http.post<ExpenseBill>(this.one(id, `/set-offs/${encodeURIComponent(entryId)}/undo`), write, QUIET);
+	}
 	/** H3: a supplier's advances held and prepaid recharges. */
 	prepayments(supplierId: string): Observable<SupplierPrepayments> {
 		return this.http.get<SupplierPrepayments>(this.supplier(supplierId, '/prepayments'));
@@ -140,6 +144,14 @@ export class ExpenseBillsGateway {
 	/** H3: "Used this month". */
 	useUp(supplierId: string, write: PrepaidUseWrite): Observable<SupplierPrepayments> {
 		return this.http.post<SupplierPrepayments>(this.supplier(supplierId, '/prepaid-use'), write, QUIET);
+	}
+	/** R5-10: undo one "Used this month": the recharge is prepaid again. */
+	undoUse(supplierId: string, useId: string, write: { reason: string }): Observable<SupplierPrepayments> {
+		return this.http.post<SupplierPrepayments>(
+			this.supplier(supplierId, `/prepaid-use/${encodeURIComponent(useId)}/undo`),
+			write,
+			QUIET,
+		);
 	}
 	private readonly supplier = (id: string, rest: string) =>
 		`${runtimeConfig.apiUrl}/admin/suppliers/${encodeURIComponent(id)}${rest}`;

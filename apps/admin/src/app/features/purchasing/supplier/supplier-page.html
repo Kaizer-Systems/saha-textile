@@ -378,8 +378,8 @@
 					</ul>
 				</div>
 			</app-page-wrapper>
-			@if (data.supplier.rechargeStyle || (prepayments.data()?.advances?.length ?? 0) > 0) { @let pre =
-			prepayments.data();
+			@if (data.supplier.rechargeStyle || prepayments.data()?.advances?.length ||
+			prepayments.data()?.used?.length) { @let pre = prepayments.data();
 			<!-- Brief 26 revision 10, H3: money paid before their bills, on the details card's own markup. -->
 			<app-page-wrapper
 				[gridClass]="'col-sm-12'"
@@ -397,12 +397,34 @@
 							<label>{{ 'supplier_still_prepaid' | transloco }}:</label>
 							<h4 id="supplier_still_prepaid">{{ (pre?.prepaidINR ?? 0) | rupees }}</h4>
 						</li>
-						@for (use of (pre?.used ?? []).slice(-3); track use.id) {
+						} @for (use of usesShown(); track use.id) {
 						<li>
 							<label>{{ use.date | shortDate }}:</label>
-							<h4>{{ 'supplier_used' | transloco: { amount: (use.amountINR | rupees) } }} {{ use.note }}</h4>
+							<h4>
+								{{ 'supplier_used' | transloco: { amount: (use.amountINR | rupees) } }} {{ use.note }}
+								<!-- R5-10: a use typed by mistake is undone here, with its entry. -->
+								<button
+									*hasPermission="'accounts.edit'"
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'supplier_use_undo_' + use.id"
+									(click)="undoUse(use)"
+								>
+									{{ 'undo_this' | transloco }}
+								</button>
+							</h4>
 						</li>
-						} }
+						} @if ((pre?.used ?? []).length > usesShown().length) {
+						<li>
+							<a
+								href="javascript:void(0)"
+								id="supplier_uses_all"
+								(click)="everyUse.set(true)"
+							>
+								{{ 'view_all' | transloco }}
+							</a>
+						</li>
+						}
 					</ul>
 				</div>
 				<div

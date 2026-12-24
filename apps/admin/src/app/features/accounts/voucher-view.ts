@@ -34,6 +34,8 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	purchaseEntry: { page: '/purchase-entries', byId: true },
 	giftCard: { page: '/gift-cards', byId: true },
 	expenseBill: { page: '/expense-bills', byId: true },
+	// The bill the advance was set against; a recharge's use opens from its supplier, whose id the voucher doesn't carry.
+	advanceSetOff: { page: '/expense-bills', byId: true },
 	yearClose: { page: '/accounts/year-close', byId: false },
 	profitShare: { page: '/accounts/year-close', byId: false },
 	import: { page: '/accounts/import', byId: false },
@@ -63,8 +65,8 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	fixedAsset: { page: '/accounts/assets', byId: true },
 };
 
-/** Documents with more than one undo on their page, which the page names (`accounts_doc_how_<type>`). */
-const UNDO_NAMED: readonly string[] = ['depreciation', 'fixedAsset'];
+/** Documents whose page says where or which of its undos to use (`accounts_doc_how_<type>`). */
+const UNDO_NAMED: readonly string[] = ['depreciation', 'fixedAsset', 'advanceSetOff', 'prepaidUse'];
 
 /**
  * A document's name inside a sentence ("the refund voucher does"): its first letter small, unless the name starts with

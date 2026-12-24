@@ -273,6 +273,10 @@ export const ExpenseBillSetOffWrite = z.object({
 });
 export type ExpenseBillSetOffWrite = z.infer<typeof ExpenseBillSetOffWrite>;
 
+/** R5-10: undo one set-off of a bill against the advance: the bill owes it again and the advance holds it again. */
+export const ExpenseBillSetOffUndo = DocumentUndo.extend({ version: z.number().int().nonnegative() });
+export type ExpenseBillSetOffUndo = z.infer<typeof ExpenseBillSetOffUndo>;
+
 /** H3: money paid to a supplier before their bill (a recharge held as an advance): a payment voucher to the advance. */
 export const SupplierAdvanceWrite = SelfInvoicePayWrite.omit({ version: true, tds: true }).extend({
 	/** Made when the form opens and sent with every press: the advance is paid once. */

@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1331 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1333 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1343,10 +1343,12 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/expense-bills/:id/credit-notes`              | `accounts.edit`                           | Record the supplier's credit note on a bill                                                     |
 | `POST`   | `/admin/expense-bills/:id/credit-notes/:noteId/undo` | `accounts.edit`                           | Undo a supplier's credit note recorded wrongly on a bill: its entry is turned round             |
 | `POST`   | `/admin/expense-bills/:id/set-off`                   | `accounts.edit`                           | Set a bill against the supplier's advance                                                       |
+| `POST`   | `/admin/expense-bills/:id/set-offs/:entryId/undo`    | `accounts.edit`                           | Undo a set-off against the advance: its entry is turned round and the bill is owed again        |
 | `POST`   | `/admin/expense-bills/:id/cancel`                    | `accounts.post`                           | Cancel an expense bill (a posted one is reversed)                                               |
 | `GET`    | `/admin/suppliers/:id/prepayments`                   | `accounts.index`                          | Advances held and prepaid recharges                                                             |
 | `POST`   | `/admin/suppliers/:id/advances`                      | `accounts.edit`                           | Pay a supplier before their bill                                                                |
 | `POST`   | `/admin/suppliers/:id/prepaid-use`                   | `accounts.edit`                           | Used this month of a prepaid recharge                                                           |
+| `POST`   | `/admin/suppliers/:id/prepaid-use/:useId/undo`       | `accounts.edit`                           | Undo a use of a prepaid recharge: its entry is turned round and the recharge is prepaid again   |
 | `GET`    | `/admin/accounts/fee-invoices`                       | `accounts.index`                          | Providers' monthly fee invoices                                                                 |
 | `GET`    | `/admin/accounts/fee-invoices/booked`                | `accounts.index`                          | What a provider's month of payouts booked                                                       |
 | `POST`   | `/admin/accounts/fee-invoices`                       | `accounts.edit`                           | Save a fee invoice as typed                                                                     |

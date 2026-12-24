@@ -1,6 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { MongoSupplierRepository } from '@saha-textile/adapters-db-mongo';
 import { ExpenseBillWrite, PaymentVoucherCancel, SupplierAdvanceWrite, SupplierWrite } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -15,7 +16,8 @@ import { oneStore } from './accuracy/one-store';
 /**
  * A supplier's money paid ahead, used twice at the same moment on the real books (R2-13): one advance and two bills, one
  * recharge and two uses, an advance cancelled while a bill is set against it, a recharge bill cancelled while it is
- * used; and each of the two forms sent twice. The money is used once, and what is held never goes below nothing.
+ * used; and each of the two forms sent twice. The money is used once, and what is held never goes below nothing. A set-off
+ * and a use undone turn their entries round once, with the bill and the supplier put right.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_supplier_prepayments_test -- pnpm --filter @saha-textile/api exec vitest run test/supplier-prepayments-once-replica-set.test.ts
  */
@@ -127,6 +129,34 @@ describe.skipIf(!canRun())('a supplier’s money paid ahead, used twice at once'
 		expect((await books.trial(today))['Advances to suppliers'] ?? 0).toBe(before - rs(10_000));
 	});
 
+	it('undoes a set-off on the bill and the books together, once however often it is pressed (R5-10)', async () => {
+		const id = await supplier('Advance Four');
+		await pay(id);
+		const bill = await billed(id, 'D-1', books.ledgerId('Bank charges'));
+		const set = await prepayments().setOff(bill.id, { amountINR: 4_000, date: DAY, version: bill.version }, owner);
+		const entryId = set.setOffs?.[0]?.journalVoucherId as string;
+		const today = istDay(new Date());
+		const before = await books.trial(today);
+		// The voucher's own page never turns it round by itself: the bill would go on saying it is paid.
+		const alone = service(app, LedgerService).reverseEntry(
+			entryId,
+			{ date: today, reason: 'Wrong bill', idempotencyKey: key() },
+			owner,
+		);
+		expect(await refusal(alone)).toBe('voucher_posted_by_document');
+		const undo = () =>
+			prepayments().undoSetOff(bill.id, entryId, { reason: 'Wrong bill', version: set.version }, owner);
+		const runs = await raceAtOnce(2, undo);
+		expect(runs.some((run) => run.ok)).toBe(true);
+		for (const run of runs) if (!run.ok) expect(await code(run)).toBe('expense_bill_changed');
+		// Sent again after an answer that never came: the bill as it stands.
+		expect(await undo()).toMatchObject({ paidINR: 0, setOffs: [] });
+		const after = await books.trial(today);
+		expect((after['Advances to suppliers'] ?? 0) - (before['Advances to suppliers'] ?? 0)).toBe(rs(4_000));
+		expect((after['Suppliers'] ?? 0) - (before['Suppliers'] ?? 0)).toBe(rs(-4_000));
+		expect((await prepayments().view(id)).advanceHeldINR).toBe(10_000);
+	}, 60_000);
+
 	it('pays an advance once for one opening of the form, and refuses the same key with another amount', async () => {
 		const id = await supplier('Advance Three');
 		const before = await books.trial(DAY);
@@ -175,4 +205,22 @@ describe.skipIf(!canRun())('a supplier’s money paid ahead, used twice at once'
 		expect((await prepayments().view(id)).prepaidINR).toBeGreaterThanOrEqual(0);
 		expect(bill.status).toBe('posted');
 	});
+
+	it('undoes a use on the supplier and the books together, once however often it is pressed (R5-10)', async () => {
+		const id = await supplier('Prepaid Two', {
+			rechargeStyle: 'prepaid',
+			usedUpLedgerId: books.ledgerId('Bank charges'),
+		});
+		await billed(id, 'D-2', prepaidId);
+		const used = await prepayments().useUp(id, { amountINR: 2_500, date: DAY, note: '', requestKey: key() }, owner);
+		const useId = used.used[0]?.id as string;
+		const today = istDay(new Date());
+		const before = await books.trial(today);
+		const undo = () => prepayments().undoUse(id, useId, { reason: 'Wrong month' }, owner);
+		for (const run of await raceAtOnce(2, undo)) if (!run.ok) throw run.error;
+		expect(await undo()).toMatchObject({ prepaidINR: 10_000, used: [] });
+		const after = await books.trial(today);
+		expect((after['Prepaid expenses'] ?? 0) - (before['Prepaid expenses'] ?? 0)).toBe(rs(2_500));
+		expect((after['Bank charges'] ?? 0) - (before['Bank charges'] ?? 0)).toBe(rs(-2_500));
+	}, 60_000);
 });

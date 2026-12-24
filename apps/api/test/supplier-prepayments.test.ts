@@ -1,9 +1,10 @@
 import 'reflect-metadata';
 
+import { ConflictException } from '@nestjs/common';
 import type { ExpenseBill, PaymentVoucher, Supplier } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { SupplierPrepaymentsController } from '../src/expense-bills/expense-bills';
+import { ExpenseBillsController, SupplierPrepaymentsController } from '../src/expense-bills/expense-bills';
 import { prepaidPut, SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
 import { payingCash } from './cash-memory';
 
@@ -65,6 +66,9 @@ function setup(
 		vouchers?: PaymentVoucher[];
 		chart?: typeof CHART;
 		noLocation?: boolean;
+		/** The entries turned round before: by hand on their page (`reversed`), or by an undo (`undone`: its key). */
+		reversed?: boolean;
+		undone?: string;
 	} = {},
 ) {
 	const uses: PrepaidUse[] = [];
@@ -74,6 +78,7 @@ function setup(
 		),
 		claimPrepayments: vi.fn(async () => undefined),
 		addPrepaidUse: vi.fn(async (_id: string, use: PrepaidUse) => void uses.push(use)),
+		removePrepaidUse: vi.fn(async (_id: string, _useId: string, _at: string, _context: unknown) => undefined),
 	};
 	const bills = {
 		list: vi.fn(async () => options.bills ?? []),
@@ -95,6 +100,10 @@ function setup(
 		post: vi.fn(async (_request: { lines: unknown[] }, _context: unknown, _by: string | null) => ({ id: 'jv_1' })),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 		chart: async () => options.chart ?? CHART,
+		voucher: vi.fn(async (id: string) => ({ id, reversedById: options.reversed ? 'jv_by_hand' : null })),
+		voucherByKey: vi.fn(async (key: string) => (key === options.undone ? { id: 'jv_undo' } : null)),
+		reverseForDocument: vi.fn(async () => ({ id: 'jv_undo' })),
+		undoByKeys: vi.fn(async () => ({ id: 'jv_undo' })),
 	};
 	const numbers = {
 		issueMoney: vi.fn(async () => ({
@@ -339,6 +348,129 @@ describe('Set against the advance', () => {
 	});
 });
 
+describe('a set-off undone (R5-10)', () => {
+	const row = { date: '2026-11-26', amountINR: 6_520, journalVoucherId: 'jv_set' };
+	const other = { date: '2026-11-28', amountINR: 0.1, journalVoucherId: 'jv_other' };
+	const set = (over: Partial<ExpenseBill> = {}) => ({
+		vouchers: [advance('a1', 20_000)],
+		bills: [bill({ paidINR: 6_520.3, setOffs: [row, other], ...over })],
+	});
+	const undo = (made: ReturnType<typeof setup>, over = {}, id = 'jv_set', who = principal) =>
+		made.service.undoSetOff('eb_1', id, { reason: 'Wrong bill', version: 2, ...over }, who, NOW);
+
+	it('turns its entry round and the bill owes the amount again, in one step', async () => {
+		const made = setup(set());
+		const saved = await undo(made);
+		expect(made.suppliers.claimPrepayments).toHaveBeenCalledWith('sup_ship', {});
+		expect(made.ledger.reverseForDocument.mock.calls).toEqual([
+			[
+				'jv_set',
+				{
+					date: '2026-11-30',
+					reason: 'Set-off on EB/26-27/000041 undone: Wrong bill',
+					idempotencyKey: 'advanceSetOff:jv_set:undo',
+				},
+				{},
+				'adm_1',
+				false,
+			],
+		]);
+		expect([saved.paidINR, saved.setOffs]).toEqual([0.3, [other]]);
+		expect(made.bills.save.mock.calls[0]?.[1]).toBe(2);
+		expect(made.log.append).toHaveBeenCalledWith('adm_1', 'expenseBill.setOff.undo', 'expenseBill', 'eb_1', [], {
+			number: 'EB/26-27/000041',
+			amountINR: 6_520,
+			reason: 'Wrong bill',
+		});
+		const unnumbered = setup(set({ number: null }));
+		await undo(unnumbered, { on: '2026-11-28' }, 'jv_set', null as never);
+		expect(unnumbered.ledger.reverseForDocument).toHaveBeenCalledWith(
+			'jv_set',
+			expect.objectContaining({ date: '2026-11-28', reason: 'Set-off on SR/NOV/1123 undone: Wrong bill' }),
+			{},
+			null,
+			false,
+		);
+	});
+
+	it('mends the bill of an entry turned round by hand, and answers a second press with the bill', async () => {
+		const byHand = setup({ ...set(), reversed: true });
+		expect((await undo(byHand)).paidINR).toBe(0.3);
+		expect(byHand.ledger.reverseForDocument).not.toHaveBeenCalled();
+		const again = setup({ ...set({ setOffs: undefined }), undone: 'advanceSetOff:jv_set:undo' });
+		expect(await undo(again)).toMatchObject({ id: 'eb_1', paidINR: 6_520.3 });
+		expect(again.bills.save).not.toHaveBeenCalled();
+	});
+
+	it('says so when the bill was changed while it was being undone, and passes any other failure on', async () => {
+		for (const [thrown, said] of [
+			['expense_bill_changed', ConflictException],
+			['connection lost', Error],
+		] as const) {
+			const made = setup(set());
+			made.bills.save.mockRejectedValueOnce(new Error(thrown));
+			const refused = undo(made);
+			await expect(refused).rejects.toBeInstanceOf(said);
+			await expect(refused).rejects.toThrow(thrown);
+			expect(made.log.append).not.toHaveBeenCalled();
+		}
+	});
+
+	it('refuses an unknown bill or set-off, a changed bill, a day ahead, and a self-invoice it can’t follow', async () => {
+		await expect(undo(setup())).rejects.toThrow('expense_bill_not_found');
+		await expect(undo(setup(set()), {}, 'jv_9')).rejects.toThrow('expense_bill_set_off_not_found');
+		await expect(undo(setup(set()), { version: 1 })).rejects.toThrow('expense_bill_changed');
+		await expect(undo(setup(set()), { on: '2026-12-01' })).rejects.toThrow('undo_in_future');
+		await expect(undo(setup(set({ selfInvoiceId: 'si_1' })))).rejects.toThrow('self_invoices_unavailable');
+	});
+});
+
+describe('a use of a recharge undone (R5-10)', () => {
+	const undo = (made: ReturnType<typeof setup>, over = {}, id = 'ppu_1', who = principal) =>
+		made.service.undoUse('sup_msg', id, { reason: 'Wrong month', ...over }, who, NOW);
+
+	it('turns its entry round and takes the use off the supplier, in one step', async () => {
+		const made = setup();
+		await undo(made);
+		expect(made.suppliers.claimPrepayments).toHaveBeenCalledWith('sup_msg', {});
+		expect(made.ledger.undoByKeys.mock.calls).toEqual([
+			[
+				['prepaidUse:ppu_1'],
+				{ on: '2026-11-30', reason: 'Use of 2026-10-31 undone: Wrong month' },
+				{},
+				'adm_1',
+				false,
+			],
+		]);
+		expect(made.suppliers.removePrepaidUse.mock.calls).toEqual([['sup_msg', 'ppu_1', NOW.toISOString(), {}]]);
+		expect(made.log.append).toHaveBeenCalledWith('adm_1', 'supplier.prepaidUse.undo', 'supplier', 'sup_msg', [], {
+			date: '2026-10-31',
+			amountINR: 1_000,
+			reason: 'Wrong month',
+		});
+		const nobody = setup();
+		await undo(nobody, { on: '2026-11-01' }, 'ppu_1', null as never);
+		expect(nobody.ledger.undoByKeys).toHaveBeenCalledWith(
+			['prepaidUse:ppu_1'],
+			{ on: '2026-11-01', reason: 'Use of 2026-10-31 undone: Wrong month' },
+			{},
+			null,
+			false,
+		);
+	});
+
+	it('answers a second press with the supplier’s figures, and refuses an unknown use or a day ahead', async () => {
+		const again = setup({
+			suppliers: { sup_msg: { ...MSG91, prepaidUses: undefined } as Supplier },
+			undone: 'prepaidUse:ppu_1:undo',
+		});
+		expect((await undo(again)).used).toEqual([]);
+		expect(again.ledger.undoByKeys).not.toHaveBeenCalled();
+		await expect(undo(setup(), {}, 'ppu_9')).rejects.toThrow('supplier_prepaid_use_not_found');
+		await expect(undo(setup(), { on: '2026-12-01' })).rejects.toThrow('undo_in_future');
+	});
+});
+
 describe('Used this month', () => {
 	const recharge = {
 		bills: [
@@ -437,6 +569,8 @@ describe('the supplier prepayment routes', () => {
 			view: vi.fn(async () => 'view'),
 			payAdvance: vi.fn(async () => 'paid'),
 			useUp: vi.fn(async () => 'used'),
+			undoSetOff: vi.fn(async () => 'owed again'),
+			undoUse: vi.fn(async () => 'prepaid again'),
 		};
 		const bills = { paidFrom: vi.fn(async () => ({ id: 'led_hdfc' })) };
 		const routes = new SupplierPrepaymentsController(prepayments as never, bills as never);
@@ -446,6 +580,12 @@ describe('the supplier prepayment routes', () => {
 		const use = { amountINR: 1, date: '2026-11-30', note: '', requestKey: 'november-4' };
 		expect(await routes.useUp('sup_msg', use, principal)).toBe('used');
 		expect(prepayments.useUp).toHaveBeenCalledWith('sup_msg', use, principal);
+		expect(await routes.undoUse('sup_msg', 'ppu_1', { reason: 'Wrong month' }, principal)).toBe('prepaid again');
+		expect(prepayments.undoUse).toHaveBeenCalledWith('sup_msg', 'ppu_1', { reason: 'Wrong month' }, principal);
+		const billRoutes = new ExpenseBillsController(bills as never, prepayments as never);
+		const undo = { reason: 'Wrong bill', version: 2 };
+		expect(await billRoutes.undoSetOff('eb_1', 'jv_1', undo, principal)).toBe('owed again');
+		expect(prepayments.undoSetOff).toHaveBeenCalledWith('eb_1', 'jv_1', undo, principal);
 		expect(Reflect.getMetadata('path', SupplierPrepaymentsController)).toBe('admin/suppliers');
 	});
 });

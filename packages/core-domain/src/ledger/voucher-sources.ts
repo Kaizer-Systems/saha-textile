@@ -61,6 +61,8 @@ const ownPosting = (
  *   settlement's refund entry has no undo, so it stays the voucher page's (see `postedByDocument`)
  * - supplierPayment: reverse (purchasing/purchase-entries.service.ts reversePayment)
  * - expenseBill: cancel (expense-bills/expense-bills.ts cancel)
+ * - advanceSetOff: Undo this set-off, on the bill; prepaidUse: Undo this use, on the supplier's page
+ *   (expense-bills/supplier-prepayments.ts undoSetOff, undoUse)
  * - expenseBillCreditNote: Undo this credit note (expense-bills/expense-bills.ts undoCreditNote); refused once its
  *   month's GST return is filed
  * - feeInvoice: Undo the match (expense-bills/fee-invoices.ts unmatch); refused while the bill it made stands, and
@@ -122,8 +124,8 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	supplierPayment: document('purchases'),
 	expenseBill: document('purchases'),
 	expenseBillCreditNote: document('purchases'),
-	advanceSetOff: byHand('purchases'),
-	prepaidUse: byHand('purchases'),
+	advanceSetOff: document('purchases'),
+	prepaidUse: document('purchases'),
 	feeInvoice: document('purchases'),
 	selfInvoice: document('purchases'),
 	paymentVoucher: document('purchases'),

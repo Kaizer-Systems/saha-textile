@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	PaymentVoucher,
+	type DocumentUndo,
 	type ExpenseBill,
+	type ExpenseBillSetOffUndo,
 	type ExpenseBillSetOffWrite,
 	type PrepaidUseWrite,
 	type Supplier,
@@ -63,13 +65,19 @@ export const PREPAID_EXPENSES = ['prepaid_expenses', 'Prepaid expenses', 'loans_
 export class SupplierPrepaymentsService {
 	constructor(
 		@Inject(SUPPLIER_REPOSITORY)
-		private readonly suppliers: Pick<SupplierRepository, 'findById' | 'claimPrepayments' | 'addPrepaidUse'>,
+		private readonly suppliers: Pick<
+			SupplierRepository,
+			'findById' | 'claimPrepayments' | 'addPrepaidUse' | 'removePrepaidUse'
+		>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: Pick<ExpenseBillRepository, 'list' | 'get' | 'save'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY)
 		private readonly vouchers: Pick<PaymentVoucherRepository, 'get' | 'insert' | 'forSupplier'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<LedgerService, 'post' | 'ensureRoleLedger' | 'chart'>,
+		private readonly ledger: Pick<
+			LedgerService,
+			'post' | 'ensureRoleLedger' | 'chart' | 'voucher' | 'voucherByKey' | 'reverseForDocument' | 'undoByKeys'
+		>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issueMoney'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
@@ -289,7 +297,7 @@ export class SupplierPrepaymentsService {
 				context,
 				by,
 			);
-			const kept = await this.bills.save(
+			const kept = await this.keep(
 				{
 					...bill,
 					paidINR: round2(bill.paidINR + write.amountINR),
@@ -308,6 +316,82 @@ export class SupplierPrepaymentsService {
 		await this.log.append(by, 'expenseBill.setOff', 'expenseBill', bill.id, [], {
 			number: bill.number,
 			amountINR: write.amountINR,
+		});
+		return saved;
+	}
+
+	/** The bill saved at the version it was read with: refused in words when someone else changed it meanwhile. */
+	private async keep(bill: ExpenseBill, version: number, context: TransactionContext): Promise<ExpenseBill> {
+		try {
+			return await this.bills.save(bill, version, context);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'expense_bill_changed')
+				throw new ConflictException(accountsRefusal('expense_bill_changed'));
+			throw error;
+		}
+	}
+
+	/**
+	 * R5-10: a set-off made by mistake is undone here, on the bill, never on its voucher's page alone. In one transaction
+	 * its entry is turned round (the reversal keyed by the entry, so a second run posts nothing), the bill owes the amount
+	 * again and its reverse-charge tax day follows; the advance holds it again by itself, because what is held is worked
+	 * out from the bills' set-offs. An entry turned round on its voucher's page before only this could do it is not turned
+	 * round twice: the bill is mended. Pressed again, the bill is answered as it stands.
+	 */
+	async undoSetOff(
+		billId: string,
+		entryId: string,
+		write: ExpenseBillSetOffUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<ExpenseBill> {
+		const bill = await this.bills.get(billId);
+		if (!bill) throw new NotFoundException(accountsRefusal('expense_bill_not_found'));
+		const undoKey = `advanceSetOff:${entryId}:undo`;
+		const setOff = (bill.setOffs ?? []).find((row) => row.journalVoucherId === entryId);
+		if (!setOff) {
+			if (await this.ledger.voucherByKey(undoKey)) return bill;
+			throw new NotFoundException(accountsRefusal('expense_bill_set_off_not_found'));
+		}
+		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
+		const on = write.on ?? istDay(now);
+		if (on > istDay(now)) throw refuse('undo_in_future');
+		const { billTaxDay } = this;
+		if (bill.selfInvoiceId && !billTaxDay) throw refuse('self_invoices_unavailable');
+		const by = principal?.userId ?? null;
+		const at = now.toISOString();
+		const entry = await this.ledger.voucher(entryId);
+		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.suppliers.claimPrepayments(bill.supplierId, context);
+			if (!entry.reversedById)
+				await this.ledger.reverseForDocument(
+					entryId,
+					{
+						date: on,
+						reason: `Set-off on ${bill.number ?? bill.billNumber} undone: ${write.reason}`,
+						idempotencyKey: undoKey,
+					},
+					context,
+					by,
+					!!principal?.permissions.includes('accounts.lock'),
+				);
+			const kept = await this.keep(
+				{
+					...bill,
+					paidINR: round2(bill.paidINR - setOff.amountINR),
+					setOffs: (bill.setOffs ?? []).filter((row) => row !== setOff),
+					updatedAt: at,
+				},
+				bill.version,
+				context,
+			);
+			await billTaxDay?.follow(kept, {}, { at, by }, context);
+			return kept;
+		});
+		await this.log.append(by, 'expenseBill.setOff.undo', 'expenseBill', bill.id, [], {
+			number: bill.number,
+			amountINR: setOff.amountINR,
+			reason: write.reason,
 		});
 		return saved;
 	}
@@ -365,6 +449,47 @@ export class SupplierPrepaymentsService {
 			return this.view(supplierId);
 		}
 		await this.log.append(by, 'supplier.prepaidUse', 'supplier', supplierId, [], { amountINR: write.amountINR });
+		return this.view(supplierId);
+	}
+
+	/**
+	 * R5-10: a use typed by mistake is undone here, on the supplier's page, never on its voucher's page alone: its entry
+	 * is turned round and the use leaves the supplier in one transaction, so the recharge is prepaid again. Pressed again,
+	 * or after its entry was turned round on the voucher's page, nothing is posted twice (`undoByKeys`).
+	 */
+	async undoUse(
+		supplierId: string,
+		useId: string,
+		write: DocumentUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<SupplierPrepayments> {
+		const supplier = await this.supplier(supplierId);
+		const key = `prepaidUse:${useId}`;
+		const use = (supplier.prepaidUses ?? []).find((row) => row.id === useId);
+		if (!use) {
+			if (await this.ledger.voucherByKey(`${key}:undo`)) return this.view(supplierId);
+			throw new NotFoundException(accountsRefusal('supplier_prepaid_use_not_found'));
+		}
+		const on = write.on ?? istDay(now);
+		if (on > istDay(now)) throw refuse('undo_in_future');
+		const by = principal?.userId ?? null;
+		await this.transactions.withTransaction(async (context) => {
+			await this.suppliers.claimPrepayments(supplierId, context);
+			await this.ledger.undoByKeys(
+				[key],
+				{ on, reason: `Use of ${use.date} undone: ${write.reason}` },
+				context,
+				by,
+				!!principal?.permissions.includes('accounts.lock'),
+			);
+			await this.suppliers.removePrepaidUse(supplierId, useId, now.toISOString(), context);
+		});
+		await this.log.append(by, 'supplier.prepaidUse.undo', 'supplier', supplierId, [], {
+			date: use.date,
+			amountINR: use.amountINR,
+			reason: write.reason,
+		});
 		return this.view(supplierId);
 	}
 }

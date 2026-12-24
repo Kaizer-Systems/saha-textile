@@ -135,6 +135,8 @@ export interface SupplierRepository {
 		at: string,
 		context: TransactionContext,
 	): Promise<void>;
+	/** Takes one use of a prepaid recharge off the supplier (undone), and leaves everything else on the record. */
+	removePrepaidUse(id: string, useId: string, at: string, context: TransactionContext): Promise<void>;
 	/** Soft delete: the record stays for history and audit, hidden from lists and pickers. */
 	softDelete(id: string, actorId: string | null, at: string): Promise<void>;
 	countActive(): Promise<{ all: number; inactive: number }>;

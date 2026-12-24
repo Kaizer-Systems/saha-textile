@@ -380,6 +380,14 @@ export class MongoSupplierRepository implements SupplierRepository {
 		).exec();
 	}
 
+	async removePrepaidUse(id: string, useId: string, at: string, context: TransactionContext): Promise<void> {
+		await SupplierModel.updateOne(
+			{ _id: id },
+			{ $pull: { prepaidUses: { id: useId } }, $set: { updatedAt: at } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async softDelete(id: string, actorId: string | null, at: string): Promise<void> {
 		await SupplierModel.updateOne(
 			{ _id: id },

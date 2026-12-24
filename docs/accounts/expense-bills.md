@@ -160,6 +160,17 @@ one after the other, so the same money is never used twice: the second is refuse
 same key with other details is refused, naming what is already booked (`supplier_advance_already_booked`,
 `supplier_prepaid_already_used`).
 
+**Undoing one of them.** The bill's page lists each amount set against the advance under **Payment vouchers**, and the
+supplier's page each use of a recharge, with **Undo** beside it (`accounts.edit`, a reason asked):
+
+| What      | Route                                                                   | What follows in the same transaction                                                                                                                                                                                                  |
+| --------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A set-off | `POST /admin/expense-bills/:id/set-offs/:entryId/undo` (bill's version) | Its entry is turned round, the bill's `paidINR` and `setOffs` go down, and the day a reverse-charge bill's tax counts on follows, until its return is filed. The advance holds the amount again, worked out from the bills' set-offs. |
+| A use     | `POST /admin/suppliers/:id/prepaid-use/:useId/undo`                     | Its entry is turned round and the use leaves the supplier, so the recharge is prepaid again.                                                                                                                                          |
+
+The voucher's own page refuses to reverse either entry (`voucher_posted_by_document`) and says where its undo is. Pressed
+twice, the entry is turned round once.
+
 Advances to suppliers, Prepaid expenses and TDS receivable come with the shared chart's
 version 10 (Loans and advances); books on an earlier version make them at first use.
 

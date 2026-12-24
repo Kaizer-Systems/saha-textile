@@ -649,6 +649,26 @@ export class ExpenseBillFormPage {
 		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
+	/** R5-10: an amount set against the advance by mistake is undone here: the bill owes it again. */
+	async undoSetOff(setOff: { journalVoucherId: string; amountINR: number }): Promise<void> {
+		const bill = this.bill.data();
+		if (!bill) return;
+		let saved: ExpenseBill | null = null;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_eb_set_off_title',
+			body: 'undo_eb_set_off_body',
+			params: { amount: this.inr(setOff.amountINR) },
+			act: async (reason) => {
+				saved = await firstValueFrom(
+					this.gateway.undoSetOff(bill.id, setOff.journalVoucherId, { reason, version: bill.version }),
+				);
+			},
+		});
+		if (!done || !saved) return;
+		await this.settle(saved);
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
 	private async settle(bill: ExpenseBill): Promise<void> {
 		this.queries.setQueryData(EXPENSE_BILL_KEYS.one(bill.id), bill);
 		await this.queries.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.all });

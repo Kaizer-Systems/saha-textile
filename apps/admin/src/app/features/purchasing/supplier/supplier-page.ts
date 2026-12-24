@@ -7,11 +7,19 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
-import { PILLS, RupeesPipe, ShortDatePipe, ShortDateTimePipe } from '@core/purchasing/purchasing-format';
+import {
+	PILLS,
+	RupeesPipe,
+	ShortDatePipe,
+	ShortDateTimePipe,
+	rupees,
+	shortDate,
+} from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
@@ -156,6 +164,27 @@ export class SupplierPage {
 		await this.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.prepayments(this.id()) });
 		await this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 		this.notifier.showSuccess(this.transloco.translate('supplier_prepay_done_' + step));
+	}
+
+	/** The uses listed: the last three, or every one once "View all" is pressed. */
+	readonly everyUse = signal(false);
+	readonly usesShown = computed(() => {
+		const used = this.prepayments.data()?.used ?? [];
+		return this.everyUse() ? used : used.slice(-3);
+	});
+
+	/** R5-10: a use typed by mistake is undone here: its entry is turned round and the recharge is prepaid again. */
+	async undoUse(use: { id: string; date: string; amountINR: number }): Promise<void> {
+		const supplierId = this.id();
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_prepaid_use_title',
+			body: 'undo_prepaid_use_body',
+			params: { amount: rupees(use.amountINR), date: shortDate(use.date) },
+			act: (reason) => firstValueFrom(this.expenseBills.undoUse(supplierId, use.id, { reason })),
+		});
+		if (!done) return;
+		await this.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.prepayments(supplierId) });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	edit(): void {

@@ -592,6 +592,7 @@
 							<th>{{ 'payment_how' | transloco }}</th>
 							<th>{{ 'payment_reference' | transloco }}</th>
 							<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+							<th></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -604,11 +605,39 @@
 							<td>{{ 'payment_mode_' + p.mode | transloco }}</td>
 							<td>{{ p.reference ?? '—' }}</td>
 							<td class="text-end text-nowrap">{{ inr(p.amountINR) }}</td>
+							<td></td>
 						</tr>
-						} @empty {
+						}
+						<!-- R5-10: what the supplier's advance paid of it, each with its own undo. -->
+						@for (s of v.setOffs ?? []; track s.journalVoucherId) {
+						<tr>
+							<td>
+								<a [routerLink]="['/accounts/vouchers', s.journalVoucherId]">
+									{{ 'accounts_doc_advanceSetOff' | transloco }}
+								</a>
+							</td>
+							<td class="text-nowrap">{{ s.date | shortDate }}</td>
+							<td>—</td>
+							<td>—</td>
+							<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
+							<td class="text-end">
+								@if (canBooksEdit()) {
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'eb_set_off_undo_' + s.journalVoucherId"
+									[disabled]="busy()"
+									(click)="undoSetOff(s)"
+								>
+									{{ 'undo_this' | transloco }}
+								</button>
+								}
+							</td>
+						</tr>
+						} @if (!vouchers.data()?.length && !v.setOffs?.length) {
 						<tr>
 							<td
-								colspan="5"
+								colspan="6"
 								class="text-muted"
 							>
 								{{ 'eb_no_payments' | transloco }}

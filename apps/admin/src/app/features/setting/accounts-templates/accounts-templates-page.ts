@@ -27,7 +27,7 @@ import type {
 
 /** A template's words: a code the builder refuses with, else the failure. */
 export function templateWords(code: string, translate: (key: string) => string): string {
-	return /^(template_|duplicate_template_code)/.test(code)
+	return /^(template_|duplicate_template_code|books_not_set_up)/.test(code)
 		? translate(`at_problem_${code.split(':')[0]}`)
 		: translate('at_action_failed');
 }

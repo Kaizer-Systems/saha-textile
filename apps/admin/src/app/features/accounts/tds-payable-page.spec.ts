@@ -24,7 +24,11 @@ import type { TdsQuarterRow, TdsPayableRow, TdsQuarter } from '@saha-textile/con
  * bank, and a quarter's deductions as the 26Q working for the CA.
  */
 
-const WORDS = { tds_challan_title: '{{code}} for {{month}}' };
+const WORDS = {
+	tds_challan_title: '{{code}} for {{month}}',
+	tds_problem_tds_challan_over_due: 'No more than {{owed}} is owed.',
+	tds_problem_tds_statement_unreadable: 'That file could not be read.',
+};
 
 const ROWS: TdsPayableRow[] = [
 	// Unpaid and past its due date.
@@ -378,7 +382,19 @@ describe('TDS payable (B3)', () => {
 
 	it('says why a challan was refused, keeping the pop-up open, and records nothing before it is ready', async () => {
 		const answers = [
-			throwError(() => ({ error: { message: 'challan_more_than_due' } })),
+			throwError(() => ({
+				error: {
+					error: {
+						issues: [
+							{
+								code: 'tds_challan_over_due',
+								message: 'tds_challan_over_due',
+								params: { owedINR: 1500 },
+							},
+						],
+					},
+				},
+			})),
 			throwError(() => new Error('offline')),
 		];
 		const { page, el, settle, gateway, ref, notifier } = await payable({ challan: () => answers.shift() });
@@ -393,7 +409,7 @@ describe('TDS payable (B3)', () => {
 		await page.record();
 		await page.record();
 		expect([notifier.showError.mock.calls, ref.close.mock.calls, page.busy()]).toEqual([
-			[['tds_problem_challan_more_than_due'], ['tds_problem_failed']],
+			[['No more than ₹1,500 is owed.'], ['tds_problem_failed']],
 			[],
 			false,
 		]);
@@ -569,21 +585,26 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 		expect(el.querySelector('#tds_import_missed')).toBeNull();
 	});
 
-	it('says in words when the file can’t be read, and any other refusal as it came', async () => {
+	it('says in words when the file can’t be read, and that it failed for anything without words', async () => {
 		const unreadable = await payable({
-			importStatement: () => throwError(() => ({ error: { error: { message: 'tds_statement_unreadable' } } })),
+			importStatement: () =>
+				throwError(() => ({
+					error: {
+						error: { issues: [{ code: 'tds_statement_unreadable', message: 'tds_statement_unreadable' }] },
+					},
+				})),
 		});
 		await unreadable.page.importStatement({
 			files: [{ name: 'notes.txt', text: async () => 'x' }],
 			value: '',
 		} as never);
-		expect(unreadable.notifier.showError).toHaveBeenCalledWith('tds_statement_unreadable');
+		expect(unreadable.notifier.showError).toHaveBeenCalledWith('That file could not be read.');
 		expect(unreadable.page.busy()).toBe(false);
 		const other = await payable({
-			importStatement: () => throwError(() => ({ error: { error: { message: 'Too big' } } })),
+			importStatement: () => throwError(() => ({ error: { error: { message: 'Too big', issues: [] } } })),
 		});
 		await other.page.importStatement({ files: [{ name: 'big.txt', text: async () => 'x' }], value: '' } as never);
-		expect(other.notifier.showError).toHaveBeenCalledWith('Too big');
+		expect(other.notifier.showError).toHaveBeenCalledWith('tds_problem_failed');
 	});
 
 	it('says why a tick was refused, and frees the page', async () => {

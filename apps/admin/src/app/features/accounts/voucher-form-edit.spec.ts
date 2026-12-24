@@ -79,7 +79,20 @@ const POSTED = {
 	],
 	version: 1,
 };
-const refusal = (message: string) => ({ error: { error: { message } } });
+/** A refusal as the API sends it: the code in its issue, a general sentence in its message. */
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+/** The words of the refusals below: a code with none is said in the general ones. */
+const REFUSED = Object.fromEntries(
+	[
+		'accounts_voucher_changed',
+		'accounts_cash_sheet_closed',
+		'accounts_refused_posted_by_document',
+		'accounts_voucher_not_editable',
+		'accounts_location_out_of_scope',
+	].map((key) => [key, `words of ${key}`]),
+);
 
 function setup(
 	options: {
@@ -115,7 +128,7 @@ function setup(
 		imports: [
 			VoucherFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -223,11 +236,11 @@ describe('editing a posted voucher (E1)', () => {
 		page.reason.set('Booked to Repairs by mistake');
 		for (let i = 0; i < editFails.length; i += 1) await page.save();
 		expect(notifier.showError.mock.calls.map((c) => c[0])).toEqual([
-			'accounts_voucher_changed',
-			'accounts_cash_sheet_closed',
-			'accounts_refused_posted_by_document',
-			'accounts_voucher_not_editable',
-			'accounts_location_out_of_scope',
+			'words of accounts_voucher_changed',
+			'words of accounts_cash_sheet_closed',
+			'words of accounts_refused_posted_by_document',
+			'words of accounts_voucher_not_editable',
+			'words of accounts_location_out_of_scope',
 			'accounts_problem_period_locked',
 			'accounts_post_failed',
 			'accounts_post_failed',

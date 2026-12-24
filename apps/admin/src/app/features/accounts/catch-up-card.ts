@@ -5,8 +5,8 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BooksCatchUpGateway, CATCH_UP_KEY } from '@core/accounts/books-catch-up.gateway';
-import { booksWords } from '@core/accounts/books-refusal';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { booksRefusalKey, refusalCode, refusalWords } from '@core/accounts/books-refusal';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import type { BooksCatchUpResult, CatchUpKind } from '@saha-textile/contracts';
@@ -19,6 +19,12 @@ export const CATCH_UP_KINDS: readonly CatchUpKind[] = [
 	'returnRefunds',
 	'businessReceipts',
 ];
+
+/** The card's own refusals, each with its words. */
+const CATCH_UP_WORDS: Readonly<Record<string, string>> = {
+	catch_up_super_admin_only: 'cu_super_admin_only',
+	books_not_set_up: 'cu_books_not_set_up',
+};
 
 /**
  * Accounts › Periods and locks › "Saved before the books took them" (Postings and Convert brief AP3, AP-D3): how many
@@ -52,11 +58,7 @@ export class CatchUpCard {
 	readonly refused = computed(() => {
 		const error = this.waiting.error();
 		if (!error) return null;
-		const words: Record<string, string> = {
-			catch_up_super_admin_only: 'cu_super_admin_only',
-			books_not_set_up: 'cu_books_not_set_up',
-		};
-		return this.t(words[apiProblem(error, '')] ?? 'cu_failed');
+		return this.t(CATCH_UP_WORDS[refusalCode(error)] ?? 'cu_failed');
 	});
 	readonly total = computed(() =>
 		this.kinds.reduce((sum, kind) => sum + (this.waiting.data()?.waiting[kind] ?? 0), 0),
@@ -71,9 +73,11 @@ export class CatchUpCard {
 	);
 	readonly day = shortDate;
 
-	/** A skipped document's reason, in words when the books gave a code. */
+	/** A skipped document's reason in words: the books' own, else that it could not be posted. */
 	reason(code: string): string {
-		return code === 'receipt_method_unknown' ? this.t('cu_method_unknown') : booksWords(code, this.t);
+		if (code === 'receipt_method_unknown') return this.t('cu_method_unknown');
+		const books = booksRefusalKey(code);
+		return this.t(books?.key ?? 'accounts_post_failed', books?.params);
 	}
 
 	async post(): Promise<void> {
@@ -85,7 +89,8 @@ export class CatchUpCard {
 			await this.queryClient.invalidateQueries({ queryKey: ['accounts'] });
 			this.notifier.showSuccess(this.t('cu_done', { count: String(posted) }));
 		} catch (error) {
-			this.notifier.showError(booksWords(apiProblem(error, this.t('cu_failed')), this.t));
+			const { key, params } = refusalWords(error, 'cu_', this.t, { named: CATCH_UP_WORDS });
+			this.notifier.showError(this.t(key, params));
 		} finally {
 			this.busy.set(false);
 		}

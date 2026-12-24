@@ -114,7 +114,7 @@ describe('documents saved before the books took them', () => {
 		expect(card.result()?.skipped.map((row) => card.reason(row.reason))).toEqual([
 			'That month is locked.',
 			'No way of paying',
-			'Network down',
+			'accounts_post_failed',
 		]);
 		expect(card.day('2026-10-03')).toBe('3 Oct 2026');
 		expect(card.busy()).toBe(false);

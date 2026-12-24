@@ -87,6 +87,10 @@ const LIST = {
 	],
 };
 const EMPTY = { items: [], total: 0, counts: {}, unsettled: [] };
+/** A refusal as the API sends it: the code, and the values its words name. */
+const refusedWith = (code: string, params: Record<string, string> = {}) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code, params }] } },
+});
 /** The providers a gateway's file can come from: the gateways' own rows, then a UPI provider. */
 const provider = (id: string, name: string, gateway?: string) => ({
 	id,
@@ -114,7 +118,12 @@ function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: {
+					en: {
+						stl_problem_settlement_net_negative: 'Payout {{payoutReference}} takes off more than it held.',
+						stl_problem_bank_account_not_found: 'That bank account is gone.',
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -388,9 +397,9 @@ describe('importing a payout file', () => {
 		await page.readFile(undefined);
 		expect(page.fileName()).toBe('');
 		await page.readFile(csv('payout.pdf', 'x'));
-		expect([page.fileName(), page.problem(), page.table()]).toEqual(['payout.pdf', 'import_csv_only', []]);
+		expect([page.fileName(), page.problem()?.key, page.table()]).toEqual(['payout.pdf', 'import_csv_only', []]);
 		await page.readFile(csv('empty.csv', ''));
-		expect(page.problem()).toBe('bank_import_empty');
+		expect(page.problem()?.key).toBe('bank_import_empty');
 	});
 
 	it('reads a CCAvenue file: the heading, each column, the date format and the rows it cannot read', async () => {
@@ -489,22 +498,22 @@ describe('importing a payout file', () => {
 		expect(page.step()).toBe('map');
 	});
 
-	it('names the API’s refusal by its code, or says it failed', async () => {
+	it('names the API’s refusal by its code and payout, or says it failed', async () => {
 		const preview = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => ({ error: { message: 'settlement_net_negative:UTR1' } })))
+			.mockReturnValueOnce(throwError(() => refusedWith('settlement_net_negative', { payoutReference: 'UTR1' })))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page } = mount(SettlementImportPopup, { preview });
 		await page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
 		page.bankAccountId.set('bank_1');
 		await page.check();
 		expect([page.problem(), page.step(), page.busy()]).toEqual([
-			'stl_problem_settlement_net_negative',
+			{ key: 'stl_problem_settlement_net_negative', params: { payoutReference: 'UTR1' } },
 			'map',
 			false,
 		]);
 		await page.check();
-		expect(page.problem()).toBe('stl_problem_failed');
+		expect(page.problem()?.key).toBe('stl_problem_failed');
 	});
 
 	it('saves the new payouts, says how many, and closes', async () => {
@@ -528,7 +537,7 @@ describe('importing a payout file', () => {
 	it('keeps the popup open with the reason when saving is refused, and offers no save when every payout is in', async () => {
 		const harness = mount(SettlementImportPopup, {
 			preview: vi.fn(() => of({ payouts: [{ ...settlement(), already: true }] })),
-			import: vi.fn(() => throwError(() => ({ error: { message: 'settlement_bank_missing' } }))),
+			import: vi.fn(() => throwError(() => refusedWith('bank_account_not_found'))),
 		});
 		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
 		harness.page.bankAccountId.set('bank_1');
@@ -537,7 +546,7 @@ describe('importing a payout file', () => {
 		expect(harness.page.fresh()).toBe(0);
 		expect((element(harness.fixture, '#stl_save') as HTMLButtonElement).disabled).toBe(true);
 		await harness.page.save();
-		expect(harness.page.problem()).toBe('stl_problem_settlement_bank_missing');
+		expect(harness.page.problem()?.key).toBe('stl_problem_bank_account_not_found');
 		expect(harness.active.close).not.toHaveBeenCalled();
 		expect(harness.page.rupees(50_000)).toContain('500');
 		expect(harness.page.day('2026-11-24')).toBeTruthy();
@@ -917,9 +926,7 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 	});
 
 	it('says why a match was refused, by its code when the API names one', async () => {
-		const coded = gateway(() =>
-			throwError(() => ({ error: { error: { issues: [{ code: 'period_locked', message: 'x' }] } } })),
-		);
+		const coded = gateway(() => throwError(() => refusedWith('voucher_problem:period_locked')));
 		const first = mount(SettlementsPage, coded);
 		await first.page.matchFee(fee() as never);
 		expect(first.notifier.showError).toHaveBeenCalledWith(
@@ -930,7 +937,7 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 			gateway(() => throwError(() => new Error('down'))),
 		);
 		await plain.page.matchFee(fee() as never);
-		expect(plain.notifier.showError).toHaveBeenCalledWith('failed');
+		expect(plain.notifier.showError).toHaveBeenCalledWith(expect.stringContaining('ord_action_failed'));
 		expect(plain.page.busy()).toBe(false);
 	});
 

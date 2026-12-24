@@ -6,10 +6,11 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
-import { apiIssueParams, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
+import { refusalCode } from '@core/accounts/books-refusal';
+import { apiIssueParams, requestKey } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { bankProblemKey } from './bank-form';
+import { bankRefusal } from './bank-form';
 
 import type { BankAccountRow } from '@saha-textile/contracts';
 
@@ -76,8 +77,10 @@ export class BankTransferPopup {
 			);
 			this.modal.close(true);
 		} catch (error) {
-			this.problemValues.set(apiIssueParams(error));
-			this.problem.set(bankProblemKey(apiProblem(error, '')));
+			const values = apiIssueParams(error);
+			const { key, params } = bankRefusal(refusalCode(error), values);
+			this.problemValues.set({ ...values, ...params });
+			this.problem.set(key);
 		} finally {
 			this.busy.set(false);
 		}

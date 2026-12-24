@@ -7,12 +7,13 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
 import { PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { money } from '@core/orders/order-format';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DATE_FORMATS, guessDateFormat } from '@features/accounts/banks/statement-columns';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -163,7 +164,7 @@ export class SettlementImportPopup {
 	readonly step = signal<'map' | 'check'>('map');
 	readonly preview = signal<SettlementPreview | null>(null);
 	readonly busy = signal(false);
-	readonly problem = signal<string | null>(null);
+	readonly problem = signal<RefusalWords | null>(null);
 
 	readonly heading = computed(() => this.table()[this.headingAt()] ?? []);
 	readonly read = computed(() => {
@@ -241,12 +242,12 @@ export class SettlementImportPopup {
 		this.problem.set(null);
 		this.table.set([]);
 		if (!/\.(csv|txt|tsv)$/i.test(file.name)) {
-			this.problem.set('import_csv_only');
+			this.problem.set({ key: 'import_csv_only', params: {} });
 			return;
 		}
 		const rows = parseCsv(await file.text());
 		if (!rows.length) {
-			this.problem.set('bank_import_empty');
+			this.problem.set({ key: 'bank_import_empty', params: {} });
 			return;
 		}
 		const guess = guessPayoutColumns(rows);
@@ -385,8 +386,9 @@ export class SettlementImportPopup {
 		try {
 			await work();
 		} catch (error) {
-			const [code] = apiProblem(error, 'failed').split(':');
-			this.problem.set(`stl_problem_${code}`);
+			this.problem.set(
+				refusalWords(error, 'stl_problem_', (key, params) => this.transloco.translate(key, params)),
+			);
 		} finally {
 			this.busy.set(false);
 		}

@@ -5,10 +5,10 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
-import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
@@ -156,12 +156,13 @@ export class FeeInvoicePopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			const code = apiIssues(error)[0]?.code;
-			this.error.set(
-				code
-					? this.transloco.translate(`accounts_problem_${code}`, apiIssueParams(error))
-					: apiProblem(error, this.transloco.translate('ord_action_failed')),
+			const { key, params } = refusalWords(
+				error,
+				'accounts_problem_',
+				(word, values) => this.transloco.translate(word, values),
+				{ failed: 'ord_action_failed' },
 			);
+			this.error.set(this.transloco.translate(key, params));
 		} finally {
 			this.busy.set(false);
 		}

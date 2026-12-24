@@ -6,7 +6,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { refusalCode } from '@core/accounts/books-refusal';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -161,7 +161,7 @@ export class MatchingRulesPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.rules });
 			return true;
 		} catch (error) {
-			const problem = statementProblem(apiProblem(error, 'failed'));
+			const problem = statementProblem(refusalCode(error));
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 			return false;
 		} finally {

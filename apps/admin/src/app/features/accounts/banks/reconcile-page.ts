@@ -9,7 +9,8 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { refusalCode } from '@core/accounts/books-refusal';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
@@ -348,7 +349,7 @@ export class ReconcilePage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			return true;
 		} catch (error) {
-			const problem = reconcileProblem(apiProblem(error, 'failed'));
+			const problem = reconcileProblem(refusalCode(error));
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 			return false;
 		} finally {

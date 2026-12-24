@@ -1,4 +1,5 @@
-import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
+import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
+import { apiIssueParams } from '@core/purchasing/purchasing-format';
 import { askReason } from '@features/purchasing/shared/popups';
 
 import type { TranslocoService } from '@jsverse/transloco';
@@ -19,6 +20,17 @@ export function undoProblemKey(code: string): string {
 	return `undo_problem_${code.replace(/:/g, '_')}`;
 }
 
+/** An undo's refusal in words: its own, else the books' (a ledger no longer there), else the general ones. */
+function undoRefusal(transloco: TranslocoService, error: unknown): string {
+	const code = refusalCode(error);
+	const values = apiIssueParams(error);
+	const key = undoProblemKey(code);
+	const words = transloco.translate(key, values);
+	if (words !== key) return words;
+	const books = booksRefusalKey(code, values);
+	return transloco.translate(books?.key ?? 'undo_problem_failed', books?.params);
+}
+
 /**
  * NB-01 (owner, 23 Dec 2026): a document's own undo, asked the same way on every document page. The reason pop-up
  * asks why; the entry is turned round on today's date; a refusal stays in the pop-up in its own words (a bank line
@@ -37,11 +49,8 @@ export async function askUndo(modals: NgbModal, transloco: TranslocoService, ask
 			try {
 				return await ask.act(reason);
 			} catch (error) {
-				const code = apiIssues(error)[0]?.code ?? 'failed';
-				const key = undoProblemKey(code);
-				const words = transloco.translate(key, apiIssueParams(error));
 				// The pop-up shows a refusal's message: hand it the sentence, never the code.
-				throw { error: { message: words === key ? transloco.translate('undo_problem_failed') : words } };
+				throw { error: { message: undoRefusal(transloco, error) } };
 			}
 		},
 	});

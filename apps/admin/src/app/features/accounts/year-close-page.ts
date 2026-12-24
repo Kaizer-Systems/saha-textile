@@ -10,11 +10,11 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
+import { refusalWords } from '@core/accounts/books-refusal';
 import { yearStartMonth } from '@core/accounts/company-year';
 import { YEAR_CLOSE_KEYS, YearCloseGateway } from '@core/accounts/year-close.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
-import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -502,9 +502,10 @@ export class YearClosePage {
 			return { view };
 		} catch (error) {
 			// A refusal names what it is about (the year to close or reopen first) in its params.
-			this.notifier.showError(
-				this.transloco.translate(`year_close_problem_${apiProblem(error, 'failed')}`, apiIssueParams(error)),
+			const { key, params } = refusalWords(error, 'year_close_problem_', (word, values) =>
+				this.transloco.translate(word, values),
 			);
+			this.notifier.showError(this.transloco.translate(key, params));
 			// Someone else moved the year on: the page reads it again, so the next press is made on what stands.
 			await this.queries.invalidateQueries({ queryKey: YEAR_CLOSE_KEYS.one(this.year()) });
 			return null;

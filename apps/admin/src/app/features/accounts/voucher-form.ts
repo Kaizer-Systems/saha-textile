@@ -14,10 +14,10 @@ import {
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
+import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { apiIssueParams, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -431,10 +431,7 @@ export class VoucherFormPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_draft_saved'));
 			if (!this.draftId()) await this.router.navigate(['/accounts/vouchers/drafts', saved.id]);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			this.notifier.showError(
-				this.transloco.translate(code === 'draft_changed' ? 'accounts_draft_changed' : 'accounts_draft_failed'),
-			);
+			this.refused(error, 'accounts_draft_failed');
 		} finally {
 			this.savingDraft.set(false);
 		}
@@ -525,26 +522,15 @@ export class VoucherFormPage {
 			);
 			await this.router.navigate(['/accounts/vouchers', voucher.id]);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			const known: Record<string, string> = {
-				voucher_changed: 'accounts_voucher_changed',
-				cash_sheet_closed: 'accounts_cash_sheet_closed',
-				voucher_posted_by_document: 'accounts_refused_posted_by_document',
-				voucher_not_editable: 'accounts_voucher_not_editable',
-				location_out_of_scope: 'accounts_location_out_of_scope',
-			};
-			this.notifier.showError(
-				cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ??
-					this.transloco.translate(
-						known[code] ??
-							(code.startsWith('voucher_problem:')
-								? `accounts_problem_${code.split(':')[1]}`
-								: 'accounts_post_failed'),
-					),
-			);
+			this.refused(error);
 		} finally {
 			this.posting.set(false);
 		}
+	}
+
+	/** Why the books refused the entry, in words: cash that is not there, a locked month, a draft posted meanwhile. */
+	private refused(error: unknown, failed = 'accounts_post_failed'): void {
+		this.notifier.showError(ledgerRefusal(error, (key, params) => this.transloco.translate(key, params), failed));
 	}
 
 	async post(): Promise<void> {
@@ -556,22 +542,7 @@ export class VoucherFormPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_voucher_posted', { number: voucher.number }));
 			await this.router.navigate(['/accounts/vouchers', voucher.id]);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			// B-21: a draft someone else posted first is named by the number it became.
-			const draftGone: Record<string, string> = {
-				draft_already_posted: 'accounts_draft_already_posted',
-				draft_not_found: 'accounts_draft_not_found',
-			};
-			this.notifier.showError(
-				cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ??
-					this.transloco.translate(
-						draftGone[code] ??
-							(code.startsWith('voucher_problem:')
-								? `accounts_problem_${code.split(':')[1]}`
-								: 'accounts_post_failed'),
-						apiIssueParams(error),
-					),
-			);
+			this.refused(error);
 		} finally {
 			this.posting.set(false);
 		}

@@ -8,6 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ASSET_KEYS } from '@core/accounts/assets.gateway';
+import { ledgerRefusal, refusalCode } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
@@ -206,18 +207,13 @@ export class VoucherViewPage {
 			this.reversing.set(false);
 			await this.router.navigate(['/accounts/vouchers', reversal.id]);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
 			this.notifier.showError(
-				code === 'books_eve_shut'
+				refusalCode(error) === 'books_eve_shut'
 					? this.eveShut(error)
-					: this.transloco.translate(
-							code === 'reverse_super_admin_only'
-								? 'accounts_reverse_super_admin'
-								: code === 'voucher_posted_by_document'
-									? 'accounts_refused_posted_by_document'
-									: code.startsWith('voucher_problem:')
-										? `accounts_problem_${code.split(':')[1]}`
-										: 'accounts_post_failed',
+					: ledgerRefusal(
+							error,
+							(key, params) => this.transloco.translate(key, params),
+							'accounts_post_failed',
 						),
 			);
 		} finally {

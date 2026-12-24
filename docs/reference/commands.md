@@ -93,6 +93,7 @@ Each guard runs alone under its own name and as part of `pnpm lint`. Each script
 | `pnpm check:single-copy`         | Code is right only while one copy of a part runs. `pnpm report:single-copy` lists every finding without failing    |
 | `pnpm check:release-steps`       | The data migrations are out of id order, repeated, or missing from [Release steps](../deployment/release-steps.md) |
 | `pnpm check:query-fields`        | A database query filters on a field its model's schema does not declare, or cannot be read                         |
+| `pnpm check:refusal-words`       | A refusal the accounts, banks, GST or TDS services can send has no words in the admin's language files             |
 | `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                              |
 | `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                               |
 

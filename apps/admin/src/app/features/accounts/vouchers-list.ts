@@ -7,8 +7,9 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
@@ -87,7 +88,9 @@ export class VouchersListPage {
 			await firstValueFrom(this.gateway.deleteDraft(id));
 			await this.queryClient.invalidateQueries({ queryKey: LEDGER_KEYS.drafts });
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(
+				ledgerRefusal(error, (key, params) => this.transloco.translate(key, params), 'ord_action_failed'),
+			);
 		}
 	}
 

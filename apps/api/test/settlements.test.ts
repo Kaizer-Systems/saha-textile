@@ -316,7 +316,9 @@ const paidBy = (paymentId: string, paise: number, payoutReference = 'UTR_0'): Pa
 	date: '2026-11-15',
 });
 
-const refusal = (code: string) => ({ response: { message: code } });
+const refusal = (code: string, params?: Record<string, string>) => ({
+	response: { message: code, ...(params ? { issues: [{ code, params }] } : {}) },
+});
 
 describe('matching a payout file’s rows to order payments (Q10)', () => {
 	it('finds a gateway’s own payment id, whatever case the provider is typed in, and its order number', async () => {
@@ -609,14 +611,14 @@ describe('importing a payout file (Q10)', () => {
 			now,
 		);
 		await expect(empty).rejects.toBeInstanceOf(BadRequestException);
-		await expect(empty).rejects.toMatchObject(refusal('settlement_empty:UTR_1'));
+		await expect(empty).rejects.toMatchObject(refusal('settlement_empty', { payoutReference: 'UTR_1' }));
 		await expect(
 			build().service.import(
 				write({ rows: [row({ grossPaise: 1_000, chargesPaise: 1_000, gstPaise: 180 })] }),
 				poster,
 				now,
 			),
-		).rejects.toMatchObject(refusal('settlement_net_negative:UTR_1'));
+		).rejects.toMatchObject(refusal('settlement_net_negative', { payoutReference: 'UTR_1' }));
 		const { service, inserted } = build({ already: ['UTR_1'] });
 		expect(await service.import(write({ rows: [row({ grossPaise: 0 })] }), poster, now)).toEqual({
 			saved: [],
@@ -1717,7 +1719,9 @@ describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 202
 		const { service, post } = build({ refunds: REFUNDS });
 		await expect(
 			service.import(write({ rows: [row(), refundRow({ reference: 'ST-404' })] }), poster, now),
-		).rejects.toMatchObject(refusal('settlement_refund_unmatched:UTR_1:ST-404'));
+		).rejects.toMatchObject(
+			refusal('settlement_refund_unmatched', { payoutReference: 'UTR_1', reference: 'ST-404' }),
+		);
 		expect(post).not.toHaveBeenCalled();
 		const again = build({ refunds: REFUNDS, already: ['UTR_1'] });
 		const done = await again.service.import(

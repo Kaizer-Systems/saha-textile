@@ -6,10 +6,11 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalWords } from '@core/accounts/books-refusal';
 import { SETTLEMENT_KEYS, SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { billSeenKey } from '@core/purchasing/bill-seen';
-import { apiIssueParams, apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { askUndo } from '@features/accounts/document-undo';
@@ -130,16 +131,13 @@ export class SettlementsPage {
 			await this.queries.invalidateQueries({ queryKey: ['settlements', 'fee-invoices'] });
 			this.notifier.showSuccess(this.transloco.translate('fee_matched', { number: invoice.number }));
 		} catch (error) {
-			const code = apiIssues(error)[0]?.code;
 			// A charge still to be paid becomes a bill: one already in the books is named in the words.
-			const seen = billSeenKey(apiProblem(error, 'failed'));
-			this.notifier.showError(
-				seen
-					? this.transloco.translate(seen.key, seen.params)
-					: code
-						? this.transloco.translate(`accounts_problem_${code}`, apiIssueParams(error))
-						: apiProblem(error, 'failed'),
-			);
+			const { key, params } =
+				billSeenKey(apiProblem(error, 'failed')) ??
+				refusalWords(error, 'accounts_problem_', (word, values) => this.transloco.translate(word, values), {
+					failed: 'ord_action_failed',
+				});
+			this.notifier.showError(this.transloco.translate(key, params));
 		} finally {
 			this.busy.set(false);
 		}

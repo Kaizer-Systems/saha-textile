@@ -8,8 +8,8 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { booksRefusalKey, refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
 import { LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -20,6 +20,7 @@ import type { BankAccountKind, BankAccountWrite } from '@saha-textile/contracts'
 const BANK_CODES = new Set([
 	'bank_account_exists',
 	'bank_account_changed',
+	'bank_account_not_found',
 	'bank_opening_needs_date',
 	'bank_opening_is_posted',
 	'books_need_a_location',
@@ -33,8 +34,14 @@ const BANK_CODES = new Set([
 	'bank_line_nothing_to_reject',
 	'bank_line_not_matched',
 	'bank_line_not_found',
+	'bank_line_accepted',
 	'bank_link_entry_taken',
 	'bank_link_entry_not_on_account',
+	'bank_link_amount_differs',
+	'bank_link_one_way',
+	'bank_topup_money_out_only',
+	'statement_totals_differ',
+	'match_rule_needs_gateway',
 	'bank_transfer_same_account',
 	'bank_transfer_already_booked',
 	'bank_account_off',
@@ -43,12 +50,23 @@ const BANK_CODES = new Set([
 	'bank_line_draft_needs_confirm',
 	'bank_line_no_draft',
 	'bank_draft_bank_amount_differs',
+	'bank_draft_already_posted',
+	'gst_rate_not_in_force',
 	'location_out_of_scope',
 ]);
 
+/** The refusals whose words are kept under another name. */
+const BANK_WORDS: Readonly<Record<string, string>> = { bank_account_in_use: 'bank_problem_in_use' };
+
 /** A refusal in the bank screens' words; anything else is the general failure. */
 export function bankProblemKey(code: string): string {
-	return BANK_CODES.has(code) ? `bank_problem_${code}` : 'bank_problem_failed';
+	return BANK_WORDS[code] ?? (BANK_CODES.has(code) ? `bank_problem_${code}` : 'bank_problem_failed');
+}
+
+/** A refusal on a bank screen: its own words, else the books' (a locked month, cash not there), else the general ones. */
+export function bankRefusal(code: string, values: Readonly<Record<string, string | number>> = {}): RefusalWords {
+	const key = bankProblemKey(String(code.split(':')[0]));
+	return (key === 'bank_problem_failed' ? booksRefusalKey(code, values) : null) ?? { key, params: {} };
 }
 
 /** Brief 26 B8: `bank_account_in_use:<reason>,…`, the reasons an account can't be switched off, each a word key. */
@@ -210,9 +228,9 @@ export class BankFormPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			await this.router.navigate(['/accounts/banks', saved.id]);
 		} catch (error) {
-			const code = apiProblem(error, '');
+			const code = refusalCode(error);
 			this.inUse.set(bankInUseKeys(code));
-			this.problem.set(this.inUse().length ? 'bank_problem_in_use' : bankProblemKey(code));
+			this.problem.set(bankRefusal(code).key);
 		} finally {
 			this.busy.set(false);
 		}

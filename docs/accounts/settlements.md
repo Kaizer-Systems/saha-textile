@@ -223,7 +223,7 @@ Each refund row is matched to its refund:
 
 The row keeps the refund (`refundDocument`) and no `paymentId`, so the refunded payment is never read as paid by this payout. The refund was already taken out of the clearing when it posted, so the payout clears that ledger by that much less.
 
-A refund row that matches nothing stops the import (`settlement_refund_unmatched:<UTR>:<row reference>`): make the refund in the app first, then import again. A courier's file takes no refunds (`settlement_refund_gateway_or_machine`), and a row is a payment or a refund, never both (`settlement_row_payment_or_refund`).
+A refund row that matches nothing stops the import (`settlement_refund_unmatched`, naming the payout and the row): make the refund in the app first, then import again. A courier's file takes no refunds (`settlement_refund_gateway_or_machine`), and a row is a payment or a refund, never both (`settlement_row_payment_or_refund`).
 
 ### A payment that is already in hand
 
@@ -301,28 +301,28 @@ The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `
 
 ### Refusals
 
-| Code                                            | Meaning                                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------------------ |
-| `bank_account_not_found`                        | The bank account does not exist (404)                                    |
-| `location_unknown`                              | The store named is not an active location                                |
-| `settlement_store_needed`                       | A card machine import names neither a store nor a provider               |
-| `settlement_empty:<UTR>`                        | A payout has no money in it                                              |
-| `settlement_net_negative:<UTR>`                 | More is taken off a payout than it held                                  |
-| `settlement_kept_back_gateway_only`             | A kept-back amount on a courier's or card machine's file                 |
-| `settlement_row_payment_or_refund`              | A row is both a payment and a refund                                     |
-| `settlement_refund_gateway_or_machine`          | A refund row on a courier's file                                         |
-| `settlement_refund_unmatched:<UTR>:<reference>` | A refund row matches no refund made here                                 |
-| `payout_payment_in_hand`                        | A row pays a payment whose money already landed in a bank or cash ledger |
-| `books_need_a_location`                         | No location to book the payout at                                        |
-| `settlement_not_found`                          | The payout does not exist (404)                                          |
-| `settlement_fee_invoice_matched`                | An undo while its provider's fee invoice of the month is matched         |
-| `fee_invoice_not_a_provider`                    | The row picked is not a provider that pays out                           |
-| `fee_invoice_needs_supplier`                    | The provider names no supplier who invoices it                           |
-| `fee_invoice_bank_needed`                       | A line debited from the bank names no bank                               |
-| `fee_invoice_month_taken`                       | The provider already has an invoice for the month (409)                  |
-| `fee_invoice_ledger_needed`                     | Charges still to be paid need a charges ledger on the provider's row     |
-| `fee_invoice_gst_not_a_rate`                    | A charge to be paid whose GST is that charge's at no rate in force       |
-| `fee_invoice_matched`                           | The invoice is already matched (409)                                     |
+| Code                                   | Meaning                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------ |
+| `bank_account_not_found`               | The bank account does not exist (404)                                    |
+| `location_unknown`                     | The store named is not an active location                                |
+| `settlement_store_needed`              | A card machine import names neither a store nor a provider               |
+| `settlement_empty`                     | A payout has no money in it; `payoutReference` names it                  |
+| `settlement_net_negative`              | More is taken off a payout than it held; `payoutReference` names it      |
+| `settlement_kept_back_gateway_only`    | A kept-back amount on a courier's or card machine's file                 |
+| `settlement_row_payment_or_refund`     | A row is both a payment and a refund                                     |
+| `settlement_refund_gateway_or_machine` | A refund row on a courier's file                                         |
+| `settlement_refund_unmatched`          | A refund row matches no refund made here; `payoutReference`, `reference` |
+| `payout_payment_in_hand`               | A row pays a payment whose money already landed in a bank or cash ledger |
+| `books_need_a_location`                | No location to book the payout at                                        |
+| `settlement_not_found`                 | The payout does not exist (404)                                          |
+| `settlement_fee_invoice_matched`       | An undo while its provider's fee invoice of the month is matched         |
+| `fee_invoice_not_a_provider`           | The row picked is not a provider that pays out                           |
+| `fee_invoice_needs_supplier`           | The provider names no supplier who invoices it                           |
+| `fee_invoice_bank_needed`              | A line debited from the bank names no bank                               |
+| `fee_invoice_month_taken`              | The provider already has an invoice for the month (409)                  |
+| `fee_invoice_ledger_needed`            | Charges still to be paid need a charges ledger on the provider's row     |
+| `fee_invoice_gst_not_a_rate`           | A charge to be paid whose GST is that charge's at no rate in force       |
+| `fee_invoice_matched`                  | The invoice is already matched (409)                                     |
 
 ## Collections
 

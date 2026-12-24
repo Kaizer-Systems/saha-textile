@@ -286,7 +286,7 @@ function setup(list: string, options: { fails?: boolean; permissions?: string[] 
 		imports: [
 			AccountsListPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { al_problem_nothing_to_print: 'None of them has a print.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -386,7 +386,7 @@ describe('the accounts list page', () => {
 		expect(gateway.printPicked).toHaveBeenCalledWith('receipts', ['r1', 'r2']);
 		await page.onAction({ actionToPerform: 'print_picked' } as never);
 		await page.printPicked(['draft']);
-		expect(notifier.showError).toHaveBeenCalledWith('al_problem_nothing_to_print');
+		expect(notifier.showError).toHaveBeenCalledWith('None of them has a print.');
 		expect(page.tableConfig().bulkActions?.map((action) => action.actionToPerform)).toEqual([
 			'print_picked',
 			'export',

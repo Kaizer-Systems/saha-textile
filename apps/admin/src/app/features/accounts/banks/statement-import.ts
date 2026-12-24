@@ -8,13 +8,14 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { bankProblemKey } from './bank-form';
+import { bankRefusal } from './bank-form';
 import {
 	COLUMN_ROLES,
 	DATE_FORMATS,
@@ -30,17 +31,12 @@ import { StatementImportState, type StatementRead } from './statement-import-pop
 import type { BankLayout, StatementDateFormat, StatementPreview } from '@saha-textile/contracts';
 
 type PreviewLine = StatementPreview['lines'][number];
-interface Problem {
-	key: string;
-	params: Record<string, string>;
-}
-
 /** A refusal in words; the totals refusal carries what opening plus the lines came to. */
-export function statementProblem(code: string): Problem {
+export function statementProblem(code: string): RefusalWords {
 	const [name, amount] = code.split(':');
 	if (name === 'statement_totals_differ' || name === 'bank_link_amount_differs')
 		return { key: `bank_problem_${name}`, params: { amount: rupees(Number(amount) || 0) } };
-	return { key: bankProblemKey(code), params: {} };
+	return bankRefusal(code);
 }
 
 /**
@@ -83,7 +79,7 @@ export class StatementImportPage {
 
 	readonly step = signal<'columns' | 'review'>('columns');
 	readonly busy = signal(false);
-	readonly problem = signal<Problem | null>(null);
+	readonly problem = signal<RefusalWords | null>(null);
 
 	// BA5: the layout being matched.
 	readonly layoutId = signal<string | null>(null);
@@ -171,7 +167,7 @@ export class StatementImportPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.layouts });
 			await this.review();
 		} catch (error) {
-			this.problem.set(statementProblem(apiProblem(error, 'failed')));
+			this.problem.set(statementProblem(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}
@@ -192,7 +188,7 @@ export class StatementImportPage {
 			this.editing.set(null);
 			this.step.set('review');
 		} catch (error) {
-			this.problem.set(statementProblem(apiProblem(error, 'failed')));
+			this.problem.set(statementProblem(refusalCode(error)));
 		}
 	}
 
@@ -256,7 +252,7 @@ export class StatementImportPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			void this.router.navigate(['/accounts/banks', this.id()]);
 		} catch (error) {
-			this.problem.set(statementProblem(apiProblem(error, 'failed')));
+			this.problem.set(statementProblem(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}

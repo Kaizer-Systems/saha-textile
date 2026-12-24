@@ -8,9 +8,10 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
+import { refusalWords } from '@core/accounts/books-refusal';
 import { yearStartMonth } from '@core/accounts/company-year';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, saveBlob } from '@core/purchasing/purchasing-format';
+import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -73,7 +74,10 @@ export class BooksExportPage {
 			saveBlob(file.fileName, new Blob([file.text], { type: `${type};charset=utf-8` }));
 			this.notifier.showSuccess(this.transloco.translate('export_made'));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`import_problem_${apiProblem(error, 'failed')}`));
+			const { key, params } = refusalWords(error, 'import_problem_', (word, values) =>
+				this.transloco.translate(word, values),
+			);
+			this.notifier.showError(this.transloco.translate(key, params));
 		} finally {
 			this.busy.set(false);
 		}

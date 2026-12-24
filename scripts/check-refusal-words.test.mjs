@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, test } from 'node:test';
+
+import { codesGivenBy, judge, plainCodes, refusalsThrown, serviceFiles } from './check-refusal-words.mjs';
+
+/**
+ * The refusal-words guard: which codes it reads out of a service (a helper's own parameter, a type that lists its
+ * answers, a code another file decides), and what it says of each. The services here are written into a folder of the
+ * test's own.
+ */
+const root = mkdtempSync(join(tmpdir(), 'refusal-words-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+const FILES = {
+	'apps/api/tsconfig.json': '{ "compilerOptions": { "strict": true, "target": "es2022", "module": "esnext" } }',
+	'packages/core-domain/src/index.ts': 'export {};',
+	'packages/core-domain/src/bank/rules.ts': `
+		export function ruleProblem(words: string[]): string | null {
+			const problems: string[] = [];
+			if (!words.length) return 'rule_needs_words';
+			if (words.length > 9) problems.push('rule_too_long');
+			return problems[0] ?? null;
+		}
+		export function read(text: string) {
+			if (!text) throw new Error('file_unreadable');
+		}`,
+	'apps/api/src/ledger/accounts-refusal.ts': `
+		export class ConflictException { constructor(readonly body: unknown) {} }
+		export const accountsRefusal = (code: string) => ({ issues: [{ code }] });`,
+	'apps/api/src/banks/banks.service.ts': `
+		import { accountsRefusal, ConflictException } from '../ledger/accounts-refusal';
+		const refuse = (code: string) => new ConflictException(accountsRefusal(code));
+		type Problem = 'payout_empty' | 'payout_negative';
+		declare const problem: Problem | null;
+		declare const typed: string;
+		export class BanksService {
+			one(off: boolean) {
+				throw refuse(off ? 'account_off' : 'account_unknown');
+			}
+			payout() {
+				if (problem) throw refuse(problem);
+			}
+			used(reasons: string) {
+				throw new ConflictException(accountsRefusal(\`account_in_use:\${reasons}\`));
+			}
+			rule() {
+				throw refuse(typed);
+			}
+			old() {
+				throw new ConflictException('entry_not_found');
+			}
+		}`,
+	'apps/admin/src/app/bank.ts': `
+		export const LISTED = new Set(['account_off', 'account_in_use', 'rule_needs_words', 'rule_too_long']);
+		export const NAMED = { account_unknown: 'account_gone' };`,
+};
+for (const [file, text] of Object.entries(FILES)) {
+	mkdirSync(dirname(join(root, file)), { recursive: true });
+	writeFileSync(join(root, file), text);
+}
+for (const folder of ['gst']) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
+
+const files = serviceFiles(root);
+const thrown = refusalsThrown(files, root);
+const RULE = { from: ['packages/core-domain/src/bank/rules.ts#ruleProblem'] };
+const SCREEN = {
+	file: 'banks/',
+	prefix: 'bank_',
+	listed: ['apps/admin/src/app/bank.ts', 'LISTED'],
+	named: ['apps/admin/src/app/bank.ts', 'NAMED'],
+};
+const said = (keys) => Object.fromEntries(keys.map((key) => [key, 'words']));
+const EVERY = [
+	'account_gone',
+	'bank_account_off',
+	'bank_account_in_use',
+	'bank_payout_empty',
+	'bank_payout_negative',
+	'bank_rule_needs_words',
+	'bank_rule_too_long',
+];
+const judged = (more = {}) =>
+	judge(thrown, {
+		root,
+		screens: [SCREEN],
+		elsewhere: { 'banks/banks.service.ts#rule': RULE },
+		words: [said(EVERY), said(EVERY)],
+		...more,
+	});
+const problems = (list) => list.filter((one) => one.problem).map(({ code, problem }) => [code, problem]);
+
+describe('what the guard reads', () => {
+	test('a code handed to a helper, every answer of a type, and a code before its value', () => {
+		assert.deepEqual(
+			thrown.map(({ by, code }) => [by, code]),
+			[
+				['one', 'account_off'],
+				['one', 'account_unknown'],
+				['payout', 'payout_empty'],
+				['payout', 'payout_negative'],
+				['used', 'account_in_use:{}'],
+				['rule', null],
+			],
+		);
+	});
+
+	test('a code another file decides: returned, collected in a list, or thrown', () => {
+		assert.deepEqual(codesGivenBy(RULE.from[0], root), ['rule_needs_words', 'rule_too_long']);
+		assert.deepEqual(codesGivenBy('packages/core-domain/src/bank/rules.ts#read', root), ['file_unreadable']);
+	});
+
+	test('a code thrown as plain text never reaches a screen', () => {
+		assert.deepEqual(
+			plainCodes(files, root).map(({ code, problem }) => [code, problem]),
+			[['entry_not_found', 'not-sent']],
+		);
+	});
+});
+
+describe('what the guard says', () => {
+	test('a code whose words are there but which its screen does not list is named', () => {
+		assert.deepEqual(problems(judged()), [
+			['payout_empty', 'not-listed'],
+			['payout_negative', 'not-listed'],
+		]);
+	});
+
+	test('a code with words in one language only has no words', () => {
+		const { listed: _listed, ...screen } = SCREEN;
+		const without = EVERY.filter((key) => key !== 'bank_account_off');
+		assert.deepEqual(problems(judged({ screens: [screen], words: [said(EVERY), said(without)] })), [
+			['account_off', 'no-words'],
+		]);
+	});
+
+	test('a code that can not be read, and a file no screen shows, are named', () => {
+		const { listed: _listed, ...screen } = SCREEN;
+		assert.deepEqual(problems(judged({ screens: [screen], elsewhere: {} })), [['typed', 'unreadable']]);
+		assert.deepEqual(new Set(judged({ screens: [] }).map((one) => one.problem)), new Set(['no-screen']));
+	});
+
+	test("the books' own refusals have their words on every screen", () => {
+		const refusal = { file: 'banks/banks.service.ts', by: 'one', line: 1, code: 'voucher_problem:period_locked' };
+		const of = (words) => judge([refusal], { root, screens: [SCREEN], words: [said(words)] })[0];
+		assert.equal(of(['accounts_problem_period_locked']).problem, null);
+		assert.deepEqual([of([]).key, of([]).problem], ['accounts_problem_period_locked', 'no-words']);
+	});
+});

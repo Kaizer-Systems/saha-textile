@@ -24,7 +24,14 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const refusal = (code: string) => ({ error: { message: code } });
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+const REFUSED = {
+	import_problem_import_not_tally: 'That is not a Tally file.',
+	import_problem_import_books_not_empty: 'The books already have entries.',
+	import_problem_import_used_since: 'Entries after it use its ledgers.',
+};
 const row = (name: string, how: string, over: Record<string, unknown> = {}) => ({
 	name,
 	group: 'Sundry Debtors',
@@ -106,7 +113,7 @@ function mount(
 		imports: [
 			BooksImportPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -214,7 +221,7 @@ describe('reading the file (W1)', () => {
 			check: vi.fn(() => throwError(() => refusal('import_not_tally'))),
 		});
 		await page.check();
-		expect(notifier.showError).toHaveBeenCalledWith('import_problem_import_not_tally');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_not_tally);
 		expect([page.step(), page.busy()]).toEqual(['source', false]);
 	});
 });
@@ -304,7 +311,7 @@ describe('checking and bringing the books in (W3)', () => {
 		expect(fixture.nativeElement.querySelector('.ri-close-circle-line.text-danger')).not.toBeNull();
 		expect((el(fixture, '#import_bring_in') as HTMLButtonElement).disabled).toBe(true);
 		await page.bringIn();
-		expect(notifier.showError).toHaveBeenCalledWith('import_problem_import_books_not_empty');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_books_not_empty);
 		expect([page.step(), page.busy()]).toEqual(['check', false]);
 	});
 });
@@ -328,7 +335,7 @@ describe('imports done before', () => {
 	it('names a refused undo, offers Undo only to those who may lock, and says when there are none', async () => {
 		const refused = await importer({ undo: vi.fn(() => throwError(() => refusal('import_used_since'))) });
 		await refused.page.undo(IMPORTS[0] as never);
-		expect(refused.notifier.showError).toHaveBeenCalledWith('import_problem_import_used_since');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_used_since);
 		const accountant = await importer({}, ['accounts.index', 'accounts.post']);
 		expect(buttonSaying(accountant.fixture, 'import_undo')).toBeUndefined();
 		const empty = await importer({ list: vi.fn(() => of([])) });

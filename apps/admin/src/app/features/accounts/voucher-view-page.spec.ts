@@ -24,7 +24,14 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const refusal = (message: string) => ({ error: { error: { message } } });
+/** A refusal as the API sends it: the code in its issue. */
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+const REFUSED = {
+	accounts_reverse_super_admin: 'Only the super admin can reverse it.',
+	accounts_refused_posted_by_document: 'A document posted this entry.',
+};
 const VOUCHER = {
 	id: 'jv_1',
 	number: 'JV/26-27/000041',
@@ -74,7 +81,7 @@ function mount(
 		imports: [
 			VoucherViewPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -329,7 +336,7 @@ describe('an entry a document posted (E3)', () => {
 		const reverse = vi.fn(() => throwError(() => refusal('voucher_posted_by_document')));
 		const { page, notifier } = await opened({ reverse });
 		await page.reverse();
-		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_posted_by_document');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED.accounts_refused_posted_by_document);
 	});
 });
 
@@ -421,7 +428,7 @@ describe('reversing a voucher (Q5)', () => {
 		const { fixture, page, notifier } = await opened({ reverse });
 		page.reversing.set(true);
 		await page.reverse();
-		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_reverse_super_admin');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED.accounts_reverse_super_admin);
 		await page.reverse();
 		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_problem_period_locked');
 		await page.reverse();

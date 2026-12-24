@@ -543,7 +543,7 @@ export class LedgerService {
 	async saveLedger(id: string, write: LedgerWrite, by: string | null): Promise<Ledger> {
 		const chart = await this.chart();
 		const current = chart.ledgers.find((l) => l.id === id);
-		if (!current) throw new NotFoundException('ledger_not_found');
+		if (!current) throw new NotFoundException(accountsRefusal('ledger_not_found'));
 		const group = chart.groups.find((g) => g.id === write.groupId);
 		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
 		if (current.systemKey && write.groupId !== current.groupId)
@@ -940,7 +940,7 @@ export class LedgerService {
 
 	async draft(id: string): Promise<VoucherDraft> {
 		const draft = await this.books.getDraft(id);
-		if (!draft) throw new NotFoundException('draft_not_found');
+		if (!draft) throw new NotFoundException(accountsRefusal('draft_not_found'));
 		// B-21: a draft that was posted is no draft any more; an old link or screen is told what it became.
 		if (draft.postedVoucherId)
 			throw new ConflictException(accountsRefusal('draft_already_posted', { number: draft.postedNumber ?? '' }));
@@ -999,7 +999,7 @@ export class LedgerService {
 	 */
 	async edit(id: string, write: VoucherEdit, principal: AuthenticatedPrincipal | undefined): Promise<JournalVoucher> {
 		const previous = await this.books.getVoucher(id);
-		if (!previous) throw new NotFoundException('voucher_not_found');
+		if (!previous) throw new NotFoundException(accountsRefusal('voucher_not_found'));
 		const first = previous.firstVersionId ?? previous.id;
 		// The same save sent again (a double click, a retry) returns the version it made.
 		const done = await this.books.findVoucherByKey(write.idempotencyKey);
@@ -1127,7 +1127,7 @@ export class LedgerService {
 	/** B6-ED3: the rate the voucher form works an entry's tax lines out at, for the date typed. */
 	async taxRate(id: string, date: string): Promise<VoucherTaxRate> {
 		const voucher = await this.books.getVoucher(id);
-		if (!voucher) throw new NotFoundException('voucher_not_found');
+		if (!voucher) throw new NotFoundException(accountsRefusal('voucher_not_found'));
 		return { date, ...(await this.taxRateOn(voucher, date)) };
 	}
 
@@ -1189,7 +1189,7 @@ export class LedgerService {
 	 */
 	async history(id: string): Promise<VoucherHistory> {
 		const voucher = await this.books.getVoucher(id);
-		if (!voucher) throw new NotFoundException('voucher_not_found');
+		if (!voucher) throw new NotFoundException(accountsRefusal('voucher_not_found'));
 		const versions = await this.books.versionsOf(voucher.firstVersionId ?? voucher.id);
 		const ids = [
 			...versions.map((v) => v.id),
@@ -1288,7 +1288,7 @@ export class LedgerService {
 		if (!principal || !(await this.isSuperAdmin(principal)))
 			throw new ForbiddenException(accountsRefusal('reverse_super_admin_only'));
 		const original = await this.books.getVoucher(id);
-		if (!original) throw new NotFoundException('voucher_not_found');
+		if (!original) throw new NotFoundException(accountsRefusal('voucher_not_found'));
 		const done = await this.books.findVoucherByKey(write.idempotencyKey);
 		if (done?.reversalOfId === original.id) return done;
 		if (original.reversedById) throw new BadRequestException(accountsRefusal('voucher_problem:already_reversed'));
@@ -1696,7 +1696,7 @@ export class LedgerService {
 
 	async voucher(id: string): Promise<VoucherDetail> {
 		const voucher = await this.books.getVoucher(id);
-		if (!voucher) throw new NotFoundException('voucher_not_found');
+		if (!voucher) throw new NotFoundException(accountsRefusal('voucher_not_found'));
 		const versions = await this.books.versionsOf(voucher.firstVersionId ?? voucher.id);
 		// D5 as drawn: an entry made from a bank statement line is named by that line's words.
 		const fromLine =
@@ -1796,7 +1796,7 @@ export class LedgerService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<AccountStatement> {
 		const ledger = (await this.chart()).ledgers.find((l) => l.id === ledgerId);
-		if (!ledger) throw new NotFoundException('ledger_not_found');
+		if (!ledger) throw new NotFoundException(accountsRefusal('ledger_not_found'));
 		const reads = await this.reads(principal);
 		const asked = query.locationIds;
 		if (asked.some((id) => !placeIn(reads, id)))

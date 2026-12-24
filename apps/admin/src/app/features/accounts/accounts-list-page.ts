@@ -8,8 +8,9 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_LIST_KEYS, AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
+import { refusalWords } from '@core/accounts/books-refusal';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, downloadCsv, openPdf, rupees } from '@core/purchasing/purchasing-format';
+import { downloadCsv, openPdf, rupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ADJUST_REASONS } from '@features/stock/adjust-popup';
@@ -363,10 +364,13 @@ export class AccountsListPage {
 		try {
 			await work();
 		} catch (error) {
-			const problem = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			this.notifier.showError(
-				problem === 'nothing_to_print' ? this.transloco.translate('al_problem_nothing_to_print') : problem,
+			const { key, params } = refusalWords(
+				error,
+				'al_problem_',
+				(word, values) => this.transloco.translate(word, values),
+				{ failed: 'purchasing_action_failed' },
 			);
+			this.notifier.showError(this.transloco.translate(key, params));
 		} finally {
 			this.busy.set(false);
 		}

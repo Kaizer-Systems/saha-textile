@@ -23,7 +23,11 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const refusal = (code: string) => ({ error: { message: code } });
+/** A refusal as the API sends it: the code in its issue. */
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+const CHECKS_OPEN = 'Some checks are still open.';
 const ALL = ['accounts.index', 'accounts.post', 'accounts.lock'];
 
 const check = (key: string, state: string, over: Record<string, unknown> = {}) => ({
@@ -99,7 +103,7 @@ function mount(
 		imports: [
 			YearClosePage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { year_close_problem_year_close_checks_open: CHECKS_OPEN } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -113,7 +117,10 @@ function mount(
 				useValue: { profile: () => of({ booksStartOn: options.booksStartOn ?? null }) },
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ALL), administrator: signal(false) },
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { queryParamMap: of(convertToParamMap(options.year ? { year: options.year } : {})) },
@@ -276,7 +283,7 @@ describe('closing a year', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await yearClose({ close });
 		await page.close();
-		expect(notifier.showError).toHaveBeenLastCalledWith('year_close_problem_year_close_checks_open');
+		expect(notifier.showError).toHaveBeenLastCalledWith(CHECKS_OPEN);
 		await page.close();
 		expect(notifier.showError).toHaveBeenLastCalledWith('year_close_problem_failed');
 		expect(page.busy()).toBe(false);

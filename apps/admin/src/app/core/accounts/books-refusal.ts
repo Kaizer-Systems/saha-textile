@@ -1,4 +1,11 @@
-import { apiIssueParams, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import {
+	apiIssueParams,
+	apiIssues,
+	apiProblem,
+	refusalValues,
+	rupees,
+	shortDate,
+} from '@core/purchasing/purchasing-format';
 
 /**
  * A step refused because the books can't take its posting (Postings and Convert brief AP2): the code the API sends,
@@ -14,9 +21,11 @@ import { apiIssueParams, apiProblem, rupees, shortDate } from '@core/purchasing/
  *   on which test (a day, one order), from the figures the API sent with it (`values`, `apiIssueParams`);
  * - `cash_box_below_zero` → a cash box or another cash ledger that would hold less than nothing: which, the first day,
  *   and by how much (left out for a box still to be counted blind);
- * - `cash_payment_over_limit` → a payment in cash above the day's income-tax limit for one person, still to be answered
- *   (an exception, or paid anyway); `cash_exception_not_offered` → an answer that day's list does not hold;
- * - `payment_needs_a_cash_ledger` → a payment in cash from a ledger that is not cash.
+ * - `cash_payment_over_limit` → a payment in cash above the day's income-tax limit for one person, or for several paid
+ *   with one press, still to be answered (an exception, or paid anyway); `cash_exception_not_offered` → an answer that day's list does not hold;
+ * - `payment_needs_a_cash_ledger` → a payment in cash from a ledger that is not cash;
+ * - `tds_…`, `income_tax_year_not_installed` → the TDS deducted from a payment, wherever it is paid (a supplier's bill, an
+ *   expense bill, a self-invoice): the words of Accounts › TDS payable.
  */
 export function booksRefusalKey(
 	message: string,
@@ -44,7 +53,10 @@ export function booksRefusalKey(
 	}
 	if (message === 'cash_payment_over_limit')
 		return {
-			key: 'books_cash_payment_over_limit',
+			key:
+				Number(values['people'] ?? 1) > 1
+					? 'books_cash_payment_over_limit_many'
+					: 'books_cash_payment_over_limit',
 			params: {
 				payee: String(values['payee'] ?? ''),
 				day: shortDate(String(values['day'] ?? '')),
@@ -63,7 +75,83 @@ export function booksRefusalKey(
 	if (message === 'books_need_a_location') return { key: message, params: {} };
 	if (/^payment_(method|instrument|place)_[a-z_]+$/.test(message))
 		return { key: `pm_refused_${message}`, params: {} };
+	if (/^tds_[a-z_]+$/.test(message) || message === 'income_tax_year_not_installed')
+		return { key: `tds_problem_${message}`, params: tdsValues(values) };
 	return null;
+}
+
+/** What a challan's month and section still owe, as the refusal of a larger one names it; nothing for any other. */
+function tdsValues(values: Readonly<Record<string, string | number>>): Record<string, string> {
+	return typeof values['owedINR'] === 'number' ? { owed: rupees(values['owedINR']) } : {};
+}
+
+/** A refusal as a word key and its values. */
+export interface RefusalWords {
+	key: string;
+	params: Record<string, string>;
+}
+
+/** A code as the services write them (`bank_account_off`, `voucher_problem:period_locked`), never a sentence. */
+const CODE = /^[a-z0-9]+(_[a-z0-9]+)+(:|$)/;
+
+/**
+ * A refused step's code: the message of its first issue when that is a code (a request check sends its code there, with
+ * no other: `settlement_store_needed`), else the issue's own code (its message is then a sentence); `failed` when the
+ * answer carries no refusal.
+ */
+export function refusalCode(error: unknown): string {
+	const issue = apiIssues(error)[0];
+	if (!issue) return 'failed';
+	return CODE.test(issue.message) ? issue.message : issue.code;
+}
+
+/**
+ * A refused step in the reader's words: the screen's own (`<prefix><code>`, or the key `named` gives the code), else the
+ * books' (a locked month, no ledger for a role, cash that is not there), else `failed`. The values a refusal carries
+ * are written as the screens write theirs (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the
+ * words of every code the accounts services can send.
+ */
+export function refusalWords(
+	error: unknown,
+	prefix: string,
+	translate: (key: string, params?: Record<string, string>) => string,
+	{ named = {}, failed = `${prefix}failed` }: { named?: Readonly<Record<string, string>>; failed?: string } = {},
+): RefusalWords {
+	const full = refusalCode(error);
+	if (full === 'failed') return { key: failed, params: {} };
+	const values = apiIssueParams(error);
+	// What follows a colon is a value: the words name it by the refusal's own values, or not at all.
+	const code = String(full.split(':')[0]);
+	const key = named[code] ?? `${prefix}${code}`;
+	if (translate(key) !== key)
+		return { key, params: refusalValues(values, (word, params) => translate(word, params)) };
+	return booksRefusalKey(full, values) ?? { key: failed, params: {} };
+}
+
+/** The ledger's refusals whose words are kept under another name (`ledgerRefusal`). */
+export const LEDGER_REFUSALS: Readonly<Record<string, string>> = {
+	voucher_changed: 'accounts_voucher_changed',
+	voucher_not_editable: 'accounts_voucher_not_editable',
+	voucher_posted_by_document: 'accounts_refused_posted_by_document',
+	cash_sheet_closed: 'accounts_cash_sheet_closed',
+	location_out_of_scope: 'accounts_location_out_of_scope',
+	reverse_super_admin_only: 'accounts_reverse_super_admin',
+	// B-21: a draft someone else posted first is named by the number it became.
+	draft_already_posted: 'accounts_draft_already_posted',
+	draft_not_found: 'accounts_draft_not_found',
+	draft_changed: 'accounts_draft_changed',
+	ledger_changed: 'accounts_ledger_changed',
+	books_not_set_up: 'cu_books_not_set_up',
+};
+
+/** A refusal of the ledger (a voucher, a draft, the chart of accounts, a document's lock) in words; else `failed`. */
+export function ledgerRefusal(
+	error: unknown,
+	translate: (key: string, params?: Record<string, string>) => string,
+	failed: string,
+): string {
+	const { key, params } = refusalWords(error, 'accounts_refused_', translate, { named: LEDGER_REFUSALS, failed });
+	return translate(key, params);
 }
 
 /**

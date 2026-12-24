@@ -5,8 +5,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalCode, refusalWords } from '@core/accounts/books-refusal';
 import { MONEY_LANDING_KEY, MoneyLandingGateway } from '@core/accounts/money-landing.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
@@ -24,6 +24,12 @@ export const LANDING_FIELDS: readonly { field: Field; offers: 'bank' | 'cash' | 
 	{ field: 'paidByBank', offers: 'bank' },
 	{ field: 'paidInCash', offers: 'cash' },
 ];
+
+/** The card's own refusals, each with its words. */
+const LANDING_WORDS: Readonly<Record<string, string>> = {
+	money_landing_wrong_ledger: 'ml_wrong_ledger',
+	money_landing_changed: 'ml_changed',
+};
 
 /**
  * Accounts › Ledgers › "Where money lands" (Postings and Convert brief AP1, approved 24 Nov): the ledger each way of
@@ -97,16 +103,14 @@ export class MoneyLandingCard {
 			await this.queryClient.invalidateQueries({ queryKey: MONEY_LANDING_KEY });
 			this.notifier.showSuccess(this.transloco.translate('ml_saved'));
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const field = /^money_landing_wrong_ledger:(\w+)$/.exec(message)?.[1];
-			this.notifier.showError(
-				this.transloco.translate(
-					field ? 'ml_wrong_ledger' : message === 'money_landing_changed' ? 'ml_changed' : message,
-					{
-						field: field ? this.transloco.translate(`ml_${field}`) : '',
-					},
-				),
-			);
+			const translate = (key: string, params?: Record<string, string>) => this.transloco.translate(key, params);
+			const { key, params } = refusalWords(error, 'ml_', translate, {
+				named: LANDING_WORDS,
+				failed: 'ord_action_failed',
+			});
+			// The row whose ledger is of the wrong kind follows the code.
+			const field = refusalCode(error).split(':')[1];
+			this.notifier.showError(translate(key, { ...params, field: field ? translate(`ml_${field}`) : '' }));
 		} finally {
 			this.busy.set(false);
 		}

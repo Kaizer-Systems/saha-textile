@@ -94,7 +94,9 @@ export function payoutExpectation(
 }
 
 /** Why a payout can't be posted: nothing in it, or more taken off (refunds, charges, GST, kept back) than it held. */
-export function payoutProblem(payout: Pick<Payout, 'grossPaise' | 'netPaise'>): string | null {
+export function payoutProblem(
+	payout: Pick<Payout, 'grossPaise' | 'netPaise'>,
+): 'settlement_empty' | 'settlement_net_negative' | null {
 	if (payout.grossPaise <= 0) return 'settlement_empty';
 	return payout.netPaise < 0 ? 'settlement_net_negative' : null;
 }

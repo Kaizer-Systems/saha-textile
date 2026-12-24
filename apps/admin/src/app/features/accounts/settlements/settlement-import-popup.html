@@ -13,8 +13,8 @@
 	></button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (problem(); as key) {
-	<div class="alert alert-danger py-2">{{ key | transloco }}</div>
+	@if (problem(); as p) {
+	<div class="alert alert-danger py-2">{{ p.key | transloco: p.params }}</div>
 	} @switch (step()) { @case ('map') {
 	<div class="row g-3 mb-3">
 		<div class="col-md-3">

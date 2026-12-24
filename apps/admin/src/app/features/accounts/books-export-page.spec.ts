@@ -35,7 +35,7 @@ function mount(exportFile: ReturnType<typeof vi.fn>) {
 		imports: [
 			BooksExportPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { import_problem_export_period_too_long: 'Pick a shorter period.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -117,7 +117,7 @@ describe('exporting the books (W4)', () => {
 		fixture.detectChanges();
 		expect((el(fixture, '#export_make') as HTMLButtonElement).disabled).toBe(true);
 		await page.make();
-		expect(notifier.showError).toHaveBeenCalledWith('import_problem_export_period_too_long');
+		expect(notifier.showError).toHaveBeenCalledWith('Pick a shorter period.');
 		expect(page.busy()).toBe(false);
 	});
 });

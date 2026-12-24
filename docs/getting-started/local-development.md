@@ -64,23 +64,24 @@ pnpm turbo run lint typecheck test
 
 `pnpm lint` runs the repository guards before package linting:
 
-| Guard                       | What it rejects                                                               |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `check:nitro-handlers`      | A file in the storefront's server routes or middleware that is not a handler  |
-| `check:naming`              | Identifiers and text that use the brand name in shortened form                |
-| `check:account-naming`      | Customer and operator naming mix-ups                                          |
-| `check:browser-auth`        | Browser tokens, bearer headers, browser session storage, cross-audience calls |
-| `check:i18n-parity`         | Translation keys missing from a locale file                                   |
-| `check:route-contracts`     | Unnamed controller-local request shapes and unstable operation identifiers    |
-| `check:route-authorization` | Admin routes without a declared permission                                    |
-| `check:route-inventory`     | A route inventory page that differs from the controllers                      |
-| `check:permission-registry` | Permission codes outside the registry                                         |
-| `check:icon-titles`         | An icon-only admin action without a translated hover name                     |
-| `check:law-values`          | A new State code, date, rate or money limit written into shipping source      |
-| `check:single-copy`         | Code that is only right while one copy of a part runs                         |
-| `check:query-fields`        | A database query that filters on a field its model's schema does not declare  |
-| `check:infisical-names`     | API settings that differ from the Infisical name inventory                    |
-| `check:e2e-types`           | Type errors in the Playwright specs and their helpers                         |
+| Guard                       | What it rejects                                                                  |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| `check:nitro-handlers`      | A file in the storefront's server routes or middleware that is not a handler     |
+| `check:naming`              | Identifiers and text that use the brand name in shortened form                   |
+| `check:account-naming`      | Customer and operator naming mix-ups                                             |
+| `check:browser-auth`        | Browser tokens, bearer headers, browser session storage, cross-audience calls    |
+| `check:i18n-parity`         | Translation keys missing from a locale file                                      |
+| `check:route-contracts`     | Unnamed controller-local request shapes and unstable operation identifiers       |
+| `check:route-authorization` | Admin routes without a declared permission                                       |
+| `check:route-inventory`     | A route inventory page that differs from the controllers                         |
+| `check:permission-registry` | Permission codes outside the registry                                            |
+| `check:icon-titles`         | An icon-only admin action without a translated hover name                        |
+| `check:law-values`          | A new State code, date, rate or money limit written into shipping source         |
+| `check:single-copy`         | Code that is only right while one copy of a part runs                            |
+| `check:query-fields`        | A database query that filters on a field its model's schema does not declare     |
+| `check:refusal-words`       | A refusal of the accounts, banks, GST or TDS services with no words in the admin |
+| `check:infisical-names`     | API settings that differ from the Infisical name inventory                       |
+| `check:e2e-types`           | Type errors in the Playwright specs and their helpers                            |
 
 Each script documents its allow marker or allowlist file for deliberate exceptions. Run the root lint command before you finish a change.
 

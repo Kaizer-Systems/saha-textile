@@ -31,6 +31,11 @@ const chart = {
 	],
 };
 
+/** A refusal as the API sends it: the code in its issue. */
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+
 function setup(
 	options: {
 		draftId?: string | null;
@@ -67,7 +72,7 @@ function setup(
 		imports: [
 			VoucherFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { accounts_draft_changed: 'Someone else saved this draft.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -227,9 +232,9 @@ describe('the voucher form', () => {
 		);
 		expect(go).toHaveBeenCalledWith(['/accounts/vouchers/drafts', 'vd_9']);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('accounts_draft_saved');
-		const changed = await ready({ saveFails: { error: { error: { message: 'draft_changed' } } } });
+		const changed = await ready({ saveFails: refusal('draft_changed') });
 		await changed.page.saveDraft();
-		expect(changed.notifier.showError).toHaveBeenCalledWith('accounts_draft_changed');
+		expect(changed.notifier.showError).toHaveBeenCalledWith('Someone else saved this draft.');
 		const failed = await ready({ saveFails: new Error('offline') });
 		await failed.page.saveDraft();
 		expect(failed.notifier.showError).toHaveBeenCalledWith('accounts_draft_failed');
@@ -248,7 +253,7 @@ describe('the voucher form', () => {
 		expect((gateway.post.mock.calls[0] as unknown as [{ lines: unknown[] }])[0].lines).toHaveLength(2);
 		expect(go).toHaveBeenCalledWith(['/accounts/vouchers', 'jv_9']);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('accounts_voucher_posted');
-		const refused = await ready({ postFails: { error: { error: { message: 'voucher_problem:period_locked' } } } });
+		const refused = await ready({ postFails: refusal('voucher_problem:period_locked') });
 		refused.page.setRow(0, { ledgerId: 'rent', locationId: 'loc', debit: '1' });
 		refused.page.setRow(1, { ledgerId: 'cash', locationId: 'loc', credit: '1' });
 		await refused.page.post();

@@ -87,7 +87,8 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string>) =>
+	new BadRequestException(accountsRefusal(code, params));
 
 const shift = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -730,7 +731,11 @@ export class SettlementsService {
 		// F1: a refund taken out of a new payout must be one made here, through the same gateway or machine.
 		for (const payout of preview.payouts) {
 			const loose = payout.already ? undefined : payout.rows.find((r) => r.refundPaise && !r.refundDocument);
-			if (loose) throw refuse(`settlement_refund_unmatched:${payout.payoutReference}:${loose.reference}`);
+			if (loose)
+				throw refuse('settlement_refund_unmatched', {
+					payoutReference: payout.payoutReference,
+					reference: loose.reference,
+				});
 		}
 		const card = write.kind === 'card_machine';
 		const unmatched = preview.payouts.filter((p) => card && !p.already && p.matched < p.rows.length);
@@ -740,7 +745,7 @@ export class SettlementsService {
 		const fresh = preview.payouts.filter((p) => !p.already && !unmatched.includes(p) && !left.includes(p));
 		for (const payout of fresh) {
 			const problem = payoutProblem(payout);
-			if (problem) throw refuse(`${problem}:${payout.payoutReference}`);
+			if (problem) throw refuse(problem, { payoutReference: payout.payoutReference });
 			await this.refuseInHand(payout.payoutReference, payout.rows, chart);
 		}
 		const posts = await this.books.willPost();

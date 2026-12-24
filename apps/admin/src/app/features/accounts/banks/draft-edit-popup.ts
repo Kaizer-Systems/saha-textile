@@ -7,9 +7,10 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { refusalCode } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { type JournalRow, journalChecks, rupees, toPaise } from '@features/accounts/ledger-helpers';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -143,7 +144,7 @@ export class DraftEditPopup {
 			);
 			this.modal.close(true);
 		} catch (error) {
-			this.problem.set(reconcileProblem(apiProblem(error, 'failed')));
+			this.problem.set(reconcileProblem(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}

@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -171,10 +172,11 @@ export class ChartOfAccountsPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_chart_saved'));
 			this.editing.set(null);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
 			this.notifier.showError(
-				this.transloco.translate(
-					code === 'ledger_changed' ? 'accounts_ledger_changed' : 'accounts_chart_save_failed',
+				ledgerRefusal(
+					error,
+					(key, params) => this.transloco.translate(key, params),
+					'accounts_chart_save_failed',
 				),
 			);
 		} finally {

@@ -3,8 +3,8 @@ import { Component, DestroyRef, effect, inject, input, output, signal, untracked
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
+import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { DocumentLocksGateway } from '@core/accounts/document-locks.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -131,7 +131,9 @@ export class DocumentLockBanner {
 		try {
 			await work();
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(
+				ledgerRefusal(error, (key, params) => this.transloco.translate(key, params), 'ord_action_failed'),
+			);
 		} finally {
 			this.busy.set(false);
 		}

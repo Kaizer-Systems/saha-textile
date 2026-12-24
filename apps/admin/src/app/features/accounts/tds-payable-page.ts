@@ -7,10 +7,10 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { booksRefusalKey } from '@core/accounts/books-refusal';
+import { refusalCode, refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
-import { apiIssueParams, apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askUndo } from '@features/accounts/document-undo';
@@ -87,9 +87,21 @@ export class TdsPayablePage {
 	readonly refused = computed(() => {
 		const error = this.rows.error();
 		if (!error) return null;
-		const code = apiProblem(error, 'failed');
-		return { key: `tds_problem_${code}`, install: INSTALL_FIXES.has(code) };
+		return { key: this.words(error).key, install: INSTALL_FIXES.has(refusalCode(error)) };
 	});
+
+	/**
+	 * A refusal in words, with its own figure (what the month and section still owe); the books' refusals (the challan's
+	 * month is locked, no ledger plays a role) keep theirs.
+	 */
+	private words(error: unknown): RefusalWords {
+		return refusalWords(error, 'tds_problem_', (key, params) => this.transloco.translate(key, params));
+	}
+
+	private say(error: unknown): void {
+		const { key, params } = this.words(error);
+		this.notifier.showError(this.transloco.translate(key, params));
+	}
 
 	/** The return periods to choose from, as the API reads them from rule data (newest first). */
 	readonly periods = injectQuery(() => ({
@@ -133,10 +145,7 @@ export class TdsPayablePage {
 			this.imported.set({ fileName: file.name, result });
 			await this.queries.invalidateQueries({ queryKey: ['tds', 'receivable'] });
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			this.notifier.showError(
-				message === 'tds_statement_unreadable' ? this.transloco.translate('tds_statement_unreadable') : message,
-			);
+			this.say(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -148,7 +157,7 @@ export class TdsPayablePage {
 			await firstValueFrom(this.gateway.markIn26as(id, { in26as, on: in26as ? this.today : null }));
 			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.receivable(this.quarter()) });
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.say(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -232,18 +241,7 @@ export class TdsPayablePage {
 			this.notifier.showSuccess(this.transloco.translate('tds_challan_recorded'));
 			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.all });
 		} catch (error) {
-			const code = apiProblem(error, 'failed');
-			// The books' own refusals (the challan's month is locked, no ledger plays a role) keep their own words.
-			const books = booksRefusalKey(code);
-			// A refusal's own figure (what the month and section still owe) goes into its words.
-			const owed = apiIssueParams(error)['owedINR'];
-			this.notifier.showError(
-				books
-					? this.transloco.translate(books.key, books.params)
-					: this.transloco.translate(`tds_problem_${code}`, {
-							owed: typeof owed === 'number' ? this.inr(owed) : '',
-						}),
-			);
+			this.say(error);
 		} finally {
 			this.busy.set(false);
 		}

@@ -4,6 +4,7 @@ import { DuplicateOrderKeyError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import { payAsShown } from './pay-as-shown';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 const address = (countryCode: string, over: Record<string, unknown> = {}) => ({
@@ -56,6 +57,9 @@ interface Options {
 	/** Wallet brief W23: rupees an open dispute holds, and which dispute. */
 	walletHeld?: number;
 	walletHolds?: { orderNumber: string; amountINR: number; since: string }[];
+	/** The shopper's own unpaid orders that hold a share of their balance, and what the wallet answers first. */
+	waiting?: Partial<Order>[];
+	spendRefusals?: Error[];
 	/** No gateway set up (the test copy has no rupee gateway). */
 	noGateways?: boolean;
 }
@@ -104,7 +108,10 @@ function harness(options: Options = {}) {
 				},
 			],
 		} as never,
-		{ orderNumber: async () => 'ST-2611-000001' } as never,
+		{
+			orderNumber: async () => 'ST-2611-000001',
+			skipOrderNumber: async () => void calls.push('skipNumber'),
+		} as never,
 		{
 			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_main' }),
 			reserve: async () => void calls.push('reserve'),
@@ -114,7 +121,11 @@ function harness(options: Options = {}) {
 			},
 		} as never,
 		{
+			waitingShares: async () => ({ orders: options.waiting ?? [], walletINR: 0, draws: [] }),
+			earlier: async (id: string) => (calls.push(`earlier:${id}`), { kind: 'gone' }),
 			spendWallet: async (_order: Order, share: { takesINR: number }) => {
+				const refusal = options.spendRefusals?.shift();
+				if (refusal) throw refusal;
 				calls.push(`spend:${share.takesINR}`);
 				return { id: 'pay_w', method: 'wallet', state: 'received', amountINR: share.takesINR };
 			},
@@ -189,7 +200,9 @@ const place = (currency = 'INR', saveAs: string | null = 'Home'): CheckoutPlace 
 
 describe('shop checkout Pay: a new order', () => {
 	it('refuses a shopper who is not signed in', async () => {
-		await expect(harness().svc.place(place(), undefined, 'en', NOW)).rejects.toBeInstanceOf(UnauthorizedException);
+		await expect(payAsShown(harness().svc, place(), undefined, 'en', NOW)).rejects.toBeInstanceOf(
+			UnauthorizedException,
+		);
 	});
 
 	it('saves a named address, freezes the cart as order lines, holds the pieces and starts the payment', async () => {
@@ -200,9 +213,9 @@ describe('shop checkout Pay: a new order', () => {
 				return order;
 			},
 		});
-		const handoff = await svc.place(place(), principal, 'bn', NOW);
+		const handoff = await payAsShown(svc, place(), principal, 'bn', NOW);
 		expect(handoff).toMatchObject({ orderNumber: 'ST-2611-000001', handoff: { kind: 'redirect' } });
-		expect(calls).toEqual(['save:Home', 'reserve', 'start:bn']);
+		expect(calls).toEqual(['reserve', 'save:Home', 'start:bn']);
 		const order = made as unknown as Order;
 		expect(order).toMatchObject({
 			gateway: 'ccavenue',
@@ -232,7 +245,7 @@ describe('shop checkout Pay: a new order', () => {
 				return order;
 			},
 		});
-		await svc.place(place('GBP', null), principal, 'en', NOW);
+		await payAsShown(svc, place('GBP', null), principal, 'en', NOW);
 		const order = made as unknown as Order;
 		expect(order).toMatchObject({ gateway: 'paypal', currencyRecord: { source: 'fetch' } });
 		expect(order.currencyRecord?.inrPerUnit).toBeCloseTo(106.38, 1);
@@ -240,24 +253,38 @@ describe('shop checkout Pay: a new order', () => {
 	});
 
 	it('refuses Pay while a piece can’t go there, and when the gateway gives no way to pay', async () => {
-		await expect(harness({ cantShip: true }).svc.place(place(), principal, 'en', NOW)).rejects.toBeInstanceOf(
+		await expect(payAsShown(harness({ cantShip: true }).svc, place(), principal, 'en', NOW)).rejects.toBeInstanceOf(
 			ConflictException,
 		);
-		await expect(harness({ handoff: false }).svc.place(place(), principal, 'en', NOW)).rejects.toBeInstanceOf(
+		await expect(payAsShown(harness({ handoff: false }).svc, place(), principal, 'en', NOW)).rejects.toBeInstanceOf(
 			ConflictException,
 		);
 	});
 
 	it('takes another number when the one it took is already used', async () => {
 		let tries = 0;
-		const { svc } = harness({
+		const { svc, calls } = harness({
 			create: async (order) => {
 				tries += 1;
 				if (tries === 1) throw new DuplicateOrderKeyError('orderNumber');
 				return order;
 			},
 		});
-		await svc.place(place(), principal, 'en', NOW);
+		await payAsShown(svc, place(), principal, 'en', NOW);
+		expect(tries).toBe(2);
+		expect(calls).toContain('skipNumber');
+	});
+
+	it('makes its order when the one another press had made was cancelled in between', async () => {
+		let tries = 0;
+		const { svc } = harness({
+			create: async (order) => {
+				tries += 1;
+				if (tries === 1) throw new DuplicateOrderKeyError('checkoutKey');
+				return order;
+			},
+		});
+		expect((await payAsShown(svc, place(), principal, 'en', NOW)).orderNumber).toBe('ST-2611-000001');
 		expect(tries).toBe(2);
 	});
 
@@ -278,19 +305,21 @@ describe('shop checkout Pay: a new order', () => {
 				throw new DuplicateOrderKeyError('idempotencyKey');
 			},
 		});
-		expect((await twice.svc.place(place(), principal, 'en', NOW)).orderNumber).toBe('ST-1');
+		expect((await payAsShown(twice.svc, place(), principal, 'en', NOW)).orderNumber).toBe('ST-1');
 		const gone = harness({
 			create: async () => {
 				throw new DuplicateOrderKeyError('idempotencyKey');
 			},
 		});
-		await expect(gone.svc.place(place(), principal, 'en', NOW)).rejects.toBeInstanceOf(DuplicateOrderKeyError);
+		await expect(payAsShown(gone.svc, place(), principal, 'en', NOW)).rejects.toBeInstanceOf(
+			DuplicateOrderKeyError,
+		);
 		const broken = harness({
 			create: async () => {
 				throw new Error('database down');
 			},
 		});
-		await expect(broken.svc.place(place(), principal, 'en', NOW)).rejects.toThrow('database down');
+		await expect(payAsShown(broken.svc, place(), principal, 'en', NOW)).rejects.toThrow('database down');
 	});
 });
 
@@ -309,10 +338,36 @@ describe('shop checkout Pay: an order already made', () => {
 			...over,
 		}) as never;
 
-	it('refuses an order that no longer waits for payment', async () => {
-		await expect(
-			harness({ existing: existing({ status: 'placed' }) }).svc.place(place(), principal, 'en', NOW),
-		).rejects.toBeInstanceOf(ConflictException);
+	it('answers a placed order as it stands, and refuses a cancelled one, naming the order in its place', async () => {
+		const placed = await harness({ existing: existing({ status: 'placed' }) }).svc.place(
+			place(),
+			principal,
+			'en',
+			NOW,
+		);
+		expect(placed).toMatchObject({ orderNumber: 'ST-1', handoff: { kind: 'none' } });
+		const cancelled = (history: unknown[]) =>
+			harness({ existing: existing({ status: 'cancelled', history }) }).svc.place(place(), principal, 'en', NOW);
+		await expect(cancelled([])).rejects.toMatchObject({
+			response: { issues: [{ code: 'order_not_payable', params: { status: 'cancelled' } }] },
+		});
+		const replaced = (coupon?: string) => [
+			{
+				id: 'h1',
+				at: NOW.toISOString(),
+				kind: 'status',
+				to: 'cancelled',
+				detail: { replacedBy: 'ST-2', ...(coupon ? { coupon } : {}) },
+			},
+		];
+		await expect(cancelled(replaced())).rejects.toMatchObject({
+			response: { issues: [{ code: 'piece_order_being_paid', params: { orderNumber: 'ST-2' } }] },
+		});
+		await expect(cancelled(replaced('TENOFF'))).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'coupon_order_being_paid', params: { orderNumber: 'ST-2', coupon: 'TENOFF' } }],
+			},
+		});
 	});
 
 	it('holds the pieces again on the order as it reads now, or as it was when it can’t be read', async () => {
@@ -404,8 +459,8 @@ describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 
 	it('pays the wallet’s share with the order, and starts the gateway for the rest', async () => {
 		const h = harness({ walletBalance: 5_000, walletPaidINR: 5_000 });
-		const handoff = await h.svc.place(withWallet(), principal, 'en', NOW);
-		expect(h.calls).toEqual(['save:Home', 'reserve', 'spend:5000', 'start:en']);
+		const handoff = await payAsShown(h.svc, withWallet(), principal, 'en', NOW);
+		expect(h.calls).toEqual(['reserve', 'spend:5000', 'save:Home', 'start:en']);
 		expect(handoff.handoff).toEqual({ kind: 'redirect', url: 'https://gateway.test' });
 		// The order's money reads the share at once: ₹5,000 paid, the rest due.
 		expect(h.updated.at(-1)?.balance).toMatchObject({ paidINR: 5_000, dueINR: 15_200 });
@@ -414,32 +469,54 @@ describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 
 	it('places an order the wallet pays in full, with nothing to pay at a gateway', async () => {
 		const h = harness({ walletBalance: 30_000, walletPaidINR: 20_200 });
-		const handoff = await h.svc.place(withWallet(), principal, 'en', NOW);
-		expect(h.calls).toEqual(['save:Home', 'reserve', 'spend:20200', 'placeWhenNothingDue']);
+		const handoff = await payAsShown(h.svc, withWallet(), principal, 'en', NOW);
+		expect(h.calls).toEqual(['reserve', 'spend:20200', 'save:Home', 'placeWhenNothingDue']);
 		expect(handoff.handoff).toEqual({ kind: 'none' });
 	});
 
-	it('stops Pay when the total or the wallet’s share moved since the screen showed it (Q7)', async () => {
-		const h = harness({ walletBalance: 5_000 });
-		const moved = (expected: unknown) => h.svc.place(withWallet({ expected }), principal, 'en', NOW);
-		for (const expected of [
-			{ total: 20_100, walletTakes: 5_000 },
-			{ total: 20_200, walletTakes: 4_000 },
-		])
-			await expect(moved(expected)).rejects.toMatchObject({
-				response: { issues: [expect.objectContaining({ code: 'checkout_amount_changed' })] },
-			});
-		const same = harness({ walletBalance: 5_000, walletPaidINR: 5_000 });
-		await same.svc.place(withWallet({ expected: { total: 20_200, walletTakes: 5_000 } }), principal, 'en', NOW);
-		expect(same.calls).toContain('spend:5000');
-		const plain = harness();
-		await expect(
-			plain.svc.place(
-				{ ...(place() as object), expected: { total: 1, walletTakes: 0 } } as never,
-				principal,
-				'en',
-				NOW,
-			),
-		).rejects.toBeInstanceOf(ConflictException);
+	it('stops Pay when what the wallet pays, or the price, moved since the screen showed it (Q7)', async () => {
+		const options: Options = { walletBalance: 5_000, walletPaidINR: 5_000 };
+		const h = harness(options);
+		const shown = await h.svc.quote(withWallet(), principal, NOW);
+		options.walletBalance = 4_000;
+		const pay = (over: Record<string, unknown>) =>
+			h.svc.place(withWallet({ seen: shown.seen, ...over }), principal, 'en', NOW);
+		await expect(pay({ expected: { total: 20_200, walletTakes: 5_000 } })).rejects.toMatchObject({
+			response: {
+				issues: [
+					expect.objectContaining({
+						code: 'checkout_amount_changed',
+						params: expect.objectContaining({ totalBefore: 20_200, walletTakesAfter: 4_000 }),
+					}),
+				],
+			},
+		});
+		// A page that sent no figures of its own is refused the same way.
+		await expect(pay({})).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'checkout_amount_changed' })] },
+		});
+		expect(h.calls).toEqual([]);
+		options.walletBalance = 5_000;
+		await pay({});
+		expect(h.calls).toContain('spend:5000');
+	});
+
+	it('tries again when a balance or an order in the way moved while Pay was on its way', async () => {
+		const short = () =>
+			new ConflictException({ message: 'Validation failed', issues: [{ code: 'wallet_balance_changed' }] });
+		// Nobody holds the missing share: it came back in between.
+		const back = harness({ walletBalance: 5_000, walletPaidINR: 5_000, spendRefusals: [short()] });
+		await payAsShown(back.svc, withWallet(), principal, 'en', NOW);
+		expect(back.calls).toContain('spend:5000');
+		// The order that held it ended by itself before it was judged.
+		const ended = harness({
+			walletBalance: 5_000,
+			walletPaidINR: 5_000,
+			spendRefusals: [short()],
+			waiting: [{ id: 'ord_earlier', orderNumber: 'ST-0', channel: 'shop' }],
+		});
+		await payAsShown(ended.svc, withWallet(), principal, 'en', NOW);
+		expect(ended.calls).toContain('earlier:ord_earlier');
+		expect(ended.calls).toContain('spend:5000');
 	});
 });

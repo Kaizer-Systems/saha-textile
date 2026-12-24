@@ -113,6 +113,8 @@ export interface AdminOrderRepository {
 	findByCheckoutKey(key: string): Promise<Order | null>;
 	/** The customer's orders that wait for payment and still keep pieces in stock (OD1), newest first; staff's too. */
 	listKeepingPieces(customerId: string): Promise<Order[]>;
+	/** The customer's own shop orders that wait for payment, newest first; one staff are to look at is left out. */
+	listUnpaidOfShopper(customerId: string): Promise<Order[]>;
 	/** Saves a new order; refuses a number that already exists (stripped form included). */
 	create(
 		order: Order,

@@ -402,9 +402,9 @@ describe.skipIf(!hasMongoEnv())('a coupon follows the shopper’s new order (rep
 		const attempt = await attemptOf(first.orderId);
 		await new MongoOrderPaymentRepository().save(
 			OrderPayment.parse({
-				id: 'pay_wallet',
+				id: 'pay_upi',
 				orderId: first.orderId,
-				method: 'wallet',
+				method: 'upi',
 				state: 'received',
 				amountINR: 100,
 				currency: 'INR',

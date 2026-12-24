@@ -291,7 +291,10 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 			{ list: async () => [{ id: 'loc_bar' }] } as never,
 			{ inr: port, paypal: null } as never,
 			new MongoTransactionManager(),
-			{ issue: async () => `RF/26-27/${String(++numbers).padStart(6, '0')}` } as never,
+			{
+				issue: async () => `RF/26-27/${String(++numbers).padStart(6, '0')}`,
+				refundRegistration: async () => null,
+			} as never,
 			ledger as never,
 			{ append: async () => undefined } as never,
 		);

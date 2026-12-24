@@ -54,6 +54,34 @@ export function drawOrder<T extends Pick<GiftCardLot, 'expiresOn' | 'addedOn' | 
 	);
 }
 
+/**
+ * What an order never paid gives back to its lots: the draws of its gift card payments still received, and what is left
+ * of the promotional money taken off its price (a cancel may have given some of that back as a new lot already).
+ */
+export function drawsToReturn(
+	order: Pick<Order, 'giftCardDiscounts'>,
+	payments: readonly Pick<OrderPayment, 'method' | 'state' | 'giftCardDraws'>[],
+): GiftCardDraw[] {
+	return [
+		...payments
+			.filter((payment) => payment.method === 'giftCard' && payment.state === 'received')
+			.flatMap((payment) => payment.giftCardDraws ?? []),
+		...(order.giftCardDiscounts ?? [])
+			.map((draw) => ({ ...draw, amountINR: rupees(paise(draw.amountINR) - paise(draw.refundedINR)) }))
+			.filter((draw) => draw.amountINR > 0),
+	];
+}
+
+/** The lots as they would stand with these draws given back to them. */
+export function lotsWithReturned(
+	lots: readonly GiftCardLot[],
+	draws: readonly Pick<GiftCardDraw, 'lotId' | 'amountINR'>[],
+): GiftCardLot[] {
+	const back = new Map<string, number>();
+	for (const draw of draws) back.set(draw.lotId, (back.get(draw.lotId) ?? 0) + paise(draw.amountINR));
+	return lots.map((lot) => ({ ...lot, leftINR: rupees(paise(lot.leftINR) + (back.get(lot.id) ?? 0)) }));
+}
+
 /** What can be spent today, in rupees. */
 export function spendableINR(lots: readonly Pick<GiftCardLot, 'leftINR' | 'expiresOn'>[], today: string): number {
 	return rupees(lots.filter((lot) => spendable(lot, today)).reduce((sum, lot) => sum + paise(lot.leftINR), 0));

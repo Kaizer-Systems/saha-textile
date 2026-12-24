@@ -3,6 +3,7 @@ import { Coupon, OrderSettings, type CheckoutRequest, type Order } from '@saha-t
 import { describe, expect, it } from 'vitest';
 
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import { payAsShown } from './pay-as-shown';
 
 const NOW = new Date('2026-11-24T10:00:00.000Z');
 
@@ -27,7 +28,6 @@ const cartLine = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-/** A saved address from before every field was asked: no country code, state, pincode or phone. */
 const savedLondon = {
 	id: 'adr_ldn',
 	label: 'Flat',
@@ -35,7 +35,10 @@ const savedLondon = {
 	fullName: 'Ananya Das',
 	line1: '1 High St',
 	city: 'London',
+	postalCode: 'E1 6AN',
 	country: 'GB',
+	countryCode: 'GB',
+	mobile: { countryCallingCode: '44', number: '7700900123' },
 };
 const savedKolkata = {
 	id: 'adr_kol',
@@ -43,6 +46,19 @@ const savedKolkata = {
 	isDefault: false,
 	fullName: 'Ananya Das',
 	line1: '12 Lake Road',
+	city: 'Kolkata',
+	postalCode: '700029',
+	country: 'IN',
+	countryCode: 'IN',
+	mobile: { countryCallingCode: '91', number: '9830012345' },
+};
+/** A saved address from before every field was asked: no country code, state, pincode or phone. */
+const savedLongAgo = {
+	id: 'adr_old',
+	label: 'Old flat',
+	isDefault: false,
+	fullName: 'Ananya Das',
+	line1: '3 Lake Road',
 	city: 'Kolkata',
 	country: 'IN',
 };
@@ -69,6 +85,8 @@ const coupon = (code: string, over: Record<string, unknown> = {}) =>
 interface Options {
 	lines?: Array<Record<string, unknown>>;
 	customer?: Record<string, unknown> | null;
+	/** What the address check answers instead of taking the address. */
+	checkFails?: Error;
 	tryCart?: Record<string, unknown>;
 	convertFails?: boolean;
 	rate?: number;
@@ -85,7 +103,10 @@ function harness(options: Options = {}) {
 	const svc = new ShopCheckoutService(
 		{ current: async () => ({ lines: options.lines ?? [cartLine()] }) } as never,
 		{
-			check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode, state: '' }),
+			check: async (input: { countryCode: string }) => {
+				if (options.checkFails) throw options.checkFails;
+				return { ...input, country: input.countryCode, state: '' };
+			},
 			add: async () => undefined,
 		} as never,
 		{
@@ -121,11 +142,20 @@ function harness(options: Options = {}) {
 			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_main' }),
 			reserve: async () => undefined,
 		} as never,
-		{ start: async () => ({ handoff: { kind: 'redirect', url: 'https://gateway.test' } }) } as never,
+		{
+			waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
+			placeWhenNothingDue: async (order: Order) => order,
+			start: async () => ({ handoff: { kind: 'redirect', url: 'https://gateway.test' } }),
+		} as never,
 		{
 			findById: async () =>
 				options.customer === undefined
-					? { id: 'cus_1', addresses: [savedLondon, savedKolkata], displayName: null, email: null }
+					? {
+							id: 'cus_1',
+							addresses: [savedLondon, savedKolkata, savedLongAgo],
+							displayName: null,
+							email: null,
+						}
 					: options.customer,
 		} as never,
 		{
@@ -286,7 +316,7 @@ describe('shop checkout: the last cases', () => {
 		expect(quote).toMatchObject({ showAddressInIndia: false, payBlocked: null });
 	});
 
-	it('reads saved addresses without a country code, state or pincode, and refuses one that is gone', async () => {
+	it('uses saved addresses, and refuses one that is gone, lacks a part, or is no longer taken by the check', async () => {
 		const quote = await harness().svc.quote(
 			ask({ delivery: saved('adr_kol'), billing: saved('adr_ldn') }),
 			shopper,
@@ -296,6 +326,24 @@ describe('shop checkout: the last cases', () => {
 		await expect(harness().svc.quote(ask({ delivery: saved('adr_none') }), shopper, NOW)).rejects.toMatchObject({
 			response: { issues: [{ code: 'address_missing' }] },
 		});
+		const incomplete = { response: { issues: [{ code: 'saved_address_incomplete', path: 'delivery' }] } };
+		await expect(harness().svc.quote(ask({ delivery: saved('adr_old') }), shopper, NOW)).rejects.toMatchObject(
+			incomplete,
+		);
+		await expect(
+			harness({ checkFails: new BadRequestException('postal_code_state_mismatch') }).svc.quote(
+				ask({ delivery: saved('adr_kol') }),
+				shopper,
+				NOW,
+			),
+		).rejects.toMatchObject(incomplete);
+		await expect(
+			harness({ checkFails: new Error('database down') }).svc.quote(
+				ask({ delivery: saved('adr_kol') }),
+				shopper,
+				NOW,
+			),
+		).rejects.toThrow('database down');
 	});
 
 	it('refuses a currency that is not on sale', async () => {
@@ -306,7 +354,8 @@ describe('shop checkout: the last cases', () => {
 
 	it('places an order to a saved address abroad, billed there too, with its India address, coupon and no rate inverse', async () => {
 		const { svc, created } = harness({ rate: 0, coupons: [coupon('TENOFF')] });
-		await svc.place(
+		await payAsShown(
+			svc,
 			{
 				...ask({
 					delivery: saved('adr_ldn'),
@@ -328,7 +377,7 @@ describe('shop checkout: the last cases', () => {
 		});
 		// OD7: a business billed abroad keeps its own tax ID for the invoice.
 		expect(order.buyer).toMatchObject({
-			mobile: null,
+			mobile: { countryCallingCode: '44', number: '7700900123' },
 			businessName: 'Loom Ltd',
 			gstin: null,
 			taxId: 'GB123456789',

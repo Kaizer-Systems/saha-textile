@@ -15,6 +15,7 @@ import {
 	PaymentRoutingSettings,
 	type CheckoutConfirm,
 	type CheckoutPaymentOutcome,
+	type GiftCardDraw,
 	type Order,
 	type OrderPayment,
 	type PaymentAttempt,
@@ -27,6 +28,7 @@ import {
 	type CouponRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	decidePaymentResult,
+	drawsToReturn,
 	expectedSettlement,
 	holdIsLive,
 	isBalanceShare,
@@ -154,26 +156,57 @@ function sharedCoupons(order: Pick<Order, 'coupons'>, codes: readonly string[]):
 	);
 }
 
+/** What a checkout was short of when Pay asked the shopper's own orders for it. */
+export type ShortOf =
+	| { kind: 'piece' }
+	| { kind: 'coupon'; code: string }
+	/** Their wallet or gift card balance. */
+	| { kind: 'balance' };
+
 /**
  * Pay's refusal when another order of the shopper has what this checkout needs, and is paid or may be at this moment.
- * It names that order, and the coupon when that is what was needed: without it this checkout can be paid for as well.
+ * It names that order, and the coupon when that is what was needed: without the coupon, or without the balance, this
+ * checkout can be paid for as well.
  */
-export function ownOrderBeingPaid(orderNumber: string, coupon: string | null): ConflictException {
-	return new ConflictException(
-		coupon
-			? codedRefusal(
+export function ownOrderBeingPaid(orderNumber: string, short: ShortOf): ConflictException {
+	switch (short.kind) {
+		case 'coupon':
+			return new ConflictException(
+				codedRefusal(
 					'coupon_order_being_paid',
 					'That coupon is on another of your orders, which is being paid',
 					'request',
-					{ coupon, orderNumber },
-				)
-			: codedRefusal(
+					{ coupon: short.code, orderNumber },
+				),
+			);
+		case 'balance':
+			return new ConflictException(
+				codedRefusal(
+					'balance_order_being_paid',
+					'Your balance is on another of your orders, which is being paid',
+					'request',
+					{ orderNumber },
+				),
+			);
+		case 'piece':
+			return new ConflictException(
+				codedRefusal(
 					'piece_order_being_paid',
 					'A piece in your bag is on another of your orders, which is being paid',
 					'request',
 					{ orderNumber },
 				),
-	);
+			);
+	}
+}
+
+/** What the shopper's wallet and gift card balance paid on their own unpaid shop orders. */
+export interface WaitingShares {
+	/** The orders it is on. */
+	orders: Order[];
+	walletINR: number;
+	/** Gift card money by lot, promotional money included. */
+	draws: GiftCardDraw[];
 }
 
 /** An unpaid order as it stood once every gateway had answered. */
@@ -186,7 +219,10 @@ interface Judged {
 	attemptId: string | null;
 }
 
-/** The shopper's earlier order, unpaid and with no money on its way: a newer order may take its place. */
+/**
+ * The shopper's earlier order, unpaid and with no money on its way: a newer order may take its place. What their own
+ * wallet or gift card balance paid on it goes back in the same step.
+ */
 export interface FreeOrder {
 	kind: 'free';
 	/** As it was read once every gateway had answered. */
@@ -211,7 +247,7 @@ export class EarlierOrderMoved extends ConflictException {
 	readonly orderId: string;
 
 	constructor(order: Order) {
-		super(ownOrderBeingPaid(order.orderNumber, null).getResponse());
+		super(ownOrderBeingPaid(order.orderNumber, { kind: 'piece' }).getResponse());
 		this.orderId = order.id;
 	}
 }
@@ -757,12 +793,15 @@ export class ShopPaymentsService {
 		if (order.status === 'cancelled') {
 			// Cancelled as not paid, then paid after all (owner, 2026-11-27): OD1, as for a payment after the hold.
 			// Its wallet share already went back to the wallet: the order can't be paid again as it was, so this money
-			// goes back too (reopening would leave the order short of the share and cancel it again).
-			const shareBack = (await this.payments.listByOrder(order.id)).some(
-				(p) =>
-					(p.method === 'wallet' && p.state === 'refunded') ||
-					(p.method === 'giftCard' && p.state === 'void'),
-			);
+			// goes back too (reopening would leave the order short of the share and cancel it again). So did promotional
+			// gift card money, which is a discount on the order and no payment.
+			const shareBack =
+				!!order.giftCardDiscounts?.length ||
+				(await this.payments.listByOrder(order.id)).some(
+					(p) =>
+						(p.method === 'wallet' && p.state === 'refunded') ||
+						(p.method === 'giftCard' && p.state === 'void'),
+				);
 			if (cancelledAsUnpaid(order) && !shareBack)
 				return this.keepAgainOrRefund(attempt, status, order, reference, now, true);
 			return this.refund(attempt, status, order, [], 'orderCancelled', now);
@@ -1399,13 +1438,14 @@ export class ShopPaymentsService {
 	/**
 	 * How the shopper's own earlier shop order stands, when it holds a piece or a coupon their new order needs (Back from
 	 * the payment page, another address, Pay again; owner, 2026-12-24). The sweep's own question about its money decides
-	 * (`judge`): it is `free` only with no money on it and none that may be on its way. Asked outside any transaction;
+	 * (`judge`): it is `free` only with no money on it and none that may be on its way. A share their own wallet or gift
+	 * card balance paid is no such money: it goes back to the balance with the cancel. Asked outside any transaction;
 	 * `replaceWithin` checks nothing moved since.
 	 */
 	async earlier(orderId: string, now: Date): Promise<EarlierOrder> {
 		const { order, attempts, money } = await this.judge(orderId, await this.attempts.listByOrder(orderId), now);
 		if (order.status === 'cancelled') return { kind: 'gone' };
-		if (money !== 'none' || order.status !== 'awaiting_payment' || order.paymentReview)
+		if (!moneyAllowsCancel(money) || order.status !== 'awaiting_payment' || order.paymentReview)
 			return { kind: 'beingPaid', order };
 		// Pay pressed on it within the minute and no attempt yet: another request is starting its payment now.
 		if (!attempts && now.getTime() - new Date(order.lastPayAt ?? 0).getTime() < 60_000)
@@ -1435,6 +1475,31 @@ export class ShopPaymentsService {
 			context,
 			now,
 		);
+	}
+
+	/**
+	 * What the shopper's wallet and gift card balance paid on their own shop orders that wait for payment, with no other
+	 * money on them. Pressing Pay takes a balance's share at once, so after a payment that was refused, cancelled or left
+	 * open the money stands on that order. It is still theirs: the quote counts it with the balance, as it counts the
+	 * pieces and the coupon that order keeps, and Pay goes back to the order or takes the share from it in one step.
+	 */
+	async waitingShares(customerId: string): Promise<WaitingShares> {
+		const waiting: WaitingShares = { orders: [], walletINR: 0, draws: [] };
+		let walletPaise = 0;
+		for (const order of await this.orderRepo.listUnpaidOfShopper(customerId)) {
+			const payments = await this.payments.listByOrder(order.id);
+			const links = await this.paymentRequests.listByOrder(order.id);
+			if (!moneyAllowsCancel(recordedMoneyOn(payments, links))) continue;
+			const wallet = payments
+				.filter((payment) => payment.method === 'wallet' && isBalanceShare(payment))
+				.reduce((sum, payment) => sum + Math.round(payment.amountINR * 100), 0);
+			const draws = drawsToReturn(order, payments);
+			if (!wallet && !draws.length) continue;
+			waiting.orders.push(order);
+			waiting.draws.push(...draws);
+			walletPaise += wallet;
+		}
+		return { ...waiting, walletINR: walletPaise / 100 };
 	}
 
 	/**

@@ -98,6 +98,7 @@ import {
 	gatewayForNewPayment,
 	ownOrderBeingPaid,
 	type FreeOrder,
+	type ShortOf,
 } from './shop-payments.service';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -220,8 +221,8 @@ export class ShopCheckoutService {
 	 * (`ShopPaymentsService.record`).
 	 *
 	 * A checkout changed in any way (an address corrected, a line added, another currency) has another key and makes
-	 * its own order. When the earlier one, unpaid, holds the last pieces or a coupon this one needs, this one takes its
-	 * place (`takingOver`); otherwise it stays open until it is paid or the unpaid sweep cancels it.
+	 * its own order. When the earlier one, unpaid, holds the last pieces, a coupon or the balance this one needs, this one
+	 * takes its place (`takingOver`); otherwise it stays open until it is paid or the unpaid sweep cancels it.
 	 */
 	async place(
 		input: CheckoutPlace,
@@ -240,14 +241,22 @@ export class ShopCheckoutService {
 					: { businessName: null, gstin: null, taxId: null },
 			),
 		);
-		const existing =
-			(await this.orders.findByIdempotencyKey(key)) ?? (await this.orders.findByCheckoutKey(checkoutKey));
+		const keys = { request: key, checkout: checkoutKey };
+		const existing = await this.madeBy(keys);
 		// The same request again for an order that is placed already (a second press after the first placed it with
 		// nothing to pay, or a request sent again after its payment landed): the same answer, and nothing is done twice.
 		if (existing && placedAlready(existing)) return noGatewayStep(existing);
 		const order = existing
 			? await this.reuse(existing, input, principal, now)
-			: await this.create(input, principal, { request: key, checkout: checkoutKey }, locale, now);
+			: await this.create(input, principal, keys, locale, now).catch(async (refusal: unknown) => {
+					// Another press of this checkout made its order while this one was on its way (the same request
+					// again, or another tab or API copy), and what stopped this one is that order's own doing: it has
+					// the pieces, the coupon or the balance, or the bag is empty since. This one's work was undone with
+					// its transaction, and it carries on with that order, as it does with one found from the start.
+					const first = await this.madeBy(keys);
+					if (!first) throw refusal;
+					return placedAlready(first) ? first : this.reuse(first, input, principal, now);
+				});
 		// Nothing left to pay places the order now, with no gateway step: one rule, read from the order's own money,
 		// whether the wallet or the gift card balance paid it all or its discounts took its whole price
 		// (`ShopPaymentsService.placeWhenNothingDue`). Only an order with something still due goes to a gateway.
@@ -263,16 +272,24 @@ export class ShopCheckoutService {
 		return { orderId: settled.id, orderNumber: settled.orderNumber, handoff: attempt.handoff };
 	}
 
+	/** The order this checkout already made, if there is one: by this very request, or by another press for the same. */
+	private async madeBy(keys: { request: string; checkout: string }): Promise<Order | null> {
+		return (
+			(await this.orders.findByIdempotencyKey(keys.request)) ??
+			(await this.orders.findByCheckoutKey(keys.checkout))
+		);
+	}
+
 	/**
-	 * A step of Pay that keeps the order's pieces and takes its coupon uses (B-11). When one of them is not to be had, the
-	 * step is undone, and the shopper's own unpaid orders are asked for it (owner, 2026-12-24): they went back from the
-	 * payment page and changed something.
+	 * A step of Pay that keeps the order's pieces, takes its share from the shopper's balances and its coupon uses (B-11).
+	 * When one of them is not to be had, the step is undone, and the shopper's own unpaid orders are asked for it (owner,
+	 * 2026-12-24): they went back from the payment page and changed something.
 	 *
 	 * - One of them has it and nobody has paid that order: the step runs again with it, and this order takes its place
 	 *   in the same transaction.
 	 * - That order is paid, or may be at this moment, or staff made it: Pay names it and changes nothing.
-	 * - None has it: the pieces are sold, or another shopper took the coupon's last use and Pay shows the price as it is
-	 *   now. A use that came back in between is tried again.
+	 * - None has it: the pieces are sold, or the coupon's last use or the balance went elsewhere and Pay shows the price as
+	 *   it is now. A use or a balance that came back in between is tried again.
 	 *
 	 * An earlier order that moved after it was judged is judged again. Two tabs doing this at once end with one order
 	 * holding the piece and the use, because both write the earlier order.
@@ -286,8 +303,8 @@ export class ShopCheckoutService {
 		own: string | null = null,
 	): Promise<T> {
 		let earlier: FreeOrder[] = [];
-		/** The coupon that was short last; null when it was a piece. */
-		let coupon: string | null = null;
+		/** What was short last. */
+		let short: ShortOf = { kind: 'piece' };
 		for (let retry = 0; ; retry += 1) {
 			try {
 				return await step(earlier);
@@ -295,23 +312,30 @@ export class ShopCheckoutService {
 				if (retry >= 4) throw error;
 				if (error instanceof EarlierOrderMoved) {
 					const again = await this.payments.earlier(error.orderId, now);
-					if (again.kind === 'beingPaid') throw ownOrderBeingPaid(again.order.orderNumber, coupon);
+					if (again.kind === 'beingPaid') throw ownOrderBeingPaid(again.order.orderNumber, short);
 					earlier = earlier.filter((one) => one.order.id !== error.orderId);
 					if (again.kind === 'free') earlier.push(again);
 					continue;
 				}
 				let holders: Order[];
 				if (error instanceof CouponUsedUpError) {
-					coupon = await this.codeOf(error.couponId, input, principal, now);
+					short = { kind: 'coupon', code: await this.codeOf(error.couponId, input, principal, now) };
 					const buyer = couponBuyerKey({ userId: principal.userId });
 					const ids = await this.coupons.heldUses(error.couponId, buyer);
 					holders = (await Promise.all(ids.map((id) => this.orders.findById(id)))).flatMap(
 						(order) => order ?? [],
 					);
+				} else if (isBalanceShort(error)) {
+					short = { kind: 'balance' };
+					// The page counted what the shopper's own waiting orders hold. A balance spent anywhere else since
+					// changes what this checkout costs them, and Pay shows it.
+					const { quote } = await this.build(input, principal, now);
+					if (quote.seen !== input.seen) throw amountChanged(input, quote);
+					holders = (await this.payments.waitingShares(principal.userId)).orders;
 				} else {
 					const sku = shortSku(error);
 					if (sku === null) throw error;
-					coupon = null;
+					short = { kind: 'piece' };
 					holders = (await this.orders.listKeepingPieces(principal.userId)).filter((order) =>
 						order.lines.some((line) => line.held && line.sku === sku),
 					);
@@ -319,11 +343,11 @@ export class ShopCheckoutService {
 				const asked = new Set([own, ...earlier.map((one) => one.order.id)]);
 				const free = await this.firstFree(
 					holders.filter((order) => !asked.has(order.id)),
-					coupon,
+					short,
 					now,
 				);
 				if (free) earlier = [...earlier, free];
-				else if (coupon === null) throw error;
+				else if (short.kind === 'piece') throw error;
 			}
 		}
 	}
@@ -344,17 +368,17 @@ export class ShopCheckoutService {
 	}
 
 	/** The first of the shopper's own orders that a newer one may take the place of; or Pay's refusal, naming one. */
-	private async firstFree(holders: readonly Order[], coupon: string | null, now: Date): Promise<FreeOrder | null> {
+	private async firstFree(holders: readonly Order[], short: ShortOf, now: Date): Promise<FreeOrder | null> {
 		let refused: ConflictException | null = null;
 		for (const holder of holders) {
 			if (holder.channel !== 'shop') {
 				// Staff made it for the shopper: the shop never cancels it.
-				refused ??= ownOrderWaiting(holder.orderNumber, coupon);
+				refused ??= ownOrderWaiting(holder.orderNumber, short.kind === 'coupon' ? short.code : null);
 				continue;
 			}
 			const earlier = await this.payments.earlier(holder.id, now);
 			if (earlier.kind === 'free') return earlier;
-			if (earlier.kind === 'beingPaid') refused ??= ownOrderBeingPaid(holder.orderNumber, coupon);
+			if (earlier.kind === 'beingPaid') refused ??= ownOrderBeingPaid(holder.orderNumber, short);
 		}
 		if (refused) throw refused;
 		return null;
@@ -638,12 +662,18 @@ export class ShopCheckoutService {
 					};
 					return this.orders.update(withShare, created.revision, context, metaOf(withShare));
 				};
-				const made = await this.takingOver(
-					(earlier) => this.transactions.withTransaction((context) => make(context, earlier)),
-					input,
-					principal,
-					now,
-				);
+				const step = async (earlier: readonly FreeOrder[]) => {
+					try {
+						return await this.transactions.withTransaction((context) => make(context, earlier));
+					} catch (error) {
+						// Another press of this checkout made its order a moment before: that one has the pieces, the coupon
+						// or the balance this one is short of, and it is this checkout's order, not an earlier one to replace.
+						if (await this.orders.findByCheckoutKey(keys.checkout))
+							throw new DuplicateOrderKeyError('checkoutKey');
+						throw error;
+					}
+				};
+				const made = await this.takingOver(step, input, principal, now);
 				// "Save to my addresses" with "Name this address" (shop17): saved when Pay made the order, so a press
 				// that found the order already made saves nothing a second time.
 				for (const choice of [input.delivery, input.billing]) {
@@ -662,18 +692,15 @@ export class ShopCheckoutService {
 					await this.numbers.skipOrderNumber(now);
 					continue;
 				}
-				// Another request made the order first (the same request again, or the same checkout from another tab
-				// or API copy): this one's work was undone with its transaction, and it carries on with that order.
-				// One already placed (with nothing to pay, a moment ago) is answered as it stands.
-				if (error instanceof DuplicateOrderKeyError && error.key !== 'orderNumber') {
-					const first =
-						error.key === 'idempotencyKey'
-							? await this.orders.findByIdempotencyKey(keys.request)
-							: await this.orders.findByCheckoutKey(keys.checkout);
-					if (first) return placedAlready(first) ? first : this.reuse(first, input, principal, now);
-					// The order that held the checkout was cancelled since, so the checkout is free again: try again.
-					if (retry < 4) continue;
-				}
+				// Another press made the order first: `place` carries on with that one. When it was cancelled since, the
+				// checkout is free again: try again.
+				if (
+					error instanceof DuplicateOrderKeyError &&
+					error.key !== 'orderNumber' &&
+					retry < 4 &&
+					!(await this.madeBy(keys))
+				)
+					continue;
 				throw error;
 			}
 		}
@@ -950,11 +977,13 @@ export class ShopCheckoutService {
 
 		// The customer wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
 		// What can be spent: a balance held for an open dispute is not offered (30 Nov 2026), but the step still shows
-		// it greyed and names the dispute (wallet brief W23).
+		// it greyed and names the dispute (wallet brief W23). What the balances paid on the shopper's own unpaid shop orders
+		// is theirs too: the order may be this very checkout's, priced again after its payment did not go through.
+		const waiting = await this.payments.waitingShares(customer.id);
 		const [balanceINR, wholeINR, holds] = this.wallet
 			? await Promise.all([
-					this.wallet.available(customer.id),
-					this.wallet.balance(customer.id),
+					this.wallet.available(customer.id).then((free) => round2(free + waiting.walletINR)),
+					this.wallet.balance(customer.id).then((whole) => round2(whole + waiting.walletINR)),
 					this.wallet.holds(customer.id),
 				])
 			: [0, 0, []];
@@ -973,6 +1002,7 @@ export class ShopCheckoutService {
 						giftCardInBag: cards.length > 0,
 						use: input.useGiftCards ?? false,
 						inrPerUnit,
+						waiting: waiting.draws,
 					},
 					convert,
 					now,
@@ -1214,7 +1244,11 @@ function ownOrderWaiting(orderNumber: string, coupon: string | null): ConflictEx
 /** Pay stops: the order this press goes on with waits for payment no longer. Named when a newer one took its place. */
 function notPayable(order: Order): ConflictException {
 	const newer = replacedByNewerOrder(order);
-	if (newer) return ownOrderBeingPaid(newer.orderNumber, newer.coupon);
+	if (newer)
+		return ownOrderBeingPaid(
+			newer.orderNumber,
+			newer.coupon ? { kind: 'coupon', code: newer.coupon } : { kind: 'piece' },
+		);
 	return new ConflictException(
 		codedRefusal('order_not_payable', 'This order is no longer waiting for payment', 'pay', {
 			status: order.status,
@@ -1228,6 +1262,13 @@ function shortSku(error: unknown): string | null {
 	if (!(error instanceof ConflictException)) return null;
 	const issue = (error.getResponse() as { issues?: CodedRefusalIssue[] }).issues?.[0];
 	return issue?.code === 'out_of_stock' ? String(issue.params?.['sku']) : null;
+}
+
+/** Whether the shopper's wallet or gift card balance no longer covers the share this checkout takes from it. */
+function isBalanceShort(error: unknown): boolean {
+	if (!(error instanceof ConflictException)) return false;
+	const issue = (error.getResponse() as { issues?: CodedRefusalIssue[] }).issues?.[0];
+	return issue?.code === 'wallet_balance_changed' || issue?.code === 'gift_card_balance_changed';
 }
 
 /** Pay's answer for an order with no gateway step to take: the shop shows it as placed. */

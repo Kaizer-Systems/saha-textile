@@ -60,9 +60,11 @@ import {
 	cardStatus,
 	drawLots,
 	drawOrder,
+	drawsToReturn,
 	giftCardPayment,
 	indianDay,
 	istDay,
+	lotsWithReturned,
 	normalizeCode,
 	paymentDraws,
 	plusDays,
@@ -639,12 +641,14 @@ export class GiftCardsService {
 			giftCardInBag: boolean;
 			use: boolean;
 			inrPerUnit: number | null;
+			/** What the shopper's own unpaid shop orders drew: planned as given back, since Pay takes it from them. */
+			waiting: readonly GiftCardDraw[];
 		},
 		convert: (amountINR: number) => number,
 		now = new Date(),
 	): Promise<GiftCardPlan> {
 		const today = indianDay(now);
-		const lots = await this.usableLots(customerId);
+		const lots = lotsWithReturned(await this.usableLots(customerId), input.waiting);
 		const balanceINR = spendableINR(lots, today);
 		if (balanceINR <= 0) return { view: null, draws: [], promoPaise: 0 };
 		const blocked = input.giftCardInBag ? ('giftCardInBag' as const) : null;
@@ -784,12 +788,7 @@ export class GiftCardsService {
 			(p) => p.method === 'giftCard' && p.state === 'received',
 		);
 		// B10-PROMO: promotional money a cancel already gave back as a new lot is not given to its old lot as well.
-		const draws = [
-			...spent.flatMap((p) => p.giftCardDraws ?? []),
-			...(order.giftCardDiscounts ?? [])
-				.map((draw) => ({ ...draw, amountINR: rupees(paise(draw.amountINR) - paise(draw.refundedINR)) }))
-				.filter((draw) => draw.amountINR > 0),
-		];
+		const draws = drawsToReturn(order, spent);
 		if (!draws.length) return;
 		const today = indianDay(now);
 		const at = now.toISOString();

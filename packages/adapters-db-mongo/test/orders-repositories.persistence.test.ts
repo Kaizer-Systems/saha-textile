@@ -125,6 +125,30 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect(next).not.toContain(`${P}legacyOld`);
 	});
 
+	it('finds a shopper’s own shop orders that wait for payment, newest first', async () => {
+		const mine = (key: string, over: Record<string, unknown> = {}) =>
+			order(key, {
+				channel: 'shop',
+				status: 'awaiting_payment',
+				buyer: { kind: 'person', customerId: `${P}asma`, name: 'Asma' },
+				...over,
+			});
+		await orders.create(mine('mineFirst'), null);
+		await orders.create(mine('mineSecond'), null);
+		await orders.create(mine('minePlaced', { status: 'placed' }), null);
+		await orders.create(mine('mineByStaff', { channel: 'admin' }), null);
+		await orders.create(mine('mineInReview'), null, undefined, { attention: ['paymentReview'] });
+		await OrderModel.collection.updateOne(
+			{ _id: `${P}mineFirst` as never },
+			{ $set: { createdAt: new Date('2001-01-01T00:00:00.000Z') } },
+		);
+		expect((await orders.listUnpaidOfShopper(`${P}asma`)).map((row) => row.id)).toEqual([
+			`${P}mineSecond`,
+			`${P}mineFirst`,
+		]);
+		expect(await orders.listUnpaidOfShopper(`${P}nobody`)).toEqual([]);
+	});
+
 	it('finds paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026)', async () => {
 		const card = (over: Record<string, unknown> = {}) => ({
 			lineId: 'line_gc',

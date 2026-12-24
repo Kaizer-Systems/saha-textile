@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
+
 import {
 	MongoAdminOrderRepository,
 	MongoOrderPaymentRepository,
 	MongoPaymentAttemptRepository,
 	MongoPaymentRequestRepository,
+	MongoRefundVoucherRepository,
 	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
 import { OrderSettings, type RefundVoucher } from '@saha-textile/contracts';
@@ -17,7 +20,10 @@ import {
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import type { OrderStock } from '../src/admin-orders/order-stock';
+import type { GiftCardsService } from '../src/gift-cards/gift-cards.service';
+import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
+import type { WalletService } from '../src/wallet/wallet.service';
 
 /** The bank's side of every payment attempt, shared by all API copies: what the gateway answers, and what it gave back. */
 export class Bank {
@@ -51,11 +57,13 @@ export class Bank {
 /**
  * The shop's payments as one copy of the API runs them: the real service and the real order steps over the one
  * database. The gateway is the `Bank`; receipts take plain numbers, and a refund voucher is asked of the bank at once.
+ * With `balances` the wallet and the gift cards pay too, and the refund vouchers are the real ones.
  */
 export function paymentsCopy(options: {
 	bank: Bank;
 	stock: Pick<OrderStock, 'release' | 'keepAgain' | 'unavailableLines'>;
 	coupons: Pick<CouponRepository, 'keepUse' | 'releaseUse'>;
+	balances?: { wallet: WalletService; giftCards: GiftCardsService };
 }): ShopPaymentsService {
 	const { bank } = options;
 	const orders = new MongoAdminOrderRepository();
@@ -87,20 +95,64 @@ export function paymentsCopy(options: {
 			auditRecord: {},
 		}),
 		fetchPaymentStatus: (query: PaymentStatusQuery) => bank.answer(query.attemptId),
+		refundPayment: async ({ refundReference }: { refundReference: string }) => {
+			bank.refunds.push(refundReference);
+			return { outcome: 'accepted' as const, refundReference, refusalReason: null };
+		},
 	};
+	const gateways = { inr: gateway, paypal: null };
 	const vouchers = new Map<string, Pick<RefundVoucher, 'id' | 'paymentId' | 'eventKey'>>();
-	let receipts = 0;
+	const numbers = {
+		issue: async () => `RV/26-27/${randomUUID()}`,
+		refundRegistration: async () => null,
+	};
+	const ledger = { ensureRoleLedger: async () => 'led_balance', post: async () => ({ id: 'jv_1' }) };
+	const { balances } = options;
+	const refundVouchers = balances
+		? new RefundVouchersService(
+				steps,
+				orders,
+				payments,
+				{ listForOrder: async () => [] } as never,
+				new MongoRefundVoucherRepository(),
+				{ list: async () => [] } as never,
+				gateways as never,
+				transactions,
+				numbers as never,
+				ledger as never,
+				{ append: async () => undefined } as never,
+				null,
+				balances.wallet,
+				null,
+				null,
+				balances.giftCards,
+			)
+		: {
+				automatic: async (_order: unknown, payment: { id: string }, refund: { reference: string }) => {
+					const made = {
+						id: `rfv_${refund.reference}`,
+						paymentId: payment.id,
+						eventKey: refundEvent.automatic(refund.reference),
+					};
+					vouchers.set(made.id, made);
+					return { ...made, status: 'approved' };
+				},
+				retry: async (id: string) => {
+					bank.refunds.push(id);
+					return { ...vouchers.get(id), status: 'refunded' };
+				},
+			};
 	return new ShopPaymentsService(
 		steps,
 		options.stock as never,
-		{ issue: async () => `RV/26-27/${String((receipts += 1)).padStart(6, '0')}` } as never,
+		numbers as never,
 		{} as never,
 		{ listForShop: async () => [{ code: 'INR' }] } as never,
 		{
 			payments: { ccavenue: { returnUrl: 'https://api.test/payments/ccavenue/return' } },
 			media: { shopOrigin: 'https://shop.test' },
 		} as never,
-		{ inr: gateway, paypal: null } as never,
+		gateways as never,
 		orders,
 		new MongoPaymentAttemptRepository(),
 		payments,
@@ -111,20 +163,12 @@ export function paymentsCopy(options: {
 		transactions,
 		null,
 		null,
-		{
-			automatic: async (_order: unknown, payment: { id: string }, refund: { reference: string }) => {
-				const made = {
-					id: `rfv_${refund.reference}`,
-					paymentId: payment.id,
-					eventKey: refundEvent.automatic(refund.reference),
-				};
-				vouchers.set(made.id, made);
-				return { ...made, status: 'approved' };
-			},
-			retry: async (id: string) => {
-				bank.refunds.push(id);
-				return { ...vouchers.get(id), status: 'refunded' };
-			},
-		} as never,
+		refundVouchers as never,
+		null,
+		balances?.wallet ?? null,
+		ledger as never,
+		null,
+		null,
+		balances?.giftCards ?? null,
 	);
 }

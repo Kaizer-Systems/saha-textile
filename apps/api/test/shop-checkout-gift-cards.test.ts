@@ -2,6 +2,7 @@ import { OrderSettings, type CheckoutPlace, type Order } from '@saha-textile/con
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import { payAsShown } from './pay-as-shown';
 
 /**
  * Gift cards at checkout (brief "Gift cards", 7 Dec 2026): cards in the bag never ship, take coupons or go on an invoice
@@ -145,6 +146,7 @@ function harness(options: Options = {}) {
 			reserve: async () => undefined,
 		} as never,
 		{
+			waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
 			spendWallet: async (_order: Order, share: { takesINR: number }) => ({
 				id: 'pay_w',
 				method: 'wallet',
@@ -247,7 +249,7 @@ describe('a gift card in the bag at checkout', () => {
 
 	it('places the order with the cards apart from its lines, counted in its money', async () => {
 		const made = harness({ lines: [goods, giftLine()] });
-		const handoff = await made.svc.place(place(), principal, 'en', NOW);
+		const handoff = await payAsShown(made.svc, place(), principal, 'en', NOW);
 		expect(handoff.handoff.kind).toBe('redirect');
 		const order = made.made[0] as Order;
 		expect(order.lines.map((l) => l.lineId)).toEqual(['l1']);
@@ -267,13 +269,13 @@ describe('a gift card in the bag at checkout', () => {
 		});
 		// A bag of goods alone keeps no gift card list.
 		const plain = harness();
-		await plain.svc.place(place(), principal, 'en', NOW);
+		await payAsShown(plain.svc, place(), principal, 'en', NOW);
 		expect(plain.made[0]).not.toHaveProperty('giftCards');
 	});
 
 	it('places a bag of gift cards alone, which has no shipping quote (found by the gift card browser test, 12 Dec)', async () => {
 		const alone = harness({ lines: [giftLine()] });
-		const handoff = await alone.svc.place(place(), principal, 'en', NOW);
+		const handoff = await payAsShown(alone.svc, place(), principal, 'en', NOW);
 		expect(handoff.handoff.kind).toBe('redirect');
 		const order = alone.made[0] as Order;
 		expect(order.lines).toEqual([]);
@@ -303,7 +305,8 @@ describe('the gift card balance at Pay', () => {
 		});
 		const quote = await made.svc.quote(request({ useGiftCards: true, useWallet: true }), principal, NOW);
 		expect(quote.wallet).toMatchObject({ takesINR: 500, toPay: 5_945 - 3_200 - 500 });
-		await made.svc.place(
+		await payAsShown(
+			made.svc,
 			place({
 				useGiftCards: true,
 				useWallet: true,
@@ -332,7 +335,8 @@ describe('the gift card balance at Pay', () => {
 			},
 			take: { payment: null, discounts: [{ lotId: 'lot_p', lotKind: 'promotional', amountINR: 200 }] },
 		});
-		await made.svc.place(
+		await payAsShown(
+			made.svc,
 			place({ useGiftCards: true, expected: { total: 5_945, walletTakes: 0, giftCardTakes: 200 } }),
 			principal,
 			'en',
@@ -342,34 +346,21 @@ describe('the gift card balance at Pay', () => {
 	});
 
 	it('refuses Pay when the gift card take moved since the screen showed it', async () => {
-		const made = harness({
-			plan: {
-				view: { balanceINR: 3_700, takesINR: 3_200, takes: 3_200, draws: [], blocked: null },
-				draws,
-				promoPaise: 0,
-			},
+		const planOf = (takesINR: number) => ({
+			view: { balanceINR: 3_700, takesINR, takes: takesINR, draws: [], blocked: null },
+			draws,
+			promoPaise: 0,
 		});
+		const options: Options = { plan: planOf(3_200) };
+		const made = harness(options);
+		const shown = await made.svc.quote(request({ useGiftCards: true }), principal, NOW);
+		options.plan = planOf(1_000);
 		await expect(
-			made.svc.place(
-				place({ useGiftCards: true, expected: { total: 5_945, walletTakes: 0, giftCardTakes: 1_000 } }),
-				principal,
-				'en',
-				NOW,
-			),
+			made.svc.place(place({ useGiftCards: true, seen: shown.seen }), principal, 'en', NOW),
 		).rejects.toMatchObject({
 			response: { issues: [expect.objectContaining({ code: 'checkout_amount_changed' })] },
 		});
-		// An older screen sent no gift card figure: read as nothing taken.
-		await expect(
-			made.svc.place(
-				place({ useGiftCards: true, expected: { total: 5_945, walletTakes: 0 } }),
-				principal,
-				'en',
-				NOW,
-			),
-		).rejects.toMatchObject({
-			response: { issues: [expect.objectContaining({ code: 'checkout_amount_changed' })] },
-		});
+		expect(made.made).toEqual([]);
 	});
 
 	it('needs no gateway when the balances pay it all, and places it at once', async () => {
@@ -385,7 +376,8 @@ describe('the gift card balance at Pay', () => {
 		});
 		const quote = await covered.svc.quote(request({ useGiftCards: true }), principal, NOW);
 		expect(quote.payBlocked).toBeNull();
-		const handoff = await covered.svc.place(
+		const handoff = await payAsShown(
+			covered.svc,
 			place({ useGiftCards: true, expected: { total: 5_945, walletTakes: 0, giftCardTakes: 5_945 } }),
 			principal,
 			'en',

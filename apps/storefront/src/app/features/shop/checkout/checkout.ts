@@ -88,8 +88,9 @@ export function refusalParams<Value extends string | number = number>(error: unk
 	return payload?.issues?.[0]?.params ?? {};
 }
 
-/** Pay's refusals that name another order of the shopper, which has the piece or the coupon this checkout needs. */
+/** Pay's refusals that name another order of the shopper, which has what this checkout needs: a piece, a coupon, a balance. */
 const OWN_ORDER_REFUSALS = new Set([
+	'balance_order_being_paid',
 	'coupon_on_waiting_order',
 	'coupon_order_being_paid',
 	'piece_on_waiting_order',
@@ -106,6 +107,15 @@ const QUOTE_REFUSALS: Readonly<Record<string, string>> = {
 /** The server's answer to what was asked: asking the same again gets the same. Anything else may work a moment later. */
 const isRefused = (error: unknown): boolean =>
 	error instanceof HttpErrorResponse && [400, 404, 409, 422].includes(error.status);
+
+/**
+ * Pay got no answer: the connection or the server failed on the way. The order may even be placed (a balance that pays it
+ * all needs no bank), so the page doesn't say what it can't know. A bank page that could not be opened is an answer.
+ */
+const isUnanswered = (error: unknown): boolean =>
+	!(error instanceof HttpErrorResponse) ||
+	error.status === 0 ||
+	(error.status >= 500 && refusalCode(error) !== 'payment_not_started');
 
 /**
  * Why Pay is off: the quote's own reason, a line with fewer left than asked once Pay was refused for it
@@ -439,11 +449,14 @@ export class Checkout {
 		return null;
 	});
 	/** The line above Pay: what Pay was refused for, why there is no price, or a payment that didn't start or go through. */
-	readonly payProblem = computed<string | null>(
-		() =>
-			this.refusal()?.words ??
-			(this.quote.isError() ? this.transloco.translate(this.quoteProblem()) : this.error()),
-	);
+	readonly payProblem = computed<string | null>(() => {
+		const refused = this.refusal()?.words;
+		if (refused) return refused;
+		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem());
+		const failed = this.error();
+		// Pay takes a balance's share before the bank's page opens. It stays the shopper's until the rest is paid.
+		return failed && this.balancesUsed() ? `${failed} ${this.transloco.translate('chk_balance_yours')}` : failed;
+	});
 	readonly freeDelivery = computed(() => this.q()?.coupons.find((row) => row.kind === 'freeDelivery') ?? null);
 	readonly goodsCoupons = computed(() => (this.q()?.coupons ?? []).filter((row) => row.kind !== 'freeDelivery'));
 	/**
@@ -737,7 +750,13 @@ export class Checkout {
 			followHandoff(handoff.handoff, this.doc);
 		} catch (error) {
 			const code = refusalCode(error, '');
-			if (!isRefused(error)) this.error.set(this.transloco.translate('chk_pay_failed'));
+			if (isUnanswered(error))
+				this.refused.set({
+					checkout: this.checkout(),
+					words: this.transloco.translate('chk_no_answer'),
+					off: false,
+				});
+			else if (!isRefused(error)) this.error.set(this.transloco.translate('chk_pay_failed'));
 			// The server's own check of the business details (its GST State against the billing address) says so beside
 			// them, in the shopper's words, not as a failed payment (review A7).
 			else if (code.startsWith('buyer_')) this.buyerRefused.set({ buyer, billing });
@@ -765,7 +784,7 @@ export class Checkout {
 				off,
 			});
 		if (OWN_ORDER_REFUSALS.has(code)) {
-			// Another order of the shopper has the piece or the coupon, and is paid, may be, or waits for payment.
+			// Another order of the shopper has the piece, the coupon or the balance, and is paid, may be, or waits for payment.
 			const { coupon, orderNumber } = refusalParams<string>(error);
 			return say(`chk_${code}`, { code: coupon, order: orderNumber });
 		}

@@ -21,6 +21,8 @@ import type { CartLinesService } from '../src/cart/cart-lines.service';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
 import type { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
+import type { GiftCardsService } from '../src/gift-cards/gift-cards.service';
+import type { WalletService } from '../src/wallet/wallet.service';
 
 /**
  * The shop's checkout as one copy of the API runs it, for the suites that race it: the real service over the real order
@@ -111,6 +113,8 @@ export function checkoutCopy(
 		cart?: Pick<CartLinesService, 'current'>;
 		/** The real payments; left out, a payment only starts, and an order with nothing due is placed. */
 		payments?: ShopPaymentsService;
+		/** The shopper's wallet and gift card balance; left out, they have neither. */
+		balances?: { wallet: WalletService; giftCards: GiftCardsService };
 	},
 ): ShopCheckoutService {
 	return new ShopCheckoutService(
@@ -201,6 +205,7 @@ export function checkoutCopy(
 				kind: 'beingPaid',
 				order: await new MongoAdminOrderRepository().findById(orderId),
 			}),
+			waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
 			start: async () => {
 				options.onStart();
 				return { handoff: { kind: 'redirect', url: 'https://gateway.test/pay' } };
@@ -235,5 +240,9 @@ export function checkoutCopy(
 			['paypal', {}],
 		]) as never,
 		new MongoTransactionManager(),
+		options.balances?.wallet ?? null,
+		null,
+		null,
+		options.balances?.giftCards ?? null,
 	);
 }

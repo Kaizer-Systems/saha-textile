@@ -9,6 +9,7 @@ import {
 	cardStatus,
 	drawLots,
 	drawOrder,
+	drawsToReturn,
 	expiringSoon,
 	giftCardEntryKey,
 	giftCardLapsePosting,
@@ -21,6 +22,7 @@ import {
 	GIFT_CARD_LEDGERS,
 	lapsesByDay,
 	lapsing,
+	lotsWithReturned,
 	matchesFilter,
 	orderGiftCardsINR,
 	paymentDraws,
@@ -159,6 +161,42 @@ describe('spending: soonest expiry first, then the oldest', () => {
 		expect(spreadDiscount([{ lineId: 'a', netPaise: 500 }], 1_000).get('a')).toBe(500);
 		expect(spreadDiscount([], 100).size).toBe(0);
 		expect(spreadDiscount([{ lineId: 'a', netPaise: 500 }], 0).size).toBe(0);
+	});
+});
+
+describe('an order never paid gives its gift card money back to its lots', () => {
+	const drawn = (over: Partial<GiftCardDraw> = {}): GiftCardDraw => ({
+		lotId: 'lot_1',
+		cardId: 'gc_1',
+		last4: '4242',
+		lotKind: 'loaded',
+		amountINR: 1_500,
+		expiresOn: '2027-01-10',
+		refundedINR: 0,
+		...over,
+	});
+	const promo = drawn({ lotId: 'lot_promo', lotKind: 'promotional', amountINR: 500 });
+
+	it('what its received gift card payments drew, and what is left of the promotional money off its price', () => {
+		expect(
+			drawsToReturn({ giftCardDiscounts: [promo, { ...promo, lotId: 'lot_back', refundedINR: 500 }] }, [
+				{ method: 'giftCard', state: 'received', giftCardDraws: [drawn()] },
+				{ method: 'giftCard', state: 'void', giftCardDraws: [drawn({ lotId: 'lot_void' })] },
+				{ method: 'wallet', state: 'received' },
+			]),
+		).toEqual([drawn(), promo]);
+		expect(drawsToReturn({ giftCardDiscounts: [{ ...promo, refundedINR: 200 }] }, [])).toMatchObject([
+			{ lotId: 'lot_promo', amountINR: 300 },
+		]);
+		// An older order without draws or discounts gives nothing back.
+		expect(drawsToReturn({}, [{ method: 'giftCard', state: 'received' }])).toEqual([]);
+	});
+
+	it('its lots stand as they did before it, to the paisa', () => {
+		const lots = [lot({ leftINR: 0.1 }), lot({ id: 'lot_2', leftINR: 700 })];
+		const back = lotsWithReturned(lots, [drawn({ amountINR: 0.2 }), drawn({ amountINR: 100 })]);
+		expect(back.map((row) => row.leftINR)).toEqual([100.3, 700]);
+		expect(lots[0]?.leftINR).toBe(0.1);
 	});
 });
 

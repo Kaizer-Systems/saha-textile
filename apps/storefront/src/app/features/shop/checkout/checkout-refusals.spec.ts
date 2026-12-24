@@ -17,8 +17,8 @@ import { Checkout } from './checkout';
 
 /**
  * What the page does when Pay is refused, on its real template: it reads the bag and the price again, the reason shows on
- * the line or the block it belongs to, and Pay is off until it is dealt with. "Please try again" is only for a failure
- * to reach the server or the gateway.
+ * the line or the block it belongs to, and Pay is off until it is dealt with. "Please try again" is only for a payment that
+ * could not start. With no answer the page says so. A balance that pays part of the order is said to be still theirs.
  */
 
 const quoteData = signal<unknown>(undefined);
@@ -301,6 +301,7 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 		['coupon_order_being_paid', 'chk_coupon_order_being_paid PUJA500 ST-1'],
 		['piece_on_waiting_order', 'chk_piece_on_waiting_order ST-1'],
 		['piece_order_being_paid', 'chk_piece_order_being_paid ST-1'],
+		['balance_order_being_paid', 'chk_balance_order_being_paid ST-1'],
 	])('the shopper’s other order has it (%s): that order is named', async (code, above) => {
 		const params = { orderNumber: 'ST-1', ...(code.startsWith('coupon') ? { coupon: 'PUJA500' } : {}) };
 		const { page, seen } = render(failed(409, code, params));
@@ -310,8 +311,7 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 	});
 
 	it.each([
-		['the network', new HttpErrorResponse({ status: 0 }), 0],
-		['the gateway', failed(502, 'payment_not_started'), 0],
+		['the gateway', failed(503, 'payment_not_started'), 0],
 		['too many requests', failed(429), 0],
 		['a refusal with nothing wrong when read again', failed(409, 'order_not_payable'), 1],
 	])('says "please try again" only when trying again can work: %s', async (_what, error, reads) => {
@@ -320,6 +320,38 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 		expect(seen()).toEqual({ pay: PAY, on: true, above: 'chk_pay_failed', marks: [] });
 		expect(refetchQuote).toHaveBeenCalledTimes(reads);
 		expect(page.busy()).toBe(false);
+	});
+
+	it.each([
+		['the connection', new HttpErrorResponse({ status: 0 })],
+		['the server', new HttpErrorResponse({ status: 502 })],
+	])('says no answer came, not that nothing happened, when %s fails', async (_what, error) => {
+		const { page, seen } = render(error);
+		await page.pay();
+		expect(seen()).toEqual({ pay: PAY, on: true, above: 'chk_no_answer', marks: [] });
+		expect(page.busy()).toBe(false);
+	});
+
+	it('says what a balance pays is still theirs when the rest did not go through', async () => {
+		quoteData.set(
+			quote({
+				wallet: {
+					balanceINR: 400,
+					takesINR: 400,
+					takes: 400,
+					toPay: 20_000,
+					inrPerUnit: null,
+					heldINR: 0,
+					holds: [],
+				},
+			}),
+		);
+		const { page, seen } = render(failed(503, 'payment_not_started'));
+		await page.pay();
+		expect(seen().above).toBe('chk_pay_failed chk_balance_yours');
+		// Unticked, the balance has no part in it.
+		page.useWallet.set(false);
+		expect(seen().above).toBe('chk_pay_failed');
 	});
 
 	it('says the total couldn’t be worked out when the page can’t read it again, and leaves Pay on', async () => {

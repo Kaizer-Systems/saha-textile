@@ -369,11 +369,11 @@ describe('Shop checkout: choices, queries and actions', () => {
 			expect(page.error()).toBeNull();
 		});
 
-		it('says the payment could not start when placing fails', async () => {
+		it('says no answer came when placing fails on the way', async () => {
 			const { page } = render({ gateway: { place: () => throwError(() => new Error('down')) } });
 			quoteData.set(quote());
 			await page.pay();
-			expect(page.error()).toBe('chk_pay_failed');
+			expect(page.payProblem()).toBe('chk_no_answer');
 			expect(page.busy()).toBe(false);
 			expect(followHandoff).not.toHaveBeenCalled();
 		});

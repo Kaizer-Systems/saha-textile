@@ -78,7 +78,7 @@ and shows **Paid** and **Still to pay**, with a sentence that says why. While a 
 adds that the link went by email and SMS, or by email alone for a £ or $ link, and a **Pay** button (for example
 **Pay ₹150**) opens the request's pay page (see [Routing and rendering](./routing-and-rendering.md#pay-links)).
 
-An order that was never paid and was cancelled shows **Cancelled because it wasn’t paid. Nothing was charged.**
+An order that was never paid and was cancelled shows **Cancelled because it wasn’t paid. Nothing was taken from your card or bank.**
 
 ### Gift cards on an order
 

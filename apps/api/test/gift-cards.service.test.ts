@@ -385,7 +385,14 @@ async function holding() {
 describe('the gift card balance at checkout', () => {
 	it('offers nothing without a balance, and switches off with a gift card in the bag', async () => {
 		const made = giftCardHarness();
-		const plan = { duePaise: 500_000, goodsPaise: 500_000, giftCardInBag: false, use: true, inrPerUnit: null };
+		const plan = {
+			duePaise: 500_000,
+			goodsPaise: 500_000,
+			giftCardInBag: false,
+			use: true,
+			inrPerUnit: null,
+			waiting: [],
+		};
 		expect(await made.service.plan('cus_9', plan, (n) => n, NOW)).toEqual({ view: null, draws: [], promoPaise: 0 });
 		const { made: held } = await holding();
 		const off = await held.service.plan('cus_1', { ...plan, giftCardInBag: true }, (n) => n, NOW);
@@ -398,7 +405,7 @@ describe('the gift card balance at checkout', () => {
 		const { made, card } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: 0.0118 },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: 0.0118, waiting: [] },
 			(n) => n * 0.0118,
 			NOW,
 		);
@@ -439,7 +446,7 @@ describe('the gift card balance at checkout', () => {
 			(
 				await made.service.plan(
 					'cus_1',
-					{ duePaise: 1, goodsPaise: 1, giftCardInBag: false, use: true, inrPerUnit: null },
+					{ duePaise: 1, goodsPaise: 1, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 					(n) => n,
 					NOW,
 				)
@@ -453,7 +460,7 @@ describe('the gift card balance at checkout', () => {
 		);
 		const orphan = await drift.made.service.plan(
 			'cus_1',
-			{ duePaise: 1_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 1_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -464,7 +471,7 @@ describe('the gift card balance at checkout', () => {
 		const { made } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -506,7 +513,7 @@ describe('the gift card balance at checkout', () => {
 		).toEqual({ payment: null, discounts: [] });
 		const promoOnly = await made.service.plan(
 			'cus_1',
-			{ duePaise: 10_000, goodsPaise: 10_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 10_000, goodsPaise: 10_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			new Date('2027-01-11T05:00:00.000Z'),
 		);
@@ -520,7 +527,7 @@ describe('the gift card balance at checkout', () => {
 		const { made } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -550,7 +557,7 @@ describe('the gift card balance at checkout', () => {
 		const anonymous = await holding();
 		const plan2 = await anonymous.made.service.plan(
 			'cus_1',
-			{ duePaise: 100, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 100, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -1031,7 +1038,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		const { made } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -1063,7 +1070,7 @@ describe('the shopper’s account', () => {
 		const { made, card, promo } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 270_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 270_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);

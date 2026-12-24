@@ -62,7 +62,17 @@
 							<small class="text-danger d-block">
 								{{ 'ntpl_stopped_at_limit' | transloco: { date: day(row.stoppedAtLimitAt) } }}
 							</small>
-							}
+							@if (row.category === 'transactional') {
+							<small class="text-muted d-block">{{ 'ntpl_security_still_goes' | transloco }}</small>
+							<button
+								type="button"
+								class="btn btn-sm btn-outline-primary mt-1"
+								[id]="'plan_stop_all_' + row.id"
+								(click)="toggleEnabled(row, false)"
+							>
+								{{ 'ntpl_stop_security_too' | transloco }}
+							</button>
+							} }
 						</td>
 						<td>{{ row.usedThisPeriod }}</td>
 						<td>

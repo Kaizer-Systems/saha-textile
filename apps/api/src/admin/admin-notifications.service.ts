@@ -105,8 +105,9 @@ export class AdminNotificationsService {
 	/**
 	 * What a person changed on one channel and category, and only that: the count a send may be adding to at the same
 	 * moment is never written back (NB-15). A new period starts its count's next start from today; turning a channel on
-	 * takes off the mark its limit left. One still used up and set to turn off at its limit is not turned on: it would
-	 * be turned off again within the minute.
+	 * or off takes off the mark its limit left, so a channel a person turned off carries nothing at all, security
+	 * messages included (one its limit turned off still carries those). One still used up and set to turn off at its
+	 * limit is not turned on: it would be turned off again within the minute.
 	 */
 	async toggle(
 		actorUserId: string,
@@ -128,7 +129,7 @@ export class AdminNotificationsService {
 			);
 		const choices: Partial<NotificationPlanChoices> = {
 			...definedOf(chosen),
-			...(body.enabled ? { stoppedAtLimitAt: null } : {}),
+			...(body.enabled === undefined ? {} : { stoppedAtLimitAt: null }),
 			...(body.planPeriod && body.planPeriod !== existing.planPeriod
 				? { periodResetAt: planPeriodAfter(body.planPeriod, now).toISOString() }
 				: {}),
@@ -140,6 +141,7 @@ export class AdminNotificationsService {
 				{ field: 'channel', after: saved.channel },
 				{ field: 'category', after: saved.category },
 				{ field: 'enabled', before: existing.enabled, after: saved.enabled },
+				{ field: 'stoppedAtLimitAt', before: existing.stoppedAtLimitAt, after: saved.stoppedAtLimitAt },
 				{ field: 'planLimit', before: existing.planLimit, after: saved.planLimit },
 				{ field: 'planPeriod', before: existing.planPeriod, after: saved.planPeriod },
 				{ field: 'autoDisableAtLimit', before: existing.autoDisableAtLimit, after: saved.autoDisableAtLimit },

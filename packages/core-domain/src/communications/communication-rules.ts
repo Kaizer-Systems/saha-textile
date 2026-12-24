@@ -72,6 +72,15 @@ export function communicationGroupForTemplate(
 	return uses.find((row) => row.key === key)?.group ?? 'account';
 }
 
+/**
+ * Whether a sent template is a security message (contracts `CommunicationUse.purpose`): a used-up plan never holds it.
+ * A template that belongs to no approved message is not one.
+ */
+export function isSecurityTemplate(templateKey: string, uses: readonly CommunicationUse[]): boolean {
+	const key = communicationUseForTemplate(templateKey);
+	return uses.some((row) => row.key === key && row.purpose === 'security');
+}
+
 export const isCommunicationCodeUse = (use: string): boolean => CODE_USES.has(use);
 
 /**

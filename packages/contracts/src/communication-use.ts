@@ -31,9 +31,18 @@ export interface CommunicationCell {
 	reasonKey?: string;
 }
 
+/**
+ * What a message is for. `security`: signing in, proving a new address, a password reset, an invitation: without it
+ * someone is locked out. It is counted in the month's plan like any other, but a used-up plan never holds it and the
+ * plan's own turn-off never applies to it; only a person switching it or its channel off does. `business`: every
+ * other message, which waits while the plan is used up.
+ */
+export type CommunicationPurpose = 'security' | 'business';
+
 export interface CommunicationUse {
 	key: string;
 	group: CommunicationGroup;
+	purpose: CommunicationPurpose;
 	cells: Record<CommunicationChannel, CommunicationCell>;
 }
 
@@ -50,15 +59,16 @@ const unavailable = (reasonKey: string): CommunicationCell => ({
 const all = (): Record<CommunicationChannel, CommunicationCell> => ({ email: ON, sms: ON, whatsapp: ON });
 
 export const COMMUNICATION_USES: readonly CommunicationUse[] = [
-	{ key: 'signup_code', group: 'account', cells: all() },
-	{ key: 'signin_code', group: 'account', cells: all() },
-	{ key: 'step_up_code', group: 'account', cells: all() },
-	{ key: 'new_contact_code', group: 'account', cells: all() },
-	{ key: 'contact_change_warning', group: 'account', cells: all() },
-	{ key: 'account_activation', group: 'account', cells: all() },
+	{ key: 'signup_code', group: 'account', purpose: 'security', cells: all() },
+	{ key: 'signin_code', group: 'account', purpose: 'security', cells: all() },
+	{ key: 'step_up_code', group: 'account', purpose: 'security', cells: all() },
+	{ key: 'new_contact_code', group: 'account', purpose: 'security', cells: all() },
+	{ key: 'contact_change_warning', group: 'account', purpose: 'security', cells: all() },
+	{ key: 'account_activation', group: 'account', purpose: 'security', cells: all() },
 	{
 		key: 'password_reset',
 		group: 'account',
+		purpose: 'security',
 		cells: {
 			email: ON,
 			sms: warning('comm_reason_phone_has_code'),
@@ -68,6 +78,7 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{
 		key: 'email_verification',
 		group: 'account',
+		purpose: 'security',
 		cells: {
 			email: ON,
 			sms: danger('comm_reason_email_proof'),
@@ -77,35 +88,38 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{
 		key: 'staff_invitation',
 		group: 'account',
+		purpose: 'security',
 		cells: {
 			email: ON,
 			sms: danger('comm_reason_staff_email_proof'),
 			whatsapp: danger('comm_reason_staff_email_proof'),
 		},
 	},
-	{ key: 'order_confirmed', group: 'orders', cells: all() },
+	{ key: 'order_confirmed', group: 'orders', purpose: 'business', cells: all() },
 	{
 		key: 'payment_failed',
 		group: 'orders',
+		purpose: 'business',
 		cells: { email: ON, sms: warning('comm_reason_payment_link_texts'), whatsapp: ON },
 	},
 	// Owner, 2026-11-17 (orders round OD1/OD2): a piece owed on backorder, and a payment that
 	// arrived after the piece sold out, which refunds the whole order.
-	{ key: 'order_on_backorder', group: 'orders', cells: all() },
-	{ key: 'order_refunded_sold_out', group: 'orders', cells: all() },
+	{ key: 'order_on_backorder', group: 'orders', purpose: 'business', cells: all() },
+	{ key: 'order_refunded_sold_out', group: 'orders', purpose: 'business', cells: all() },
 	// Orders and checkout brief (approved 2026-11-20): our own message about a payment request (sent
 	// only when staff press Send as SMS / Send as email) and the receipt for a payment recorded later.
-	{ key: 'payment_request', group: 'orders', cells: all() },
-	{ key: 'payment_receipt', group: 'orders', cells: all() },
-	{ key: 'order_shipped', group: 'orders', cells: all() },
-	{ key: 'order_delivered', group: 'orders', cells: all() },
-	{ key: 'order_cancelled', group: 'orders', cells: all() },
-	{ key: 'refund_processed', group: 'orders', cells: all() },
+	{ key: 'payment_request', group: 'orders', purpose: 'business', cells: all() },
+	{ key: 'payment_receipt', group: 'orders', purpose: 'business', cells: all() },
+	{ key: 'order_shipped', group: 'orders', purpose: 'business', cells: all() },
+	{ key: 'order_delivered', group: 'orders', purpose: 'business', cells: all() },
+	{ key: 'order_cancelled', group: 'orders', purpose: 'business', cells: all() },
+	{ key: 'refund_processed', group: 'orders', purpose: 'business', cells: all() },
 	// "Send tax invoice" on an order. Its email starts off: MSG91 is still approving version 1.1 of the template, which
 	// words an invoice on credit (what is due, and by when); version 1.0 knows nothing of either. Switched on once it is.
 	{
 		key: 'tax_invoice',
 		group: 'orders',
+		purpose: 'business',
 		cells: {
 			email: { available: true, on: false, risk: 'none' },
 			sms: warning('comm_reason_sms_no_file'),
@@ -117,6 +131,7 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{
 		key: 'payment_reminder',
 		group: 'orders',
+		purpose: 'business',
 		cells: {
 			email: { available: true, on: false, risk: 'none' },
 			sms: unavailable('comm_reason_payment_reminder_email_only'),
@@ -126,6 +141,7 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{
 		key: 'question_answered',
 		group: 'shop',
+		purpose: 'business',
 		cells: {
 			email: ON,
 			sms: warning('comm_reason_not_urgent_cost'),
@@ -135,6 +151,7 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{
 		key: 'back_in_stock',
 		group: 'shop',
+		purpose: 'business',
 		cells: {
 			email: ON,
 			sms: warning('comm_reason_sms_promotional_route'),
@@ -144,6 +161,7 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{
 		key: 'sale_launch_announcement',
 		group: 'marketing',
+		purpose: 'business',
 		cells: {
 			email: ON,
 			sms: warning('comm_reason_promotional_sms'),
@@ -153,6 +171,7 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{
 		key: 'newsletter',
 		group: 'marketing',
+		purpose: 'business',
 		cells: {
 			email: ON,
 			sms: unavailable('comm_reason_newsletter_email_only'),

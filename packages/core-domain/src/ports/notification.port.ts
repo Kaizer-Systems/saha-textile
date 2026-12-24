@@ -79,7 +79,9 @@ export interface NotificationResult {
  *     returns `suppressed_channel_disabled`;
  *   - marketing sends require consent and an approved template, else
  *     `suppressed_no_consent`;
- *   - a reached plan limit returns `suppressed_plan_limit` rather than spending;
+ *   - a reached plan limit returns `suppressed_plan_limit` rather than spending, except for a security message
+ *     (contracts `CommunicationUse.purpose`): it is counted but never held by a limit, nor by a channel the limit
+ *     turned off; only a person switching the channel or the message off stops it;
  *   - every attempt writes an outbox row with a hashed destination;
  *   - OTP codes are never logged, and neither are attachments.
  *

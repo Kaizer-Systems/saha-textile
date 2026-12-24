@@ -11,7 +11,12 @@ const BACK_IN_STOCK: NotificationKind = { channel: 'email', category: 'transacti
  * check only reads. The consent records are never read by the check, so they are left out.
  */
 const build = (options: {
-	settings?: { enabled?: boolean; planLimit: number | null; usedThisPeriod: number } | null;
+	settings?: {
+		enabled?: boolean;
+		planLimit: number | null;
+		usedThisPeriod: number;
+		stoppedAtLimitAt?: string | null;
+	} | null;
 	/** Settings › Communications; undefined builds the adapter without a gate. */
 	allows?: boolean;
 	template?: Partial<NotificationTemplate> | null;
@@ -82,6 +87,22 @@ describe('whether a kind of message may go now (stoppedNow)', () => {
 			build({ settings: { planLimit: null, usedThisPeriod: 500 } }).adapter.stoppedNow(BACK_IN_STOCK),
 		).resolves.toBeNull();
 		await expect(build({ settings: null }).adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBeNull();
+	});
+
+	it('never holds a security message at a used-up limit or a channel its limit turned off, only at a person’s switch', async () => {
+		const code: NotificationKind = { ...BACK_IN_STOCK, templateKey: 'otp_login' };
+		const stopped = '2026-12-24T06:00:00.000Z';
+		const usedUp = { planLimit: 10, usedThisPeriod: 10 };
+		const template = { key: 'otp_login', status: 'approved' as const };
+		await expect(build({ settings: usedUp, template }).adapter.stoppedNow(code)).resolves.toBeNull();
+		const offByLimit = build({ settings: { ...usedUp, enabled: false, stoppedAtLimitAt: stopped }, template });
+		await expect(offByLimit.adapter.stoppedNow(code)).resolves.toBeNull();
+		await expect(offByLimit.adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBe('suppressed_channel_disabled');
+		const offByPerson = build({ settings: { ...usedUp, enabled: false, stoppedAtLimitAt: null }, template });
+		await expect(offByPerson.adapter.stoppedNow(code)).resolves.toBe('suppressed_channel_disabled');
+		await expect(build({ settings: usedUp, allows: false }).adapter.stoppedNow(code)).resolves.toBe(
+			'suppressed_use_disabled',
+		);
 	});
 
 	it('says the template is disabled, and leaves a missing template for the send to fail', async () => {

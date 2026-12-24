@@ -1,6 +1,8 @@
 import {
 	AuditLogModel,
+	MessageOutboxModel,
 	MongoAuditLogRepository,
+	MongoMessageOutboxRepository,
 	MongoNotificationSettingsRepository,
 	MongoTransactionManager,
 	NotificationChannelSettingsModel,
@@ -9,7 +11,8 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { NotificationChannelSettings } from '@saha-textile/contracts';
+import { Msg91NotificationAdapter } from '@saha-textile/adapters-notifications-msg91';
+import { NotificationChannelSettings, NotificationTemplate } from '@saha-textile/contracts';
 import { planPeriodAfter } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -115,5 +118,99 @@ describe.runIf(hasMongoEnv())('two rounds at once', () => {
 		await settings.upsertSettings(plan({ usedThisPeriod: 40, periodResetAt: null }));
 		await raceAtOnce(2, () => copy().run(new Date('2026-12-24T06:00:00.000Z')));
 		expect(await read()).toMatchObject({ usedThisPeriod: 40, periodResetAt: due });
+	});
+
+	describe('a sign-in code at a used-up limit', () => {
+		const reachedMsg91: string[] = [];
+		/** One API copy's sender: the real plan and outbox, MSG91's answer in place of the network. */
+		const sender = () =>
+			new Msg91NotificationAdapter({
+				config: { authKey: 'test-key', emailFromFor: () => 'no-reply@example.test' },
+				settings: new MongoNotificationSettingsRepository(),
+				templates: {
+					findByKey: async (key, channel) =>
+						NotificationTemplate.parse({
+							id: `ntpl_${key}`,
+							key,
+							channel,
+							category: 'transactional',
+							name: key,
+							msg91SmsTemplateId: `sms_${key}`,
+							status: 'approved',
+							createdAt: due,
+							updatedAt: due,
+						}),
+					list: async () => [],
+					upsert: async (template) => template,
+				},
+				outbox: new MongoMessageOutboxRepository(),
+				offers: { findByCustomer: async () => null, findByGuestEmail: async () => null },
+				fetchImpl: async (_url, init) => {
+					reachedMsg91.push(String(init?.body));
+					return new Response(JSON.stringify({ type: 'success', message: 'msg91-id' }), { status: 200 });
+				},
+			});
+		const send = (templateKey: string, to: string) =>
+			sender().send({
+				channel: 'sms',
+				category: 'transactional',
+				templateKey,
+				destination: to,
+				variables: { code: '000000' },
+				idempotencyKey: `${templateKey}:${to}`,
+			});
+		const transactional = () => settings.findSettings('sms', 'transactional');
+		const usedUp = (over: Partial<NotificationChannelSettings> = {}) =>
+			plan({
+				id: 'ncs_sms_transactional',
+				category: 'transactional',
+				planLimit: 5,
+				usedThisPeriod: 5,
+				periodResetAt: '2027-01-31T18:30:00.000Z',
+				autoDisableAtLimit: true,
+				...over,
+			});
+
+		beforeEach(async () => {
+			reachedMsg91.length = 0;
+			await MessageOutboxModel.deleteMany({});
+			await settings.upsertSettings(usedUp());
+		});
+
+		it('goes out from both copies, before and after the limit turns the channel off, and is counted', async () => {
+			const statuses = async (templateKey: string, people: string[]) => {
+				const sent = await raceAtOnce(people.length, (n) => send(templateKey, people[n] as string));
+				return sent.map((one) => (one.ok ? one.value.status : 'threw'));
+			};
+			expect(await statuses('otp_login', ['919000000001', '919000000002'])).toEqual(['sent', 'sent']);
+			expect((await send('order_shipped', '919000000003')).status).toBe('suppressed_plan_limit');
+
+			await raceAtOnce(2, () => copy().run(now));
+			expect(await transactional()).toMatchObject({ enabled: false, stoppedAtLimitAt: now.toISOString() });
+			for (const templateKey of ['otp_login', 'otp_step_up', 'password_reset', 'admin_invite'])
+				expect(await statuses(templateKey, ['919000000004', '919000000005'])).toEqual(['sent', 'sent']);
+			expect((await send('order_shipped', '919000000006')).status).toBe('suppressed_channel_disabled');
+
+			// Ten security messages reached MSG91 and all ten are counted on top of the five; no order message did.
+			expect(reachedMsg91).toHaveLength(10);
+			expect(await transactional()).toMatchObject({ usedThisPeriod: 15, enabled: false });
+		});
+
+		it('is sent once when both copies send the same one', async () => {
+			const both = await raceAtOnce(2, () => send('otp_login', '919000000007'));
+			expect(both.every((one) => one.ok)).toBe(true);
+			expect(reachedMsg91).toHaveLength(1);
+			expect(await transactional()).toMatchObject({ usedThisPeriod: 6 });
+		});
+
+		it('stops only when a person turns the channel off, also one its limit had turned off already', async () => {
+			await copy().run(now);
+			await settings.saveChoices(
+				{ channel: 'sms', category: 'transactional' },
+				{ enabled: false, stoppedAtLimitAt: null },
+			);
+			expect((await send('otp_login', '919000000008')).status).toBe('suppressed_channel_disabled');
+			expect(reachedMsg91).toHaveLength(0);
+		});
 	});
 });

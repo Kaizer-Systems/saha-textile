@@ -7,7 +7,9 @@ import type {
 	NotificationChannelSettings,
 	NotificationTemplate,
 } from '@saha-textile/contracts';
+import { COMMUNICATION_USES } from '@saha-textile/contracts';
 import {
+	isSecurityTemplate,
 	offerAllowedTo,
 	type CommunicationSendGate,
 	type MarketingConsentRepository,
@@ -98,23 +100,32 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 
 	/**
 	 * Whether a kind of message would be tried now, by the checks `send` makes before MSG91 and in its order, reading
-	 * only: the two switches, a place left in the period's plan (what `reserveUsage` would take), the template set to
-	 * disabled. Consent and files depend on the one message, so `send` keeps them. A missing template or ID is a fault
+	 * only: the two switches, a place left in the period's plan (what `reserveUsage` would take; a security message
+	 * needs none), the template set to disabled. Consent and files depend on the one message, so `send` keeps them. A missing template or ID is a fault
 	 * `send` records as failed, not a switch, so it is not a stop.
 	 */
 	async stoppedNow(kind: NotificationKind): Promise<NotificationStop | null> {
 		const off = await this.switchedOff(kind);
 		if (off) return off;
-		if (!planHasRoom(await this.settings.findSettings(kind.channel, kind.category))) return 'suppressed_plan_limit';
+		const held =
+			!isSecurityTemplate(kind.templateKey, COMMUNICATION_USES) &&
+			!planHasRoom(await this.settings.findSettings(kind.channel, kind.category));
+		if (held) return 'suppressed_plan_limit';
 		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
 		return template && templateDisabled(template) ? 'template_disabled' : null;
 	}
 
-	/** The channel's kill switch for the category wins; then the message's own switch on Settings › Communications. */
+	/**
+	 * The channel's kill switch for the category wins; then the message's own switch on Settings › Communications. A
+	 * channel its limit turned off still carries security messages: only a person's switch stops them.
+	 */
 	private async switchedOff(
 		kind: NotificationKind,
 	): Promise<'suppressed_channel_disabled' | 'suppressed_use_disabled' | null> {
-		if (!(await this.isChannelEnabled(kind.channel, kind.category))) return 'suppressed_channel_disabled';
+		const settings = await this.settings.findSettings(kind.channel, kind.category);
+		const passesLimit = !!settings?.stoppedAtLimitAt && isSecurityTemplate(kind.templateKey, COMMUNICATION_USES);
+		// A missing row is an open channel (before the admin's rows are seeded).
+		if (settings?.enabled === false && !passesLimit) return 'suppressed_channel_disabled';
 		if (this.gate && !(await this.gate.allows(kind.templateKey, kind.channel))) return 'suppressed_use_disabled';
 		return null;
 	}
@@ -165,9 +176,12 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		}
 
 		// The plan's place is taken before sending, in one atomic write, so parallel sends never pass the limit. Only a
-		// message MSG91 took keeps it: anything else gives it back, so refusals are never counted.
+		// message MSG91 took keeps it: anything else gives it back, so refusals are never counted. A security message is
+		// counted the same way and goes whatever the limit says: a sign-in code never waits for next month's plan.
 		const usage = { channel: message.channel, category: message.category, by: 1 };
-		if (!(await this.settings.reserveUsage(usage))) {
+		if (isSecurityTemplate(message.templateKey, COMMUNICATION_USES)) {
+			await this.settings.incrementUsage(usage);
+		} else if (!(await this.settings.reserveUsage(usage))) {
 			return this.finish(outboxEntryId, 'suppressed_plan_limit', null, null);
 		}
 		let result: NotificationResult | null = null;

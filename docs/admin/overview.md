@@ -80,6 +80,7 @@ This section is for the people who use the admin and for the developers who chan
 | [Inbox and mailboxes](./inbox-and-mailboxes.md)      | How staff read and answer the shop's Gmail mailboxes, and how Contact Us messages reach them       |
 | [Communications](./communications.md)                | Which messages and channels can be switched, and which rules the API applies to each switch        |
 | [Notification settings](./notifications-settings.md) | What decides whether one message goes: templates per channel, the levels of switch, the plan limit |
+| [Offer SMS hours](./offer-sms-hours.md)              | When offer SMS may reach each country, and how a change is made                                    |
 
 ### Insights
 
@@ -296,6 +297,7 @@ How a paid order becomes a delivered parcel is on [Order fulfilment](../business
 | **Features**                 | Switches for whole features, such as tax invoices                             | [Accounts templates](../accounts/accounts-templates.md#feature-switches)                               |
 | **Document Formats**         | The printed look of every document                                            | [Document formats](./document-formats.md)                                                              |
 | **Notification settings**    | Channel switches and the template of each message                             | [Notification settings](./notifications-settings.md)                                                   |
+| **Offer SMS hours**          | When offer SMS go to each country                                             | [Offer SMS hours](./offer-sms-hours.md)                                                                |
 | **Insights**                 | Settings of the Insights area                                                 | [Business insights](./insights.md)                                                                     |
 | **Commission rules**         | Rule sets for sales commission and where they apply                           | [Sales commission](../accounts/sales-commission.md#rule-sets)                                          |
 

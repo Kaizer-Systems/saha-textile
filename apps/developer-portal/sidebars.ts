@@ -248,7 +248,12 @@ const sidebars: SidebarsConfig = {
 				{
 					type: 'category',
 					label: 'Messages',
-					items: ['admin/inbox-and-mailboxes', 'admin/communications', 'admin/notifications-settings'],
+					items: [
+						'admin/inbox-and-mailboxes',
+						'admin/communications',
+						'admin/notifications-settings',
+						'admin/offer-sms-hours',
+					],
 				},
 				'admin/insights',
 				{

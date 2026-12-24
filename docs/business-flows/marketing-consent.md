@@ -9,7 +9,7 @@ source_of_truth:
     - packages/core-domain/src/consent
     - packages/core-domain/src/templates/promotional-hours.ts
     - packages/core-domain/src/templates/promotional-hours-by-country.ts
-    - packages/core-domain/src/consent/sms-send-window.ts
+    - packages/core-domain/src/templates/country-holidays.ts
     - packages/contracts/src/promotional-sms-hours.ts
     - packages/adapters-geo/src/phone-and-zones.adapter.ts
     - packages/adapters-db-mongo/src/models/sms-send-window.model.ts
@@ -82,29 +82,35 @@ that number's own country, worked out in its time zones with daylight saving.
   the same tz data.
 - **The sending hours** are dated rule data in `promotionalSmsHours` (start-up task `promotional-sms-hours`, safe twice
   as `keyed`: the starting entries in core are added where their key is missing; a stored entry is never overwritten).
-  Each entry is for one country, or with no country the default, from one date to another, with its windows of the
-  local day by weekday, whether it allows nothing on the country's public holidays, whether its sources are uncertain
-  (with a note), and its sources with their dates. Of a country's entries in force on a day, the one that started last
-  applies, so a dated season (Saudi Arabia's Ramadan) can override the open-ended entry for its own dates.
-    - India: 09:00–21:00 India time (TRAI, since 19 Jul 2018), marked uncertain: some vendors read 10:00, while MSG91
-      writes 9:00 AM–9:00 PM IST.
+  Each entry is for one country, or with no country the default, from one date to another, with the hours the country's
+  own rules allow by weekday (`allowed`), whether it allows nothing on the country's public holidays, a daily limit a
+  number where its rules set one, what it rests on, and its source with its date and link. What is sent is worked out at
+  the send: `allowed` cut to the default in force that day; India's entry is `locked` and used as written. A season
+  (Saudi Arabia's Ramadan) goes over the year-round entry for its own dates; otherwise the entry that started last
+  applies. The full list is on Settings › Offer SMS hours. The starting entries:
+    - India: 09:00–21:00 India time until 24 Dec 2026, and 10:00–21:00 from 25 Dec 2026, the stricter reading of the TRAI
+      rules, until MSG91 says which hours its DLT route enforces; the answer is a new dated entry.
     - Every other country: 09:00–21:00 local, every day (the default).
-    - 27 countries with rules of their own (`promotional-hours-by-country.ts`, each with its sources and their dates), each
-      cut to 09:00–21:00: for example the USA Monday–Saturday 09:00–19:00 and no legal holidays; France, Italy and
-      Brazil Monday–Saturday; Colombia weekdays 09:00–19:00 and Saturday 09:00–15:00; South Africa weekdays to 20:00 and
-      Saturday to 13:00; Egypt and Jordan Sunday–Thursday; Qatar no Fridays; Taiwan not 12:30–13:30; Malawi to 17:00;
-      Kenya to 19:00. Where sources conflict the stricter reading is used and the entry is marked `uncertain` (UAE
-      09:00–18:00, Qatar, Malaysia, China Monday–Friday, Chile, Sri Lanka). No Ramadan row is added for Saudi Arabia: no
-      source gave its dates.
+    - 31 countries with entries of their own (`promotional-hours-by-country.ts`), each cut to the default: for example the
+      USA Monday–Saturday 09:00–19:00; Colombia weekdays 09:00–19:00 and Saturday 09:00–15:00; South Africa weekdays to
+      20:00 and Saturday to 13:00; Egypt and Jordan Sunday–Thursday; Taiwan not 12:30–13:30; Malawi to 17:00. Where the
+      sources disagree the stricter reading is used: the UAE 09:00–18:00, Qatar no Fridays, Malaysia to 20:00,
+      China Monday–Friday, Chile Monday–Friday to 19:00, Sri Lanka to 19:00.
+    - Saudi Arabia in Ramadan: 12:00–20:00 from 7 Feb to 9 Mar 2027, the Umm al-Qura dates with a day on each side,
+      because the start is announced by moon sighting. Each later Ramadan is a new season.
 - **Public holidays** come from `countryHolidays` (one row per country and date, with its name and source), for the
-  entries that allow nothing on them. It is empty until the holidays are entered; no calendar is invented.
+  entries that allow nothing on them: the USA, France, Brazil, Colombia, South Africa, Egypt, Qatar and Jordan, to the
+  end of 2027. A date that depends on the moon is marked `expected`. The page and the check name a year without a list:
+  until it is entered, offer SMS go on that year's holidays.
+- **A daily limit** (Vietnam and Bangladesh: 3 a number in any 24 hours) is a value on the entry, counted in
+  `promotionalSmsCounts` before each send ([Held offer SMS](../backend/notifications.md#held-offer-sms)).
 - **A country with several zones** gets an SMS only while every one of its zones is inside its hours. For the USA, with Alaska and Hawaii, the window
   is 14:00–19:00 New York time in winter and 15:00–19:00 in summer (Hawaii keeps no daylight saving), Monday to
   Saturday; every zone the tz data lists for a country counts, so customers in Alaska and Hawaii are never left out.
   Russia, with zones from Kaliningrad (UTC+2) to Kamchatka (UTC+12), gets about two hours a day: 07:00–09:00 UTC
   (10:00–12:00 Moscow time). That is expected under the rule. A day with no hours common to all zones is skipped and named in the log; a window that opens on no day of
   the next 14 (and the first days of any later entry) drops the SMS as `no_promotional_hours`.
-- **Changing the hours.** The admin has no screen for them: they are changed as data in the collection.
+- **Settings › Offer SMS hours** shows and changes the entries, always as a new dated one: [Offer SMS hours](/admin/offer-sms-hours).
 
 ## Offer SMS held until the hours open
 
@@ -127,6 +133,7 @@ Every offer SMS is batched for the opening of its own window; nobody is tried ou
     - the number's window is worked out again with the hours in force now: shut (the run came after the window closed),
       the row goes back to wait for its next opening with the place it was worked out for; never opening, it is
       dropped as `no_promotional_hours`; a sale that ends before the next opening drops it as `event_ended`;
+    - where the entry has a daily limit, the number must have a place left; without one the row waits for the next;
     - the SMS then goes through the MSG91 adapter under the batched key, which checks the kill switches, the switch for
       that number, its window and the template once more, and claims the key in the outbox, so it goes at most once.
       The event link and the stop link are read at that moment.
@@ -135,7 +142,7 @@ Every offer SMS is batched for the opening of its own window; nobody is tried ou
   sends under the same key, so the outbox answers instead of a second SMS.
 - **Example (a sale published on Thursday 24 Dec 2026 at 22:00 India time):** a UK number's window is open (16:30 in
   London), so its row is due at once and goes at the next run; a New York number waits for 19:00 UTC (14:00 in New
-  York, 09:00 in Hawaii); an Indian number waits for 09:00 India time on 25 Dec.
+  York, 09:00 in Hawaii); an Indian number waits for 10:00 India time on 25 Dec.
 - **Where to see it:** each run that sent, dropped or re-batched something writes a run row on the Release Console's
   Schedules page ("Offer SMS by each country's hours"), for example
   `Held offer SMS: sent 12, waiting for its window 2, dropped no_consent 1`. The batched SMS themselves are the

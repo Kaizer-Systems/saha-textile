@@ -48,7 +48,7 @@ Every send passes the same checks, in this order. The first one that stops it is
 | By SMS only: the number is of a country we don't offer                                    | `suppressed_country_not_offered` | [Countries we don't offer](./countries-not-offered.md)                        |
 | The plan limit for the channel and category has no room, except for a security message    | `suppressed_plan_limit`          | The plan limit                                                                |
 | Marketing only: the person's own offer switch for this channel is not on for this address | `suppressed_no_consent`          | The customer, see [Marketing consent](../business-flows/marketing-consent.md) |
-| Marketing by SMS only: the time is outside the hours promotional SMS may be delivered     | `suppressed_no_consent`          | Dated rule data                                                               |
+| Marketing by SMS only: the time is outside the hours promotional SMS may be delivered     | `suppressed_no_consent`          | [Offer SMS hours](./offer-sms-hours.md)                                       |
 | No template row exists for the message on this channel                                    | `failed`                         | Notification settings                                                         |
 | Marketing only: the template's status is not Approved                                     | `suppressed_no_consent`          | Notification settings                                                         |
 | The template's status is Disabled                                                         | `failed`                         | Notification settings                                                         |

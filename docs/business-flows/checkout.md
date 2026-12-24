@@ -173,7 +173,25 @@ Each use is one row in `couponUses`, keyed by coupon and order, and the coupon's
 
 **Without a bank to pay into.** Keys alone don't open a gateway: Settings › Payment method needs **Pays into**, the bank account the gateway settles into (`PaymentRoutingSettings.paysInto`, one list per gateway, each change from its own day). Until one is chosen the gateway shows as not taking new payments, **Takes new payments** can't be switched on (`pay_bank_needed`), the quote says `noGateway` and Pay is refused (`pay_blocked`, reason `noGateway`) exactly as without keys, and Setup to finish lists "Online payment: choose the bank account CCAvenue pays into" (check `gateway_bank_missing`). Its **Open**, like the rows for missing keys, lands on Settings › Payment method at that gateway's tab (`/setting?tab=payment_method&gateway=ccavenue`). The API asks `PaymentRoutingService.gatewayReady(id)`: keys set and a bank chosen.
 
-A line marked for `lineProblem` is one the cart reports as unavailable (a product that is gone, or one left without a selling price), out of stock, or below the shortest cut for fabric; "only a few left" lowers the quantity and doesn't stop Pay.
+A line marked for `lineProblem` is one the cart reports as unavailable (a product that is gone, or one left without a selling price), out of stock, or below the shortest cut for fabric; "only a few left" doesn't stop Pay until Pay is refused for it.
+
+### When Pay is refused
+
+Something can change between the price on screen and Pay: a piece sells, a coupon ends, an address is removed. Pay then charges nothing and the page reads the bag and the price again, so the shopper reads the reason where it belongs, and Pay stays off until it is dealt with. "The payment couldn't start. Nothing was charged; please try again." is only for a failure to reach the server or the gateway, or when nothing is wrong with the checkout any more.
+
+| What changed                                                                      | Where it is said                                                                                           | Pay                                  |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| A piece sold                                                                      | Its line, in the cart page's words, and above Pay: "Something in your bag sold out while you were paying." | Off, "Check the pieces marked above" |
+| Fewer left than asked                                                             | Its line: "Only 1 left. Please lower the quantity."                                                        | Off, "Check the pieces marked above" |
+| A piece can't go there, or no delivery abroad any more                            | Its line with **Remove**, or Pay itself                                                                    | Off, with the reason                 |
+| A price, an offer, a coupon, our rate or the wallet's balance                     | The popup with the new amount; a coupon that no longer applies says why beside it                          | On, with the new amount              |
+| The saved address needs a correction or was removed, or a typed one can't be used | Above Pay                                                                                                  | Off                                  |
+| The currency is no longer sold                                                    | Above Pay                                                                                                  | Off                                  |
+| The place the order goes from can't sell to that State (`delivery_outside_state`) | Above Pay                                                                                                  | Off                                  |
+| The business details don't fit the billing address                                | Beside the details                                                                                         | Off                                  |
+| Another order of the shopper has the piece or the coupon                          | Above Pay, naming that order                                                                               | On                                   |
+
+Pay comes back on by itself: the price is read again when the shopper changes a choice, and when the bag changes, here or in the header's cart.
 
 ## Paying with the wallet
 
@@ -289,12 +307,13 @@ The popups list ₹, £, US$ and € where the shop offers them; **More currenci
 
 ## Correction matrix
 
-| Failure                   | Response                                              |
-| ------------------------- | ----------------------------------------------------- |
-| Piece can't go there      | Named under the line with **Remove**; Pay stays off   |
-| Coupon can't apply        | Kept off the total, with the reason                   |
-| Address invalid           | One message per field, from the country rules         |
-| Payment didn't go through | Back to the checkout with the popup or the retry line |
+| Failure                   | Response                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| Piece can't go there      | Named under the line with **Remove**; Pay stays off                          |
+| Coupon can't apply        | Kept off the total, with the reason                                          |
+| Address invalid           | One message per field, from the country rules                                |
+| Something changed at Pay  | The reason where it belongs; see [When Pay is refused](#when-pay-is-refused) |
+| Payment didn't go through | Back to the checkout with the popup or the retry line                        |
 
 ## Limitations
 
@@ -310,5 +329,5 @@ The popups list ₹, £, US$ and € where the shop offers them; **More currenci
 3. Check canonical INR inputs before converted values.
 4. Check the currency's stored rate and the markup.
 5. Check the zone's rule set and its version.
-6. When a piece reads out of stock to the shopper who just pressed Pay, look for their order that waits for payment and compare its lines with the bag's: line id, variation and quantity.
+6. When a piece reads out of stock to the shopper who just pressed Pay, look for their order that waits for payment: it counts for them while it was made in the shop (`channel` is `shop`) and its lines are still held (`held`).
 7. After a gateway return, read the attempt (`GET /storefront/checkout/attempts/:attemptId`) before the page.

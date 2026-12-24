@@ -1,10 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
@@ -15,13 +16,15 @@ import { SettingStore } from '@core/state/setting.store';
 import { Checkout } from './checkout';
 
 const quoteData = signal<unknown>(undefined);
-const refetchQuote = vi.fn(async () => undefined as unknown);
+/** The quote read again: as it is on screen, unless a case answers otherwise. */
+const refetchQuote = vi.fn(async () => ({ isError: false, data: quoteData() }));
 
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => { queryKey: unknown[] }) => {
 		const name = String(options().queryKey[1]);
-		if (name === 'quote') return { data: quoteData, refetch: refetchQuote };
+		if (name === 'quote')
+			return { data: quoteData, isError: () => false, error: () => null, refetch: refetchQuote };
 		return { data: signal(undefined), refetch: vi.fn() };
 	},
 }));
@@ -47,7 +50,7 @@ const render = (place = vi.fn(() => of({ handoff: { kind: 'redirect', url: 'x' }
 				useValue: { user: () => ({ address: [{ address_id: 'adr_home', is_default: true }] }) },
 			},
 			{ provide: SettingStore, useValue: { selectedCurrency: () => ({ code: 'INR' }), setCurrency: vi.fn() } },
-			{ provide: CartFacade, useValue: { deleteCart: vi.fn(), getCartItems: vi.fn() } },
+			{ provide: CartFacade, useValue: { cartItems$: NEVER, deleteCart: vi.fn(), getCartItems: vi.fn() } },
 		],
 	});
 	TestBed.overrideComponent(Checkout, { set: { imports: [], template: '' } });
@@ -55,6 +58,13 @@ const render = (place = vi.fn(() => of({ handoff: { kind: 'redirect', url: 'x' }
 	fixture.detectChanges();
 	return { page: fixture.componentInstance, place };
 };
+
+/** A refusal as the API answers it: the domain code and its figures in the envelope's issues. */
+const refusal = (code: string, params: Record<string, unknown> = {}) =>
+	new HttpErrorResponse({
+		status: 409,
+		error: { error: { code: 'conflict', message: '', issues: [{ path: 'request', message: '', code, params }] } },
+	});
 
 const GIFT = {
 	balanceINR: 3200,
@@ -74,6 +84,7 @@ const quote = (over: Record<string, unknown> = {}) => ({
 	coupons: [],
 	totals: { total: 5945, totalINR: 5945 },
 	payBlocked: null,
+	seen: 'seen_1',
 	wallet: { balanceINR: 500, takesINR: 500, takes: 500, inrPerUnit: null, toPay: 2245, heldINR: 0, holds: [] },
 	giftCards: GIFT,
 	...over,
@@ -81,7 +92,7 @@ const quote = (over: Record<string, unknown> = {}) => ({
 
 afterEach(() => {
 	quoteData.set(undefined);
-	refetchQuote.mockReset();
+	refetchQuote.mockClear();
 });
 
 describe('Shop checkout: gift cards before the wallet (gift cards brief S3)', () => {
@@ -137,7 +148,9 @@ describe('Shop checkout: gift cards before the wallet (gift cards brief S3)', ()
 		place.mockClear();
 		page.useGiftCards.set(false);
 		await page.pay();
-		expect(place).toHaveBeenCalledWith(expect.objectContaining({ useGiftCards: false, expected: null }));
+		expect(place).toHaveBeenCalledWith(
+			expect.objectContaining({ useGiftCards: false, expected: { total: 5945, walletTakes: 0 } }),
+		);
 		place.mockClear();
 		page.useGiftCards.set(true);
 		quoteData.set(quote());
@@ -148,33 +161,34 @@ describe('Shop checkout: gift cards before the wallet (gift cards brief S3)', ()
 	});
 
 	it('when the balance was spent elsewhere, charges nothing and shows it as it is now', async () => {
-		const place = vi.fn(() =>
-			throwError(() => ({ error: { error: { issues: [{ code: 'gift_card_balance_changed' }] } } })),
-		);
+		const place = vi.fn(() => throwError(() => refusal('gift_card_balance_changed')));
 		const { page } = render(place as never);
 		quoteData.set(quote());
 		await page.pay();
-		expect(page.error()).toBe('chk_gc_balance_changed');
+		expect(page.payProblem()).toBe('chk_gc_balance_changed');
+		expect(page.payOff()).toBeNull();
 		expect(refetchQuote).toHaveBeenCalledOnce();
 		expect(page.busy()).toBe(false);
 	});
 
 	it('takes the gift cards off the new total when our rate moved without the wallet', async () => {
-		const place = vi.fn(() =>
-			throwError(() => ({ error: { error: { issues: [{ code: 'checkout_amount_changed', params: {} }] } } })),
-		);
+		const place = vi.fn(() => throwError(() => refusal('checkout_amount_changed')));
 		const { page } = render(place as never);
 		quoteData.set(quote({ wallet: null }));
-		refetchQuote.mockResolvedValueOnce({ data: quote({ wallet: null, totals: { total: 6000, totalINR: 6000 } }) });
+		refetchQuote.mockResolvedValueOnce({
+			isError: false,
+			data: quote({ wallet: null, totals: { total: 6000, totalINR: 6000 } }),
+		});
 		await page.pay();
 		expect(page.rateChange()?.toPay).toBe(2800);
 		refetchQuote.mockResolvedValueOnce({
+			isError: false,
 			data: quote({ wallet: null, giftCards: { ...GIFT, blocked: 'giftCardInBag' } }),
 		});
 		await page.pay();
 		expect(page.rateChange()?.toPay).toBe(5945);
 		page.useGiftCards.set(false);
-		refetchQuote.mockResolvedValueOnce({ data: quote({ wallet: null }) });
+		refetchQuote.mockResolvedValueOnce({ isError: false, data: quote({ wallet: null }) });
 		await page.pay();
 		expect(page.rateChange()?.toPay).toBe(5945);
 	});

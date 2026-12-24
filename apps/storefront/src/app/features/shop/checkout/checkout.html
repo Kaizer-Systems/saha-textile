@@ -637,7 +637,7 @@
 										<h5 class="price">{{ money(line.lineTotal) }}</h5>
 										@if (lineSub(line); as sub) {
 										<p class="small text-muted mb-0">{{ sub }}</p>
-										} @if (problemWords(line.lineId); as problem) {
+										} @if (problemWords(line); as problem) {
 										<p class="text-danger small mt-1 mb-0">
 											<i class="ri-error-warning-line"></i>
 											{{ problem }}
@@ -784,13 +784,13 @@
 							</p>
 							}
 						</div>
-						@if (error(); as problem) {
+						@if (payProblem(); as problem) {
 						<p class="small text-danger mt-2 mb-0">{{ problem }}</p>
 						}
 						<button
 							type="button"
 							class="btn btn-animation proceed-btn mt-3 w-100"
-							[disabled]="!!quote.payBlocked || businessProblem() !== null || busy()"
+							[disabled]="payOff() !== null || businessProblem() !== null || busy()"
 							(click)="pay()"
 						>
 							{{ payWords() }}

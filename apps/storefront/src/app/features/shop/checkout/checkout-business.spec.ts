@@ -1,10 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
@@ -21,7 +22,7 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => { queryKey: unknown[] }) =>
 		options().queryKey[1] === 'quote'
-			? { data: quoteData, isError: () => false, refetch: vi.fn() }
+			? { data: quoteData, isError: () => false, error: () => null, refetch: async () => ({ data: quoteData() }) }
 			: { data: () => undefined, isError: () => false, refetch: vi.fn() },
 }));
 vi.mock('@core/geo/geo.gateway', () => ({ injectGeoCountryQuery: () => ({ data: () => null }) }));
@@ -48,13 +49,27 @@ const render = (addresses: unknown[] = [HOME, LONDON, OLD], place: unknown = vi.
 			{ provide: CheckoutGateway, useValue: { place } },
 			{ provide: AccountStore, useValue: { user: () => ({ address: addresses }) } },
 			{ provide: SettingStore, useValue: { selectedCurrency: () => ({ code: 'INR' }), setCurrency: vi.fn() } },
-			{ provide: CartFacade, useValue: { deleteCart: vi.fn() } },
+			{ provide: CartFacade, useValue: { cartItems$: NEVER, deleteCart: vi.fn(), getCartItems: vi.fn() } },
 		],
 	});
 	TestBed.overrideComponent(Checkout, { set: { imports: [], template: '' } });
 	return TestBed.createComponent(Checkout).componentInstance;
 };
 const GOOD = '19AAKFR1234M1Z' as const;
+const QUOTE = {
+	payBlocked: null,
+	currency: 'INR',
+	lines: [],
+	totals: { total: 1_000, totalINR: 1_000 },
+	seen: 'seen_1',
+};
+
+/** A refusal as the API answers it: the domain code and its figures in the envelope's issues. */
+const refusal = (code: string, params: Record<string, unknown> = {}) =>
+	new HttpErrorResponse({
+		status: 409,
+		error: { error: { code: 'conflict', message: '', issues: [{ path: 'request', message: '', code, params }] } },
+	});
 
 describe('Buying as at the shop checkout', () => {
 	it('starts as Personal and sends a person', () => {
@@ -158,7 +173,7 @@ describe('Buying as at the shop checkout', () => {
 	it('prices the order as a person whatever is typed, and sends the business with Pay (review A6)', async () => {
 		const place = vi.fn(() => of({ handoff: { kind: 'none' } }));
 		const page = render([HOME], place);
-		quoteData.set({ payBlocked: null });
+		quoteData.set(QUOTE);
 		page.buyingAs.set('business');
 		page.businessName.set('Rang Mahal');
 		expect(page.request()?.buyer).toEqual({ kind: 'personal' });
@@ -171,17 +186,25 @@ describe('Buying as at the shop checkout', () => {
 		quoteData.set(undefined);
 	});
 
-	it('says in plain words when the server refuses the business details, and otherwise that Pay failed', async () => {
-		for (const [code, words] of [
-			['buyer_gstin_state_mismatch', 'chk_buyer_refused'],
-			['gateway_down', 'chk_pay_failed'],
-		]) {
-			const place = vi.fn(() => throwError(() => ({ error: { error: { issues: [{ code }] } } })));
-			const page = render([HOME], place);
-			quoteData.set({ payBlocked: null });
-			await page.pay();
-			expect(page.error()).toBe(words);
-		}
+	it('says beside the details that the server refused them, until they or the billing address change', async () => {
+		const place = vi.fn(() => throwError(() => refusal('buyer_stateMismatch')));
+		const MUMBAI = { ...HOME, address_id: 'adr_2', is_default: false, state: { name: 'Maharashtra' } };
+		const page = render([HOME, MUMBAI], place);
+		quoteData.set(QUOTE);
+		page.buyingAs.set('business');
+		page.businessName.set('Rang Mahal');
+		await page.pay();
+		expect(page.businessProblem()).toBe('chk_buyer_refused');
+		expect(page.payProblem()).toBeNull();
+		await page.pay();
+		expect(place).toHaveBeenCalledOnce();
+
+		page.businessName.set('Rang Mahal Sarees');
+		expect(page.businessProblem()).toBeNull();
+		await page.pay();
+		expect(page.businessProblem()).toBe('chk_buyer_refused');
+		page.pickDelivery('adr_2');
+		expect(page.businessProblem()).toBeNull();
 		quoteData.set(undefined);
 	});
 

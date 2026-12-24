@@ -37,6 +37,8 @@ export const principal = (
 	audience: 'admin',
 	role: null,
 	permissions,
+	// The session guard's own answer, worked out for every admin request.
+	administrator: userId === 'u-owner',
 });
 
 export type FakeRepo = { [K in keyof InsightsRepository]: ReturnType<typeof vi.fn> };

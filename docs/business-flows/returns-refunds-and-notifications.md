@@ -28,6 +28,7 @@ source_of_truth:
     - packages/contracts/src/returns.ts
     - packages/contracts/src/refund-vouchers.ts
     - packages/core-domain/src/invoicing/credit-note-rules.ts
+    - packages/core-domain/src/shipping/abroad.ts
 ---
 
 # Returns, refunds, and notifications
@@ -67,7 +68,19 @@ A return changes nothing in stock or the books until its pieces are back and che
 
 A return (`OrderReturn`, numbered `ST-2611-482190/R1`) holds the order, its invoice, lines with quantities, a `reason` (`damaged_on_arrival`, `wrong_item`, `not_as_described`, `size_or_fit`, `changed_mind`, `other`), how the pieces come back (`pickup` or `customer_sends`), where the money goes (`refundTo`: `original_payment`, `bank_transfer`, `customer_account`, or `wallet` when the buyer asked, refused as `refund_wallet_needs_buyer_request` without their request) and, for a split order, the parcel it comes from. Its status runs `asked`, `pickup_booked`, `received`, `checked`, `credit_note`, `refunded`, or `cancelled`, with a timeline.
 
-**Window.** A return can be started until `windowDays` after delivery, inclusive (Settings › Accounts › Returns, 0 to 90, default 7). With no delivery there is no window. Each delivered parcel of a split order has its own window from its own delivery day. A counter sale counts as delivered on the day of its bill. Eligibility comes from the invoice's lines and tax, never from today's product page.
+**Window.** A return can be started until `windowDays` after delivery, inclusive (the site setting `accounts.returns`, 0 to 90, default 7; it has no screen). With no delivery there is no window. Each delivered parcel of a split order has its own window from its own delivery day. A counter sale counts as delivered on the day of its bill. Eligibility comes from the invoice's lines and tax, never from today's product page.
+
+**Delivered outside the company's own country.** `acceptFromAbroad` in the same setting (default off, no screen) says whether pieces come back from abroad. The delivery address decides (core `countryAbroad`), against `homeCountry` of the shipping settings; GST registrations and locations hold a State and no country. While it is off, `GET …/returns` answers `noReturnFromAbroad` with both countries, and starting a return is refused with `return_delivered_abroad` before the window or the reason is looked at:
+
+| Delivery address                                   | Channel | `acceptFromAbroad` | Starting a return                    |
+| -------------------------------------------------- | ------- | ------------------ | ------------------------------------ |
+| In the home country, by its code or its name       | Any     | Either             | The window and the line rules decide |
+| None, or with no country                           | Any     | Either             | The window and the line rules decide |
+| In another country                                 | Counter | Either             | The window and the line rules decide |
+| In another country                                 | Other   | On                 | The window and the line rules decide |
+| In another country, whatever the reason and window | Other   | Off                | Refused, `return_delivered_abroad`   |
+
+The money still goes back without the piece. A defect or the wrong piece is a price adjustment of the piece's full price (`price_adjustment`): no goods come back and stock does not change. A parcel the courier lost or damaged is a `lost_in_transit` note. The card on the order page names both.
 
 **Lines sold as not returnable.** Each order line carries `returnable`, frozen when it is sold: the product's own answer, else its main category's (`ReturnableAtSale`, core `productReturnable`). The shop's checkout, Create order, lines added to an open order, and the counter write it, and each piece, free item and extra of a set carries its own product's answer. A change to the product later never changes a line already sold. Core `returnTaken` decides at the returns desk:
 

@@ -119,6 +119,16 @@ A price adjustment gives back part of the price while the buyer keeps the goods.
 
 A draft credit note opens. It is issued and refunded exactly as a return's credit note. No goods come back, so stock does not change; the output tax falls by the tax inside the amount.
 
+## A fault on an order delivered abroad
+
+Pieces delivered outside the company's own country are not taken back, so **Start a return** is off on such an order. The buyer keeps the piece and gets the money.
+
+| What happened                                                                                                                   | What to do                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| The piece has a defect or is the wrong one, and the buyer told the shop in time with the unboxing video (Refund & Returns page) | Press **Price adjustment** and lower the piece by its full price. Issue the credit note, then refund it.            |
+| The courier lost or damaged the parcel                                                                                          | Press **Update status** and choose **Lost or damaged by the courier**. The credit note gives back the whole parcel. |
+| The buyer doesn't like the piece, or the size is wrong                                                                          | Nothing is refunded.                                                                                                |
+
 ## Cancel an order before it ships
 
 1. Open the order and press **Update status**.
@@ -183,6 +193,7 @@ A credit note whose refund is paid cannot be cancelled. Reverse the refund first
 | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | "Returns open once the order is delivered."                                                                       | The order is on its way.                                                                                                          | Mark it delivered first, or cancel it if it has not shipped.                          |
 | "The return window has closed."                                                                                   | The days allowed for a return have passed.                                                                                        | A price adjustment can still be made while credit notes are possible.                 |
+| "This order goes to …, and nothing delivered outside … is taken back."                                            | The parcel was delivered abroad. The Refund & Returns page tells buyers the same.                                                 | See [A fault on an order delivered abroad](#a-fault-on-an-order-delivered-abroad).    |
 | "… was sold as not returnable. It's taken back only if it came damaged, is the wrong item or isn't as described." | The product, or its main category, was marked as not returnable on the day it was sold, and the reason is the buyer's own choice. | Leave it out of the return. If the piece has a fault, choose the reason that says so. |
 | "More pieces of … than are left to return."                                                                       | The quantity is above what was bought less what came back before.                                                                 | Lower the quantity.                                                                   |
 | "The pieces haven't been received yet."                                                                           | The check is made only after **Received**.                                                                                        | Press **Received** when the parcel arrives.                                           |

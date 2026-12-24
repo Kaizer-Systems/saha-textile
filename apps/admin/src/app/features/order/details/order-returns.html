@@ -11,8 +11,11 @@
 					type="button"
 					class="btn btn-theme btn-sm"
 					id="ret_start_open"
-					[disabled]="!v.windowOpen"
-					[title]="(v.windowOpen ? 'ret_start' : 'ret_window_closed_short') | transloco"
+					[disabled]="!v.windowOpen || !!fromAbroad()"
+					[title]="
+						(fromAbroad() ? 'ret_abroad_short' : v.windowOpen ? 'ret_start' : 'ret_window_closed_short')
+							| transloco: { home: fromAbroad()?.home }
+					"
 					(click)="open(startModal)"
 				>
 					<i class="ri-arrow-go-back-line"></i>
@@ -36,8 +39,9 @@
 		<div class="alert alert-info d-flex gap-2 py-2">
 			<i class="ri-time-line mt-1"></i>
 			<div>
-				@if (split() && parcelWindows()) { {{ 'ret_window_each_parcel' | transloco }} {{ parcelWindows() }} }
-				@else if (!v.deliveredOn) { {{ 'ret_window_not_delivered' | transloco }} } @else if (v.windowOpen) { {{
+				@if (fromAbroad(); as abroad) { {{ 'ret_abroad' | transloco: abroad }} } @else if (split() &&
+				parcelWindows()) { {{ 'ret_window_each_parcel' | transloco }} {{ parcelWindows() }} } @else if
+				(!v.deliveredOn) { {{ 'ret_window_not_delivered' | transloco }} } @else if (v.windowOpen) { {{
 				'ret_window_open' | transloco: { date: day(v.windowEnds) } }} } @else { {{ 'ret_window_closed' |
 				transloco: { date: day(v.windowEnds) } }} } {{ 'ret_deadline' | transloco: { invoice: v.invoiceNumber,
 				date: day(v.deadline) } }}
@@ -61,7 +65,15 @@
 				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
-				[disabled]="!parcel.windowOpen"
+				[disabled]="!parcel.windowOpen || !!fromAbroad()"
+				[title]="
+					(fromAbroad()
+						? 'ret_abroad_short'
+						: parcel.windowOpen
+							? 'ret_start'
+							: 'ret_window_closed_short'
+					) | transloco: { home: fromAbroad()?.home }
+				"
 				(click)="open(startModal, parcel)"
 			>
 				{{ 'ret_start' | transloco }}

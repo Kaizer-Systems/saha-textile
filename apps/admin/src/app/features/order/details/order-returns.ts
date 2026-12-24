@@ -20,6 +20,7 @@ import {
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { dateWords } from '@core/i18n/date-language';
+import { countryName } from '@core/orders/order-format';
 import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -139,6 +140,19 @@ export class OrderReturnsCard {
 				p.status !== 'lost' &&
 				!v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled' && !n.debitNoteId),
 		);
+	});
+	/**
+	 * Set when the order was delivered outside the company's own country and returns from abroad are not taken: the two
+	 * countries by name, for the words on the card and on the button that can't be used.
+	 */
+	readonly fromAbroad = computed(() => {
+		const abroad = this.view.data()?.noReturnFromAbroad;
+		if (!abroad) return null;
+		const locale = this.transloco.getActiveLang();
+		return {
+			country: countryName(abroad.deliveryCountry, locale),
+			home: countryName(abroad.homeCountry, locale),
+		};
 	});
 	/** OD11: a split order lists each parcel; one parcel keeps the card as it was. */
 	readonly split = computed(() => (this.view.data()?.parcels.length ?? 0) > 1 || !!this.waitingPieces());

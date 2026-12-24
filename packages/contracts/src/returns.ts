@@ -667,8 +667,17 @@ export const ExtraChargeDebitNoteWrite = z.object({
 });
 export type ExtraChargeDebitNoteWrite = z.infer<typeof ExtraChargeDebitNoteWrite>;
 
-/** Settings › Accounts › Returns (D4): days after delivery a return may be started. */
-export const ReturnSettings = z.object({ windowDays: z.number().int().min(0).max(90).default(7) });
+/** The company's return settings (D4, `accounts.returns`). They have no screen yet. */
+export const ReturnSettings = z.object({
+	/** Days after delivery a return may be started. */
+	windowDays: z.number().int().min(0).max(90).default(7),
+	/**
+	 * Whether pieces are taken back from a parcel delivered outside the company's own country. Off: the returns desk
+	 * refuses them, and a defect or a wrong piece is refunded with a price adjustment while the buyer keeps the piece
+	 * (the owner's Refund & Returns page; confirmed 24 Dec 2026).
+	 */
+	acceptFromAbroad: z.boolean().default(false),
+});
 export type ReturnSettings = z.infer<typeof ReturnSettings>;
 
 /** B1 Documents card: every document of the order, each with what it can open and print. */
@@ -709,6 +718,11 @@ export const OrderReturnsView = z.object({
 	deliveredOn: IsoDate.nullable(),
 	windowEnds: IsoDate.nullable(),
 	windowOpen: z.boolean(),
+	/**
+	 * Set when the order was delivered outside the company's own country and `acceptFromAbroad` is off: nothing of it is
+	 * taken back. Both as ISO codes (an older address may hold the delivery country's name).
+	 */
+	noReturnFromAbroad: z.object({ deliveryCountry: z.string(), homeCountry: z.string() }).optional(),
 	deadline: IsoDate.nullable(),
 	returnable: z.array(
 		z.object({

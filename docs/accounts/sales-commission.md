@@ -55,7 +55,7 @@ The version in force on the sale day is the newest active version whose dates co
 
 ## What a bill earns
 
-In the counter sale's own transaction, after the order, the stock and the tax invoice: the bill's lines (each line's taxable value from its tax invoice) are worked out by the rule set, and one commission entry is written for each line and step, with the rule that decided it and its pay date. The pay date is the sale date plus the result's delay, never before the end of the return window (the line's own window, else Settings › Accounts › Returns).
+In the counter sale's own transaction, after the order, the stock and the tax invoice: the bill's lines (each line's taxable value from its tax invoice) are worked out by the rule set, and one commission entry is written for each line and step, with the rule that decided it and its pay date. The pay date is the sale date plus the result's delay, never before the end of the return window (the line's own window, else `accounts.returns.windowDays`).
 
 Entries are written for every line while commission is on, amounts of nothing too, so the salesman's sales of the month can be read from them; statements and payroll read only the lines that earn. Each entry keeps the sale's facts of the day (how it was paid, whether the buyer had a GSTIN, the salesman's designation, department and joining date, the return window), so a return works the same bill out again the same way.
 

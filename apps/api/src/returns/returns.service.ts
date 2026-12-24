@@ -78,6 +78,7 @@ import {
 	noteRefundableINR,
 	piecesGoneBefore,
 	cancelsPieces,
+	countryAbroad,
 	refundLookup,
 	notePromoBack,
 	noteTotals,
@@ -116,6 +117,7 @@ import {
 	returnWindow,
 	rolesOf,
 	type ShipmentRepository,
+	type ShippingRuleRepository,
 	shipmentStatusOf,
 	type SiteSettingsRepository,
 	type StockHoldRepository,
@@ -157,6 +159,7 @@ import {
 	PRODUCT_VARIANT_REPOSITORY,
 	REFUND_VOUCHER_REPOSITORY,
 	SHIPMENT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
 	STOCK_MOVEMENT,
@@ -170,6 +173,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { SetOffService } from './set-off.service';
 
 /** A goods line that put pieces back in stock (or into held) when its note was issued. */
@@ -322,6 +326,9 @@ export class ReturnsService {
 		 */
 		@Inject(ParcelEndStatesService)
 		private readonly parcelEnds: Pick<ParcelEndStatesService, 'end'> | null = null,
+		/** The company's own country, for whether an order was delivered abroad; last. Not optional where the app wires it. */
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {}
 
 	/**
@@ -339,6 +346,22 @@ export class ReturnsService {
 
 	async returnSettings(): Promise<ReturnSettings> {
 		return ReturnSettings.parse((await this.settings.get('accounts.returns')) ?? {});
+	}
+
+	/**
+	 * Owner, 24 Dec 2026 ("in international we dont allow user to return"), as the approved Refund & Returns page says:
+	 * parcels delivered outside the company's own country are not taken back while `acceptFromAbroad` is off. The
+	 * company's country is the one its delivery zones, invoice address and exports go by (Settings › Shipping): GST
+	 * registrations and locations keep a State, no country. Goods handed over at the counter were delivered here.
+	 */
+	private async refusedFromAbroad(
+		order: Order,
+		settings: ReturnSettings,
+	): Promise<OrderReturnsView['noReturnFromAbroad']> {
+		if (settings.acceptFromAbroad || order.channel === 'counter') return undefined;
+		const { homeCountry } = (await this.shippingRules?.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
+		const deliveryCountry = countryAbroad(order.addresses?.delivery, homeCountry);
+		return deliveryCountry ? { deliveryCountry, homeCountry } : undefined;
 	}
 
 	private async order(id: string): Promise<Order> {
@@ -374,6 +397,7 @@ export class ReturnsService {
 				.sort()
 				.at(-1) ?? (order.channel === 'counter' && order.createdAt ? istDay(new Date(order.createdAt)) : null);
 		const window = returnWindow(deliveredOn, settings.windowDays, today);
+		const noReturnFromAbroad = await this.refusedFromAbroad(order, settings);
 		const asked = this.piecesAsked(returns);
 		// NA-30: pieces invoiced and then cancelled before they left were never the buyer's to return; their note (a
 		// draft still counts: the pieces are off the order already) takes them out of what was bought.
@@ -388,6 +412,7 @@ export class ReturnsService {
 			deliveredOn,
 			windowEnds: window.ends,
 			windowOpen: window.open,
+			...(noReturnFromAbroad ? { noReturnFromAbroad } : {}),
 			deadline: invoice ? await this.noteDeadline(invoice) : null,
 			returnable: invoices.flatMap((inv) =>
 				inv.lines.map((line) => {
@@ -512,6 +537,8 @@ export class ReturnsService {
 	/** B2: a return is asked for; nothing changes in stock or the books yet. */
 	async start(orderId: string, write: ReturnStart, actorId: string | null, now = new Date()): Promise<OrderReturn> {
 		const view = await this.view(orderId, istDay(now));
+		// Whatever the reason: a defect or a wrong piece is refunded with a price adjustment, and the buyer keeps it.
+		if (view.noReturnFromAbroad) throw new BadRequestException(accountsRefusal('return_delivered_abroad'));
 		if (!view.windowOpen) throw new BadRequestException(accountsRefusal('return_window_closed'));
 		const picked = write.lines.filter((l) => l.quantity > 0);
 		if (!picked.length) throw new BadRequestException(accountsRefusal('return_nothing_picked'));

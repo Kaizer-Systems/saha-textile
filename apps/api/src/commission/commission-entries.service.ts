@@ -179,7 +179,7 @@ export class CommissionEntriesService {
 		return { on: choice.on, ruleSetId: choice.ruleSetId };
 	}
 
-	/** Settings › Accounts › Returns: the shop's return window in days (S6: nothing is paid before it ends). */
+	/** The shop's return window in days, `accounts.returns` (S6: nothing is paid before it ends). */
 	private async returnWindow(): Promise<number> {
 		return ReturnSettings.parse((await this.settings.get('accounts.returns')) ?? {}).windowDays;
 	}

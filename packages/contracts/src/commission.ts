@@ -274,7 +274,7 @@ export const CommissionSale = z.object({
 	salesman: CommissionSalesmanFacts,
 	/** The salesman's taxable counter sales this month before this bill (targets read it). */
 	salesmanSalesThisMonthINR: z.number().nonnegative().default(0),
-	/** Settings › Accounts › Returns: the shop's return window in days. */
+	/** The shop's return window in days (`accounts.returns`). */
 	returnWindowDays: z.number().int().nonnegative(),
 });
 export type CommissionSale = z.infer<typeof CommissionSale>;

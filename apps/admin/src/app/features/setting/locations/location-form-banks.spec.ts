@@ -101,7 +101,7 @@ async function locationForm(options: Options = {}) {
 		...options.gateway,
 	};
 	const banks = {
-		choices: vi.fn(() => of(options.banks === undefined ? BANKS : options.banks)),
+		list: vi.fn(() => of(options.banks === undefined ? BANKS : options.banks)),
 		linkLocation: vi.fn(() => of([])),
 	};
 	TestBed.configureTestingModule({
@@ -166,11 +166,9 @@ describe('the bank accounts used at a location (B7)', () => {
 		const reader = await locationForm({ permissions: ['setting.index', 'accounts.edit'] });
 		expect([reader.tick('b1')?.disabled, reader.tick('b2')?.disabled]).toEqual([true, true]);
 		const noAccounts = await locationForm({ permissions: ['setting.index', 'location.edit'] });
-		expect([
-			noAccounts.banks.choices.mock.calls.length,
-			noAccounts.tick('b1'),
-			noAccounts.page.bankChoices(),
-		]).toEqual([0, null, []]);
+		expect([noAccounts.banks.list.mock.calls.length, noAccounts.tick('b1'), noAccounts.page.bankChoices()]).toEqual(
+			[0, null, []],
+		);
 		expect(noAccounts.el.textContent).not.toContain('location_banks_help');
 	});
 

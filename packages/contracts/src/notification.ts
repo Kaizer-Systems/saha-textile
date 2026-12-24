@@ -119,6 +119,8 @@ export const MessageOutboxStatus = z.enum([
 	'suppressed_plan_limit',
 	/** Settings › Communications has this message switched off on this channel. */
 	'suppressed_use_disabled',
+	/** An SMS to a number of a country on Settings › Countries we don't offer: MSG91 has no route there. */
+	'suppressed_country_not_offered',
 ]);
 export type MessageOutboxStatus = z.infer<typeof MessageOutboxStatus>;
 

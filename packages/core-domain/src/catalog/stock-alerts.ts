@@ -28,6 +28,7 @@ const REFUSED: ReadonlySet<MessageOutboxStatus> = new Set<MessageOutboxStatus>([
 	'suppressed_no_consent',
 	'suppressed_plan_limit',
 	'suppressed_use_disabled',
+	'suppressed_country_not_offered',
 ]);
 /**
  * Refusals that hold for every request, not just one: a switch off, or the plan used up. A send that meets one ends the

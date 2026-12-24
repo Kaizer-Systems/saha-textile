@@ -12,9 +12,12 @@ import {
 	isSecurityTemplate,
 	offerAllowedTo,
 	templateProviderId,
+	SMS_COUNTRY_NOT_OFFERED,
+	smsCountryNotOffered,
 	type CommunicationSendGate,
 	type MarketingConsentRepository,
 	type MessageOutboxRepository,
+	type MobileCountryCheck,
 	type NotificationKind,
 	type NotificationMessage,
 	type NotificationPort,
@@ -55,6 +58,8 @@ export interface Msg91NotificationAdapterDeps {
 	 * it no marketing SMS goes (fail closed).
 	 */
 	smsWindow?: Pick<SmsSendWindow, 'openFor'>;
+	/** Settings › Countries we don't offer (owner, 24 Dec 2026): no SMS goes to a number of a listed country. */
+	countries?: MobileCountryCheck;
 	fetchImpl?: Msg91Fetch;
 	now?: () => Date;
 	idFactory?: () => string;
@@ -75,6 +80,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 	private readonly offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
 	private readonly gate: Pick<CommunicationSendGate, 'allows'> | null;
 	private readonly smsWindow: Pick<SmsSendWindow, 'openFor'> | null;
+	private readonly countries: MobileCountryCheck | null;
 	private readonly now: () => Date;
 	private readonly idFactory: () => string;
 
@@ -86,6 +92,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		this.offers = deps.offers;
 		this.gate = deps.gate ?? null;
 		this.smsWindow = deps.smsWindow ?? null;
+		this.countries = deps.countries ?? null;
 		this.now = deps.now ?? (() => new Date());
 		this.idFactory = deps.idFactory ?? (() => `outbox_${randomUUID()}`);
 		this.client = new Msg91HttpClient({
@@ -182,6 +189,9 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		const off = await this.switchedOff(message);
 		if (off) {
 			return this.finish(outboxEntryId, off, null, null);
+		}
+		if (await smsCountryNotOffered(message, this.countries)) {
+			return this.finish(outboxEntryId, 'suppressed_country_not_offered', null, SMS_COUNTRY_NOT_OFFERED);
 		}
 
 		// The plan's place is taken before sending, in one atomic write, so parallel sends never pass the limit. Only a

@@ -84,6 +84,7 @@ export interface NotificationResult {
  *     returns `suppressed_channel_disabled`;
  *   - marketing sends require consent and an approved template, else
  *     `suppressed_no_consent`;
+ *   - an SMS to a number of a country we don't offer returns `suppressed_country_not_offered` before any provider call;
  *   - a reached plan limit returns `suppressed_plan_limit` rather than spending, except for a security message
  *     (contracts `CommunicationUse.purpose`): it is counted but never held by a limit, nor by a channel the limit
  *     turned off; only a person switching the channel or the message off stops it;

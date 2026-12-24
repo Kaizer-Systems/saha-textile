@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
 	MessageOutboxRepository,
+	MobileCountryCheck,
 	NotificationSettingsRepository,
 	NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
@@ -301,7 +302,11 @@ describe('Msg91NotificationAdapter', () => {
 });
 
 describe('Msg91NotificationAdapter and Settings › Communications', () => {
-	const build = (enabled: boolean, allows: (templateKey: string) => Promise<boolean>) => {
+	const build = (
+		enabled: boolean,
+		allows: (templateKey: string) => Promise<boolean>,
+		countries?: MobileCountryCheck,
+	) => {
 		const outbox = memoryOutbox();
 		const fetchImpl = vi.fn();
 		const settings: NotificationSettingsRepository = {
@@ -320,6 +325,7 @@ describe('Msg91NotificationAdapter and Settings › Communications', () => {
 			outbox,
 			offers: { findByCustomer: async () => null, findByGuestEmail: async () => null },
 			gate: { allows: vi.fn(async (templateKey: string) => allows(templateKey)) },
+			countries,
 			fetchImpl,
 			idFactory: () => 'outbox_gate_1',
 		});
@@ -337,6 +343,24 @@ describe('Msg91NotificationAdapter and Settings › Communications', () => {
 		expect((await adapter.send(message)).status).toBe('suppressed_use_disabled');
 		expect(outbox.entries.get('outbox_gate_1')?.['status']).toBe('suppressed_use_disabled');
 		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+
+	it('sends no SMS to a country we don’t offer, says so in the log, and leaves the email alone', async () => {
+		const sanMarino = { code: 'SM', name: 'San Marino', callingCode: '378' };
+		const notOfferedCountryOf = vi.fn(async () => sanMarino);
+		const { adapter, outbox, fetchImpl } = build(true, async () => true, { notOfferedCountryOf });
+		const mobile = '+37866661212';
+		expect((await adapter.send({ ...message, destination: mobile })).status).toBe('suppressed_country_not_offered');
+		expect(notOfferedCountryOf).toHaveBeenCalledWith(mobile);
+		expect(outbox.entries.get('outbox_gate_1')).toMatchObject({
+			status: 'suppressed_country_not_offered',
+			errorMessage: 'country not offered',
+		});
+		expect(fetchImpl).not.toHaveBeenCalled();
+
+		// The email goes on to its own checks (here: no template row).
+		const email = { ...message, channel: 'email' as const, destination: 'maria@example.test' };
+		expect((await adapter.send(email)).status).toBe('failed');
 	});
 
 	it('lets the channel kill switch win', async () => {

@@ -1,5 +1,5 @@
 import { Order, OrderSettings, type AdminCartView, type AdminOrderCreate } from '@saha-textile/contracts';
-import { DuplicateOrderKeyError } from '@saha-textile/core-domain';
+import { CouponUsedUpError, DuplicateOrderKeyError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
@@ -97,6 +97,8 @@ interface Options {
 	orderSettings?: Record<string, unknown>;
 	notices?: boolean;
 	customerAddresses?: unknown[];
+	/** What taking a coupon's use answers, when it is refused. */
+	useRefused?: Error;
 }
 
 function harness(options: Options = {}) {
@@ -157,7 +159,10 @@ function harness(options: Options = {}) {
 			findByCode: async (code: string) => coupons.find((row) => row.code === code) ?? null,
 			listUsable: async () => coupons,
 			usesBy: async () => 0,
-			recordUse: async () => undefined,
+			recordUse: async () => {
+				if (options.useRefused) throw options.useRefused;
+				return true;
+			},
 		} as never,
 		{
 			getSettings: async () =>
@@ -283,6 +288,17 @@ describe('create order: the remaining cases', () => {
 		await expect(svc.create(input(keepOpen), actor, rights)).rejects.toMatchObject({
 			response: { issues: [{ code: 'cannot_ship' }] },
 		});
+	});
+
+	it('refuses a coupon whose last use went to another order meanwhile, by its code, and says whose limit it was', async () => {
+		for (const limit of ['total', 'buyer'] as const) {
+			const { svc } = harness({ useRefused: new CouponUsedUpError('cpn_ten', limit) });
+			await expect(
+				svc.create({ ...input(keepOpen), couponCodes: ['TEN'] } as never, actor, rights),
+			).rejects.toMatchObject({
+				response: { issues: [{ code: 'coupon_used_up', params: { coupon: 'TEN', limit } }] },
+			});
+		}
 	});
 
 	it('records a payment typed but not yet received as waiting, with no receipt, and leaves the order awaiting payment', async () => {

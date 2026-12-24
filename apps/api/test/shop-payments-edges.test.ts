@@ -86,7 +86,6 @@ function harness(options: Options = {}) {
 		reserve: 0,
 		release: 0,
 		refunds: [] as string[],
-		uses: 0,
 		flags: [] as string[],
 		// What the customer was told: status moves (order_confirmed) and the messages sent directly.
 		told: [] as string[],
@@ -265,9 +264,7 @@ function harness(options: Options = {}) {
 			save: async (next: typeof cart) => Object.assign(cart, next),
 		} as never,
 		{
-			recordUse: async () => {
-				calls.uses += 1;
-			},
+			releaseUse: async () => true,
 		} as never,
 		{ getSettings: async () => null } as never,
 		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,

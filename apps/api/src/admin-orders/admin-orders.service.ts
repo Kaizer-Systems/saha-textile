@@ -48,6 +48,7 @@ import {
 	type BankStatementRepository,
 	type BusinessRepository,
 	canMoveTo,
+	type CouponRepository,
 	type CreditNoteRepository,
 	derivePaymentStatus,
 	dispatchWay,
@@ -157,6 +158,7 @@ import {
 	LOCATION_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
+	COUPON_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
@@ -175,6 +177,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
+import { giveCouponUsesBack, spendCouponUses } from './coupon-uses';
 import { OrderStock } from './order-stock';
 import { ParcelChallansService } from './parcel-challans.service';
 import { PieceHolds } from './piece-holds';
@@ -547,6 +550,10 @@ export class AdminOrdersService implements OnModuleInit {
 		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
 		@Inject(CashReceiptLimit)
 		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** B-11: the order's coupon uses are spent when it is placed and come back when it is cancelled; last. */
+		@Optional()
+		@Inject(COUPON_REPOSITORY)
+		private readonly coupons: Pick<CouponRepository, 'keepUse' | 'releaseUse'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -1417,6 +1424,9 @@ export class AdminOrdersService implements OnModuleInit {
 				() => this.orders.update(next, cards.revision, context, metaOf(next)),
 				'Someone else changed this order first',
 			);
+			// B-11: the coupon follows the order in this same step, placed or cancelled (Cancel and refund comes here too).
+			if (this.coupons && input.to === 'placed') await spendCouponUses(this.coupons, updated, context);
+			if (this.coupons) await giveCouponUsesBack(this.coupons, updated, parcelsBefore.length, context);
 			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
 				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
 				: updated;
@@ -2817,10 +2827,13 @@ export class AdminOrdersService implements OnModuleInit {
 		) {
 			meta.attention.push('requestExpiredUnpaid');
 		}
-		return refuseStale(
+		const saved = await refuseStale(
 			() => this.orders.update(next, revision, context, meta),
 			'Someone else changed this order first',
 		);
+		// B-11: placed by this money, whoever recorded it: the order's coupon uses are spent in the same step.
+		if (this.coupons && placeNow) await spendCouponUses(this.coupons, saved, context);
+		return saved;
 	}
 }
 

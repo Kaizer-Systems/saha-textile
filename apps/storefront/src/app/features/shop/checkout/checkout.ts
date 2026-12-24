@@ -80,9 +80,9 @@ export interface WalletPaidOrder {
 	orderNumber: string;
 }
 
-/** The figures a coded refusal carries (`issues[0].params`), e.g. `checkout_amount_changed`'s before and after. */
-export function refusalParams(error: unknown): Record<string, number> {
-	const payload = (error as { error?: { error?: { issues?: { params?: Record<string, number> }[] } } })?.error?.error;
+/** What a coded refusal carries (`issues[0].params`): `checkout_amount_changed`'s figures, or words (a code, a number). */
+export function refusalParams<Value extends string | number = number>(error: unknown): Record<string, Value> {
+	const payload = (error as { error?: { error?: { issues?: { params?: Record<string, Value> }[] } } })?.error?.error;
 	return payload?.issues?.[0]?.params ?? {};
 }
 
@@ -677,6 +677,14 @@ export class Checkout {
 			if (code === 'saved_address_incomplete') {
 				// The saved address was changed after this page priced the order: nothing was charged.
 				this.error.set(this.transloco.translate('chk_saved_address_incomplete'));
+				return;
+			}
+			if (code === 'coupon_on_waiting_order') {
+				// The shopper's own earlier order holds the coupon until it is paid or let go: nothing was charged.
+				const { coupon, orderNumber } = refusalParams<string>(error);
+				this.error.set(
+					this.transloco.translate('chk_coupon_on_waiting_order', { code: coupon, order: orderNumber }),
+				);
 				return;
 			}
 			this.error.set(

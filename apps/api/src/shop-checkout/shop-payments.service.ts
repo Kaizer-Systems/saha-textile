@@ -25,7 +25,6 @@ import {
 	attemptIdFor,
 	type CartRepository,
 	type CouponRepository,
-	CouponUsedUpError,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	decidePaymentResult,
 	expectedSettlement,
@@ -57,6 +56,7 @@ import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
 import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '../disputes/paypal-dispute-notice';
 import { PaymentDisputesService } from '../disputes/payment-disputes.service';
+import { giveCouponUsesBack, letCouponUsesGo } from '../admin-orders/coupon-uses';
 import { OrderNoticesService } from '../admin-orders/order-notices.service';
 import { OrderStock } from '../admin-orders/order-stock';
 import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
@@ -278,7 +278,7 @@ export class ShopPaymentsService {
 	 * Once, whoever asks. The order is read again inside the transaction and placed by a write guarded by its
 	 * revision, so a second press, another tab or another API copy at the same moment either is run again by the
 	 * database and finds the order placed, or is refused as stale and reads it again here. The steps after placing
-	 * (the bag, coupons, gift cards, "Order confirmed") are claimed by `placedOnce`, so they run once too.
+	 * (the bag, gift cards, "Order confirmed") are claimed by `placedOnce`, so they run once too.
 	 */
 	async placeWhenNothingDue(order: Order, now: Date): Promise<Order> {
 		const at = now.toISOString();
@@ -853,7 +853,8 @@ export class ShopPaymentsService {
 	}
 
 	/**
-	 * The order is placed: its lines leave the shopper's bag and its coupons count as used. A bag line is known by its
+	 * The order is placed: its lines leave the shopper's bag. Its coupon uses were spent in the step that placed it
+	 * (`AdminOrdersService.settle`), whoever recorded the money. A bag line is known by its
 	 * own id, which the order's line keeps from the moment it was made (`lineId`), so exactly the lines that were
 	 * ordered go, however the product or its variation is named on either side; a line added since stays.
 	 */
@@ -872,18 +873,6 @@ export class ShopPaymentsService {
 					(line) => !ordered.has(line.id) && !orderedByName.has(named(line)) && !cards.has(line.id),
 				);
 				if (kept.length !== cart.lines.length) await this.carts.save({ ...cart, lines: kept });
-			}
-		}
-		for (const coupon of order.coupons) {
-			try {
-				// The order's use row and the count in one transaction: a use already counted for it changes nothing.
-				await this.transactions.withTransaction((context) =>
-					this.coupons.recordUse(coupon.couponId, `customer:${customerId ?? 'unknown'}`, order.id, context),
-				);
-			} catch (error) {
-				// The money is taken; a coupon that reached its limit meanwhile stays on this order.
-				if (!(error instanceof CouponUsedUpError)) throw error;
-				this.logger.warn(`Coupon ${coupon.code} passed its limit on ${order.orderNumber}`);
 			}
 		}
 		// Its gift cards are issued now (and sent, unless they wait for their day); a failure is left for the round.
@@ -997,6 +986,8 @@ export class ShopPaymentsService {
 							: {}),
 					},
 				});
+				// Never placed, so its coupon uses come back with the cancel; one already given back changes nothing.
+				await giveCouponUsesBack(this.coupons, cancelled, 0, context);
 				// The intent, on the order as this step left it (a read here would see the copy from before the
 				// transaction): the voucher under this refund's own key, with the payment's cap taken; the order's summary
 				// is worked out again with it. Wallet money is refunded here; a gateway's waits to be asked.
@@ -1104,13 +1095,20 @@ export class ShopPaymentsService {
 		return saved;
 	}
 
-	/** OD1: the hold goes the moment a payment fails or is cancelled, or when its 15 minutes run out. */
+	/**
+	 * OD1: the hold goes the moment a payment fails or is cancelled, or when its 15 minutes run out. The order's coupon
+	 * uses are held with its pieces and go back with them (B-11), so a checkout left behind never uses a coupon up; an
+	 * order of made-to-order pieces keeps none on the shelf, and lets go of its coupon uses alone.
+	 */
 	async releaseHold(order: Order, attempt: PaymentAttempt | null, why: string, now: Date): Promise<Order> {
-		if (order.status !== 'awaiting_payment' || !order.lines.some((line) => line.held)) return order;
+		const kept = (row: Order) => row.lines.some((line) => line.held);
+		if (order.status !== 'awaiting_payment' || (!kept(order) && !order.coupons.length)) return order;
 		const at = now.toISOString();
 		return this.transactions.withTransaction(async (context) => {
 			const current = await this.orders.get(order.id);
 			if (current.status !== 'awaiting_payment') return current;
+			await letCouponUsesGo(this.coupons, current, context);
+			if (!kept(current)) return current;
 			await this.stock.release(current, current.lines, null, context, at);
 			const next: Order = {
 				...current,
@@ -1228,6 +1226,8 @@ export class ShopPaymentsService {
 				],
 			};
 			await this.orderRepo.update(next, current.revision, context, metaOf(next));
+			// A coupon use still held goes back with the cancel; one let go with the hold is not given back twice.
+			await giveCouponUsesBack(this.coupons, next, 0, context);
 			// Its wallet share goes back in the same step: a failure leaves the order for the next round.
 			await this.sharesBack(next, now, context);
 			return true;

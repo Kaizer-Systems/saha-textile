@@ -238,6 +238,12 @@ const CouponUseSchema = new Schema<OrdersBuildDoc>(
 		buyerKey: { type: String, required: true },
 		orderId: { type: String, required: true },
 		at: { type: String, required: true },
+		/**
+		 * The order still waits for payment, so the use is held and not spent (core `couponUseWaits`). A copy of what the
+		 * order's status says, changed in the same transaction as that status: set when the order is made, off when it
+		 * is placed; the row itself goes when the use comes back. Absent on a row from before it was kept: spent.
+		 */
+		held: { type: Boolean, default: false },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.CouponUse },
 );

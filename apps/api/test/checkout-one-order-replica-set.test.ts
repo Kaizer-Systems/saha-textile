@@ -2,36 +2,20 @@ import {
 	DATA_MIGRATIONS,
 	IssuedNumberModel,
 	MongoAdminOrderRepository,
-	MongoDocumentNumberingRepository,
-	MongoNumberAllocator,
-	MongoTransactionManager,
 	OrderModel,
 	SequenceModel,
 	buildMongoConfig,
 	connectMongo,
 	disconnectMongo,
 	getMongoose,
-	sessionFrom,
 } from '@saha-textile/adapters-db-mongo';
-import {
-	CheckoutPlace,
-	CheckoutRequest,
-	Coupon,
-	Order,
-	OrderSettings,
-	type CartViewLine,
-} from '@saha-textile/contracts';
-import {
-	DuplicateOrderKeyError,
-	LAW_YEARS,
-	StaleRevisionError,
-	type TransactionContext,
-} from '@saha-textile/core-domain';
+import { CheckoutPlace, Order } from '@saha-textile/contracts';
+import { DuplicateOrderKeyError } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
-import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
-import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import type { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import { HOLDS, NOW, address, checkoutCopy, request, shopper, type World } from './checkout-copy';
 import { giftOrder } from './gift-card-store';
 
 /**
@@ -72,186 +56,15 @@ function hasMongoEnv(): boolean {
 	}
 }
 
-const NOW = new Date('2026-12-24T06:00:00.000Z');
-const HOLDS = 'checkout_race_holds';
 const CUSTOMER = 'cus_s21_checkout';
-const principal = { userId: CUSTOMER, sessionId: 's', audience: 'storefront' as const, role: null, permissions: [] };
-
-/** What the service reads, as it is "now": a test changes it between the page and Pay. */
-interface World {
-	unitPriceINR: number;
-	quantity: number;
-	deliveryINR: number;
-	coupon: { code: string; amountINR: number } | null;
-}
-
-const line = (world: World): CartViewLine => ({
-	id: 'line_1',
-	productId: 'prd_1',
-	slug: 'kanjivaram-saree',
-	title: 'Kanjivaram saree',
-	image: null,
-	sku: 'KS-1',
-	variationId: null,
-	variantLabel: null,
-	quantity: world.quantity,
-	soldBy: 'piece',
-	shortestCutTenths: null,
-	available: null,
-	basePriceINR: world.unitPriceINR,
-	unitPriceINR: world.unitPriceINR,
-	mrpINR: null,
-	lineTotalINR: world.unitPriceINR * world.quantity,
-	options: [{ code: 'blouse', termCode: 'stitched', group: 'Blouse', value: 'Stitched', priceDeltaINR: 500 }],
-	measurements: [{ code: 'bust', label: 'Bust', value: 34, unit: 'in' }],
-	addons: [],
-	problem: null,
-	bundle: null,
-	free: [],
-	children: [],
-	setHeading: null,
-	setOnSale: false,
-});
-
-const address = (city = 'Kolkata') => ({
-	fullName: 'Ananya Das',
-	line1: '12 Lake Road',
-	city,
-	state: 'West Bengal',
-	subdivisionCode: 'WB',
-	postalCode: '700029',
-	countryCode: 'IN',
-	mobile: { countryCallingCode: '91', number: '9830012345' },
-});
-
-const request = (over: Record<string, unknown> = {}) =>
-	CheckoutRequest.parse({
-		delivery: { kind: 'new', address: address(), saveAs: null },
-		billing: null,
-		currency: 'INR',
-		couponCodes: [],
-		...over,
-	});
+const principal = shopper(CUSTOMER);
 
 describe.skipIf(!hasMongoEnv())('one checkout makes one order, raced on the replica set', () => {
 	let world: World;
 	let starts = 0;
 
-	/** One copy of the API: its own checkout service over the one database. */
-	const copy = () =>
-		new ShopCheckoutService(
-			{
-				current: async () => ({
-					id: 'cart_1',
-					currency: 'INR',
-					lines: [line(world)],
-					subtotalINR: 0,
-					count: 1,
-				}),
-			} as never,
-			{
-				// The address check's answer for an address in West Bengal, from the country data.
-				check: async (input: ReturnType<typeof address>) => ({
-					...input,
-					line2: '',
-					landmark: '',
-					gstStateCode: '19',
-					country: input.countryCode,
-					altMobile: null,
-				}),
-				add: async () => undefined,
-			} as never,
-			{
-				tryCart: async () => ({
-					status: 'priced',
-					zone: 'domestic',
-					amountINR: world.deliveryINR,
-					lines: [{ lineId: 'line_1', units: world.quantity, discounted: false, route: 'ruleSet' }],
-					groups: [],
-				}),
-			} as never,
-			{
-				convert: async (_amount: number, code: string) => ({
-					currency: code,
-					rateFromINR: 1,
-					markupPercent: 0,
-				}),
-				listForShop: async () => [{ code: 'INR' }],
-			} as never,
-			{
-				factsFor: async () => [
-					{
-						facts: {
-							categoryPaths: [['cat_saree']],
-							currentSaleINR: null,
-							regularSellingINR: world.unitPriceINR,
-						},
-					},
-				],
-			} as never,
-			new DocumentNumbersService(
-				new MongoDocumentNumberingRepository(),
-				new MongoNumberAllocator(),
-				{ ruleSetEntries: async () => [...LAW_YEARS.entries] },
-				{ getProfile: async () => null },
-				{ registrationIdAt: async () => null, home: async () => null },
-				{ listForOrder: async () => [] },
-			),
-			{
-				route: async (order: object) => ({ ...order, shipsFromLocationId: 'loc_main' }),
-				// The hold: one row, written in the order's own transaction.
-				reserve: async (order: { id: string }, _lines: unknown, _by: unknown, context: TransactionContext) => {
-					await getMongoose()
-						.connection.collection(HOLDS)
-						.insertOne({ orderId: order.id }, { session: sessionFrom(context) });
-				},
-			} as never,
-			{
-				// Nothing left to pay places the order at once, by a write guarded by its revision, as the real service
-				// does (`ShopPaymentsService.placeWhenNothingDue`). The bag here keeps its lines, as a real bag does
-				// until the steps after placing take them out.
-				placeWhenNothingDue: async (order: Order) => {
-					if ((order.balance?.dueINR ?? 0) > 0) return order;
-					const store = new MongoAdminOrderRepository();
-					await store
-						.update({ ...order, status: 'placed', paymentStatus: 'paid', holdUntil: null }, order.revision)
-						.catch((error: unknown) => {
-							// Another press placed it at this moment: its answer is this one's too.
-							if (!(error instanceof StaleRevisionError)) throw error;
-						});
-					return (await store.findById(order.id)) as Order;
-				},
-				start: async () => {
-					starts += 1;
-					return { handoff: { kind: 'redirect', url: 'https://gateway.test/pay' } };
-				},
-			} as never,
-			{
-				findById: async () => ({ id: CUSTOMER, addresses: [], displayName: 'Ananya Das', email: null }),
-			} as never,
-			{
-				findByCode: async (code: string) =>
-					world.coupon && world.coupon.code === code
-						? Coupon.parse({
-								id: 'cpn_1',
-								code,
-								title: 'Welcome',
-								kind: 'amountOff',
-								value: world.coupon.amountINR,
-								combines: false,
-							})
-						: null,
-				usesBy: async () => 0,
-			} as never,
-			new MongoAdminOrderRepository(),
-			{ get: async () => OrderSettings.parse({}) } as never,
-			{ getSettings: async () => null } as never,
-			new Map([
-				['ccavenue', {}],
-				['paypal', {}],
-			]) as never,
-			new MongoTransactionManager(),
-		);
+	/** One copy of the API, reading what the test says now. */
+	const copy = () => checkoutCopy(() => world, { onStart: () => (starts += 1) });
 
 	/** Pay as the page sends it: the quote on screen gives `seen` and the figures; each press has its own request key. */
 	const pressPay = async (shown: Awaited<ReturnType<ShopCheckoutService['quote']>>, key: string, over = {}) =>

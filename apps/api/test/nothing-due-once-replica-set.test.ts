@@ -19,6 +19,7 @@ import { derivePaymentStatus, isPlaceable, orderBalance } from '@saha-textile/co
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { spendCouponUses } from '../src/admin-orders/coupon-uses';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 
 /**
@@ -165,6 +166,8 @@ describe.skipIf(!hasMongoEnv())('an order with nothing due is placed once (repli
 						revision,
 						context as never,
 					);
+					// The order's coupon uses are spent in this same step.
+					if (place) await spendCouponUses(coupons, saved, context as never);
 					if (place) seen.placings += 1;
 					return saved;
 				},

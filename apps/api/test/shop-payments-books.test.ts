@@ -1,5 +1,4 @@
 import type { Order } from '@saha-textile/contracts';
-import { CouponUsedUpError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { harness, makeOrder } from './shop-payments-harness';
@@ -570,7 +569,7 @@ describe('the remaining paths', () => {
 		expect(c.payments).toHaveLength(1);
 	});
 
-	it('clears the bag by the buyer or the user, counts coupons, and keeps going past a coupon used up', async () => {
+	it('clears the bag by the buyer or the user, and spends the coupons in the step that places the order', async () => {
 		const coupons = [{ couponId: 'cpn_1', code: 'DIWALI' }];
 		const noCustomer = { ...makeOrder(), buyer: { kind: 'person', name: 'A' }, coupons } as never;
 		const viaUser = harness({ order: noCustomer });
@@ -581,11 +580,6 @@ describe('the remaining paths', () => {
 			noCart: true,
 		});
 		await nobody.service.settle(await start(nobody), undefined, NOW);
-		const usedUp = harness({
-			order: { ...makeOrder(), coupons } as never,
-			couponFails: new CouponUsedUpError('cpn_1'),
-		});
-		await usedUp.service.settle(await start(usedUp), undefined, NOW);
 		const fails = harness({ order: { ...makeOrder(), coupons } as never, couponFails: new Error('db down') });
 		await expect(fails.service.settle(await start(fails), undefined, NOW)).rejects.toThrow('db down');
 	});

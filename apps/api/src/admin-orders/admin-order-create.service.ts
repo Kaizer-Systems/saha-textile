@@ -45,6 +45,7 @@ import {
 	type CustomerRepository,
 	decideInvoiceAddress,
 	derivePaymentStatus,
+	CouponUsedUpError,
 	DuplicateOrderKeyError,
 	isPlaceable,
 	type LedgerRepository,
@@ -100,6 +101,7 @@ import { AdminOrdersService, historyEntry, linesSummary, metaOf, type Actor } fr
 import { refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
+import { takeCouponUses } from './coupon-uses';
 import { OrderStock } from './order-stock';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -122,7 +124,6 @@ interface Built {
 	delivery: CheckedPostalAddress & { savedAddressId: string | null };
 	billing: CheckedPostalAddress & { savedAddressId: string | null };
 	lines: AdminCartLine[];
-	coupons: CouponDefinition[];
 	zone: Order['zone'];
 	rate: { currency: string; rateFromINR: number; markupPercent: number };
 	couponByLine: Map<string, number>;
@@ -786,9 +787,7 @@ export class AdminOrderCreateService {
 						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
 						await this.books?.paymentReceived(payment, saved, context, actor.id);
 					}
-					for (const coupon of built.coupons) {
-						await this.couponRepo.recordUse(coupon.id, this.buyerKey(built), saved.id, context);
-					}
+					await takeCouponUses(this.couponRepo, saved, context);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);
 					if (onAccount) {
@@ -827,6 +826,14 @@ export class AdminOrderCreateService {
 					const first = await this.orders.findByIdempotencyKey(input.idempotencyKey);
 					if (first) return first;
 				}
+				// B-11: its last use went to another order between this screen's price and Place order. Nothing is saved.
+				if (error instanceof CouponUsedUpError)
+					throw new ConflictException(
+						codedRefusal('coupon_used_up', 'That coupon has no uses left for this order', 'couponCodes', {
+							coupon: quote.coupons.find((row) => row.couponId === error.couponId)?.code ?? '',
+							limit: error.limit,
+						}),
+					);
 				throw error;
 			}
 		}
@@ -1272,7 +1279,6 @@ export class AdminOrderCreateService {
 			delivery,
 			billing,
 			lines: view.lines,
-			coupons: definitions.filter((coupon) => applied.some((row) => row.couponId === coupon.id)),
 			zone: zone ? { zoneId: zone.id, code: zone.code, name: zone.name, version: zone.version } : null,
 			rate,
 			couponByLine,

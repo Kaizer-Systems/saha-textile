@@ -57,7 +57,11 @@ export class DuplicateOrderKeyError extends Error {
 
 /** Thrown when a coupon has reached its total uses. */
 export class CouponUsedUpError extends Error {
-	constructor(readonly couponId: string) {
+	/** `limit`: the coupon's uses in all, or this buyer's own uses of it. */
+	constructor(
+		readonly couponId: string,
+		readonly limit: 'total' | 'buyer' = 'total',
+	) {
 		super(`Coupon ${couponId} has no uses left`);
 		this.name = 'CouponUsedUpError';
 	}
@@ -344,12 +348,29 @@ export interface CouponRepository {
 	setEnabled(ids: readonly string[], enabled: boolean, by: string): Promise<string[]>;
 	delete(ids: readonly string[]): Promise<string[]>;
 	/**
-	 * Counts a use when an order is placed (MC-12): the order's use row is written first and the count raised in the same
-	 * transaction, so a use already counted for this order changes nothing and answers false. Refuses past the total
-	 * limit with `CouponUsedUpError`, writing nothing.
+	 * Takes a use for an order (MC-12, B-11): the order's use row is written first and the count raised in the same
+	 * transaction, so a use this order already has changes nothing and answers false. Refuses past the coupon's uses in
+	 * all or this buyer's own with `CouponUsedUpError`, writing nothing; two orders taking the last use at the same
+	 * moment end with one. `held`: the order still waits for payment (core `couponUseWaits`), so the use is not spent yet.
 	 */
-	recordUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<boolean>;
+	recordUse(
+		couponId: string,
+		buyerKey: string,
+		orderId: string,
+		context?: TransactionContext,
+		held?: boolean,
+	): Promise<boolean>;
+	/**
+	 * The order is placed, so its use is spent, whatever the coupon's limits say by now: a held use is held no longer, and
+	 * one let go before the payment landed is counted again (the money was taken at the coupon's price).
+	 */
+	keepUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<void>;
+	/** Gives the order's use back: its row goes and the count drops, together. False, and nothing changes, with none. */
+	releaseUse(couponId: string, orderId: string, context?: TransactionContext): Promise<boolean>;
+	/** Every use of this buyer, held ones too. */
 	usesBy(couponId: string, buyerKey: string): Promise<number>;
+	/** The orders of this buyer that still wait for payment and hold a use, oldest first. */
+	heldUses(couponId: string, buyerKey: string): Promise<string[]>;
 	usedOnOrders(couponId: string): Promise<boolean>;
 }
 

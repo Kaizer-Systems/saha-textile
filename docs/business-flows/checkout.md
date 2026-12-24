@@ -104,7 +104,7 @@ What a buyer is asked to pay is a whole rupee. The rule is written once, in `cor
 | The order             | It is saved with `wholeRupees: true`. From then on the order money rule keeps its total whole through every change: a line added to an open order, a piece left out or cancelled, an extra delivery charge. An order without the flag keeps its paise |
 | Wallet and gift cards | A balance pays whole rupees unless it covers everything that is due, so what is left for the gateway is a whole rupee. A wallet of ₹120.37 takes ₹120; the 37 paise stay in the wallet. Promotional gift card money is a discount in whole rupees     |
 | Another currency      | The rupee total is rounded; the PayPal amount is converted from it and charged to the cent. Those checkouts show no Round off row                                                                                                                     |
-| The books             | The receipt credits what was paid, a whole rupee. The tax invoice posts the paise to the Rounding off ledger ([Tax invoices](../accounts/tax-invoices.md#round-off))                                                 |
+| The books             | The receipt credits what was paid, a whole rupee. The tax invoice posts the paise to the Rounding off ledger ([Tax invoices](../accounts/tax-invoices.md#round-off))                                                                                  |
 
 ## Currency and gateway
 
@@ -131,6 +131,28 @@ The delivery country picks the zone: India is domestic, anywhere else internatio
 The shopper types a code into the coupon box; up to five codes go with the quote. The coupon engine applies them in a fixed order (% first, then ₹ off, then free delivery), each on what is left and never below ₹0. Sale pieces are left out unless the coupon includes them, and only coupons switched to combine are used together. A refused code says why in plain words (`couponRefusals`).
 
 A coupon marked "only for customers who get our offers by" email or SMS is checked against the shopper's own offer switches, read from their consent record when the code is applied and again at Pay; with both channels ticked, either switch is enough. Without one, the code is refused as `needsOffers` ("isn't valid for your account"). See [Marketing consent](./marketing-consent.md).
+
+### When a coupon's use is taken, spent and given back
+
+A coupon can be limited in **Uses in all** and **Uses per customer**. Both limits hold from Pay, not from the payment: the order's use is taken in the same transaction that makes the order (`takeCouponUses`), so two shoppers who take a coupon's last use at the same moment end with one order at the coupon's price.
+
+| Moment                                                                                  | The order's coupon use                                                                                                  |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Pay, or **Place order** in the admin                                                    | Taken. While the order waits for payment it is **held** (`held` on its row): it counts against both limits              |
+| The order is placed, by a payment, by staff or with nothing to pay                      | Spent, in the step that places the order                                                                                |
+| The hold on a shop order's pieces ends: 15 minutes, or a payment that failed            | Given back with the pieces. Pay pressed again on that order takes both again, or stops when the coupon has no uses left |
+| A payment lands after the hold ended and the order goes ahead                           | Counted again, even past the limit: the money was taken at the coupon's price                                           |
+| The whole order is cancelled before any parcel left, paid or not, by staff or the sweep | Given back, in the cancel's own transaction                                                                             |
+| A return, a parcel that came back or was lost, or a part of the order cancelled         | Stays spent                                                                                                             |
+
+The last two rows are one rule in core, `couponUseComesBack` (`packages/core-domain/src/orders/coupon-use.ts`), which every cancel asks.
+
+What Pay answers when a limit is reached between the quote and the order:
+
+- **Another shopper took the last use.** Nothing is charged; Pay answers `checkout_amount_changed` and the popup shows the price without the coupon.
+- **The shopper's own waiting order holds it.** The quote leaves out what the shopper's own waiting orders hold, because after **Back** the order is usually this same checkout's, and Pay then uses that order again. A different checkout (another address, another bag) would be a second order on the same use, so Pay answers `coupon_on_waiting_order` and the page names the order: remove the coupon to pay now, or try again later. The use is free again when that order is not paid.
+
+Each use is one row in `couponUses`, keyed by coupon and order, and the coupon's count moves in the same transaction as its row. Every use writes the coupon itself, so uses of one coupon run one after the other, and a use taken, spent or given back twice changes nothing the second time. The `coupon-counts` release step sets any coupon's stored count back to its use rows ([Release steps](../deployment/release-steps.md#gift-cards-and-coupon-counts)).
 
 ## When Pay stays off
 
@@ -172,7 +194,7 @@ An order with nothing left to pay is placed at Pay with no gateway step. It is o
 
 - **The rule.** `ShopPaymentsService.placeWhenNothingDue` reads the order's money by the order money rule (`AdminOrdersService.summary`) and places the order when its payment status is placeable. Core's `derivePaymentStatus` reads an order whose discounts take its whole price as **Paid** (`coveredByDiscounts`: goods with a price, a total of ₹0 and nothing due), so the same rule places such an order made by staff.
 - **No gateway is asked.** No payment attempt is made for the order, a missing or switched-off gateway does not stop it (`noGateway` is given only when something is left for a gateway), and `start` refuses a payment of nothing (`nothing_to_pay`).
-- **Once.** The order is read again inside the placing transaction and placed by a write guarded by its revision; the steps after placing (the bag, coupon uses, gift cards, **Order confirmed**) are claimed once. Two presses, two tabs or two copies of the API place it once, and the same request sent again is answered with the same placed order.
+- **Once.** The order is read again inside the placing transaction and placed by a write guarded by its revision; the steps after placing (the bag, gift cards, **Order confirmed**) are claimed once. Two presses, two tabs or two copies of the API place it once, and the same request sent again is answered with the same placed order.
 - **What the shopper sees.** Pay answers `handoff.kind: 'none'` and the shop opens the payment return page on its paid view ("Thank you! Your order is placed").
 - **Goods without a price are never sold for nothing.** A product, variation or set whose own selling price is ₹0 cannot go in a bag (`priceCartLine` refuses it as `no_price`); a line already in a bag reads as unavailable, which keeps Pay off (`lineProblem`). An order whose goods themselves come to ₹0 is not placed by this rule.
 
@@ -198,7 +220,7 @@ A saved address is checked again each time it is used, by the same check a typed
 
 - The same request sent twice (its `idempotencyKey`) answers with the same order.
 - Another request for the same checkout (Pay in a second tab, Back and Pay again, a second copy of the API) finds the order this checkout made. One still waiting for payment is used: its pieces are held again when the hold has ended, and a new payment attempt starts. One placed already (with nothing to pay, or paid from another tab, while its lines are still leaving the bag) is the answer as it stands, with no gateway step, so the shop opens its paid view.
-- Two such requests arriving together still end with one order. MongoDB keeps one order per `checkoutKey` among orders that are not cancelled (the unique key `shop_order_per_checkout`, listed in `once-per.ts` and built by release step 0076); the request that loses has its whole transaction undone (its order number, its hold on the pieces, anything the wallet or a gift card paid) and carries on with the order that won.
+- Two such requests arriving together still end with one order. MongoDB keeps one order per `checkoutKey` among orders that are not cancelled (the unique key `shop_order_per_checkout`, listed in `once-per.ts` and built by release step 0076); the request that loses has its whole transaction undone (its order number, its hold on the pieces, its coupon uses, anything the wallet or a gift card paid) and carries on with the order that won.
 - Once that order is cancelled, the same checkout makes a new order. A placed order's lines leave the bag, so goods put in the bag again are new lines with a new key: a shopper may buy the same goods again.
 - A checkout changed in any way (an address corrected, a line added, another currency, business details) has another key and makes its own order. The earlier order stays open until it is paid or the unpaid sweep cancels it.
 
@@ -226,9 +248,7 @@ The return page hands the outcome to the checkout in the browser's history state
 
 ### After the order is placed
 
-More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. The steps that follow placing run once per order: the ordered pieces leave the bag, each coupon is counted, the gift cards are issued, and Order confirmed is sent. The settler whose conditional write sets the order's `placedEffectsAt` runs them; every other stops there. A wallet-paid order follows the same rule.
-
-A coupon's use is counted with its use row (one per coupon and order) written first and the count raised in the same transaction. A use already counted for the order changes nothing, and a coupon that reached its limit meanwhile writes nothing. The `coupon-counts` release step sets any coupon's stored count back to its use rows ([Release steps](../deployment/release-steps.md#gift-cards-and-coupon-counts)).
+More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. The steps that follow placing run once per order: the ordered pieces leave the bag, the gift cards are issued, and Order confirmed is sent. The order's coupon uses are spent in the step that places it. The settler whose conditional write sets the order's `placedEffectsAt` runs them; every other stops there. A wallet-paid order follows the same rule.
 
 ### The currency popups
 

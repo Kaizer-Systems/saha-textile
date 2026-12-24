@@ -63,6 +63,7 @@ import { followFirstSendForPaymentReminders } from '../migrations/payment-remind
 import { markParcelsThatCameBackOrWereLost } from '../migrations/parcel-end-states';
 import { keepPayPalFeeAndExchangeApart } from '../migrations/paypal-fee-and-exchange';
 import { keepOneOrderPerCheckout } from '../migrations/checkout-order-key';
+import { keepCheckoutKeyAndCouponUsesInStep } from '../migrations/coupon-uses-follow-orders';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
@@ -635,6 +636,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Email templates (owner, 24 Dec 2026: "check once before approving"): the newsletter, the newsletter confirmation and the two offer emails (sale, new collection) are marked approved. Their MSG91 templates were checked that day: approved, in use, and the same text we registered. Until now their rows still said waiting for approval, and an offer or newsletter is sent only from an approved row. Only that status is written, on the email rows of Settings › Notifications: a disabled message, a row given another template and the offers’ SMS rows stay as they are, and nothing is sent by this step. Safe to run twice: a row that is no longer waiting is left alone',
 		half: 'expand',
 		up: () => approveEmailsMsg91Approved(),
+	},
+	{
+		id: '0095-checkout-key-and-coupon-uses',
+		description:
+			'Checkout and coupons (24 Dec 2026). First, the key that keeps one order per checkout is built again where it was built under an earlier list of order statuses: a key keeps the list it was built with, so an order that ended Not delivered was outside it. Second, a coupon use follows its order: it is held while the order waits for payment, spent once the order is placed, and given back when the whole order is cancelled before any parcel left. This step reads every use beside its order: one on an order still waiting for payment is marked held, one on an order cancelled before any parcel left is given back to the coupon and to its buyer (the use row goes and the coupon’s count drops by one, together). Uses of placed, delivered, returned and Not delivered orders stay. No order, amount, document or month changes. Safe to run twice: a key in place is left alone, and a use already marked or given back is not met again',
+		half: 'expand',
+		up: () => keepCheckoutKeyAndCouponUsesInStep(),
 	},
 	{
 		id: '0096-books-start-with-import',

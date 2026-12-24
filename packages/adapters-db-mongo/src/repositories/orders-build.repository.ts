@@ -1414,6 +1414,9 @@ const couponFromDoc = (doc: OrdersBuildDoc): Coupon => {
 	return Coupon.parse(raw);
 };
 
+/** One use row per coupon and order: the id itself is the once-only key. */
+const useIdOf = (couponId: string, orderId: string): string => `${couponId}:${orderId}`;
+
 export class MongoCouponRepository implements CouponRepository {
 	async list(query: CouponListQuery, now: Date): Promise<CouponListResponse> {
 		const nowIso = now.toISOString();
@@ -1586,21 +1589,26 @@ export class MongoCouponRepository implements CouponRepository {
 	 * MC-12: the order's use row first, then the count, in one transaction (the caller's, else one of its own). A use
 	 * already counted for this order is found by its row and changes nothing; two settlers writing the row at the same
 	 * moment conflict, and the one MongoDB retries finds the other's row. Past the limit, the error undoes the row.
+	 *
+	 * Every use writes the coupon itself, so two uses of one coupon never pass each other: the later one conflicts and is
+	 * run again after the first has finished. The buyer's own rows are therefore counted after that write, when every
+	 * use before this one is there to be read; no key of its own is needed for the limit per customer.
 	 */
 	async recordUse(
 		couponId: string,
 		buyerKey: string,
 		orderId: string,
 		context?: TransactionContext,
+		held = false,
 	): Promise<boolean> {
 		const session = sessionFrom(context);
 		if (!session)
 			return new MongoTransactionManager().withTransaction((own) =>
-				this.recordUse(couponId, buyerKey, orderId, own),
+				this.recordUse(couponId, buyerKey, orderId, own, held),
 			);
-		const id = `${couponId}:${orderId}`;
+		const id = useIdOf(couponId, orderId);
 		if (await CouponUseModel.exists({ _id: id }).session(session).exec()) return false;
-		await CouponUseModel.create([{ _id: id, couponId, buyerKey, orderId, at: new Date().toISOString() }], {
+		await CouponUseModel.create([{ _id: id, couponId, buyerKey, orderId, at: new Date().toISOString(), held }], {
 			session,
 		});
 		const updated = await CouponModel.findOneAndUpdate(
@@ -1608,10 +1616,56 @@ export class MongoCouponRepository implements CouponRepository {
 			{ $inc: { usedCount: 1 } },
 			{ session },
 		)
-			.lean()
+			.lean<OrdersBuildDoc & { usesPerCustomer?: unknown }>()
 			.exec();
 		if (!updated) throw new CouponUsedUpError(couponId);
+		// Read by the coupon's own shape, as the quote reads it: a coupon saved without the field has its default.
+		const perBuyer = Coupon.shape.usesPerCustomer.parse(updated.usesPerCustomer);
+		if (perBuyer !== null) {
+			const theirs = await CouponUseModel.countDocuments({ couponId, buyerKey }).session(session).exec();
+			if (theirs > perBuyer) throw new CouponUsedUpError(couponId, 'buyer');
+		}
 		return true;
+	}
+
+	/** Placed: the held row is spent in place, with no write to the coupon; a row let go earlier is counted again. */
+	async keepUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		if (!session)
+			return new MongoTransactionManager().withTransaction((own) =>
+				this.keepUse(couponId, buyerKey, orderId, own),
+			);
+		const id = useIdOf(couponId, orderId);
+		const kept = await CouponUseModel.updateOne({ _id: id }, { $set: { held: false } }, { session }).exec();
+		if (kept.matchedCount) return;
+		await CouponUseModel.create(
+			[{ _id: id, couponId, buyerKey, orderId, at: new Date().toISOString(), held: false }],
+			{ session },
+		);
+		await CouponModel.updateOne({ _id: couponId }, { $inc: { usedCount: 1 } }, { session }).exec();
+	}
+
+	/** The row first: a second release finds none and leaves the count alone, so a use comes back once. */
+	async releaseUse(couponId: string, orderId: string, context?: TransactionContext): Promise<boolean> {
+		const session = sessionFrom(context);
+		if (!session)
+			return new MongoTransactionManager().withTransaction((own) => this.releaseUse(couponId, orderId, own));
+		const gone = await CouponUseModel.deleteOne({ _id: useIdOf(couponId, orderId) }, { session }).exec();
+		if (!gone.deletedCount) return false;
+		await CouponModel.updateOne(
+			{ _id: couponId, usedCount: { $gt: 0 } },
+			{ $inc: { usedCount: -1 } },
+			{ session },
+		).exec();
+		return true;
+	}
+
+	async heldUses(couponId: string, buyerKey: string): Promise<string[]> {
+		const rows = await CouponUseModel.find({ couponId, buyerKey, held: true }, { orderId: 1 })
+			.sort({ at: 1, _id: 1 })
+			.lean<Array<{ orderId: string }>>()
+			.exec();
+		return rows.map((row) => row.orderId);
 	}
 
 	async usesBy(couponId: string, buyerKey: string): Promise<number> {

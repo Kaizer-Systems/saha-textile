@@ -297,6 +297,7 @@ describe('shop checkout Pay: an order already made', () => {
 			holdUntil: null,
 			locale: 'en',
 			lines: [{ held: false, soldBy: 'piece' }],
+			coupons: [],
 			history: [],
 			revision: 1,
 			...over,

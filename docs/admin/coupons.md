@@ -13,6 +13,7 @@ source_of_truth:
     - apps/api/src/admin-orders/admin-orders.controller.ts
     - packages/contracts/src/coupon.ts
     - packages/core-domain/src/orders/coupon-engine.ts
+    - packages/core-domain/src/orders/coupon-use.ts
     - packages/adapters-db-mongo/src/collection-names.ts
 ---
 
@@ -72,6 +73,12 @@ A coupon made with **Add Coupon** starts as a 10% off, whole-order coupon with s
 
 Two buttons save: **Save as draft** keeps the coupon off, and **Save and switch on** turns it on. A coupon that has been used on orders keeps its usage count; its code stays unique across all coupons.
 
+### When a use counts, and when it comes back
+
+**Used / limit** counts one use for each order that has the coupon, from the moment the order is made, an order still waiting for payment included. A use comes back, to the coupon and to its buyer, when the whole order is cancelled before any parcel left, paid or not, and when a shop order's 15 minutes to pay run out. It never comes back for a return, for a parcel that came back or was lost, or when only a part of an order is cancelled. The steps are in [Checkout](/business-flows/checkout#when-a-coupons-use-is-taken-spent-and-given-back).
+
+When the last use goes to another order while staff are on the admin checkout, **Place order** is refused (`coupon_used_up`), nothing is saved, the page says whose limit it was ("PUJA500 can't be used · all its uses are taken", or "this buyer has used it already") and prices the order again without the coupon.
+
 ### Why a coupon is refused at checkout
 
 The engine returns one of these refusals, shown to the shopper or to staff as the reason a coupon can't be used (`CouponRefusal`): `unknown`, `off`, `notStarted`, `expired`, `wrongChannel`, `notForThisBuyer`, `firstOrderOnly`, `usedUpForCustomer`, `usedUp`, `needsOffers` (the customer's offers switch for a ticked channel is off; the shop says only "NEWS15 isn't valid for your account.", the admin order screen "only for customers who get our offers"), `belowMinimum`, `doesNotCombine`, `alreadyApplied` and `nothingEligible`. The admin order screen lists the coupons an order could use, each with what it would take off or its refusal, from `POST /admin/orders/checkout/coupons`.
@@ -91,7 +98,7 @@ The engine returns one of these refusals, shown to the shopper or to staff as th
 
 A save without a `revision` is refused (`revision_required`), as is one made on an older revision ("Someone else saved this coupon first"). A code already used by another coupon is refused with `coupon_code_taken` (`409`). Creating, saving, switching and bulk actions are audited (`coupon.create`, `coupon.update`, `coupon.turn_on`, `coupon.turn_off`, `coupon.bulk_*`).
 
-Coupons live in `coupons` and each use in `couponUses`. The write contract is `CouponWrite` in `packages/contracts/src/coupon.ts`; it rejects a percentage outside 1 to 100, a non-whole rupee amount, a cap on anything but a percentage coupon, and an end date at or before the start. The engine is `packages/core-domain/src/orders/coupon-engine.ts`.
+Coupons live in `coupons` and each use in `couponUses` (`held` while its order waits for payment). The write contract is `CouponWrite` in `packages/contracts/src/coupon.ts`; it rejects a percentage outside 1 to 100, a non-whole rupee amount, a cap on anything but a percentage coupon, and an end date at or before the start. The engine is `packages/core-domain/src/orders/coupon-engine.ts`.
 
 ## Limitations
 

@@ -823,6 +823,17 @@ export class OrderCheckout {
 			} else if (this.heldRefused(error)) {
 				// Nothing is placed: the order is priced again without the held money, and the alert says why.
 				this.error.set(this.t(this.heldGone()?.key ?? 'ord_held_gone', { number: this.heldGone()?.number }));
+			} else if (orderRefusal(error).code === 'coupon_used_up') {
+				// Its last use went to another order meanwhile. Nothing is placed: the order is priced again without it.
+				const { coupon, limit } = orderRefusal(error).params;
+				this.error.set(
+					this.refusalWords({
+						code: String(coupon),
+						refusal: limit === 'buyer' ? 'usedUpForCustomer' : 'usedUp',
+					}),
+				);
+				this.amount.set('');
+				void this.quote.refetch();
 			} else this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
 		} finally {
 			this.busy.set(false);

@@ -131,6 +131,8 @@ function harness(options: Options = {}) {
 		{
 			findByCode: async (code: string) => (options.coupons ?? []).find((row) => row.code === code) ?? null,
 			usesBy: async () => 0,
+			heldUses: async () => [],
+			recordUse: async () => true,
 		} as never,
 		{
 			findByIdempotencyKey: async () => null,

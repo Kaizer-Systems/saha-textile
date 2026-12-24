@@ -16,6 +16,7 @@ import {
 import type { PendingSignupState, SignupFieldState } from '@saha-textile/contracts';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { CountryOffer } from '../countries/country-offer';
 import { CUSTOMER_AUTH_REPOSITORY, CUSTOMER_REPOSITORY, PENDING_SIGNUP_REPOSITORY } from '../infra/tokens';
 import { AuthService } from './auth.service';
 
@@ -67,6 +68,7 @@ export class SignupService {
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
 		@Inject(CUSTOMER_AUTH_REPOSITORY) private readonly customerAuth: CustomerAuthRepository,
 		private readonly auth: AuthService,
+		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseMobile'>,
 	) {}
 
 	/** A fresh opaque key for the `st_signup` cookie. Never derived from anything guessable. */
@@ -84,6 +86,8 @@ export class SignupService {
 	 * A provider's round trip brings its own identity and address, so it always begins anew; and a form that names
 	 * another email than the open Google or Facebook sign-up is another sign-up too, never that identity with a
 	 * different address.
+	 *
+	 * A mobile of a country we don't offer is refused by the country's name before anything is written.
 	 */
 	async start(input: {
 		sessionKey: string;
@@ -124,6 +128,7 @@ export class SignupService {
 			expiresAt: new Date(now + SLIDING_TTL_MS).toISOString(),
 			absoluteExpiresAt: new Date(now + ABSOLUTE_TTL_MS).toISOString(),
 		};
+		await this.refuseMobileNotOffered(asked.phone.value);
 		if (asked.origin !== 'password') return this.pending.start(asked);
 
 		let record = await this.pending.open(asked);
@@ -188,6 +193,14 @@ export class SignupService {
 		await this.pending.deleteBySessionKey(sessionKey);
 	}
 
+	/**
+	 * Refuses a mobile of a country we don't offer ("We don't offer …"). A code already sent still proves its number, and a
+	 * proved number still finishes its sign-up: the last page has no country to name.
+	 */
+	private async refuseMobileNotOffered(mobile: string | null): Promise<void> {
+		if (mobile) await this.countries.refuseMobile(mobile, 'phone');
+	}
+
 	/** The sliding extension, clamped so activity can never push past the absolute ceiling. */
 	private slide(record: PendingSignup): string {
 		const wanted = Date.now() + SLIDING_TTL_MS;
@@ -200,6 +213,7 @@ export class SignupService {
 		// not make and cannot re-verify.
 		if (record[field].locked) return record;
 		const value = field === 'email' ? this.auth.normalizeEmail(rawValue) : rawValue.trim();
+		if (field === 'phone') await this.refuseMobileNotOffered(value);
 		// Nothing written: it holds this value already, a provider locked the field meanwhile, or the record is gone. Read
 		// again, the answer is what the server holds now, or that the sign-up has ended.
 		return (await this.pending.setFieldValue(record.id, field, value)) ?? this.require(record.sessionKey);
@@ -220,11 +234,15 @@ export class SignupService {
 	 * one of them claims the send and the others are told a code was just sent. What was counted against
 	 * the address, the caller and the shop is given back only when nothing left. The refusals never say whether the address has an account:
 	 * a code goes to every address alike.
+	 *
+	 * A mobile whose country was put on Settings › Countries we don't offer after it was typed is refused before anything is
+	 * counted: no SMS goes there, so none is asked for or paid for.
 	 */
 	async requestOtp(record: PendingSignup, field: PendingSignupFieldName, ip: string): Promise<PendingSignup> {
 		const { value, verified, sends, lastSentAt } = record[field];
 		if (!value) throw new SignupError('otp_invalid');
 		if (verified) return record;
+		if (field === 'phone') await this.refuseMobileNotOffered(value);
 		if (sends >= MAX_SENDS_PER_FIELD) throw new SignupError('otp_send_limit_reached');
 		if (lastSentAt && Date.now() - Date.parse(lastSentAt) < resendDelaySeconds(sends) * 1000)
 			throw new SignupError('otp_just_sent');

@@ -72,6 +72,7 @@ The dropdowns are a convenience; the API checks every write. A listed country, o
 
 | Write                                                                  | Checked                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Sign-up: the mobile number typed, changed, or asking for its code      | The number's country, before any code is sent                             |
 | Profile: a new mobile number                                           | The number's country                                                      |
 | Add customer, and a customer's new mobile number                       | The number's country, unless the customer's saved number is there already |
 | Saved addresses of customers and businesses, in the shop and the admin | The country and both numbers, also when an address saved there is edited  |

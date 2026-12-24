@@ -142,6 +142,7 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		customers,
 		customerAuth,
 		auth,
+		{ refuseMobile: async () => undefined },
 	);
 	/** Whose account each session that was opened belongs to. */
 	const opened: string[] = [];

@@ -55,6 +55,7 @@ const harness = () => {
 		customers as never,
 		customerAuth as never,
 		auth as never,
+		{ refuseMobile: async () => undefined },
 	);
 	return { service, pending, customers, customerAuth, auth, giveBack };
 };

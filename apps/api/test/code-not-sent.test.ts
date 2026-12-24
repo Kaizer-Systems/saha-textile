@@ -99,6 +99,7 @@ const signUp = (auth: AuthService) => {
 		{} as never,
 		{} as never,
 		auth,
+		{ refuseMobile: async () => undefined },
 	);
 	return { send: (by: 'email' | 'phone') => service.requestOtp(record as never, by, '203.0.113.9'), returned };
 };

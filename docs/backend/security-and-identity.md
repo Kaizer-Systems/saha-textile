@@ -5,7 +5,7 @@ description: Authentication, cookie sessions, CSRF, authorization and identity f
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
@@ -217,6 +217,8 @@ The browser's cookie is not what holds these sends to a number, because a new co
 - **The address.** Five codes in 15 minutes to one email or number, shared with sign-in codes (`otp_request`).
 - **The caller.** 60 codes an hour from one network (`otp_request`), and 30 sign-ups started an hour (`storefront_register`).
 - **The shop.** 200 sign-up codes an hour for email, and 200 for SMS (`signup_code`). It counts every sign-up code, also one to an address that has an account, so reaching it tells nothing about an address. Sign-in codes are outside it: a customer always gets their code.
+
+A mobile of a [country we don't offer](../admin/countries-not-offered.md) is refused with `country_not_offered` when the sign-up starts, when the number is changed and when its code is asked for, before anything is written, counted or sent. A code sent before the country was listed still proves its number.
 
 `POST /auth/storefront/login/email-otp/request` sends sign-in codes only.
 

@@ -6,6 +6,7 @@ import { AddressBookService } from '../src/addresses/address-book.service';
 import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+import { SignupService } from '../src/auth/signup.service';
 import { CountryOffer } from '../src/countries/country-offer';
 import { GiftCardCatalogueService } from '../src/gift-cards/gift-card-catalogue.service';
 import { ConsoleNotificationAdapter } from '../src/infra/console-notification.adapter';
@@ -136,6 +137,84 @@ describe('addresses', () => {
 		await expect(
 			checkout.quote(request({ delivery: { kind: 'saved', savedAddressId: 'adr_1' } }), shopper('cus_1'), NOW),
 		).rejects.toMatchObject(refused('countryCode'));
+	});
+});
+
+describe('sign-up', () => {
+	const later = () => new Date(Date.now() + 600_000).toISOString();
+	const field = (value: string | null, verified = false) => ({
+		value,
+		verified,
+		locked: false,
+		sends: 0,
+		lastSentAt: null,
+	});
+	const record = (phone: string | null, verified = false) =>
+		({
+			id: 'psu_1',
+			sessionKey: 'psk_1',
+			origin: 'password',
+			email: field('maria@example.test'),
+			phone: field(phone, verified),
+			expiresAt: later(),
+			absoluteExpiresAt: later(),
+		}) as never;
+	const signUp = () => {
+		const pending = {
+			start: vi.fn(async (row: object) => row),
+			open: vi.fn(async (row: object) => row),
+			setFieldValue: vi.fn(async (_id: string, name: string, value: string) => ({ [name]: field(value) })),
+			claimSend: vi.fn(async () => record('+393123456789')),
+		};
+		const auth = {
+			normalizeEmail: (email: string) => email,
+			reserveCodeSend: vi.fn(async () => ({ decision: { allowed: true }, giveBack: async () => undefined })),
+			issueOtp: vi.fn(async () => 'sent'),
+		};
+		const service = new SignupService(none, pending as never, none, none, auth as never, offer);
+		return { service, pending, auth };
+	};
+	const form = (phone?: string) => ({
+		sessionKey: 'psk_1',
+		origin: 'password' as const,
+		email: 'maria@example.test',
+		phone,
+		marketingOptIn: false,
+	});
+
+	it('does not begin with a mobile there, and begins with any other, or with none yet', async () => {
+		const { service, pending } = signUp();
+		await expect(service.start(form(' +37866661212 '))).rejects.toMatchObject(refused('phone'));
+		expect(pending.open).not.toHaveBeenCalled();
+		await service.start(form('+393123456789'));
+		await service.start(form());
+		expect(pending.open).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not take a mobile there when the number is changed', async () => {
+		const { service, pending } = signUp();
+		await expect(service.setField(record(null), 'phone', '+37866661212')).rejects.toMatchObject(refused('phone'));
+		expect(pending.setFieldValue).not.toHaveBeenCalled();
+		await service.setField(record(null), 'phone', '+393123456789');
+		// An email names no country, whatever it reads like.
+		await service.setField(record(null), 'email', '+37866661212@example.test');
+		expect(pending.setFieldValue).toHaveBeenCalledTimes(2);
+	});
+
+	it('sends no code to a mobile whose country was listed after it was typed, and counts nothing', async () => {
+		const { service, pending, auth } = signUp();
+		await expect(service.requestOtp(record('+37866661212'), 'phone', '1.2.3.4')).rejects.toMatchObject(
+			refused('phone'),
+		);
+		for (const untouched of [pending.claimSend, auth.reserveCodeSend, auth.issueOtp])
+			expect(untouched).not.toHaveBeenCalled();
+		// The email's code still goes, and so does the code to any other mobile.
+		await service.requestOtp(record('+37866661212'), 'email', '1.2.3.4');
+		await service.requestOtp(record('+393123456789'), 'phone', '1.2.3.4');
+		expect(auth.issueOtp).toHaveBeenCalledTimes(2);
+		// A number proved before its country was listed asks for no code: there is nothing left to refuse.
+		const proved = record('+37866661212', true);
+		expect(await service.requestOtp(proved, 'phone', '1.2.3.4')).toBe(proved);
 	});
 });
 

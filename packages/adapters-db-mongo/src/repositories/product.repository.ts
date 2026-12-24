@@ -129,7 +129,7 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async usingAddonTemplate(code: string): Promise<{ count: number; skus: string[] }> {
-		const using = { addonTemplateCode: code, status: { $ne: 'discontinued' } };
+		const using = { addonTemplateCode: code, status: { $ne: 'discontinued' as const } };
 		const session = sessionFrom() ?? null;
 		const count = await ProductModel.countDocuments(using).session(session).exec();
 		const first = await ProductModel.find(using, { sku: 1 })

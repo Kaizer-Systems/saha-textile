@@ -790,7 +790,7 @@
 						<button
 							type="button"
 							class="btn btn-animation proceed-btn mt-3 w-100"
-							[disabled]="payOff() !== null || businessProblem() !== null || busy()"
+							[disabled]="payOff() !== null || businessProblem() !== null || payWaits()"
 							(click)="pay()"
 						>
 							{{ payWords() }}

@@ -91,6 +91,20 @@ export interface CheckoutSeenBuyer {
 	taxId: string | null;
 }
 
+/** What the shopper chooses on the checkout, as Pay sends it or as an order keeps it. */
+export interface CheckoutChoices {
+	currency: string;
+	couponCodes: readonly string[];
+	delivery: CheckoutSeenAddress;
+	/** Null when it is the delivery address. */
+	billing: CheckoutSeenAddress | null;
+	/** Its country is always the home country. */
+	addressInIndia: Omit<CheckoutSeenAddress, 'country'> | null;
+	/** Whether the wallet and the gift card balance pay their share. */
+	wallet: boolean;
+	giftCards: boolean;
+}
+
 /** Whole minor units. The amounts handed in are already rounded to two places, so this only removes the decimal. */
 const minor = (amount: number): number => Math.round(amount * 100);
 
@@ -122,7 +136,8 @@ function sortedJson(value: unknown): string {
 	if (value !== null && typeof value === 'object') {
 		const entries = Object.entries(value as Record<string, unknown>)
 			.filter(([, held]) => held !== undefined)
-			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+			// Two keys of one object are never equal.
+			.sort(([a], [b]) => (a < b ? -1 : 1));
 		return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${sortedJson(held)}`).join(',')}}`;
 	}
 	return JSON.stringify(value);
@@ -214,5 +229,22 @@ export function checkoutOrderKeyText(customerId: string, seen: string, buyer: Ch
 			gstin: text(buyer.gstin).toUpperCase(),
 			taxId: text(buyer.taxId),
 		},
+	});
+}
+
+/**
+ * The shopper's own choices as one comparable text. A choice made after the page's price came (another address, a coupon,
+ * a currency, a balance ticked off) is not in what they saw yet, so an order found by what they saw is theirs only when
+ * its choices read the same as the request's.
+ */
+export function checkoutChoicesText(choices: CheckoutChoices): string {
+	return sortedJson({
+		currency: choices.currency.trim().toUpperCase(),
+		coupons: [...new Set(choices.couponCodes.map((code) => code.trim().toUpperCase()))].sort(),
+		delivery: addressParts(choices.delivery),
+		billing: choices.billing ? addressParts(choices.billing) : null,
+		addressInIndia: choices.addressInIndia ? addressParts({ ...choices.addressInIndia, country: '' }) : null,
+		wallet: choices.wallet,
+		giftCards: choices.giftCards,
 	});
 }

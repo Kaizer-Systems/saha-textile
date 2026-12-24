@@ -1539,6 +1539,15 @@ export class ShopPaymentsService {
 		return { ...waiting, walletINR: walletPaise / 100 };
 	}
 
+	/** Which of the shopper's balances paid a share of this order; promotional gift card money came off its price. */
+	async balancesOn(order: Order): Promise<{ wallet: boolean; giftCards: boolean }> {
+		const shares = (await this.payments.listByOrder(order.id)).filter(isBalanceShare);
+		return {
+			wallet: shares.some((share) => share.method === 'wallet'),
+			giftCards: shares.some((share) => share.method === 'giftCard') || !!order.giftCardDiscounts?.length,
+		};
+	}
+
 	/**
 	 * A cancelled shop order gives its wallet share back to the wallet, in full, each with its own RF voucher, inside
 	 * the caller's transaction (a share is never left spent on a cancelled order).

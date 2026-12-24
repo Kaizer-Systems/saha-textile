@@ -136,7 +136,7 @@ The button carries its own state:
 The page keeps the shopper's choices in signals and nothing about prices.
 
 1. `request` is computed from the choices: delivery and billing (a saved address id, or a new address with the name to save it under), the address in India when any field is filled, the shop's currency, the coupon codes, and the two ticks. It is null until the delivery address is complete.
-2. Each change of `request` or of the bag (the header's cart store: a line, a quantity, a price) asks `POST /storefront/checkout/quote` through one query (`['shop-checkout', 'quote', request, bag]`). The last quote stays on screen while the next one loads, so the summary never blanks. A line taken out here goes through the same store, so the price is read after the server's bag has changed.
+2. Each change of `request` or of the bag (the header's cart store: a line, a quantity, a price) asks `POST /storefront/checkout/quote` through one query (`['shop-checkout', 'quote', request, bag]`). The last quote stays on screen while the next one loads, so the summary never blanks, and Pay can't be pressed until the new one is in. A line taken out here goes through the same store, so the price is read after the server's bag has changed.
 3. The quote answers everything the page draws: the lines, shipping with its reason, coupons applied and refused, the totals, `wallet`, `giftCards`, `notes`, `currencyPicker`, `showAddressInIndia` and `payBlocked`.
 4. A second query reads the bag (`GET /cart/current`) for each line's picture, MRP and shortest cut. What is wrong with a line is the quote's own (`problem`, `available`), so the marks and Pay never disagree. A third reads the shop's currencies (`GET /currency`) for the currency choices.
 

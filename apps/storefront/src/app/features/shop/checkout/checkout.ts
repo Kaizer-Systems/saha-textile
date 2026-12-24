@@ -448,6 +448,11 @@ export class Checkout {
 		if (this.refusal()?.off || (this.quote.isError() && isRefused(this.quote.error()))) return 'refused';
 		return null;
 	});
+	/**
+	 * Pay waits while it works, and while the price on screen is the one from before a choice: the last quote stays there
+	 * until the next one is in, and it is not what this checkout costs.
+	 */
+	readonly payWaits = computed(() => this.busy() || this.quote.isPlaceholderData());
 	/** The line above Pay: what Pay was refused for, why there is no price, or a payment that didn't start or go through. */
 	readonly payProblem = computed<string | null>(() => {
 		const refused = this.refusal()?.words;
@@ -707,7 +712,7 @@ export class Checkout {
 	async pay(): Promise<void> {
 		const request = this.request();
 		const q = this.q();
-		if (!request || !q || this.payOff() !== null || this.businessProblem() !== null || this.busy()) return;
+		if (!request || !q || this.payOff() !== null || this.businessProblem() !== null || this.payWaits()) return;
 		this.busy.set(true);
 		this.error.set(null);
 		this.refused.set(null);
@@ -775,8 +780,10 @@ export class Checkout {
 	private async sayRefusal(code: string, error: unknown, before: CheckoutQuote): Promise<void> {
 		this.cartFacade.getCartItems();
 		void this.cart.refetch();
-		// The read's own answer: the page's signals take it a moment after this promise settles.
-		const read = await this.quote.refetch();
+		// The read's own answer: the page's signals take it a moment after this promise settles. When the bag comes in
+		// during the read, the price is asked for again under it, and the read answers with the last quote meanwhile.
+		let read = await this.quote.refetch();
+		while (read.isPlaceholderData) read = await this.quote.refetch();
 		const say = (key: string, params?: Record<string, unknown>, off = false) =>
 			this.refused.set({
 				checkout: this.checkout(),

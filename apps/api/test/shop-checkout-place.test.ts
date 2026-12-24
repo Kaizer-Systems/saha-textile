@@ -122,6 +122,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{
 			waitingShares: async () => ({ orders: options.waiting ?? [], walletINR: 0, draws: [] }),
+			balancesOn: async () => ({ wallet: false, giftCards: false }),
 			earlier: async (id: string) => (calls.push(`earlier:${id}`), { kind: 'gone' }),
 			spendWallet: async (_order: Order, share: { takesINR: number }) => {
 				const refusal = options.spendRefusals?.shift();
@@ -195,8 +196,21 @@ const place = (currency = 'INR', saveAs: string | null = 'Home'): CheckoutPlace 
 		addressInIndia: null,
 		currency,
 		couponCodes: [],
+		useWallet: false,
 		idempotencyKey: 'key-0123456789abcdef',
 	}) as never;
+/** What `place()` chooses, as the order it made keeps it. */
+const chosen = {
+	currency: 'INR',
+	coupons: [],
+	addresses: {
+		delivery: { ...address('IN'), country: 'IN', state: '' },
+		billing: { ...address('IN'), country: 'IN', state: '' },
+		billingSameAsDelivery: false,
+		addressInIndia: null,
+		invoice: { needed: false },
+	},
+};
 
 describe('shop checkout Pay: a new order', () => {
 	it('refuses a shopper who is not signed in', async () => {
@@ -296,6 +310,7 @@ describe('shop checkout Pay: a new order', () => {
 			holdUntil: '2026-11-20T10:10:00.000Z',
 			locale: null,
 			lines: [{ held: true }],
+			...chosen,
 			history: [],
 			revision: 1,
 		};
@@ -332,7 +347,7 @@ describe('shop checkout Pay: an order already made', () => {
 			holdUntil: null,
 			locale: 'en',
 			lines: [{ held: false, soldBy: 'piece' }],
-			coupons: [],
+			...chosen,
 			history: [],
 			revision: 1,
 			...over,
@@ -383,6 +398,45 @@ describe('shop checkout Pay: an order already made', () => {
 		});
 		await held.svc.place(place(), principal, 'en', NOW);
 		expect(held.calls).not.toContain('reserve');
+	});
+
+	it('goes no further with it once the shopper chose something else, unless the price is still what they saw', async () => {
+		const waiting = () =>
+			harness({
+				existing: existing({
+					holdUntil: '2026-11-20T10:10:00.000Z',
+					lines: [{ held: true }],
+					totalINR: 20_200,
+				}),
+			});
+		const shown = await waiting().svc.quote(place(), principal, NOW);
+		const pay = (h: ReturnType<typeof harness>, over: Partial<CheckoutPlace>) =>
+			h.svc.place(
+				{
+					...place(),
+					seen: shown.seen,
+					expected: { total: shown.totals.total, walletTakes: 0 },
+					...over,
+				},
+				principal,
+				'en',
+				NOW,
+			);
+		const howrah = address('IN', { city: 'Howrah' }) as never;
+		const moved = waiting();
+		await expect(pay(moved, { delivery: { kind: 'new', address: howrah, saveAs: null } })).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'checkout_amount_changed', params: { totalBefore: 20_200, totalAfter: 20_200 } }],
+			},
+		});
+		expect(moved.calls).toEqual([]);
+		// "Same as delivery address" ticked since, and a code nobody knows: only the first changes what they saw.
+		await expect(pay(waiting(), { billing: null })).rejects.toMatchObject({
+			response: { issues: [{ code: 'checkout_amount_changed' }] },
+		});
+		const typo = waiting();
+		expect((await pay(typo, { couponCodes: ['TENOF'] })).orderNumber).toBe('ST-1');
+		expect(typo.calls).toEqual(['start:en']);
 	});
 
 	it('pays at the time given, or now', async () => {

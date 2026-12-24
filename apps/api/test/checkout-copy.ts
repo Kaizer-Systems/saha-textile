@@ -206,6 +206,7 @@ export function checkoutCopy(
 				order: await new MongoAdminOrderRepository().findById(orderId),
 			}),
 			waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
+			balancesOn: async () => ({ wallet: false, giftCards: false }),
 			start: async () => {
 				options.onStart();
 				return { handoff: { kind: 'redirect', url: 'https://gateway.test/pay' } };

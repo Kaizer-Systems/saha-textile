@@ -39,7 +39,13 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	injectQuery: (options: () => { queryKey: unknown[] }) => {
 		const name = options().queryKey[1];
 		if (name === 'quote')
-			return { data: quoteData, isError: () => !!quoteError(), error: quoteError, refetch: refetchQuote };
+			return {
+				data: quoteData,
+				isError: () => !!quoteError(),
+				error: quoteError,
+				isPlaceholderData: () => false,
+				refetch: refetchQuote,
+			};
 		return name === 'cart' ? { data: cartData, refetch: refetchCart } : { data: signal([]) };
 	},
 }));

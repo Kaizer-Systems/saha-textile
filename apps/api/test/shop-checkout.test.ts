@@ -243,11 +243,19 @@ describe('shop checkout Pay (place)', () => {
 			revision: 3,
 			history: [],
 			lines: [{ lineId: 'l1', productId: 'p1', sku: 'S', quantity: 1, held: false }],
+			currency: 'INR',
 			coupons: [],
+			addresses: {
+				delivery: { ...address('IN'), country: 'IN' },
+				billing: { ...address('IN'), country: 'IN' },
+				billingSameAsDelivery: true,
+				addressInIndia: null,
+				invoice: { needed: false },
+			},
 		};
 		const svc = new ShopCheckoutService(
 			{} as never,
-			{} as never,
+			{ check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode }) } as never,
 			{} as never,
 			{} as never,
 			{} as never,
@@ -259,13 +267,14 @@ describe('shop checkout Pay (place)', () => {
 				},
 			} as never,
 			{
+				balancesOn: async () => ({ wallet: false, giftCards: false }),
 				placeWhenNothingDue: async (order: object) => order,
 				start: async (order: { holdUntil: string; lastPayAt: string }, locale: string) => {
 					calls.push(`start:${locale}:${order.holdUntil}:${order.lastPayAt}`);
 					return { handoff: { kind: 'redirect', url: 'https://gateway.test' } };
 				},
 			} as never,
-			{} as never,
+			{ findById: async () => ({ id: 'cus_1', addresses: [] }) } as never,
 			{} as never,
 			{
 				findByIdempotencyKey: async (key: string) =>

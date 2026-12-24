@@ -32,6 +32,7 @@ import {
 	DuplicateOrderKeyError,
 	applyCoupons,
 	asksForAddressInHomeCountry,
+	checkoutChoicesText,
 	checkoutOrderKeyText,
 	checkoutSeenText,
 	decideInvoiceAddress,
@@ -212,6 +213,8 @@ export class ShopCheckoutService {
 	 *   order this checkout already made by the checkout's key, which is what the shopper saw plus the business
 	 *   details typed at Pay. The database allows one order per checkout until that order is cancelled, whatever its
 	 *   amount (`once-per.ts`), so two requests arriving together still end with one order and one hold on the pieces;
+	 * - an order found either way is used only while the request chooses what it was made with (`asChosen`): an address
+	 *   picked while the page's next price was on its way is refused, as below;
 	 * - only when neither exists is an order made, and then only if the live bag still gives what the shopper saw.
 	 *
 	 * An order found placed already (placed with nothing to pay, or paid from another tab, while its lines are still
@@ -385,6 +388,35 @@ export class ShopCheckoutService {
 		return null;
 	}
 
+	/**
+	 * Whether the request chooses what the order was made with. The order is found by what the page showed, and a choice
+	 * made while the next price was still on its way is not in that: carrying on would send the parcel to the address the
+	 * shopper has just changed.
+	 */
+	private async asChosen(order: Order, input: CheckoutPlace, principal: AuthenticatedPrincipal): Promise<boolean> {
+		const { delivery, billing } = await this.chosen(input, principal);
+		const kept = order.addresses as NonNullable<Order['addresses']>;
+		return (
+			checkoutChoicesText({
+				currency: input.currency,
+				couponCodes: input.couponCodes,
+				delivery,
+				billing: input.billing ? billing : null,
+				addressInIndia: input.addressInIndia,
+				wallet: input.useWallet,
+				giftCards: input.useGiftCards ?? false,
+			}) ===
+			checkoutChoicesText({
+				currency: order.currency,
+				couponCodes: order.coupons.map((coupon) => coupon.code),
+				delivery: kept.delivery,
+				billing: kept.billingSameAsDelivery ? null : kept.billing,
+				addressInIndia: kept.addressInIndia,
+				...(await this.payments.balancesOn(order)),
+			})
+		);
+	}
+
 	private async reuse(
 		order: Order,
 		input: CheckoutPlace,
@@ -392,6 +424,12 @@ export class ShopCheckoutService {
 		now: Date,
 	): Promise<Order> {
 		if (order.status !== 'awaiting_payment') throw notPayable(order);
+		if (!(await this.asChosen(order, input, principal))) {
+			// A code that was refused, or a balance with nothing to take, is on the request and not on the order. The
+			// price says whether it is the same checkout: when it isn't what the shopper saw, nothing is charged.
+			const { quote } = await this.build(input, principal, now);
+			if (quote.seen !== input.seen) throw amountChanged(input, quote);
+		}
 		if (holdIsLive(order.holdUntil, now) && order.lines.some((line) => line.held)) return order;
 		const at = now.toISOString();
 		const holdAgain = async (context: TransactionContext, earlier: readonly FreeOrder[]) => {
@@ -777,14 +815,10 @@ export class ShopCheckoutService {
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 	): Promise<Built> {
-		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
-		const customer = await this.customers.findById(principal.userId);
-		if (!customer) throw new UnauthorizedException('Account not found');
+		const { customer, delivery, billing } = await this.chosen(input, principal);
 		const view = await this.cart.current({ principal });
 		const settings = await this.settings.get();
 		const shippingSettings = (await this.shippingRules.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
-		const delivery = await this.address(input.delivery, customer, 'delivery');
-		const billing = input.billing ? await this.address(input.billing, customer, 'billing') : delivery;
 		const billingCountry = billing.countryCode ?? billing.country;
 		const deliveryCountry = delivery.countryCode ?? delivery.country;
 		const business = businessBuyer(
@@ -1149,6 +1183,16 @@ export class ShopCheckoutService {
 			giftPlan,
 			gateway: gatewayMissing ? null : gatewayId,
 		};
+	}
+
+	/** Who is checking out, and the addresses they chose as an order keeps them. */
+	private async chosen(input: CheckoutRequest, principal: AuthenticatedPrincipal | undefined) {
+		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
+		const customer = await this.customers.findById(principal.userId);
+		if (!customer) throw new UnauthorizedException('Account not found');
+		const delivery = await this.address(input.delivery, customer, 'delivery');
+		const billing = input.billing ? await this.address(input.billing, customer, 'billing') : delivery;
+		return { customer, delivery, billing };
 	}
 
 	private async address(

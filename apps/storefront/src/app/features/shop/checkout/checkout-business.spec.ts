@@ -22,8 +22,14 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => { queryKey: unknown[] }) =>
 		options().queryKey[1] === 'quote'
-			? { data: quoteData, isError: () => false, error: () => null, refetch: async () => ({ data: quoteData() }) }
-			: { data: () => undefined, isError: () => false, refetch: vi.fn() },
+			? {
+					data: quoteData,
+					isError: () => false,
+					error: () => null,
+					isPlaceholderData: () => false,
+					refetch: async () => ({ data: quoteData() }),
+				}
+			: { data: () => undefined, isError: () => false, isPlaceholderData: () => false, refetch: vi.fn() },
 }));
 vi.mock('@core/geo/geo.gateway', () => ({ injectGeoCountryQuery: () => ({ data: () => null }) }));
 

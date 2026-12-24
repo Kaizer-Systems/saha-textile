@@ -153,6 +153,21 @@ describe('the unpaid sweep pages past orders it has to leave (review B12)', () =
 });
 
 describe('a paid order that can’t keep its pieces, with a wallet share', () => {
+	it('says which balances paid a share of an order, promotional gift card money too', async () => {
+		const h = walletHarness();
+		const order = h.orders.get('ord_1') as Order;
+		expect(await h.service.balancesOn(order)).toEqual({ wallet: false, giftCards: false });
+		const share = await h.service.spendWallet(order, { takesINR: 100, takes: 100 }, {} as never, NOW);
+		expect(await h.service.balancesOn(order)).toEqual({ wallet: true, giftCards: false });
+		h.payments.push({ ...share, id: 'pay_gift', method: 'giftCard' });
+		expect(await h.service.balancesOn(order)).toEqual({ wallet: true, giftCards: true });
+		// Gone back already: no share of this order any more.
+		h.payments.splice(0, h.payments.length, { ...share, state: 'refunded' });
+		expect(await h.service.balancesOn(order)).toEqual({ wallet: false, giftCards: false });
+		const discounted = { ...order, giftCardDiscounts: [{ cardId: 'gc_1' }] as never };
+		expect(await h.service.balancesOn(discounted)).toEqual({ wallet: false, giftCards: true });
+	});
+
 	it('gives the wallet share back as the order is cancelled (sold out before the payment landed)', async () => {
 		const h = walletHarness();
 		const before = h.orders.get('ord_1') as Order;

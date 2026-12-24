@@ -31,6 +31,8 @@ import { giftOrder } from './gift-card-store';
  *   order, one hold, and both are answered with that order;
  * - eight at once, each from its own copy of the service: still one order and one hold;
  * - Back and Pay again later: the order already waiting is used again;
+ * - Back, another choice (an address, a currency, a coupon) and Pay before the page has its new price: refused, and the
+ *   first order is not carried on with; with the new price on the page, Pay makes the order that was chosen;
  * - a price that rose, a quantity changed in another tab, a coupon that no longer applies or another delivery address
  *   since the page was priced: Pay is refused with `checkout_amount_changed`, and no order or hold is made;
  * - a Pay with no `seen` value is not a Pay the server reads at all;
@@ -154,6 +156,59 @@ describe.skipIf(!hasMongoEnv())('one checkout makes one order, raced on the repl
 		expect(await orders()).toHaveLength(1);
 		expect(await holds()).toBe(1);
 	});
+
+	const howrah = { kind: 'new', address: address('Howrah'), saveAs: null };
+	it.each([
+		['another delivery address', { delivery: howrah }],
+		['a billing address of its own', { billing: howrah }],
+		['another currency', { currency: 'USD' }],
+		['a coupon', { couponCodes: ['WELCOME'] }],
+	])(
+		'charges nothing when, after Back, Pay comes with %s before its price does',
+		{ timeout: 60_000 },
+		async (_name, over) => {
+			world.coupon = { code: 'WELCOME', amountINR: 500 };
+			const shown = await copy().quote(request(), principal, NOW);
+			const first = await pressPay(shown, 'first');
+			starts = 0;
+
+			const refused = await pressPay(shown, 'too-soon', over).catch((error: unknown) => error);
+
+			expect(refusalOf(refused)).toBe('checkout_amount_changed');
+			expect(starts).toBe(0);
+			expect(await orders()).toHaveLength(1);
+
+			// The page has the new price now: that order is made, with the choice on it.
+			const second = await pressPay(await copy().quote(request(over), principal, NOW), 'chosen', over);
+			expect(second.orderId).not.toBe(first.orderId);
+			const made = (await new MongoAdminOrderRepository().findById(second.orderId)) as Order;
+			expect({
+				delivery: made.addresses?.delivery.city,
+				billing: made.addresses?.billing.city,
+				currency: made.currency,
+				coupons: made.coupons.map((coupon) => coupon.code),
+			}).toEqual({
+				delivery: 'delivery' in over ? 'Howrah' : 'Kolkata',
+				billing: 'delivery' in over || 'billing' in over ? 'Howrah' : 'Kolkata',
+				currency: 'currency' in over ? 'USD' : 'INR',
+				coupons: 'couponCodes' in over ? ['WELCOME'] : [],
+			});
+		},
+	);
+
+	it('two presses at once from one price, one of them for another address: only the priced one goes on', async () => {
+		const shown = await copy().quote(request(), principal, NOW);
+		const [priced, changed] = await raceAtOnce(2, (index: number) =>
+			pressPay(shown, `at-once-${index}`, index ? { delivery: howrah } : {}),
+		);
+		expect(priced?.ok).toBe(true);
+		expect(changed?.ok ? 'went on' : refusalOf(changed?.error)).toBe('checkout_amount_changed');
+		const [only] = await orders();
+		expect(await orders()).toHaveLength(1);
+		expect((await new MongoAdminOrderRepository().findById(String(only?._id)))?.addresses?.delivery.city).toBe(
+			'Kolkata',
+		);
+	}, 60_000);
 
 	/** What changed between the page and Pay: in what the service reads, or in what the request asks for. */
 	const changes: ReadonlyArray<readonly [string, (now: World) => void, Record<string, unknown>]> = [

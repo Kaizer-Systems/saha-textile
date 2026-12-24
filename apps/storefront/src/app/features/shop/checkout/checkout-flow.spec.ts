@@ -31,7 +31,14 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	injectQuery: (options: () => Options) => {
 		const name = String(options().queryKey[1]);
 		held.options.set(name, options);
-		if (name === 'quote') return { data: quoteData, isError: () => false, error: () => null, refetch };
+		if (name === 'quote')
+			return {
+				data: quoteData,
+				isError: () => false,
+				error: () => null,
+				isPlaceholderData: () => false,
+				refetch,
+			};
 		return name === 'currencies' ? { data: currencyData } : { data: cartData, refetch };
 	},
 }));

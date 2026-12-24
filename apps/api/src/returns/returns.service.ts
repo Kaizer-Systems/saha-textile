@@ -59,6 +59,7 @@ import {
 	financialYear,
 	type AdminOrderRepository,
 	type AuditLogRepository,
+	chargedToAccount,
 	creditLinesFor,
 	creditNoteCancelAllowed,
 	creditNoteDeadline,
@@ -319,7 +320,7 @@ export class ReturnsService {
 			OrderPaymentRepository,
 			'listByOrder' | 'save' | 'claimRefund' | 'releaseRefund'
 		>,
-		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'append'>,
+		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'append' | 'forDocument'>,
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly refunds: Pick<RefundVoucherRepository, 'listForOrder'>,
 		@Optional()
 		@Inject(CHECKOUT_GATEWAYS)
@@ -1552,7 +1553,7 @@ export class ReturnsService {
 						)
 					: inForceNow;
 			// A-58, L-06: the order's worth and what it owes follow the note in this same transaction.
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			await this.moneyFollows(next, actorId, now, context);
 			// S7: the salesman's commission on the pieces that came back is taken back, in this same transaction.
 			await this.commission?.takeBack(next, actorId, now, context);
 			if (note.returnId) {
@@ -1672,7 +1673,7 @@ export class ReturnsService {
 				note.version,
 				context,
 			);
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			await this.moneyFollows(next, actorId, now, context);
 			// S7: the sale stands again, so the commission this note took back is given back.
 			await this.commission?.restore(next, actorId, now, context);
 			if (note.returnId) {
@@ -2068,7 +2069,7 @@ export class ReturnsService {
 				// The money this refund gave back is back; what an undo never touches stays counted.
 				{ before: (noteGaveBack(refund) ?? []).filter((one) => STAYS_BACK.has(one.way)) },
 			);
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			await this.moneyFollows(next, actorId, now, context);
 			if (note.returnId) {
 				const entry = await this.returns.get(note.returnId, context);
 				if (entry) await this.saveReturn(entry, { status: 'credit_note' }, actorId, now, context);
@@ -2158,8 +2159,9 @@ export class ReturnsService {
 			await this.inputTax(note.lines, note.locationId, date, source, true, actorId, context);
 			await this.account(order, note, 'debitNote', note.totalINR, actorId, at, context);
 			await this.debits.insert(debit, context);
-			await this.saveNote(CreditNote.parse({ ...note, debitNoteId: debit.id }), note.version, context);
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			const undone = CreditNote.parse({ ...note, debitNoteId: debit.id });
+			await this.saveNote(undone, note.version, context);
+			await this.moneyFollows(undone, actorId, now, context);
 			// S7: a debit note undoes the credit note, so the commission that note took back is given back.
 			await this.commission?.restore(note, actorId, now, context);
 			await this.log(
@@ -2206,7 +2208,8 @@ export class ReturnsService {
 
 	/**
 	 * Asked again in the transaction that takes the money: two credit notes of one order refunded at the same moment were
-	 * each offered the same rupees. Both touch the order's money there, so the second one reads what the first left.
+	 * each offered the same rupees. Both write the order there (a refund being sent moves its revision, one that is made
+	 * changes its money), so the second one reads what the first left.
 	 */
 	private async refuseMoreThanLeft(note: CreditNote, paise: number): Promise<void> {
 		if (toPaise(await this.refundableINR(note)) < paise)
@@ -2480,7 +2483,7 @@ export class ReturnsService {
 				[{ way: 'set_off', paise: toPaise(nowINR) }],
 				context,
 			);
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			await this.moneyFollows(next, actorId, now, context);
 			await this.log(actorId, 'creditNote.setOff', 'creditNote', note.id, { setOffINR: nowINR }, context);
 			return next;
 		});
@@ -2508,6 +2511,13 @@ export class ReturnsService {
 		if (note.refund?.sending) return note;
 		return this.tx.withTransaction(async (context) => {
 			await this.refuseMoreThanLeft(note, totalPaise);
+			// Nothing of the order changes until the refund is made, so its revision is moved here: a refund of another
+			// note of the order at the same moment, on any API copy, is asked again with these claims in what is left.
+			const order = await this.order(note.orderId);
+			await refuseStale(
+				() => this.orders.update(order, order.revision, context, metaOf(order)),
+				'Someone else changed this order first',
+			);
 			for (const claim of claims)
 				if (!(await this.payments.claimRefund(claim.paymentId, claim.paise, context)))
 					throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
@@ -2656,7 +2666,7 @@ export class ReturnsService {
 					[{ way: 'account', paise: keptPaise }],
 					context,
 				);
-				await this.orderMoney?.moneyMoved(note.orderId, context, now);
+				await this.moneyFollows(kept, actorId, now, context);
 				return kept;
 			});
 		// One instruction per payment (19 Dec 2026): the rest goes back payment by payment, each its own way; with no rest,
@@ -2886,7 +2896,7 @@ export class ReturnsService {
 				context,
 				{ version: live.version },
 			);
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			await this.moneyFollows(next, actorId, now, context);
 			if (note.returnId) {
 				const entry = await this.returns.get(note.returnId, context);
 				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
@@ -3188,7 +3198,7 @@ export class ReturnsService {
 				context,
 				{ version: live.version },
 			);
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			await this.moneyFollows(next, actorId, now, context);
 			if (note.returnId) {
 				const entry = await this.returns.get(note.returnId, context);
 				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
@@ -3272,7 +3282,7 @@ export class ReturnsService {
 				],
 				context,
 			);
-			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			await this.moneyFollows(next, actorId, now, context);
 			if (note.returnId) {
 				const entry = await this.returns.get(note.returnId, context);
 				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
@@ -3310,7 +3320,7 @@ export class ReturnsService {
 			[{ way: given.way, paise: toPaise(given.amountINR) }],
 			context,
 		);
-		await this.orderMoney?.moneyMoved(note.orderId, context, now);
+		await this.moneyFollows(next, actorId, now, context);
 		if (note.returnId) {
 			const entry = await this.returns.get(note.returnId, context);
 			if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
@@ -3319,8 +3329,9 @@ export class ReturnsService {
 	}
 
 	/**
-	 * A business buyer's own account (receivable side; positive is owed to us): the credit note takes the total off,
-	 * a refund, a debit note or a cancel puts it back. Shoppers without a business account have none.
+	 * A business buyer's own account (receivable side; positive is owed to us), for an order charged to it: the credit
+	 * note takes the total off, a refund, a debit note or a cancel puts it back. Every other order's note is
+	 * `accountFollows`'s. Shoppers without a business account have none.
 	 */
 	private async account(
 		order: Order,
@@ -3331,12 +3342,71 @@ export class ReturnsService {
 		at: string,
 		context: TransactionContext,
 	): Promise<void> {
-		const businessId = order.buyer?.businessId;
-		if (!businessId) return;
+		if (!chargedToAccount(order)) return;
+		await this.accountRow(order, note, kind, amountINR, actorId, at, context);
+	}
+
+	/**
+	 * A business's order paid like any other was never charged to its account, so its credit note takes nothing off there
+	 * (review of 9c0f945a1). Only what its refund leaves on the account counts: the part set off against the business's
+	 * unpaid invoices, and the part kept there for as long as the note stands. The difference from the note's rows so
+	 * far is written, in the transaction that saves the note, so a note whose whole total was written once is put right
+	 * by its next step. A refund that does not say what it gave back writes nothing.
+	 */
+	private async accountFollows(
+		note: CreditNote,
+		actorId: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		const order = await this.order(note.orderId);
+		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
+		const back = noteGaveBack(note.refund);
+		if (!businessId || chargedToAccount(order) || !back) return;
+		const thereINR = gaveBackINR(back, inForce(note) ? ['set_off', 'account'] : ['set_off']);
+		const written = (await this.accounts.forDocument(note.id, context)).filter(
+			(row) => row.documentType === 'creditNote' && row.businessId === businessId,
+		);
+		const paise = -toPaise(thereINR) - written.reduce((sum, row) => sum + toPaise(row.amountINR), 0);
+		if (paise)
+			await this.accountRow(
+				order,
+				note,
+				paise < 0 ? 'creditNote' : 'reversal',
+				paise / 100,
+				actorId,
+				at,
+				context,
+			);
+	}
+
+	/**
+	 * What follows a note's saved step, in its transaction: the business's account for an order not charged to it, and
+	 * the order's own money (A-58, L-06), worked out again from the one rule.
+	 */
+	private async moneyFollows(
+		note: CreditNote,
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		await this.accountFollows(note, actorId, now.toISOString(), context);
+		await this.orderMoney?.moneyMoved(note.orderId, context, now);
+	}
+
+	private async accountRow(
+		order: Order,
+		note: Pick<CreditNote, 'id' | 'number'>,
+		kind: 'creditNote' | 'refund' | 'debitNote' | 'reversal',
+		amountINR: number,
+		actorId: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
 		await this.accounts.append(
 			LedgerEntry.parse({
 				id: `led_${randomUUID()}`,
-				businessId,
+				businessId: order.buyer?.businessId,
 				side: 'receivable',
 				kind,
 				amountINR,

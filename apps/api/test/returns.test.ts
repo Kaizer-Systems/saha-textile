@@ -139,12 +139,14 @@ function setup(options: Options = {}) {
 							...(options.markupPercent
 								? { currencyRecord: { markupPercent: options.markupPercent } }
 								: {}),
+							...(options.business ? { placedWith: 'onAccount' } : {}),
 							buyer: options.business
-								? { businessId: 'biz_1' }
+								? { kind: 'business', businessId: 'biz_1' }
 								: options.customerId
 									? { customerId: options.customerId }
 									: null,
 						},
+			update: async (next: object) => next,
 		} as never,
 		{
 			listByOrder: async () =>

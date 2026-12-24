@@ -117,7 +117,7 @@ because the buyer asked" with **How the buyer asked** and **Their words**.
 
 **How much can go back.** A credit note first lowers what its order owes, so Refund now gives back at most what the order holds above its worth (`noteRefundableINR`), less what another note of the same order is sending at a gateway. Every refund works it out again in the transaction that saves it (`credit_note_refund_money_moved` when less than the amount is left). The same limit holds for a set-off against the business's other invoices: with nothing received it is refused (`credit_note_refund_nothing_received`), and it is not ticked in the pop-up. When nothing can go back, the note's page has no Refund now and says that the note lowered what the buyer owes. **Waiting for buyer** on Accounts › Credit notes lists a note only while its order has money to give back.
 
-A business buyer's own account (Customers › the business) gets an entry for each step: the credit note (the total off), the refund, a debit note or a Cancel (the total back on). Shoppers without a business account have none; their credit sits in Sundry debtors.
+A business buyer's own account (Customers › the business) gets an entry for each step of a note on an order charged to it (`chargedToAccount`): the credit note (the total off), the refund, a debit note or a Cancel (the total back on). An order the business paid like any other was never charged there, so its note enters only what stays on the account (`accountFollows`): the part set off against the business's unpaid invoices, and the part kept on the account, which comes off again when the note is undone. Shoppers without a business account have none; their credit sits in Sundry debtors.
 
 ## Undoing a credit note
 

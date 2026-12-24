@@ -212,11 +212,13 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 	}>;
 
 	let books: Map<string, Entry>;
-	let account: { kind: string; amountINR: number; documentId: string }[];
+	let account: { kind: string; amountINR: number; documentType: string; documentId: string; businessId: string }[];
 	let numbers: number;
 
 	/** One API copy: its own services on the shared database; the payment gateway and the set-off only where a test asks. */
-	function copy(with_: { gateways?: unknown; setOff?: unknown; stock?: unknown } = {}) {
+	function copy(
+		with_: { gateways?: unknown; setOff?: unknown; stock?: unknown; posting?: () => Promise<void> } = {},
+	) {
 		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
 			orders,
 			payments,
@@ -243,6 +245,7 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 		const ledger = {
 			// The books keep one entry per key, as the ledger's own idempotency key does.
 			post: async (entry: Entry) => {
+				await with_.posting?.();
 				if (!books.has(entry.idempotencyKey)) books.set(entry.idempotencyKey, entry);
 				return { id: `jv_${entry.idempotencyKey}`, number: 'JV/1' };
 			},
@@ -280,7 +283,10 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 			{ issue: async () => `CN/26-27/${++numbers}` },
 			ledger,
 			payments,
-			{ append: async (entry: (typeof account)[number]) => (account.push(entry), entry) },
+			{
+				append: async (entry: (typeof account)[number]) => (account.push(entry), entry),
+				forDocument: async (id: string) => account.filter((entry) => entry.documentId === id),
+			},
 			vouchers,
 			with_.gateways ?? null,
 			null,
@@ -294,6 +300,12 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 		return { admin, returns };
 	}
 
+	/** The same order bought by a business: paid as any other order, or charged to its account. */
+	const ofBusiness = async (placedWith?: 'onAccount') => {
+		await OrderModel.deleteMany({});
+		const buyer = { kind: 'business', businessId: 'biz_1', name: 'Das Sarees' };
+		await orders.create(makeOrder({ buyer, ...(placedWith ? { placedWith } : {}) }), null);
+	};
 	const refundOf = async (id: string) => (await notes.get(id))?.refund;
 	const balance = async () => (await orders.findById('ord_1'))?.balance;
 	/** What an entry moved out of the customers' ledger (its debit there), in rupees. */
@@ -348,8 +360,7 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 	});
 
 	it('"The buyer returned the money" records what went out, and the same amount is due again', async () => {
-		await OrderModel.deleteMany({});
-		await orders.create(makeOrder({ buyer: { kind: 'business', businessId: 'biz_1', name: 'Das Sarees' } }), null);
+		await ofBusiness('onAccount');
 		await notes.insert(noteFor('cn_1', 'a'));
 		const { returns } = copy();
 		await returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW);
@@ -570,8 +581,7 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 			);
 			return copy().returns.issue(id, 0, 'adm_1', NOW);
 		};
-		await OrderModel.deleteMany({});
-		await orders.create(makeOrder({ buyer: { kind: 'business', businessId: 'biz_1', name: 'Das Sarees' } }), null);
+		await ofBusiness();
 		expect((await kept('cn_1')).refund).toMatchObject({
 			status: 'kept',
 			gaveBack: [{ way: 'account', amountINR: 2_680 }],
@@ -584,5 +594,132 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 		await payments.save(payment('pay_1', 14_040));
 		await tx.withTransaction((context) => copy().admin.moneyMoved('ord_1', context, NOW));
 		expect(await balance()).toMatchObject({ refundedINR: 0, paidAheadINR: 4_680 });
+	});
+
+	it('one note by the gateway and one by hand at the same moment never give back the same rupees', async () => {
+		// ₹7,360 can go back for both notes: ₹4,680 and what is left.
+		const online = { id: 'ccavenue', attemptId: 'att_1', reference: 'CC-pay_1' };
+		const byGateway = { how: 'gateway' } as const;
+		const round = async (first: 'by hand' | 'either') => {
+			await Promise.all(models.map((model) => model.deleteMany({})));
+			await orders.create(makeOrder(), null);
+			await payments.save(payment('pay_1', 12_040, { method: 'gateway', gateway: online } as never));
+			await notes.insert(noteFor('cn_1', 'a'));
+			await notes.insert(noteFor('cn_2', 'b'));
+			let asked: () => void = () => undefined;
+			const gatewayAsked = new Promise<void>((resolve) => (asked = resolve));
+			let over: () => void = () => undefined;
+			const handOver = new Promise<void>((resolve) => (over = resolve));
+			const gateways = {
+				inr: {
+					gateway: 'ccavenue',
+					refundPayment: async (input: { refundReference: string }) => {
+						asked();
+						// The gateway takes its time: the refund by hand is over, saved or refused, before it answers.
+						if (first === 'by hand') await handOver;
+						return { outcome: 'accepted', refundReference: input.refundReference, refusalCode: null };
+					},
+					fetchRefunds: async () => ({ refunds: [] }),
+				},
+			};
+			let checked: () => void = () => undefined;
+			const handChecked = new Promise<void>((resolve) => (checked = resolve));
+			// "By hand" has asked what is left and waits, unsaved, until the other refund's start is saved.
+			const held = async () => {
+				checked();
+				await gatewayAsked;
+			};
+			const pressed = await raceAtOnce<unknown>(2, async (index) => {
+				if (index) {
+					const hand = copy(first === 'by hand' ? { posting: held } : {});
+					return hand.returns.refund('cn_2', byHand('UTR-0002'), 'adm_1', NOW).finally(over);
+				}
+				if (first === 'by hand') await handChecked;
+				return copy({ gateways }).returns.refund('cn_1', byGateway, 'adm_1', NOW);
+			});
+			const back = await Promise.all(['cn_1', 'cn_2'].map(async (id) => (await refundOf(id))?.gaveBack ?? []));
+			return { pressed, given: back.flat().reduce((sum, one) => sum + one.amountINR, 0) };
+		};
+		const { pressed, given } = await round('by hand');
+		expect(given).toBe(4_680);
+		expect(pressed.map((result) => (result.ok ? 'done' : (result.error as Error).message))).toEqual([
+			'done',
+			'credit_note_refund_money_moved',
+		]);
+		// What is left goes back when it is asked again.
+		await copy().returns.refund('cn_2', byHand('UTR-0002'), 'adm_1', NOW);
+		expect((await refundOf('cn_2'))?.gaveBack).toEqual([{ way: 'bank_transfer', amountINR: 2_680 }]);
+		// Pressed at once with nobody waiting: whichever is first, never more than ₹7,360.
+		for (let time = 0; time < 6; time++) expect((await round('either')).given).toBeLessThanOrEqual(7_360);
+	});
+
+	describe('a business buyer’s account', () => {
+		const draft = (id: string, over: Record<string, unknown> = {}) =>
+			noteFor(id, 'a', { status: 'draft', number: null, refund: null, issuedAt: null, ...over });
+		const onAccount = () => account.reduce((sum, entry) => sum + entry.amountINR, 0);
+		const owner = { userId: 'adm_1', permissions: ['accounts.lock'] } as never;
+
+		it('takes the whole note off an order charged to it, and puts back what was refunded', async () => {
+			await ofBusiness('onAccount');
+			await notes.insert(draft('cn_1'));
+			await copy().returns.issue('cn_1', 0, 'adm_1', NOW);
+			await copy().returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW);
+			expect(account.map((entry) => [entry.kind, entry.amountINR])).toEqual([
+				['creditNote', -4_680],
+				['refund', 2_680],
+			]);
+		});
+
+		it('hears nothing of a note on an order never charged to it, whatever of the note was refunded', async () => {
+			await ofBusiness();
+			await notes.insert(draft('cn_1'));
+			const { returns } = copy();
+			await returns.issue('cn_1', 0, 'adm_1', NOW);
+			await returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW);
+			await returns.debitNote('cn_1', { reason: 'The buyer kept the piece' }, 'adm_1', NOW);
+			expect(account).toEqual([]);
+		});
+
+		it('takes only what is set off or kept there, once, and gives the kept part back with its note', async () => {
+			await ofBusiness();
+			await notes.insert(draft('cn_1'));
+			const { returns } = copy({ setOff: unpaidInvoices(1_000).setOff });
+			await returns.issue('cn_1', 0, 'adm_1', NOW);
+			// ₹1,000 pays the business's own unpaid invoice, and ₹1,680 goes back by hand.
+			await returns.refund('cn_1', { how: 'set_off', rest: byHand('UTR-0001') }, 'adm_1', NOW);
+			expect(account).toMatchObject([
+				{ kind: 'creditNote', amountINR: -1_000, documentType: 'creditNote', documentId: 'cn_1' },
+			]);
+			// Undone by a debit note, that invoice stays paid; the ₹1,000 is owed on this order again.
+			await returns.debitNote('cn_1', { reason: 'The buyer kept the piece' }, 'adm_1', NOW);
+			expect(onAccount()).toBe(-1_000);
+
+			await Promise.all([CreditNoteModel.deleteMany({}), ofBusiness()]);
+			account = [];
+			await notes.insert(draft('cn_2', { refundTo: 'customer_account' }));
+			await returns.issue('cn_2', 0, 'adm_1', NOW);
+			expect(onAccount()).toBe(-2_680);
+			await returns.cancel('cn_2', { reason: 'Wrong piece' }, owner, NOW);
+			expect(account.map((entry) => [entry.kind, entry.amountINR])).toEqual([
+				['creditNote', -2_680],
+				['reversal', 2_680],
+			]);
+		});
+
+		it('is put right by the next step of a note whose whole total was written there before', async () => {
+			await ofBusiness();
+			await notes.insert(noteFor('cn_1', 'a'));
+			account = [
+				{
+					kind: 'creditNote',
+					amountINR: -4_680,
+					documentType: 'creditNote',
+					documentId: 'cn_1',
+					businessId: 'biz_1',
+				},
+			];
+			await copy().returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW);
+			expect(onAccount()).toBe(0);
+		});
 	});
 });

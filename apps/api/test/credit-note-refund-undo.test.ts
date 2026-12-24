@@ -104,8 +104,9 @@ function setup(o: Options = {}) {
 			findById: async () => ({
 				id: 'ord_1',
 				orderNumber: 'ST-2506-493414',
+				...(o.business ? { placedWith: 'onAccount' } : {}),
 				buyer: o.business
-					? { businessId: 'biz_1' }
+					? { kind: 'business', businessId: 'biz_1' }
 					: o.customerId === null
 						? null
 						: { customerId: o.customerId ?? 'cus_1' },

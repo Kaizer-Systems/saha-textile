@@ -26,6 +26,37 @@ export const AuditSeverity = z.enum(['info', 'warn', 'critical']);
 export type AuditSeverity = z.infer<typeof AuditSeverity>;
 
 /**
+ * Why a sign-in, an unlock, or a password or code asked for again was refused: the `reason` of a security record. The API
+ * writes only these, and the audit trail has words for each (`atr_reason_<code>`).
+ */
+export const SignInRefusal = z.enum([
+	'too_many_attempts',
+	'no_such_login',
+	'wrong_password',
+	'wrong_pin',
+	'wrong_code',
+	'pin_locked',
+	'pin_suspended',
+	'new_device_needs_password',
+	'account_off',
+]);
+export type SignInRefusal = z.infer<typeof SignInRefusal>;
+
+/**
+ * Why the API itself ended an invitation or gave a person an extra permission: the `reason` of that record, worded as a
+ * sign-in's is. A reason a person typed is never one of these: it is kept as typed.
+ */
+export const AccessChangeReason = z.enum([
+	'expired',
+	'sent_again',
+	'grant_no_longer_stands',
+	'inviter_switched_off',
+	'see_comes_with_an_extra',
+	'see_kept_for_extras',
+]);
+export type AccessChangeReason = z.infer<typeof AccessChangeReason>;
+
+/**
  * Field-level diff (owner lock 2026-07-23: prefer diffs over huge before/after
  * documents; secrets/tokens/PAN are NEVER persisted — redact before writing).
  */

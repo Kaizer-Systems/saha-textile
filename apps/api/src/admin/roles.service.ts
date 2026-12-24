@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
+	type AccessChangeReason,
 	type AuditLog,
 	PERMISSION_CODES,
 	type PermissionCode,
@@ -289,7 +290,11 @@ export class RolesService {
 						]),
 						targetUserId: userId,
 						entityType: 'adminUserRoleAssignment',
-						metadata: { reason: 'see_kept_for_extras', sees, roleKey: role.key },
+						metadata: {
+							reason: 'see_kept_for_extras' satisfies AccessChangeReason,
+							sees,
+							roleKey: role.key,
+						},
 					},
 					context,
 				);

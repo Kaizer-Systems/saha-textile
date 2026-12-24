@@ -38,6 +38,7 @@ import {
 	type SessionInfo,
 	type SessionListResponse,
 	type SessionRevokeResponse,
+	type SignInRefusal,
 } from '@saha-textile/contracts';
 import { financialYearOfDay, istDay, rateLimitClientScope } from '@saha-textile/core-domain';
 import type { AuditLogRepository, CompanyRepository, TransactionManagerPort } from '@saha-textile/core-domain';
@@ -125,7 +126,7 @@ export class AdminAuthController {
 		event: SignInEvent,
 		userId: string | null,
 		method: 'password' | 'pin' | null,
-		reason?: string,
+		reason?: SignInRefusal,
 	): Promise<void> {
 		const unchecked = event === 'locked' || reason === 'new_device_needs_password';
 		if (unchecked) {
@@ -892,7 +893,9 @@ export class AdminAuthController {
 					outcome === 'locked' ? 'locked' : 'failed',
 					user.id,
 					'pin',
-					{ locked: 'pin_locked', revalidation_required: 'pin_suspended', invalid: 'wrong_pin' }[outcome],
+					({ locked: 'pin_locked', revalidation_required: 'pin_suspended', invalid: 'wrong_pin' } as const)[
+						outcome
+					],
 				);
 			}
 			if (outcome === 'revalidation_required') {

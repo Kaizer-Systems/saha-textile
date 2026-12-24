@@ -62,10 +62,14 @@ export function splitRecord(id: string): { of: string; date: string } {
 	return found ? { of: found[1] ?? '', date: found[2] } : { of: id, date: '' };
 }
 
-/** What changed, in one line: each field from → to, and the reason when one was given. */
-export function changeLine(e: AuditLogEntry): string {
+/**
+ * What changed, in one line: each field from → to, and the reason when one was given. A reason the API wrote is a code,
+ * which `words` turns into a sentence (null for any other text); one a person typed is quoted as typed.
+ */
+export function changeLine(e: AuditLogEntry, words: (code: string) => string | null = () => null): string {
 	const fields = e.diffs.map((d) => `${d.field}: ${shown(d.before)} → ${shown(d.after)}`);
-	const reason = typeof e.metadata['reason'] === 'string' ? [`"${e.metadata['reason'] as string}"`] : [];
+	const given = e.metadata['reason'];
+	const reason = typeof given === 'string' ? [words(given) ?? `"${given}"`] : [];
 	return [...fields, ...reason].join(' · ');
 }
 
@@ -93,7 +97,7 @@ export class AuditTrailPage {
 	readonly page = signal(1);
 	readonly pageSize = 50;
 	readonly when = shortDateTime;
-	readonly changeLine = changeLine;
+	readonly changeLine = (e: AuditLogEntry) => changeLine(e, (code) => this.known(`atr_reason_${code}`));
 	readonly shown = shown;
 	readonly open = signal<AuditLogEntry | null>(null);
 
@@ -159,10 +163,16 @@ export class AuditTrailPage {
 		return dot < 0 ? e.action : e.action.slice(0, dot);
 	};
 
+	/** The words kept under a key; null when there are none. */
+	private known(key: string): string | null {
+		return key in this.transloco.getTranslation(this.transloco.getActiveLang())
+			? this.transloco.translate(key)
+			: null;
+	}
+
 	/** A word kept for a code, else the code in plain words. */
 	private word(key: string, code: string): string {
-		const known = key in this.transloco.getTranslation(this.transloco.getActiveLang());
-		return known ? this.transloco.translate(key) : plain(code);
+		return this.known(key) ?? plain(code);
 	}
 
 	/** Payfix (REQUEST-24): the module in words ("Attendance and leave"). */
@@ -244,7 +254,7 @@ export class AuditTrailPage {
 				this.moduleName(e),
 				this.actionName(e),
 				this.record(e),
-				changeLine(e),
+				this.changeLine(e),
 			]),
 		};
 	};

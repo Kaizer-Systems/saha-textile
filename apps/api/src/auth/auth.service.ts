@@ -9,6 +9,7 @@ import type {
 	OtpChannel,
 	OtpPurpose,
 	SessionAudience,
+	SignInRefusal,
 } from '@saha-textile/contracts';
 import {
 	AUTH_RATE_LIMIT_POLICY,
@@ -1018,7 +1019,7 @@ export class AuthService {
 	}
 
 	/** Somebody signed in to a shopper's account could not prove it is theirs: kept with the account's other security events. */
-	private async recordStepUpRefusal(customerId: string, reason: string): Promise<void> {
+	private async recordStepUpRefusal(customerId: string, reason: SignInRefusal): Promise<void> {
 		await this.audit?.append({
 			id: `aud_${randomUUID()}`,
 			actorUserId: customerId,

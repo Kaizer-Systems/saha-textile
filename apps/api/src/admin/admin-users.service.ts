@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
+	type AccessChangeReason,
 	type AdminGivableResponse,
 	type AdminUser,
 	type AdminUserAuthorityResponse,
@@ -420,7 +421,13 @@ export class AdminUsersService {
 				// The row says which codes were not asked for but came with an extra, as its module's See.
 				await this.audit.append(
 					cameAlong.length
-						? { ...entry, metadata: { reason: 'see_comes_with_an_extra', sees: cameAlong } }
+						? {
+								...entry,
+								metadata: {
+									reason: 'see_comes_with_an_extra' satisfies AccessChangeReason,
+									sees: cameAlong,
+								},
+							}
 						: entry,
 					context,
 				);
@@ -505,7 +512,10 @@ export class AdminUsersService {
 								{ field: 'emailNormalized', before: invite.emailNormalized },
 							]),
 							entityType: 'adminInvite',
-							metadata: { reason: 'inviter_switched_off', inviterUserId: targetUserId },
+							metadata: {
+								reason: 'inviter_switched_off' satisfies AccessChangeReason,
+								inviterUserId: targetUserId,
+							},
 						},
 						context,
 					);
@@ -618,7 +628,10 @@ export class AdminUsersService {
 		const entry = this.entry(actorUserId, target.userId, 'admin.user.extra.give', null, requestId, [
 			{ field: 'extras', before: [...extras].sort(), after: [...extras, ...sees].sort() },
 		]);
-		await this.audit.append({ ...entry, metadata: { reason: 'see_kept_for_extras', sees } }, context);
+		await this.audit.append(
+			{ ...entry, metadata: { reason: 'see_kept_for_extras' satisfies AccessChangeReason, sees } },
+			context,
+		);
 	}
 
 	/**

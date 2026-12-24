@@ -9,6 +9,7 @@ import {
 	UnauthorizedException,
 } from '@nestjs/common';
 import {
+	type AccessChangeReason,
 	type AdminInvite,
 	type AdminInviteAcceptRequest,
 	type AdminInviteRequest,
@@ -186,7 +187,7 @@ export class AdminInviteService {
 				if (await this.invites.revoke(waiting.id, at, context))
 					await this.audit.append(
 						this.auditEntry(input.invitedByUserId, 'admin.invite.revoke', waiting, input.requestId, {
-							reason: 'expired',
+							reason: 'expired' satisfies AccessChangeReason,
 						}),
 						context,
 					);
@@ -232,7 +233,9 @@ export class AdminInviteService {
 			// The claim: only the press that withdraws the old invitation goes on to send.
 			if (!(await this.invites.revoke(old.id, at, context))) return null;
 			await this.audit.append(
-				this.auditEntry(actorUserId, 'admin.invite.revoke', old, requestId, { reason: 'sent_again' }),
+				this.auditEntry(actorUserId, 'admin.invite.revoke', old, requestId, {
+					reason: 'sent_again' satisfies AccessChangeReason,
+				}),
 				context,
 			);
 			const invite: AdminInvite = {
@@ -332,7 +335,7 @@ export class AdminInviteService {
 				if (await this.invites.revoke(error.invite.id, new Date().toISOString(), context))
 					await this.audit.append(
 						this.auditEntry(error.invite.invitedByUserId, 'admin.invite.revoke', error.invite, null, {
-							reason: 'grant_no_longer_stands',
+							reason: 'grant_no_longer_stands' satisfies AccessChangeReason,
 						}),
 						context,
 					);

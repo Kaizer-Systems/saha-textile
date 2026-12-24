@@ -6,6 +6,7 @@ import type {
 	AdminPinSetupRequest,
 	AdminSecuritySettingsResponse,
 	AuditLog,
+	SignInRefusal,
 } from '@saha-textile/contracts';
 import { AUTH_RATE_LIMIT_POLICY, type AuditLogRepository } from '@saha-textile/core-domain';
 
@@ -203,7 +204,7 @@ export class AdminSecurityService {
 		return user;
 	}
 
-	private async recordRefusal(userId: string, reason: string, by: PasswordTry): Promise<void> {
+	private async recordRefusal(userId: string, reason: SignInRefusal, by: PasswordTry): Promise<void> {
 		await this.audit.append({
 			...this.entry(userId, 'admin.security.password.refused', by.requestId, []),
 			metadata: { reason, device: labelFromUserAgent(by.userAgent, null) },

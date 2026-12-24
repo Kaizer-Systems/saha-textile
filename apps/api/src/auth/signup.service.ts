@@ -42,6 +42,7 @@ const MAX_SENDS_PER_FIELD = 5;
 export type SignupRefusal =
 	| 'signup_expired'
 	| 'signup_incomplete'
+	| 'signup_name_needed'
 	| 'otp_send_limit_reached'
 	| 'otp_just_sent'
 	| 'otp_not_sent'

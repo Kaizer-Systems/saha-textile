@@ -162,7 +162,7 @@ customer is put in a batch for their own next 9 AM. Nobody is tried.").
 | `POST /auth/storefront/activate/read`   | public, limited             | The activation form's values, which address the link proves, the current terms versions         |
 | `POST /auth/storefront/activate`        | public, limited             | Terms (needed), offers (optional), optional password typed twice; signs in                      |
 | `POST /auth/storefront/email/verify`    | public, limited             | Marks the email proven; signs in an active account                                              |
-| `POST /auth/storefront/signup/finalise` | signup cookie               | Needs `termsAccepted: true`; takes `offers` and the wording and terms versions shown            |
+| `POST /auth/storefront/signup/finalise` | signup cookie               | Needs `termsAccepted: true` and a name; takes `offers` and the wording and terms versions shown |
 | `GET /admin/customers/:id/offers`       | `customer.index`            | Both switches, how each was set, and the history                                                |
 | `POST /admin/customers/:id/offers/stop` | `customer.update`           | Stop at the customer's request (how they asked, a note); staff never start offers               |
 

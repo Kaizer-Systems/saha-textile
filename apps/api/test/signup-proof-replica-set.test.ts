@@ -59,7 +59,12 @@ describe.runIf(hasMongoEnv())(
 		afterAll(closeDatabase, 180_000);
 
 		const start = { marketingOptIn: false } as const;
-		const accept = { termsAccepted: true, offers: false, password: 'a long enough passphrase 47' } as const;
+		const accept = {
+			displayName: 'Asha Sen',
+			termsAccepted: true,
+			offers: false,
+			password: 'a long enough passphrase 47',
+		} as const;
 
 		/** A stranger with a sign-up in hand for their own email, its code asked for and read from their own mailbox. */
 		async function strangerWithCode(pending?: MongoPendingSignupRepository) {

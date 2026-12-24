@@ -376,6 +376,24 @@ describe('finalising a signup', () => {
 		expect(h.oauth.link).not.toHaveBeenCalled();
 	});
 
+	it('gives the account the name typed last, or the one the first Verify brought', async () => {
+		const saved = () => h.auth.customerRepository.save.mock.lastCall?.[0];
+		const named = { password: 'Strong-Pass-123!', displayName: 'Asha Sen' } as never;
+		await h.controller.finaliseSignup(named, request(), reply() as never);
+		expect(saved()).toMatchObject({ displayName: 'Asha Sen' });
+		await h.controller.finaliseSignup(body, request(), reply() as never);
+		expect(saved()).toMatchObject({ displayName: 'A' });
+	});
+
+	it('refuses to finish without any name, and keeps the proof for when one is typed', async () => {
+		h.signup.require.mockResolvedValue({ ...h.record, displayName: null });
+		expect(await code(h.controller.finaliseSignup(body, request(), reply() as never))).toContain(
+			'signup_name_needed',
+		);
+		expect(h.signup.consume).not.toHaveBeenCalled();
+		expect(h.auth.customerRepository.save).not.toHaveBeenCalled();
+	});
+
 	it('links the provider on a social signup, with no password needed', async () => {
 		h.signup.require.mockResolvedValue({ ...h.record, origin: 'google' });
 		h.signup.consume.mockResolvedValue({

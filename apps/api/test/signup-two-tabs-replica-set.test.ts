@@ -35,6 +35,7 @@ describe.runIf(hasMongoEnv())('a second tab goes on with the open sign-up (rs0)'
 	afterAll(closeDatabase, 180_000);
 
 	const start = { marketingOptIn: false } as const;
+	const accept = { termsAccepted: true, offers: false, password: 'a long enough passphrase 47' } as const;
 	const recordOf = (key: string | null) => PendingSignupModel.findOne({ sessionKey: key }).lean();
 
 	/** The first tab, its email and phone typed and the code of the email asked for. */
@@ -89,6 +90,21 @@ describe.runIf(hasMongoEnv())('a second tab goes on with the open sign-up (rs0)'
 			phone: { value: tab.phone, verified: true },
 			complete: false,
 		});
+	});
+
+	it('needs a name to finish, and takes the one typed after both were verified', async () => {
+		const tab = await firstTab();
+		await tab.prove('email');
+		await tab.shop.requestSignupOtp({ field: 'phone' }, tab.at.request);
+		await tab.prove('phone');
+
+		expect(await tab.shop.finaliseSignup(accept, tab.at.request, tab.at.reply).catch(refusalOf)).toBe(
+			'signup_name_needed',
+		);
+		expect(await CustomerModel.countDocuments({ email: tab.email })).toBe(0);
+
+		await tab.shop.finaliseSignup({ ...accept, displayName: 'Asha Sen' }, tab.at.request, tab.at.reply);
+		expect(await CustomerModel.findOne({ email: tab.email }).lean()).toMatchObject({ displayName: 'Asha Sen' });
 	});
 
 	it('gives two tabs that begin at the same moment one record, and sends its code once', async () => {
@@ -168,11 +184,7 @@ describe.runIf(hasMongoEnv())('a second tab goes on with the open sign-up (rs0)'
 
 			const [signUp] = await raceAtOnce(2, async (index) =>
 				index === 0
-					? tab.shop.finaliseSignup(
-							{ termsAccepted: true, offers: false, password: 'a long enough passphrase 47' },
-							tab.at.request,
-							tab.at.reply,
-						)
+					? tab.shop.finaliseSignup({ ...accept, displayName: 'Asha Sen' }, tab.at.request, tab.at.reply)
 					: tab.shop.startSignup({ ...start, email: tab.email }, tab.at.request, tab.at.reply),
 			);
 

@@ -32,6 +32,8 @@ const record = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 const refused = () => throwError(() => ({ error: { code: 'too_many_requests' } }));
+/** The API holds no sign-up for this browser any more. */
+const ended = () => throwError(() => ({ error: { issues: [{ code: 'signup_expired' }] } }));
 
 const render = async (pending: unknown = null, platform = 'browser') => {
 	const gateway = {
@@ -194,6 +196,35 @@ describe('Register.verify', () => {
 		expect(gateway.updateSignupField).toHaveBeenLastCalledWith('phone', '+919000000000');
 	});
 
+	it('begins a new sign-up when the open one has ended, with what was typed', async () => {
+		const { screen, gateway } = await render(record({ email: fieldState('a@b.co', { verified: true }) }));
+		screen.form.patchValue({ name: 'Asha', phone: '9000000000' });
+		gateway.updateSignupField.mockReturnValue(ended());
+		await screen.verify('phone');
+		expect(gateway.startSignup).toHaveBeenCalledExactlyOnceWith({
+			email: 'a@b.co',
+			phone: '+919000000000',
+			displayName: 'Asha',
+		});
+		expect(gateway.requestSignupOtp).toHaveBeenCalledExactlyOnceWith('phone');
+		expect(screen.refusal()).toBeNull();
+		// The new sign-up has no proof of the email yet, and the page shows what the server says.
+		expect(screen.emailState()?.verified).toBe(false);
+	});
+
+	it('says that a Google sign-up has ended, and is ready for another', async () => {
+		const google = record({ origin: 'google', email: fieldState('a@b.co', { verified: true, locked: true }) });
+		const { screen, gateway } = await render(google);
+		screen.form.patchValue({ phone: '9000000000' });
+		gateway.updateSignupField.mockReturnValue(ended());
+		await screen.verify('phone');
+		expect(gateway.startSignup).not.toHaveBeenCalled();
+		expect([screen.refusal(), screen.signup(), screen.showSocial()]).toEqual(['signup_expired', null, true]);
+		expect([screen.form.get('email')?.enabled, screen.form.get('password')?.enabled]).toEqual([true, true]);
+		await screen.verify('phone');
+		expect(gateway.startSignup).toHaveBeenCalledTimes(1);
+	});
+
 	it('shows a refusal and frees the button', async () => {
 		const { screen, gateway } = await render(record());
 		gateway.requestSignupOtp.mockReturnValue(refused());
@@ -224,6 +255,18 @@ describe('Register.submitCode', () => {
 		await screen.submitCode('email', '123456');
 		expect(screen.refusal()).toBe('account_not_accessible');
 		expect(screen.existingAccountField()).toBeNull();
+	});
+
+	it('lets go of a sign-up that ended while the code was typed', async () => {
+		const later = new Date(Date.now() + 25_000).toISOString();
+		const waiting = record({ email: fieldState('a@b.co', { codeSent: true, resendAvailableAt: later }) });
+		const { screen, gateway } = await render(waiting);
+		screen.changeField('email');
+		gateway.verifySignupOtp.mockReturnValue(ended());
+		await screen.submitCode('email', '123456');
+		expect([screen.refusal(), screen.signup()]).toEqual(['signup_expired', null]);
+		expect([screen.resend.email.waiting, screen.editing.email()]).toEqual([false, false]);
+		expect(screen.form.getRawValue().email).toBe('a@b.co');
 	});
 
 	it('shows a refused code', async () => {
@@ -315,6 +358,7 @@ describe('Register.submit', () => {
 		);
 		parts.screen.tnc.setValue(true);
 		parts.screen.form.patchValue({
+			name: 'Asha',
 			password: 'long-enough-password',
 			password_confirmation: 'long-enough-password',
 		});
@@ -330,6 +374,35 @@ describe('Register.submit', () => {
 		busy.store.pending.mockReturnValue(true);
 		await busy.screen.submit();
 		expect(busy.store.finaliseSignup).not.toHaveBeenCalled();
+	});
+
+	it('sends the name as it stands when Sign Up is pressed', async () => {
+		const { screen, store, gateway } = await ready();
+		screen.form.patchValue({ name: 'Asha Sen ' });
+		// An answer of the server never puts back the name the sign-up began with.
+		gateway.verifySignupOtp.mockReturnValue(
+			of({ state: { ...screen.signup(), displayName: 'Ash' }, existingAccount: false, accountUsable: true }),
+		);
+		await screen.submitCode('phone', '123456');
+		await screen.submit();
+		expect(store.finaliseSignup).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Asha Sen' }));
+	});
+
+	it.each([['   '], [null], ['আশা']])('stops at a name it cannot use (%s), and its box says why', async (typed) => {
+		const { screen, store } = await ready();
+		screen.form.patchValue({ name: typed });
+		await screen.submit();
+		expect(store.finaliseSignup).not.toHaveBeenCalled();
+		const box = screen.form.get('name');
+		expect(box?.touched).toBe(true);
+		expect(box?.errors).toEqual(typed === 'আশা' ? { englishLetters: true } : { required: true });
+	});
+
+	it('says that the name is missing once it is all that is missing', async () => {
+		const waiting = await render(record());
+		expect(waiting.screen.form.get('name')?.touched).toBe(false);
+		const { screen } = await render(record({ complete: true }));
+		expect(screen.form.get('name')?.touched).toBe(true);
 	});
 
 	it('sends empty text for a password control that holds nothing', async () => {

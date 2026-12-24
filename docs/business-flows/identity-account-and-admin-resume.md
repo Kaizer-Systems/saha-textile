@@ -35,10 +35,10 @@ Signup creates no customer until both email and phone are verified. The finalisa
 
 - `GET /auth/storefront/signup` restores the safe projection after a reload.
 - `POST /auth/storefront/signup/start` from a second tab goes on with the signup the browser has open. The same email or phone keeps its proof and its wait; a different one is verified anew.
-- `DELETE /auth/storefront/signup` abandons the signup.
+- `DELETE /auth/storefront/signup` abandons the signup. The page sends it when it is left, unless another tab of the browser still shows the same signup.
 - Each field shows where its code went and waits out the server's backoff before offering another. A code proves only the value it was sent to, and the codes are limited for each address, each network and the whole shop, whatever the browser's cookie says.
 - **Change** on a verified field reopens it without spending a send.
-- Sign Up (`POST /auth/storefront/signup/finalise`) needs the terms box ticked (`termsAccepted`) and sends the one optional offers box as it stands (`offers`, unticked at first); see [Marketing consent](/business-flows/marketing-consent).
+- Sign Up (`POST /auth/storefront/signup/finalise`) needs the terms box ticked (`termsAccepted`) and sends the name (`displayName`) and the one optional offers box (`offers`, unticked at first) as they stand; a signup with no name at all answers `signup_name_needed` and keeps its proof; see [Marketing consent](/business-flows/marketing-consent).
 
 An account staff created is activated from its emailed link. `/auth/activate` is the sign-up page in an activation mode: `POST /auth/storefront/activate/read` returns what the link shows and changes nothing, every field is filled and disabled, and the page asks for the terms box, the offers box and an optional password. **Activate Account** (`POST /auth/storefront/activate`) turns the account active and signs the customer in. `/auth/verify-email` has no screen of its own: it sends its token (`POST /auth/storefront/email/verify`) and lands on the home page. A used, expired or broken link lands on the home page with the reason.
 
@@ -54,7 +54,7 @@ A provider address that is already registered does not start a signup when the p
 
 When a signup code proves an email or phone that already has an account, the registration alert offers **Sign in to that account**, without a second code, or **Use different details**. Facebook does not prove its address, so a Facebook sign-in begins a signup and finds out at the email code. Accounts are never linked on an address.
 
-An unknown Google or Facebook identity begins a server-held signup and opens `/auth/register`. On every arrival the page reads the pending record. It prefills the name and email, locks a provider-verified email, hides the password and other provider controls, and asks for the remaining phone proof. A reload keeps the record. In-app navigation away discards it, and the record expires on its own otherwise.
+An unknown Google or Facebook identity begins a server-held signup and opens `/auth/register`. On every arrival the page reads the pending record. It prefills the name and email, locks a provider-verified email, hides the password and other provider controls, and asks for the remaining phone proof. A reload keeps the record. In-app navigation away discards it unless another tab still shows it, and the record expires on its own otherwise.
 
 Abandoning a Google-origin signup also asks Google Identity Services to revoke this site's grant for that email hint. This does not sign the person out of Google. A later attempt may ask for account selection and consent again. A completed signup keeps the grant.
 

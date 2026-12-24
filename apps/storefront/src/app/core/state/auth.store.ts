@@ -141,7 +141,7 @@ export const AuthStore = signalStore(
 				 * Completes a signup that the SERVER already verified.
 				 *
 				 * Takes a password only when the signup began with one — the social paths set one
-				 * later from the account page — plus the terms box and the offers box. There are no
+				 * later from the account page — plus the name, the terms box and the offers box. There are no
 				 * identifiers here because there are none in the request: the API finalises from the
 				 * values it proved, so nothing the form holds can be substituted at the moment an
 				 * account is minted.

@@ -564,6 +564,7 @@
 	"signup_continue_with_provider_confirm_email": "Continuing with {{provider}}. Confirm your email and your phone number to finish.",
 	"signup_expired": "That took too long. Please start again.",
 	"signup_incomplete": "Please verify both your email and your mobile number first.",
+	"signup_name_needed": "Please type your name to finish.",
 	"signup_no_existing_account": "We could not find an account for this. Please carry on signing up.",
 	"signup_identifier_conflict": "These details belong to different accounts. Please sign in with one of them.",
 	"signup_identifier_taken": "An account already exists with these details.",

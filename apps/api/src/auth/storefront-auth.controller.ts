@@ -471,6 +471,10 @@ export class StorefrontAuthController {
 			if (resolution.kind === 'conflict') throw new SignupError('signup_identifier_conflict');
 			if (resolution.kind === 'existing') throw new SignupError('signup_identifier_taken');
 
+			// The name as the form shows it now; one given with the first Verify stands in when the request names none.
+			const displayName = body.displayName ?? record.displayName;
+			if (!displayName) throw new SignupError('signup_name_needed');
+
 			/**
 			 * The terms versions and the offers box's words are checked here too, before the proof is spent (consent
 			 * brief, 23 Dec 2026). The box is read now, when Sign Up is pressed: it used to go only with the first Verify,
@@ -511,7 +515,7 @@ export class StorefrontAuthController {
 					emailVerified: consumed.email.verified,
 					phone: consumed.phone.value,
 					phoneVerified: consumed.phone.verified,
-					displayName: consumed.displayName ?? undefined,
+					displayName,
 					status: 'active',
 					// Ignored by `save` — identity links are written below, through the repository
 					// that owns them.

@@ -9,6 +9,7 @@ import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { StorefrontAuthGateway, type PendingSignupView, type StartSignupInput } from '@core/auth/auth-gateway';
+import { OpenSignupTab } from '@core/auth/open-signup-tab';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
@@ -29,6 +30,9 @@ import type { ActivationReadResponse } from '@saha-textile/contracts';
 
 /** Owner lock: minimum 12 characters for storefront and admin alike. */
 const PASSWORD_MIN_LENGTH = 12;
+
+/** The API's answer when it holds no sign-up for this browser any more. */
+const SIGNUP_ENDED = 'signup_expired';
 
 /**
  * The dial codes the picker offers, longest first so `+1` never wins over `+91`.
@@ -81,7 +85,8 @@ function typedText(value: unknown): string {
  * screen that could claim somebody else's address.
  *
  * No account exists until both identifiers are proven, so "submit" is the LAST step rather
- * than the only one, and it sends no email or phone at all.
+ * than the only one, and it sends no email or phone at all. It does send the name, as it stands in
+ * the box then: a name proves nothing, and it may be typed after everything else.
  *
  * ## The screen asks what is already in flight, before it renders anything
  *
@@ -256,6 +261,9 @@ export class Register {
 	 */
 	private finalised = false;
 
+	/** Says to this browser's other tabs that the sign-up is open here too, so none of them ends it by being left. */
+	private readonly tab = new OpenSignupTab();
+
 	constructor() {
 		this.isBrowser = isPlatformBrowser(this.platformId);
 		this.form = this.formBuilder.group(
@@ -399,13 +407,18 @@ export class Register {
 	 */
 	private adopt(pending: PendingSignupView): void {
 		this.signup.set(pending);
+		this.tab.hold();
 
 		// `patchValue`, not `setValue`: the person may already have typed something into a field
 		// the server has nothing for, and the answer to a partial record is not an empty form.
+		// A typed name always stays: the record knows only the one the sign-up began with.
 		this.form.patchValue({
-			name: pending.displayName ?? this.form.getRawValue().name ?? '',
+			name: typedText(this.form.getRawValue().name) || (pending.displayName ?? ''),
 			email: pending.email.value ?? this.form.getRawValue().email ?? '',
 		});
+		// The name may be left for last, with nothing pressed beside it: once both are proven, its box says when it is
+		// missing or can't be used, since Sign Up waits for it.
+		if (pending.complete) this.form.get('name')?.markAsTouched();
 		if (pending.phone.value) this.form.patchValue(splitPhone(pending.phone.value));
 
 		for (const field of ['email', 'phone'] as const) {
@@ -414,7 +427,29 @@ export class Register {
 			else this.resend[field].reset();
 		}
 
-		this.applyOriginRules(pending);
+		this.applyOriginRules(pending.origin, pending.email.locked);
+	}
+
+	/**
+	 * The server holds no sign-up for this page any more: its time ran out, or another tab finished it.
+	 *
+	 * The page goes back to its start with what was typed, so the next Verify begins a new sign-up, and the provider
+	 * buttons can begin one too.
+	 */
+	private ended(): void {
+		this.signup.set(null);
+		void this.tab.release();
+		for (const field of ['email', 'phone'] as const) {
+			this.resend[field].reset();
+			this.editing[field].set(false);
+		}
+		this.applyOriginRules('password', false);
+	}
+
+	/** Shows why something was refused; a sign-up that has ended is let go as well. */
+	private showRefusal(code: string): void {
+		if (code === SIGNUP_ENDED) this.ended();
+		this.refusal.set(code);
 	}
 
 	/**
@@ -446,10 +481,10 @@ export class Register {
 	 * doing the refusing is not on screen. Angular excludes disabled controls from validity, so
 	 * disabling is what makes the template's `@if` truthful.
 	 */
-	private applyOriginRules(pending: PendingSignupView): void {
+	private applyOriginRules(origin: PendingSignupView['origin'], emailLocked: boolean): void {
 		const password = this.form.get('password');
 		const confirmation = this.form.get('password_confirmation');
-		if (pending.origin === 'password') {
+		if (origin === 'password') {
 			password?.enable({ emitEvent: false });
 			confirmation?.enable({ emitEvent: false });
 		} else {
@@ -461,7 +496,7 @@ export class Register {
 		// control is the same statement the `locked` flag makes on the server, in the one place
 		// somebody could otherwise type over it.
 		const email = this.form.get('email');
-		if (pending.email.locked) email?.disable({ emitEvent: false });
+		if (emailLocked) email?.disable({ emitEvent: false });
 		else email?.enable({ emitEvent: false });
 	}
 
@@ -476,13 +511,22 @@ export class Register {
 	 * request they did not make, and the record TTLs out regardless — the `DELETE` only makes the
 	 * ending prompt, so that a half-finished signup does not resume days later on a shared
 	 * machine showing somebody else's verified address.
+	 *
+	 * While another tab of this browser has the same sign-up on screen, leaving this one ends nothing:
+	 * the last tab to be left does.
 	 */
 	leaveSignup(): void {
 		const pending = this.signup();
-		if (this.finalised || !pending) return;
+		if (!pending) return;
+		if (this.finalised) {
+			void this.tab.release();
+			return;
+		}
 		this.signup.set(null);
-		void firstValueFrom(this.gateway.discardSignup());
-		void this.revokeAbandonedGoogleGrant(pending);
+		void this.tab.leave(() => {
+			void firstValueFrom(this.gateway.discardSignup());
+			void this.revokeAbandonedGoogleGrant(pending);
+		});
 	}
 
 	/**
@@ -547,7 +591,7 @@ export class Register {
 		if (!signedIn) {
 			this.existingAccountField.set(null);
 			this.existingAccount.set(false);
-			this.refusal.set(this.error() ?? 'registration_failed');
+			this.showRefusal(this.error() ?? 'registration_failed');
 			return;
 		}
 		// The record is spent, so leaving this screen must not try to abandon it.
@@ -609,6 +653,29 @@ export class Register {
 	}
 
 	/**
+	 * The open sign-up holding this field's value, or a new one: there is none yet, or it has ended meanwhile.
+	 *
+	 * One begun with Google or Facebook is never begun again from here: it would lose the identity it was for without a
+	 * word. The page says it has ended, and offers the provider's button again.
+	 */
+	private async signupHolding(field: 'email' | 'phone'): Promise<PendingSignupView> {
+		const open = this.signup();
+		if (open) {
+			// Another value clears that field's proof server-side, which is why the value is sent
+			// before the code rather than alongside it. The same value keeps it.
+			const value = field === 'email' ? this.emailValue() : this.phoneValue();
+			try {
+				return await firstValueFrom(this.gateway.updateSignupField(field, value));
+			} catch (error) {
+				if (open.origin !== 'password' || refusalCode(error, 'registration_failed') !== SIGNUP_ENDED)
+					throw error;
+				this.ended();
+			}
+		}
+		return firstValueFrom(this.gateway.startSignup(this.filledIn()));
+	}
+
+	/**
 	 * Starts or resumes the signup, then sends a code for one field.
 	 *
 	 * The server keys the pending record on a cookie, so a second tab continues the same signup: the
@@ -623,19 +690,12 @@ export class Register {
 		this.busyField.set(field);
 		this.clearRefusal();
 		try {
-			if (!this.signup()) {
-				this.adopt(await firstValueFrom(this.gateway.startSignup(this.filledIn())));
-			} else {
-				// Another value clears that field's proof server-side, which is why the value is sent
-				// before the code rather than alongside it. The same value keeps it.
-				const value = field === 'email' ? this.emailValue() : this.phoneValue();
-				this.adopt(await firstValueFrom(this.gateway.updateSignupField(field, value)));
-			}
+			this.adopt(await this.signupHolding(field));
 			this.adopt(await firstValueFrom(this.gateway.requestSignupOtp(field)));
 			// Reopened for editing and now re-sent: the field is waiting on its code, not being edited.
 			this.editing[field].set(false);
 		} catch (error) {
-			this.refusal.set(refusalCode(error, 'registration_failed'));
+			this.showRefusal(refusalCode(error, 'registration_failed'));
 		} finally {
 			this.busyField.set(null);
 		}
@@ -665,7 +725,7 @@ export class Register {
 				this.refusal.set(result.accountUsable ? 'signup_identifier_taken' : 'account_not_accessible');
 			}
 		} catch (error) {
-			this.refusal.set(refusalCode(error, 'registration_failed'));
+			this.showRefusal(refusalCode(error, 'registration_failed'));
 		} finally {
 			this.busyField.set(null);
 		}
@@ -674,7 +734,7 @@ export class Register {
 	/**
 	 * Creates the account.
 	 *
-	 * Sends the password, the terms box and the offers box: no identifier. Every identifier comes
+	 * Sends the name as it stands now, the password, the terms box and the offers box: no identifier. Every identifier comes
 	 * from what the server verified, so there is nothing here for a tampered form to substitute at
 	 * the moment an account is minted. On the activation page, activates instead.
 	 */
@@ -682,6 +742,11 @@ export class Register {
 		this.form.markAllAsTouched();
 		if (this.activation) return this.activate();
 		if (this.tnc.invalid || !this.canSubmit() || this.pending()) return;
+		const box = this.form.get('name');
+		const displayName = typedText(box?.value).trim();
+		// Spaces alone are no name: emptied, the box says that one is required.
+		if (!displayName) box?.setValue('');
+		if (box?.invalid) return;
 
 		this.clearRefusal();
 		// Undefined rather than an empty string for a social origin: the API branches on whether
@@ -689,6 +754,7 @@ export class Register {
 		// for a credential the flow never asked anybody to choose.
 		const password = this.needsPassword() ? String(this.form.getRawValue().password ?? '') : undefined;
 		const created = await this.authStore.finaliseSignup({
+			displayName,
 			password,
 			termsAccepted: true,
 			offers: this.offers.value === true,
@@ -700,7 +766,7 @@ export class Register {
 			// place a refusal at this last step is ever explained.
 			const code = this.error() ?? 'registration_failed';
 			this.existingAccount.set(code === 'signup_identifier_taken');
-			this.refusal.set(code);
+			this.showRefusal(code);
 			return;
 		}
 

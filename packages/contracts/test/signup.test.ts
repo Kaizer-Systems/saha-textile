@@ -38,6 +38,12 @@ describe('verified-before-creation signup contracts', () => {
 		expect(FinaliseSignupRequest.parse({ termsAccepted: true })).toEqual({ termsAccepted: true, offers: false });
 	});
 
+	it('takes the name as typed when Sign Up is pressed, in English letters and never empty', () => {
+		const named = (displayName: string) => FinaliseSignupRequest.safeParse({ termsAccepted: true, displayName });
+		expect(named('  Asha   Sen ').data?.displayName).toBe('Asha Sen');
+		expect([named('   ').success, named('আশা').success]).toEqual([false, false]);
+	});
+
 	it('holds the 12-character password floor when one is supplied', () => {
 		expect(FinaliseSignupRequest.safeParse({ password: 'short' }).success).toBe(false);
 	});
@@ -90,6 +96,7 @@ describe('verified-before-creation signup contracts', () => {
 		expect(SignupErrorCode.options).toEqual([
 			'signup_expired',
 			'signup_incomplete',
+			'signup_name_needed',
 			'otp_send_limit_reached',
 			'otp_invalid',
 			'signup_identifier_taken',

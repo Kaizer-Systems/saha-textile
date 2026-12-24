@@ -17,6 +17,9 @@ source_of_truth:
     - e2e/dark-mode.spec.ts
     - e2e/dark-mode.admin.spec.ts
     - e2e/colour-checks.ts
+    - e2e/phone-width.ts
+    - e2e/phone-width.spec.ts
+    - e2e/phone-width.admin.spec.ts
     - scripts/speed-gate.mjs
 ---
 
@@ -82,6 +85,10 @@ Use Playwright for a small number of business-critical paths rather than duplica
 A new shop screen passes both when it uses the shop's named colours (`--st-*`, see [Styles, dark mode and fonts](../storefront/styles-and-fonts.md)) instead of typed colour values.
 
 `e2e/dark-mode.admin.spec.ts` does the same for the admin: layout parity and contrast on every admin screen and on sign-in, contrast at phone size and in the menus and popups people open, plus checks that light pages never download the dark stylesheet, that the header's switch is remembered, and that a reload is dark before the app starts (see [Admin styles and dark mode](../admin/styles-and-dark-mode.md)). Both specs share their page functions from `e2e/colour-checks.ts`. A new admin screen passes when it uses the admin's named colours (`--theme-ink`, `--admin-muted` and the rest) instead of typed colour values.
+
+### Every page fits a phone
+
+`e2e/phone-width.admin.spec.ts` opens every page of the admin's menu (`shared/data/menu.ts`) at 390 pixels wide, and `e2e/phone-width.spec.ts` the shop's main pages. A page fails when it draws anything past the right edge of the screen, and the failure names each piece and where it ends (`pastTheScreen` in `e2e/phone-width.ts`). A wide table or a row of tabs that scrolls inside its own box is allowed. A page added to the admin's menu is covered without a change to the spec. The admin spec also checks the top bar at 360, 375 and 390 with every kind of location pill, in both languages and both modes, and the lists' filters with very long names.
 
 ## Definition of done
 

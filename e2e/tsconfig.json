@@ -8,7 +8,11 @@
 		"skipLibCheck": true,
 		"types": ["node"],
 		// The browser tests read the throwaway database through the db adapter's own mongoose.
-		"paths": { "mongoose": ["../packages/adapters-db-mongo/node_modules/mongoose"] }
+		// The admin's own menu names every page, for the tests that open each one.
+		"paths": {
+			"mongoose": ["../packages/adapters-db-mongo/node_modules/mongoose"],
+			"@data-access/*": ["../apps/admin/src/app/data-access/*"]
+		}
 	},
 	"include": ["./**/*.ts", "../playwright.config.ts"]
 }

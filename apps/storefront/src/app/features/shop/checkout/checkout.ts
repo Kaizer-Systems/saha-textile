@@ -679,6 +679,14 @@ export class Checkout {
 				this.error.set(this.transloco.translate('chk_saved_address_incomplete'));
 				return;
 			}
+			if (code === 'out_of_stock') {
+				// The last piece went to another order while this page was open: nothing was charged. The bag and the
+				// price are read again, so the piece says it is sold and Pay stays off until it leaves the bag.
+				this.error.set(this.transloco.translate('chk_piece_sold'));
+				this.cartFacade.getCartItems();
+				await this.quote.refetch();
+				return;
+			}
 			if (code === 'coupon_on_waiting_order') {
 				// The shopper's own earlier order holds the coupon until it is paid or let go: nothing was charged.
 				const { coupon, orderNumber } = refusalParams<string>(error);

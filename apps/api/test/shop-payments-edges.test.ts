@@ -145,6 +145,11 @@ function harness(options: Options = {}) {
 			calls.reserve += 1;
 			if (options.soldOut?.length) throw new ConflictException('out_of_stock');
 		},
+		/** The hold taken again, where the order already goes from. */
+		keepAgain: async (order: Order) => {
+			await stock.reserve();
+			return order;
+		},
 		release: async () => {
 			calls.release += 1;
 		},

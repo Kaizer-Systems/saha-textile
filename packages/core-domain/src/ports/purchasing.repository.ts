@@ -515,6 +515,12 @@ export interface StockMovementPort {
 			 * only at its store, and an order reserved at its ships-from location can't take a piece another order holds.
 			 */
 			guardLocation?: boolean;
+			/**
+			 * The pieces taken must be the website's to sell (core `websiteFreeToSell`): free at the locations that ship
+			 * online orders, all together, or it matches nothing and throws. A shop order asks it for every piece, so a
+			 * piece kept at a store that doesn't ship is never sold online, not even while the order has no place yet.
+			 */
+			guardWebsite?: boolean;
 		},
 		context?: TransactionContext,
 	): Promise<{ ledgerId: string; onHandAfter: number; heldAfter: number }>;

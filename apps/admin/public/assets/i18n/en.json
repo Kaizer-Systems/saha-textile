@@ -14058,6 +14058,7 @@
 	"wl_what_salary_below_minimum": "{{name}}'s salary is ₹{{short}} below the State's minimum wage for the skill level",
 	"wl_what_opening_leave_over_cap": "{{name}}: {{leave}} carried forward {{carried}}, above the cap of {{cap}}",
 	"wl_what_stock_approval": "{{title}}: {{quantity}} waiting for approval",
+	"wl_what_stock_below_zero": "{{title}} ({{sku}}): {{location}} is {{short}} short, with more kept for orders than it has. Count it, move stock there or send an order from elsewhere",
 	"wl_waiting_on_me": "Waiting on me",
 	"wl_asked_by_me": "Asked by me",
 	"wl_area_attendance": "Attendance and leave",

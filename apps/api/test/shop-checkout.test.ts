@@ -232,7 +232,12 @@ describe('shop checkout Pay (place)', () => {
 			{} as never,
 			{} as never,
 			{} as never,
-			{ reserve: async () => void calls.push('reserve') } as never,
+			{
+				keepAgain: async (order: object) => {
+					calls.push('reserve');
+					return order;
+				},
+			} as never,
 			{
 				start: async (order: { holdUntil: string; lastPayAt: string }, locale: string) => {
 					calls.push(`start:${locale}:${order.holdUntil}:${order.lastPayAt}`);

@@ -1355,6 +1355,27 @@ export class MongoStockMovement implements StockMovementPort {
 		const reservedDelta = input.reservedDelta ?? 0;
 		const heldAfter = { $add: [{ $ifNull: ['$stock.held', 0] }, input.heldDelta] };
 		const reservedAfter = { $add: [{ $ifNull: ['$stock.reserved', 0] }, reservedDelta] };
+		// Free pieces the move changes, wherever they are: less than nought when it takes some.
+		const freed = input.quantityDelta - input.heldDelta - reservedDelta;
+		// What the website may sell before the move covers what it takes: free everywhere, less the free pieces at
+		// locations whose stock stays off it (core `websiteFreeToSell`), read in the same update that takes them.
+		const websiteCovers = {
+			$gte: [
+				{
+					$subtract: [
+						'$stock.quantity',
+						{
+							$add: [
+								{ $ifNull: ['$stock.held', 0] },
+								{ $ifNull: ['$stock.reserved', 0] },
+								{ $ifNull: ['$stock.offWebsite', 0] },
+							],
+						},
+					],
+				},
+				-freed,
+			],
+		};
 		const guard =
 			input.quantityDelta < 0 || input.heldDelta !== 0 || reservedDelta !== 0
 				? {
@@ -1371,15 +1392,15 @@ export class MongoStockMovement implements StockMovementPort {
 												{ $add: [heldAfter, reservedAfter] },
 											],
 										},
+										...(input.guardWebsite ? [websiteCovers] : []),
 									],
 								},
 							},
 						],
 					}
 				: {};
-		// §2, decision 4: free pieces moving at a location whose stock stays off the website move its share with them.
-		const freed = input.quantityDelta - input.heldDelta - reservedDelta;
-		// Part 7 (§8): the location's own share must cover the move too; checked first, inside the caller's transaction.
+		// §2, decision 4: free pieces moving at a location whose stock stays off the website move its share with them (the
+		// `offWebsite` below). Part 7 (§8): the location's own share must cover the move too; checked first, inside the caller's transaction.
 		const placedFirst =
 			!!input.guardLocation && !!input.locationId && (await this.guardedAtLocation(input, session));
 		const updated = await ProductVariantModel.findOneAndUpdate(

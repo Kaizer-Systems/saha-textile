@@ -108,6 +108,10 @@ function harness(options: Options = {}) {
 		{
 			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_main' }),
 			reserve: async () => void calls.push('reserve'),
+			keepAgain: async (o: object) => {
+				calls.push('reserve');
+				return o;
+			},
 		} as never,
 		{
 			spendWallet: async (_order: Order, share: { takesINR: number }) => {

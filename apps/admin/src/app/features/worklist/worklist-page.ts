@@ -142,6 +142,17 @@ export class WorklistPage {
 				...r.params,
 				dueOn: shortDate(String(r.params['dueOn'])),
 			});
+		// A-13: how much an item is short at a location: pieces, or metres for a length (kept as tenths).
+		if (r.kind === 'stock_below_zero') {
+			const short = Number(r.params['short']);
+			return this.transloco.translate('wl_what_stock_below_zero', {
+				...r.params,
+				short:
+					r.params['soldBy'] === 'metre'
+						? this.transloco.translate('unit_metres', { value: (short / 10).toFixed(1) })
+						: short,
+			});
+		}
 		// A-67: cash asked for from a box shows the person approving it what the box should hold.
 		if (this.isCashOut(r) && r.params['holds'] !== undefined) {
 			const amount = (key: string) => Number(r.params[key]).toLocaleString('en-IN');

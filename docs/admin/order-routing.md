@@ -92,6 +92,11 @@ An order has three sarees, one of each of three items. Barasat warehouse holds t
 | The cart on Create order                        | `POST /admin/orders/cart/places` returns the plan the cart would get at this moment and writes nothing. It has no delivery address, so "near the buyer" cannot count; Place order makes the plan again.       |
 | The Ships from card                             | The card works the plan out again for the order as it stands, counting the order's own kept pieces as free for itself.                                                                                        |
 
+The check and the hold are one update of the stock rows, so two orders that want a place's last piece at the same moment end with one. A shop order is held to two more rules:
+
+- Every piece must also be the website's to sell: free at the shipping locations, all together ([Stock for the website](./purchases-and-stock.md#stock-for-the-website)). A piece a store keeps for its counter is never sold online. This is the check for an order that is Not assigned, which has no place of its own to check yet; a staff order that is Not assigned gets it too.
+- Pieces let go when the 15 minutes to pay ended are kept again by `OrderStock.keepAgain`, when the shopper presses Pay again or a payment lands late. The order stays at its place while that place still has its pieces. When it has run out, the order is routed again, so a payment is not refunded for want of a piece another shipping location has.
+
 Each place an order goes from is also checked against the GST composition scheme: a location whose registration pays composition tax cannot sell outside its State, so checkout and Place order are refused with `delivery_outside_state` before anything is kept.
 
 ## The Ships from card
@@ -168,7 +173,7 @@ A paid order with no ships-from location is on the **Worklist**, Orders tab, for
 
 - **A new rule of preference** goes in `routeOrder`'s `rank`, with its input added to `RoutingInput` and filled by `OrderStock.plan`. The rule stays pure: it reads no database.
 - **A new setting** is a field of `OrderRoutingSettings` with a default, so a stored copy without it still reads.
-- **A new caller** asks `OrderStock.route` inside the transaction that saves its order, then keeps the pieces with `reserve`.
+- **A new caller** asks `OrderStock.route` inside the transaction that saves its order, then keeps the pieces with `reserve`, asking for `guardLocation` (free at each line's own place) and, for a shop order, `guardWebsite` (the website's to sell).
 
 ## Limitations
 

@@ -14,6 +14,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import type { OrderStock } from '../src/admin-orders/order-stock';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
 
@@ -97,6 +98,8 @@ export function checkoutCopy(
 	options: {
 		onStart: () => void;
 		coupons?: Pick<CouponRepository, 'findByCode' | 'usesBy' | 'heldUses' | 'recordUse'>;
+		/** The real stock of the order's pieces; left out, a hold is one row and there is always enough. */
+		stock?: Pick<OrderStock, 'route' | 'reserve' | 'keepAgain'>;
 	},
 ): ShopCheckoutService {
 	return new ShopCheckoutService(
@@ -157,7 +160,7 @@ export function checkoutCopy(
 			{ registrationIdAt: async () => null, home: async () => null },
 			{ listForOrder: async () => [] },
 		),
-		{
+		(options.stock ?? {
 			route: async (order: object) => ({ ...order, shipsFromLocationId: 'loc_main' }),
 			// The hold: one row, written in the order's own transaction.
 			reserve: async (order: { id: string }, _lines: unknown, _by: unknown, context: TransactionContext) => {
@@ -165,7 +168,8 @@ export function checkoutCopy(
 					.connection.collection(HOLDS)
 					.insertOne({ orderId: order.id }, { session: sessionFrom(context) });
 			},
-		} as never,
+			keepAgain: async (order: Order) => order,
+		}) as never,
 		{
 			// Nothing left to pay places the order at once, by a write guarded by its revision, as the real service
 			// does (`ShopPaymentsService.placeWhenNothingDue`). The bag here keeps its lines, as a real bag does

@@ -314,12 +314,12 @@ export class ShopCheckoutService {
 		const holdAgain = async (context: TransactionContext) => {
 			const current = (await this.orders.findById(order.id)) ?? order;
 			const held = current.lines.some((line) => line.held);
-			if (!held) await this.stock.reserve(current, current.lines, null, context, at);
+			const placed = held ? current : await this.stock.keepAgain(current, null, context, at);
 			const next: Order = {
-				...current,
+				...placed,
 				holdUntil: holdUntilFrom(now),
 				lastPayAt: at,
-				lines: current.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+				lines: placed.lines.map((line) => ({ ...line, held: keepsStock(line) })),
 				history: [...current.history, historyEntry(SHOPPER, at, 'payment', { detail: { hold: 'set' } })],
 			};
 			const saved = await this.orders.update(next, current.revision, context, metaOf(next));
@@ -493,7 +493,12 @@ export class ShopCheckoutService {
 						orderNumber,
 						lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
 					});
-					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
+					// Free at each line's own place and the website's to sell, checked in the update that keeps them: two
+					// shoppers taking the last online piece at the same moment end with one order.
+					await this.stock.reserve(order, order.lines, built.customer.id, context, at, {
+						guardLocation: true,
+						guardWebsite: true,
+					});
 					// The checkout's key goes on the order with it, in this one write: a copy of what the order was made
 					// from, kept as issued on purpose (it names the checkout and never follows the bag afterwards). A
 					// second order for the same checkout meets the database's rule here and this whole step is undone:

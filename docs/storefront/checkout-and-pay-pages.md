@@ -167,7 +167,7 @@ The hand-off:
 
 ## The 15-minute hold
 
-From **Pay**, the order's pieces are held for 15 minutes (`SHOP_HOLD_MINUTES` in `core-domain/src/orders/shop-payment.ts`), so nobody else can buy them while the shopper is at the gateway.
+From **Pay**, the order's pieces are held for 15 minutes (`SHOP_HOLD_MINUTES` in `core-domain/src/orders/shop-payment.ts`), so nobody else can buy them while the shopper is at the gateway. When the last piece goes to another order between the price on screen and Pay, nothing is charged: Pay answers `out_of_stock`, the page says something in the bag sold out, and it reads the bag and the price again.
 
 | What happens at the gateway | The pieces                                                                                               | The shopper sees                                 |
 | --------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |

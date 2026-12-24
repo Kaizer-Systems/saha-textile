@@ -242,6 +242,11 @@ export function harness(options: Options = {}) {
 			if (options.race === 'error') throw new Error('db down');
 			if (options.soldOut?.length) throw new ConflictException('out_of_stock');
 		},
+		/** The hold taken again, where the order already goes from. */
+		keepAgain: async (order: Order) => {
+			await stock.reserve();
+			return order;
+		},
 		release: async () => {
 			calls.release += 1;
 		},

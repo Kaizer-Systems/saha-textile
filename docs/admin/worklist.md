@@ -16,6 +16,7 @@ source_of_truth:
     - apps/api/src/admin-orders/money-held.service.ts
     - apps/api/src/accounts-templates/template-installs.service.ts
     - apps/api/src/page-builder/page-go-live.service.ts
+    - packages/adapters-db-mongo/src/repositories/location-use.repository.ts
     - packages/contracts/src/worklist.ts
 ---
 
@@ -52,6 +53,7 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `opening_leave_over_cap`                                       | Payroll    | Check   | `payroll.edit`                              | Tick accepts as it is; the cross opens the employee form to correct it |
 | `stock_approval`                                               | Stock      | Approve | `stock.approve`                             | No (opens the approvals page)                                          |
 | `transfer_request`                                             | Stock      | Approve | `transfer.manage`                           | Yes                                                                    |
+| `stock_below_zero`                                             | Stock      | Check   | `stock.adjust`                              | No (opens the stock item)                                              |
 | `money_held`                                                   | Orders     | Check   | `order.index` and `refund.action`           | No (opens the order)                                                   |
 | `order_waiting`                                                | Orders     | Approve | `order.edit`                                | No (opens the order)                                                   |
 | `invoice_not_sent`                                             | Orders     | Check   | `order.index` and `order.send`              | No (opens the order)                                                   |
@@ -69,9 +71,11 @@ Each kind of row appears only for people who hold the permission that lets them 
 
 A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, missing PF and ESI numbers on the last payroll, the go-live question on document numbers left unanswered (it opens [Settings › Document numbering](./document-numbering.md)), or Tax invoices switched off in a shop that has an active GST registration (it opens Settings › Features; until it is on, no order can be invoiced or packed and the counter cannot sell).
 
+The `stock_below_zero` rows are the 50 items short for longest, one row for each item and location: the location has fewer pieces than are kept for orders or held there, so someone counts it, moves stock there or sends an order from elsewhere. They are worked out from the stock at each read. Items whose stock is not tracked are never listed.
+
 The Accounts rows come from the 100 oldest of each kind: disputes PayPal reported that wait to be confirmed (drafts only, however many disputes are already open), and write-offs waiting for a super admin. A refund row is a refund whose gateway has given no answer for `refundWaitingWorklistAfterDays` days, at the locations the person works at. The Orders rows are money held on an order for its buyer, waiting to be given back or used, an order waiting for a manager to choose where it goes from, and a tax invoice on credit that nobody has sent to its buyer, at the locations the person works at (the 50 due soonest): its payment reminders start with that first send ([Tax invoices](../accounts/tax-invoices.md#send-tax-invoice)). The row goes once the invoice is sent, or within the hour once it is paid. The template rows are a law update a release left for a person, a newer chart or report version to install, and a template the company's kind opens that was never installed.
 
-A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order and template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
+A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock and template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
 
 ## API
 

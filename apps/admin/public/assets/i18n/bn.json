@@ -14058,6 +14058,7 @@
 	"wl_what_salary_below_minimum": "{{name}}-এর বেতন দক্ষতার স্তরের রাজ্যের ন্যূনতম মজুরির চেয়ে ₹{{short}} কম",
 	"wl_what_opening_leave_over_cap": "{{name}}: {{leave}} জমা {{carried}}, সর্বোচ্চ {{cap}}-এর বেশি",
 	"wl_what_stock_approval": "{{title}}: {{quantity}} অনুমোদনের অপেক্ষায়",
+	"wl_what_stock_below_zero": "{{title}} ({{sku}}): {{location}}-এ {{short}} কম, যা আছে তার চেয়ে বেশি অর্ডারের জন্য রাখা। গুনে দেখুন, ওখানে স্টক পাঠান বা কোনো অর্ডার অন্য জায়গা থেকে পাঠান",
 	"wl_waiting_on_me": "আমার অপেক্ষায়",
 	"wl_asked_by_me": "আমার অনুরোধ",
 	"wl_area_attendance": "হাজিরা ও ছুটি",

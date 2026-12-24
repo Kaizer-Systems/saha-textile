@@ -1,5 +1,6 @@
 import type {
 	LocationOrderLine,
+	LocationShortfall,
 	LocationStockLine,
 	LocationTransferLine,
 	LocationUse,
@@ -11,6 +12,8 @@ import { CashBoxModel, CashSheetModel } from '../models/cash.model';
 import { InventoryCostLayerModel } from '../models/inventory.model';
 import { LocationStockModel } from '../models/location-stock.model';
 import { OrderModel } from '../models/order.model';
+import { ProductVariantModel } from '../models/product-variant.model';
+import { ProductModel } from '../models/product.model';
 import { StockTransferModel } from '../models/transfer.model';
 
 /** Transfers still on their way: not received, rejected or cancelled. */
@@ -177,5 +180,54 @@ export class MongoLocationUse implements LocationUsePort {
 				createdAt: d.createdAt,
 			}))
 			.sort((a, b) => open(a.status) - open(b.status));
+	}
+
+	async belowZero(locationIds: readonly string[] | null, limit: number): Promise<LocationShortfall[]> {
+		const count = (field: string) => ({ $ifNull: [field, 0] });
+		const short = {
+			$subtract: [{ $add: [count('$held'), count('$reserved')] }, count('$onHand')],
+		};
+		return LocationStockModel.aggregate<LocationShortfall>([
+			{
+				$match: {
+					...(locationIds ? { locationId: { $in: [...locationIds] } } : {}),
+					$expr: { $gt: [short, 0] },
+				},
+			},
+			{
+				$lookup: {
+					from: ProductVariantModel.collection.collectionName,
+					localField: 'variantId',
+					foreignField: '_id',
+					as: 'variant',
+				},
+			},
+			{ $unwind: '$variant' },
+			// Stock nobody tracks has no floor, so nothing about it is short.
+			{ $match: { 'variant.stock.tracked': { $ne: false } } },
+			{
+				$lookup: {
+					from: ProductModel.collection.collectionName,
+					localField: 'variant.productId',
+					foreignField: '_id',
+					as: 'product',
+				},
+			},
+			{ $unwind: '$product' },
+			{ $sort: { updatedAt: 1, _id: 1 } },
+			{ $limit: limit },
+			{
+				$project: {
+					_id: 0,
+					variantId: 1,
+					locationId: 1,
+					title: { $ifNull: ['$product.title.en', '$variant.sku'] },
+					sku: '$variant.sku',
+					short,
+					soldBy: { $ifNull: ['$product.soldBy', 'piece'] },
+					since: { $ifNull: ['$updatedAt', new Date(0).toISOString()] },
+				},
+			},
+		]).exec();
 	}
 }

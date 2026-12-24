@@ -33,6 +33,7 @@ import {
 	type DocumentLockRepository,
 	type EmployeeRepository,
 	type LocationRepository,
+	type LocationUsePort,
 	type PayrollRunRepository,
 } from '@saha-textile/core-domain';
 
@@ -47,6 +48,7 @@ import {
 	DOCUMENT_LOCK_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
+	LOCATION_USE,
 	PAYROLL_RUN_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -60,6 +62,8 @@ import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
+import { listReach } from '../locations/location-reach.guard';
+import { LocationsService } from '../locations/locations.service';
 import { WithinReach } from '../locations/place.decorator';
 
 const paise = (inr: number) => Math.round(inr * 100);
@@ -175,6 +179,9 @@ export class WorklistService {
 		@Optional()
 		@Inject(MoneyHeldService)
 		private readonly moneyHeld: Pick<MoneyHeldService, 'worklistRows'> | null = null,
+		/** A-13: items short at a location the person works at (the Stock tab). */
+		@Optional() @Inject(LOCATION_USE) private readonly stockAt: Pick<LocationUsePort, 'belowZero'> | null = null,
+		@Optional() @Inject(LocationsService) private readonly reach: Pick<LocationsService, 'scope'> | null = null,
 	) {}
 
 	/**
@@ -278,6 +285,40 @@ export class WorklistService {
 			since: t.createdAt,
 			open: { path: ['/transfers'], query: { id: t.id } },
 			answerable: true,
+		}));
+	}
+
+	/** The items short at a location, the longest first: this many rows at most. */
+	private static readonly SHORT_ROWS = 50;
+
+	/**
+	 * A-13: an item with more pieces kept for orders at a location than the location has, at the locations the person
+	 * works at: someone counts it, moves stock there or sends an order from elsewhere. Worked out from the stock at each
+	 * read, so the row goes the moment the location has enough again; nobody asked for it.
+	 */
+	private async belowZeroRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
+		if (!this.stockAt || !this.reach) return [];
+		const places = listReach(await this.reach.scope(principal));
+		const [rows, locations] = await Promise.all([
+			this.stockAt.belowZero(places, WorklistService.SHORT_ROWS),
+			this.locations.list(),
+		]);
+		return rows.map((r) => ({
+			id: `stock_below_zero:${r.variantId}:${r.locationId}`,
+			kind: 'stock_below_zero',
+			needs: 'check',
+			area: 'stock',
+			params: {
+				title: r.title,
+				sku: r.sku,
+				location: locations.find((l) => l.id === r.locationId)?.name ?? '',
+				short: r.short,
+				soldBy: r.soldBy,
+			},
+			askedBy: null,
+			since: r.since,
+			open: { path: ['/stock/items', r.variantId], query: {} },
+			answerable: false,
 		}));
 	}
 
@@ -396,6 +437,14 @@ export class WorklistService {
 					answerable: false,
 				});
 		}
+		// Left out when the stock can't be read, never the whole worklist and the bell's count.
+		if (may('stock.adjust'))
+			out.push(
+				...(await this.belowZeroRows(principal).catch((error: unknown) => {
+					this.logger.warn(`Stock rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
 		const today = istDay(now);
 		// Audit IB-2: this asked for 'transfer.approve', which no role can hold; deciding a transfer is transfer.manage.
 		if (may('transfer.manage')) out.push(...(await this.transferRows(principal, today)));

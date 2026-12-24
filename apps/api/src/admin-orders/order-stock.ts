@@ -36,6 +36,12 @@ import { OrderRoutingService } from '../routing/order-routing.service';
 
 type Move = 'reserve' | 'release' | 'sell';
 
+/** What a new hold on an order's pieces is checked against beside the item's own total (`OrderStock.reserve`). */
+export interface ReserveGuards {
+	guardLocation?: boolean;
+	guardWebsite?: boolean;
+}
+
 const SOURCE: Record<Move, string> = {
 	reserve: 'reservation',
 	release: 'reservation_released',
@@ -223,7 +229,11 @@ export class OrderStock {
 	/**
 	 * `guardLocation` (part 7, locations brief §8, approved 7 Dec 2026): a counter sale, and an admin order with a
 	 * ships-from location, keep their pieces only where that location itself holds them free, so two orders can't take
-	 * the same last piece there. Without a ships-from location the default stock location keeps them, as before.
+	 * the same last piece there. A piece with no place yet (Not assigned: a manager decides) is kept at the default stock
+	 * location, and has to be free among the pieces the website may sell, as Create order counts them.
+	 *
+	 * `guardWebsite`: a shop order. Every piece has to be the website's to sell as well as free at its own place, so a
+	 * piece a store keeps for its counter is never sold online, and the last online piece is sold once.
 	 */
 	reserve(
 		order: Order,
@@ -231,9 +241,47 @@ export class OrderStock {
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
-		options: { guardLocation?: boolean } = {},
+		options: ReserveGuards = {},
 	) {
-		return this.move('reserve', order, lines, actorId, context, at, !!options.guardLocation);
+		return this.move('reserve', order, lines, actorId, context, at, options);
+	}
+
+	/**
+	 * A shop order whose hold had ended keeps its pieces again (Pay pressed again, or a payment that landed late), and is
+	 * answered as it goes from now. It stays where it was routed, or where a manager sent it, while those places still
+	 * have its pieces. When one of them has run out, routing decides again, as for a new order: another place that ships
+	 * may have them, and a paid order is not refunded for want of a piece the shop has. Refused when the website has too
+	 * few in all.
+	 */
+	async keepAgain(order: Order, actorId: string | null, context: TransactionContext, at: string): Promise<Order> {
+		const placed = (await this.placesHaveThem(order)) ? order : await this.route(order);
+		await this.reserve(placed, placed.lines, actorId, context, at, { guardLocation: true, guardWebsite: true });
+		return placed;
+	}
+
+	/** Whether each place the order goes from has its pieces free now; pieces with no place yet ask nothing of one. */
+	private async placesHaveThem(order: Order): Promise<boolean> {
+		const wanted = new Map<string, { variantId: string; locationId: string; quantity: number }>();
+		for (const line of order.lines) {
+			const locationId = lineFrom(order, line);
+			if (line.madeToOrder || line.role === 'bundle' || !locationId) continue;
+			const variantId = await this.variantIdOf(line);
+			const key = `${variantId}:${locationId}`;
+			const before = wanted.get(key)?.quantity ?? 0;
+			wanted.set(key, { variantId, locationId, quantity: before + line.quantity });
+		}
+		const rows = [...wanted.values()];
+		const free = new Map(
+			(rows.length ? await this.stock.locationStock([...new Set(rows.map((row) => row.variantId))]) : []).map(
+				(row) => [`${row.variantId}:${row.locationId}`, row.onHand - row.held - row.reserved],
+			),
+		);
+		for (const [key, { variantId, quantity }] of wanted) {
+			if ((free.get(key) ?? 0) >= quantity) continue;
+			// Stock that isn't tracked has no limit anywhere.
+			if ((await this.variants.findById(variantId, 'admin'))?.stock.tracked !== false) return false;
+		}
+		return true;
 	}
 
 	release(
@@ -258,7 +306,7 @@ export class OrderStock {
 		at: string,
 		on?: string,
 	) {
-		await this.move('sell', order, lines, actorId, context, at, false, on);
+		await this.move('sell', order, lines, actorId, context, at, {}, on);
 		const costs = new Map<string, number>();
 		for (const line of lines) {
 			if (!line.held || line.madeToOrder || line.role === 'bundle') continue;
@@ -326,7 +374,7 @@ export class OrderStock {
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
-		guardLocation = false,
+		guards: ReserveGuards = {},
 		on?: string,
 	): Promise<void> {
 		// Released and sold where the order's own ledger rows kept them, never at whichever location is the default by
@@ -345,7 +393,7 @@ export class OrderStock {
 				? takeKept(kept, variantId, line.quantity, from)
 				: [{ locationId: from, quantity: line.quantity }];
 			for (const part of parts)
-				await this.movePart(kind, order, line, variantId, part, actorId, context, at, guardLocation, on);
+				await this.movePart(kind, order, line, variantId, part, actorId, context, at, guards, on);
 		}
 	}
 
@@ -370,7 +418,7 @@ export class OrderStock {
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
-		guardLocation: boolean,
+		guards: ReserveGuards,
 		on: string | undefined,
 	): Promise<void> {
 		const delta = kind === 'reserve' ? part.quantity : -part.quantity;
@@ -398,7 +446,11 @@ export class OrderStock {
 					// Only a shop checkout sets a hold time: letting go of it while the order still waits for
 					// payment never starts Back in stock (owner, 2026-12-05).
 					checkoutHoldEnded: kind === 'release' && order.status === 'awaiting_payment' && !!order.holdUntil,
-					...(guardLocation && order.shipsFromLocationId ? { guardLocation: true } : {}),
+					// The guard is each line's own: at its place on an order that goes from several, else the order's.
+					...(guards.guardLocation && part.locationId ? { guardLocation: true } : {}),
+					...(guards.guardWebsite || (guards.guardLocation && !part.locationId)
+						? { guardWebsite: true }
+						: {}),
 				},
 				context,
 			);

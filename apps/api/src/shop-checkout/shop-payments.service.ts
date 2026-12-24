@@ -746,7 +746,7 @@ export class ShopPaymentsService {
 			// The customer has paid: kept even when the books can't take it (AP-D2), for Post them.
 			await this.books?.paymentReceived(payment, order, context, null);
 			if (current.status === 'awaiting_payment') {
-				if (reserveAgain) await this.stock.reserve(current, current.lines, null, context, at);
+				if (reserveAgain) current = await this.stock.keepAgain(current, null, context, at);
 				current = {
 					...current,
 					holdUntil: null,

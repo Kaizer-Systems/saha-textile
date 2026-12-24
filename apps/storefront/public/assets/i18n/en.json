@@ -1131,6 +1131,7 @@
 	"chk_order_changed_text": "While this page was open, something in your order changed: a price, an offer, your cart or an address. You now pay {{toPay}}.",
 	"chk_saved_address_incomplete": "This saved address needs a correction before we can use it. Correct it under My Addresses, or enter a new address here.",
 	"chk_coupon_on_waiting_order": "{{code}} is on your order {{order}}, which is still waiting for payment. Nothing was charged. Remove the coupon to pay for this order now, or try again later: the coupon is free again if that order isn’t paid.",
+	"chk_piece_sold": "Something in your bag sold out while you were paying. Nothing was charged; please check your bag.",
 	"chk_remove_cannot_ship": "Remove the piece that can’t be sent",
 	"chk_pay_off_cartEmpty": "Your bag is empty",
 	"chk_pay_off_lineProblem": "Check the pieces marked above",

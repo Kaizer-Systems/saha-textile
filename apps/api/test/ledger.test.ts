@@ -104,6 +104,16 @@ class MemoryBooks {
 	async deleteDraft(id: string) {
 		this.drafts.delete(id);
 	}
+	/** Taken once: a draft already posted answers with the voucher it became. */
+	async claimDraft(id: string, posted: { voucherId: string; number: string; at: string }) {
+		const draft = this.drafts.get(id);
+		if (!draft) return null;
+		const now = draft.postedVoucherId
+			? draft
+			: { ...draft, postedVoucherId: posted.voucherId, postedNumber: posted.number, updatedAt: posted.at };
+		this.drafts.set(id, now);
+		return now;
+	}
 }
 
 const newGst = () => {
@@ -213,6 +223,7 @@ const owner = {
 	sessionId: 's',
 	audience: 'admin',
 	role: 'admin',
+	administrator: true,
 	permissions: ['accounts.post', 'accounts.lock'],
 } as never;
 const manager = {
@@ -220,6 +231,7 @@ const manager = {
 	sessionId: 's',
 	audience: 'admin',
 	role: 'admin',
+	administrator: false,
 	permissions: ['accounts.post'],
 } as never;
 const rentPaid = (patch: Record<string, unknown> = {}) => ({
@@ -421,7 +433,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		await expect(service.takeOverDocument('voucher', 'jv_1', manager)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
-	it('saves a half-filled draft, then posts it with its attachment and removes the draft', async () => {
+	it('saves a half-filled draft, then posts it with its attachment and uses the draft up', async () => {
 		const { service, books } = setup();
 		const draft = await service.saveDraft(
 			null,
@@ -441,7 +453,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			rentPaid({ draftId: draft.id, attachments: draft.attachments, idempotencyKey: 'from-draft-01' }),
 			owner,
 		);
-		expect(books.drafts.size).toBe(0);
+		expect(books.drafts.get(draft.id)).toMatchObject({ postedVoucherId: posted.id, postedNumber: posted.number });
 		const detail = await service.voucher(posted.id);
 		expect(detail.attachmentLinks).toEqual([
 			{ assetId: 'ast_1', name: 'rent-receipt.pdf', url: 'https://cdn.example/media/bill.pdf' },
@@ -704,20 +716,23 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		const saving = vi.spyOn(books, 'saveDraft');
 		const keyed = await service.saveDraft(null, write, undefined, { key: 'recurring:rec_1:2026-11-05', context });
 		expect(saving).toHaveBeenLastCalledWith(keyed, null, context);
-		expect((await service.saveDraft(keyed.id, write, owner, { key: 'recurring:other' })).key).toBe(
+		// A change says which save it was made on; without it the save is refused.
+		const onSave = (saved: { updatedAt: string }) => ({ ...write, expectedUpdatedAt: saved.updatedAt });
+		await expect(service.saveDraft(keyed.id, write, owner)).rejects.toThrow('draft_changed');
+		expect((await service.saveDraft(keyed.id, onSave(keyed), owner, { key: 'recurring:other' })).key).toBe(
 			'recurring:rec_1:2026-11-05',
 		);
 		saving.mockRestore();
-		await service.saveDraft(draft.id, { ...write, expectedUpdatedAt: draft.updatedAt }, owner);
-		await service.saveDraft(draft.id, write, owner);
+		const second = await service.saveDraft(draft.id, onSave(draft), owner);
+		const third = await service.saveDraft(draft.id, onSave(second), owner);
 		books.saveDraft = async () => {
 			throw new StaleRevisionError('voucherDraft', draft.id);
 		};
-		await expect(service.saveDraft(draft.id, write, owner)).rejects.toBeInstanceOf(ConflictException);
+		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toBeInstanceOf(ConflictException);
 		books.saveDraft = async () => {
 			throw new Error('disk_full');
 		};
-		await expect(service.saveDraft(draft.id, write, owner)).rejects.toThrow('disk_full');
+		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toThrow('disk_full');
 		await service.deleteDraft(draft.id, undefined);
 		await service.lockPeriods(
 			{ months: ['2026-09'], parts: ['sales'], state: 'closed_for_staff', reason: 'September done' },

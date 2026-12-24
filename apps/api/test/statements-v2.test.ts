@@ -696,6 +696,7 @@ const STATEMENT = {
 		},
 	],
 	checks: [],
+	problems: [],
 } as unknown as FinancialStatement;
 
 describe('the words a statement document writes', () => {

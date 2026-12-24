@@ -156,6 +156,7 @@ describe('adding a fixed asset (R2)', () => {
 					{ ledger: { id: 'led_furniture' }, locationId: 'loc_bar', debitPaise: 6_000_000 },
 					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', creditPaise: 6_000_000 },
 				],
+				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
 			'adm_acc',
@@ -321,6 +322,8 @@ describe('a month’s depreciation (R3)', () => {
 					{ ledger: { id: 'led_dep' }, locationId: 'loc_shop', debitPaise: 100_000 },
 					{ ledger: { id: 'led_new_1' }, locationId: 'loc_shop', creditPaise: 100_000 },
 				],
+				mayPostWhenClosed: false,
+				late: 'automatic',
 			},
 			{ session: 'tx' },
 			'adm_acc',
@@ -385,7 +388,7 @@ describe('a month’s depreciation (R3)', () => {
 });
 
 describe('the asset routes and module', () => {
-	it('hand each call to the service with its permission and code, and are wired into the app', () => {
+	it('hand each call to the service with its permission and code, and are wired into the app', async () => {
 		const assets = new Proxy(
 			{},
 			{
@@ -399,7 +402,7 @@ describe('the asset routes and module', () => {
 		const disposal = { on: '2026-11-20', proceedsINR: 0, version: 3 };
 		const change = { name: 'x', version: 3 } as never;
 		expect([
-			c.list(),
+			await c.list(),
 			c.preview('2026-11'),
 			c.post('2026-11', accountant),
 			c.post('2026-11'),
@@ -409,7 +412,8 @@ describe('the asset routes and module', () => {
 			c.update('a1', change),
 			c.dispose('a1', disposal),
 		]).toEqual([
-			['list'],
+			// The register shows the assets of the locations the reader may see: with nobody signed in, none.
+			[],
 			['preview', '2026-11'],
 			['post', '2026-11', accountant],
 			['post', '2026-11', undefined],

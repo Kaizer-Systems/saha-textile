@@ -1,6 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import type { TdsDeduction } from '@saha-textile/contracts';
-import { TDS_DUE_DATES, TDS_DUE_RULE_SET, entriesOn } from '@saha-textile/core-domain';
+import { LAW_YEARS_V2, TDS_DUE_DATES, TDS_DUE_RULE_SET, TDS_SECTIONS_V3, entriesOn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -50,6 +50,8 @@ const ENTRIES = [
 		tds: { form: '26QC', tanNeeded: false, deductAt: 'year_or_tenancy_end' },
 	}),
 ];
+/** The section salary TDS goes under, by the Act in force for the month, as RS-TDS ships it. */
+const SALARY = TDS_SECTIONS_V3.entries.filter((e) => e.tds?.effect === 'salary');
 /** 206AA: 20% from a payee with no PAN, RS-TDS's higher-rate entry. */
 const NO_PAN = entry('no_pan_rate', 'No PAN', '206AA', 20, null, null, { tds: { effect: 'higher_rate' } });
 const SUPPLIERS: Record<string, unknown> = {
@@ -140,7 +142,9 @@ function build(
 				? (options.dueRules ?? TDS_DUE_DATES.entries)
 				: code === 'RS-LIMITS'
 					? (options.limits ?? [])
-					: [...ENTRIES, ...higher],
+					: code === 'RS-YEARS'
+						? LAW_YEARS_V2.entries
+						: [...ENTRIES, ...higher, ...SALARY],
 		),
 		tdsSectionsOn: vi.fn(async (day: string) =>
 			entriesOn(ENTRIES as never, 'proprietorship', day).map((e) => ({
@@ -454,7 +458,7 @@ describe('TDS payable and its challans (B3)', () => {
 	it('lists each month and section with what was deducted, when it is due and the challans that paid it', async () => {
 		const { service, store } = build();
 		const rows = await service.payable();
-		expect(store.deductions).toHaveBeenCalledWith('2000-01-01', '9999-12-31');
+		expect(store.deductions).toHaveBeenCalledWith('1900-01-01', '9999-12-31');
 		expect(rows.map((r) => [r.month, r.code, r.deductedINR, r.dueOn, r.paidINR])).toEqual([
 			['2026-11', '194-I', 2_000, '2026-12-07', 0],
 			['2026-10', '194J', 5_000, '2026-11-07', 5_000],
@@ -464,8 +468,8 @@ describe('TDS payable and its challans (B3)', () => {
 	it('reads each month’s due day from the TDS due-date rule in force for it, and says so when none are installed', async () => {
 		const { service, templates } = build();
 		await service.payable();
-		// Every installed entry, read once; each month takes the entry in force for it.
-		expect(templates.ruleSetEntries.mock.calls).toEqual([['RS-TDS-DUE']]);
+		// Every installed entry, read once; each month takes the entry in force for it (salary's section from RS-TDS).
+		expect(templates.ruleSetEntries.mock.calls).toEqual([['RS-TDS'], ['RS-TDS-DUE']]);
 		expect(
 			await build({ dueRules: [] })
 				.service.payable()
@@ -512,6 +516,7 @@ describe('TDS payable and its challans (B3)', () => {
 				],
 				source: { type: 'tdsChallan', id: challan.id, number: '0510308-05122026-00007' },
 				idempotencyKey: `tdsChallan:${challan.id}`,
+				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
 			'adm_owner',
@@ -662,7 +667,8 @@ describe('TDS payable and its challans (B3)', () => {
 			paidFromLedgerId: 'led_hdfc',
 		};
 		const { service, store } = build({ deductions: month });
-		store.challans.mockResolvedValueOnce([
+		// Read twice: for a challan already recorded under the CIN, and for what the month still owes.
+		store.challans.mockResolvedValue([
 			{ month: '2026-11', code: '194-I', cin: 'old', paidOn: '2026-12-01', amountINR: 1_700 },
 		]);
 		// ₹1,700 + ₹1,500 paid, ₹1,000 already tied (the reversed ₹700 frees its share): ₹2,200 covers B, not C.

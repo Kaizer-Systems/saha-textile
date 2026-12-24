@@ -1324,7 +1324,16 @@ export function unitSteps(w: Words, d: InsightUnitEconomicsResponse): Step[] {
 						note: courierWords(w, d) ?? w(abroad ? 'ins_d25_courier_abroad' : 'ins_d25_courier_india'),
 					},
 				]),
-		{ name: w('ins_d25_fees'), value: -d.fees, note: w(abroad ? 'ins_d25_fees_abroad' : 'ins_d25_fees_india') },
+		// India's gateway charges stand in the books, so they go with the courier's when those are hidden.
+		...(hidden && !d.fees
+			? []
+			: [
+					{
+						name: w('ins_d25_fees'),
+						value: -d.fees,
+						note: w(abroad ? 'ins_d25_fees_abroad' : 'ins_d25_fees_india'),
+					},
+				]),
 		{ name: w('ins_d25_packing'), value: -d.packing },
 	];
 	if (abroad) steps.push({ name: w('ins_d25_markup'), value: d.markup, note: w('ins_d25_markup_note') });

@@ -1198,6 +1198,8 @@ describe('unitSteps (D25)', () => {
 		const hidden = unitSteps(w, { ...india, courier: 0, courierFrom: 'hidden', left: 1270 });
 		expect(hidden.map((step) => step.name)).not.toContain('ins_d25_courier');
 		expect(hidden.at(-1)).toEqual({ name: 'ins_d25_left_hidden', value: 1270, total: true });
+		const without = unitSteps(w, { ...india, courier: 0, courierFrom: 'hidden', fees: 0, left: 1330 });
+		expect(without.map((step) => step.name)).not.toContain('ins_d25_fees');
 		expect(courierWords(w, india)).toBeNull();
 		expect(courierWords(w, { ...india, courierFrom: 'none' })).toBe('ins_d25_courier_none');
 	});

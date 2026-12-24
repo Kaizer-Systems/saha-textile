@@ -885,6 +885,10 @@ export const InsightUnitEconomicsResponse = InsightFrame.extend({
 	 * can't see Accounts. In the last two it is 0.
 	 */
 	courierFrom: z.enum(['parcels', 'average', 'none', 'hidden']),
+	/**
+	 * What being paid costs: PayPal's fees as each payment holds them, and for India the books' other gateway charges
+	 * for these dates over its orders (left out, like `courier`, for a person who can't see Accounts).
+	 */
 	fees: z.number(),
 	packing: z.number(),
 	markup: z.number(),

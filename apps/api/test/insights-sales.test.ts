@@ -661,6 +661,26 @@ describe('E, money', () => {
 		} as never);
 		expect(own).toMatchObject({ courier: 3000, courierFrom: 'parcels', left: -1450 });
 		expect(billed).toHaveBeenCalledWith({ range: out.range, filters: { market: 'abroad' } });
+		// The books hold ₹500 of gateway charges, ₹30 of it PayPal's: the rest is what India's two orders cost to be paid.
+		const india = await service(
+			fakeRepo({
+				grouped: vi.fn(async (slice: { filters: { market?: string } }) => [
+					day(null, slice.filters.market ? { sales: 2000, orders: 2 } : { orders: 4, fees: 30 }),
+				]),
+				expenses: vi.fn(async () => [
+					{
+						groupId: 'g2',
+						groupName: 'Indirect',
+						ledgerId: 'l9',
+						ledgerName: 'Gateway charges',
+						systemKey: 'gateway_charges',
+						amount: 500,
+					},
+				]),
+			}),
+		).sales.unitEconomics(OWNER, { preset: 'this_month', compare: 'none', market: 'india' } as never);
+		// 1,000 − (500 − 30) ÷ 2 − 20 of packing
+		expect(india).toMatchObject({ bill: 1000, fees: 235, left: 745 });
 		const empty = await service(fakeRepo()).sales.unitEconomics(principal(['insights.index', 'stock.cost']), {
 			preset: 'this_month',
 			compare: 'none',

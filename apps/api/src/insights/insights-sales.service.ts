@@ -695,6 +695,7 @@ export class InsightsSalesService {
 			lines,
 			courier: sum(COURIER_HEADS),
 			fees: sum(['gateway_charges', 'bank_charges']),
+			gateway: sum(['gateway_charges']),
 			running: lines
 				.filter((line) => line.systemKey === null || !named.includes(line.systemKey))
 				.reduce((total, line) => total + line.amount, 0),
@@ -727,7 +728,10 @@ export class InsightsSalesService {
 		const bill = per(market.sales);
 		const gst = per(market.gst);
 		const cost = per(market.cost);
-		const fees = per(market.fees);
+		// PayPal's fees are read from each payment. The other gateways' charges stand in the books alone, one figure for a
+		// payout: what those hold beyond PayPal's is what the orders from India cost to be paid.
+		const gateway = query.market === 'india' ? Math.max(0, books.gateway - all.fees) : 0;
+		const fees = per(market.fees + gateway);
 		const markup = per(market.markup);
 		const packing = viewer.settings.packingPerOrder;
 		return {

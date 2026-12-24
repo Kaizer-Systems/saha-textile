@@ -29,3 +29,11 @@ export class ActiveLanguages {
 export function savedLanguages(): readonly string[] {
 	return ['en', 'bn'];
 }
+
+/** The key the header's language menu saves the choice under, as in the admin. */
+export const CHOSEN_LANGUAGE_KEY = 'language';
+
+/** Stories always open in the first language offered: English. */
+export function chosenLanguage(offered: readonly string[]): string {
+	return offered[0] ?? 'en';
+}

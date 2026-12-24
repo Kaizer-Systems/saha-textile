@@ -59,6 +59,14 @@ export function injectRelatedProductsQuery() {
 	};
 }
 
+/** The addresses the header menu's product links lead to: the sample products'. */
+export function injectMenuProductSlugsQuery() {
+	return {
+		...idleQuery,
+		data: signal<string[] | undefined>(products.map((product) => product.slug)),
+	};
+}
+
 /** The Trending rail beside a product: the other sample products, as the API's trending list. */
 export function injectProductTrendingQuery() {
 	return {

@@ -31,12 +31,11 @@
 		"knowledgeBase": "docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx",
 		"notifications": "packages/contracts/src/notification.ts",
 		"stockAlerts": "packages/contracts/src/stock-alert.ts",
-		"marketingConsent": "packages/contracts/src/marketing-consent.ts",
-		"smsHours": "packages/contracts/src/promotional-sms-hours.ts"
+		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 233,
-		"existingModelCount": 217,
+		"nodeCount": 234,
+		"existingModelCount": 218,
 		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1314,7 +1313,7 @@
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
 			"purpose": "Every country with its IANA time zones, loaded at start-up from the tz data Node's ICU ships and reloaded when its version changes; a country the tz data has no zone for has a row added by hand, which no reload overwrites. The offer SMS window reads it.",
-			"source": "smsHours CountryTimeZones",
+			"source": "decisions § Offer SMS by each country's hours (owner, 24 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
 			"references": []
 		},
@@ -1327,7 +1326,7 @@
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
 			"purpose": "Each country's public holidays, one row per country and date with its name and source, and whether the date is only expected (it depends on the moon). An offer SMS sending-hours entry marked to skip public holidays allows nothing on these local dates. The researched lists are added at start-up for a country's year with no date stored; a year without a list is named on Settings › Offer SMS hours.",
-			"source": "Settings › Offer SMS hours (owner, 24 Dec 2026)",
+			"source": "decisions § Settings › Offer SMS hours (owner, 24 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
 			"references": []
 		},
@@ -1340,7 +1339,7 @@
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
 			"purpose": "The offer SMS sending hours as dated rule data: one entry per country (or the default for every other country) and period, with the hours its rules allow and what we sent by weekday, whether it skips public holidays, its limit of promotional SMS a number, whether only an Administrator may change it, whether its sources are uncertain (with a note), its law-effective dates and its sources, and who added it and when. Starting entries are added at start-up for a country with none and never overwritten; Settings › Offer SMS hours adds new ones.",
-			"source": "SmsSendWindow (owner, 24 Dec 2026)",
+			"source": "decisions § Offer SMS by each country's hours (owner, 24 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
 			"references": []
 		},
@@ -1353,7 +1352,7 @@
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
 			"purpose": "How many promotional SMS a number got in the last 24 hours, for the countries that limit them (Vietnam, Bangladesh: three): one row a number, kept as a one-way hash, with the send key and time of each SMS counted. Read and written in one step, so every copy counts together; a row removes itself a day after its last SMS.",
-			"source": "Settings › Offer SMS hours (owner, 24 Dec 2026)",
+			"source": "decisions § Settings › Offer SMS hours (owner, 24 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
 			"references": []
 		},

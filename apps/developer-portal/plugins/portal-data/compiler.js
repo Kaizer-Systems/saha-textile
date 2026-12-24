@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 233;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 217;
+const SCHEMA_NEBULA_NODE_COUNT = 234;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 218;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -121,9 +121,6 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['marketingConsentEvents', 'marketing-consent.model.ts'],
 	['termsAcceptances', 'marketing-consent.model.ts'],
 	['heldOfferSms', 'held-offer-sms.model.ts'],
-	['countryTimeZones', 'sms-send-window.model.ts'],
-	['countryHolidays', 'sms-send-window.model.ts'],
-	['promotionalSmsHours', 'sms-send-window.model.ts'],
 	['auditLogs', 'governance.model.ts'],
 	['notificationChannelSettings', 'governance.model.ts'],
 	['notificationTemplates', 'governance.model.ts'],
@@ -235,6 +232,11 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['issuedNumbers', 'issued-number.model.ts'],
 	['serverWatches', 'server-watch.model.ts'],
 	['sharedCertificates', 'shared-certificate.model.ts'],
+	// When offer SMS go to each country: its zones, its dated hours, its holidays and the count a number.
+	['countryTimeZones', 'sms-send-window.model.ts'],
+	['promotionalSmsHours', 'sms-send-window.model.ts'],
+	['countryHolidays', 'sms-send-window.model.ts'],
+	['promotionalSmsCounts', 'sms-send-window.model.ts'],
 ]);
 const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	// The auth architecture keeps transient runtime machinery outside the locked

@@ -1,4 +1,11 @@
-import type { CreditNote, DebitNote, ShipmentExport, TaxInvoice, TaxInvoiceLine, TaxRuleEntry } from '@saha-textile/contracts';
+import type {
+	CreditNote,
+	DebitNote,
+	ShipmentExport,
+	TaxInvoice,
+	TaxInvoiceLine,
+	TaxRuleEntry,
+} from '@saha-textile/contracts';
 
 import { gstinProblem } from '../company/gst-identity';
 import { DELIVERY_SAC } from '../invoicing/invoice-edoc';
@@ -26,7 +33,6 @@ import { gstLimitINR } from './gst-law';
  * - 13 Documents issued: read from the register of issued numbers (`documentsIssued`): each series' first and last
  *   number, how many, how many cancelled. Which paper is listed in which row is rule data (RS-GSTR1-DOCS).
  */
-
 
 export type Gstr1Table = '4A' | '5' | '6A' | '7' | '9B' | '12' | '13';
 export type SaleClass = 'b2b' | 'b2cl' | 'exp' | 'b2cs';
@@ -63,7 +69,9 @@ export function saleClass(
 ): SaleClass {
 	if (invoice.buyer.gstin) return 'b2b';
 	if (invoice.placeOfSupply === '96') return 'exp';
-	return invoice.interState && b2clAboveINR !== null && paise(invoice.totalINR) > paise(b2clAboveINR) ? 'b2cl' : 'b2cs';
+	return invoice.interState && b2clAboveINR !== null && paise(invoice.totalINR) > paise(b2clAboveINR)
+		? 'b2cl'
+		: 'b2cs';
 }
 
 /**
@@ -281,7 +289,12 @@ export function gstr1(input: Gstr1Input) {
 	const floor = (day: string) => gstLimitINR('b2cl_invoice_limit', day, input.law);
 	const classOf = (invoice: TaxInvoice) => saleClass(invoice, floor(invoice.date));
 	for (const invoice of live)
-		if (!invoice.buyer.gstin && invoice.interState && invoice.placeOfSupply !== '96' && floor(invoice.date) === null)
+		if (
+			!invoice.buyer.gstin &&
+			invoice.interState &&
+			invoice.placeOfSupply !== '96' &&
+			floor(invoice.date) === null
+		)
 			problems.push({ table: '5', problem: 'b2cl_limit_missing', document: invoice.number });
 	const byClass = (cls: SaleClass) => live.filter((invoice) => classOf(invoice) === cls);
 	const inIff = (number: string) => input.reportedInIff?.has(number) ?? false;

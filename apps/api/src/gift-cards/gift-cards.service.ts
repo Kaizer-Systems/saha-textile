@@ -531,12 +531,17 @@ export class GiftCardsService {
 			throw new ConflictException(codedRefusal('gift_card_expired', 'This card has expired', 'code'));
 		const customer = await this.customers.findById(customerId);
 		const at = now.toISOString();
-		return this.tx.withTransaction(async (context) => {
+		const added = await this.tx.withTransaction(async (context) => {
+			// The code opened the card as it was read above. It is read again here, so the card goes to the first account
+			// that takes it: another add, a stop or a refund at the same moment makes this transaction run again and
+			// find the card taken, never a second account told it was added.
+			const current = await this.cards.getCard(card.id, context);
+			if (!current || current.heldBy || current.blocked || current.refundedAt) return null;
 			const before = await this.balanceOf(customerId, today, context);
 			await this.cards.assignLots(card.id, customerId, context);
 			await this.cards.saveCard(
 				{
-					...card,
+					...current,
 					heldBy: { customerId, name: customer?.displayName ?? '' },
 					addedAt: at,
 					updatedAt: at,
@@ -574,6 +579,8 @@ export class GiftCardsService {
 				balanceINR,
 			};
 		});
+		// Taken meanwhile: the same press again is told what the card is now (already added, stopped, or a wrong code).
+		return added ?? this.add(customerId, input, now);
 	}
 
 	/** The card a typed code or a link names; null when neither does. */

@@ -2,6 +2,7 @@ import {
 	GiftCardEntryModel,
 	GiftCardLotModel,
 	GiftCardModel,
+	GiftCardWrongCodeModel,
 	MongoGiftCardRepository,
 	MongoTransactionManager,
 	buildMongoConfig,
@@ -12,6 +13,7 @@ import {
 import type { TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { giftCardHarness } from './gift-card-store';
 
 /**
@@ -89,6 +91,38 @@ describe.skipIf(!hasMongoEnv())('adding a gift card on the replica set', () => {
 			await expect(made.service.add('cus_1', { code }, NOW)).rejects.toMatchObject({
 				response: { issues: [expect.objectContaining({ code: 'gift_card_already_added' })] },
 			});
+		},
+	);
+
+	it(
+		'gives a card to one of two accounts that add it at the same moment, and tells the other its code does not work',
+		{ timeout: 240_000 },
+		async () => {
+			const made = giftCardHarness();
+			const cards = new MongoGiftCardRepository();
+			Object.assign(made.service, { cards, tx: new MongoTransactionManager() });
+			for (let round = 0; round < 30; round += 1) {
+				await GiftCardWrongCodeModel.deleteMany({});
+				const issued = await made.service.issuePromotional(
+					{ amountINR: 500, reason: 'A race', expiresOn: '2027-03-31', customerId: null, recipientName: '' },
+					{ id: 'adm_1', name: 'Owner Name' },
+					NOW,
+				);
+				const accounts = ['cus_1', 'cus_2'];
+				const results = await raceAtOnce(2, (index) =>
+					made.service.add(accounts[index] as string, { code: issued.code }, NOW),
+				);
+				const added = results.filter((result) => result.ok);
+				expect(added).toHaveLength(1);
+				expect(results.find((result) => !result.ok)).toMatchObject({
+					error: { response: { issues: [expect.objectContaining({ code: 'gift_card_code_wrong' })] } },
+				});
+				// The account that was told so holds the card and its money.
+				const winner = accounts[added[0]?.index as number];
+				const { id } = issued.card;
+				expect((await cards.getCard(id))?.heldBy?.customerId).toBe(winner);
+				expect((await cards.lotsOfCard(id)).map((lot) => lot.customerId)).toEqual([winner]);
+			}
 		},
 	);
 });

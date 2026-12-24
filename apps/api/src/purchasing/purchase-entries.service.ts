@@ -730,7 +730,7 @@ export class PurchaseEntriesService {
 					if (!order || (order.status !== 'sent' && order.status !== 'part_received')) {
 						throw refuse(
 							'order_not_open',
-							`${built.order.number} no longer waits for goods. Take it off this entry, then post.`,
+							`${built.order.number} is not waiting for goods: it was cancelled or closed short. Take it off this entry, then post.`,
 							'purchaseOrderId',
 						);
 					}

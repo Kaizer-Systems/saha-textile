@@ -148,6 +148,8 @@ export interface WidgetDef {
 	empty?: (data: never) => boolean;
 	/** A line beside the title: which saree a one-saree chart follows. */
 	subtitle?: (ctx: DrawContext, data: never) => string | null;
+	/** Said beside the title while the page is filtered, by a card that a filter does not narrow, or only in part. */
+	filtered?: string;
 	option?: (ctx: DrawContext, data: never) => Option;
 	table: (ctx: DrawContext, data: never) => InsightTable;
 	target?: (ctx: DrawContext, data: never, pick: InsPick) => MarkTarget | null;
@@ -158,6 +160,9 @@ export interface WidgetDef {
 		option: (ctx: DrawContext, data: never) => Option;
 	};
 }
+
+/** The word key of a card that always counts the whole shop. */
+const WHOLE_SHOP = 'ins_whole_shop';
 
 /** One definition, typed by the answer it reads, stored without the type. */
 function def<P extends InsightReadPath>(
@@ -352,6 +357,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 320,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.items.length,
 		option: ({ t, w, lang, narrow }, d) => rising(t, w, d, lang, narrow),
 		table: ({ w, lang }, d) => ({
@@ -413,6 +419,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'list',
 		height: 0,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		table: ({ w, lang }, d) => ({
 			columns: [
 				col(w, 'ins_saree'),
@@ -443,6 +450,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 320,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.items.length,
 		option: ({ t, w, lang, narrow }, d) => stockOuts(t, w, d, lang, narrow),
 		table: ({ w, lang }, d) => ({
@@ -470,6 +478,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.rows.length,
 		subtitle: ({ w }, d) => (d.metres ? w('ins_fabric_in_metres') : null),
 		option: ({ t, w, lang }, d) => ageing(t, w, d, lang),
@@ -661,6 +670,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 230,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.days.length,
 		option: ({ t, w }, d) => calendar(t, w, d),
 		table: ({ w }, d) => ({
@@ -675,6 +685,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 340,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.years.length,
 		option: ({ t, w }, d) => seasonWheel(t, w, d),
 		table: ({ w }, d) => ({
@@ -695,6 +706,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 280,
 		ready: 'setting',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.rows.length,
 		blank: (_ctx, d) => (d.needsSetting ? 'ins_needs_seasons' : null),
 		option: ({ t, w, lang }, d) => festivalLift(t, w, d, lang),
@@ -714,6 +726,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'after_12_months',
+		filtered: WHOLE_SHOP,
 		blank: (_ctx, d) => (d.enough ? null : 'ins_d5_not_yet'),
 		option: ({ t, w }, d) => forecast(t, w, d),
 		table: ({ w }, d) => ({
@@ -734,6 +747,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		params: ({ local }) => ({ event: local['event'] || null }),
 		blank: (_ctx, d) => {
 			const selected = d.selected;
@@ -826,6 +840,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.rows.some((row) => row.previous !== null && row.current !== null),
 		option: ({ t, w, lang }, d) => sellThroughBells(t, w, d, lang),
 		table: ({ w, lang }, d) => ({
@@ -844,6 +859,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		filtered: 'ins_d11_filtered',
 		empty: (d) => !d.rows.some((row) => row.value !== null),
 		needs: 'cost',
 		option: ({ t, w, lang }, d) => gmroiLollipop(t, w, d, lang),
@@ -862,6 +878,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 320,
 		ready: 'setting',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.cells.length,
 		blank: (_ctx, d) => (d.needsSetting ? 'ins_needs_fabric_colour_setting' : null),
 		option: ({ t, w, lang }, d) => fabricColour(t, w, d, lang),
@@ -945,6 +962,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		params: ({ local }) => ({ variant: local['variant'] || null }),
 		blank: (_ctx, d) => (d.variant ? null : 'ins_d16_nothing'),
 		subtitle: ({ lang }, d) => (d.variant ? nameIn(d.variant.title, lang) : null),
@@ -964,6 +982,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.rows.some((row) => row.value !== null),
 		option: ({ t, w, lang }, d) => cover(t, w, d, lang),
 		table: ({ w, lang }, d) => ({
@@ -979,6 +998,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 340,
 		ready: 'with_orders',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.rows.some((row) => row.leadDays !== null && row.sellThrough !== null),
 		option: ({ t, w }, d) => suppliers(t, w, d),
 		table: ({ w }, d) => ({
@@ -1011,6 +1031,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 280,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.rows.some((row) => row.value !== null),
 		option: ({ w, t, lang }, d) => kindBars(t, d, w('ins_missed_sales'), lang),
 		table: ({ w, lang }, d) => ({
@@ -1026,6 +1047,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.segments.some((segment) => segment.customers > 0),
 		option: ({ t, w }, d) => segments(t, w, d),
 		table: ({ w }, d) => ({
@@ -1040,6 +1062,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 340,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.cohorts.length,
 		option: ({ t, w }, d) => cohorts(t, w, d),
 		table: ({ w }, d) => {
@@ -1068,6 +1091,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 280,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.buckets.some((bucket) => bucket.share > 0),
 		option: ({ t, w }, d) => repeatGap(t, w, d),
 		table: ({ w }, d) => ({
@@ -1134,6 +1158,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 320,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		needs: 'cost',
 		toggles: [{ key: 'market', options: ['india', 'abroad'] }],
 		params: ({ local }) => ({ market: local['market'] }),
@@ -1164,6 +1189,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 340,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.groups.length,
 		needs: 'accounts',
 		option: ({ t }, d) => costs(t, d),
@@ -1179,6 +1205,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 320,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.links.length,
 		option: ({ t, w }, d) => flow(t, w, d),
 		table: ({ w }, d) => ({
@@ -1193,6 +1220,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'better_with_couriers',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.zones.some((zone) => zone.stats !== null),
 		option: ({ t, w }, d) => delivery(t, w, d),
 		table: ({ w }, d) => ({
@@ -1248,6 +1276,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 360,
 		ready: 'ready',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.items.length,
 		option: ({ t, w, lang }, d) => demand(t, w, d, lang),
 		table: ({ w, lang }, d) => ({
@@ -1280,6 +1309,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'totals_only',
+		filtered: WHOLE_SHOP,
 		empty: (d) => !d.rows.length,
 		option: ({ t, w }, d) => searchMisses(t, w, d),
 		table: ({ w }, d) => ({

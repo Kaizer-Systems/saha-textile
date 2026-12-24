@@ -62,6 +62,8 @@
 			<span class="ins-mini">{{ 'ins_e6_subtitle' | transloco }}</span>
 			} @if (subtitle(); as line) {
 			<span class="ins-mini">{{ line }}</span>
+			} @if (filterNote(); as note) {
+			<span class="ins-mini">{{ note | transloco }}</span>
 			}
 			<div class="ins-tools">
 				@if (drill(); as open) {

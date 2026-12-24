@@ -21,7 +21,7 @@ import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-c
 import { firstValueFrom } from 'rxjs';
 
 import { ChartTokensStore } from '@core/insights/chart-tokens';
-import { InsightsState } from '@core/insights/insights-state';
+import { InsightsState, isFiltered } from '@core/insights/insights-state';
 import {
 	INSIGHT_KEYS,
 	type InsightParams,
@@ -247,6 +247,11 @@ export class InsCard {
 		const subtitle = this.def().subtitle;
 		return data && subtitle ? subtitle(this.context(), data as never) : null;
 	});
+
+	/** What this card leaves out while the page is filtered. */
+	readonly filterNote = computed<string | null>(() =>
+		isFiltered(this.params()) ? (this.def().filtered ?? null) : null,
+	);
 
 	readonly option = computed<Option | null>(() => {
 		const def = this.def();

@@ -234,6 +234,7 @@ const registry = vi.hoisted(() => {
 			kind: 'chart',
 			height: 280,
 			ready: 'ready',
+			filtered: 'ins_whole_shop',
 			subtitle: (_ctx: DrawContext, d: { variant: { title: string } | null }) =>
 				d.variant ? d.variant.title : null,
 			table: () => ({ columns: [{ label: 'Week', kind: 'text' }], rows: [] }),
@@ -1594,6 +1595,22 @@ describe('InsCard', () => {
 			const set = await card({ widget: 'E13', access: access({}, 'colour') });
 			expect(set.card.blank()).toBeNull();
 			expect(set.card.option()).not.toBeNull();
+		});
+
+		it('says beside the title when a filter does not narrow the card', async () => {
+			const lines = (el: HTMLElement) =>
+				[...el.querySelectorAll('.ins-card-head .ins-mini')].map((line) => line.textContent.trim());
+			const plain = await card({ widget: 'D16', params: { preset: 'last_30_days', exclude: [] } });
+			expect(plain.card.filterNote()).toBeNull();
+			TestBed.resetTestingModule();
+			const whole = await card({ widget: 'D16', params: { state: 'IN-WB', exclude: [] } });
+			expect(lines(whole.el)).toEqual(['Red Katan Silk', 'ins_whole_shop']);
+			TestBed.resetTestingModule();
+			const without = await card({ widget: 'D16', params: { exclude: ['kind:banarasi'] } });
+			expect(without.card.filterNote()).toBe('ins_whole_shop');
+			TestBed.resetTestingModule();
+			const follows = await card({ widget: 'E3', params: { state: 'IN-WB' } });
+			expect(follows.card.filterNote()).toBeNull();
 		});
 
 		it('names the saree a one-saree chart follows beside the title', async () => {

@@ -513,6 +513,16 @@ describe('the widget registry', () => {
 		expect(WIDGET_BY_ID.size).toBe(INSIGHT_WIDGETS.length);
 	});
 
+	it('marks the cards the filters do not narrow, and the one they narrow in part', () => {
+		const whole = WIDGETS.filter((item) => item.filtered === 'ins_whole_shop').map((item) => item.id);
+		expect(whole.join(' ')).toBe(
+			'E4 E6 E7 E8 D2 D3 D4 D5 D6 D10 D12 D16 D17 D18 D19 D20 D21 D22 D25 D27 D28 D29 D31 D32',
+		);
+		expect(WIDGETS.filter((item) => item.filtered && !whole.includes(item.id)).map((item) => item.id)).toEqual([
+			'D11',
+		]);
+	});
+
 	it('places every deep-dive and tab card on a defined widget', () => {
 		const ids = [
 			...DEEP_GROUPS.flatMap((group) => group.widgets),

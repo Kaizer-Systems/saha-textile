@@ -737,10 +737,19 @@ export const CashPaidOverLimitReport = z.object({
 			paidINR: z.number(),
 			payments: z.array(
 				z.object({
-					kind: z.enum(['supplierBill', 'paymentVoucher', 'pettyExpense']),
+					kind: z.enum([
+						'supplierBill',
+						'paymentVoucher',
+						'pettyExpense',
+						'expenseClaim',
+						'payroll',
+						'bonus',
+						'staffAdvance',
+					]),
 					id: Id,
+					/** The payment's paper; empty for pay, a bonus and an advance, which are known by their month, year and day. */
 					number: z.string(),
-					/** What it paid for: the bill, or the petty expense's own words. */
+					/** What it paid for: the bill, the expense's own words, the salary's month, the bonus's year, the advance's note. */
 					what: z.string(),
 					amountINR: z.number(),
 					/** It paid for a fixed asset: the CA leaves the amount out of the asset's cost for depreciation. */

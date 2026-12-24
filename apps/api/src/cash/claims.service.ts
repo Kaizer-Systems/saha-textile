@@ -36,6 +36,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { BillRegister } from '../purchasing/bill-register';
 import { isBank, ledgersUnder } from './cash-books';
+import { CashPayments } from './cash-payments';
 import { CashService, type CashAccess } from './cash.service';
 import { StaffOwed } from './staff-owed';
 
@@ -69,6 +70,11 @@ export class ClaimsService {
 		 * without it refuses that choice instead of leaving the claim unpaid.
 		 */
 		@Inject(StaffOwed) private readonly staffOwed: Pick<StaffOwed, 'employeeOf'> | null = null,
+		/**
+		 * Audit A-70: the day's limit on cash to one person, for a claim paid back from a cash box. The app always wires
+		 * it; a service built by hand without it refuses that choice.
+		 */
+		@Inject(CashPayments) private readonly payments: Pick<CashPayments, 'answerFor'> | null = null,
 	) {}
 
 	private get register(): BillRegister {
@@ -204,10 +210,13 @@ export class ClaimsService {
 				return this.save({ ...base, status: 'rejected', rejectReason: write.reason }, write.version, context);
 			}
 			const today = istDay(now);
+			// First of all that is saved: the person's cash of the day, when this claim is paid back in cash.
+			const cashOverLimit =
+				write.payBack === 'petty' ? await this.cashAnswer(claim, write, access, now, context) : null;
 			const paying = { access, chart, now, late: !!principal?.permissions.includes('accounts.lock') };
 			if (payNow)
 				return this.payNow(
-					{ ...claim, payBack: write.payBack, payrollMonth: null, employeeId: null },
+					{ ...claim, payBack: write.payBack, payrollMonth: null, employeeId: null, cashOverLimit },
 					write,
 					paying,
 					context,
@@ -228,7 +237,7 @@ export class ClaimsService {
 				context,
 				access.userId,
 			);
-			const approved = { ...base, payBack: write.payBack, approvalVoucherId: approval.id };
+			const approved = { ...base, payBack: write.payBack, approvalVoucherId: approval.id, cashOverLimit };
 			if (write.payBack === 'salary')
 				return this.save(
 					{
@@ -247,6 +256,34 @@ export class ClaimsService {
 			status: decided.status,
 		});
 		return decided;
+	}
+
+	/** Audit A-70: cash to the person that day above the limit is paid only with an answer, which the claim keeps. */
+	private async cashAnswer(
+		claim: ExpenseClaim,
+		write: Extract<ClaimDecisionWrite, { decision: 'approve' }>,
+		access: CashAccess,
+		now: Date,
+		context: TransactionContext,
+	) {
+		if (!this.payments) throw refuse('cash_payments_unavailable');
+		const employee = await this.staffOwed?.employeeOf(claim.staffUserId);
+		return this.payments.answerFor(
+			{
+				day: istDay(now),
+				to: {
+					supplierId: null,
+					employeeId: employee?.id ?? null,
+					name: employee?.name ?? claim.staffName,
+					pan: employee?.pan ?? null,
+				},
+				cashINR: claim.amountPaise / 100,
+				pick: write.cashOverLimit,
+				by: access.userId,
+				at: now.toISOString(),
+			},
+			context,
+		);
 	}
 
 	/** An approved claim paid back now, from a petty cash box or a bank: its payment posted once, by its own key. */

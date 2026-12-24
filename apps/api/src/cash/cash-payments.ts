@@ -34,15 +34,20 @@ const refuse = (code: string, params?: Record<string, string | number>) =>
 export const overLimitFacts = (answer: CashOverLimit | null | undefined): Record<string, string | number> =>
 	answer ? { cashLimitINR: answer.limitINR, cashOverLimit: answer.exception?.name ?? CASH_NOT_DEDUCTIBLE } : {};
 
-/** Who is paid: a supplier by their record, or the name typed on a petty expense with the GSTIN on its bill. */
+/**
+ * Who is paid: a supplier by their record, an employee by theirs (with the PAN on it), or the name typed on a petty
+ * expense with the GSTIN on its bill.
+ */
 export interface PaidTo {
 	supplierId: string | null;
+	employeeId?: string | null;
 	name: string;
 	gstin?: string | null;
+	pan?: string | null;
 }
 
 /**
- * A payment in cash to a supplier or a petty payee: which cash it leaves, and the income-tax limit on cash to one
+ * A payment in cash to a supplier, an employee or a petty payee: which cash it leaves, and the income-tax limit on cash to one
  * person in a day (rule data `cash_payment_one_person`, read by the payment's own day). Above the limit the payment is
  * allowed, and the law takes the expense away: so it is recorded only with one of the exceptions of that day
  * (RS-CASH-EXCEPTIONS), or as paid anyway and not deductible, and the answer stays on the payment (audit A-70; owner,
@@ -84,7 +89,8 @@ export class CashPayments {
 		const supplier = to.supplierId ? await this.suppliers.findById(to.supplierId) : null;
 		return {
 			supplierId: to.supplierId,
-			pan: panOf(supplier ?? { gstin: to.gstin ?? null })?.toUpperCase() || null,
+			employeeId: to.employeeId ?? null,
+			pan: panOf(supplier ?? { pan: to.pan ?? null, gstin: to.gstin ?? null })?.toUpperCase() || null,
 			name: supplier?.legalName ?? to.name,
 		};
 	}
@@ -135,34 +141,54 @@ export class CashPayments {
 		},
 		context: TransactionContext,
 	): Promise<CashOverLimit | null> {
-		const payee = await this.payeeOf(payment.to);
+		const [answer] = await this.answersFor({ ...payment, paid: [payment] }, context);
+		return answer as CashOverLimit | null;
+	}
+
+	/**
+	 * The same for cash handed to several people in one press (a month's salaries, a bonus): an answer for each, in the
+	 * order given. Everyone above the limit is named in one question, and the one choice answers for all of them: an
+	 * exception has to cover the largest of their totals.
+	 */
+	async answersFor(
+		payment: {
+			day: string;
+			paid: readonly { to: PaidTo; cashINR: number }[];
+			pick: string | null | undefined;
+			by: string | null;
+			at: string;
+		},
+		context: TransactionContext,
+	): Promise<(CashOverLimit | null)[]> {
+		const people = [];
+		for (const { to, cashINR } of payment.paid)
+			people.push({ payee: await this.payeeOf(to), paise: paise(cashINR) });
 		await this.repo.takeTurns(
-			payeeKeys(payee).map((key) => `payee:${payment.day}:${key}`),
+			people.flatMap(({ payee }) => payeeKeys(payee)).map((key) => `payee:${payment.day}:${key}`),
 			payment.day,
 			context,
 		);
 		const limitINR = await this.templates.limitOn('cash_payment_one_person', payment.day);
-		if (limitINR === null) return null;
-		const over = cashPaidOver({
-			limitPaise: paise(limitINR),
-			payee,
-			paise: paise(payment.cashINR),
-			sameDay: await this.repo.cashPaid(payment.day, payment.day, context),
-		});
-		if (!over) return null;
+		if (limitINR === null) return people.map(() => null);
+		const sameDay = await this.repo.cashPaid(payment.day, payment.day, context);
+		const overs = people.map((person) => cashPaidOver({ limitPaise: paise(limitINR), sameDay, ...person }));
+		const above = people.filter((_, i) => overs[i]);
+		if (!above.length) return overs.map(() => null);
+		const largestPaise = Math.max(...overs.map((over) => over?.totalPaise ?? 0));
 		if (!payment.pick)
 			throw refuse('cash_payment_over_limit', {
-				payee: payee.name,
+				payee: above.map(({ payee }) => payee.name).join(', '),
+				...(above.length > 1 ? { people: above.length } : {}),
 				day: payment.day,
 				limitINR,
-				totalINR: over.totalPaise / 100,
+				totalINR: largestPaise / 100,
 			});
 		const picked =
 			payment.pick === CASH_NOT_DEDUCTIBLE
 				? null
-				: (await this.exceptions(payment.day, over.totalPaise)).find(({ entry }) => entry.key === payment.pick);
+				: (await this.exceptions(payment.day, largestPaise)).find(({ entry }) => entry.key === payment.pick);
 		if (picked === undefined) throw refuse('cash_exception_not_offered');
-		return {
+		const answer = {
 			// Copied value: the exception as its rule stands on the payment's day, kept as answered on purpose.
 			exception: picked && {
 				key: picked.entry.key,
@@ -172,9 +198,9 @@ export class CashPayments {
 				version: picked.ref.version,
 			},
 			limitINR,
-			paidBeforeINR: over.beforePaise / 100,
 			at: payment.at,
 			by: payment.by,
 		};
+		return overs.map((over) => over && { ...answer, paidBeforeINR: over.beforePaise / 100 });
 	}
 }

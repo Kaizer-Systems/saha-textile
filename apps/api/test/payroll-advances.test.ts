@@ -84,6 +84,8 @@ function build(
 		{ list: async () => options.runs ?? RUNS } as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
+		// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
+		{ leaves: async (id: string) => ({ id }), answerFor: async () => null } as never,
 	);
 	return { service, employees, advances, ledger, people };
 }
@@ -160,6 +162,7 @@ describe('giving an advance (S9)', () => {
 				ledgerId: 'led_cash',
 				voucherId: 'jv_new',
 				note: '',
+				inCash: true,
 				createdBy: 'adm_clerk',
 				createdAt: at,
 			},

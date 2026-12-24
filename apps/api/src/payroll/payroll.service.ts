@@ -22,6 +22,7 @@ import {
 	type BonusUndo,
 	type BonusYear,
 	type BonusYearRow,
+	type CashOverLimit,
 	type IncomeTaxView,
 	type PayrollRow,
 	type PayrollRun,
@@ -110,6 +111,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments } from '../cash/cash-payments';
 import { ClaimsService } from '../cash/claims.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { commissionLedgers } from '../commission/commission-ledgers';
@@ -129,7 +131,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { TdsService } from '../ledger/tds.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AttendanceDaysService } from './attendance-days';
-import { isCashOrBank } from './money-ledger';
+import { cashPaymentsOf, isCashOrBank, movesAsCash } from './money-ledger';
 import { OpeningPayService } from './opening-pay';
 import { PayrollRulesService } from './payroll-rules.service';
 import { applyEdits, taxKept } from './payslip-edits';
@@ -248,6 +250,12 @@ const between = (months: readonly BroughtInMonth[], from: string, before: string
 
 /** A payment of a year's bonus, posted once: its form's key names it. */
 const bonusKey = (year: string, paymentId: string) => `bonusPay:${year}:${paymentId}`;
+
+/** Audit A-70: a person's answer for cash above the day's limit, kept on their payment; nothing for one within it. */
+const answerOf = (answers: ReadonlyMap<string, CashOverLimit | null>, employeeId: string) => {
+	const cashOverLimit = answers.get(employeeId);
+	return cashOverLimit ? { cashOverLimit } : {};
+};
 
 /** One person's pay so far in the financial year, from the runs before this month (TX). */
 export interface YearToDate {
@@ -420,6 +428,9 @@ export class PayrollService {
 		 */
 		@Inject(ClaimsService)
 		private readonly claims: Pick<ClaimsService, 'waitingForSalary' | 'takenByRun' | 'paidByRun'> | null = null,
+		/** Audit A-70: pay and a bonus in cash: the box's place, and the day's limit on cash to one person. */
+		@Inject(CashPayments)
+		private readonly cash: Pick<CashPayments, 'leaves' | 'answersFor'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -892,7 +903,7 @@ export class PayrollService {
 		if (!parts.length) throw new ConflictException(accountsRefusal('bonus_paid'));
 		if (parts.reduce((sum, p) => sum + p.paise, 0) !== write.restPaise)
 			throw new ConflictException(accountsRefusal('bonus_changed'));
-		await this.paidFrom(write.bankLedgerId, write.paidOn, now);
+		const inCash = await this.paidFrom(write.bankLedgerId, write.paidOn, principal, now);
 		const by = principal?.userId ?? null;
 		// Each person's last location in the year's rows, as the year's bonus reads them.
 		const lastAt = new Map<string, string>();
@@ -910,6 +921,12 @@ export class PayrollService {
 		});
 		await this.keyed(() =>
 			this.transactions.withTransaction(async (context) => {
+				const answers = await this.cashAnswers(
+					inCash,
+					parts.filter((p) => p.paise > 0).map((p) => ({ ...p.e, employeeId: p.e.id, paise: p.paise })),
+					{ day: write.paidOn, pick: write.cashOverLimit, by, at: now.toISOString() },
+					context,
+				);
 				for (const { e, paise: amount, fromPayablePaise } of parts)
 					await this.employees.save(
 						{
@@ -922,6 +939,8 @@ export class PayrollService {
 									paidOn: write.paidOn,
 									paise: amount,
 									fromPayablePaise,
+									...(inCash ? { inCash } : {}),
+									...answerOf(answers, e.id),
 								},
 							],
 							updatedAt: now.toISOString(),
@@ -1404,11 +1423,38 @@ export class PayrollService {
 
 	/**
 	 * Money that left the company (net pay, the bonus) left a cash or bank ledger, on a day that has come: any other
-	 * ledger, or a day after today, is refused before anything is posted.
+	 * ledger, or a day after today, is refused before anything is posted. Whether it left as cash is the answer; a cash
+	 * box is one at a location the person works at.
 	 */
-	private async paidFrom(ledgerId: string, paidOn: string, now: Date): Promise<void> {
+	private async paidFrom(
+		ledgerId: string,
+		paidOn: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<boolean> {
 		if (paidOn > istDay(now)) throw refuse('paid_in_future');
-		if (!isCashOrBank(await this.ledger.chart(), ledgerId)) throw refuse('pay_from_cash_or_bank');
+		const chart = await this.ledger.chart();
+		if (!isCashOrBank(chart, ledgerId)) throw refuse('pay_from_cash_or_bank');
+		return movesAsCash(this.cash, chart, ledgerId, principal);
+	}
+
+	/**
+	 * The day's limit on cash to one person (audit A-70), for everyone paid in cash with one press: called first in the
+	 * payment's transaction. Each person above it with the answer their payment keeps; nobody when it left a bank.
+	 */
+	private async cashAnswers(
+		inCash: boolean,
+		paid: readonly (Pick<Employee, 'name' | 'pan'> & { employeeId: string; paise: number })[],
+		payment: { day: string; pick: string | null | undefined; by: string | null; at: string },
+		context: TransactionContext,
+	): Promise<Map<string, CashOverLimit | null>> {
+		if (!inCash) return new Map();
+		const to = paid.map(({ employeeId, name, pan, paise }) => ({
+			to: { supplierId: null, employeeId, name, pan },
+			cashINR: paise / 100,
+		}));
+		const answers = await cashPaymentsOf(this.cash).answersFor({ ...payment, paid: to }, context);
+		return new Map(paid.map((p, i) => [p.employeeId, answers[i] ?? null]));
 	}
 
 	/** A payroll ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it. */
@@ -1740,7 +1786,8 @@ export class PayrollService {
 		if (!write.bankLedgerId || !write.paidOn) throw refuse('payroll_bank_needed');
 		if (!run.rows.length) throw refuse('payroll_wrong_step');
 		const bank = write.bankLedgerId;
-		await this.paidFrom(bank, write.paidOn, now);
+		const inCash = await this.paidFrom(bank, write.paidOn, principal, now);
+		const pans = new Map((await this.employees.list()).map((e) => [e.id, e.pan]));
 		const payable = await this.ledgerFor('salaryPayable', by);
 		// Post credited Salary payable location by location, each with its own people's net pay; paying it clears the
 		// same amount at the same location, so the payable of every location comes to nothing.
@@ -1753,6 +1800,19 @@ export class PayrollService {
 				{ ledger: { id: bank }, locationId, creditPaise: paise },
 			]);
 		return this.transactions.withTransaction(async (context) => {
+			const answers = await this.cashAnswers(
+				inCash,
+				run.rows
+					.filter((row) => row.netPaise > 0)
+					.map((row) => ({
+						employeeId: row.employeeId,
+						name: row.name,
+						pan: pans.get(row.employeeId) ?? '',
+						paise: row.netPaise,
+					})),
+				{ day: write.paidOn as string, pick: write.cashOverLimit, by, at: now.toISOString() },
+				context,
+			);
 			const voucher = await this.ledger.post(
 				{
 					kind: 'payment',
@@ -1771,6 +1831,7 @@ export class PayrollService {
 			for (const row of run.rows)
 				rows.push({
 					...row,
+					...answerOf(answers, row.employeeId),
 					payslipNo:
 						row.payslipNo ??
 						(await this.numbers.issue(
@@ -1791,6 +1852,7 @@ export class PayrollService {
 					status: 'paid',
 					payVoucherId: voucher.id,
 					paidOn: write.paidOn,
+					...(inCash ? { paidInCash: true } : {}),
 					updatedAt: now.toISOString(),
 				},
 				run.version,

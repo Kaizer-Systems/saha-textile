@@ -641,6 +641,8 @@ export const ExpenseClaim = z.object({
 	approvalVoucherId: Id.nullable(),
 	paymentVoucherId: Id.nullable(),
 	paidAt: IsoDateTime.nullable(),
+	/** Audit A-70: the answer for a claim paid back in cash above the day's limit to one person; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 	version: z.number().int().nonnegative(),
@@ -665,6 +667,8 @@ export const ClaimDecisionWrite = z.discriminatedUnion('decision', [
 		payBack: ClaimPayBack,
 		payBoxId: Id.nullable().default(null),
 		bankLedgerId: Id.nullable().default(null),
+		/** Paid back in cash above the day's limit to one person: the answer (audit A-70). */
+		cashOverLimit: CashOverLimitPick.nullable().optional(),
 		version: z.number().int().nonnegative(),
 	}),
 	z.object({

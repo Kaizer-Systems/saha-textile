@@ -20,13 +20,13 @@ const ASHA = person('emp_asha', {
 	structure: { basic: 10_500, da: 0, hra: 0, special: 10_500, conveyance: 0, other: 0 },
 });
 
-async function desk(months: readonly string[]) {
+async function desk(months: readonly string[], more: readonly unknown[] = []) {
 	const stores = memoryStores(
 		[ASHA],
 		YEAR.map((m) => sheetOf(m, [ASHA])),
 	);
 	const books = countedBooks([{ id: 'led_payable', groupId: 'g_prov', name: 'Bonus payable', roles: [] }]);
-	const payroll = payrollDesk({ stores, books, rules: RULES });
+	const payroll = payrollDesk({ stores, books, rules: RULES, more: [...more] });
 	const run = async (month: string) => {
 		await payroll.prepare(month, NOW);
 		await step(payroll, month, 'approved', { now: NOW });
@@ -94,6 +94,35 @@ describe('a year’s bonus paid in parts', () => {
 		]);
 		expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
 		expect(books.balance('led_bank')).toBe(-puja.duePaise);
+	});
+
+	it('paid in cash, is judged by the day’s limit and keeps the answer on the person’s payment', async () => {
+		const answer = { exception: null, limitINR: 10_000, paidBeforeINR: 0, at: NOW.toISOString(), by: 'adm_head' };
+		const answersFor = vi.fn(async () => [answer]);
+		const cash = { leaves: async () => ({ id: 'led_box' }), answersFor };
+		const { payroll, stores, view } = await desk(YEAR, [null, null, null, null, null, null, null, cash]);
+		const { restPaise } = await view();
+		const write = { requestKey: 'cash-form-1', bankLedgerId: 'led_box', paidOn: '2027-04-10', restPaise };
+		await payroll.payBonus('2026-27', { ...write, cashOverLimit: 'not_deductible' }, HEAD, NOW);
+		await payroll.payBonus('2026-27', { ...write, cashOverLimit: 'not_deductible' }, HEAD, NOW);
+		expect(answersFor.mock.calls).toEqual([
+			[
+				expect.objectContaining({
+					day: '2027-04-10',
+					pick: 'not_deductible',
+					paid: [
+						{
+							to: { supplierId: null, employeeId: ASHA.id, name: ASHA.name, pan: ASHA.pan },
+							cashINR: restPaise / 100,
+						},
+					],
+				}),
+				expect.anything(),
+			],
+		]);
+		expect((await stores.employees.get(ASHA.id))?.bonusPaid).toEqual([
+			expect.objectContaining({ inCash: true, cashOverLimit: answer }),
+		]);
 	});
 
 	it('counts in the year’s tax, the salary TDS return and Form 16 of the month it was paid', async () => {

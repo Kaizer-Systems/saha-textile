@@ -14,6 +14,7 @@ import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem, requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { askConfirm, askYesNo } from '@features/purchasing/shared/popups';
@@ -211,14 +212,15 @@ export class PayrollRunPage {
 	async payBonus(restPaise: number): Promise<void> {
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.payBonus(this.bonusYearLabel(), {
-					requestKey: this.bonusKey,
-					bankLedgerId: this.bonusBank(),
-					paidOn: this.bonusPaidOn(),
-					restPaise,
-				}),
-			);
+			const write = {
+				requestKey: this.bonusKey,
+				bankLedgerId: this.bonusBank(),
+				paidOn: this.bonusPaidOn(),
+				restPaise,
+			};
+			await askingOverLimit(this.modals, (cashOverLimit) =>
+				firstValueFrom(this.gateway.payBonus(this.bonusYearLabel(), { ...write, cashOverLimit })),
+			)();
 			this.bonusKey = requestKey('bonus');
 			this.notifier.showSuccess(this.transloco.translate('payroll_bonus_paid'));
 		} catch (error) {
@@ -429,7 +431,16 @@ export class PayrollRunPage {
 	step(run: PayrollRun, to: 'approved' | 'posted' | 'paid'): Promise<void> {
 		const paid = to === 'paid' ? { bankLedgerId: this.bankLedgerId() || null, paidOn: this.paidOn() || null } : {};
 		return this.act(
-			() => firstValueFrom(this.gateway.step(this.month(), { to, version: run.version, ...paid })),
+			askingOverLimit(this.modals, (cashOverLimit) =>
+				firstValueFrom(
+					this.gateway.step(this.month(), {
+						to,
+						version: run.version,
+						...paid,
+						...(cashOverLimit ? { cashOverLimit } : {}),
+					}),
+				),
+			),
 			`payroll_run_${to}`,
 		);
 	}

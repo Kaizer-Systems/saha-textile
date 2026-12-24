@@ -1,8 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Router, RouterLink } from '@angular/router';
+import { Router, RouterLink, type Params } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { financialYearMonths } from '@saha-textile/core-domain';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -10,6 +11,7 @@ import { firstValueFrom } from 'rxjs';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { escapeHtml, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { Table } from '@shared/ui/table/table';
 
@@ -19,8 +21,13 @@ import type { IBaseRow, ITableConfig } from '@data-access/interfaces/table.inter
 import type { CashPaidOverLimitReport } from '@saha-textile/contracts';
 
 type Payment = CashPaidOverLimitReport['rows'][number]['payments'][number];
+/** A page and what it opens on. */
+interface Opens {
+	path: string[];
+	query?: Params;
+}
 type PaymentRow = IBaseRow & {
-	opens: string[];
+	opens: Opens;
 	payee: string;
 	date: string;
 	dayTotal: string;
@@ -30,11 +37,21 @@ type PaymentRow = IBaseRow & {
 	by: string;
 };
 
-/** Where each kind of payment is seen: its bill, its voucher, or the list of petty expenses. */
-const OPENS: Record<Payment['kind'], (id: string) => string[]> = {
-	supplierBill: (id) => ['/purchase-entries', id],
-	paymentVoucher: (id) => ['/accounts/payment-vouchers', id],
-	pettyExpense: () => ['/cash/petty'],
+/**
+ * Where each kind of payment is seen: its bill, its voucher, the list of petty expenses, the claim, the month's payroll
+ * (for a bonus, the last month of its year, whose page has the bonus card), or the person's advances.
+ */
+const OPENS: Record<Payment['kind'], (payment: Payment) => Opens> = {
+	supplierBill: ({ id }) => ({ path: ['/purchase-entries', id] }),
+	paymentVoucher: ({ id }) => ({ path: ['/accounts/payment-vouchers', id] }),
+	pettyExpense: () => ({ path: ['/cash/petty'] }),
+	expenseClaim: ({ id }) => ({ path: ['/cash/claims', id] }),
+	payroll: ({ id }) => ({ path: ['/payroll/runs'], query: { month: id } }),
+	bonus: ({ what }) => ({
+		path: ['/payroll/runs'],
+		query: { month: financialYearMonths(what).at(-1) },
+	}),
+	staffAdvance: ({ id }) => ({ path: ['/payroll/advances', id] }),
 };
 
 /**
@@ -71,7 +88,7 @@ export class CashPaidOverLimitPage {
 	}
 
 	open(row: PaymentRow): void {
-		void this.router.navigate(row.opens);
+		void this.router.navigate(row.opens.path, { queryParams: row.opens.query });
 	}
 
 	private answerText(payment: Payment): string {
@@ -79,6 +96,15 @@ export class CashPaidOverLimitPage {
 		return this.transloco.translate(
 			payment.answer === 'not_deductible' ? 'cash_not_deductible' : 'cash_paid_not_answered',
 		);
+	}
+
+	/** What a payment was for: the bill or expense's own words, or the salary's month, the bonus's year, an advance. */
+	private whatText({ kind, what }: Payment): string {
+		if (kind === 'payroll')
+			return this.transloco.translate('cash_paid_salary', { month: monthLabel(what, this.lang()) });
+		if (kind === 'bonus') return this.transloco.translate('cash_paid_bonus', { year: what });
+		if (kind !== 'staffAdvance') return what;
+		return [this.transloco.translate('cash_paid_staff_advance'), what].filter(Boolean).join(' · ');
 	}
 
 	readonly table = computed<ITableConfig<PaymentRow>>(() => {
@@ -89,14 +115,19 @@ export class CashPaidOverLimitPage {
 				.filter((part): part is string => !!part)
 				.map(escapeHtml)
 				.join('<br>');
-		const rows = (this.report.data()?.rows ?? []).flatMap((row) =>
-			row.payments.map((payment) => ({
-				id: `${payment.kind}:${payment.id}:${payment.number}`,
-				opens: OPENS[payment.kind](payment.id),
+		const rows = (this.report.data()?.rows ?? []).flatMap((row, person) =>
+			row.payments.map((payment, i) => ({
+				// A payment has no key of its own here: one bonus or one month's pay went to several people.
+				id: `${person}:${i}`,
+				opens: OPENS[payment.kind](payment),
 				payee: lines(row.payee, row.pan),
 				date: this.day(row.day),
 				dayTotal: lines(this.inr(row.paidINR), words('cash_paid_limit_was', { limit: this.inr(row.limitINR) })),
-				payment: lines(payment.number, payment.what, payment.asset ? words('cash_paid_for_asset') : null),
+				payment: lines(
+					payment.number,
+					this.whatText(payment),
+					payment.asset ? words('cash_paid_for_asset') : null,
+				),
 				amount: this.inr(payment.amountINR),
 				answer: escapeHtml(this.answerText(payment)),
 				by: lines(payment.answeredBy, payment.answeredAt ? this.day(payment.answeredAt) : null) || '—',

@@ -252,6 +252,7 @@ describe('giving an advance', () => {
 			ledgerId: 'hdfc',
 			perMonthINR: 1_000,
 			note: 'Festival advance',
+			cashOverLimit: null,
 			version: 7,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_advance_given');

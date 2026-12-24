@@ -51,6 +51,9 @@ describe('cash paid to one person in a day', () => {
 		['one supplier whose name changed', { supplierId: 's1', name: 'Old' }, { supplierId: 's1', name: 'New' }, true],
 		['two suppliers of one name, no PAN: counted together', { supplierId: 's1' }, { supplierId: 's2' }, true],
 		['a PAN known on one side only: by the name', { pan: 'ABCPK1234L' }, {}, true],
+		['one employee whose name changed', { employeeId: 'e1', name: 'Old' }, { employeeId: 'e1', name: 'New' }, true],
+		['two employees of one name, no PAN: two people', { employeeId: 'e1' }, { employeeId: 'e2' }, false],
+		['an employee and a petty payee of that name', { employeeId: 'e1' }, {}, true],
 		['no name on either', { name: '' }, { name: ' ' }, false],
 	])('%s', (_what, a, b, same) => {
 		expect([samePayee(payee(a), payee(b)), samePayee(payee(b), payee(a))]).toEqual([same, same]);

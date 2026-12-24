@@ -2,6 +2,7 @@ import type { CashBox, CashSheet, CashSheetLine, ExpenseClaim, PettyExpense } fr
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { EmployeeModel, PayrollAdvanceModel, PayrollRunModel } from '../src/models/bank.model';
 import {
 	CashBoxModel,
 	CashSettingModel,
@@ -32,6 +33,9 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 				CashSheetLineModel,
 				PettyExpenseModel,
 				ExpenseClaimModel,
+				EmployeeModel,
+				PayrollAdvanceModel,
+				PayrollRunModel,
 			].map((m) => m.deleteMany({})),
 		);
 	const box = (id: string, over: Partial<CashBox> = {}): CashBox => ({
@@ -315,6 +319,107 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 			total: 0,
 			totalPaise: 0,
 		});
+	});
+
+	it('counts the cash staff were paid that day: pay, a bonus, an advance and a claim, from cash only', async () => {
+		const day = '2026-11-05';
+		await EmployeeModel.collection.insertMany([
+			{
+				_id: 'emp_asha' as never,
+				name: 'Asha Roy',
+				pan: 'ABCDE1234F',
+				userId: 'adm_asha',
+				bonusPaid: [
+					{ paymentId: 'puja-form', year: '2026-27', paidOn: day, paise: 700_000, inCash: true },
+					{ paymentId: 'bank-form', year: '2026-27', paidOn: day, paise: 1, inCash: false },
+					{ paymentId: 'undone-form', year: '2026-27', paidOn: day, paise: 2, inCash: true, undone: {} },
+					{ paymentId: 'other-day', year: '2026-27', paidOn: '2026-11-06', paise: 3, inCash: true },
+				],
+			},
+			{ _id: 'emp_bimal' as never, name: 'Bimal Das', pan: '', userId: null },
+		]);
+		const answer = { exception: null, limitINR: 10_000, paidBeforeINR: 0, at, by: null };
+		await PayrollRunModel.collection.insertMany([
+			{
+				_id: 'run_10' as never,
+				month: '2026-10',
+				paidOn: day,
+				paidInCash: true,
+				rows: [
+					{
+						employeeId: 'emp_asha',
+						name: 'Asha Roy',
+						netPaise: 2_400_000,
+						payslipNo: 'PS/1',
+						cashOverLimit: answer,
+					},
+					{ employeeId: 'emp_bimal', name: 'Bimal Das', netPaise: 0 },
+				],
+			},
+			{
+				_id: 'run_09' as never,
+				month: '2026-09',
+				paidOn: day,
+				rows: [{ employeeId: 'emp_bimal', name: 'Bimal Das', netPaise: 900 }],
+			},
+		]);
+		await PayrollAdvanceModel.collection.insertMany([
+			{
+				_id: 'adv_1' as never,
+				employeeId: 'emp_bimal',
+				givenOn: day,
+				amountPaise: 50_000,
+				note: 'x',
+				inCash: true,
+			},
+			{ _id: 'adv_short' as never, employeeId: 'emp_bimal', givenOn: day, amountPaise: 4, note: 'Cash short' },
+		]);
+		const claimed = (id: string, over: Record<string, unknown>) => ({
+			_id: id as never,
+			number: id,
+			staffUserId: 'adm_asha',
+			staffName: 'Asha',
+			locationId: 'loc_gariahat',
+			headLedgerId: 'led_tea',
+			headName: 'Tea',
+			amountPaise: 30_000,
+			whatFor: 'Guests',
+			billMediaId: null,
+			billName: null,
+			spentOn: day,
+			status: 'paid',
+			payBack: 'petty',
+			payBoxId: 'box_till',
+			bankLedgerId: null,
+			payrollMonth: null,
+			decidedAt: at,
+			decidedBy: null,
+			rejectReason: null,
+			approvalVoucherId: null,
+			paymentVoucherId: null,
+			// Just after midnight in India: still the day before by UTC.
+			paidAt: '2026-11-04T19:00:00.000Z',
+			createdAt: at,
+			createdBy: null,
+			version: 1,
+			...over,
+		});
+		await ExpenseClaimModel.collection.insertMany([
+			claimed('EC/1', {}),
+			claimed('EC/2', { payBack: 'bank', payBoxId: null, bankLedgerId: 'led_hdfc' }),
+			claimed('EC/3', { paidAt: '2026-11-04T18:00:00.000Z' }),
+		]);
+		const asha = { supplierId: null, employeeId: 'emp_asha', pan: 'ABCDE1234F', name: 'Asha Roy' };
+		const bimal = { supplierId: null, employeeId: 'emp_bimal', pan: null, name: 'Bimal Das' };
+		expect(
+			(await repo.cashPaid(day, day)).map((p) => [p.kind, p.number, p.day, p.paise, p.payee, p.what, p.answer]),
+		).toEqual([
+			['payroll', 'PS/1', day, 2_400_000, asha, '2026-10', answer],
+			['bonus', '', day, 700_000, asha, '2026-27', null],
+			['staffAdvance', '', day, 50_000, bimal, 'x', null],
+			['expenseClaim', 'EC/1', day, 30_000, asha, 'Tea · Guests', null],
+		]);
+		await ExpenseClaimModel.deleteMany({});
 	});
 
 	it('keeps claims by version, lists them by status, and finds those for a month’s payroll', async () => {

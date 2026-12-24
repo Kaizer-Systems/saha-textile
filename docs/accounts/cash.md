@@ -118,16 +118,18 @@ The income-tax law does not count a payment in cash above the day's limit to one
 
 - **The limit** is `cash_payment_one_person` in the limits rule set, read by the day the cash was paid.
 - **The exceptions** are the rule set `RS-CASH-EXCEPTIONS` ([Tax rule sets](./tax-rule-sets.md#rs-cash-exceptions-cash-the-law-still-allows)), read by the same day. One with a limit of its own (a goods transporter) is offered only while the person's cash of the day is within it.
-- **What is added up**: every payment in cash to that person that day, on a purchase entry, an expense bill, a self-invoice, an advance to a supplier or a petty expense. A payment that was reversed or cancelled is left out.
-- **Who the person is**: the PAN (typed, or inside the GSTIN) when both payments have one; else the supplier's record or the name, ignoring case and spaces.
+- **What is added up**: every payment in cash to that person that day, on a purchase entry, an expense bill, a self-invoice, an advance to a supplier or a petty expense, and to staff as net pay, a bonus, a staff advance or an expense claim paid back from a box. A payment that was reversed, cancelled or undone is left out.
+- **Who the person is**: the PAN (typed, or inside the GSTIN) when both payments have one; else the supplier's or the employee's record, or the name, ignoring case and spaces. Two employees are two people even when they share a name.
 
 The first press above the limit is answered `cash_payment_over_limit` with the person, the day, the limit and the day's total, and nothing is saved. The pop-up **More cash than the day's limit** shows them with the exceptions of that day (`GET /admin/cash/over-limit`) and sends the payment again with the choice in `cashOverLimit`. An exception that does not cover the payment is refused (`cash_exception_not_offered`). The payment then keeps the choice, the limit, what was paid before it that day, who chose and when, as they stood; its page shows it.
 
-`CashPayments` does this first in the payment's transaction. It takes the person's turn for the day in `cashTurns`, by each of their PAN, supplier and name, so two payments to one person at once, from two people or two API copies, are added up one after the other.
+`CashPayments` does this first in the payment's transaction. It takes the person's turn for the day in `cashTurns`, by each of their PAN, supplier or employee record and name, so two payments to one person at once, from two people or two API copies, are added up one after the other.
 
 **Paid from**: where the books have several cash ledgers, a payment in cash names the box or ledger it leaves; with none named it leaves the ledger that plays `cash`. A box must be at a location the person works at. The box's own rule applies as well: [cash the books do not hold](#what-a-box-can-give) is refused.
 
-Accounts › Reports › **Cash paid above the limit** lists every such person and day of a year for the CA ([Cash paid above the limit](./reports-and-report-builder.md#cash-paid-above-the-limit)). An expense claim paid back from a box, a refund to a buyer and a voucher typed by hand are outside it.
+**Several people in one press**: a month's salaries or a bonus paid in cash can pass the limit for more than one person. The question then names them all with the largest of their totals, one choice answers for everyone above the limit (an exception has to cover that largest total), and each person's payment keeps its own answer with what they had been paid before it that day. Paid from a bank, nothing is asked.
+
+Accounts › Reports › **Cash paid above the limit** lists every such person and day of a year for the CA ([Cash paid above the limit](./reports-and-report-builder.md#cash-paid-above-the-limit)). A refund to a buyer and a voucher typed by hand are outside it.
 
 ## Petty expenses and refills
 
@@ -155,7 +157,7 @@ An expense claim is a staff member's own-pocket spend with its bill, numbered `E
 | By bank                                | Staff reimbursements payable Dr · Bank Cr: the claim is paid |
 | With the next salary                   | Taken by the next payroll to be approved, beside the wages   |
 
-A rejected claim keeps its reason.
+A rejected claim keeps its reason. A claim paid back from a box is cash to the staff member: above the day's limit it is paid only with an answer ([Cash paid to one person](#cash-paid-to-one-person)), which the claim's page shows.
 
 **With the next salary** needs the login to be an employee's (`claim_staff_has_no_employee`) who has not left (`claim_staff_has_left`). The claim stays **Approved, with salary** until a payroll run takes it: the next one to be approved, so a claim approved once the month's run is approved goes with the month after ([Payroll runs and payslips](../payroll/payroll-runs-and-payslips.md)). The run's posting clears Staff reimbursements payable at the claim's location, and the claim is **Paid back** when the run is paid. Until a run takes it, the claim's page can still pay it back from petty cash or by bank (**Pay back now**), for someone who leaves before the next payroll.
 

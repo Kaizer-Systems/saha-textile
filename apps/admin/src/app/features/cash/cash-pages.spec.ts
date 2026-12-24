@@ -305,6 +305,7 @@ describe('an expense claim (O12)', () => {
 			payBack: 'bank',
 			payBoxId: null,
 			bankLedgerId: 'led_hdfc',
+			cashOverLimit: null,
 			version: 0,
 		});
 		page.payBack.set('petty');
@@ -314,6 +315,7 @@ describe('an expense claim (O12)', () => {
 			payBack: 'petty',
 			payBoxId: 'box_petty',
 			bankLedgerId: null,
+			cashOverLimit: null,
 			version: 0,
 		});
 		await page.reject();

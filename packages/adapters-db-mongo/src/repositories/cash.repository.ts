@@ -5,13 +5,18 @@ import {
 	CashSheetLine,
 	ExpenseClaim,
 	PettyExpense,
+	type BonusPaid,
 	type CashOverLimit,
 	type ExpenseClaimStatus,
+	type PayrollAdvance,
+	type PayrollRun,
 } from '@saha-textile/contracts';
 import {
 	cashBuyerOf,
 	cashInShare,
 	indiaDayStart,
+	istDay,
+	istDayBounds,
 	panOf,
 	payeeKey,
 	type CashDays,
@@ -23,6 +28,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { EmployeeModel, PayrollAdvanceModel, PayrollRunModel } from '../models/bank.model';
 import {
 	CashBoxModel,
 	CashSettingModel,
@@ -448,6 +454,124 @@ export class MongoCashRepository implements CashRepository {
 				what: `${row.headName} · ${row.whatFor}`,
 				expenseBillId: null,
 				answer: row.cashOverLimit ?? null,
+			})),
+			...(await this.cashPaidToStaff(from, to, context)),
+		];
+	}
+
+	/**
+	 * Cash paid to staff: net pay, a bonus and an advance paid from cash, each as its own record says it left (`paidInCash`,
+	 * `inCash`), and an expense claim paid back from a cash box. A bonus undone was never paid.
+	 */
+	private async cashPaidToStaff(from: string, to: string, context?: TransactionContext): Promise<CashPaid[]> {
+		const within = { $gte: from, $lte: to };
+		const [first, after] = istDayBounds(from, to);
+		const at = session(context);
+		const runs = await PayrollRunModel.find({ paidInCash: true, paidOn: within })
+			.session(at)
+			.lean<Array<Pick<PayrollRun, 'month' | 'paidOn' | 'rows'>>>()
+			.exec();
+		const advances = await PayrollAdvanceModel.find({ inCash: true, givenOn: within })
+			.session(at)
+			.lean<Array<Omit<PayrollAdvance, 'id'>>>()
+			.exec();
+		const withBonus = await EmployeeModel.find(
+			{ bonusPaid: { $elemMatch: { inCash: true, paidOn: within } } },
+			{ bonusPaid: 1 },
+		)
+			.session(at)
+			.lean<Array<{ _id: string; bonusPaid: BonusPaid[] }>>()
+			.exec();
+		const claims = (
+			await ExpenseClaimModel.find({
+				status: 'paid',
+				payBoxId: { $type: 'string' },
+				paidAt: { $gte: first, $lt: after },
+			})
+				.session(at)
+				.lean<AggregateDoc[]>()
+				.exec()
+		).map(claimOf);
+		const people = await EmployeeModel.find(
+			{
+				$or: [
+					{
+						_id: {
+							$in: [
+								...runs.flatMap((run) => run.rows.map((row) => row.employeeId)),
+								...advances.map((advance) => advance.employeeId),
+								...withBonus.map((person) => person._id),
+							],
+						},
+					},
+					{ userId: { $in: claims.map((claim) => claim.staffUserId) } },
+				],
+			},
+			{ name: 1, pan: 1, userId: 1 },
+		)
+			.session(at)
+			.lean<Array<{ _id: string; name: string; pan?: string; userId?: string | null }>>()
+			.exec();
+		const byId = new Map(people.map((person) => [person._id, person]));
+		const byLogin = new Map(people.map((person) => [person.userId, person]));
+		const staff = (person: (typeof people)[number] | undefined, name: string): CashPaid['payee'] => ({
+			supplierId: null,
+			employeeId: person?._id ?? null,
+			pan: person?.pan?.toUpperCase() || null,
+			name: person?.name ?? name,
+		});
+		return [
+			...runs.flatMap((run) =>
+				run.rows
+					.filter((row) => row.netPaise > 0)
+					.map((row): CashPaid => ({
+						kind: 'payroll',
+						id: run.month,
+						number: row.payslipNo ?? '',
+						day: run.paidOn as string,
+						paise: row.netPaise,
+						payee: staff(byId.get(row.employeeId), row.name),
+						what: run.month,
+						expenseBillId: null,
+						answer: row.cashOverLimit ?? null,
+					})),
+			),
+			...withBonus.flatMap((person) =>
+				person.bonusPaid
+					.filter((part) => part.inCash && !part.undone && part.paidOn >= from && part.paidOn <= to)
+					.map((part): CashPaid => ({
+						kind: 'bonus',
+						id: part.paymentId,
+						number: '',
+						day: part.paidOn,
+						paise: part.paise,
+						payee: staff(byId.get(person._id), ''),
+						what: part.year,
+						expenseBillId: null,
+						answer: part.cashOverLimit ?? null,
+					})),
+			),
+			...advances.map((advance): CashPaid => ({
+				kind: 'staffAdvance',
+				id: advance.employeeId,
+				number: '',
+				day: advance.givenOn,
+				paise: advance.amountPaise,
+				payee: staff(byId.get(advance.employeeId), ''),
+				what: advance.note,
+				expenseBillId: null,
+				answer: advance.cashOverLimit ?? null,
+			})),
+			...claims.map((claim): CashPaid => ({
+				kind: 'expenseClaim',
+				id: claim.id,
+				number: claim.number,
+				day: istDay(claim.paidAt as string),
+				paise: claim.amountPaise,
+				payee: staff(byLogin.get(claim.staffUserId), claim.staffName),
+				what: `${claim.headName} · ${claim.whatFor}`,
+				expenseBillId: null,
+				answer: claim.cashOverLimit ?? null,
 			})),
 		];
 	}

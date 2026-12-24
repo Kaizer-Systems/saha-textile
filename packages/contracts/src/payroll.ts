@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { EnteredINR, FormKey, Id, IsoDateTime } from './common';
 import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { BiometricColumns } from './locations';
-import { IsoDate } from './purchasing';
+import { CashOverLimit, CashOverLimitPick, IsoDate } from './purchasing';
 
 /**
  * Payroll (accounts brief S): employees with their statutory details and salary structure, a month's attendance
@@ -282,6 +282,10 @@ export const BonusPaid = z.object({
 	paise: z.number().int().nonnegative(),
 	/** What it took off Bonus payable, which the runs had set aside; the rest was booked as the year's expense. */
 	fromPayablePaise: z.number().int().nonnegative(),
+	/** It left as cash: counted with the person's cash of the day against the income-tax limit. */
+	inCash: z.boolean().optional(),
+	/** Audit A-70: the answer for a payment in cash above the day's limit; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	/** Undone with its reason: it counts nowhere, and stays on the record. */
 	undone: DocumentUndone.optional(),
 });
@@ -949,6 +953,8 @@ export const PayrollRow = z.object({
 		.optional(),
 	/** PS-D2: the payslip's number, given when the run is paid; a reprint carries the same one. */
 	payslipNo: z.string().optional(),
+	/** Audit A-70: the answer for net pay handed over in cash above the day's limit to one person; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	/** Sales commission (Salesman and commission brief, d3): an earning inside the gross, and any take-back deducted. */
 	commission: PayrollRowCommission.optional(),
 	/** BN1: the month's bonus wages and the bonus provided on them (when the Act applies and it is provided monthly). */
@@ -1002,6 +1008,8 @@ export const PayrollRun = z.object({
 	voucherId: Id.nullable().default(null),
 	payVoucherId: Id.nullable().default(null),
 	paidOn: IsoDate.nullable().optional(),
+	/** The net pay left as cash: counted with each person's cash of the day against the income-tax limit. */
+	paidInCash: z.boolean().optional(),
 	/**
 	 * NB-01: how many times the run's posting was undone. A posting after an undo carries this number in its key, so
 	 * it is a new entry that still posts once. Missing on a run never undone: read as 0.
@@ -1042,6 +1050,8 @@ export const PayrollStep = z.object({
 	/** Paid: the bank ledger the net pay left from, and the day. */
 	bankLedgerId: Id.nullable().default(null),
 	paidOn: IsoDate.nullable().default(null),
+	/** Paid in cash above the day's limit for someone: the answer for everyone above it (audit A-70). */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type PayrollStep = z.infer<typeof PayrollStep>;
@@ -1404,6 +1414,8 @@ export const BonusPay = z.object({
 	bankLedgerId: Id,
 	paidOn: IsoDate,
 	restPaise: z.number().int().nonnegative(),
+	/** Paid in cash above the day's limit for someone: the answer for everyone above it (audit A-70). */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
 });
 export type BonusPay = z.infer<typeof BonusPay>;
 
@@ -1827,6 +1839,8 @@ export const AdvanceGive = z.object({
 	ledgerId: Id,
 	perMonthINR: EnteredINR.max(10_000_000),
 	note: z.string().trim().max(200).default(''),
+	/** Given in cash above the day's limit to one person: the answer (audit A-70). */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type AdvanceGive = z.infer<typeof AdvanceGive>;
@@ -1839,6 +1853,10 @@ export const PayrollAdvance = z.object({
 	ledgerId: Id,
 	voucherId: Id,
 	note: z.string(),
+	/** It left as cash: counted with the person's cash of the day against the income-tax limit. */
+	inCash: z.boolean().optional(),
+	/** Audit A-70: the answer for an advance in cash above the day's limit; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	createdBy: Id.nullable(),
 	createdAt: IsoDateTime,
 });

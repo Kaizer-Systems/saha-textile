@@ -281,6 +281,8 @@ A payment voucher on the day paid, narration "Salaries paid for" and the month, 
 
 The ledger paid from must be a bank or overdraft account or cash in hand, found by the role its group plays; any other ledger is refused with `pay_from_cash_or_bank`. A day after today is refused with `paid_in_future`. Both are checked before anything is posted. The page offers the bank and cash ledgers.
 
+Salaries paid in cash leave a cash box at a location the person paying works at (`location_out_of_scope`). Each person's net pay counts with their other cash of the day: when someone passes the income-tax limit the page asks once what the payment is, for everyone above it, and each payslip's row keeps the answer ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
+
 In the same transaction every payslip takes its number from the payslip series (`PS/26-27/000124`, Settings › Document numbering), in the financial year of the day paid. A payslip that has a number keeps it, so a reprint carries the same one.
 
 ## Sales commission in a run

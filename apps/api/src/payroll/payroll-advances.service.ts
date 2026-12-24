@@ -33,9 +33,10 @@ import {
 	PAYROLL_RUN_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { CashPayments } from '../cash/cash-payments';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
-import { isCashOrBank } from './money-ledger';
+import { cashPaymentsOf, isCashOrBank, movesAsCash } from './money-ledger';
 import { approvedRunAsking, payrollLedger, refuseAdvanceInRun } from './payroll.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -57,6 +58,9 @@ export class PayrollAdvancesService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'chart' | 'post' | 'saveLedger' | 'addLedger'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** Audit A-70: an advance in cash: the box's place, and the day's limit on cash to one person. */
+		@Inject(CashPayments)
+		private readonly cash: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
 	) {}
 
 	/**
@@ -292,6 +296,8 @@ export class PayrollAdvancesService {
 		const by = principal?.userId ?? null;
 		const money = write.ledgerId;
 		if (money && !isCashOrBank(chart, money)) throw refuse('cash_move_needs_bank');
+		// Money received back into a cash box goes into one at a location the person works at.
+		if (money) await movesAsCash(this.cash, chart, money, principal);
 		const other = money ?? (await payrollLedger(this.ledger, 'overpaymentWrittenOff', by));
 		const amount = paise(write.amountINR);
 		const id = `ovs_${randomUUID()}`;
@@ -329,7 +335,8 @@ export class PayrollAdvancesService {
 
 	/**
 	 * S9 Give an advance: a payment from cash or bank to Staff advance, recovered through payroll. The money leaves a
-	 * cash or bank ledger and no other (`pay_from_cash_or_bank`), on a day that has come (`paid_in_future`). The person
+	 * cash or bank ledger and no other (`pay_from_cash_or_bank`), on a day that has come (`paid_in_future`); in cash,
+	 * from a box at a location the giver works at and within the day's limit on cash to one person, or answered. The person
 	 * is saved over the version the form read, inside the payment's transaction: a second press of the same form finds
 	 * the version moved on and gives nothing (`employee_changed`), and two presses at once leave one advance, the
 	 * other's payment rolled back with its refusal.
@@ -347,6 +354,7 @@ export class PayrollAdvancesService {
 		if (write.givenOn > istDay(now)) throw refuse('paid_in_future');
 		const chart = await this.ledger.chart();
 		if (!isCashOrBank(chart, write.ledgerId)) throw refuse('pay_from_cash_or_bank');
+		const inCash = await movesAsCash(this.cash, chart, write.ledgerId, principal);
 		let staffAdvance: string;
 		try {
 			staffAdvance = resolveRole(chart.ledgers, 'staff_advance').id;
@@ -358,6 +366,19 @@ export class PayrollAdvancesService {
 		const amount = paise(write.amountINR);
 		await this.inOne(() =>
 			this.transactions.withTransaction(async (context) => {
+				const overLimit = inCash
+					? await cashPaymentsOf(this.cash).answerFor(
+							{
+								day: write.givenOn,
+								to: { supplierId: null, employeeId, name: employee.name, pan: employee.pan },
+								cashINR: write.amountINR,
+								pick: write.cashOverLimit,
+								by,
+								at: now.toISOString(),
+							},
+							context,
+						)
+					: null;
 				const voucher = await this.ledger.post(
 					{
 						kind: 'payment',
@@ -383,6 +404,8 @@ export class PayrollAdvancesService {
 						ledgerId: write.ledgerId,
 						voucherId: voucher.id,
 						note: write.note,
+						...(inCash ? { inCash } : {}),
+						...(overLimit ? { cashOverLimit: overLimit } : {}),
 						createdBy: by,
 						createdAt: now.toISOString(),
 					},

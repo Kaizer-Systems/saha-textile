@@ -165,6 +165,7 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 			bankLedgerId: 'hdfc',
 			paidOn: '2027-04-07',
 			restPaise: 12_831_00,
+			cashOverLimit: null,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_bonus_paid');
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['payroll'] });

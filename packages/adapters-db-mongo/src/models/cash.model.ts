@@ -63,6 +63,10 @@ const ExpenseClaimSchema = new Schema<AggregateDoc>(
 		number: { type: String, required: true },
 		status: String,
 		payBack: String,
+		/** The cash box a claim was paid back from, and when: the cash its person got that day. */
+		payBoxId: String,
+		paidAt: String,
+		staffUserId: String,
 		/** The payroll run that took a claim paid back with a salary; missing until one does. */
 		payrollRunId: String,
 	},
@@ -70,6 +74,7 @@ const ExpenseClaimSchema = new Schema<AggregateDoc>(
 );
 ExpenseClaimSchema.index({ number: 1 }, { unique: true });
 ExpenseClaimSchema.index({ status: 1, spentOn: -1 });
+ExpenseClaimSchema.index({ status: 1, paidAt: 1 });
 export const ExpenseClaimModel = reuse('ExpenseClaim', ExpenseClaimSchema);
 
 /** One turn on a cash box, a payee's day or a buyer's day (`cashTurns`), as `MongoCashRepository.takeTurns` writes it. */

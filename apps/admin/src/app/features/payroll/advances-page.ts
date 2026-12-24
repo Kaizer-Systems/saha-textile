@@ -15,6 +15,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -274,7 +275,9 @@ export class AdvancesPage {
 		const version = this.employees.data()?.find((e) => e.id === employeeId)?.version ?? 0;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.giveAdvance(employeeId, { ...write, version }));
+			await askingOverLimit(this.modals, (cashOverLimit) =>
+				firstValueFrom(this.gateway.giveAdvance(employeeId, { ...write, cashOverLimit, version })),
+			)();
 			this.notifier.showSuccess(this.transloco.translate('payroll_advance_given'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();

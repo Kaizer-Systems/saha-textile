@@ -88,6 +88,8 @@ function build(options: { employees?: Employee[]; given?: PayrollAdvance[]; ledg
 		{ list: async () => RUNS } as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
+		// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
+		{ leaves: async (id: string) => ({ id }), answerFor: async () => null } as never,
 	);
 	return { service, employees, advances, ledger, people };
 }

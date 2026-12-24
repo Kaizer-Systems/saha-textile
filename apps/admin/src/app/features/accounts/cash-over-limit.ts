@@ -13,9 +13,13 @@ import type { CashOverLimitChoices, CashOverLimitPick } from '@saha-textile/cont
 /** The answer that is not one of the exceptions: paid anyway, and not counted as an expense for income tax. */
 const NOT_DEDUCTIBLE: CashOverLimitPick = 'not_deductible';
 
-/** A payment in cash refused until it is answered: who, the day, the limit and their cash of the day with this payment. */
+/**
+ * A payment in cash refused until it is answered: who, the day, the limit and their cash of the day with this payment.
+ * One press may pay several people above it (salaries): all their names, how many, and the largest of their totals.
+ */
 export interface CashOverLimitAsk {
 	payee: string;
+	people: number;
 	day: string;
 	limitINR: number;
 	totalINR: number;
@@ -27,6 +31,7 @@ export function cashOverLimitAsk(error: unknown): CashOverLimitAsk | null {
 	const values = apiIssueParams(error);
 	return {
 		payee: String(values['payee'] ?? ''),
+		people: Number(values['people'] ?? 1),
 		day: String(values['day'] ?? ''),
 		limitINR: Number(values['limitINR'] ?? 0),
 		totalINR: Number(values['totalINR'] ?? 0),
@@ -58,7 +63,7 @@ export function cashOverLimitAsk(error: unknown): CashOverLimitAsk | null {
 			<div class="modal-body theme-form theme-form-2">
 				<p>
 					{{
-						'cash_over_limit_body'
+						(a.people > 1 ? 'cash_over_limit_body_many' : 'cash_over_limit_body')
 							| transloco
 								: { payee: a.payee, day: day(a.day), total: inr(a.totalINR), limit: inr(a.limitINR) }
 					}}

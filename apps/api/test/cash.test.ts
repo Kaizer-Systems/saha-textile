@@ -237,6 +237,7 @@ function setup(
 		log as never,
 		register as never,
 		staffOwed,
+		payments,
 	);
 	return { repo, ledger, logged, cash, petty, claims, moves, moveStore, staff, advances };
 }

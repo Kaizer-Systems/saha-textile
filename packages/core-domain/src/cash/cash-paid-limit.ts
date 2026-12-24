@@ -10,9 +10,11 @@ import { payeeKey, withinCashLimit } from './cash-rules';
  * inside the transaction, so two payments at once are added up one after the other.
  */
 
-/** Who was paid, as a supplier's record or a petty expense knows them. */
+/** Who was paid, as a supplier's record, an employee's record or a petty expense knows them. */
 export interface CashPayee {
 	supplierId: string | null;
+	/** The employee paid (salary, bonus, advance, a claim paid back). */
+	employeeId?: string | null;
 	/** Their PAN, typed or read from the GSTIN. */
 	pan: string | null;
 	name: string;
@@ -23,7 +25,7 @@ type ReportRow = CashPaidOverLimitReport['rows'][number];
 /** One payment in cash, as its own record keeps it. */
 export interface CashPaid {
 	kind: ReportRow['payments'][number]['kind'];
-	/** The record a person opens to see it: the purchase entry, the payment voucher, the petty expense. */
+	/** The record a person opens to see it: the purchase entry, the voucher, the petty expense, the claim, the pay's month. */
 	id: string;
 	/** The number of the payment's paper. */
 	number: string;
@@ -42,16 +44,18 @@ export function payeeKeys(payee: CashPayee): string[] {
 	return [
 		...(payee.pan ? [`pan:${payee.pan}`] : []),
 		...(payee.supplierId ? [`supplier:${payee.supplierId}`] : []),
+		...(payee.employeeId ? [`employee:${payee.employeeId}`] : []),
 		...(name ? [`name:${name}`] : []),
 	].sort();
 }
 
 /**
- * Whether two payments went to one person: by PAN when both have one (two shops of one name are two people), else by
- * the supplier's record or the name, ignoring case and spaces.
+ * Whether two payments went to one person: by PAN when both have one (two shops of one name are two people), two
+ * employees by their records, else by the supplier's record or the name, ignoring case and spaces.
  */
 export function samePayee(a: CashPayee, b: CashPayee): boolean {
 	if (a.pan && b.pan) return a.pan === b.pan;
+	if (a.employeeId && b.employeeId) return a.employeeId === b.employeeId;
 	const known = new Set(payeeKeys(a));
 	return payeeKeys(b).some((key) => known.has(key));
 }

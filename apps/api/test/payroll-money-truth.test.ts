@@ -394,6 +394,15 @@ describe('Mark paid clears Salary payable at each location by what Post credited
 				],
 			} as never,
 			{ issue: async () => 'PS/26-27/000001' } as never,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			// The box is at a place they work at, and nobody passes the day's limit (payroll-cash-limit.test.ts).
+			{ leaves: async (id: string) => ({ id }), answersFor: async () => [] } as never,
 		);
 		return { payroll, posted, store, ledger };
 	}
@@ -483,6 +492,8 @@ describe('an advance is given from cash or bank, on a day that has come, once', 
 				},
 			} as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
+			// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
+			{ leaves: async (id: string) => ({ id }), answerFor: async () => null } as never,
 		);
 		return { service, posted, given, person: () => saved };
 	}

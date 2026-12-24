@@ -197,6 +197,14 @@
 									{{ 'cash_claim_after_' + how() + '_body' | transloco: { amount: inr(c.amountPaise),
 									name: c.staffName } }}
 								</span>
+								@if (c.cashOverLimit) {
+								<span
+									class="d-block"
+									id="claim_over_limit"
+								>
+									{{ overLimitText(c) }}
+								</span>
+								}
 							</div>
 						</li>
 					</ul>

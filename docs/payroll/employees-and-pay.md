@@ -244,6 +244,8 @@ Payroll › Advances and loans lists everyone who was given an advance, with wha
 
 A person whose last day is behind them is refused (`employee_has_left`); someone working their notice can still be given one. The ledger paid from must be a bank or overdraft account or cash in hand (`pay_from_cash_or_bank`), and the day given may not be after today (`paid_in_future`). Books without a Staff advance ledger refuse with `books_not_set_up`. Each is checked before anything is posted.
 
+An advance in cash leaves a cash box at a location the giver works at (`location_out_of_scope`), and counts with the person's other cash of the day: above the income-tax limit it is given only with an answer, which the advance keeps ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
+
 The person is saved over the version the form read, inside the payment's transaction. A second press of the same form finds the version moved on and gives nothing (`employee_changed`, 409); of two presses at the same moment one advance stands and the other's payment is rolled back with that refusal.
 
 **Recovery.** Each run asks for the monthly amount, or what is left if less. The run of the month a person leaves asks for everything still owed. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.

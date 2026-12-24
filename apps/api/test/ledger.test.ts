@@ -8,7 +8,7 @@ import type {
 	PeriodLock,
 	VoucherDraft,
 } from '@saha-textile/contracts';
-import { StaleRevisionError, type StatementLine } from '@saha-textile/core-domain';
+import { StaleRevisionError, starterTemplates, type StatementLine } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -253,6 +253,7 @@ const rentPaid = (patch: Record<string, unknown> = {}) => ({
 describe('general ledger (accounts brief Q, T, D10)', () => {
 	it('seeds the chart from the kind’s templates on first read, and sets the books up only when asked (T2, T3)', async () => {
 		const { service, templates } = setup({ kind: 'private_limited' });
+		const shipped = starterTemplates('2026-12-24T00:00:00.000Z');
 		const chart = await service.chart();
 		expect(chart.ledgers.find((l) => l.systemKey === 'share_capital')).toMatchObject({
 			groupId: 'grp_capital_account',
@@ -272,25 +273,37 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		expect(templates.installs.rows).toEqual([]);
 		expect(await templates.service.booksSetUp()).toBe(false);
 		const library = await service.setUpBooks('adm_owner');
-		expect(templates.installs.rows.map(({ code, version }) => [code, version])).toEqual([
-			['CH-COMMON', 14],
-			['RS-DOC-FIELDS', 1],
-			['RS-DUE', 2],
-			['RS-GST', 1],
-			['RS-HSN-RATES', 1],
-			['RS-LABOUR', 1],
-			['RS-LIMITS', 3],
-			['RS-RCM', 1],
-			['RS-STOCK', 1],
-			['RS-TDS', 2],
-			['RS-TDS-DUE', 1],
-			['RS-YEARS', 1],
-			['CH-PVT', 4],
-			['RP-SCH3-BS', 6],
-			['RP-SCH3-PL', 3],
-			['RS-CARO', 1],
-		]);
-		expect(library.find((row) => row.code === 'RS-RCM')).toMatchObject({ installedVersion: 1, locked: false });
+		// Every template of a private limited company, each at the newest version the app ships.
+		const newest = (code: string) =>
+			Math.max(...(shipped.find((t) => t.code === code)?.versions ?? []).map((v) => v.version));
+		expect(templates.installs.rows.map(({ code, version }) => [code, version])).toEqual(
+			[
+				'CH-COMMON',
+				'RS-CASH-EXCEPTIONS',
+				'RS-DOC-FIELDS',
+				'RS-DUE',
+				'RS-GST',
+				'RS-GST-RETURNS',
+				'RS-GSTR1-DOCS',
+				'RS-HSN-RATES',
+				'RS-ITC-BLOCKED',
+				'RS-LABOUR',
+				'RS-LIMITS',
+				'RS-RCM',
+				'RS-STOCK',
+				'RS-TDS',
+				'RS-TDS-DUE',
+				'RS-YEARS',
+				'CH-PVT',
+				'RP-SCH3-BS',
+				'RP-SCH3-PL',
+				'RS-CARO',
+			].map((code) => [code, newest(code)]),
+		);
+		expect(library.find((row) => row.code === 'RS-RCM')).toMatchObject({
+			installedVersion: newest('RS-RCM'),
+			locked: false,
+		});
 		expect(await templates.service.booksSetUp()).toBe(true);
 		expect((await service.chart()).ledgers.some((l) => l.systemKey === 'directors_remuneration')).toBe(true);
 		// Books already set up: setting them up again is refused (the kind changes only through Convert).

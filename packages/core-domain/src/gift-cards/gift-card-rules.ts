@@ -18,7 +18,7 @@ import type {
 import { rolesOf } from '../ledger/roles';
 import { wholeRupeesDown } from '../orders/whole-rupees';
 import type { ReportBooks } from '../templates/report-rules';
-import { daysApart, plusDays } from './gift-card-basics';
+import { daysApart, indianDay, plusDays } from './gift-card-basics';
 
 /**
  * Gift card rules (brief "Gift cards", approved 7 Dec 2026; owner, REQUEST.md messages 9–11): pure. The API asks them
@@ -409,11 +409,40 @@ export function lapsesByDay(lots: readonly GiftCardLot[]): { day: string; lots: 
 		}));
 }
 
-/** The reminder a lot is due today (30 or 7 days before it lapses), once each; null when none. */
-export function reminderDue(lot: GiftCardLot, today: string): number | null {
+/** One reminder of a day: how many days before, and the last days of the lots it is for. */
+export interface ReminderRound {
+	days: number;
+	from: string;
+	to: string;
+}
+
+/**
+ * The reminders of a day, each with the last days of the lots it is for: the 30-day one for lots that end 8 to 30 days
+ * from now, the 7-day one for lots that end within 7. So a reminder whose day was missed (the server was down, the send
+ * failed) still goes on a later day, until the next one takes its place or the lot ends.
+ */
+export function reminderRounds(today: string): ReminderRound[] {
+	return REMINDER_DAYS.map((days, index) => {
+		const next = REMINDER_DAYS[index + 1];
+		return { days, from: plusDays(today, next === undefined ? 0 : next + 1), to: plusDays(today, days) };
+	});
+}
+
+/**
+ * The reminder a lot is due on a day, once each; null when none. A lot that came to the account after a reminder's own
+ * day (a card added 20 days before it ends) skips that one: its holder has just been told the date.
+ */
+export function reminderDue(
+	lot: Pick<GiftCardLot, 'customerId' | 'leftINR' | 'expiresOn' | 'addedOn' | 'reminded'>,
+	today: string,
+	addedAt: string | null,
+): number | null {
 	if (!lot.customerId || paise(lot.leftINR) <= 0) return null;
-	const days = daysApart(today, lot.expiresOn);
-	return REMINDER_DAYS.includes(days) && !lot.reminded.includes(days) ? days : null;
+	const round = reminderRounds(today).find(({ from, to }) => from <= lot.expiresOn && lot.expiresOn <= to);
+	if (!round || lot.reminded.includes(round.days)) return null;
+	const own = plusDays(lot.expiresOn, -round.days);
+	const here = addedAt ? indianDay(new Date(addedAt)) : lot.addedOn;
+	return own >= lot.addedOn && own >= here ? round.days : null;
 }
 
 /** The days the reminders go out for a lot. */

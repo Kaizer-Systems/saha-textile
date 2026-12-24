@@ -58,6 +58,7 @@ import {
 	giftCardUndoneOnCancel,
 	cardExpiresOn,
 	cardStatus,
+	daysApart,
 	drawLots,
 	drawOrder,
 	drawsToReturn,
@@ -74,6 +75,7 @@ import {
 	reminderDays,
 	rolesOf,
 	reminderDue,
+	reminderRounds,
 	soldCardExpiry,
 	spendable,
 	spendableINR,
@@ -114,6 +116,9 @@ const giftCardLines = (order: Pick<Order, 'giftCards'>): OrderGiftCard[] => orde
  * is taken over by the next round.
  */
 const ISSUE_CLAIM_MS = 2 * 60_000;
+
+/** Lots read at a time when the round looks for reminders to send. */
+const REMIND_PAGE = 200;
 
 /** The end of an Indian day, as an instant: a lapse is booked on the lot's last day. */
 const endOfIndianDay = (day: string): string => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
@@ -1719,20 +1724,36 @@ export class GiftCardsService {
 		return count;
 	}
 
-	/** The 30- and 7-day reminders due today, by email to the holder, and by SMS when the holder's mobile is Indian. */
+	/**
+	 * The 30- and 7-day reminders due today or missed before, by email to the holder and by SMS to their mobile; every
+	 * lot due, a page at a time. One that went is marked. One that could not go keeps the day and the reason, and is
+	 * tried again the next day, so an address added or a switch turned on in time still gets it.
+	 */
 	private async remind(today: string): Promise<number> {
 		let count = 0;
-		for (const lot of await this.cards.remindable(plusDays(today, 7), plusDays(today, 30), 500)) {
-			const days = reminderDue(lot, today);
-			if (days === null) continue;
-			const card = await this.cards.getCard(lot.cardId);
-			// A reminder is due only for a lot on an account (`reminderDue`), so it has its holder's id.
-			const holder = await this.customers.findById(lot.customerId as string);
-			if (!card || card.blocked || !holder || !this.notices) continue;
-			await this.notices.remind(card, lot, holder, days);
-			await this.cards.markReminded(lot.id, days);
-			count += 1;
+		for (const round of reminderRounds(today)) {
+			let after: GiftCardLot | null = null;
+			do {
+				const lots: GiftCardLot[] = await this.cards.remindable(round, today, REMIND_PAGE, after);
+				for (const lot of lots) if (await this.remindOne(lot, today)) count += 1;
+				after = lots.length === REMIND_PAGE ? (lots.at(-1) ?? null) : null;
+			} while (after);
 		}
 		return count;
+	}
+
+	/** One lot's reminder; true when it went. */
+	private async remindOne(lot: GiftCardLot, today: string): Promise<boolean> {
+		const card = await this.cards.getCard(lot.cardId);
+		if (!card || card.blocked || !this.notices) return false;
+		const round = reminderDue(lot, today, card.addedAt);
+		if (round === null) return false;
+		// A reminder is due only for a lot on an account (`reminderDue`), so it has its holder's id.
+		const holder = await this.customers.findById(lot.customerId as string);
+		if (!holder) return false;
+		const result = await this.notices.remind(card, lot, holder, { round, days: daysApart(today, lot.expiresOn) });
+		if (result === 'sent') await this.cards.markReminded(lot.id, round);
+		else await this.cards.holdReminder(lot.id, { days: round, on: today, reason: result });
+		return result === 'sent';
 	}
 }

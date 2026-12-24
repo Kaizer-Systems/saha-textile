@@ -366,7 +366,7 @@ describe('the card’s messages', () => {
 		const { send, notices } = setup();
 		const holder = { id: 'cus_1', displayName: 'Priya', email: 'priya@example.com', phone: '+919000000002' };
 		const lot = { id: 'lot_1', leftINR: 2_000, expiresOn: '2027-01-10' };
-		expect(await notices.remind(card(), lot as never, holder as never, 30)).toBe(true);
+		expect(await notices.remind(card(), lot as never, holder as never, { round: 30, days: 30 })).toBe('sent');
 		expect(send).toHaveBeenNthCalledWith(
 			1,
 			expect.objectContaining({
@@ -394,15 +394,16 @@ describe('the card’s messages', () => {
 		expect(send).toHaveBeenCalledTimes(2);
 		// A mobile from abroad: the SMS too (owner, 24 Dec 2026). No email but a mobile: the SMS alone, and it counts.
 		send.mockClear();
-		expect(await notices.remind(card(), lot as never, { ...holder, phone: '+447700900123' } as never, 7)).toBe(
-			true,
+		const seven = { round: 7, days: 7 };
+		expect(await notices.remind(card(), lot as never, { ...holder, phone: '+447700900123' } as never, seven)).toBe(
+			'sent',
 		);
 		expect(send).toHaveBeenLastCalledWith(
 			expect.objectContaining({ channel: 'sms', destination: '+447700900123' }),
 		);
 		expect(send).toHaveBeenCalledTimes(2);
 		send.mockClear();
-		expect(await notices.remind(card(), lot as never, { ...holder, email: null } as never, 7)).toBe(true);
+		expect(await notices.remind(card(), lot as never, { ...holder, email: null } as never, seven)).toBe('sent');
 		expect(send).toHaveBeenCalledWith(expect.objectContaining({ channel: 'sms' }));
 		expect(send).toHaveBeenCalledTimes(1);
 		send.mockClear();
@@ -411,10 +412,13 @@ describe('the card’s messages', () => {
 				card(),
 				lot as never,
 				{ id: 'c', displayName: null, email: null, phone: null } as never,
-				7,
+				seven,
 			),
-		).toBe(false);
+		).toBe('no_address');
 		expect(send).not.toHaveBeenCalled();
+		// The provider took neither.
+		send.mockResolvedValue({ status: 'failed', providerMessageId: null, outboxEntryId: 'o' });
+		expect(await notices.remind(card(), lot as never, holder as never, seven)).toBe('not_sent');
 	});
 });
 

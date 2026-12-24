@@ -461,6 +461,13 @@ export const GiftCardLotWhy = z.discriminatedUnion('rule', [
 ]);
 export type GiftCardLotWhy = z.infer<typeof GiftCardLotWhy>;
 
+/**
+ * Why a reminder did not go: its holder has no email address and no mobile; the message or its channels are switched
+ * off; or the provider did not take it.
+ */
+export const GiftCardReminderStop = z.enum(['no_address', 'switched_off', 'not_sent']);
+export type GiftCardReminderStop = z.infer<typeof GiftCardReminderStop>;
+
 export const GiftCardLot = z.object({
 	id: Id,
 	cardId: Id,
@@ -485,6 +492,8 @@ export const GiftCardLot = z.object({
 	lapsedOn: IsoDate.nullable().default(null),
 	/** The 30- and 7-day reminders sent, by days before. */
 	reminded: z.array(z.number().int()).default([]),
+	/** The reminder that could not go when it was last tried: the day, and why. Null once one goes, absent until then. */
+	reminderHeld: z.object({ days: z.number().int(), on: IsoDate, reason: GiftCardReminderStop }).nullish(),
 	createdAt: IsoDateTime,
 });
 export type GiftCardLot = z.infer<typeof GiftCardLot>;

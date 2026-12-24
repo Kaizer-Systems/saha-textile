@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Customer, GiftCard, GiftCardLot } from '@saha-textile/contracts';
+import type { Customer, GiftCard, GiftCardLot, GiftCardReminderStop } from '@saha-textile/contracts';
 import {
 	type NotificationMessage,
 	type NotificationPort,
+	type NotificationSendCheck,
 	formatCode,
 	greetingName,
 	smsDestination,
@@ -56,7 +57,7 @@ export class GiftCardNotices {
 	private readonly logger = new Logger('GiftCardNotices');
 
 	constructor(
-		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
+		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort & Partial<NotificationSendCheck>,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 	) {}
 
@@ -131,10 +132,17 @@ export class GiftCardNotices {
 	}
 
 	/**
-	 * "₹2,000 on your gift card ••••7Q4R lapses on 10 Jan 2027": 30 and 7 days before, to the holder's email, and by SMS
-	 * to the account's mobile in any country. True when either went.
+	 * "₹2,000 on your gift card ••••7Q4R lapses on 10 Jan 2027": 30 and 7 days before (`round`), to the holder's email,
+	 * and by SMS to the account's mobile in any country. `days` is how many are left on the day it goes, fewer than the
+	 * round's when that day was missed. `sent` when either went, else why neither did; a message that is switched off is
+	 * asked about first, so it is never tried or recorded as sent.
 	 */
-	async remind(card: GiftCard, lot: GiftCardLot, holder: Customer, days: number): Promise<boolean> {
+	async remind(
+		card: GiftCard,
+		lot: GiftCardLot,
+		holder: Customer,
+		{ round, days }: { round: number; days: number },
+	): Promise<'sent' | GiftCardReminderStop> {
 		const variables = {
 			name: holder.displayName ?? '',
 			amount: noticeMoney(lot.leftINR, 'INR'),
@@ -152,7 +160,7 @@ export class GiftCardNotices {
 				destination: holder.email,
 				variables,
 				userId: holder.id,
-				idempotencyKey: `giftCardLot:${lot.id}:remind:${days}:email`,
+				idempotencyKey: `giftCardLot:${lot.id}:remind:${round}:email`,
 			});
 		// DLT 1777179800802148133, re-submitted 23 Dec 2026: "Saha Textile: Rs {amount} of your gift card balance expires
 		// on {until}. See your balance: {link} You added this card to your account." The account's own mobile, not the
@@ -170,9 +178,13 @@ export class GiftCardNotices {
 					link: variables.account_url,
 				},
 				userId: holder.id,
-				idempotencyKey: `giftCardLot:${lot.id}:remind:${days}:sms`,
+				idempotencyKey: `giftCardLot:${lot.id}:remind:${round}:sms`,
 			});
-		return this.deliver(messages, card.last4);
+		if (!messages.length) return 'no_address';
+		const open: NotificationMessage[] = [];
+		for (const message of messages) if (!(await this.notifications.stoppedNow?.(message))) open.push(message);
+		if (!open.length) return 'switched_off';
+		return (await this.deliver(open, card.last4)) ? 'sent' : 'not_sent';
 	}
 
 	private async deliver(messages: readonly NotificationMessage[], last4: string): Promise<boolean> {

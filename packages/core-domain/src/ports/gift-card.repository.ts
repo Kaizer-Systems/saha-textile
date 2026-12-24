@@ -110,11 +110,22 @@ export interface GiftCardRepository {
 	assignLots(cardId: string, customerId: string, context?: TransactionContext): Promise<void>;
 	/** Empties a lot into income on its last day and says how many paise it held (0 when already empty). */
 	lapseLot(lotId: string, day: string, context?: TransactionContext): Promise<number>;
+	/** A reminder went: kept once, and an earlier try that could not go is cleared. */
 	markReminded(lotId: string, days: number): Promise<void>;
+	/** A reminder could not go today, and why: it is not tried again before the next day. */
+	holdReminder(lotId: string, held: NonNullable<GiftCardLot['reminderHeld']>): Promise<void>;
 	/** Lots whose last day is before `today` with money left. */
 	lapseDue(today: string, limit: number): Promise<GiftCardLot[]>;
-	/** Lots on an account with money left whose last day falls between the two days. */
-	remindable(fromDay: string, toDay: string, limit: number): Promise<GiftCardLot[]>;
+	/**
+	 * The lots one reminder is for (`reminderRounds`): on an account, money left, not reminded yet and not tried today,
+	 * soonest end first, a page at a time from `after`.
+	 */
+	remindable(
+		round: { days: number; from: string; to: string },
+		today: string,
+		limit: number,
+		after: Pick<GiftCardLot, 'id' | 'expiresOn'> | null,
+	): Promise<GiftCardLot[]>;
 
 	findEntryByKey(key: string, context?: TransactionContext): Promise<GiftCardEntry | null>;
 	insertEntry(entry: GiftCardEntry, context?: TransactionContext): Promise<GiftCardEntry>;

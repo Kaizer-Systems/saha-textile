@@ -3,6 +3,7 @@ import type {
 	GiftCard,
 	GiftCardEntry,
 	GiftCardLot,
+	GiftCardReminderStop,
 	Order,
 	OrderGiftCard,
 	OrderPayment,
@@ -172,14 +173,34 @@ export class MemoryGiftCards implements GiftCardRepository {
 	async markReminded(lotId: string, days: number): Promise<void> {
 		const lot = this.lots.get(lotId) as GiftCardLot;
 		lot.reminded = [...new Set([...lot.reminded, days])];
+		lot.reminderHeld = null;
+	}
+	async holdReminder(lotId: string, held: NonNullable<GiftCardLot['reminderHeld']>): Promise<void> {
+		(this.lots.get(lotId) as GiftCardLot).reminderHeld = held;
 	}
 	async lapseDue(today: string): Promise<GiftCardLot[]> {
 		return [...this.lots.values()].filter((lot) => toPaise(lot.leftINR) > 0 && lot.expiresOn < today);
 	}
-	async remindable(fromDay: string, toDay: string): Promise<GiftCardLot[]> {
-		return [...this.lots.values()].filter(
-			(lot) => lot.customerId && toPaise(lot.leftINR) > 0 && lot.expiresOn >= fromDay && lot.expiresOn <= toDay,
-		);
+	async remindable(
+		round: { days: number; from: string; to: string },
+		today: string,
+		limit: number,
+		after: Pick<GiftCardLot, 'id' | 'expiresOn'> | null,
+	): Promise<GiftCardLot[]> {
+		const place = (lot: Pick<GiftCardLot, 'id' | 'expiresOn'>) => `${lot.expiresOn} ${lot.id}`;
+		return [...this.lots.values()]
+			.filter(
+				(lot) =>
+					lot.customerId &&
+					toPaise(lot.leftINR) > 0 &&
+					lot.expiresOn >= round.from &&
+					lot.expiresOn <= round.to &&
+					!lot.reminded.includes(round.days) &&
+					lot.reminderHeld?.on !== today &&
+					(!after || place(lot) > place(after)),
+			)
+			.sort((a, b) => place(a).localeCompare(place(b)))
+			.slice(0, limit);
 	}
 	async findEntryByKey(key: string): Promise<GiftCardEntry | null> {
 		return this.entries.find((entry) => entry.key === key) ?? null;
@@ -413,7 +434,7 @@ export function giftCardHarness(
 	};
 	const notices = {
 		sendCard: vi.fn(async () => true),
-		remind: vi.fn(async () => true),
+		remind: vi.fn(async (): Promise<'sent' | GiftCardReminderStop> => 'sent'),
 	};
 	const queue = { schedule: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) };
 	const log = { append: vi.fn(async () => undefined), nameOf: vi.fn(async () => 'Owner Name') };

@@ -57,7 +57,7 @@ A gift card is money the shop owes until it is spent. Each customer has one gift
 - **An expired lot's money stays in income.** It is never revived.
 - **Promotional cards** are issued only by people with **Issue promotional gift cards** (`gift_card.promo`), each with a reason in the edit log. When used they are a discount on the goods, never a payment, and they get no grace.
 - **A buyer may have the money back** on a card they bought within 7 days, only while nobody has added it. The gift card page says so before paying.
-- **Reminders** go to the holder by email 30 and 7 days before a lot lapses.
+- **Reminders** go to the holder by email 30 and 7 days before a lot lapses. A reminder whose day was missed still goes on a later day, until the next reminder takes its place or the lot ends; money that came to the account after a reminder's own day skips that one. A lot is marked only when its reminder went. When none could go, the lot keeps the day and the reason (`reminderHeld`: the holder has no address, the message is switched off, or the provider did not take it) and is tried again the next day.
 - **The card always goes by email and by SMS.** The buyer types the recipient's email address and mobile number, both required. The email always goes, and the SMS goes too, to a mobile in any country (owner, 24 Dec 2026: "Gift card, send the email and SMS to every number", ending the 23 Dec stopgap that kept the SMS to Indian mobiles). The reminders go by email, and by SMS to the holder's account mobile, in India or abroad. The SMS carries the card's link, never its code. An SMS goes only once its template has an MSG91 ID in Settings › Notifications; without one the card goes by email only (see [Issuing and sending](#issuing-and-sending)).
 
 ## Codes

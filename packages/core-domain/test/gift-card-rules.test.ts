@@ -41,6 +41,7 @@ import {
 	refundsToGiftCard,
 	reminderDays,
 	reminderDue,
+	reminderRounds,
 	spendable,
 	spendableINR,
 	spreadDiscount,
@@ -454,12 +455,31 @@ describe('lapses and reminders', () => {
 
 	it('reminds a holder 30 and 7 days before, once each (picture gc-a2: 11 Dec and 3 Jan for 10 Jan)', () => {
 		expect(reminderDays('2027-01-10')).toEqual(['2026-12-11', '2027-01-03']);
-		expect(reminderDue(lot(), '2026-12-11')).toBe(30);
-		expect(reminderDue(lot({ reminded: [30] }), '2026-12-11')).toBeNull();
-		expect(reminderDue(lot(), '2027-01-03')).toBe(7);
-		expect(reminderDue(lot(), '2027-01-04')).toBeNull();
-		expect(reminderDue(lot({ customerId: null }), '2026-12-11')).toBeNull();
-		expect(reminderDue(lot({ leftINR: 0 }), '2026-12-11')).toBeNull();
+		expect(reminderDue(lot(), '2026-12-10', null)).toBeNull();
+		expect(reminderDue(lot(), '2026-12-11', null)).toBe(30);
+		expect(reminderDue(lot({ reminded: [30] }), '2026-12-11', null)).toBeNull();
+		expect(reminderDue(lot(), '2027-01-03', null)).toBe(7);
+		expect(reminderDue(lot({ customerId: null }), '2026-12-11', null)).toBeNull();
+		expect(reminderDue(lot({ leftINR: 0 }), '2026-12-11', null)).toBeNull();
+	});
+
+	it('still sends a reminder whose day was missed, until the next one or the last day', () => {
+		expect(reminderRounds('2026-12-11')).toEqual([
+			{ days: 30, from: '2026-12-19', to: '2027-01-10' },
+			{ days: 7, from: '2026-12-11', to: '2026-12-18' },
+		]);
+		expect(reminderDue(lot(), '2027-01-02', null)).toBe(30);
+		// From 7 days on, the 7-day one alone.
+		expect(reminderDue(lot(), '2027-01-04', null)).toBe(7);
+		expect(reminderDue(lot(), '2027-01-10', null)).toBe(7);
+		expect(reminderDue(lot(), '2027-01-11', null)).toBeNull();
+	});
+
+	it('skips a reminder whose day had passed when the money came to the account', () => {
+		// Added on 21 Dec, 20 days before the end; a refund's lot made then.
+		expect(reminderDue(lot(), '2026-12-22', '2026-12-21T05:00:00.000Z')).toBeNull();
+		expect(reminderDue(lot(), '2027-01-03', '2026-12-21T05:00:00.000Z')).toBe(7);
+		expect(reminderDue(lot({ addedOn: '2026-12-21' }), '2026-12-22', '2026-01-12T05:00:00.000Z')).toBeNull();
 	});
 });
 

@@ -164,7 +164,19 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 			lot({ id: 'lot_2', cardId: 'gc_2', customerId: 'cus_1', expiresOn: '2026-12-01', leftINR: 300 }),
 		);
 		expect((await repo.lapseDue('2026-12-07', 10)).map((l) => l.id)).toEqual(['lot_2']);
-		expect((await repo.remindable('2026-11-30', '2026-12-02', 10)).map((l) => l.id)).toEqual(['lot_2']);
+		const round = { days: 30, from: '2026-11-30', to: '2026-12-02' };
+		const due = async (today: string, after: { id: string; expiresOn: string } | null = null) =>
+			(await repo.remindable(round, today, 10, after)).map((l) => l.id);
+		expect(await due('2026-11-02')).toEqual(['lot_2']);
+		expect(await due('2026-11-02', { id: 'lot_1', expiresOn: '2026-12-01' })).toEqual(['lot_2']);
+		expect(await due('2026-11-02', { id: 'lot_2', expiresOn: '2026-12-01' })).toEqual([]);
+		// Tried and not sent today: tomorrow again. Sent: never again.
+		await repo.holdReminder('lot_2', { days: 30, on: '2026-11-02', reason: 'no_address' });
+		expect(await due('2026-11-02')).toEqual([]);
+		expect(await due('2026-11-03')).toEqual(['lot_2']);
+		await repo.markReminded('lot_2', 30);
+		expect(await due('2026-11-03')).toEqual([]);
+		expect(await repo.getLot('lot_2')).toMatchObject({ reminded: [30], reminderHeld: null });
 		expect(await repo.lapseLot('lot_2', '2026-12-01')).toBe(30_000);
 		expect(await repo.lapseLot('lot_2', '2026-12-01')).toBe(0);
 		expect((await repo.getLot('lot_2'))?.lapsedOn).toBe('2026-12-01');

@@ -1433,12 +1433,12 @@ describe('the round: issue, send, lapse, remind, bring chips up to date', () => 
 			expect.objectContaining({ id: card.id }),
 			expect.objectContaining({ expiresOn: '2027-01-10' }),
 			expect.objectContaining({ id: 'cus_1' }),
-			30,
+			{ round: 30, days: 30 },
 		);
 		expect((await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
-		// Not today's day; a stopped card; a holder the shop no longer knows; a lot of a card gone; no one to send.
+		// Before its day; a stopped card; a holder the shop no longer knows; a lot of a card gone; no one to send.
 		const quiet = await holding();
-		expect((await quiet.made.service.sweep(new Date('2026-12-12T00:00:00.000Z'))).reminded).toBe(0);
+		expect((await quiet.made.service.sweep(new Date('2026-12-10T00:00:00.000Z'))).reminded).toBe(0);
 		await quiet.made.store.saveCard({
 			...((await quiet.made.store.getCard(quiet.card.id)) as GiftCard),
 			blocked: { at: 'x', by: null, reason: 'r' },
@@ -1455,6 +1455,38 @@ describe('the round: issue, send, lapse, remind, bring chips up to date', () => 
 		await mute.store.insertCard({ ...(card as GiftCard), id: 'gc_m' }, { codeHash: 'hm', codeSealed: 's' });
 		await mute.store.insertLot(lot({ id: 'lot_m', cardId: 'gc_m', expiresOn: '2027-01-10' }));
 		expect((await mute.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+	});
+
+	it('sends a reminder whose day was missed, and says how many days are left', async () => {
+		const { made } = await holding();
+		// The round did not run on 11 Dec: the 30-day reminder goes on the 14th.
+		expect((await made.service.sweep(new Date('2026-12-14T00:00:00.000Z'))).reminded).toBe(1);
+		expect(made.notices.remind.mock.calls.at(-1)?.at(-1)).toEqual({ round: 30, days: 27 });
+		expect((await made.service.sweep(new Date('2026-12-15T00:00:00.000Z'))).reminded).toBe(0);
+		expect((await made.service.sweep(new Date('2027-01-05T00:00:00.000Z'))).reminded).toBe(1);
+		expect(made.notices.remind.mock.calls.at(-1)?.at(-1)).toEqual({ round: 7, days: 5 });
+	});
+
+	it('marks a reminder only when it went; one that could not go keeps why and is tried once a day', async () => {
+		const { made } = await holding();
+		const [first] = [...made.store.lots.values()];
+		made.notices.remind.mockResolvedValueOnce('switched_off');
+		expect((await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+		expect(first).toMatchObject({
+			reminded: [],
+			reminderHeld: { days: 30, on: '2026-12-11', reason: 'switched_off' },
+		});
+		await made.service.sweep(new Date('2026-12-11T06:00:00.000Z'));
+		expect(made.notices.remind).toHaveBeenCalledTimes(1);
+		expect((await made.service.sweep(new Date('2026-12-12T00:00:00.000Z'))).reminded).toBe(1);
+		expect(first).toMatchObject({ reminded: [30], reminderHeld: null });
+	});
+
+	it('reminds every lot due, however many there are', async () => {
+		const { made, card } = await holding();
+		for (let n = 0; n < 450; n += 1)
+			made.store.lots.set(`lot_${n}`, lot({ id: `lot_${n}`, cardId: card.id, expiresOn: '2027-01-10' }));
+		expect((await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(451);
 	});
 
 	it('issues cards for orders paid elsewhere and brings stale chips up to date; works without the issue query', async () => {

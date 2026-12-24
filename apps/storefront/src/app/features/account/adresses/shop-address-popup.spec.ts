@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -48,7 +49,7 @@ const customerWith = (address: ICustomerAddress): ICustomer => ({
 	addresses: [address],
 });
 
-const renderPopup = (saveAddress = vi.fn(() => of({}))) => {
+const renderPopup = (saveAddress = vi.fn(() => of({})), lang = 'en') => {
 	const close = vi.fn();
 	const loadUser = vi.fn();
 	TestBed.resetTestingModule();
@@ -57,6 +58,7 @@ const renderPopup = (saveAddress = vi.fn(() => of({}))) => {
 			{ provide: NgbActiveModal, useValue: { close } },
 			{ provide: CheckoutGateway, useValue: { saveAddress } },
 			{ provide: AccountStore, useValue: { loadUser } },
+			{ provide: TranslocoService, useValue: { getActiveLang: () => lang } },
 		],
 	});
 	TestBed.overrideComponent(ShopAddressPopup, { set: { imports: [], template: '' } });
@@ -158,9 +160,27 @@ describe('ShopAddressPopup', () => {
 		popup.address.set(ADDRESS);
 		popup.label.set('Home');
 		await popup.save();
-		expect(popup.error()).toBe(true);
+		expect(popup.refusal()).toEqual({ key: 'adr_not_saved' });
 		expect(popup.busy()).toBe(false);
 		expect(close).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['en', 'San Marino'],
+		['bn', 'সান মারিনো'],
+	])('names the country we don’t offer, in the page’s language (%s), until the next save', async (lang, country) => {
+		const issue = { path: 'countryCode', params: { country: 'San Marino', countryCode: 'SM' } };
+		const saveAddress = vi.fn(() => of({}));
+		saveAddress.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [issue] } } })));
+		const { popup, close } = renderPopup(saveAddress, lang);
+		popup.address.set(ADDRESS);
+		popup.label.set('Home');
+		await popup.save();
+		expect(popup.refusal()).toEqual({ key: 'country_not_offered', country });
+		expect(close).not.toHaveBeenCalled();
+		await popup.save();
+		expect(popup.refusal()).toBeNull();
+		expect(close).toHaveBeenCalledWith(true);
 	});
 });
 

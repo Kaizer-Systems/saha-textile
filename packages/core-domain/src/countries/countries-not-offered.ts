@@ -85,25 +85,25 @@ const numbersOf = (address: AddressCountries): { field: 'mobile' | 'altMobile'; 
 };
 
 /**
- * What an address may not say: a country we don't offer, or a number of one. What the address being changed already
- * says may stay (`saved`), so a customer whose country was listed later can still correct a street or a name; at the
- * checkouts nothing is saved, so nothing may stay.
+ * What an address may not say: a country we don't offer, or a number of one. That holds for a new address, for an
+ * address picked at a checkout and for a saved address that is edited: to save it, an offered country is picked. Only an
+ * order placed before its country was listed keeps what its address says (`kept`).
  */
 export function addressCountriesNotOffered(
 	address: AddressCountries,
-	saved: AddressCountries | null,
+	kept: AddressCountries | null,
 	listed: readonly NotOfferedCountry[],
 	phones: PhoneNumbersPort,
 ): AddressCountryRefusal[] {
 	const refusals: AddressCountryRefusal[] = [];
 	const country = listed.find((row) => isIn(address, row));
-	if (country && !(saved && isIn(saved, country))) refusals.push({ field: 'countryCode', country });
+	if (country && !(kept && isIn(kept, country))) refusals.push({ field: 'countryCode', country });
 
 	const ownerOf = (mobile: string) => countryNotOfferedOf(mobile, listed, phones);
-	const kept = new Set(saved ? numbersOf(saved).map(({ mobile }) => ownerOf(mobile)?.code) : []);
+	const owners = new Set(kept ? numbersOf(kept).map(({ mobile }) => ownerOf(mobile)?.code) : []);
 	for (const { field, mobile } of numbersOf(address)) {
 		const owner = ownerOf(mobile);
-		if (owner && !kept.has(owner.code)) refusals.push({ field, country: owner });
+		if (owner && !owners.has(owner.code)) refusals.push({ field, country: owner });
 	}
 	return refusals;
 }

@@ -4,7 +4,7 @@ wide: true
 description: The shop's sign-up, sign-in and recovery pages, the pages under My account, the wishlist and the compare list, with their routes, labels, data and limits.
 status: scaffolded
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: sign up register verify code otp sign in log in password forgot reset activate account verify email google facebook social sign-in methods step-up dashboard profile edit email phone saved address wallet gift cards offers notifications points bank details refund wishlist compare logout guard session
 source_of_truth:
     - apps/storefront/src/app/pages/auth
@@ -221,7 +221,7 @@ Buying a card (`/gift-cards`) and adding one from its emailed link (`/gift-cards
 
 ### Saved Address
 
-Each saved address is a card with **Edit** and **Remove**. **Add Address** and Edit open one popup (`ShopAddressPopup`): **Name this address** ("For example Home, Office, Mum's place."), the shop's address form with the country's own rules (the country sets the State list, the phone code and what the postal code is called), and **Make this my default address**, ticked for a first address. Edit opens filled from the saved address (`IUserAddress.saved`, the row as the server answered it), so only what is wrong needs typing: a second street line joins the street, the line under an Indian PIN code says which place that PIN is, and a State is filled from the PIN only where the address has none. **Save address** writes through the checked address-book routes; the country rules are in [Addresses and country data](../business-flows/addresses-and-geo-data.md#saved-addresses). The checkout offers the same addresses and can save a new one from its own form.
+Each saved address is a card with **Edit** and **Remove**. **Add Address** and Edit open one popup (`ShopAddressPopup`): **Name this address** ("For example Home, Office, Mum's place."), the shop's address form with the country's own rules (the country sets the State list, the phone code and what the postal code is called), and **Make this my default address**, ticked for a first address. Edit opens filled from the saved address (`IUserAddress.saved`, the row as the server answered it), so only what is wrong needs typing: a second street line joins the street, the line under an Indian PIN code says which place that PIN is, and a State is filled from the PIN only where the address has none. **Save address** writes through the checked address-book routes. An address saved in a country the shop doesn't offer opens with that country; it saves once an offered country and phone code are picked, and until then the popup says "We don't offer San Marino." The country rules are in [Addresses and country data](../business-flows/addresses-and-geo-data.md#saved-addresses). The checkout offers the same addresses and can save a new one from its own form.
 
 ### My Orders
 

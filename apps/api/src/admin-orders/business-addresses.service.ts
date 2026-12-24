@@ -28,9 +28,8 @@ export class BusinessAddressesService {
 
 	async replace(businessId: string, addressId: string, input: BusinessAddressWrite): Promise<Business> {
 		const business = await this.get(businessId);
-		const saved = business.addresses.find((row) => row.id === addressId);
-		if (!saved) throw new NotFoundException('Address not found');
-		const row = await this.row(addressId, input, saved);
+		if (!business.addresses.some((row) => row.id === addressId)) throw new NotFoundException('Address not found');
+		const row = await this.row(addressId, input);
 		return this.save(
 			business,
 			withDefault(
@@ -54,12 +53,8 @@ export class BusinessAddressesService {
 		return business;
 	}
 
-	private async row(
-		id: string,
-		input: BusinessAddressWrite,
-		saved: SavedAddressRow | null = null,
-	): Promise<SavedAddressRow> {
-		const checked = await this.addressBook.check(input, saved);
+	private async row(id: string, input: BusinessAddressWrite): Promise<SavedAddressRow> {
+		const checked = await this.addressBook.check(input);
 		return { ...checked, id, label: input.label, isDefault: input.isDefault } as SavedAddressRow;
 	}
 

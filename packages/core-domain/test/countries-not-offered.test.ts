@@ -121,7 +121,7 @@ describe('an address naming a country we don’t offer', () => {
 		expect(addressCountriesNotOffered({ country: 'India', phone: null }, null, listed, phones)).toEqual([]);
 	});
 
-	it('keeps the country and the number the saved address already has', () => {
+	it('keeps the country and the number an order’s address already has', () => {
 		expect(
 			addressCountriesNotOffered(
 				sanMarino,

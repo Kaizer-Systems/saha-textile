@@ -17,8 +17,8 @@ import { NOW, checkoutCopy, request, shopper } from './checkout-copy';
 
 /**
  * Every place a country or a mobile is taken, with San Marino on Settings › Countries we don't offer (owner, 24 Dec
- * 2026): the save is refused by the country's name before anything is written, and what was saved there earlier can
- * still be changed.
+ * 2026): the save is refused by the country's name before anything is written. A saved address there stays as it is and
+ * is saved again only with an offered country; any other record saved there earlier can still be changed.
  */
 const SAN_MARINO = {
 	code: 'SM',
@@ -85,19 +85,26 @@ const book = (addresses: object[] = []) => {
 };
 
 describe('addresses', () => {
-	it('refuses a new address there, and lets one saved there earlier be corrected', async () => {
+	it('refuses a new address there, and an edited one until an offered country is picked', async () => {
 		const empty = book();
 		await expect(empty.service.add('cus_1', typed('SM') as never)).rejects.toMatchObject(refused('countryCode'));
 		expect(empty.written).not.toHaveBeenCalled();
 
 		const saved = { ...typed('SM'), id: 'adr_1', country: 'SM' };
 		const { service, written } = book([saved]);
-		await service.replace('cus_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana' } as never);
-		await service.patch('cus_1', 'adr_1', { city: 'Serravalle' });
-		expect(written.mock.calls.map(([row]) => [row.countryCode, row.line1, row.city])).toEqual([
-			['SM', '2 Via Piana', 'San Marino'],
-			['SM', '1 Contrada Omagnano', 'Serravalle'],
-		]);
+		const street = { ...typed('SM'), line1: '2 Via Piana' };
+		await expect(service.replace('cus_1', 'adr_1', street as never)).rejects.toMatchObject(refused('countryCode'));
+		for (const change of [{ city: 'Serravalle' }, { isDefault: true }])
+			await expect(service.patch('cus_1', 'adr_1', change)).rejects.toMatchObject(refused('countryCode'));
+		expect(written).not.toHaveBeenCalled();
+		await service.replace('cus_1', 'adr_1', { ...street, countryCode: 'IT' } as never);
+		expect(written.mock.calls.map(([row]) => [row.countryCode, row.line1])).toEqual([['IT', '2 Via Piana']]);
+		// A number of a listed country is refused the same way, on its own box.
+		const number = book([{ ...typed('IT'), id: 'adr_3', country: 'IT', altMobile: MOBILE }]);
+		await expect(number.service.patch('cus_1', 'adr_3', { line1: '2 Via Piana' })).rejects.toMatchObject(
+			refused('altMobile'),
+		);
+		expect(number.written).not.toHaveBeenCalled();
 		// Moving another address there is new.
 		const home = book([{ ...typed('IT'), id: 'adr_2', country: 'IT' }]);
 		await expect(home.service.patch('cus_1', 'adr_2', { countryCode: 'SM' })).rejects.toMatchObject(
@@ -111,8 +118,11 @@ describe('addresses', () => {
 		const save = vi.fn(async (next: object) => next);
 		const service = new BusinessAddressesService({ findById: async () => business, save } as never, book().service);
 		await expect(service.add('biz_1', typed('SM') as never)).rejects.toMatchObject(refused('countryCode'));
+		await expect(
+			service.replace('biz_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana' } as never),
+		).rejects.toMatchObject(refused('countryCode'));
 		expect(save).not.toHaveBeenCalled();
-		await service.replace('biz_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana' } as never);
+		await service.replace('biz_1', 'adr_1', typed('IT') as never);
 		expect(save).toHaveBeenCalledTimes(1);
 	});
 

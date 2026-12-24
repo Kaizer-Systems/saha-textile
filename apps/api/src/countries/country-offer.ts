@@ -74,11 +74,11 @@ export class CountryOffer implements MobileCountryCheck {
 		if (country) throw notOffered([notOfferedIssue(country, path)]);
 	}
 
-	/** Refuses an address naming a listed country, keeping what the saved address already says. */
-	async refuseAddress(address: AddressCountries, saved: AddressCountries | null = null): Promise<void> {
+	/** Refuses an address naming a listed country; `kept` is what an order's address already says. */
+	async refuseAddress(address: AddressCountries, kept: AddressCountries | null = null): Promise<void> {
 		const refusals: AddressCountryRefusal[] = addressCountriesNotOffered(
 			address,
-			saved,
+			kept,
 			await this.listed(),
 			this.phones,
 		);

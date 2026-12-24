@@ -1662,8 +1662,8 @@ export class AdminOrdersService implements OnModuleInit {
 			);
 		}
 		// A number of a country listed after the order was placed may stay on its invoice address.
-		const saved = order.addresses.invoice?.address ?? order.addresses.billing;
-		const checked = await this.addressBook.check(input.address, saved);
+		const kept = order.addresses.invoice?.address ?? order.addresses.billing;
+		const checked = await this.addressBook.check(input.address, kept);
 		const at = now.toISOString();
 		const next: Order = {
 			...order,

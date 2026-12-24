@@ -39,7 +39,7 @@ export function addressRefusal(problems: ReadonlyArray<{ field: string; problem:
  * come from the country data, never from the form.
  *
  * A country on Settings › Countries we don't offer is refused, as is a number of one (owner, 24 Dec 2026). An address
- * saved there before it was listed can still be corrected: what it already says may stay.
+ * saved there before it was listed stays as it is; to save it again, an offered country is picked.
  */
 @Injectable()
 export class AddressBookService {
@@ -54,9 +54,12 @@ export class AddressBookService {
 		return this.countries.refuseAddress(address);
 	}
 
-	/** Checks a typed address; `saved` is the one it changes, whose country may stay even when it is no longer offered. */
-	async check(input: PostalAddressInput, saved: AddressCountries | null = null): Promise<CheckedPostalAddress> {
-		await this.countries.refuseAddress(input, saved);
+	/**
+	 * Checks a typed address. `kept` is the address an order already has: an order placed before its country was listed
+	 * keeps it. A saved address has no such right.
+	 */
+	async check(input: PostalAddressInput, kept: AddressCountries | null = null): Promise<CheckedPostalAddress> {
+		await this.countries.refuseAddress(input, kept);
 		const country = await this.geo.country(input.countryCode);
 		const pin =
 			input.countryCode === 'IN' && /^\d{6}$/.test(input.postalCode)
@@ -118,19 +121,12 @@ export class AddressBookService {
 				issues: whole.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
 			});
 		}
-		return this.write(customerId, row, whole.data);
+		return this.replace(customerId, addressId, whole.data);
 	}
 
 	/** Replaces every field of one saved address (an emptied field is cleared, not kept). */
 	async replace(customerId: string, addressId: string, input: SavedAddressWrite): Promise<Customer> {
-		const row = (await this.customers.findById(customerId))?.addresses.find((one) => one.id === addressId);
-		if (!row) throw new NotFoundException('Address not found');
-		return this.write(customerId, row, input);
-	}
-
-	private async write(customerId: string, saved: Address, input: SavedAddressWrite): Promise<Customer> {
-		const addressId = saved.id;
-		const checked = await this.check(input, saved);
+		const checked = await this.check(input);
 		const updated = await this.customers.replaceAddress(customerId, {
 			...checked,
 			id: addressId,

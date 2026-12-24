@@ -3,7 +3,7 @@ title: Addresses and country data
 description: How saved addresses are checked with each country's State list, phone code and postal code, where the country data comes from, and how it is refreshed.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/address-book.ts
     - packages/core-domain/src/orders/address-rules.ts
@@ -78,6 +78,8 @@ Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-s
 There is no customer id in the shop routes: the session names the account, so a caller cannot reach another customer's addresses.
 
 A `PATCH` (`SavedAddressPatch`) carries only the fields it changes, for example `{ "isDefault": true }` from the admin's **Default** button. The API lays them over the saved address and checks the whole result as `SavedAddressWrite`, then writes it as `PUT` does. A saved address with no country code, mobile or name is refused with the fields it lacks, and is corrected through the address form. Checkout checks a saved address again when it is used and refuses one the checks would not accept (`saved_address_incomplete`).
+
+An address in a [country we don't offer](../admin/countries-not-offered.md), or with a phone number of one, is refused with `country_not_offered` on every write, also when it was saved there earlier: `PATCH` and `PUT` need an offered country. The saved row stays as it is until then. Only an order placed before its country was listed keeps it, when staff correct its invoice address.
 
 A part an address doesn't have (a second line, a landmark, a State's name) is left out of the stored row, never kept as null, and `savedAddressOf` (`packages/adapters-db-mongo/src/mappers.ts`) leaves such a null out when it reads one. Only `altMobile` is stored as null: no second number.
 

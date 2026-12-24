@@ -4,7 +4,7 @@ wide: true
 description: The list of countries left out of every country and phone-code list of the shop and the admin, how staff change it, what the API refuses, and what stays as it is for customers already in one.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/countries-not-offered.ts
     - packages/core-domain/src/countries
@@ -74,7 +74,7 @@ The dropdowns are a convenience; the API checks every write. A listed country, o
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Profile: a new mobile number                                           | The number's country                                                      |
 | Add customer, and a customer's new mobile number                       | The number's country, unless the customer's saved number is there already |
-| Saved addresses of customers and businesses, in the shop and the admin | The country and both numbers, unless the saved address has them already   |
+| Saved addresses of customers and businesses, in the shop and the admin | The country and both numbers, also when an address saved there is edited  |
 | Shop checkout, and an order made in the admin                          | Every address, a saved one included                                       |
 | An order's invoice address, changed on the order                       | The country and both numbers, unless the order's address has them already |
 | Gift card recipient                                                    | The number's country                                                      |
@@ -86,7 +86,8 @@ A number is matched by its own digits where countries share a code: a +7 number 
 
 Listing a country changes no saved record.
 
-- An address, account, supplier or order there opens as before, shows its country, and still saves its other fields.
+- A saved address, account, supplier or order there opens as before and shows its country.
+- An account, supplier or business there still saves its other fields. To save an edited address, or to make it the default, an offered country and phone code are picked; until then it stays as it is.
 - Its orders still get their invoice, refund and emails.
 - The customer still signs in and resets a password: both pages list every phone code, because a code left out there would lock that customer out.
 - An SMS to a number there is not sent. The message log says "country not offered", and the email of the same message still goes. See [Notifications](../backend/notifications.md).

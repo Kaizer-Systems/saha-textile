@@ -285,8 +285,8 @@ export const PaymentMethodsView = z.object({
 });
 export type PaymentMethodsView = z.infer<typeof PaymentMethodsView>;
 
-/** F5: a card machine provider or a courier whose payout file is imported, with its machines and its bank today. */
-export const PaymentProvidersQuery = z.object({ kind: z.enum(['card', 'cashOnDelivery']) });
+/** F5: a gateway, card machine provider or courier whose payout file is imported, with its machines and its bank today. */
+export const PaymentProvidersQuery = z.object({ kind: z.enum(['gateway', 'card', 'cashOnDelivery']) });
 export type PaymentProvidersQuery = z.infer<typeof PaymentProvidersQuery>;
 
 export const PaymentProvider = z.object({
@@ -294,6 +294,8 @@ export const PaymentProvider = z.object({
 	/** Its path below the method ("Pine Labs", or "Pine Labs › Plutus 2" for a machine with its own bank). */
 	path: z.array(z.string()),
 	merchantId: z.string().nullable(),
+	/** An online gateway's own id; left out for a provider that isn't one. */
+	gateway: PaymentGatewayId.nullable().optional(),
 	/** The bank its payouts reach today (its own or a level above's); null while none is chosen. */
 	bankAccountId: Id.nullable(),
 	machines: z.array(z.object({ id: Id, name: z.string(), terminalId: z.string().nullable() })),

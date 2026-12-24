@@ -112,14 +112,16 @@ describe('the payout’s provider, picked from Payment methods', () => {
 		expect(page.methodRowId()).toBe('');
 	});
 
-	it('offers a courier’s providers, none for a gateway, and keeps the typed name and store when none is set up', async () => {
+	it('offers a courier’s providers and a gateway’s, and keeps the typed name and store when none is set up', async () => {
 		const { fixture, page, methods } = mount({ card: [] });
 		page.setKind('cod');
 		await settle(fixture);
 		expect(methods.providers).toHaveBeenCalledWith('cashOnDelivery');
 		expect(page.providers()).toEqual([]);
 		page.setKind('gateway');
-		expect(page.providers()).toEqual([]);
+		await settle(fixture);
+		expect(methods.providers).toHaveBeenCalledWith('gateway');
+		expect([page.providers(), page.typesName(), page.provider()]).toEqual([[], true, 'CCAvenue']);
 		expect(page.fields()).not.toContain('terminalId');
 		page.setKind('card_machine');
 		await settle(fixture);

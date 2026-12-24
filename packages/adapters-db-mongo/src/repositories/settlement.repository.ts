@@ -1,5 +1,10 @@
 import { FeeInvoice, Settlement, type SettlementKind, type SettlementListQuery } from '@saha-textile/contracts';
-import type { SettlementRepository, TransactionContext } from '@saha-textile/core-domain';
+import {
+	PayoutHeldError,
+	payoutHolds,
+	type SettlementRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 
 import { FeeInvoiceModel, SettlementModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
@@ -18,7 +23,14 @@ const feeInvoiceOf = (doc: AggregateDoc) => {
 export class MongoSettlementRepository implements SettlementRepository {
 	async insert(settlement: Settlement, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = settlement;
-		await SettlementModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		try {
+			await SettlementModel.create([{ _id: id, ...rest, holds: payoutHolds(settlement) }], {
+				session: sessionFrom(context),
+			});
+		} catch (error) {
+			if ((error as { code?: number }).code === 11000) throw new PayoutHeldError({ cause: error });
+			throw error;
+		}
 	}
 
 	async get(id: string): Promise<Settlement | null> {
@@ -53,14 +65,21 @@ export class MongoSettlementRepository implements SettlementRepository {
 		return { items: docs.map(withId), total, counts, differences };
 	}
 
-	async payoutReferencesIn(kind: SettlementKind, provider: string, references: readonly string[]) {
+	async payoutsHolding(holds: readonly string[], context?: TransactionContext) {
+		const asked = new Set(holds);
 		const docs = await SettlementModel.find(
-			{ kind, provider, payoutReference: { $in: [...references] } },
-			{ payoutReference: 1 },
+			{ holds: { $in: [...holds] } },
+			{ provider: 1, date: 1, holds: 1 },
+			{ session: sessionFrom(context) },
 		)
-			.lean<Array<{ payoutReference: string }>>()
+			.lean<{ _id: string; provider: string; date: string; holds: string[] }[]>()
 			.exec();
-		return new Set(docs.map((d) => d.payoutReference));
+		return docs.map((doc) => ({
+			id: doc._id,
+			provider: doc.provider,
+			date: doc.date,
+			holds: doc.holds.filter((hold) => asked.has(hold)),
+		}));
 	}
 
 	async payoutsOf(paymentIds: readonly string[]) {

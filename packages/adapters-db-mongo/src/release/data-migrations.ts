@@ -59,6 +59,7 @@ import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade'
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
 import { listAdvancesReadWrongly } from '../migrations/advances-read-wrongly';
+import { givePayoutsTheirReferences } from '../migrations/payout-holds';
 import { listPlannedReversalsNotMade } from '../migrations/planned-reversals-to-check';
 import { listReverseChargeBillsToCheck } from '../migrations/reverse-charge-bills-to-check';
 import { listSavedAddressesToCorrect } from '../migrations/saved-addresses-to-correct';
@@ -675,6 +676,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Reverse charge (24 Dec 2026): on a few services the buyer pays the GST whoever supplies them (a goods transporter, an advocate). Such a bill from a supplier with a GSTIN shows no GST, and it could be entered only at 0%, so the GST we owe on it was never booked and never reached GSTR-3B. The bill form asks about such a line now, and posting books that GST with its self-invoice. This step names the bills already posted at 0% whose service is on the list on the bill’s date, and petty cash payments on such a head, for a person to check with the CA. It changes nothing: which services are on the list waits for the CA, and the month may be filed, so no bill, voucher, self-invoice or return is touched. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listReverseChargeBillsToCheck(),
+	},
+	{
+		id: '0104-payouts-known-by-gateway-and-bank',
+		description:
+			'Payouts (24 Dec 2026): a payout was known by the name typed for its provider, so one file imported as "CCAvenue" and again as "CC Avenue" was booked twice. A payout is known by its gateway or its provider’s row in Settings › Payment methods, and by the bank account it reached, each with its own reference, and one payout only may hold each. This step gives the payouts already saved theirs, the oldest first. One whose reference an older payout already holds is the same payout booked twice: it is named, for a person to check against the bank’s statement. Only the gateway, the row and the references are written: no payout’s money, day or rows, no voucher and no month changes. Safe to run twice: a payout that has its references is left alone',
+		half: 'expand',
+		up: () => givePayoutsTheirReferences(),
 	},
 	{
 		id: '0105-advances-read-wrongly',

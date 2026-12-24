@@ -21,6 +21,7 @@ import { PAYOUT_FIELDS, guessPayoutColumns, payoutRows, type PayoutColumns, type
 import { payoutDifference } from './payout-difference';
 
 import type {
+	PaymentProvidersQuery,
 	SettlementImportWrite,
 	SettlementKind,
 	SettlementPreview,
@@ -34,19 +35,13 @@ type PreviewPayout = SettlementPreview['payouts'][number];
 const TAKES_REFUNDS: ReadonlySet<SettlementKind> = new Set(['gateway', 'card_machine']);
 
 /** Revision 9 (F5): the Payment methods kind whose providers a payout kind comes from. */
-const PROVIDER_KIND: Partial<Record<SettlementKind, 'card' | 'cashOnDelivery'>> = {
+const PROVIDER_KIND: Record<SettlementKind, PaymentProvidersQuery['kind']> = {
+	gateway: 'gateway',
 	card_machine: 'card',
 	cod: 'cashOnDelivery',
 };
 
-/** The provider a kind starts with; any other can be typed (a card machine by its bank's name). */
-/** Revision 8 (E4): the gateway a provider's name stands for, as Settings › Payment method keys it. */
-const GATEWAY_IDS: Readonly<Record<string, 'ccavenue' | 'paypal' | 'razorpay'>> = {
-	ccavenue: 'ccavenue',
-	paypal: 'paypal',
-	razorpay: 'razorpay',
-};
-
+/** The provider a kind starts with, until one is picked; a provider with no row in Payment methods is typed. */
 const PROVIDERS: Record<SettlementKind, string> = {
 	gateway: 'CCAvenue',
 	cod: 'Shiprocket',
@@ -102,28 +97,35 @@ export class SettlementImportPopup {
 
 	readonly kind = signal<SettlementKind>('gateway');
 	readonly locationId = signal('');
-	/** Revision 9 (F5): the provider or courier picked from Settings › Payment methods. */
-	readonly methodRowId = signal('');
+	/**
+	 * The gateway, provider or courier picked from Settings › Payment methods, which is what a payout is known by; the
+	 * name is typed only for one that has no row there. A gateway's file starts at the first gateway.
+	 */
+	readonly pickedRow = signal<string | null>(null);
 	readonly providerList = injectQuery(() => {
 		const kind = PROVIDER_KIND[this.kind()];
 		return {
-			queryKey: PAYMENT_METHOD_KEYS.providers(kind ?? 'card'),
-			// Only fetched for a card machine's or a courier's file (enabled below).
-			queryFn: () => firstValueFrom(this.methods.providers(kind as 'card' | 'cashOnDelivery')),
-			enabled: !!kind,
+			queryKey: PAYMENT_METHOD_KEYS.providers(kind),
+			queryFn: () => firstValueFrom(this.methods.providers(kind)),
 		};
 	});
-	/** The providers to pick from; none (or a gateway file) keeps the typed name and the store. */
-	readonly providers = computed(() =>
-		PROVIDER_KIND[this.kind()] ? (this.providerList.data()?.providers ?? []) : [],
+	/** The providers to pick from; none keeps the typed name and the store. */
+	readonly providers = computed(() => this.providerList.data()?.providers ?? []);
+	readonly methodRowId = computed(
+		() => this.pickedRow() ?? (this.kind() === 'gateway' ? (this.providers()[0]?.id ?? '') : ''),
 	);
 	readonly providerPicked = computed(() => this.providers().find((p) => p.id === this.methodRowId()) ?? null);
-	readonly provider = signal(PROVIDERS.gateway);
+	readonly typedName = signal(PROVIDERS.gateway);
+	readonly provider = computed(() => this.providerPicked()?.path.join(' › ') ?? this.typedName());
+	/** The box for a name shows where there is no list, and for a gateway's file from a provider that is not on it. */
+	readonly typesName = computed(
+		() => !this.providers().length || (this.kind() === 'gateway' && !this.providerPicked()),
+	);
 	readonly bankAccountId = signal('');
 	private readonly routing = injectPaymentRoutingQuery();
-	/** Revision 8 (E4): the bank the named gateway pays into now, from Settings › Payment method. */
+	/** Revision 8 (E4): the bank the gateway picked pays into now, from Settings › Payment method. */
 	readonly gatewayBank = computed(() => {
-		const id = this.kind() === 'gateway' ? GATEWAY_IDS[this.provider().trim().toLowerCase()] : undefined;
+		const id = this.providerPicked()?.gateway;
 		const banks = id ? (this.routing.data()?.settings.paysInto[id] ?? []) : [];
 		return banks[banks.length - 1]?.bankAccountId ?? '';
 	});
@@ -133,8 +135,9 @@ export class SettlementImportPopup {
 	/** F5: a provider picked: its name goes on the payout, and its machines are matched by terminal ID. */
 	pickProvider(id: string): void {
 		const picked = this.providers().find((p) => p.id === id);
-		this.methodRowId.set(picked ? id : '');
-		if (picked) this.provider.set(picked.path.join(' › '));
+		this.pickedRow.set(picked ? id : '');
+		// Nothing picked on a gateway's file: another provider's, whose name is typed.
+		if (!picked) this.typedName.set(this.kind() === 'gateway' ? '' : PROVIDERS[this.kind()]);
 	}
 
 	/** F5's Machines column: how many batches of the payout each machine had. */
@@ -200,8 +203,8 @@ export class SettlementImportPopup {
 
 	setKind(kind: SettlementKind): void {
 		this.kind.set(kind);
-		this.methodRowId.set('');
-		this.provider.set(PROVIDERS[kind]);
+		this.pickedRow.set(null);
+		this.typedName.set(PROVIDERS[kind]);
 	}
 
 	/** Reads the CSV in the browser and guesses its columns and date format from its headings. */

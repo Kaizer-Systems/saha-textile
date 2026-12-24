@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Settlement, SettlementImportWrite, SettlementRowWrite } from '@saha-textile/contracts';
+import { PayoutHeldError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -159,10 +160,10 @@ function build(
 	}));
 	const inserted: Settlement[] = [];
 	const repo = {
-		payoutReferencesIn: vi.fn(
-			async (_kind: string, _provider: string, refs: string[]) =>
-				new Set(refs.filter((ref) => (options.already ?? []).includes(ref))),
-		),
+		payoutsHolding: vi.fn(async (holds: string[], _context?: unknown) => {
+			const held = holds.filter((hold) => (options.already ?? []).includes(hold.split('|').at(-1) as string));
+			return held.length ? [{ id: 'stl_old', provider: 'CC Avenue', date: '2026-11-20', holds: held }] : [];
+		}),
 		insert: vi.fn(async (entry: Settlement, _context?: unknown) => void inserted.push(entry)),
 		list: vi.fn(async (_query: unknown) => ({
 			items: options.settlements ?? [],
@@ -456,8 +457,8 @@ describe('matching a payout file’s rows to order payments (Q10)', () => {
 
 	it('looks up a provider it doesn’t know as a gateway, and a courier’s remittance, by order number only', async () => {
 		const { service, payments } = build();
-		const razorpay = await service.preview(write({ provider: 'Razorpay', rows: [row({ reference: 'ST-1' })] }));
-		expect(razorpay.payouts[0]?.rows[0]?.paymentId).toBe('pay_1');
+		const phonePe = await service.preview(write({ provider: 'PhonePe', rows: [row({ reference: 'ST-1' })] }));
+		expect(phonePe.payouts[0]?.rows[0]?.paymentId).toBe('pay_1');
 		const cod = await service.preview(
 			write({
 				kind: 'cod',
@@ -489,7 +490,17 @@ describe('the preview of a payout file (Q10)', () => {
 				],
 			}),
 		);
-		expect(repo.payoutReferencesIn).toHaveBeenCalledWith('gateway', 'CCAvenue', ['UTR_1', 'UTR_2']);
+		// Known by the gateway and by the bank account, never by the name typed.
+		expect(repo.payoutsHolding).toHaveBeenCalledWith([
+			'gateway|bank:bank_1|UTR_1',
+			'gateway|gateway:ccavenue|UTR_1',
+			'gateway|bank:bank_1|UTR_2',
+			'gateway|gateway:ccavenue|UTR_2',
+		]);
+		expect(preview.payouts.map((p) => p.importedAs)).toEqual([
+			undefined,
+			{ provider: 'CC Avenue', date: '2026-11-20' },
+		]);
 		expect(
 			preview.payouts.map((p) => [
 				p.payoutReference,
@@ -510,6 +521,27 @@ describe('the preview of a payout file (Q10)', () => {
 });
 
 describe('importing a payout file (Q10)', () => {
+	it('leaves out a payout another import saved meanwhile, and runs again when the database refuses it', async () => {
+		const { service, repo, post, inserted } = build();
+		// Free when checked, held by the time it is written.
+		repo.payoutsHolding.mockResolvedValueOnce([]);
+		repo.payoutsHolding.mockImplementationOnce(async (holds: string[]) => [
+			{ id: 'stl_other', provider: 'CCAvenue', date: '2026-11-22', holds },
+		]);
+		expect(await service.import(write(), poster, now)).toEqual({ saved: [], skipped: ['UTR_1'], unmatched: [] });
+		expect([post.mock.calls.length, inserted]).toEqual([0, []]);
+		// Two saved at the same moment: the second insert is refused, and the payout is then found held.
+		repo.insert.mockImplementationOnce(async () => {
+			repo.payoutsHolding.mockImplementationOnce(async (holds: string[]) => [
+				{ id: 'stl_other', provider: 'CCAvenue', date: '2026-11-22', holds },
+			]);
+			throw new PayoutHeldError();
+		});
+		expect((await service.import(write(), poster, now)).skipped).toEqual(['UTR_1']);
+		repo.insert.mockRejectedValueOnce(new Error('the database went away'));
+		await expect(service.import(write(), poster, now)).rejects.toThrow('the database went away');
+	});
+
 	it('refuses a bank account that doesn’t exist', async () => {
 		const { service } = build();
 		const refused = service.import(write({ bankAccountId: 'bank_9' }), poster, now);
@@ -583,7 +615,9 @@ describe('importing a payout file (Q10)', () => {
 				date: '2026-11-22',
 				narration: 'CCAvenue payout UTR_1',
 				source: { type: 'settlement', id: saved.id, number: 'UTR_1' },
-				idempotencyKey: 'settlement:gateway:CCAvenue:UTR_1',
+				idempotencyKey: `settlement:${saved.id}`,
+				late: 'automatic',
+				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { id: 'led_bank' }, debitPaise: 146_460, locationId: 'loc_bar' },
 					{ ledger: { role: 'gateway_charges' }, debitPaise: 3_000, locationId: 'loc_bar' },
@@ -622,7 +656,7 @@ describe('importing a payout file (Q10)', () => {
 		expect(result.saved[0]).toMatchObject({ kind: 'cod', matched: 1, voucherId: 'jv_1' });
 		expect(post.mock.calls[0]?.[0]).toMatchObject({
 			narration: 'Shiprocket payout UTR_1',
-			idempotencyKey: 'settlement:cod:Shiprocket:UTR_1',
+			idempotencyKey: `settlement:${result.saved[0]?.id}`,
 			lines: [
 				{ ledger: { id: 'led_bank' }, debitPaise: 100_000, locationId: 'loc_shop' },
 				{ ledger: { role: 'cod_receivable' }, creditPaise: 100_000, locationId: 'loc_shop' },
@@ -660,7 +694,7 @@ describe('importing a payout file (Q10)', () => {
 				.filter((l) => l.creditPaise)
 				.map((l) => l.ledger);
 		const unknown = build({ own: { id: 'led_cc_clearing' } });
-		await unknown.service.import(write({ provider: 'Razorpay' }), poster, now);
+		await unknown.service.import(write({ provider: 'PhonePe' }), poster, now);
 		expect(credited(unknown.post)).toEqual([{ role: 'gateway_clearing' }]);
 		const silent = build({ receipts: { 'receipt:pay_1': 'none' } });
 		await silent.service.import(write(), poster, now);
@@ -877,7 +911,7 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 		});
 		expect(post.mock.calls[0]?.[0]).toMatchObject({
 			narration: 'HDFC POS payout UTR_441',
-			idempotencyKey: 'settlement:card_machine:HDFC POS:UTR_441',
+			idempotencyKey: `settlement:${inserted[0]?.id}`,
 			lines: [
 				{ ledger: { id: 'led_bank' }, debitPaise: 1_817_255, locationId: 'loc_gar' },
 				{ ledger: { role: 'bank_charges' }, debitPaise: 27_750, locationId: 'loc_gar' },
@@ -1009,7 +1043,7 @@ describe('a card machine provider’s or a courier’s payout, picked from Payme
 			expect.objectContaining({ ledger: { id: 'led_pine' }, creditPaise: 1_200_000 }),
 			expect.objectContaining({ ledger: { role: 'upi_card_clearing' }, creditPaise: 650_000 }),
 		]);
-		expect(inserted[0]).toMatchObject({ methodRowId: 'pm_pine', provider: 'Pine Labs' });
+		expect(inserted[0]).toMatchObject({ methodRowId: 'pm_pine', provider: 'pm_pine', gateway: null });
 	});
 
 	it('posts a courier’s remittance against its own clearing, else where money lands', async () => {
@@ -1059,7 +1093,12 @@ describe('a provider’s charges by its State, its card types and its stores (br
 			placesBefore: [{ usedAt: { online: false, locationIds: ['loc_bar'] }, until: '2026-11-15' }],
 		}),
 		node('pm_gw', { kind: 'gateway' }),
-		node('pm_cca', { kind: 'gateway', parentId: 'pm_gw', name: { en: 'CCAvenue', bn: '' } }),
+		node('pm_cca', {
+			kind: 'gateway',
+			parentId: 'pm_gw',
+			gateway: 'ccavenue',
+			name: { en: 'CCAvenue', bn: '' },
+		}),
 	];
 	const LOCS = [
 		{
@@ -1105,7 +1144,7 @@ describe('a provider’s charges by its State, its card types and its stores (br
 		await gone.service.import(write(), undefined);
 		expect(lines(gone.post).map((l) => l.ledger)).toContainEqual({ role: 'input_igst' });
 		const unnamed = charged({ supplierId: 'sup_wb', chargesLedgerId: 'led_fees' });
-		await unnamed.service.import(write({ provider: 'Razorpay' }), undefined);
+		await unnamed.service.import(write({ provider: 'PhonePe' }), undefined);
 		expect(lines(unnamed.post).map((l) => l.ledger)).toContainEqual({ role: 'gateway_charges' });
 		// No supplier set to look up: the split stays as before, the ledger still the row's.
 		const noSuppliers = build({

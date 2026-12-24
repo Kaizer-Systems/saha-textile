@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
@@ -86,6 +87,20 @@ const LIST = {
 	],
 };
 const EMPTY = { items: [], total: 0, counts: {}, unsettled: [] };
+/** The providers a gateway's file can come from: the gateways' own rows, then a UPI provider. */
+const provider = (id: string, name: string, gateway?: string) => ({
+	id,
+	path: [name],
+	merchantId: null,
+	bankAccountId: null,
+	machines: [],
+	...(gateway ? { gateway } : {}),
+});
+const GATEWAYS = [
+	provider('pm_cca', 'CCAvenue', 'ccavenue'),
+	provider('pm_paypal', 'PayPal', 'paypal'),
+	provider('pm_phonepe', 'PhonePe'),
+];
 
 function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 	TestBed.resetTestingModule();
@@ -139,6 +154,10 @@ function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 						]),
 					),
 				},
+			},
+			{
+				provide: PaymentMethodsGateway,
+				useValue: { providers: (kind: string) => of({ providers: kind === 'gateway' ? GATEWAYS : [] }) },
 			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
@@ -433,16 +452,25 @@ describe('importing a payout file', () => {
 		await page.check();
 		expect(preview).not.toHaveBeenCalled();
 		page.bankAccountId.set('bank_1');
-		page.provider.set(' C ');
+		// The gateway is picked, so its name can't be written two ways; one that isn't on the list is typed.
+		expect([page.methodRowId(), page.provider(), page.typesName(), page.ready()]).toEqual([
+			'pm_cca',
+			'CCAvenue',
+			false,
+			true,
+		]);
+		page.pickProvider('');
+		fixture.detectChanges();
+		expect(element(fixture, '#stl_provider')).not.toBeNull();
 		expect(page.ready()).toBe(false);
-		page.provider.set('  CCAvenue  ');
+		page.typedName.set('  Cashfree  ');
 		expect(page.ready()).toBe(true);
 		fixture.detectChanges();
 		(element(fixture, '#stl_check') as HTMLButtonElement).click();
 		await settle(fixture);
 		expect(preview).toHaveBeenCalledWith({
 			kind: 'gateway',
-			provider: 'CCAvenue',
+			provider: 'Cashfree',
 			bankAccountId: 'bank_1',
 			fileName: 'ccavenue.csv',
 			rows: page.read().rows,
@@ -674,28 +702,33 @@ describe('payouts checked against what their payments should have brought (brief
 		const { fixture, page } = mount(SettlementImportPopup, {});
 		await settle(fixture);
 		expect(page.bankAccountId()).toBe('bank_9');
-		page.provider.set('PayPal');
+		page.pickProvider('pm_paypal');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('bank_7');
-		page.provider.set('Razorpay');
+		page.pickProvider('pm_phonepe');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('');
-		page.provider.set('CCAvenue');
+		page.pickProvider('pm_cca');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('bank_9');
 		page.bankAccountId.set('bank_1');
-		page.provider.set('PayPal');
+		page.pickProvider('pm_paypal');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('bank_1');
 	});
 
-	it('starts Paid into at no bank for a courier or a gateway it doesn’t know', async () => {
-		const { page } = mount(SettlementImportPopup, {});
+	it('starts Paid into at no bank for a courier, a UPI provider or a gateway that isn’t on the list', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
 		page.setKind('cod');
+		await settle(fixture);
 		expect(page.gatewayBank()).toBe('');
 		page.setKind('gateway');
-		page.provider.set('Razorpay');
-		expect(page.gatewayBank()).toBe('');
+		await settle(fixture);
+		expect(page.gatewayBank()).toBe('bank_9');
+		page.pickProvider('pm_phonepe');
+		expect([page.gatewayBank(), page.provider()]).toEqual(['', 'PhonePe']);
+		page.pickProvider('');
+		expect([page.gatewayBank(), page.provider()]).toEqual(['', '']);
 	});
 });
 

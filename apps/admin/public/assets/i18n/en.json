@@ -12733,6 +12733,7 @@
 	"stl_not_matched": "Not matched",
 	"stl_kind": "Payout from",
 	"stl_provider": "Gateway or courier",
+	"stl_other_provider": "Another provider: type its name",
 	"stl_bank": "Paid into",
 	"stl_file_help": "CSV from the gateway's, courier's or card machine's dashboard. An Excel file: save it as CSV first.",
 	"stl_field_payoutReference": "Payout reference (UTR)",

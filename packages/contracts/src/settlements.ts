@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { EnteredINR, Id, IsoDateTime } from './common';
+import { PaymentGatewayId } from './fx';
 import { DocumentUndone } from './ledger';
 import { IsoDate } from './purchasing';
 
@@ -45,7 +46,10 @@ export type SettlementRowWrite = z.infer<typeof SettlementRowWrite>;
 export const SettlementImportWrite = z
 	.object({
 		kind: SettlementKind,
-		/** Who paid out: the gateway or the courier, as named on the screen ("CCAvenue", "Shiprocket"). */
+		/**
+		 * Who paid out, as typed ("CCAvenue", "Shiprocket"): read only for a provider with no row in Settings › Payment
+		 * methods, because a name can be written in more ways than one (core `payoutPayer`).
+		 */
 		provider: z.string().trim().min(2).max(40),
 		bankAccountId: Id,
 		fileName: z.string().trim().max(200).default(''),
@@ -53,8 +57,8 @@ export const SettlementImportWrite = z
 		/** A card machine's store: whose counter card sales the payout clears. */
 		locationId: Id.nullable().default(null),
 		/**
-		 * Brief 26 revision 9 (F5): the provider or courier picked from Settings › Payment methods; a card machine's rows
-		 * are then matched to its machines by terminal ID, at whatever store they are.
+		 * Brief 26 revision 9 (F5): the gateway, provider or courier picked from Settings › Payment methods; a card
+		 * machine's rows are then matched to its machines by terminal ID, at whatever store they are.
 		 */
 		methodRowId: Id.nullable().optional(),
 	})
@@ -110,7 +114,10 @@ export type SettlementRow = z.infer<typeof SettlementRow>;
 export const Settlement = z.object({
 	id: Id,
 	kind: SettlementKind,
+	/** The provider's name on the day of the import, kept as issued: the gateway and the row below say who it is. */
 	provider: z.string(),
+	/** A gateway's payout: the gateway's own id (left out: not a gateway's, or a provider with no gateway here). */
+	gateway: PaymentGatewayId.nullable().optional(),
 	/** The payout's own reference (the bank UTR), which its statement line carries. */
 	payoutReference: z.string(),
 	date: IsoDate,
@@ -136,7 +143,7 @@ export const Settlement = z.object({
 	matched: z.number().int().nonnegative(),
 	/** A card machine's store. */
 	locationId: Id.nullable().default(null),
-	/** Revision 9 (F5): the provider or courier picked from Payment methods. */
+	/** Revision 9 (F5): the gateway's, provider's or courier's row in Payment methods. */
 	methodRowId: Id.nullable().optional(),
 	/** Revision 11 (K8), worked out when listed: the stores of its machines on the payout's day, by name. */
 	stores: z.array(z.string()).optional(),
@@ -166,7 +173,11 @@ export const SettlementPreview = z.object({
 			differencePaise: true,
 			differingRows: true,
 			matched: true,
-		}).extend({ already: z.boolean() }),
+		}).extend({
+			already: z.boolean(),
+			/** The payout of this reference that is in the books: the name and the day it was imported under. */
+			importedAs: z.object({ provider: z.string(), date: IsoDate }).nullable().optional(),
+		}),
 	),
 });
 export type SettlementPreview = z.infer<typeof SettlementPreview>;

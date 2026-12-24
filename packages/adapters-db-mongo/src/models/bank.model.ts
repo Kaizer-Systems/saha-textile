@@ -63,12 +63,33 @@ export const BankMatchRuleModel = reuse(
 	),
 );
 
-/** Q10: gateway payouts and courier COD remittances, each payout once per provider. */
+/**
+ * Q10: gateway payouts and courier COD remittances. `holds` is what a payout keeps for itself while it stands (core
+ * `payoutHolds`): its reference at its bank account, and from its gateway or provider's row, never by the provider's
+ * name. Written with the payout, by the repository, from the payout's own fields, which don't change afterwards.
+ */
 const SettlementSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, kind: String, provider: String, payoutReference: String },
+	{
+		_id: { type: String, required: true },
+		kind: String,
+		provider: String,
+		payoutReference: String,
+		gateway: String,
+		methodRowId: String,
+		bankAccountId: String,
+		holds: { type: [String], default: undefined },
+	},
 	{ ...loose, collection: COLLECTION_NAMES.Settlement },
 );
-SettlementSchema.index({ kind: 1, provider: 1, payoutReference: 1 }, { unique: true });
+/** One standing payout per reference held. */
+export const PAYOUT_HOLD_KEY = {
+	key: { holds: 1 },
+	partialFilterExpression: { holds: { $type: 'string' } },
+} as const;
+SettlementSchema.index(PAYOUT_HOLD_KEY.key, {
+	unique: true,
+	partialFilterExpression: PAYOUT_HOLD_KEY.partialFilterExpression,
+});
 SettlementSchema.index({ kind: 1, date: -1 });
 SettlementSchema.index({ 'rows.paymentId': 1 });
 export const SettlementModel = reuse('Settlement', SettlementSchema);

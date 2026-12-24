@@ -29,13 +29,13 @@ import {
 } from '@saha-textile/contracts';
 import {
 	billedGstRate,
-	chainOf,
 	defaultStockLocation,
 	feeAdjustmentPosting,
 	feeBankPosting,
 	gstRatesOn,
 	istDay,
 	methodOf,
+	payoutOfProvider,
 	receiptLanding,
 	type LedgerRef,
 	type LocationRepository,
@@ -100,18 +100,14 @@ export function monthDays(month: string): [string, string] {
 
 /**
  * H8: the payouts a provider's month booked: a card machine provider's or courier's by its row (or a row inside it), a
- * gateway's by its name.
+ * gateway's by the gateway its row stands for, whatever name was typed on the payout (core `payoutOfProvider`).
  */
 export function bookedFrom(
 	payouts: readonly Settlement[],
 	rows: readonly PaymentMethodNode[],
 	row: PaymentMethodNode,
 ): FeeInvoiceBooked {
-	const mine = payouts.filter((payout) =>
-		row.kind === 'gateway'
-			? payout.provider.trim().toLowerCase() === row.name.en.trim().toLowerCase()
-			: !!payout.methodRowId && chainOf(rows, payout.methodRowId).some((level) => level.id === row.id),
-	);
+	const mine = payouts.filter((payout) => payoutOfProvider(payout, rows, row));
 	return {
 		chargesPaise: mine.reduce((sum, payout) => sum + payout.chargesPaise, 0),
 		gstPaise: mine.reduce((sum, payout) => sum + payout.gstPaise, 0),

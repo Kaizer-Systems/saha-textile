@@ -86,7 +86,7 @@ You need `accounts.edit`, and you must work at the bank account's location and a
 1. Download the payout or settlement report from the provider's dashboard as CSV. Save an Excel file as CSV first.
 2. On Accounts › **Settlements**, press **Import payout file**.
 3. Choose **Payout from**: Gateway payouts, Courier COD or Card machine.
-4. Name the provider. For a card machine or a courier, **Which** lists the providers set up on Settings › Payment methods; picking one fills **Paid into**. For a store's own card machine with no provider set up, choose the **Store**.
+4. Pick the provider under **Which**: the gateways, card machine providers or couriers set up on Settings › Payment methods. Picking one fills **Paid into**; a gateway's file starts on the first gateway. A provider with no row there is named by **Another provider: type its name**. For a store's own card machine with no provider set up, choose the **Store**.
 5. Check **Paid into**, the bank account the payout reached. For a gateway it starts at the gateway's own bank.
 6. Choose the file. The columns are guessed from the headings; correct any that are wrong.
 7. Press **Next**. **Import payout file · Check** shows each payout with its rows matched.
@@ -140,7 +140,7 @@ The check lists each payout: the provider and UTR with its day, **Paid into** an
 | Refund, matching no refund made here (red)                 | The file cannot be imported           |
 | Card sales of 11 Nov / No card sales on 12 Nov: not posted | A card machine batch                  |
 
-**We expected** and **Difference** appear for a file whose payments said what they would cost. A payout imported before reads "Imported already: skipped".
+**We expected** and **Difference** appear for a file whose payments said what they would cost. A payout imported before reads "Imported already: skipped", with the provider's name and the day it was imported under when they differ from this file's.
 
 ### What Import does
 
@@ -152,7 +152,12 @@ For each payout not imported before, in its own transaction:
 
 The answer lists the payouts `saved`, those `skipped` as already imported, and the card machine payouts left `unmatched`. A card machine payout with a batch that has no card sales on its day is never posted; it is named after the import.
 
-Importing the same file twice posts nothing the second time: a payout is unique by kind, provider and UTR, and its voucher's key is `settlement:<kind>:<provider>:<UTR>`. Before the books are set up, a payout is saved without a voucher.
+Importing the same file twice posts nothing the second time, however its provider is named. A payout is known by its reference in two ways, and one payout only may hold each (`payoutHolds`, kept in `settlements.holds` under a unique index):
+
+- its reference **at the bank account it reached**, so the same transfer is not booked again under another provider;
+- its reference **from its gateway or its provider's row**, so the same payout is not booked again into another bank account.
+
+The provider's name is only what the screens show: "CCAvenue", "ccavenue" and "CC Avenue" are one gateway, and a row given another name is still the same row (`payoutPayer`). Two imports of one file at the same moment make each payout once: the second finds its references held and answers with the payout under `skipped`. The voucher and the payout are saved in one transaction. Before the books are set up, a payout is saved without a voucher.
 
 ## What a payout posts
 
@@ -262,7 +267,7 @@ The difference between the invoice's kept charges and what the payouts booked po
 
 The list covers every location's payouts and needs every location. A payout's own page follows its location. Preview and import need the person to work at the bank account's locations and at the `locationId` named ([the place guard](../backend/security-and-identity.md)). Saving and matching a fee invoice need every location.
 
-The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `bankAccountId`, `fileName`, up to 5,000 `rows`, and `locationId` or `methodRowId` for a card machine. Amounts are in paise.
+The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `bankAccountId`, `fileName`, up to 5,000 `rows`, `methodRowId` (the row picked under **Which**; without it a gateway is known by the name typed) and, for a card machine without one, `locationId`. Amounts are in paise.
 
 ### Refusals
 
@@ -290,15 +295,15 @@ The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `
 
 ## Collections
 
-| Collection    | Holds                                              | Kept unique by                        |
-| ------------- | -------------------------------------------------- | ------------------------------------- |
-| `settlements` | One payout with its rows, totals and voucher       | `kind`, `provider`, `payoutReference` |
-| `feeInvoices` | One provider's invoice for a month, with its lines | `methodRowId`, `month`                |
+| Collection    | Holds                                              | Kept unique by                     |
+| ------------- | -------------------------------------------------- | ---------------------------------- |
+| `settlements` | One payout with its rows, totals and voucher       | each reference in `holds`, by kind |
+| `feeInvoices` | One provider's invoice for a month, with its lines | `methodRowId`, `month`             |
 
 ## Extending
 
 - **A provider whose file uses other headings.** Add the words to `GUESSES` in `apps/admin/src/app/features/accounts/settlements/payout-columns.ts`. The person can always set a column by hand.
-- **A gateway matched by its own payment id.** Add it to `GATEWAYS` in `settlements.service.ts` and to the gateway clearings in `packages/core-domain/src/ledger/gateway-clearing.ts`.
+- **A gateway matched by its own payment id.** Add it to `GATEWAY_CLEARING` in `packages/core-domain/src/ledger/gateway-clearing.ts`, whose ids also say which gateway a typed name means (`gatewayNamed`).
 - **Another kind of payout.** Add it to `SettlementKind`, give `settlementRows` its lines, say what its rows pay in `PAID_OUT_BY`, and add its tab.
 
 ## Limitations

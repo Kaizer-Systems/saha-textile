@@ -2,8 +2,20 @@ import type { FeeInvoice, Settlement, SettlementKind, SettlementListQuery } from
 
 import type { TransactionContext } from './transaction-manager.port';
 
+/** Another payout holds one of these references: the same payout is in the books already (core `payoutHolds`). */
+export class PayoutHeldError extends Error {
+	constructor(options?: { cause?: unknown }) {
+		super('payout_held', options);
+		this.name = 'PayoutHeldError';
+	}
+}
+
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
 export interface SettlementRepository {
+	/**
+	 * Saves a payout with the references it holds (core `payoutHolds`), each kept by one payout only. Refused with
+	 * `PayoutHeldError` when a payout already holds one, so two imports of one file at once make one payout.
+	 */
 	insert(settlement: Settlement, context?: TransactionContext): Promise<void>;
 	get(id: string): Promise<Settlement | null>;
 	/**
@@ -20,8 +32,11 @@ export interface SettlementRepository {
 		/** Revision 8 (E4): the kind's payouts in the period that differ from what was expected. */
 		differences: number;
 	}>;
-	/** Which of these payout references of a provider are imported already. */
-	payoutReferencesIn(kind: SettlementKind, provider: string, references: readonly string[]): Promise<Set<string>>;
+	/** The payouts that hold any of these references (core `payoutHolds`), each with the holds it was found by. */
+	payoutsHolding(
+		holds: readonly string[],
+		context?: TransactionContext,
+	): Promise<{ id: string; provider: string; date: string; holds: string[] }[]>;
 	/** Which of these order payments some payout has paid. */
 	settledPaymentIds(paymentIds: readonly string[]): Promise<Set<string>>;
 	/**

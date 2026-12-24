@@ -1,6 +1,6 @@
 import { COLLECTION_NAMES } from './collection-names';
 import { ACCOUNT_STAFF_ID_KEY } from './models/admin-user.model';
-import { BOOKS_IMPORT_KEY } from './models/bank.model';
+import { BOOKS_IMPORT_KEY, PAYOUT_HOLD_KEY } from './models/bank.model';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
@@ -259,6 +259,14 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		collection: COLLECTION_NAMES.BooksImport,
 		key: BOOKS_IMPORT_KEY.key,
 		partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
+	},
+	{
+		// Two references per payout, each held once: at its bank account, and from its gateway or provider's row (core
+		// `payoutHolds`). A provider's name is in neither, so another spelling or a renamed row is still the same payout.
+		rule: 'one payout per reference at a bank account, and per reference of a gateway or provider’s row',
+		collection: COLLECTION_NAMES.Settlement,
+		key: PAYOUT_HOLD_KEY.key,
+		partialFilterExpression: PAYOUT_HOLD_KEY.partialFilterExpression,
 	},
 	{ rule: 'one payroll run per month', collection: COLLECTION_NAMES.PayrollRun, key: { month: 1 } },
 	{

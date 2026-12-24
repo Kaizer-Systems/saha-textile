@@ -140,12 +140,13 @@ describe('a month and what its payouts booked', () => {
 		expect(monthDays('2028-02')).toEqual(['2028-02-01', '2028-02-29']);
 	});
 
-	it('adds up a provider’s payouts by its row (or a row inside it), and a gateway’s by its name', () => {
+	it('adds up a provider’s payouts by its row (or a row inside it), and a gateway’s by the gateway, however it was named', () => {
 		const payouts = [
 			payout('p1'),
 			payout('p2', { methodRowId: 'pm_pine' }),
 			payout('p3', { methodRowId: null }),
-			payout('p4', { provider: ' ccavenue ', methodRowId: undefined }),
+			payout('p4', { provider: 'CC Avenue', gateway: 'ccavenue', methodRowId: undefined }),
+			payout('p5', { provider: 'CCAvenue', gateway: null, methodRowId: undefined }),
 		];
 		const pine = ROWS[1] as PaymentMethodNode;
 		const cca = ROWS[6] as PaymentMethodNode;

@@ -85,7 +85,7 @@ A provider's row (a card machine provider, a courier, or a gateway's own row suc
 
 ## Payouts
 
-Settlements › Import payout file lists the card machine providers and couriers (`GET /admin/payment-methods/providers?kind=`): rows holding their own bank or rows inside, with their machines and the bank their payouts reach today. Picking one names the payout and fills Paid into. A card machine file's terminal ID column matches each batch to its machine at whatever store, and to that machine's card sales on the batch's day. Each batch clears its machine's own clearing; a courier's remittance clears the courier's.
+Settlements › Import payout file lists the gateways, card machine providers and couriers (`GET /admin/payment-methods/providers?kind=gateway|card|cashOnDelivery`): a gateway's own rows and the UPI providers paid out the same way, or rows holding their own bank or rows inside, with their machines and the bank their payouts reach today. Picking one names the payout and fills Paid into. A card machine file's terminal ID column matches each batch to its machine at whatever store, and to that machine's card sales on the batch's day. Each batch clears its machine's own clearing; a courier's remittance clears the courier's.
 
 ## In the books
 

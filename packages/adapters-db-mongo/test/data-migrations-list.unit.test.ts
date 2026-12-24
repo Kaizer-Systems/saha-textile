@@ -218,6 +218,9 @@ vi.mock('../src/migrations/planned-reversals-to-check', () => ({
 vi.mock('../src/migrations/books-start-with-import', () => ({
 	compareBooksStartWithImport: step('compareBooksStartWithImport'),
 }));
+vi.mock('../src/migrations/payout-holds', () => ({
+	givePayoutsTheirReferences: step('givePayoutsTheirReferences'),
+}));
 vi.mock('../src/migrations/advances-read-wrongly', () => ({
 	listAdvancesReadWrongly: step('listAdvancesReadWrongly'),
 }));
@@ -311,6 +314,7 @@ describe('the release data migrations list', () => {
 			'listBillsToCheck',
 			'listPlannedReversalsNotMade',
 			'listReverseChargeBillsToCheck',
+			'givePayoutsTheirReferences',
 			'listAdvancesReadWrongly',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);

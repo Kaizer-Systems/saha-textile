@@ -14,6 +14,7 @@ import {
 	type PaymentChoices,
 	type PaymentChoicesQuery,
 	type PaymentProviders,
+	type PaymentProvidersQuery,
 	type PaymentMethodBankWrite,
 	type PaymentMethodEdit,
 	type PaymentMethodFeesWrite,
@@ -39,6 +40,7 @@ import {
 	methodOf,
 	methodWriteRefusal,
 	paymentChoices,
+	gatewayPayers,
 	payoutProviders,
 	pickedInstrument,
 	pickRefusal,
@@ -425,15 +427,20 @@ export class PaymentMethodsService {
 		};
 	}
 
-	/** F5: the card machine providers or couriers a payout file comes from, with their machines and bank today. */
-	async providers(kind: 'card' | 'cashOnDelivery', now = new Date()): Promise<PaymentProviders> {
+	/**
+	 * F5: the gateways, card machine providers or couriers a payout file comes from, with their machines and bank today.
+	 * A gateway's file also comes from a UPI provider, whose money waits and is paid out the same way.
+	 */
+	async providers(kind: PaymentProvidersQuery['kind'], now = new Date()): Promise<PaymentProviders> {
 		const rows = await this.rows(undefined, now);
 		const day = istDay(now);
+		const found = kind === 'gateway' ? gatewayPayers(rows) : payoutProviders(rows, kind);
 		return {
-			providers: payoutProviders(rows, kind).map(({ row, path, machines }) => ({
+			providers: found.map(({ row, path, machines }) => ({
 				id: row.id,
 				path,
 				merchantId: row.merchantId,
+				...(row.gateway ? { gateway: row.gateway } : {}),
 				bankAccountId: bankOn(rows, row.id, day),
 				machines: machines.map((machine) => ({
 					id: machine.id,

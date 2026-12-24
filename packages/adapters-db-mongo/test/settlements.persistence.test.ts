@@ -1,9 +1,12 @@
 import type { OrderPayment, Settlement } from '@saha-textile/contracts';
+import { PayoutHeldError } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { givePayoutsTheirReferences } from '../src/migrations/payout-holds';
 import { SettlementModel } from '../src/models/bank.model';
 import { PaymentModel } from '../src/models/orders-build.model';
+import { PaymentMethodModel } from '../src/models/payment-method.model';
 import { MongoOrderPaymentRepository } from '../src/repositories/orders-build.repository';
 import { MongoSettlementRepository } from '../src/repositories/settlement.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
@@ -84,15 +87,19 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		await disconnectMongo();
 	});
 
-	it('keeps each payout once per provider, lists them by kind and period, and says which payments are paid', async () => {
+	it('keeps each payout once, by its bank account and its provider, lists them by kind and period, and says which payments are paid', async () => {
 		await tx.withTransaction(async (context) => {
-			await repo.insert(settlement('s1'), context);
+			await repo.insert(settlement('s1', { gateway: 'ccavenue' }), context);
 			await repo.insert(settlement('s2', { date: '2026-11-18', rows: [] }), context);
 		});
 		await repo.insert(settlement('s3', { kind: 'cod', provider: 'Shiprocket', rows: [] }));
-		await expect(repo.insert(settlement('s4', { payoutReference: 'UTR_s1' }))).rejects.toMatchObject({
-			code: 11000,
-		});
+		// The same transfer under another provider, and the same gateway's payout into another bank account.
+		for (const over of [{ provider: 'PhonePe' }, { gateway: 'ccavenue' as const, bankAccountId: 'bank_2' }])
+			await expect(repo.insert(settlement('s4', { payoutReference: 'utr_S1', ...over }))).rejects.toBeInstanceOf(
+				PayoutHeldError,
+			);
+		// Any other trouble is not read as "imported already".
+		await expect(repo.insert(settlement(undefined as never))).rejects.toThrow('_id');
 		expect((await repo.get('s1'))?.netPaise).toBe(98);
 		expect(await repo.get('nope')).toBeNull();
 		const page = await repo.list({
@@ -109,8 +116,10 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 			{ gateway: 2, cod: 1, card_machine: 0 },
 			0,
 		]);
-		expect([...(await repo.payoutReferencesIn('gateway', 'CCAvenue', ['UTR_s1', 'UTR_x']))]).toEqual(['UTR_s1']);
-		expect([...(await repo.payoutReferencesIn('cod', 'CCAvenue', ['UTR_s1']))]).toEqual([]);
+		const hold = 'gateway|bank:bank_1|UTR_S1';
+		expect(await repo.payoutsHolding([hold, 'gateway|bank:bank_1|UTR_X', 'cod|bank:bank_1|UTR_S1'])).toEqual([
+			{ id: 's1', provider: 'CCAvenue', date: '2026-11-22', holds: [hold] },
+		]);
 		expect([...(await repo.settledPaymentIds(['pay_1', 'pay_2']))]).toEqual(['pay_1']);
 	});
 
@@ -159,6 +168,57 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		expect([kept?.refundPaise, kept?.rows[1]?.refundDocument?.number]).toEqual([48_000, 'RF/26-27/000014']);
 		expect([...(await repo.refundDocumentsTaken(['rf_14', 'cn_2']))]).toEqual(['rf_14']);
 		expect([...(await repo.refundDocumentsTaken([]))]).toEqual([]);
+	});
+
+	it('gives payouts saved before their references, and names one booked twice for a person (release step 0104)', async () => {
+		await SettlementModel.deleteMany({});
+		await PaymentMethodModel.deleteMany({ _id: /^stl_pm_/ });
+		await PaymentMethodModel.collection.insertMany([
+			{ _id: 'stl_pm_gw', parentId: null, name: { en: 'Gateways', bn: '' }, gateway: null },
+			{ _id: 'stl_pm_cca', parentId: 'stl_pm_gw', name: { en: 'CCAvenue', bn: '' }, gateway: 'ccavenue' },
+		] as never[]);
+		const saved = (id: string, over: Partial<Settlement>) => {
+			const { id: _id, ...rest } = settlement(id, over);
+			return { _id: id, ...rest };
+		};
+		await SettlementModel.collection.insertMany([
+			saved('m2', { provider: 'CC Avenue', payoutReference: 'UTR_1', createdAt: '2026-12-02T06:00:00.000Z' }),
+			saved('m1', { provider: 'ccavenue', payoutReference: 'UTR_1', createdAt: '2026-12-01T06:00:00.000Z' }),
+			saved('m3', { kind: 'card_machine', provider: 'Pine Labs', payoutReference: 'P1', methodRowId: 'pm_pine' }),
+			saved('m4', { kind: 'cod', provider: 'Shiprocket', payoutReference: 'P1' }),
+		] as never[]);
+		const twice =
+			'UTR_1 of 2026-11-22, imported as "CC Avenue", ₹0.98). No money or voucher was changed';
+		const first = await givePayoutsTheirReferences();
+		expect(first).toContain('payouts: 3 given their references; 1 is a payout an older import already booked');
+		expect(first).toContain(twice);
+		const kept = await SettlementModel.find({}, { gateway: 1, methodRowId: 1, holds: 1, provider: 1 })
+			.sort({ _id: 1 })
+			.lean<Record<string, unknown>[]>();
+		expect(kept).toEqual([
+			{
+				_id: 'm1',
+				provider: 'ccavenue',
+				gateway: 'ccavenue',
+				methodRowId: 'stl_pm_cca',
+				holds: ['gateway|bank:bank_1|UTR_1', 'gateway|gateway:ccavenue|UTR_1'],
+			},
+			{ _id: 'm2', provider: 'CC Avenue' },
+			{
+				_id: 'm3',
+				provider: 'Pine Labs',
+				gateway: null,
+				methodRowId: 'pm_pine',
+				holds: ['card_machine|bank:bank_1|P1', 'card_machine|row:pm_pine|P1'],
+			},
+			{ _id: 'm4', provider: 'Shiprocket', gateway: null, holds: ['cod|bank:bank_1|P1'] },
+		]);
+		// Run again: the three are left as they are, and the one booked twice is named again.
+		const again = await givePayoutsTheirReferences();
+		expect(again).toContain('payouts: 0 given their references; 1 is');
+		await SettlementModel.deleteOne({ _id: 'm2' });
+		expect(await givePayoutsTheirReferences()).toBe('payouts: every one has its references');
+		await PaymentMethodModel.deleteMany({ _id: /^stl_pm_/ });
 	});
 
 	it('lists gateway payments that came in between two days', async () => {

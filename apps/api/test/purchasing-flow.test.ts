@@ -913,6 +913,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				lines: [{ entryLineId: red.lineId, quantity: 3 }],
 				holdId: null,
 				locationId: null,
+				acceptedCheckReturnIds: [],
 			};
 			expect(await refusalCode(returns.create(write, OWNER))).toBe('return_capped');
 			const draft = await returns.create({ ...write, lines: [{ entryLineId: red.lineId, quantity: 2 }] }, OWNER);

@@ -57,7 +57,8 @@ const ownPosting = (
  * - creditNoteRefund: Reverse this refund (returns/returns.service.ts undoRefund)
  * - giftCard: the sale undone (gift-cards/gift-cards.service.ts undoSale)
  * - purchaseEntry: void (purchasing/purchase-entries.service.ts void)
- * - purchaseReturn: cancelled while sent with nothing settled (purchasing/purchase-return-undo.service.ts); a
+ * - purchaseReturn: cancelled while sent with nothing settled (purchasing/purchase-return-undo.service.ts); what the
+ *   goods check kept out, written off, by Undo the write-off (purchasing/purchase-return-write-off.service.ts); a
  *   settlement's refund entry has no undo, so it stays the voucher page's (see `postedByDocument`)
  * - supplierPayment: reverse (purchasing/purchase-entries.service.ts reversePayment)
  * - expenseBill: cancel (expense-bills/expense-bills.ts cancel)
@@ -70,7 +71,8 @@ const ownPosting = (
  * - selfInvoice, paymentVoucher: cancel (self-invoices/self-invoices.service.ts)
  * - stockAdjustment: reverse (purchasing/stock-adjustment-pages.ts); a count's own rows, and purchaseItcReversal (the
  *   input tax of a count booked to the closing year): Reverse this count (purchasing/stock-count-undo.service.ts);
- *   refused once the GST return holding its input tax is filed
+ *   refused once the GST return holding its input tax is filed. purchaseItcReversal is also the input tax of a return's
+ *   write-off, undone with it
  * - stockTransfer: cancelled in transit (transfers/transfers.service.ts undo)
  * - payroll: Undo posting, while the run is not paid and nothing stands on it (payroll/payroll.service.ts
  *   undoPosting): no later run, no statutory return of the month filed or paid, no challan for its salary TDS

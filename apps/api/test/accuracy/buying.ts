@@ -10,13 +10,14 @@ import {
 import { PurchaseEntriesService } from '../../src/purchasing/purchase-entries.service';
 import { key, owner, service } from './boot';
 
-/** One bill line as a test types it; `good` pieces pass the goods check and the rest are refused as damaged. */
+/** One bill line as a test types it; `good` pieces pass the goods check, `missing` never came, the rest are damaged. */
 export interface Bought {
 	variantId: string;
 	quantity: number;
 	unitPriceINR: number;
 	gstRatePct?: number;
 	good?: number;
+	missing?: number;
 }
 
 /**
@@ -34,7 +35,7 @@ export async function buy(
 		billDate: bill.date,
 		goodsReceivedOn: bill.date,
 		locationId: bill.locationId,
-		lines: bill.lines.map(({ good: _good, ...line }) => ({ gstRatePct: 5, ...line })),
+		lines: bill.lines.map(({ good: _good, missing: _missing, ...line }) => ({ gstRatePct: 5, ...line })),
 	};
 	const typed = await entries.create(PurchaseEntryWrite.parse(write), owner);
 	// The total printed on the paper is what the lines come to.
@@ -52,13 +53,15 @@ export async function buy(
 		draft.id,
 		PurchaseGoodsCheck.parse({
 			lines: draft.lines.map((line, at) => {
-				const good = bill.lines[at]?.good ?? line.quantity;
+				const missing = bill.lines[at]?.missing ?? 0;
+				const good = bill.lines[at]?.good ?? line.quantity - missing;
+				const damaged = line.quantity - good - missing;
 				return {
 					lineId: line.lineId,
 					accepted: good,
-					damaged: line.quantity - good,
-					missing: 0,
-					damageReason: good < line.quantity ? 'damaged_on_arrival' : null,
+					damaged,
+					missing,
+					damageReason: damaged ? 'damaged_on_arrival' : null,
 				};
 			}),
 		}),

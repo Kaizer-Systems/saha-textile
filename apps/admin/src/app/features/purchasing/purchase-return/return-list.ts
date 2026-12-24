@@ -11,7 +11,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Table } from '@shared/ui/table/table';
 
-import { returnStatus, returnWhy, unitsText } from '../shared/purchasing-labels';
+import { returnNumberWords, returnStatus, returnWhy, unitsText } from '../shared/purchasing-labels';
 
 import type { PurchaseReturn, PurchaseReturnListQuery } from '@saha-textile/contracts';
 
@@ -38,7 +38,7 @@ export function toReturnRow(
 		id: ret.id,
 		number: ret.number
 			? `<h6 class="mb-0">${escapeHtml(ret.number)}</h6>`
-			: `<span class="text-muted">${escapeHtml(t(ret.kind === 'short_supply' ? 'pr_no_goods_to_send' : 'pr_number_on_sending'))}</span>`,
+			: `<span class="text-muted">${escapeHtml(t(returnNumberWords(ret)))}</span>`,
 		supplier: escapeHtml(ret.supplierName),
 		entry: escapeHtml(ret.purchaseEntryNumber ?? '—'),
 		why: escapeHtml(returnWhy(ret, t)),

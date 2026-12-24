@@ -1,4 +1,7 @@
-import type { MoneyLanding, PaymentMethod, PaymentMode } from '@saha-textile/contracts';
+import type { MoneyLanding, PaymentMethod, PaymentMode, PurchaseReturnReason } from '@saha-textile/contracts';
+
+import { reversesInputTax, stockAdjustmentPosting } from '../invoicing/stock-adjustment-rules';
+import { RETURN_REASON_AS_LOSS } from '../purchasing/kept-out-rules';
 
 /**
  * Receipts and purchases in the books (Postings and Convert brief P1, approved 24 Nov): the debits and credits of a
@@ -137,6 +140,42 @@ export function purchaseEntryPosting(totals: BillTotals): MoneyRow[] {
 /** A purchase return sent: the supplier owes back its total, against the stock and input tax. */
 export function purchaseReturnPosting(totals: BillTotals): MoneyRow[] {
 	return reversed(purchaseEntryPosting(totals));
+}
+
+/**
+ * What the goods check kept out and the supplier will neither take back nor give credit for: written off as a stock
+ * adjustment is. `stock`: its cost, out of Stock in hand into Stock loss. `tax`: the input tax claimed on it, taken back
+ * from the heads the bill charged (s.17(5)(h) for goods lost or destroyed; goods that never came give no credit either),
+ * empty when none was claimed, that tax being in the cost.
+ */
+export function keptOutWriteOffPosting(
+	totals: BillTotals,
+	itcClaimable: boolean,
+	reason: PurchaseReturnReason,
+): { valueINR: number; inputTaxINR: number; stock: MoneyRow[]; tax: MoneyRow[] } {
+	const cost = billTotals(totals, itcClaimable);
+	const heads = reversesInputTax('remove', null, RETURN_REASON_AS_LOSS[reason])
+		? [
+				{ role: 'input_cgst', paise: paise(cost.cgstINR) },
+				{ role: 'input_sgst', paise: paise(cost.sgstINR) },
+				{ role: 'input_igst', paise: paise(cost.igstINR) },
+			].filter((head) => head.paise > 0)
+		: [];
+	const taxPaise = heads.reduce((sum, head) => sum + head.paise, 0);
+	return {
+		valueINR: paise(cost.taxableINR) / 100,
+		inputTaxINR: taxPaise / 100,
+		stock: stockAdjustmentPosting('remove', cost.taxableINR).map(({ role, ...amounts }) => ({
+			ledger: { role },
+			...amounts,
+		})),
+		tax: taxPaise
+			? [
+					{ ledger: { role: 'stock_loss' }, debitPaise: taxPaise },
+					...heads.map((head) => ({ ledger: { role: head.role }, creditPaise: head.paise })),
+				]
+			: [],
+	};
 }
 
 /** The same rows with debits and credits swapped (a void, a reversal, a cancel). */

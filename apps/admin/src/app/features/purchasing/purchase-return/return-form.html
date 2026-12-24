@@ -9,6 +9,13 @@
 	>
 		{{ message }}
 	</div>
+	} @if (checked()) {
+	<div
+		class="alert alert-info"
+		role="alert"
+	>
+		{{ 'pr_checked_info' | transloco }}
+	</div>
 	}
 	<div class="theme-form theme-form-2 mega-form">
 		<div class="row">
@@ -51,7 +58,7 @@
 					<select
 						class="form-select"
 						id="pr_location"
-						[disabled]="places.fixed()"
+						[disabled]="places.fixed() || checked()"
 						[ngModel]="locationId()"
 						(ngModelChange)="setLocation($event)"
 					>
@@ -74,7 +81,7 @@
 						[ngModel]="reason()"
 						(ngModelChange)="setReason($event)"
 					>
-						@for (item of reasons; track item) {
+						@for (item of reasons(); track item) {
 						<option [value]="item">{{ 'pr_reason_' + item | transloco }}</option>
 						}
 					</select>
@@ -177,6 +184,7 @@
 							style="width: 90px"
 							[attr.aria-label]="'return_now' | transloco"
 							[class.is-invalid]="!!problems()[i]"
+							[readonly]="checked()"
 							[ngModel]="row.quantity"
 							(ngModelChange)="setQuantity(i, $event)"
 							(blur)="checkCap(i)"
@@ -188,6 +196,32 @@
 			</tbody>
 		</table>
 	</div>
+	@if (checkDrafts().length) {
+	<!-- Audit F-10: the goods check already made a return for the damaged pieces of these lines. -->
+	<div
+		class="alert alert-warning mt-3 mb-0"
+		role="alert"
+	>
+		{{ 'pr_check_draft_open' | transloco }} @for (id of checkDrafts(); track id) {
+		<a [routerLink]="['/purchase-returns', id]">{{ 'pr_check_draft_link' | transloco }}</a>
+		}
+		<div class="form-check mt-2">
+			<input
+				class="form-check-input"
+				type="checkbox"
+				id="pr_check_draft_seen"
+				[checked]="draftsSeen()"
+				(change)="seenDrafts.set(draftsSeen() ? [] : checkDrafts())"
+			/>
+			<label
+				class="form-check-label"
+				for="pr_check_draft_seen"
+			>
+				{{ 'pr_check_draft_seen' | transloco }}
+			</label>
+		</div>
+	</div>
+	}
 	<div class="row mt-3">
 		<div class="col-xl-7">
 			<div

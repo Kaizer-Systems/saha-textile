@@ -51,7 +51,7 @@ import {
 import { API_TAGS } from '../openapi-tags';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from './accounts-refusal';
-import { BooksPostingService, CAME_IN } from './books-posting';
+import { BooksPostingService, CAME_IN, keptOutWriteOffKeys } from './books-posting';
 import { LedgerService } from './ledger.service';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
@@ -191,6 +191,21 @@ export class BooksCatchUpService implements OnModuleInit {
 						post: (context, by) => this.books.supplierPaid(payment, entry, context, by),
 					});
 			for (const doc of await this.returns.forEntry(entry.id)) {
+				const written = doc.writeOff;
+				if (written)
+					waiting.push({
+						kind: 'purchaseReturns',
+						key: keptOutWriteOffKeys(doc.id, written.id)[0],
+						number: doc.number ?? entry.number,
+						date: written.on,
+						post: (context, by) =>
+							this.books.keptOutWrittenOff(
+								{ ...doc, writeOff: written },
+								entry.itcClaimable,
+								context,
+								by,
+							),
+					});
 				// B7-ED5: a cancelled return's entry, if it was ever posted, is reversed with it; never posted late.
 				if (doc.status === 'draft' || doc.status === 'cancelled') continue;
 				waiting.push({

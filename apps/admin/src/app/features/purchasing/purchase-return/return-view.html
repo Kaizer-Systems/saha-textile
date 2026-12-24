@@ -37,8 +37,7 @@
 				option
 				class="ms-2"
 			>
-				{{ current.number ?? ((current.kind === 'short_supply' ? 'pr_no_goods_to_send' : 'pr_number_on_sending')
-				| transloco) }}
+				{{ current.number ?? (returnNumberWords(current) | transloco) }}
 			</span>
 			<div
 				button
@@ -55,6 +54,7 @@
 					<i class="ri-pencil-line me-1"></i>
 					{{ 'edit' | transloco }}
 				</button>
+				@if (!keptOutAtCheck(current)) {
 				<button
 					*hasPermission="'purchase_return.create'"
 					[appActsAt]="current.locationId"
@@ -65,6 +65,7 @@
 					<i class="ri-delete-bin-line me-1"></i>
 					{{ 'delete_draft' | transloco }}
 				</button>
+				}
 				<button
 					*hasPermission="'purchase_return.send'"
 					[appActsAt]="current.locationId"
@@ -75,7 +76,7 @@
 					<i class="ri-truck-line me-1"></i>
 					{{ 'send_to_supplier' | transloco }}
 				</button>
-				} @else {
+				} @else { @if (current.number) {
 				<button
 					type="button"
 					class="btn btn-outline btn-sm"
@@ -84,7 +85,7 @@
 					<i class="ri-download-2-line me-1"></i>
 					{{ (current.paper === 'debitNote' ? 'debit_note_pdf' : 'purchase_return_note_pdf') | transloco }}
 				</button>
-				@if (current.challanNumber) {
+				} @if (current.challanNumber) {
 				<button
 					type="button"
 					class="btn btn-outline btn-sm"
@@ -106,7 +107,20 @@
 					<i class="ri-close-circle-line me-1"></i>
 					{{ 'pr_undo_cancel' | transloco }}
 				</button>
-				} }
+				} } @if (current.writeOff || canWriteOffKeptOut(current)) {
+				<!-- The other end of a return the goods check made: its cost written off, and that undone. -->
+				<button
+					*hasPermission="'purchase_return.settle'"
+					[appActsAt]="current.locationId"
+					type="button"
+					class="btn btn-outline btn-sm text-danger"
+					id="pr_off_open"
+					(click)="writeOff()"
+				>
+					<i class="ri-close-circle-line me-1"></i>
+					{{ (current.writeOff ? 'pr_off_undo' : 'pr_off_open') | transloco }}
+				</button>
+				}
 			</div>
 			<ul class="nav nav-tabs mb-3">
 				<li class="nav-item">
@@ -200,6 +214,15 @@
 				'pr_cancelled_stock_entry' | transloco: { pieces: back, number: c.voucherNumber } }} } @if (back &&
 				!c.voucherNumber) { {{ 'pr_cancelled_stock' | transloco: { pieces: back } }} } @if (!back &&
 				c.voucherNumber) { {{ 'pr_cancelled_entry' | transloco: { number: c.voucherNumber } }} }
+			</p>
+			} @if (current.writeOff; as off) {
+			<p
+				class="small text-danger mt-1 mb-0"
+				id="pr_written_off_line"
+			>
+				{{ 'pr_written_off_line' | transloco: { when: (off.at | shortDateTime), who: off.byName, reason:
+				inSentence(off.reason), value: (off.valueINR | rupees) } }} @if (off.voucherNumbers.length) { {{
+				'pr_written_off_entries' | transloco: { numbers: off.voucherNumbers.join(', ') } }} }
 			</p>
 			} } @else {
 			<div class="table-responsive datatable-wrapper border-table">

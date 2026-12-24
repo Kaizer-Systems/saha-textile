@@ -3,7 +3,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { settlementOpen } from '@saha-textile/core-domain/purchasing';
+import { canWriteOffKeptOut, keptOutAtCheck, settlementOpen } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -24,9 +24,10 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 
 import { ReturnSend } from './return-send';
 import { ReturnUndoPopup } from './return-undo-popup';
+import { ReturnWriteOffPopup } from './return-write-off-popup';
 import { SettlePopup } from './settle-popup';
 import { injectPurchasePlaces } from '../shared/purchase-places';
-import { returnStatus, returnWhy } from '../shared/purchasing-labels';
+import { returnNumberWords, returnStatus, returnWhy } from '../shared/purchasing-labels';
 
 import type { PurchaseReturn } from '@saha-textile/contracts';
 
@@ -37,9 +38,9 @@ export const RETURN_STEPS: ReadonlyArray<{ svg: string; label: string }> = [
 	{ svg: 'delivered', label: 'pr_status_settled' },
 ];
 
-/** B7-ED5: a cancelled return stays on the step it reached, Sent. */
-export const returnStep = (doc: Pick<PurchaseReturn, 'status'>): number =>
-	doc.status === 'draft' ? 0 : doc.status === 'settled' ? 2 : 1;
+/** B7-ED5: a cancelled return stays on the step it reached, Sent; one written off without being sent never left Draft. */
+export const returnStep = (doc: Pick<PurchaseReturn, 'status' | 'writeOff' | 'cancellation'>): number =>
+	doc.status === 'draft' || (doc.writeOff && !doc.cancellation) ? 0 : doc.status === 'settled' ? 2 : 1;
 
 /** A purchase return or claim (r04): sent, then settled, with its debit note and challan. */
 @Component({
@@ -96,6 +97,9 @@ export class ReturnView {
 
 	t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 	returnStatus = returnStatus;
+	returnNumberWords = returnNumberWords;
+	keptOutAtCheck = keptOutAtCheck;
+	canWriteOffKeptOut = canWriteOffKeptOut;
 	returnWhy = returnWhy;
 
 	private refresh(): void {
@@ -157,6 +161,18 @@ export class ReturnView {
 				number: saved.number ?? '',
 			}),
 		);
+		this.refresh();
+	}
+
+	/** "The supplier will not take them back" on a return the goods check made, or the undo of that. */
+	async writeOff(): Promise<void> {
+		const doc = this.doc();
+		if (!doc) return;
+		const popup = this.modals.open(ReturnWriteOffPopup, { centered: true, size: 'lg' });
+		await (popup.componentInstance as ReturnWriteOffPopup).start(doc);
+		const saved = (await popup.result.catch(() => null)) as PurchaseReturn | null;
+		if (!saved) return;
+		this.notifier.showSuccess(this.t(saved.writeOff ? 'pr_done_written_off' : 'pr_done_write_off_undone'));
 		this.refresh();
 	}
 

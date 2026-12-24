@@ -1178,6 +1178,27 @@ export const PurchaseReturn = z.object({
 		})
 		.nullable()
 		.optional(),
+	/**
+	 * What the goods check kept out, written off because the supplier will neither take it back nor give credit for it
+	 * (core `canWriteOffKeptOut`); `status` is then `cancelled`. `id` keys its entries, so a return written off again
+	 * after an undo posts new ones; undoing it clears this. The amounts, entry numbers and name are copies kept as on that
+	 * day on purpose, as a posted document keeps them.
+	 */
+	writeOff: z
+		.object({
+			id: Id,
+			on: IsoDate,
+			reason: z.string(),
+			at: IsoDateTime,
+			by: Id.nullable(),
+			byName: z.string().default(''),
+			/** Out of Stock in hand into Stock loss, and the input tax taken back with it. */
+			valueINR: PriceINR,
+			inputTaxINR: PriceINR,
+			voucherNumbers: z.array(z.string()),
+		})
+		.nullable()
+		.optional(),
 	holdId: Id.nullable(),
 	createdBy: Id.nullable(),
 	createdAt: IsoDateTime,
@@ -1186,6 +1207,25 @@ export const PurchaseReturn = z.object({
 	version: z.number().int(),
 });
 export type PurchaseReturn = z.infer<typeof PurchaseReturn>;
+
+/** "The supplier will not take them back", and its undo: each says why. */
+export const PurchaseReturnWriteOffWrite = z.object({
+	reason: z.string().trim().min(3).max(300),
+	version: z.number().int(),
+});
+export type PurchaseReturnWriteOffWrite = z.infer<typeof PurchaseReturnWriteOffWrite>;
+
+/** What writing off a goods check's return, or undoing that, changes today, and whether the books take it. */
+export const PurchaseReturnWriteOffChecks = z.object({
+	on: IsoDate,
+	booksOpen: z.boolean(),
+	valueINR: PriceINR,
+	inputTaxINR: PriceINR,
+	/** The entries an undo turns round; none before the write-off, or when the books weren't set up then. */
+	entries: z.array(z.string()),
+	allowed: z.boolean(),
+});
+export type PurchaseReturnWriteOffChecks = z.infer<typeof PurchaseReturnWriteOffChecks>;
 
 /**
  * B7-ED5: cancel a sent return with nothing settled. `never_left` is dated today; `came_back` the day the goods arrived
@@ -1234,6 +1274,11 @@ export const PurchaseReturnWrite = z.object({
 		.min(1)
 		.max(500),
 	holdId: Id.nullable().default(null),
+	/**
+	 * The goods check's own return drafts the person has seen: a "damaged on arrival" return typed by hand for a line that
+	 * one of them covers is refused until it names them, since it takes good pieces out of stock on top of those.
+	 */
+	acceptedCheckReturnIds: z.array(Id).max(10).default([]),
 	version: z.number().int().optional(),
 });
 export type PurchaseReturnWrite = z.infer<typeof PurchaseReturnWrite>;

@@ -32,7 +32,7 @@ import { claimedCredit } from '../shared/claimed-credit';
 import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
 import { injectPurchasePlaces } from '../shared/purchase-places';
-import { returnStatus, returnWhy } from '../shared/purchasing-labels';
+import { returnNumberWords, returnStatus, returnWhy } from '../shared/purchasing-labels';
 
 import type { PurchaseEntry, SupplierPayment } from '@saha-textile/contracts';
 
@@ -129,6 +129,7 @@ export class EntryView {
 		return monthLabel(day.slice(0, 7), this.transloco.getActiveLang());
 	}
 	returnStatus = returnStatus;
+	returnNumberWords = returnNumberWords;
 	returnWhy = returnWhy;
 
 	private refresh(): void {

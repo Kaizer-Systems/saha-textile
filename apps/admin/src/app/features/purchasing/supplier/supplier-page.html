@@ -242,8 +242,7 @@
 						<tr>
 							<td>
 								<a [routerLink]="['/purchase-returns', row.id]">
-									{{ row.number ?? ((row.kind === 'short_supply' ? 'pr_no_goods_to_send' :
-									'pr_number_on_sending') | transloco) }}
+									{{ row.number ?? (returnNumberWords(row) | transloco) }}
 								</a>
 							</td>
 							<td>{{ row.purchaseEntryNumber }}</td>

@@ -421,7 +421,7 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'purchase_return.send':
 		'Send on a purchase return (r04) and POST /admin/purchase-returns/:id/send: gives the debit note its number and takes the goods out of stock.',
 	'purchase_return.settle':
-		'Settle on a sent purchase return (r04) and POST /admin/purchase-returns/:id/settle: records the credit note, refund, later-bill deduction or write-off.',
+		'Settle on a sent purchase return (r04) and POST /admin/purchase-returns/:id/settle: records the credit note, refund, later-bill deduction or write-off. Also "The supplier will not take them back" and its undo on a return the goods check made (POST /admin/purchase-returns/:id/write-off).',
 	'stock.adjust':
 		'Adjust stock window from All stock, Stock history and the product Inventory tab (i04, f01) and POST /admin/stock/adjustments. Without stock.approve every write-off becomes a request (P2).',
 	'stock.cost':

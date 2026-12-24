@@ -24,6 +24,7 @@ import {
 	giftCardSalePosting,
 	giftCardSaleUndonePosting,
 	inputTaxReversalPosting,
+	keptOutWriteOffPosting,
 	firstOpenGstMonth,
 	istDay,
 	lapsedCreditKey,
@@ -98,6 +99,12 @@ type ReceiptOrder = Pick<Order, 'id' | 'orderNumber' | 'shipsFromLocationId'>;
 
 /** Payments whose money came in: a refunded one still did, and its refund voucher posts the way back. */
 export const CAME_IN: ReadonlySet<OrderPayment['state']> = new Set(['received', 'refunded', 'partRefunded']);
+
+/** The entries a return's write-off posts, one key each: its cost, and the input tax taken back. */
+export const keptOutWriteOffKeys = (returnId: string, writeOffId: string): [string, string] => {
+	const key = `purchaseReturn:${returnId}:written_off:${writeOffId}`;
+	return [key, `${key}:itc`];
+};
 
 /**
  * Receipts and purchases in the books, inline (Postings and Convert brief P1–P3, approved 24 Nov). Each step that saves
@@ -484,6 +491,59 @@ export class BooksPostingService {
 			context,
 			by,
 		);
+	}
+
+	/**
+	 * What a goods check kept out and the supplier will not take back, written off. Its cost and the input tax taken back
+	 * are entries of their own: GSTR-3B lists the tax as reversed by its source. The numbers of the entries made.
+	 */
+	async keptOutWrittenOff(
+		doc: Omit<PurchaseReturn, 'writeOff'> & {
+			writeOff: Pick<NonNullable<PurchaseReturn['writeOff']>, 'id' | 'on'>;
+		},
+		itcClaimable: boolean,
+		context: TransactionContext,
+		by: string | null,
+		mayPostWhenClosed = false,
+	): Promise<string[]> {
+		if (!(await this.templates.booksSetUp())) return [];
+		const { stock, tax } = keptOutWriteOffPosting(doc, itcClaimable, doc.reason);
+		const [stockKey, taxKey] = keptOutWriteOffKeys(doc.id, doc.writeOff.id);
+		const place = await this.placeOf(doc.locationId);
+		const from = `${doc.purchaseEntryNumber ?? 'the bill'} · ${doc.supplierName}`;
+		const numbers: string[] = [];
+		for (const { rows, type, key, narration } of [
+			{
+				rows: stock,
+				type: 'purchaseReturn' as const,
+				key: stockKey,
+				narration: `Not taken back by the supplier, written off: ${from}`,
+			},
+			{
+				rows: tax,
+				type: 'purchaseItcReversal' as const,
+				key: taxKey,
+				narration: `Input tax reversed on goods the supplier did not take back: ${from}, s.17(5)(h)`,
+			},
+		]) {
+			if (!rows.length) continue;
+			const voucher = await this.post(
+				rows,
+				{
+					date: doc.writeOff.on,
+					narration,
+					// No number: the voucher's page then says "written off", not that the return was sent.
+					source: { type, id: doc.id, number: null },
+					key,
+					mayPostWhenClosed,
+				},
+				place,
+				context,
+				by,
+			);
+			numbers.push(voucher.number);
+		}
+		return numbers;
 	}
 
 	/**

@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { computeReturnTotals } from '@saha-textile/core-domain/purchasing';
+import { computeReturnTotals, keptOutAtCheck } from '@saha-textile/core-domain/purchasing';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -83,8 +83,16 @@ export class ReturnForm {
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
 
-	readonly reasons = RETURN_REASONS;
 	readonly existing = signal<PurchaseReturn | null>(null);
+	/** A draft the goods check made: its pieces and its location stay; only the reason, the note and photos change. */
+	readonly checked = computed(() => {
+		const doc = this.existing();
+		return !!doc && keptOutAtCheck(doc);
+	});
+	/** The reasons to choose from: pieces that arrived are never short supplied, and pieces that never came only that. */
+	readonly reasons = computed(() =>
+		this.checked() ? RETURN_REASONS.filter((reason) => kindFor(reason) === this.existing()?.kind) : RETURN_REASONS,
+	);
 	readonly entry = signal<PurchaseEntry | null>(null);
 	readonly holdId = signal<string | null>(this.route.snapshot.queryParamMap.get('hold'));
 	/** Where the held pieces are, from Held pieces: they can only leave from there. */
@@ -136,9 +144,19 @@ export class ReturnForm {
 			return parsed.units > row.line.freeToReturn ? 'pr_more_than_free' : null;
 		}),
 	);
+	/** Audit F-10: the goods check's own return drafts for the picked lines, while this one says Damaged on arrival. */
+	readonly checkDrafts = computed(() => {
+		if (this.checked() || this.reason() !== 'damaged_on_arrival') return [];
+		const ids = this.picked().flatMap(({ row }) => row.line.keptOutAtCheck?.draftReturnId ?? []);
+		return [...new Set(ids)];
+	});
+	/** The drafts the person ticked as seen: another draft asks again. */
+	readonly seenDrafts = signal<readonly string[]>([]);
+	readonly draftsSeen = computed(() => this.checkDrafts().every((id) => this.seenDrafts().includes(id)));
 	readonly canSave = computed(
 		() =>
 			!this.saving() &&
+			this.draftsSeen() &&
 			!!this.entry() &&
 			!!this.locationId() &&
 			this.picked().length > 0 &&
@@ -217,8 +235,15 @@ export class ReturnForm {
 			this.entry.set(entry);
 			this.locationId.set(locationId);
 			const typed = new Map((doc?.lines ?? []).map((line) => [line.entryLineId, line.quantity]));
+			// The check's own lines were never in stock: what stock has free says nothing about them.
+			const shown =
+				doc && keptOutAtCheck(doc)
+					? lines
+							.filter((line) => typed.has(line.entryLineId))
+							.map((line) => ({ ...line, freeToReturn: typed.get(line.entryLineId) ?? 0 }))
+					: lines;
 			this.rows.set(
-				lines.map((line) => {
+				shown.map((line) => {
 					const units = typed.get(line.entryLineId) ?? (this.holdId() ? line.freeToReturn : 0);
 					return {
 						line,
@@ -306,6 +331,7 @@ export class ReturnForm {
 						quantity: item.units,
 					})),
 					holdId: this.holdId(),
+					acceptedCheckReturnIds: this.checkDrafts(),
 					...(existing ? { version: existing.version } : {}),
 				}),
 			);

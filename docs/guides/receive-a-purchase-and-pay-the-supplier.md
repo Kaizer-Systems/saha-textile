@@ -167,6 +167,8 @@ To return good pieces later, open the posted entry and press **Return to supplie
 
 A sent return can be withdrawn with **Cancel this return**, which puts its stock back and reverses its entry in the books.
 
+A draft made for damaged, wrong or missing pieces can't be deleted, because the bill's cost of those pieces stands in the books until it ends. If the supplier refuses them, open it and press **The supplier will not take them back**: their cost is written off, the input tax on them is taken back, and the bill stays owed in full. **Undo the write-off** puts it back.
+
 ## When something is refused
 
 | The screen says                                                                           | What it means                                                                    | What to do                                                             |

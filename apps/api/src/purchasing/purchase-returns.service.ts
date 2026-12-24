@@ -36,6 +36,9 @@ import {
 	formatRupees,
 	freeToReturn,
 	fromPaise,
+	keepsCheckedLines,
+	keptOutAtCheck,
+	leavesPiecesFree,
 	returnsCredit,
 	returnCreditNoteKey,
 	settlementOpen,
@@ -188,8 +191,9 @@ export class PurchaseReturnsService {
 		const entry = await this.postedEntry(entryId);
 		const variantIds = entry.lines.map((line) => line.variantId);
 		const [others, layers, facts, hold, split, home] = await Promise.all([
-			// B7-ED5: a cancelled return's pieces are back, so they count as never returned or claimed.
-			this.returns.forEntry(entryId).then((docs) => docs.filter((doc) => doc.status !== 'cancelled')),
+			// B7-ED5: a cancelled return's pieces are back, so they count as never returned or claimed; ones written off
+			// stay claimed, or the same missing pieces could be claimed a second time.
+			this.returns.forEntry(entryId).then((docs) => docs.filter((doc) => !leavesPiecesFree(doc))),
 			this.stock.layersForEntry(entryId),
 			this.stock.items(variantIds),
 			holdId ? this.holds.findById(holdId) : Promise.resolve(null),
@@ -225,6 +229,8 @@ export class PurchaseReturnsService {
 						(doc) =>
 							doc.id !== excludeReturnId &&
 							doc.origin === 'goods_check' &&
+							doc.kind === 'return_goods' &&
+							!doc.writeOff &&
 							(status === 'draft' ? doc.status === 'draft' : doc.status !== 'draft'),
 					);
 				const draftAtCheck = atCheck('draft').find((doc) =>
@@ -276,6 +282,11 @@ export class PurchaseReturnsService {
 			});
 	}
 
+	/** The goods check's own returns for an entry. */
+	private async checkReturnIds(entryId: string): Promise<string[]> {
+		return (await this.returns.forEntry(entryId)).filter(keptOutAtCheck).map((doc) => doc.id);
+	}
+
 	private async build(
 		write: PurchaseReturnWrite,
 		existing: PurchaseReturn | null,
@@ -312,6 +323,20 @@ export class PurchaseReturnsService {
 			}
 			return { row, line };
 		});
+		// Audit F-10: this return takes good pieces out of stock. When the goods check's own return for a picked line is
+		// still a draft, the person may have meant that one, so they say they have seen it.
+		if (existing?.origin !== 'goods_check' && write.reason === 'damaged_on_arrival') {
+			const open = picked.flatMap(({ row, line }) => {
+				const atCheck = byLine.get(row.entryLineId)?.keptOutAtCheck?.draftReturnId;
+				return atCheck && !write.acceptedCheckReturnIds.includes(atCheck) ? [{ line, atCheck }] : [];
+			})[0];
+			if (open)
+				throw refuse(
+					'goods_check_return_open',
+					`The goods check already made a return for the damaged pieces of ${open.line.sku}, and it is still a draft. This one takes more pieces out of stock. Say that you have seen it to go on.`,
+					open.atCheck,
+				);
+		}
 		const totals = computeReturnTotals(
 			entry.taxType,
 			picked.map(({ row, line }) => ({
@@ -404,14 +429,49 @@ export class PurchaseReturnsService {
 		if (existing.purchaseEntryId !== write.purchaseEntryId) {
 			throw refuse('entry_fixed', 'A return stays on the entry it was made from.', 'purchaseEntryId');
 		}
-		const doc = await this.build(write, existing, actor, principal);
+		const doc = keptOutAtCheck(existing)
+			? this.checkedEdit(write, existing, actor)
+			: await this.build(write, existing, actor, principal);
 		const version = await this.support.guardStale(() => this.returns.save(doc, write.version ?? existing.version));
 		return { ...doc, version };
+	}
+
+	/**
+	 * An edit of a draft the goods check made. Its lines are what the check kept out and its place is where it was done,
+	 * so they stay: the bill put their cost in Stock in hand and only this return takes it out. The reason, the note and
+	 * the photos can change.
+	 */
+	private checkedEdit(write: PurchaseReturnWrite, existing: PurchaseReturn, actor: string | null): PurchaseReturn {
+		if (
+			write.kind !== existing.kind ||
+			(write.locationId && write.locationId !== existing.locationId) ||
+			!keepsCheckedLines(existing, write.lines)
+		)
+			throw refuse(
+				'goods_check_lines_fixed',
+				'The goods check made this return, so its pieces and its location stay. Send it, or say that the supplier will not take them back.',
+				'lines',
+			);
+		if (existing.kind === 'return_goods' && write.reason === 'short_supplied')
+			throw refuse('goods_check_reason', 'These pieces arrived, so they are not short supplied.', 'reason');
+		return {
+			...existing,
+			reason: existing.kind === 'short_supply' ? existing.reason : write.reason,
+			noteToSupplier: write.noteToSupplier,
+			photoAssetIds: write.photoAssetIds,
+			updatedAt: new Date().toISOString(),
+			updatedBy: actor,
+		};
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		const doc = await this.load(id);
 		if (doc.status !== 'draft') throw refuse('wrong_status', 'A sent return stays for the books.');
+		if (keptOutAtCheck(doc))
+			throw refuse(
+				'goods_check_return_stays',
+				'The goods check made this return for pieces kept out of stock, so it can’t be deleted. Send it, or say that the supplier will not take them back.',
+			);
 		await this.returns.remove(id);
 		await this.support.record({
 			actor,
@@ -458,6 +518,8 @@ export class PurchaseReturnsService {
 								quantity: line.quantity,
 							})),
 							holdId: doc.holdId,
+							// Seen when the draft was saved (F-10): sending changes nothing in it.
+							acceptedCheckReturnIds: await this.checkReturnIds(doc.purchaseEntryId),
 						},
 						doc,
 						actor,

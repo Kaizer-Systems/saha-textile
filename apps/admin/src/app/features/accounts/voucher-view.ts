@@ -79,6 +79,14 @@ export function inSentence(name: string): string {
 		: name;
 }
 
+/**
+ * Whether an entry is a purchase return's write-off: what the goods check kept out, not taken back by the supplier. Such
+ * an entry names the return without a number, and so does the input tax taken back with it, which GSTR-3B lists by a
+ * source it shares with stock counts.
+ */
+export const ofWriteOff = (source: { type: string; number: string | null } | null): boolean =>
+	!!source && !source.number && ['purchaseReturn', 'purchaseItcReversal'].includes(source.type);
+
 /** The link to a voucher's document, when the admin has a page for that kind of document. */
 export function documentLink(source: { type: string; id: string } | null): string[] | null {
 	const target = source ? DOCUMENT_PAGES[source.type] : undefined;
@@ -146,7 +154,7 @@ export class VoucherViewPage {
 			location: (id) => this.locationName(id),
 			byDocument: voucher.postedByDocument,
 			documentKind: voucher.source ? this.transloco.translate(`accounts_doc_${voucher.source.type}`) : '',
-			documentType: voucher.source?.type ?? '',
+			documentType: ofWriteOff(voucher.source) ? 'purchaseReturnWrittenOff' : (voucher.source?.type ?? ''),
 		});
 	});
 	readonly locations = injectQuery(() => ({
@@ -156,8 +164,9 @@ export class VoucherViewPage {
 	/** G4c: the document that posted this entry, by its kind and number, with its own page's link (E3). */
 	readonly sourceDocument = computed(() => {
 		this.lang();
-		const source = this.voucher.data()?.source;
-		if (!source) return null;
+		const posted = this.voucher.data()?.source;
+		if (!posted) return null;
+		const source = ofWriteOff(posted) ? { ...posted, type: 'purchaseReturn' } : posted;
 		const kind = this.transloco.translate(`accounts_doc_${source.type}`);
 		return { kind, kindLower: inSentence(kind), number: source.number, link: documentLink(source) };
 	});

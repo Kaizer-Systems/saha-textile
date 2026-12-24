@@ -37,6 +37,8 @@ import type {
 	PurchaseReturnUndoChecks,
 	PurchaseReturnUndoWrite,
 	PurchaseReturnWrite,
+	PurchaseReturnWriteOffChecks,
+	PurchaseReturnWriteOffWrite,
 	PurchaseWarning,
 	ReturnableLine,
 	ReturnCreditNoteQuery,
@@ -356,6 +358,20 @@ export class PurchasingGateway {
 	/** B7-ED5: cancel a sent return with nothing settled; the pop-up words its own refusals. */
 	undoReturn(id: string, body: PurchaseReturnUndoWrite): Observable<PurchaseReturn> {
 		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/undo`), body, QUIET);
+	}
+	/** What writing off a goods check's return, or undoing that, changes today. */
+	returnWriteOffChecks(id: string): Observable<PurchaseReturnWriteOffChecks> {
+		return this.http.get<PurchaseReturnWriteOffChecks>(
+			this.api(`purchase-returns/${this.id(id)}/write-off`),
+			QUIET,
+		);
+	}
+	/** "The supplier will not take them back"; the pop-up words its own refusals, as for its undo. */
+	writeOffReturn(id: string, body: PurchaseReturnWriteOffWrite): Observable<PurchaseReturn> {
+		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/write-off`), body, QUIET);
+	}
+	undoReturnWriteOff(id: string, body: PurchaseReturnWriteOffWrite): Observable<PurchaseReturn> {
+		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/write-off/undo`), body, QUIET);
 	}
 	/** The debit note or the delivery challan of a sent return (r04). */
 	returnPdf(id: string, document: 'debit-note' | 'challan'): Observable<Blob> {

@@ -284,8 +284,7 @@
 						<tr>
 							<td>
 								<a [routerLink]="['/purchase-returns', doc.id]">
-									{{ doc.number ?? ((doc.kind === 'short_supply' ? 'pr_no_goods_to_send' :
-									'pr_number_on_sending') | transloco) }}
+									{{ doc.number ?? (returnNumberWords(doc) | transloco) }}
 								</a>
 							</td>
 							<td>{{ returnWhy(doc, t) }}</td>

@@ -27,6 +27,7 @@ import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/
 
 import { termsText } from './supplier-list';
 import { SupplierPrepayPopup, type PrepayStep } from './supplier-prepay-popup';
+import { returnNumberWords } from '../shared/purchasing-labels';
 import { exportSupplierStatement, recordSupplierPayment } from '../shared/supplier-actions';
 
 import type { SupplierStatementRow } from '@saha-textile/contracts';
@@ -106,6 +107,7 @@ export class SupplierPage {
 			firstValueFrom(this.gateway.entries({ supplierId: this.id(), pageSize: 100, page: 1, filter: 'all' })),
 		enabled: !!this.id() && this.tab() === 'purchases',
 	}));
+	readonly returnNumberWords = returnNumberWords;
 	readonly returns = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.returns, 'supplier', this.id()],
 		queryFn: () =>

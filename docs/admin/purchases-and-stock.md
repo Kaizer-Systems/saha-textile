@@ -97,22 +97,22 @@ through core's `supplierBillYear`, given the years by the numbering service.
 ### One register of supplier papers
 
 A supplier's paper stands in the books as one document, whichever screen it is typed on: a purchase entry, an expense
-bill (with the supplier's credit notes and debit notes on it), a GST bill paid from petty cash, or a staff claim's bill
-photo. The register (`supplierBillKeys`, core `purchasing/bill-register.ts`, `BillRegister` in the API) holds every key a
+bill (with the supplier's credit notes and debit notes on it), a provider's fee invoice, a GST bill paid from petty cash,
+or a staff claim's bill photo. The register (`supplierBillKeys`, core `purchasing/bill-register.ts`, `BillRegister` in the API) holds every key a
 paper has, once (`once-per.ts`):
 
-| Key                                                 | Claimed by                                                                                      |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `<class>\|supplier:<id>\|<number key>\|<year from>` | A purchase entry, an expense bill, its credit note; class `bill`, `credit_note` or `debit_note` |
-| `<class>\|gstin:<GSTIN>\|<number key>\|<year from>` | The same papers by their GSTIN, and a petty cash GST bill, which names only the GSTIN           |
-| `photo\|file:<asset id>` and `photo\|sha256:<hash>` | The bill photo of a petty cash payment or a staff claim                                         |
+| Key                                                 | Claimed by                                                                                                     |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `<class>\|supplier:<id>\|<number key>\|<year from>` | A purchase entry, an expense bill, its credit note, a fee invoice; class `bill`, `credit_note` or `debit_note` |
+| `<class>\|gstin:<GSTIN>\|<number key>\|<year from>` | The same papers by their GSTIN, and a petty cash GST bill, which names only the GSTIN                          |
+| `photo\|file:<asset id>` and `photo\|sha256:<hash>` | The bill photo of a petty cash payment or a staff claim                                                        |
 
 A petty cash GST bill is also keyed under the party that holds its GSTIN, so it meets the purchase entry of the same
 bill. A paper with no number has no paper key; its photo covers it.
 
 - **When.** Each document claims its keys in the transaction that saves it (a draft's save, its post, a credit note,
-  a petty cash payment, a claim) and frees them in the transaction of its delete, void, cancel, credit-note undo or
-  claim rejection. A changed number or date moves the keys. Petty cash payments have no undo, so their keys stay.
+  a petty cash payment, a claim, a fee invoice's match) and frees them in the transaction of its delete, void, cancel,
+  credit-note undo, match undo or claim rejection. A changed number or date moves the keys. Petty cash payments have no undo, so their keys stay.
 - **Refusal.** A key another document holds is refused before the transaction, `bill_seen_before`, naming the document
   by its number (or as a draft with the bill number); the screens word it (`bill_seen_paper_<kind>`,
   `bill_seen_photo_<kind>`). Two saves at the same moment meet the unique index, and the loser is refused the same way;
@@ -259,6 +259,46 @@ A supplier may send one credit note for several purchase returns. Settling a ret
 The note posts nothing by itself: sending the return already took its amount off what the supplier is owed. The register
 of supplier papers does not hold these notes; it holds the credit notes recorded on expense bills.
 
+## What the goods check kept out
+
+Posting an entry puts the whole bill's cost in Stock in hand, and makes a return draft for the damaged pieces and a claim
+draft for the missing ones (`origin: 'goods_check'`). Those pieces never entered stock, so until their draft ends, their
+cost stands there with no pieces behind it. The draft ends one of two ways (core `kept-out-rules.ts`):
+
+- **Sent** (`purchase_return.send`): the supplier owes their value back.
+- **The supplier will not take them back** (`purchase_return.settle`): their cost is written off. The page shows this
+  button on the draft, and on a sent one that was cancelled.
+
+**The draft stays.** Its pieces and its location can't be changed (`goods_check_lines_fixed`) and it can't be deleted
+(`goods_check_return_stays`). The reason, the note and the photos can change.
+
+**The write-off** (`POST /admin/purchase-returns/:id/write-off`, `PurchaseReturnWriteOffService`) is dated today and moves
+no stock:
+
+| Entry (key)                                       | Debit                               | Credit                                       |
+| ------------------------------------------------- | ----------------------------------- | -------------------------------------------- |
+| `purchaseReturn:<id>:written_off:<write-off>`     | Stock lost, damaged and written off | Stock in hand                                |
+| `purchaseReturn:<id>:written_off:<write-off>:itc` | Stock lost, damaged and written off | Input CGST and SGST, or IGST, as on the bill |
+
+- The input tax follows the rule of a stock write-off (`reversesInputTax`). Its entry has the source
+  `purchaseItcReversal`, by which GSTR-3B lists it as taken back. A bill whose tax can't be claimed has that tax in the
+  cost, so there is no second entry.
+- The supplier is still owed the whole bill.
+- The return becomes `cancelled` with `writeOff` (the day, the reason, who, the amounts and the entry numbers, kept as on
+  that day on purpose) and reads **Written off**.
+- Missing pieces that are written off stay claimed: they can't be claimed a second time. A cancelled claim whose pieces
+  are on another claim can't be written off (`return_claimed_again`).
+- The purchase entry can't be voided while the write-off stands (`void_return_written_off`). Both steps save the entry, so
+  of a void and a write-off at the same moment only one goes through.
+- Written off before the books were set up, it waits in **Post them**.
+
+**Undo the write-off** (`POST /admin/purchase-returns/:id/write-off/undo`) turns both entries round, dated today, and gives
+the return back the status it had. It is refused once the GST return of the write-off's month is filed (`undo_gst_filed`).
+
+**A return typed by hand** for "Damaged on arrival" takes good pieces out of stock. When the goods check's own draft covers
+the same line, the form names that draft and asks the person to tick that they have seen it; the API refuses the save
+without it (`goods_check_return_open`, `acceptedCheckReturnIds`).
+
 ## Cancelling a sent purchase return
 
 A sent purchase return can be cancelled while nothing is settled on it. **Cancel this return** (`purchase_return.send`) sits beside Purchase return note PDF (Debit note PDF on a return sent before the `PR` series, which keeps that paper) and Challan PDF on such a return. The return's page, its total and its row in an entry's list of returns name the paper the same way.
@@ -287,7 +327,7 @@ A cancelled return does not count:
 
 - as returned or claimed in what can go back;
 - in a purchase entry's void or its "sent returns";
-- in the books catch-up;
+- in the books catch-up (its write-off does);
 - in the supplier's year.
 
 The supplier statement keeps its debit note on the day it was sent and gives the total back on the day of the undo (`debit_note_cancelled`).

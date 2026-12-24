@@ -910,6 +910,11 @@ export class PurchaseEntriesService {
 			this.payments.forEntry(id),
 			this.places?.defaultId() ?? null,
 		]);
+		if (returns.some((doc) => doc.writeOff))
+			throw refuse(
+				'void_return_written_off',
+				'Pieces of this entry the supplier would not take back are written off. Undo that on the return first.',
+			);
 		const goneBack = new Map<string, number>();
 		for (const doc of returns) {
 			// B7-ED5: a cancelled return's pieces are back, so they count as never gone.

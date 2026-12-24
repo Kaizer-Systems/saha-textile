@@ -19,8 +19,8 @@ export const DOCUMENT_SOURCES: readonly string[] = Object.keys(VOUCHER_SOURCES).
 
 /**
  * E3: an entry a document posted is changed only through its document, never on its own page: its Edit and Reverse
- * are hidden there and the server refuses both. A stock count's own adjustment rows (`<countId>:<variantId>`) have no
- * reverse of their own, so they stay the voucher page's to change.
+ * are hidden there and the server refuses both. A stock count's own rows (`<countId>:<variantId>`) are turned round
+ * together, by the count's own Reverse, so stock and books never part.
  */
 export function postedByDocument(
 	voucher: Pick<JournalVoucher, 'source'> & { idempotencyKey?: string | null },
@@ -28,8 +28,7 @@ export function postedByDocument(
 	const source = voucher.source;
 	if (!source || !DOCUMENT_SOURCES.includes(source.type)) return false;
 	// A supplier's refund on a debit note (`purchaseReturn:<id>:refund:<settlement>`) has no undo of its own.
-	if (source.type === 'purchaseReturn' && voucher.idempotencyKey?.includes(':refund:')) return false;
-	return !(source.type === 'stockAdjustment' && source.id.includes(':'));
+	return !(source.type === 'purchaseReturn' && voucher.idempotencyKey?.includes(':refund:'));
 }
 
 /** Why a voucher can't be edited into its next version, or null when it can (E1b's edge cases). */

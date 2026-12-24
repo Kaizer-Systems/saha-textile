@@ -503,7 +503,7 @@ export const AdjustmentRequest = z.object({
 	outcome: AdjustmentOutcome.nullable().optional(),
 	itcReversedINR: z.number().nullable().optional(),
 	journalNumber: z.string().nullable().optional(),
-	/** The adjustment this one reverses, and the one that reversed this. */
+	/** The adjustment this one reverses (on a count's record: the count), and the one that reversed this. */
 	reverses: Id.nullable().optional(),
 	reversedBy: Id.nullable().optional(),
 	reversedAt: IsoDateTime.nullable().optional(),
@@ -657,6 +657,12 @@ export const StockCountLine = z.object({
 	 */
 	beingChecked: z.number().int().default(0),
 	soldToShip: z.number().int().default(0),
+	/**
+	 * What moved at the place counted after this line was counted (net; out of stock is below nought), by the time each
+	 * move was recorded: the difference does not count it, so the reviewer sees why. Worked out each time the count is
+	 * read while it waits for review or approval; null to a counter on a blind count, left out otherwise.
+	 */
+	movedAfter: z.number().int().nullable().optional(),
 });
 export type StockCountLine = z.infer<typeof StockCountLine>;
 
@@ -704,9 +710,32 @@ export const StockCount = z.object({
 			adjustmentNumber: z.string(),
 			journalNumbers: z.array(z.string()),
 			itcReversedINR: z.number().nonnegative(),
+			/** Where the stock was corrected: the location counted, or the default stock location of that day. */
+			locationId: Id.nullable().optional(),
+			/**
+			 * The cost layers each difference touched: the ones a shortage drew, the one a surplus made. An undo puts the
+			 * pieces back into exactly these. Left out on counts posted before it was kept.
+			 */
+			layers: z.array(z.object({ variantId: Id, layerId: Id, quantity: z.number().int().positive() })).optional(),
 		})
 		.nullable()
 		.default(null),
+	/**
+	 * The count reversed by the super admin: every difference it posted turned round, in stock, cost layers and books. The
+	 * count stays posted and as it was; this says by which stock adjustment, why, when and by whom. The name is kept as on
+	 * that day on purpose.
+	 */
+	reversal: z
+		.object({
+			adjustmentNumber: z.string(),
+			journalNumbers: z.array(z.string()),
+			reason: z.string(),
+			by: Id.nullable(),
+			byName: z.string(),
+			at: IsoDateTime,
+		})
+		.nullable()
+		.optional(),
 	updatedBy: Id.nullable().default(null),
 	/**
 	 * V-17: the empty lines (nothing in the books) confirmed in one logged step, "none found for the rest": who, when,
@@ -757,6 +786,10 @@ export const StockCountPost = z
 	})
 	.default({});
 export type StockCountPost = z.infer<typeof StockCountPost>;
+
+/** Reverse a posted count (super admin), with the reason. */
+export const StockCountReverse = z.object({ reason: z.string().trim().min(3).max(500) });
+export type StockCountReverse = z.infer<typeof StockCountReverse>;
 
 export const StockCountStart = z.object({
 	scope: StockCountScope,

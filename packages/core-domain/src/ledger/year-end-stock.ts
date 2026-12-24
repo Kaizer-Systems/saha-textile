@@ -31,6 +31,8 @@ export interface YearEndCountFacts {
 	/** The IST day it was counted (its start). */
 	countedOn: string;
 	totals: { skus: number; counted: number };
+	/** Set once the count was reversed: it settles nothing any more. */
+	reversal?: object | null;
 }
 
 /**
@@ -44,14 +46,14 @@ export function fullCount(count: Pick<YearEndCountFacts, 'scope' | 'totals'>): b
 
 /**
  * How a posted full count settles the year ending `yearEnd`: counted on that day, or worked back (counted after it) or
- * forward (before it); null when it is not a posted full count. How far from the year end it may lie without a reason
+ * forward (before it); null when it is not a posted full count, or was reversed. How far from the year end it may lie without a reason
  * is the company's distance, read by the caller (the distance is no hard limit: beyond it a count needs a reason).
  */
 export function fullCountBasis(
 	count: YearEndCountFacts,
 	yearEnd: string,
 ): 'counted_on_year_end' | 'worked_back' | 'worked_forward' | null {
-	if (count.status !== 'posted' || !fullCount(count)) return null;
+	if (count.status !== 'posted' || count.reversal || !fullCount(count)) return null;
 	const distance = daysBetween(yearEnd, count.countedOn);
 	if (distance === 0) return 'counted_on_year_end';
 	return distance > 0 ? 'worked_back' : 'worked_forward';

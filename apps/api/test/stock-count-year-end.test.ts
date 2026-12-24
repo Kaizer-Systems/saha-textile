@@ -100,7 +100,11 @@ function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?
 	const writer = {
 		layersAt: async <T>(layers: readonly T[]) => [...layers],
 		placeOf: async (id: string | null | undefined) => id ?? 'loc_home',
-		apply: vi.fn(async () => ({ layers: [{ layerId: 'l1', quantity: 1, unitCostINR: 100 }] })),
+		apply: vi.fn(async () => ({
+			layers: [{ layerId: 'l1', quantity: 1, unitCostINR: 100 }],
+			touched: [{ layerId: 'l1', quantity: 1 }],
+			valueINR: 100,
+		})),
 	};
 	const books = {
 		number: vi.fn(async (_context: unknown, at: Date) => `SA/${at.toISOString().slice(0, 10)}`),

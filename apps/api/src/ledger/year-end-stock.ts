@@ -186,7 +186,7 @@ export class YearEndStockService {
 		const notCountedItems = new Map<string, number>();
 		if (rules.cycleCounts) {
 			const inYear = all.filter(
-				(c) => c.status === 'posted' && c.countedOn >= span.from && c.countedOn <= span.to,
+				(c) => c.status === 'posted' && !c.reversal && c.countedOn >= span.from && c.countedOn <= span.to,
 			);
 			const lines = await Promise.all(inYear.map((c) => this.counts.findById(c.id)));
 			for (const warehouse of warehouses) {

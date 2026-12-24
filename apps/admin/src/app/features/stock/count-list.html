@@ -58,9 +58,15 @@
 					<td class="text-end">{{ count.totals.counted }}</td>
 					<td class="text-end">{{ count.status === 'counting' ? '—' : count.totals.differences }}</td>
 					<td>
+						@if (count.reversal) {
+						<div class="status-danger">
+							<span>{{ 'sa_status_reversed' | transloco }}</span>
+						</div>
+						} @else {
 						<div [class]="'status-' + pills.count[count.status]">
 							<span>{{ 'count_status_' + count.status | transloco }}</span>
 						</div>
+						}
 					</td>
 				</tr>
 				} @empty {

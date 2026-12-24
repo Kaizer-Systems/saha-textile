@@ -260,6 +260,11 @@ export class StockGateway {
 	}
 
 	/* opening stock */
+	/** The super admin turns a posted count's differences round; the count stays, marked reversed. */
+	reverseCount(id: string, reason: string): Observable<StockCount> {
+		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/reverse`), { reason }, QUIET);
+	}
+
 	/* posted adjustments (accounts brief D5, E3) */
 
 	adjustment(id: string): Observable<AdjustmentDetail> {

@@ -66,7 +66,9 @@ const ownPosting = (
  * - feeInvoice: Undo the match (expense-bills/fee-invoices.ts unmatch); refused while the bill it made stands, and
  *   once its month's GST return is filed
  * - selfInvoice, paymentVoucher: cancel (self-invoices/self-invoices.service.ts)
- * - stockAdjustment: reverse (purchasing/stock-adjustment-pages.ts), but not a count's own rows
+ * - stockAdjustment: reverse (purchasing/stock-adjustment-pages.ts); a count's own rows, and purchaseItcReversal (the
+ *   input tax of a count booked to the closing year): Reverse this count (purchasing/stock-count-undo.service.ts);
+ *   refused once the GST return holding its input tax is filed
  * - stockTransfer: cancelled in transit (transfers/transfers.service.ts undo)
  * - payroll: Undo posting, while the run is not paid and nothing stands on it (payroll/payroll.service.ts
  *   undoPosting): no later run, no statutory return of the month filed or paid, no challan for its salary TDS
@@ -87,7 +89,6 @@ const ownPosting = (
  * - payrollPay: salaries that left the bank are put right in the next run
  *
  * Not built yet (`owed`), locked all the same:
- * - purchaseItcReversal: it belongs to a stock count booked to the closing year (purchasing/stock-counts)
  * - bonus (payroll/payroll.service.ts); gstLapsedCredit (gst/gst-lapsed-credit.service.ts)
  */
 export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRule>> = {
@@ -111,7 +112,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	// Purchases: bills, their notes, self-invoices and what is paid on them.
 	purchaseEntry: document('purchases'),
 	purchaseReturn: document('purchases'),
-	purchaseItcReversal: document('purchases', 'owed'),
+	purchaseItcReversal: document('purchases'),
 	supplierPayment: document('purchases'),
 	expenseBill: document('purchases'),
 	expenseBillCreditNote: document('purchases'),

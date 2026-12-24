@@ -1035,7 +1035,7 @@ export class MongoStockCountRepository implements StockCountRepository {
 	}
 
 	async lastDifferences(): Promise<string[]> {
-		const last = await StockCountModel.findOne({ status: 'posted' })
+		const last = await StockCountModel.findOne({ status: 'posted', reversal: null })
 			.sort({ postedAt: -1 })
 			.lean<AggregateDoc>()
 			.exec();

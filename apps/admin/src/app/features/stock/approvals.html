@@ -70,8 +70,9 @@
 					<td>
 						@if (request.kind === 'count' && request.countSummary; as summary) {
 						<span class="small">
-							{{ 'count_differences_line' | transloco: { differences: summary.differences, skus:
-							summary.skus } }}
+							@if (request.reverses) { {{ 'sa_hist_reverses' | transloco: { number: request.countNumber }
+							}}: {{ request.note }} } @else { {{ 'count_differences_line' | transloco: { differences:
+							summary.differences, skus: summary.skus } }} }
 						</span>
 						} @else {
 						<span class="small">{{ request.note }}</span>
@@ -123,7 +124,11 @@
 							</button>
 						</div>
 						} } @else if (request.number) {
-						<a [routerLink]="['/stock/adjustments', request.id]">{{ request.number }}</a>
+						<a
+							[routerLink]="request.kind === 'count' ? ['/stock-counts', request.countId] : ['/stock/adjustments', request.id]"
+						>
+							{{ request.number }}
+						</a>
 						}
 					</td>
 				</tr>

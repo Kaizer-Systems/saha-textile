@@ -66,6 +66,8 @@ export interface StockChangeResult {
 	holdId: string | null;
 	/** The cost layers drawn (a removal, oldest first) or made (an addition); none for holds (E3). */
 	layers: AdjustmentLayer[];
+	/** The same layers by id, with what each gave or got, so the change can be turned round exactly. */
+	touched: { layerId: string; quantity: number }[];
 	/** Where the stock changed: the change's own location, else the default stock location (§1). */
 	locationId: string | null;
 }
@@ -189,6 +191,7 @@ export class StockWriter {
 		let valueINR = 0;
 		let breakdown = '';
 		let layers: AdjustmentLayer[] = [];
+		let touched: StockChangeResult['touched'] = [];
 
 		if (change.action === 'remove') {
 			quantityDelta = -change.quantity;
@@ -200,15 +203,17 @@ export class StockWriter {
 			valueINR = draw.valueINR;
 			breakdown = draw.breakdown;
 			layers = draw.layers;
+			touched = draw.parts.map((part) => ({ layerId: part.layerId, quantity: part.quantity }));
 		} else if (change.action === 'add') {
 			quantityDelta = change.quantity;
 			// Found pieces carry the latest cost we know for the item, so stock value stays honest.
 			const known = await this.stock.layersOf(change.variantId);
 			const latest = [...known].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
 			const unitCostINR = change.unitCostINR ?? latest?.unitCostINR ?? 0;
+			const layerId = `lay_${randomUUID()}`;
 			await this.layers.createLayer(
 				{
-					id: `lay_${randomUUID()}`,
+					id: layerId,
 					variantId: change.variantId,
 					purchaseInvoiceId: null,
 					sourceType: 'manual_adjustment',
@@ -225,6 +230,7 @@ export class StockWriter {
 			);
 			valueINR = roundMoney(change.quantity * unitCostINR);
 			layers = [{ quantity: change.quantity, unitCostINR, source: change.referenceNumber }];
+			touched = [{ layerId, quantity: change.quantity }];
 		} else if (change.action === 'hold') {
 			heldDelta = change.quantity;
 		} else {
@@ -299,6 +305,7 @@ export class StockWriter {
 			breakdown,
 			holdId,
 			layers,
+			touched,
 			locationId: here,
 		};
 	}

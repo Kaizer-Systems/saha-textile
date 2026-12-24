@@ -36,6 +36,7 @@ import { StockPrints } from './stock-prints';
 import { PurchasingPrintsController } from './purchasing-prints.controller';
 import { PurchasingSupport } from './purchasing-support';
 import { StockApprovalsService } from './stock-approvals.service';
+import { StockCountUndoController, StockCountUndoService } from './stock-count-undo.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockWriter } from './stock-writer';
@@ -83,6 +84,7 @@ import { SuppliersService } from './suppliers.service';
 		StockController,
 		StockAdjustmentPagesController,
 		StockCountsController,
+		StockCountUndoController,
 		OpeningStockController,
 		StockReportsController,
 		InventorySettingsController,
@@ -107,6 +109,7 @@ import { SuppliersService } from './suppliers.service';
 		StockWriter,
 		StockService,
 		StockCountsService,
+		StockCountUndoService,
 		StockApprovalsService,
 		OpeningStockService,
 		OpeningStockBooks,

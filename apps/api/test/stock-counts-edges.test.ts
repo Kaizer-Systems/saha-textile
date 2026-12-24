@@ -90,7 +90,12 @@ function build(parts: Parts = {}) {
 	const requests = { save: vi.fn(async () => undefined) };
 	const writer = {
 		apply: vi.fn(
-			parts.apply ?? (async (_change: { action: string; quantity: number; note: string }) => ({ layers: [] })),
+			parts.apply ??
+				(async (_change: { action: string; quantity: number; note: string }) => ({
+					layers: [],
+					touched: [],
+					valueINR: 0,
+				})),
 		),
 		// No locations kept: every layer counts, and a count of every location corrects none in particular.
 		layersAt: async <T>(layers: readonly T[]) => [...layers],
@@ -286,7 +291,9 @@ describe('stock counts: reading one', () => {
 		expect(view.lines[0]).toMatchObject({ atStart: null, expected: null, difference: null, valueINR: null });
 		expect(view.totals).toMatchObject({ differences: 0, missingValueINR: null, netValueINR: null });
 		expect((await blind.service.get('sc_1', reviewer)).lines[0]?.expected).toBe(5);
-		const posted = build({ found: count({ blind: true, status: 'posted', lines: [line({ counted: 4 })] }) });
+		// A posted count reads as it was saved: what was posted, whatever moved since.
+		const found = line({ counted: 4, expected: 5, difference: -1, valueINR: -100 });
+		const posted = build({ found: count({ blind: true, status: 'posted', lines: [found] }) });
 		const shown = await posted.service.get('sc_1', counter);
 		expect(shown.lines[0]).toMatchObject({ expected: 5, difference: -1, valueINR: null });
 		expect(shown.totals.missingValueINR).toBeNull();

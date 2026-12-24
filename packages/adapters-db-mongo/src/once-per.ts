@@ -276,6 +276,12 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	},
 	{ rule: 'one opening stock sheet per request', collection: COLLECTION_NAMES.OpeningStock, key: { requestKey: 1 } },
 	{
+		rule: 'one stock change per request key: a repeated press of Adjust, a stock count sent for approval, and the one reversal of a posted count (`count-reversal:<count>`)',
+		collection: COLLECTION_NAMES.StockAdjustment,
+		key: { requestKey: 1 },
+		partialFilterExpression: { requestKey: { $type: 'string' } },
+	},
+	{
 		rule: 'one bank statement line per account and line key',
 		collection: COLLECTION_NAMES.BankLine,
 		key: { bankAccountId: 1, key: 1 },

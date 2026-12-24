@@ -35,8 +35,9 @@ describe('editing posted entries (brief §4, E3)', () => {
 		// No undo of their own: their entries stay the voucher page's to change.
 		for (const kind of ['bankLine', 'bankTransfer', 'cashMove', 'bankDeposit', 'depreciation', 'pettyRefill'])
 			expect(postedByDocument(source(kind))).toBe(false);
-		// A stock count's own rows have no reverse of their own.
-		expect(postedByDocument(source('stockAdjustment', 'cnt_1:var_1'))).toBe(false);
+		// A stock count's own rows are turned round together, by the count's own Reverse.
+		expect(postedByDocument(source('stockAdjustment', 'cnt_1:var_1'))).toBe(true);
+		expect(postedByDocument(source('purchaseItcReversal', 'cnt_1:var_1'))).toBe(true);
 	});
 });
 

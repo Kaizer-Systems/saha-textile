@@ -224,6 +224,13 @@
 							}}
 						</small>
 						}
+						<!-- Moved after the line was counted: not part of its difference, so the reviewer sees why. -->
+						@if (line.movedAfter; as moved) {
+						<small class="d-block text-muted">
+							{{ (moved < 0 ? 'count_moved_out_after' : 'count_moved_in_after') | transloco: { qty:
+							(size(moved) | stockQty: line.soldBy) } }}
+						</small>
+						}
 					</td>
 					<td class="text-end text-nowrap">{{ line.atStart | stockQty: line.soldBy }}</td>
 					<td class="text-end text-nowrap">{{ line.soldDuring | stockQty: line.soldBy }}</td>
@@ -256,6 +263,16 @@
 					'count_waiting_note' : 'count_post_request') | transloco }}
 				</div>
 			</div>
+			} @if (current.reversal; as reversal) {
+			<div
+				class="alert alert-light small border"
+				id="count_reversed"
+			>
+				{{ 'count_reversed_note' | transloco: { number: reversal.adjustmentNumber, date: (reversal.at |
+				shortDate), name: reversal.byName, reason: reversal.reason } }}
+			</div>
+			} @else if (canReverse()) {
+			<div class="alert alert-light small border">{{ 'count_reverse_note' | transloco }}</div>
 			}
 		</div>
 		<div class="col-xl-5">
@@ -313,6 +330,21 @@
 			{{ (canApprove() ? 'approve_and_post' : 'post_for_approval') | transloco }}
 		</button>
 		}
+	</div>
+	} @if (canReverse()) {
+	<div class="d-flex justify-content-end mt-3 flex-wrap gap-2">
+		<button
+			type="button"
+			class="btn btn-outline text-danger"
+			id="count_reverse"
+			[disabled]="busy()"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
+			(click)="reverse()"
+		>
+			<i class="ri-arrow-go-back-line"></i>
+			{{ 'sa_reverse' | transloco }}
+		</button>
 	</div>
 	} }
 </app-page-wrapper>

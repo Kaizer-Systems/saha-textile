@@ -36,7 +36,7 @@ import {
 	STOCK_OUT_NOTE_REPOSITORY,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
-import { NOTHING_OFF_SHELF, offShelfAt } from './off-shelf';
+import { offShelfAt } from './off-shelf';
 import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockWriter, type StockChangeResult } from './stock-writer';
@@ -154,7 +154,7 @@ export class StockCountsService {
 		for (let page = 1; ; page += 1) {
 			const { items, total } = await this.counts.list({ filter: 'posted', page, pageSize: 100 });
 			for (const summary of items) {
-				if (istDay(summary.startedAt) < receivedOn) continue;
+				if (istDay(summary.startedAt) < receivedOn || summary.reversal) continue;
 				if (summary.locationId !== null && locationId !== null && summary.locationId !== locationId) continue;
 				const count = await this.counts.findById(summary.id);
 				for (const line of count?.lines ?? [])
@@ -283,20 +283,24 @@ export class StockCountsService {
 	/**
 	 * Expected, differences and their value as they stand now (sales during the count added back). Audit 2 A-64: a line
 	 * already counted adds back only what moved before it was counted; a piece sold after that left the shelf after the
-	 * counter saw it, so it is no surplus.
+	 * counter saw it, so it is no surplus. What moved after a line was counted is worked out beside it for the review, so
+	 * the reviewer sees why the shelf holds another figure by then. A posted or cancelled count reads as it was saved:
+	 * its differences and their value are what was posted, whatever moved since.
 	 */
 	private async refreshed(count: StockCount, seeCost: boolean): Promise<StockCount> {
+		if (count.status === 'posted' || count.status === 'cancelled') return settled(count, seeCost);
 		const variantIds = count.lines.map((line) => line.variantId);
 		const countedAt = new Map(
 			count.lines.flatMap((line) => (line.countedAt ? [[line.variantId, line.countedAt] as const] : [])),
 		);
-		const open = count.status !== 'posted' && count.status !== 'cancelled';
-		const [moved, layers, off] = await Promise.all([
+		const reviewing = count.status !== 'counting' && countedAt.size > 0;
+		const [moved, movedToNow, layers, off] = await Promise.all([
 			this.stock.movedSince(variantIds, count.startedAt, count.id, count.locationId ?? null, countedAt),
+			reviewing ? this.stock.movedSince(variantIds, count.startedAt, count.id, count.locationId ?? null) : null,
 			seeCost ? this.stock.openLayers(variantIds) : Promise.resolve([]),
 			// While the count is open: a piece sold on a tax invoice is out of on hand but may still be in the building,
 			// and a piece being checked for an order is off its shelf but still ours.
-			open ? offShelfAt(this.notes, count.locationId ?? null) : Promise.resolve(NOTHING_OFF_SHELF),
+			offShelfAt(this.notes, count.locationId ?? null),
 		]);
 		// §1: a shortage is valued on the oldest pieces where it is corrected, as posting draws them.
 		const here = await this.writer.layersAt(layers, count.locationId ?? null);
@@ -329,6 +333,8 @@ export class StockCountsService {
 				valueINR,
 				beingChecked: off.checking.get(line.variantId) ?? 0,
 				soldToShip: off.sold.get(line.variantId) ?? 0,
+				movedAfter:
+					movedToNow && line.countedAt ? (movedToNow.get(line.variantId) ?? 0) - movedSince : undefined,
 			};
 		});
 		return { ...count, lines, totals: totalsOf(lines, seeCost) };
@@ -349,6 +355,7 @@ export class StockCountsService {
 				expected: null,
 				difference: null,
 				valueINR: null,
+				movedAfter: null,
 			})),
 			totals: {
 				...count.totals,
@@ -656,6 +663,9 @@ export class StockCountsService {
 				const correctedAt = await this.writer.placeOf(fresh.locationId);
 				// Audit R-04: the layers each shortage drew, so its input tax goes back at the rates they came in at.
 				const drawn = new Map<string, StockChangeResult['layers']>();
+				// What each difference was worth as the stock moved, read here in the transaction: the books take exactly it.
+				const worth = new Map<string, number>();
+				const touched: NonNullable<NonNullable<StockCount['posting']>['layers']> = [];
 				for (const line of differing) {
 					const difference = line.difference;
 					const applied = await this.writer.apply(
@@ -680,6 +690,8 @@ export class StockCountsService {
 						context,
 					);
 					if (difference < 0) drawn.set(line.variantId, applied.layers);
+					worth.set(line.variantId, applied.valueINR);
+					touched.push(...applied.touched.map((layer) => ({ variantId: line.variantId, ...layer })));
 				}
 				// Each item that differed is its own voucher: its cost, and on a shortage the input tax taken back.
 				let posting: StockCount['posting'] = null;
@@ -703,7 +715,7 @@ export class StockCountsService {
 								reasonCode: 'manual_recount_correction',
 								outcome: line.difference < 0 ? 'writtenOff' : null,
 								hsnCode: facts.get(line.variantId)?.hsnCode ?? null,
-								valueINR: Math.abs(line.valueINR as number),
+								valueINR: worth.get(line.variantId) as number,
 								layers: drawn.get(line.variantId),
 								locationId: correctedAt,
 							},
@@ -716,10 +728,22 @@ export class StockCountsService {
 						if (done.journalNumber) journalNumbers.push(done.journalNumber);
 						itcPaise += Math.round((done.itcReversedINR ?? 0) * 100);
 					}
-					posting = { adjustmentNumber, journalNumbers, itcReversedINR: itcPaise / 100 };
+					posting = {
+						adjustmentNumber,
+						journalNumbers,
+						itcReversedINR: itcPaise / 100,
+						locationId: correctedAt,
+						layers: touched,
+					};
 				}
+				const lines = fresh.lines.map(({ movedAfter: _shownInReview, ...line }) => ({
+					...line,
+					valueINR: line.difference ? Math.sign(line.difference) * (worth.get(line.variantId) as number) : 0,
+				}));
 				const next: StockCount = {
 					...fresh,
+					lines,
+					totals: totalsOf(lines, true),
 					status: 'posted',
 					postedAt: now,
 					postedBy: approver ?? actor,
@@ -737,7 +761,7 @@ export class StockCountsService {
 						text: countAuditText({
 							who: await this.support.nameOf(approver ?? actor),
 							verb: 'posted',
-							count: fresh,
+							count: next,
 							at: now,
 							notCounted,
 							approver: approver ? await this.support.nameOf(approver) : null,
@@ -760,6 +784,17 @@ export class StockCountsService {
 			});
 		return posted;
 	}
+}
+
+/** A posted or cancelled count as it was saved, its cost figures only for a reader who sees cost. */
+function settled(count: StockCount, seeCost: boolean): StockCount {
+	const lines = count.lines.map((line) => ({
+		...line,
+		valueINR: seeCost ? (line.valueINR ?? 0) : null,
+		beingChecked: 0,
+		soldToShip: 0,
+	}));
+	return { ...count, lines, totals: totalsOf(lines, seeCost) };
 }
 
 function emptyTotals(skus: number): StockCount['totals'] {

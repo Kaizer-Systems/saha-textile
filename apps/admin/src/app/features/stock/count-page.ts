@@ -8,10 +8,18 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import {
+	RupeesPipe,
+	ShortDatePipe,
+	StockQuantityPipe,
+	apiIssues,
+	apiProblem,
+	openPdf,
+} from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askReason } from '@features/purchasing/shared/popups';
 import { ScanPopup } from '@features/purchasing/shared/scan-popup';
 import { parseQuantity } from '@features/purchasing/shared/variant-grid';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -24,6 +32,15 @@ import { countQuantity } from './count-quantity';
 import { injectStockPlaces } from './stock-places';
 
 import type { StockCount, StockCountLine } from '@saha-textile/contracts';
+
+/** Why Reverse is refused, each with words of its own (`count_problem_<code>`). */
+const COUNT_REVERSE_PROBLEMS = new Set([
+	'reverse_super_admin_only',
+	'count_already_reversed',
+	'count_changed_nothing',
+	'count_gst_filed',
+	'stock_moved_meanwhile',
+]);
 
 /** A typed count as stock units (pieces, or tenths of a metre); null when empty or unreadable. */
 export function countedUnits(text: string, soldBy: 'piece' | 'metre'): number | null {
@@ -66,6 +83,7 @@ export function changedEntries(
 		PluralPipe,
 		RouterModule,
 		RupeesPipe,
+		ShortDatePipe,
 		StockQuantityPipe,
 		TranslocoModule,
 	],
@@ -101,6 +119,18 @@ export class CountPage {
 	readonly highlighted = signal<string | null>(null);
 	readonly canPost = computed(() => this.auth.permissions().includes('stock_count.post'));
 	readonly canApprove = computed(() => this.auth.permissions().includes('stock.approve'));
+	/** A posted count that changed stock, not reversed yet, seen by the super admin (the API decides again). */
+	readonly canReverse = computed(() => {
+		const count = this.count();
+		return (
+			!!count &&
+			count.status === 'posted' &&
+			!count.reversal &&
+			count.totals.differences > 0 &&
+			this.auth.administrator() &&
+			this.canApprove()
+		);
+	});
 
 	readonly pending = computed(() => changedEntries(this.count()?.lines ?? [], this.typed()));
 	readonly notCounted = computed(() =>
@@ -152,6 +182,9 @@ export class CountPage {
 		);
 		this.recount.set(new Set());
 	}
+
+	/** What moved after a line was counted, without its sign: the words say in or out. */
+	readonly size = Math.abs;
 
 	/** Short, over or net with pieces and metres kept apart. */
 	qty(pieces: number, tenths: number): string {
@@ -245,6 +278,32 @@ export class CountPage {
 		const ids = this.recount().size ? [...this.recount()] : this.differing().map((line) => line.variantId);
 		if (!count || !ids.length) return Promise.resolve();
 		return this.act(() => firstValueFrom(this.gateway.recount(count.id, ids)), 'count_sent_back');
+	}
+
+	/** Turns every difference the count posted round, with the reason; the count stays, marked reversed. */
+	async reverse(): Promise<void> {
+		const count = this.count();
+		if (!count) return;
+		const reversed = (await askReason(this.modals, {
+			title: 'sa_reverse_title',
+			body: 'count_reverse_body',
+			params: { number: count.number },
+			label: 'sa_reverse_reason',
+			confirm: 'sa_reverse',
+			confirmClass: 'btn-danger',
+			act: (reason) =>
+				firstValueFrom(this.gateway.reverseCount(count.id, reason)).catch((error: unknown) => {
+					const code = apiIssues(error)[0]?.code ?? '';
+					if (!COUNT_REVERSE_PROBLEMS.has(code)) throw error;
+					throw { error: { message: this.transloco.translate(`count_problem_${code}`) } };
+				}),
+		})) as StockCount | null;
+		if (!reversed) return;
+		this.set(reversed);
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.counts });
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
+		this.notifier.showSuccess(this.transloco.translate('sa_reversed_done'));
 	}
 
 	post(): Promise<void> {

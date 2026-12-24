@@ -37,6 +37,7 @@ import { ShippingModule } from './shipping/shipping.module';
 import { StoreLocationsModule } from './stores/store-locations.module';
 import { CommunicationsModule } from './communications/communications.module';
 import { DeliveryReportsModule } from './delivery-reports/delivery-reports.module';
+import { CountriesModule } from './countries/countries.module';
 import { LanguagesModule } from './languages/languages.module';
 import { WalletModule } from './wallet/wallet.module';
 import { GiftCardsModule } from './gift-cards/gift-cards.module';
@@ -155,6 +156,7 @@ export class AppModule {
 				DisputesModule,
 				DeliveryBillsModule,
 				LanguagesModule,
+				CountriesModule,
 				OpsModule,
 				// The shop's critical CSS shared by every shop copy (F-SHARED-CSS); 404 until SHOP_SERVER_TOKEN is set.
 				CriticalCssModule,

@@ -107,7 +107,7 @@ export function checkoutCopy(
 		/** The real stock of the order's pieces; left out, a hold is one row and there is always enough. */
 		stock?: Pick<OrderStock, 'route' | 'reserve' | 'keepAgain'>;
 		/** The real address check, and the customers whose saved addresses it is given. */
-		addressBook?: Pick<AddressBookService, 'check' | 'add'>;
+		addressBook?: Pick<AddressBookService, 'check' | 'add' | 'refuseNotOffered'>;
 		customers?: Pick<CustomerRepository, 'findById'>;
 		/** The real bag; left out, the one line above, always as many as asked for. */
 		cart?: Pick<CartLinesService, 'current'>;
@@ -138,6 +138,7 @@ export function checkoutCopy(
 				altMobile: null,
 			}),
 			add: async () => undefined,
+			refuseNotOffered: async () => undefined,
 		}) as never,
 		{
 			tryCart: async () => ({

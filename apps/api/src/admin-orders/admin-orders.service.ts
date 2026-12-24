@@ -1661,7 +1661,9 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('invoice_address_india', `The invoice address must be in ${name}`, 'address'),
 			);
 		}
-		const checked = await this.addressBook.check(input.address);
+		// A number of a country listed after the order was placed may stay on its invoice address.
+		const saved = order.addresses.invoice?.address ?? order.addresses.billing;
+		const checked = await this.addressBook.check(input.address, saved);
 		const at = now.toISOString();
 		const next: Order = {
 			...order,

@@ -115,6 +115,7 @@ function harness(options: Options = {}) {
 	const svc = new ShopCheckoutService(
 		{ current: async () => ({ lines: options.lines ?? [goods] }) } as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode, state: '' }),
 		} as never,
 		{

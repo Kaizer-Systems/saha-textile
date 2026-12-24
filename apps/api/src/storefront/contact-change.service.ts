@@ -15,6 +15,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AuthService, type CodeSendReservation } from '../auth/auth.service';
+import { CountryOffer } from '../countries/country-offer';
 import { contactChangeWarnings } from './contact-change-warnings';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
@@ -61,6 +62,8 @@ export class ContactChangeService {
 		private readonly auth: AuthService,
 		/** A changed email or mobile ends that channel's offers: the yes named the old address (consent brief). */
 		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
+		/** Settings › Countries we don't offer: the code that proves a new mobile goes there by SMS, which is never sent. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
 	/**
@@ -89,6 +92,9 @@ export class ContactChangeService {
 		if (newValue === (input.field === 'email' ? customer.email : customer.phone)) {
 			throw domainRefusal('contact_change_unchanged', 'That is already the value on this account');
 		}
+
+		// Refused even for a customer whose mobile is of that country already: no code can reach the new number.
+		if (input.field === 'phone') await this.countries?.refuseMobile(newValue, 'newPhone');
 
 		const budget = await this.reserveSend(input.customerId, input.field, newValue, input.ip);
 		const now = Date.now();

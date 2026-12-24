@@ -134,6 +134,7 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 		} as never,
 		{ convert: async () => ({ rateFromINR: 1 }) } as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async () => checked,
 			add: async (id: string, address: unknown) => void saved.push([id, address]),
 		} as never,

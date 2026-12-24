@@ -3,15 +3,18 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
 import type { NotificationChannel, NotificationCategory } from '@saha-textile/contracts';
-import type {
-	CommunicationSendGate,
-	NotificationKind,
-	NotificationMessage,
-	NotificationPort,
-	NotificationReadiness,
-	NotificationResult,
-	NotificationSendCheck,
-	NotificationStop,
+import {
+	SMS_COUNTRY_NOT_OFFERED,
+	smsCountryNotOffered,
+	type CommunicationSendGate,
+	type MobileCountryCheck,
+	type NotificationKind,
+	type NotificationMessage,
+	type NotificationPort,
+	type NotificationReadiness,
+	type NotificationResult,
+	type NotificationSendCheck,
+	type NotificationStop,
 } from '@saha-textile/core-domain';
 
 /**
@@ -30,15 +33,22 @@ export class ConsoleNotificationAdapter implements NotificationPort, Notificatio
 	private readonly logger = new Logger('Notifications');
 
 	/** Settings › Communications; absent in tests that build the adapter bare. */
-	constructor(private readonly gate: Pick<CommunicationSendGate, 'allows'> | null = null) {}
+	constructor(
+		private readonly gate: Pick<CommunicationSendGate, 'allows'> | null = null,
+		private readonly countries: MobileCountryCheck | null = null,
+	) {}
 
 	async send(message: NotificationMessage): Promise<NotificationResult> {
 		const destinationHash = createHash('sha256').update(message.destination).digest('hex').slice(0, 12);
-		const off = await this.stoppedNow(message);
+		const off =
+			(await this.stoppedNow(message)) ??
+			((await smsCountryNotOffered(message, this.countries)) ? 'suppressed_country_not_offered' : null);
 		if (off) {
-			this.logger.log(
-				`[console] ${message.channel}/${message.category} template=${message.templateKey} switched off in Settings › Communications`,
-			);
+			const why =
+				off === 'suppressed_country_not_offered'
+					? SMS_COUNTRY_NOT_OFFERED
+					: 'switched off in Settings › Communications';
+			this.logger.log(`[console] ${message.channel}/${message.category} template=${message.templateKey} ${why}`);
 			return {
 				status: off,
 				providerMessageId: null,

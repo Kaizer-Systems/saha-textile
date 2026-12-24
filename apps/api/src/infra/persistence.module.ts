@@ -10,7 +10,9 @@ import {
 	MongoMarketingConsentRepository,
 	MongoHeldOfferSmsRepository,
 	MongoCountryHolidaysRepository,
+	MongoCountryNotOfferedRepository,
 	MongoCountryTimeZonesRepository,
+	MongoCountryUseRepository,
 	MongoPromotionalSmsHoursRepository,
 	MongoTermsAcceptanceRepository,
 	MongoCustomerAuthRepository,
@@ -174,13 +176,15 @@ import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import { BullMqDocumentRenderer, BullMqMediaJobQueue, BullMqQueueStats } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import { YouTubeDataApi } from '@saha-textile/adapters-youtube';
-import { IntlTimeZoneData, LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
+import { IntlTimeZoneData, LibphonenumberPhoneCodes, LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
 import {
 	type CommunicationSwitchRepository,
 	type CountryHolidaysRepository,
 	type CountryTimeZonesRepository,
 	type MarketingConsentRepository,
+	type CountryNotOfferedRepository,
 	type LanguageRepository,
+	type PhoneNumbersPort,
 	type LocationRepository,
 	type MessageOutboxRepository,
 	type NotificationSettingsRepository,
@@ -373,6 +377,9 @@ import {
 	COMMISSION_REPOSITORY,
 	COMMUNICATION_SWITCH_REPOSITORY,
 	LANGUAGE_COVERAGE_REPOSITORY,
+	COUNTRY_NOT_OFFERED_REPOSITORY,
+	COUNTRY_USE_REPOSITORY,
+	PHONE_NUMBERS_PORT,
 	LANGUAGE_REPOSITORY,
 	MEDIA_BROWSE_REPOSITORY,
 	MEDIA_CUT_REPOSITORY,
@@ -405,6 +412,7 @@ import { SaleAwareVariantRepository } from '../events/sale-aware-variant.reposit
 import { suppliersRefusingIncomplete } from '../purchasing/supplier-reads';
 import { BundleReader } from '../catalog/bundles/bundle-reader';
 import { SalePriceBook } from '../events/sale-price-book';
+import { CountryOffer } from '../countries/country-offer';
 import { LanguageStore } from '../languages/language-store';
 
 @Global()
@@ -586,7 +594,17 @@ import { LanguageStore } from '../languages/language-store';
 				offers: MarketingConsentRepository,
 				switches: CommunicationSwitchRepository,
 				smsWindow: SmsSendWindow,
-			) => buildNotificationPort(config, { settings, templates, outbox, offers, switches, smsWindow }),
+				countries: CountryOffer,
+			) =>
+				buildNotificationPort(config, {
+					settings,
+					templates,
+					outbox,
+					offers,
+					switches,
+					smsWindow,
+					countries,
+				}),
 			inject: [
 				APP_CONFIG,
 				NOTIFICATION_SETTINGS_REPOSITORY,
@@ -595,6 +613,7 @@ import { LanguageStore } from '../languages/language-store';
 				MARKETING_CONSENT_REPOSITORY,
 				COMMUNICATION_SWITCH_REPOSITORY,
 				SMS_SEND_WINDOW,
+				CountryOffer,
 			],
 		},
 		// Media pipeline (owner log § Media).
@@ -636,6 +655,20 @@ import { LanguageStore } from '../languages/language-store';
 			useFactory: (languages: LanguageRepository, config: AppConfig, signals: ChangeSignals | undefined) =>
 				new LanguageStore(languages, config, signals ?? null),
 			inject: [LANGUAGE_REPOSITORY, APP_CONFIG, { token: ChangeSignals, optional: true }],
+		},
+		// Settings › Countries we don't offer (owner, 24 Dec 2026): the list every check reads, kept in memory.
+		{ provide: COUNTRY_NOT_OFFERED_REPOSITORY, useClass: MongoCountryNotOfferedRepository },
+		{ provide: COUNTRY_USE_REPOSITORY, useClass: MongoCountryUseRepository },
+		{ provide: PHONE_NUMBERS_PORT, useFactory: () => new LibphonenumberPhoneCodes() },
+		{
+			provide: CountryOffer,
+			// Kept current in every copy by the change record `countries-not-offered`; absent outside the API app.
+			useFactory: (
+				countries: CountryNotOfferedRepository,
+				phones: PhoneNumbersPort,
+				signals: ChangeSignals | undefined,
+			) => new CountryOffer(countries, phones, signals ?? null),
+			inject: [COUNTRY_NOT_OFFERED_REPOSITORY, PHONE_NUMBERS_PORT, { token: ChangeSignals, optional: true }],
 		},
 		// Gmail mailboxes and Contact Us (owner log § stores, Contact Us and Gmail mailboxes).
 		{ provide: MAILBOX_REPOSITORY, useClass: MongoMailboxRepository },
@@ -921,6 +954,10 @@ import { LanguageStore } from '../languages/language-store';
 		LANGUAGE_REPOSITORY,
 		LANGUAGE_COVERAGE_REPOSITORY,
 		LanguageStore,
+		COUNTRY_NOT_OFFERED_REPOSITORY,
+		COUNTRY_USE_REPOSITORY,
+		PHONE_NUMBERS_PORT,
+		CountryOffer,
 		MEDIA_FOLDER_REPOSITORY,
 		MEDIA_FAVOURITE_REPOSITORY,
 		SHARE_LINK_REPOSITORY,

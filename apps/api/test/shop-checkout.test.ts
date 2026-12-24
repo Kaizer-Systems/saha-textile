@@ -53,6 +53,7 @@ function harness(
 			}),
 		} as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string; city: string; postalCode: string; state?: string }) => ({
 				...input,
 				country: input.countryCode,

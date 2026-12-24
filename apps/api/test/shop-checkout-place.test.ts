@@ -71,6 +71,7 @@ function harness(options: Options = {}) {
 	const svc = new ShopCheckoutService(
 		{ current: async () => ({ lines: [cartLine] }) } as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode, state: '' }),
 			add: async (_customerId: string, saved: { label: string }) => void calls.push(`save:${saved.label}`),
 		} as never,

@@ -504,7 +504,7 @@ describe('storefront controllers', () => {
 		const customers = { findById: vi.fn(async () => null), addAddress: vi.fn(async () => null) };
 		const controller = new StorefrontAddressesController(
 			customers as never,
-			new AddressBookService({} as never, customers as never),
+			new AddressBookService({} as never, customers as never, { refuseAddress: async () => undefined }),
 		);
 		await expect(controller.list(principal)).rejects.toBeInstanceOf(UnauthorizedException);
 		await expect(controller.add({} as never, principal)).rejects.toBeInstanceOf(UnauthorizedException);

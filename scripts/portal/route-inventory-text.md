@@ -149,6 +149,14 @@ file ^languages/
 
 Settings › Languages. Every signed-in admin reads the working list; everything else needs `language.manage`. Every change is audited and answers the whole page. `GET /storefront/languages` is the public list the shop reads.
 
+## Admin countries routes
+
+<!-- routes
+file ^countries/
+-->
+
+Settings › Countries we don't offer. Every change is audited and answers the whole page. `GET /geo/countries` is the one list the shop's and the admin's dropdowns read, without the countries on this page. See [Countries we don't offer](../admin/countries-not-offered.md) for the rules.
+
 ## Admin customer routes
 
 <!-- routes

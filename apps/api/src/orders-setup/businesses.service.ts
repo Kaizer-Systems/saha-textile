@@ -47,6 +47,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { CountryOffer } from '../countries/country-offer';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -160,6 +161,8 @@ export class BusinessesService {
 		@Optional()
 		@Inject(SET_OFF_BOOKS)
 		private readonly setOffBooks: SetOffBooks | null = null,
+		/** Settings › Countries we don't offer: a business in one listed later keeps it. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
 	/** Whether a set-off can be recorded at all (A-34): only together with its entry in the books. */
@@ -312,6 +315,7 @@ export class BusinessesService {
 		mayAssignZone: boolean,
 		maySetCredit: boolean,
 	): Promise<Business> {
+		await this.countries?.refuseCountry(input.abroad?.countryCode, 'abroad.countryCode');
 		const now = new Date().toISOString();
 		const zoneId = await this.zoneFor(input.customer?.zoneId ?? RETAIL_ZONE_ID, mayAssignZone);
 		const side = await this.gstSideOf(input);
@@ -372,6 +376,11 @@ export class BusinessesService {
 			throw new BadRequestException(
 				codedRefusal('revision_required', 'Send the revision you edited', 'revision'),
 			);
+		await this.countries?.refuseCountry(
+			input.abroad?.countryCode,
+			'abroad.countryCode',
+			current.abroad?.countryCode,
+		);
 		const was = current.roles.customer;
 		const zoneId = input.customer
 			? input.customer.zoneId === was?.zoneId

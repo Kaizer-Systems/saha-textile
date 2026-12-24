@@ -1441,6 +1441,7 @@ export class AdminOrderCreateService {
 				throw new BadRequestException(
 					codedRefusal('address_missing', 'That saved address does not exist', path),
 				);
+			await this.addressBook.refuseNotOffered(row);
 			return { ...(row as unknown as CheckedPostalAddress), savedAddressId: row.id };
 		}
 		const checked = await this.addressBook.check(choice.address);

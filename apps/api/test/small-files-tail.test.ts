@@ -152,9 +152,9 @@ describe('settings, sign-in and operations: the last cases', () => {
 
 describe('shop data: the last cases', () => {
 	it('answers "unknown country" for a code it does not know', async () => {
-		await expect(new GeoController({ country: async () => null } as never).country('ZZ')).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(
+			new GeoController({ country: async () => null } as never, {} as never).country('ZZ'),
+		).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('shows prices with the default markup when no rates settings were saved yet', async () => {

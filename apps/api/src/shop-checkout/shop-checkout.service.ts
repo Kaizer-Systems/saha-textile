@@ -1207,6 +1207,8 @@ export class ShopCheckoutService {
 				throw new BadRequestException(
 					codedRefusal('address_missing', 'That saved address does not exist', path),
 				);
+			// Saved in a country we no longer offer: refused by its name, not as an address to correct.
+			await this.addressBook.refuseNotOffered(row);
 			// A saved address is checked again each time it is used (audit A-57), by the same check a typed address
 			// gets: a row may have been saved before the country rules, or its country data may have changed since.
 			// The order then keeps the State's name and, in India, its GST State code from the country data, never

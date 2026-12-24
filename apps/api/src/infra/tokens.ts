@@ -110,6 +110,8 @@ export const SHIPPING_RULE_REPOSITORY = Symbol('ShippingRuleRepository');
 export const COMMISSION_REPOSITORY = Symbol('CommissionRepository');
 export const COMMUNICATION_SWITCH_REPOSITORY = Symbol('CommunicationSwitchRepository');
 export const LANGUAGE_REPOSITORY = Symbol('LanguageRepository');
+export const COUNTRY_NOT_OFFERED_REPOSITORY = Symbol('CountryNotOfferedRepository');
+export const COUNTRY_USE_REPOSITORY = Symbol('CountryUseRepository');
 /** The Media page (step 1). */
 export const MEDIA_FOLDER_REPOSITORY = Symbol('MediaFolderRepository');
 export const MEDIA_FAVOURITE_REPOSITORY = Symbol('MediaFavouriteRepository');
@@ -255,6 +257,8 @@ export const COUPON_REPOSITORY = Symbol('CouponRepository');
 export const DOCUMENT_NUMBERING_REPOSITORY = Symbol('DocumentNumberingRepository');
 export const ORDER_SETTINGS_REPOSITORY = Symbol('OrderSettingsRepository');
 export const GEO_DATA_PORT = Symbol('GeoDataPort');
+/** Which country a mobile number belongs to, and the code that tells countries sharing one apart (core `PhoneNumbersPort`). */
+export const PHONE_NUMBERS_PORT = Symbol('PhoneNumbersPort');
 export const EINVOICE_PORT = Symbol('EInvoicePort');
 export const EWAYBILL_PORT = Symbol('EWayBillPort');
 /** The gateways' own payment requests, by gateway (CCAvenue Quick Invoice, PayPal Invoicing). */

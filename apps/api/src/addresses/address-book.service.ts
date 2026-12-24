@@ -10,8 +10,14 @@ import {
 	type PostalAddressInput,
 	type SavedAddressPatch,
 } from '@saha-textile/contracts';
-import { checkAddress, type CustomerRepository, type GeoDataPort } from '@saha-textile/core-domain';
+import {
+	checkAddress,
+	type AddressCountries,
+	type CustomerRepository,
+	type GeoDataPort,
+} from '@saha-textile/core-domain';
 
+import { CountryOffer } from '../countries/country-offer';
 import { CUSTOMER_REPOSITORY, GEO_DATA_PORT } from '../infra/tokens';
 
 /** An address after the checks, as saved addresses and orders keep it. */
@@ -31,15 +37,26 @@ export function addressRefusal(problems: ReadonlyArray<{ field: string; problem:
  * mobile is required (10 digits in India, the country's own lengths abroad); in India the PIN code
  * must exist and match the State once the PIN directory is loaded. The State's name and GST code
  * come from the country data, never from the form.
+ *
+ * A country on Settings › Countries we don't offer is refused, as is a number of one (owner, 24 Dec 2026). An address
+ * saved there before it was listed can still be corrected: what it already says may stay.
  */
 @Injectable()
 export class AddressBookService {
 	constructor(
 		@Inject(GEO_DATA_PORT) private readonly geo: GeoDataPort,
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
+		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseAddress'>,
 	) {}
 
-	async check(input: PostalAddressInput): Promise<CheckedPostalAddress> {
+	/** Refuses an address saved in a country no longer offered, or with a number of one, where it is picked for an order. */
+	refuseNotOffered(address: AddressCountries): Promise<void> {
+		return this.countries.refuseAddress(address);
+	}
+
+	/** Checks a typed address; `saved` is the one it changes, whose country may stay even when it is no longer offered. */
+	async check(input: PostalAddressInput, saved: AddressCountries | null = null): Promise<CheckedPostalAddress> {
+		await this.countries.refuseAddress(input, saved);
 		const country = await this.geo.country(input.countryCode);
 		const pin =
 			input.countryCode === 'IN' && /^\d{6}$/.test(input.postalCode)
@@ -101,12 +118,19 @@ export class AddressBookService {
 				issues: whole.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
 			});
 		}
-		return this.replace(customerId, addressId, whole.data);
+		return this.write(customerId, row, whole.data);
 	}
 
 	/** Replaces every field of one saved address (an emptied field is cleared, not kept). */
 	async replace(customerId: string, addressId: string, input: SavedAddressWrite): Promise<Customer> {
-		const checked = await this.check(input);
+		const row = (await this.customers.findById(customerId))?.addresses.find((one) => one.id === addressId);
+		if (!row) throw new NotFoundException('Address not found');
+		return this.write(customerId, row, input);
+	}
+
+	private async write(customerId: string, saved: Address, input: SavedAddressWrite): Promise<Customer> {
+		const addressId = saved.id;
+		const checked = await this.check(input, saved);
 		const updated = await this.customers.replaceAddress(customerId, {
 			...checked,
 			id: addressId,

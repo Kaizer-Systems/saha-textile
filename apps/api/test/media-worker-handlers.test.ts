@@ -193,6 +193,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoMediaZipRepository: plain,
 		// The offer SMS window's records.
+		MongoCountryNotOfferedRepository: plain,
 		MongoCountryTimeZonesRepository: plain,
 		MongoCountryHolidaysRepository: plain,
 		MongoPromotionalSmsHoursRepository: plain,

@@ -71,7 +71,8 @@ async function setup() {
 	};
 	// The address book's mobile lengths: the United Kingdom's numbers have 10 digits; +999 is unknown to the data.
 	const geo = { mobileLengths: vi.fn(async (code: string) => (code === '44' ? [10] : null)) };
-	const service = new GiftCardCatalogueService(store, currency as never, geo);
+	const refuseMobile = vi.fn(async () => undefined);
+	const service = new GiftCardCatalogueService(store, currency as never, geo, { refuseMobile });
 	const puja = await service.addOccasion(
 		{
 			name: { en: 'Durga Puja', bn: 'দুর্গাপূজা' },

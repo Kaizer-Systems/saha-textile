@@ -29,6 +29,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { CountryOffer } from '../countries/country-offer';
 import { CurrencyService } from '../currency/currency.service';
 import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
 
@@ -58,6 +59,7 @@ export class GiftCardCatalogueService {
 		@Inject(GIFT_CARD_DESIGN_REPOSITORY) private readonly store: GiftCardDesignRepository,
 		private readonly currency: CurrencyService,
 		@Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'mobileLengths'>,
+		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseMobile'>,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
@@ -270,6 +272,7 @@ export class GiftCardCatalogueService {
 			throw new BadRequestException(
 				codedRefusal('gift_card_recipient_mobile_needed', 'Type their mobile number', 'recipientMobile'),
 			);
+		await this.countries.refuseMobile(`+${mobile.countryCallingCode}${mobile.number}`, 'recipientMobile');
 		if (mobile.countryCallingCode === '91') {
 			if (!INDIAN_MOBILE.test(mobile.number))
 				throw new BadRequestException(

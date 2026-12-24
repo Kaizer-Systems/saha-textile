@@ -20,6 +20,7 @@ import {
 
 import { domainRefusal } from '../auth/domain-refusal';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
+import { CountryOffer } from '../countries/country-offer';
 import { contactChangeWarnings } from '../storefront/contact-change-warnings';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -81,6 +82,8 @@ export class CustomerLifecycleService {
 		 * refused (`changeSignInAddress`): an address is never moved with nobody told.
 		 */
 		@Optional() @Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort | null = null,
+		/** Settings › Countries we don't offer: a new mobile is refused, unless the account already has one of that country. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
 	/**
@@ -125,6 +128,7 @@ export class CustomerLifecycleService {
 			throw domainRefusal('customer_contact_change_unavailable', 'The sign-in address cannot be changed here');
 		}
 
+		if (change.phone) await this.countries?.refuseMobile(change.phone.to, 'phone', change.phone.from);
 		// The courtesy check: a clear answer before any write. The unique index below is still the arbiter.
 		if (change.email) {
 			const holder = await this.customers.findByEmail(change.email.to);

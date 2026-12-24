@@ -127,7 +127,7 @@ function harness(): Harness {
 
 	result.addresses = new StorefrontAddressesController(
 		customers as never,
-		new AddressBookService({} as never, customers as never),
+		new AddressBookService({} as never, customers as never, { refuseAddress: async () => undefined }),
 	);
 	result.profile = new StorefrontProfileController(customers as never);
 	return result as Harness;

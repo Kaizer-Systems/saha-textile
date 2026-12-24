@@ -36,6 +36,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { yearStartMonthOf } from '../common/company-year';
+import { CountryOffer } from '../countries/country-offer';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -80,6 +81,8 @@ export class SuppliersService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		/** Settings › Countries we don't offer: a supplier in one listed later keeps it. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
 	/** What each supplier is owed across their posted, unpaid bills: purchase entries and expense bills (brief 25 EB). */
@@ -304,6 +307,7 @@ export class SuppliersService {
 
 	async create(body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		await this.refuseDuplicateGstin(body, null);
+		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode');
 		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.requireHomeState());
 		await this.saved(supplier);
 		await this.support.record({
@@ -319,6 +323,11 @@ export class SuppliersService {
 	async update(id: string, body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		const previous = await this.get(id);
 		await this.refuseDuplicateGstin(body, id);
+		await this.countries?.refuseCountry(
+			body.abroad?.countryCode,
+			'abroad.countryCode',
+			previous.abroad?.countryCode,
+		);
 		const next = this.build(id, body, previous, await this.support.requireHomeState());
 		// Bills already posted keep the tax they were entered with; only new bills change.
 		await this.saved(next);

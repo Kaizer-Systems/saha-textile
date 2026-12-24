@@ -33,6 +33,7 @@ source_of_truth:
     - apps/api/src/company
     - apps/api/src/consent
     - apps/api/src/counter
+    - apps/api/src/countries
     - apps/api/src/critical-css
     - apps/api/src/currency
     - apps/api/src/delivery-bills
@@ -85,7 +86,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1351 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1355 routes in 55 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -348,6 +349,17 @@ Settings › Languages. Every signed-in admin reads the working list; everything
 | `DELETE` | `/admin/languages/:code`               | `language.manage` | Remove a language the shop does not show from every list; its text stays stored (audited)           |
 | `POST`   | `/admin/languages/:code/keep`          | `language.manage` | Keep a deleted language’s stored text; the bell reminds again in 30 days (audited)                  |
 | `POST`   | `/admin/languages/:code/erase`         | `language.manage` | Erase a deleted language’s stored text for good, after its name is typed (audited)                  |
+
+## Admin countries routes
+
+Settings › Countries we don't offer. Every change is audited and answers the whole page. `GET /geo/countries` is the one list the shop's and the admin's dropdowns read, without the countries on this page. See [Countries we don't offer](../admin/countries-not-offered.md) for the rules.
+
+| Method   | Route                                | Access          | Purpose                                                                                |
+| -------- | ------------------------------------ | --------------- | -------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/countries-not-offered`       | `setting.index` | The countries left out of every country and phone-code list, with what uses each today |
+| `POST`   | `/admin/countries-not-offered`       | `setting.edit`  | Stop offering a country (audited)                                                      |
+| `PUT`    | `/admin/countries-not-offered/:code` | `setting.edit`  | Change a listed country’s note, or list another country in its place (audited)         |
+| `DELETE` | `/admin/countries-not-offered/:code` | `setting.edit`  | Offer a country again (audited)                                                        |
 
 ## Admin customer routes
 
@@ -1760,15 +1772,15 @@ The wishlist has no customer id in any route; the session names the owner. Wishl
 
 These routes support price display. They do not produce a checkout total.
 
-| Method | Route                  | Access | Purpose                                                                                       |
-| ------ | ---------------------- | ------ | --------------------------------------------------------------------------------------------- |
-| `GET`  | `/currency`            | Public | List enabled currencies, each with the rate the shop shows prices at (PayPal markup included) |
-| `GET`  | `/currency/convert`    | Public | Convert a canonical INR amount into a target currency                                         |
-| `GET`  | `/geo/countries`       | Public | Countries with phone codes and address labels                                                 |
-| `GET`  | `/geo/countries/:code` | Public | One country with its States or regions                                                        |
-| `GET`  | `/geo/pin/:pin`        | Public | What an Indian PIN code tells an address form (null until the PIN directory is loaded)        |
-| `GET`  | `/promotions/active`   | Public | List active promotions                                                                        |
-| `POST` | `/promotions/validate` | Public | Validate a coupon code and return the matching promotion                                      |
+| Method | Route                  | Access | Purpose                                                                                         |
+| ------ | ---------------------- | ------ | ----------------------------------------------------------------------------------------------- |
+| `GET`  | `/currency`            | Public | List enabled currencies, each with the rate the shop shows prices at (PayPal markup included)   |
+| `GET`  | `/currency/convert`    | Public | Convert a canonical INR amount into a target currency                                           |
+| `GET`  | `/geo/countries`       | Public | The countries the shop offers with their phone codes, those it does not, and the list’s version |
+| `GET`  | `/geo/countries/:code` | Public | One country with its States or regions                                                          |
+| `GET`  | `/geo/pin/:pin`        | Public | What an Indian PIN code tells an address form (null until the PIN directory is loaded)          |
+| `GET`  | `/promotions/active`   | Public | List active promotions                                                                          |
+| `POST` | `/promotions/validate` | Public | Validate a coupon code and return the matching promotion                                        |
 
 ## Cart routes
 

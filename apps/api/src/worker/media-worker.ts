@@ -6,6 +6,7 @@ import {
 	MongoAuditLogRepository,
 	MongoCommunicationSwitchRepository,
 	MongoCountryHolidaysRepository,
+	MongoCountryNotOfferedRepository,
 	MongoCountryTimeZonesRepository,
 	MongoCurrencyRepository,
 	MongoCustomerRepository,
@@ -51,7 +52,7 @@ import {
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import { YouTubeDataApi } from '@saha-textile/adapters-youtube';
 import { ExchangeRateApiFxAdapter } from '@saha-textile/adapters-fx';
-import { LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
+import { LibphonenumberPhoneCodes, LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
 import {
 	type CdnPurgePort,
 	brandStripLogo,
@@ -93,6 +94,7 @@ import {
 	defineStartupTask,
 	ownCopyName,
 } from '../infra/cluster';
+import { CountryOffer } from '../countries/country-offer';
 import { LanguageStore } from '../languages/language-store';
 import { LogOnlyCdnPurgeAdapter } from '../infra/log-only-cdn-purge.adapter';
 import { buildNotificationPort } from '../infra/notification-factory';
@@ -176,6 +178,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			},
 			new MongoPromotionalSmsHoursRepository(),
 		),
+		// The worker follows no change signals, so it reads the list again every 30 seconds.
+		countries: new CountryOffer(new MongoCountryNotOfferedRepository(), new LibphonenumberPhoneCodes()),
 	});
 
 	// One schedule, any copy (droplet brief R3-A): leases and run records in MongoDB, on the database's clock.

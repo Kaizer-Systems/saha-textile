@@ -1,18 +1,20 @@
 import type { EDocCancelReason, EWayBillPartB, GstinDetails, NotificationChannel } from '@saha-textile/contracts';
-import type {
-	CommunicationSendGate,
-	EInvoiceGateway,
-	EInvoiceResult,
-	EWayBillGateway,
-	EWayBillResult,
-	NotificationKind,
-	NotificationMessage,
-	NotificationPort,
-	NotificationResult,
-	NotificationReadiness,
-	NotificationSendCheck,
-	NotificationStop,
-	SandboxStore,
+import {
+	type CommunicationSendGate,
+	type EInvoiceGateway,
+	type EInvoiceResult,
+	type EWayBillGateway,
+	type EWayBillResult,
+	type MobileCountryCheck,
+	type NotificationKind,
+	type NotificationMessage,
+	type NotificationPort,
+	type NotificationReadiness,
+	type NotificationResult,
+	type NotificationSendCheck,
+	type NotificationStop,
+	type SandboxStore,
+	smsCountryNotOffered,
 } from '@saha-textile/core-domain';
 
 /**
@@ -37,10 +39,13 @@ export class SandboxNotificationOutbox implements NotificationPort, Notification
 	constructor(
 		private readonly store: Pick<SandboxStore, 'recordOutbox'>,
 		private readonly gate: Pick<CommunicationSendGate, 'allows'> | null = null,
+		private readonly countries: MobileCountryCheck | null = null,
 	) {}
 
 	async send(message: NotificationMessage): Promise<NotificationResult> {
-		const off = await this.stoppedNow(message);
+		const off =
+			(await this.stoppedNow(message)) ??
+			((await smsCountryNotOffered(message, this.countries)) ? 'suppressed_country_not_offered' : null);
 		if (off) return { status: off, providerMessageId: null, outboxEntryId: madeUp('SBX') };
 		const entry = await this.store.recordOutbox({
 			kind: message.channel,

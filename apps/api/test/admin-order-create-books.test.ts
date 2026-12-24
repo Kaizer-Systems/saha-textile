@@ -227,6 +227,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{ convert: async () => ({ rateFromINR: options.rateFromINR ?? 1 }) } as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async (address: Record<string, unknown>) => checkedOf(address),
 			add: async (id: string, address: unknown) => void saved.push([id, address]),
 		} as never,

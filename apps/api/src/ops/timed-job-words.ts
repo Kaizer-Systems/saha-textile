@@ -71,6 +71,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Recurring entries',
 		about: 'Makes the draft of each rent or repeating entry on its day',
 	},
+	'countries-not-offered-names': {
+		title: 'Names of the countries we don’t offer',
+		about: 'Brings the names and calling codes on Settings › Countries we don’t offer up to date with the shop’s country data',
+	},
 	'voucher-reversals': {
 		title: 'Planned reversals',
 		about: 'Posts the opposite entry of each voucher with a “Reverse on” day once that day has come',

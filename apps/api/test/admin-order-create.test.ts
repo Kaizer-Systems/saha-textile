@@ -155,6 +155,7 @@ function harness(
 		} as never,
 		{ convert: async () => ({ rateFromINR: 1 }) } as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async () => checked,
 			add: async (id: string, address: unknown) => void saved.push([id, address]),
 		} as never,

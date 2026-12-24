@@ -1,28 +1,44 @@
-import { Controller, Get, Header, Inject, NotFoundException, Param } from '@nestjs/common';
+import { Controller, Get, Header, Inject, NotFoundException, Param, UseInterceptors } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { GeoCountry, GeoCountryDetail, PinLookup } from '@saha-textile/contracts';
+import { CountryListResponse, type GeoCountryDetail, type PinLookup } from '@saha-textile/contracts';
 import type { GeoDataPort } from '@saha-textile/core-domain';
 
 import { Public } from '../auth/session.guard';
+import { CatalogEtagInterceptor } from '../catalog/catalog-etag.interceptor';
+import { Returns } from '../common/returns.decorator';
+import { CountryListService } from '../countries/country-list.service';
 import { GEO_DATA_PORT } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 
 /**
  * Country, State and phone data for every address form (shop account, admin customer page, both
- * checkouts; owner decision `DEC-ADDRESS`). Public and cacheable: it is reference data from the
- * repository's own file, the same for everyone, and holds nothing personal.
+ * checkouts; owner decision `DEC-ADDRESS`). Public: it is the same for everyone and holds nothing personal. One
+ * country and a PIN are reference data, so they are cacheable for a day, and answer for a country not offered too: a
+ * saved address there still shows its State.
  */
 @ApiTags(API_TAGS.checkout)
 @Controller('geo')
 export class GeoController {
-	constructor(@Inject(GEO_DATA_PORT) private readonly geo: GeoDataPort) {}
+	constructor(
+		@Inject(GEO_DATA_PORT) private readonly geo: GeoDataPort,
+		@Inject(CountryListService) private readonly lists: CountryListService,
+	) {}
 
+	/**
+	 * The one list every country and phone-code dropdown reads. The browser asks again on each page load and gets a 304
+	 * while nothing changed, so a change on Settings › Countries we don't offer shows on the next page load.
+	 */
 	@Get('countries')
 	@Public()
-	@Header('Cache-Control', 'public, max-age=86400')
-	@ApiOperation({ operationId: 'listGeoCountries', summary: 'Countries with phone codes and address labels' })
-	countries(): Promise<GeoCountry[]> {
-		return this.geo.countries();
+	@Header('Cache-Control', 'no-cache')
+	@UseInterceptors(CatalogEtagInterceptor)
+	@Returns(CountryListResponse)
+	@ApiOperation({
+		operationId: 'listGeoCountries',
+		summary: 'The countries the shop offers with their phone codes, those it does not, and the list’s version',
+	})
+	countries(): Promise<CountryListResponse> {
+		return this.lists.list();
 	}
 
 	@Get('countries/:code')

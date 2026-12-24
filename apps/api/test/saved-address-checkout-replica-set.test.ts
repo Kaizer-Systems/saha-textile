@@ -97,7 +97,7 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		pin: async () => null,
 		mobileLengths: async () => [10],
 	};
-	const book = new AddressBookService(geo as never, customers);
+	const book = new AddressBookService(geo as never, customers, { refuseAddress: async () => undefined });
 	const shop = new StorefrontAddressesController(customers, book);
 	const staff = new AdminCustomersController(
 		{ get: async (id: string) => customers.findById(id) } as never,

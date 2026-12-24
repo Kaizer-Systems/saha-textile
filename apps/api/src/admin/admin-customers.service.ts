@@ -38,6 +38,7 @@ import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { TokenHasher } from '../auth/token-hasher';
+import { CountryOffer } from '../countries/country-offer';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CUSTOMER_REPOSITORY,
@@ -65,6 +66,8 @@ export class AdminCustomersService {
 		private readonly orderSearch: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
 		/** A new email or mobile, or a closed or blocked account, turns offers off (consent brief, 23 Dec 2026). */
 		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
+		/** Settings › Countries we don't offer: a new customer's mobile is never a number of a listed country. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
 	list(query: CustomerListQuery): Promise<CustomerListResponse> {
@@ -139,6 +142,7 @@ export class AdminCustomersService {
 		const email = this.normalizeEmail(body.email);
 		const phone = body.phone.trim();
 		this.assertActivationDestinations(body.activationChannels, email, phone);
+		await this.countries?.refuseMobile(phone, 'phone');
 
 		const existing = await this.customers.findByEmail(email);
 		if (existing) throw new ConflictException('A customer with that email already exists');

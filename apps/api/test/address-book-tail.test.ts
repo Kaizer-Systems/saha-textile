@@ -36,6 +36,7 @@ function book(added: unknown = null) {
 			mobileLengths: async () => [8],
 		} as never,
 		{ addAddress: async () => added } as never,
+		{ refuseAddress: async () => undefined },
 	);
 }
 

@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
+
+import { searchEntries } from '@core/admin-search/admin-search';
 
 import { menu } from './menu';
 
@@ -16,5 +21,16 @@ describe('the Offer SMS hours menu entry', () => {
 			level: 2,
 			permission: ['setting.index'],
 		});
+	});
+
+	it('is named and described in the search box, in both languages', () => {
+		const entry = searchEntries(menu).find((one) => one.path === '/setting/offer-sms-hours');
+		for (const code of ['en', 'bn']) {
+			const words = JSON.parse(
+				readFileSync(resolve(__dirname, `../../../../public/assets/i18n/${code}.json`), 'utf8'),
+			) as Record<string, string>;
+			expect(words[entry?.titleKey ?? ''], code).toBeTruthy();
+			expect(words[`search_hint_${entry?.id}`], code).toBeTruthy();
+		}
 	});
 });

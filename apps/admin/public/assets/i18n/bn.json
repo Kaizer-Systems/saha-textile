@@ -2436,6 +2436,7 @@
 	"search_hint_setting_languages": "ভাষা যোগ করুন, আর প্রতিটি অ্যাডমিন ও দোকানের জন্য চালু করুন।",
 	"search_hint_setting_countries_not_offered": "যেসব দেশ কোনো দেশের বা ফোন কোডের তালিকায় থাকে না, আর যেখানে SMS পাঠানো হয় না।",
 	"search_hint_setting_notifications": "SMS, WhatsApp আর ইমেলের সুইচ, ব্যবহার আর টেমপ্লেট।",
+	"search_hint_setting_offer_sms_hours": "কোন দেশে সেল আর নতুন কালেকশনের SMS কখন যায়: দিন, সময়, সরকারি ছুটি আর টাইম জোন।",
 	"search_hint_storefront_setting_search": "দোকানের খোঁজে কোন ক্যাটাগরি আগে দেখাবে।",
 	"search_hint_storefront_setting_youtube": "YouTube চ্যানেল, কতগুলি ভিডিও আর কোথায় দেখাবে।",
 	"search_hint_storefront_setting_share": "প্রোডাক্টের পেজে শেয়ার বোতাম, তাতে কোন অ্যাপ থাকবে, X অ্যাকাউন্ট আর X-এর হ্যাশট্যাগ।",

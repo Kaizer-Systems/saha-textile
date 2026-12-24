@@ -2436,6 +2436,7 @@
 	"search_hint_setting_languages": "Add languages, and switch each one on for the admin and the shop.",
 	"search_hint_setting_countries_not_offered": "Countries left out of every country and phone-code list, and sent no SMS.",
 	"search_hint_setting_notifications": "SMS, WhatsApp and email switches, usage and templates.",
+	"search_hint_setting_offer_sms_hours": "When sale and new collection SMS go to each country: days, hours, public holidays and time zones.",
 	"search_hint_storefront_setting_search": "Which categories show first in shop search.",
 	"search_hint_storefront_setting_youtube": "The YouTube channel, how many videos show and where.",
 	"search_hint_storefront_setting_share": "The Share button on product pages, the apps it lists, the X account and hashtags on X.",

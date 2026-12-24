@@ -91,6 +91,10 @@ export class AssetLeaving {
 	readonly extraIgst = signal(0);
 	readonly voucherNumber = signal('');
 
+	readonly noteNumber = signal('');
+	readonly noteOn = signal(this.today);
+	readonly noteWhy = signal('');
+
 	readonly mistakeOn = signal(this.today);
 	readonly mistakeLedger = signal('');
 	readonly mistakeWhy = signal('');
@@ -234,13 +238,40 @@ export class AssetLeaving {
 		const { id, tag, version, disposal } = this.asset();
 		const done = await askUndo(this.modals, this.transloco, {
 			title: 'assets_undo_title',
-			body: disposal?.voucherId ? 'assets_undo_body' : 'assets_undo_body_journal',
+			body: disposal?.sale
+				? 'assets_undo_body_sale'
+				: disposal?.voucherId
+					? 'assets_undo_body'
+					: 'assets_undo_body_journal',
+			...(disposal?.sale ? { help: 'assets_undo_help_sale' } : {}),
 			params: { tag, number: disposal?.journalNumber ?? '' },
 			act: (reason) => firstValueFrom(this.gateway.undoDisposal(id, { reason, version })),
 		});
 		if (!done) return;
 		this.notifier.showSuccess(this.transloco.translate('assets_undone'));
 		await this.queries.invalidateQueries({ queryKey: ASSET_KEYS.all });
+	}
+
+	/** The sale taken back with the credit note given to the buyer; asked first, since it can't be undone. */
+	async creditNote(): Promise<void> {
+		const { id, tag, version, disposal } = this.asset();
+		const number = this.noteNumber().trim();
+		const yes = await askConfirm(this.modals, {
+			icon: 'ri-arrow-go-back-line',
+			title: 'assets_note_title',
+			body: 'assets_note_confirm',
+			params: { tag, number, amount: rupees(disposal?.figures?.receivedPaise ?? 0) },
+			yes: 'assets_note_save',
+		});
+		if (!yes) return;
+		const write = { number, on: this.noteOn(), reason: this.noteWhy().trim(), version };
+		await this.run(
+			() =>
+				sendOrBookOn(this.modals, (bookOn) =>
+					firstValueFrom(this.gateway.saleCreditNote(id, { ...write, bookOn })),
+				),
+			'assets_note_done',
+		);
 	}
 
 	async correct(): Promise<void> {

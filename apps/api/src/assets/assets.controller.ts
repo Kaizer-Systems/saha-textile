@@ -6,6 +6,7 @@ import {
 	AssetDisposalJournalled,
 	AssetDisposalUndo,
 	AssetLedgerTieQuery,
+	AssetSaleNoteWrite,
 	FixedAssetEdit,
 	FixedAssetWrite,
 	RecurringEntryEdit,
@@ -223,6 +224,22 @@ export class AssetsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.assets.undoDisposal(id, body, principal);
+	}
+
+	@AtPlace('fixedAsset', 'act')
+	@Post(':id/dispose/credit-note')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'assetsDisposeCreditNote',
+		summary: 'Take a sold asset back with the credit note given to its buyer',
+	})
+	disposeCreditNote(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(AssetSaleNoteWrite)) body: AssetSaleNoteWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.assets.creditNote(id, body, principal);
 	}
 
 	@AtPlace('fixedAsset', 'act')

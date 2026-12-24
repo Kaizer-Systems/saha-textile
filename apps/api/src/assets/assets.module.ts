@@ -10,7 +10,8 @@ import { RecurringService } from './recurring.service';
 
 /** Fixed assets and depreciation (accounts brief R1–R4), and rent and recurring entries (R5). */
 @Module({
-	// The GST registration of an asset's location and the rates in force, for the tax on its sale.
+	// The GST registration of an asset's location and the rates in force, for the tax on its sale, and the check of the
+	// number typed for its invoice.
 	imports: [LedgerModule, GstModule, AccountsTemplatesModule],
 	controllers: [AssetsController],
 	providers: [AssetsService, RecurringService],

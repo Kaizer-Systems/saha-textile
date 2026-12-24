@@ -12,11 +12,14 @@ import {
 	FixedAssetWrite,
 	type AssetCorrection,
 	type AssetDisposal,
+	type AssetDisposalEntry,
 	type AssetDisposalFigures,
 	type AssetDisposalJournalled,
 	type AssetDisposalUndo,
 	type AssetLedgerTie,
 	type AssetMethodCheck,
+	type AssetSaleNoteWrite,
+	type AssetSaleTakenBack,
 	type ChartOfAccounts,
 	type DepreciationRow,
 	type DepreciationRun,
@@ -25,15 +28,18 @@ import {
 } from '@saha-textile/contracts';
 import {
 	ACCUMULATED_DEPRECIATION,
+	annualFiledOn,
 	ASSET_SALE_RESULT,
 	assetRulesOn,
 	chargeMonths,
 	correctionKey,
 	correctionLines,
+	creditNoteDeadline,
 	depreciationToDay,
 	disposalFigures,
 	disposalKey,
 	disposalLines,
+	financialYear,
 	FIXED_ASSET_LEDGERS,
 	FIXED_ASSETS_GROUP,
 	istDay,
@@ -45,6 +51,8 @@ import {
 	rateNotInForceWords,
 	resolveRole,
 	rolesOf,
+	saleNoteKey,
+	saleNoteLines,
 	termsOn,
 	type AssetPostingLine,
 	type AssetToDispose,
@@ -52,6 +60,7 @@ import {
 	type DisposalDepreciation,
 	type FixedAssetRepository,
 	type GeneralLedgerRepository,
+	type GstReturnRepository,
 	type MonthCharge,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -63,12 +72,14 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
+import { AssetSales } from '../gst/asset-sales';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import {
 	COMPANY_REPOSITORY,
 	FIXED_ASSET_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	GST_RETURN_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -168,7 +179,7 @@ export class AssetsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'ensureRoleLedger' | 'post' | 'balancesAtLocations' | 'undoHold' | 'undoByKeys'
+			'chart' | 'ensureRoleLedger' | 'post' | 'balancesAtLocations' | 'undoHold' | 'undoByKeys' | 'dayOpenFor'
 		>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'findVoucherByKey' | 'listVouchers'>,
@@ -185,6 +196,10 @@ export class AssetsService {
 		@Inject(GstLocations) private readonly gstPlaces: Pick<GstLocations, 'registrationOf'> | null = null,
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/** When the annual return of a sale's year was filed, which ends the time for a credit note on it. */
+		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'> | null = null,
+		/** Whether a number typed for a sale's invoice or its credit note can stand. */
+		@Inject(AssetSales) private readonly numbers: Pick<AssetSales, 'numberProblem'> | null = null,
 	) {}
 
 	/** The day the company's books start (Settings › Company), when set. */
@@ -566,10 +581,18 @@ export class AssetsService {
 		const registrationId = (await this.gstPlaces?.registrationOf(asset.locationId)) ?? null;
 		const registration = registrationId ? await this.company?.getRegistration(registrationId) : null;
 		if (!registration || !this.templates) throw refuse('asset_sale_no_gstin');
-		if (termsOn(registration, write.on)?.kind === 'composition') throw refuse('asset_sale_composition');
+		const terms = termsOn(registration, write.on);
+		if (terms?.kind === 'composition') throw refuse('asset_sale_composition');
 		if (!write.sale) return { sale: null, gstRegistrationId: registration.id };
 		const offRate = rateNotInForce(write.sale.gstRatePct, write.on, await gstLaw(this.templates));
 		if (offRate) throw new BadRequestException(codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate)));
+		// GSTR-1 can't be approved with fewer HSN digits than the registration shows.
+		if (terms && write.sale.hsn.length < terms.hsnDigits)
+			throw refuse('asset_sale_hsn_digits', { digits: String(terms.hsnDigits) });
+		// GSTR-1 has no line for IGST on a sale inside the State; where it is reported waits for the CA.
+		if (write.extraGst?.igstINR && write.sale.stateCode === registration.stateCode)
+			throw refuse('asset_extra_tax_head');
+		await this.numberStands(registration.id, 'taxInvoice', write.sale.invoiceNumber, write.on);
 		return {
 			sale: {
 				gstRatePct: write.sale.gstRatePct,
@@ -577,6 +600,17 @@ export class AssetsService {
 			},
 			gstRegistrationId: registration.id,
 		};
+	}
+
+	/** Refuses a typed number the GST return could not take: too late to change once its day is closed or filed. */
+	private async numberStands(
+		gstRegistrationId: string,
+		series: 'taxInvoice' | 'creditNote',
+		number: string,
+		day: string,
+	): Promise<void> {
+		const problem = await this.numbers?.numberProblem(gstRegistrationId, { series, number, day });
+		if (problem) throw refuse(problem, { number });
 	}
 
 	/** Everything a disposal will post, or why it can't: nothing is written here. */
@@ -770,11 +804,75 @@ export class AssetsService {
 		);
 	}
 
+	/** The sale of a disposal as the GST returns go on reading it once the asset is back; none without GST. */
+	private takenBack(
+		current: FixedAsset,
+		entry: AssetDisposalEntry,
+		how: Pick<AssetSaleTakenBack, 'note' | 'takenBackOn' | 'voucherId' | 'reason' | 'by' | 'at'>,
+	): AssetSaleTakenBack[] {
+		if (!entry.figures || !current.disposedOn || !(entry.sale || entry.extraGst)) return [];
+		return [
+			{
+				run: current.disposalRuns,
+				soldOn: current.disposedOn,
+				bookedOn: entry.bookedOn,
+				figures: entry.figures,
+				sale: entry.sale,
+				extraGst: entry.extraGst,
+				gstRegistrationId: entry.gstRegistrationId,
+				soldAt: entry.at,
+				...how,
+			},
+		];
+	}
+
+	/** The asset in use again, with its depreciation as it stood before the disposal. */
+	private inUseAgain(
+		current: FixedAsset,
+		entry: AssetDisposalEntry,
+		back: AssetSaleTakenBack[],
+		at: string,
+	): FixedAsset {
+		return {
+			...current,
+			...entry.before,
+			status: 'active',
+			disposedOn: null,
+			disposalINR: null,
+			disposal: null,
+			salesTakenBack: [...current.salesTakenBack, ...back],
+			updatedAt: at,
+		};
+	}
+
 	/**
-	 * Undo a disposal: its voucher is turned round (the ledger's linked reversal, on the day of the undo) and the asset
-	 * is in use again with its depreciation as it stood before, in one transaction. Held by what holds any document's
-	 * undo: a matched bank line, a closed cash sheet, a filed GST return. A disposal that names a hand journal lets go
-	 * of that name only; the journal itself is reversed on its own page.
+	 * The day an undo is booked. Without GST: today. A sale with GST undone in a later month is turned round on the
+	 * sale's own day in the books, so that month's books and its return both lose it; once that month takes no posting,
+	 * the sale stands in it and is taken back by a credit note instead (`creditNote`).
+	 */
+	private async undoDay(
+		entry: AssetDisposalEntry,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<string> {
+		const today = istDay(now);
+		if (!(entry.sale || entry.extraGst) || entry.bookedOn.slice(0, 7) === today.slice(0, 7)) return today;
+		const open = await this.ledger.dayOpenFor(
+			entry.bookedOn,
+			'fixedAsset',
+			entry.gstRegistrationId,
+			mayPostWhenClosed(principal),
+		);
+		if (!open) throw refuse(entry.sale ? 'asset_sale_needs_note' : 'undo_gst_filed');
+		return entry.bookedOn;
+	}
+
+	/**
+	 * Undo a disposal: its voucher is turned round (the ledger's linked reversal, on the day `undoDay` gives) and the
+	 * asset is in use again with its depreciation as it stood before, in one transaction. Held by what holds any
+	 * document's undo: a matched bank line, a closed cash sheet, a filed GST return (a sale is then taken back by a
+	 * credit note). A disposal that names a hand journal lets go of that name only; the journal itself is reversed on
+	 * its own page.
 	 */
 	async undoDisposal(
 		id: string,
@@ -788,31 +886,108 @@ export class AssetsService {
 		const at = now.toISOString();
 		if (!entry.voucherId) return this.save({ ...current, disposal: null, updatedAt: at }, write.version);
 		const keys = [disposalKey(id, current.disposalRuns)];
-		const on = istDay(now);
-		const hold = await this.ledger.undoHold(keys, on);
-		if (hold) throw refuse(hold);
+		const hold = await this.ledger.undoHold(keys, istDay(now));
+		if (hold) throw refuse(hold === 'undo_gst_filed' && entry.sale ? 'asset_sale_needs_note' : hold);
+		const on = await this.undoDay(entry, principal, now);
+		const by = principal?.userId ?? null;
 		return this.once(async (context) => {
-			await this.ledger.undoByKeys(
+			const reversal = await this.ledger.undoByKeys(
 				keys,
 				{ on, reason: `Disposal of ${current.tag} undone: ${write.reason}` },
 				context,
-				principal?.userId ?? null,
+				by,
 				mayPostWhenClosed(principal),
 			);
-			return this.save(
-				{
-					...current,
-					...entry.before,
-					status: 'active',
-					disposedOn: null,
-					disposalINR: null,
-					disposal: null,
-					updatedAt: at,
-				},
-				write.version,
-				context,
-			);
+			const back = this.takenBack(current, entry, {
+				note: null,
+				takenBackOn: reversal?.date ?? on,
+				voucherId: reversal?.id ?? null,
+				reason: write.reason,
+				by,
+				at,
+			});
+			return this.save(this.inUseAgain(current, entry, back, at), write.version, context);
 		});
+	}
+
+	/**
+	 * A sold asset taken back with a credit note: the buyer sent it back, or the return of the sale's month is filed. The
+	 * sale stays in the books and the return of its month; one voucher, dated the note's day, turns it round there, pays
+	 * the money back from the ledger it came into, and lowers that month's return by the tax the invoice charged. Once
+	 * per disposal, by the voucher's key. Refused after the last day a note on that invoice can lower tax (s.34(2)).
+	 */
+	async creditNote(
+		id: string,
+		write: AssetSaleNoteWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<FixedAsset> {
+		const current = await this.get(id);
+		const entry = current.disposal;
+		if (
+			current.status !== 'disposed' ||
+			!entry?.sale ||
+			!entry.figures ||
+			!entry.gstRegistrationId ||
+			!current.disposedOn
+		)
+			throw refuse('asset_note_no_sale');
+		if (write.on < current.disposedOn) throw refuse('asset_note_before_sale');
+		if (write.on > istDay(now)) throw refuse('asset_disposal_in_future');
+		const lastDay = await this.noteDeadline(current.disposedOn, entry.gstRegistrationId);
+		if (lastDay && (write.bookOn ?? write.on) > lastDay) throw refuse('asset_note_too_late', { date: lastDay });
+		await this.numberStands(entry.gstRegistrationId, 'creditNote', write.number, write.on);
+		const by = principal?.userId ?? null;
+		const run = current.disposalRuns;
+		const lines = saleNoteLines(paise(current.costINR), entry.figures, {
+			assetLedgerId: current.assetLedgerId,
+			accumulatedLedgerId: await this.ledgerUnderFixedAssets(ACCUMULATED_DEPRECIATION, by),
+			receivedInLedgerId: entry.receivedInLedgerId,
+		});
+		await this.ledger.ensureRoleLedger(
+			ASSET_SALE_RESULT.role,
+			ASSET_SALE_RESULT.name,
+			ASSET_SALE_RESULT.groupKey,
+			by,
+		);
+		const at = now.toISOString();
+		return this.once(async (context) => {
+			const voucher = await this.ledger.post(
+				{
+					kind: 'journal',
+					date: write.on,
+					narration:
+						`Credit note ${write.number}: fixed asset ${current.tag} taken back · ${write.reason}`.slice(
+							0,
+							500,
+						),
+					source: { type: 'fixedAsset', id, number: current.tag },
+					idempotencyKey: saleNoteKey(id, run),
+					mayPostWhenClosed: mayPostWhenClosed(principal),
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
+					lines: lines.map((line) => ({ ...line, locationId: current.locationId })),
+				},
+				context,
+				by,
+			);
+			const back = this.takenBack(current, entry, {
+				note: { number: write.number, date: write.on },
+				takenBackOn: voucher.date,
+				voucherId: voucher.id,
+				reason: write.reason,
+				by,
+				at,
+			});
+			return this.save(this.inUseAgain(current, entry, back, at), write.version, context);
+		});
+	}
+
+	/** s.34(2): the last day a credit note on a sale of that day can lower tax, by RS-GST; null with no rule in force. */
+	private async noteDeadline(soldOn: string, gstRegistrationId: string): Promise<string | null> {
+		const law = this.templates ? await gstLaw(this.templates) : [];
+		const year = financialYear(soldOn.slice(0, 7), law);
+		const annual = annualFiledOn((await this.filings?.list()) ?? [], gstRegistrationId, law);
+		return creditNoteDeadline(soldOn, law, (year && annual.get(year.label)) ?? null);
 	}
 
 	/**

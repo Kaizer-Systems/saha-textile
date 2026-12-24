@@ -162,7 +162,7 @@ describe.skipIf(!canRun())('fixed assets leaving the books', () => {
 				invoiceNumber: 'AST/1',
 				buyerName: 'Rina Das',
 				stateCode: '19',
-				hsn: '8471',
+				hsn: '84713010',
 				gstRatePct: 18,
 			},
 			version: asset.version,

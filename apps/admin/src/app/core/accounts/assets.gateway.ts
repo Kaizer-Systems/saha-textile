@@ -12,6 +12,7 @@ import type {
 	AssetDisposalJournalled,
 	AssetDisposalUndo,
 	AssetMethodCheck,
+	AssetSaleNoteWriteInput,
 	DepreciationRun,
 	FixedAsset,
 	FixedAssetEdit,
@@ -79,6 +80,11 @@ export class AssetsGateway {
 
 	undoDisposal(id: string, write: AssetDisposalUndo): Observable<FixedAsset> {
 		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/dispose/undo`), write, QUIET);
+	}
+
+	/** A sold asset taken back with the credit note given to its buyer. */
+	saleCreditNote(id: string, write: AssetSaleNoteWriteInput): Observable<FixedAsset> {
+		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/dispose/credit-note`), write, QUIET);
 	}
 
 	/** An asset entered by mistake: its cost moves to the ledger it belonged to. */

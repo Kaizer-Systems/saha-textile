@@ -9,6 +9,8 @@ export interface UndoAsk {
 	title: string;
 	body: string;
 	params?: Record<string, unknown>;
+	/** The line under the reason; left out, it says the entry is turned round on today's date. */
+	help?: string;
 	act: (reason: string) => Promise<unknown>;
 }
 
@@ -28,7 +30,7 @@ export async function askUndo(modals: NgbModal, transloco: TranslocoService, ask
 		body: ask.body,
 		params: ask.params,
 		label: 'undo_reason',
-		help: 'undo_reason_help',
+		help: ask.help ?? 'undo_reason_help',
 		confirm: 'undo_confirm',
 		confirmClass: 'btn-danger',
 		act: async (reason) => {

@@ -109,9 +109,32 @@ Example: a computer that cost ₹1,00,000 stands at ₹58,714.14 on the day. Sol
   ([late documents](./periods-and-locks.md)); the asset keeps its own day.
 - Each disposal's voucher has a key of its own (`fixedAssetDisposal:<asset>:<count>`), so a second press posts nothing.
 
-**Undo this disposal** (`POST …/dispose/undo`) turns the voucher round on today's date and puts the asset back in use with
-its depreciation as it stood before. It is refused while a bank line is matched to the voucher, once its cash sheet is
-closed, or once its GST return is filed.
+**Undo this disposal** (`POST …/dispose/undo`) turns the voucher round and puts the asset back in use with its depreciation
+as it stood before. It is refused while a bank line is matched to the voucher, once its cash sheet is closed, or once its
+GST return is filed. The reversal is dated today, except for a sale with GST undone in a later month: that one is dated the
+sale's own day in the books, so the month's books and its GST return both lose the sale.
+
+### A sale with GST in the returns
+
+A sale with GST goes into the GSTIN's returns by itself ([GST returns](./gst-returns.md#fixed-assets-sold-with-gst)). The
+number of its tax invoice is typed by staff, and is refused before anything is posted when a return could not take it:
+
+- `asset_number_shape`: a character other than letters, digits, `-` and `/`, no digit at all, or too long;
+- `asset_number_own_series`: the prefix of the app's own tax invoices (or credit notes), which the app would give to
+  another paper later;
+- `asset_number_repeated`: another paper of the same GST financial year has it;
+- `asset_sale_hsn_digits`: fewer HSN digits than the registration shows on its returns.
+
+**Take it back with a credit note** (`POST …/dispose/credit-note`, `accounts.post`) is for a buyer who sends the asset
+back, and for a sale whose month is filed or locked, where the undo answers `asset_sale_needs_note`. The number and date of
+the note, checked as above, and a reason are typed. One voucher on the note's day turns the sale round, pays the money
+back from the ledger it came into, and puts the asset back in use. More GST payable on the sale stays paid: a credit note
+takes back only the tax its invoice charged. It is refused after the last day the dated rules give a credit note on that
+invoice (`asset_note_too_late`), and it can't be undone. Its key is `fixedAssetCreditNote:<asset>:<count>`, so a second
+press posts nothing.
+
+The asset keeps each sale that was taken back (`salesTakenBack`) as it was issued, with its credit note or none, because
+the returns go on reading it.
 
 An asset marked disposed with no entry in the books shows **Not in the books**. Its page posts it, or takes the number of
 the journal that already holds it (`POST …/dispose/journalled`): a standing voucher that takes cost out of the asset's own
@@ -160,7 +183,6 @@ A change in law is a new entry. `GET /admin/accounts/assets/categories` gives th
 
 ## Limitations
 
-- The tax invoice of an asset's sale is made outside the app, and the sale is not in the GSTR-1 or GSTR-3B prepared here:
-  it is added on the GST portal.
+- The tax invoice of an asset's sale, and its credit note, are written outside the app; only their numbers are typed here.
 - The register keeps each asset's income-tax rate but no block-wise schedule of tax depreciation.
 - A depreciation journal reversed on its own voucher page does not change the register.

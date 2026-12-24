@@ -146,7 +146,8 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	// entered wrongly, or bounced), `receipt:<paymentId>:undo` and `:bounced` (an order payment typed by hand), and
 	// `<documentKey>:undo` for a challan, a return's postings, a credit note, a fee invoice, a payroll run.
 	// A fixed asset's own vouchers: `fixedAsset:<id>` (its purchase), `fixedAssetDisposal:<id>:<run>` (sold or scrapped;
-	// the run counts its disposals, so one undone can be made again), `fixedAssetCorrection:<id>` (entered by mistake)
+	// the run counts its disposals, so one undone can be made again), `fixedAssetCreditNote:<id>:<run>` (that sale taken
+	// back with a credit note), `fixedAssetCorrection:<id>` (entered by mistake)
 	// and `depreciation:<month>`.
 	{
 		rule: 'one journal voucher per idempotency key',

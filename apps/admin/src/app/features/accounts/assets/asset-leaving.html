@@ -40,7 +40,14 @@
 	}
 </ng-template>
 
-@if (unposted()) {
+@for (sold of a.salesTakenBack; track sold.run) { @if (sold.sale; as s) {
+<div class="alert alert-info py-2">
+	{{ (sold.note ? 'assets_taken_back_note' : 'assets_taken_back_undone') | transloco: { buyer: s.buyerName, number:
+	s.invoiceNumber, note: sold.note?.number, date: day(sold.note?.date ?? sold.takenBackOn) } }} @if (sold.voucherId) {
+	<a [routerLink]="['/accounts/vouchers', sold.voucherId]">{{ 'assets_its_voucher' | transloco }}</a>
+	}
+</div>
+} } @if (unposted()) {
 <div
 	class="alert alert-warning py-2"
 	id="asset_unposted"
@@ -388,7 +395,71 @@
 		</button>
 	</div>
 </div>
-} @if (a.status === 'cancelled' && a.cancellation; as c) {
+@if (d.sale) {
+<div
+	*hasPermission="'accounts.post'"
+	class="card"
+>
+	<div class="card-body theme-form theme-form-2">
+		<div class="title-header">
+			<h5>{{ 'assets_note' | transloco }}</h5>
+		</div>
+		<p class="small text-muted">{{ 'assets_note_help' | transloco }}</p>
+		<label
+			class="form-label-title"
+			for="asset_note_no"
+		>
+			{{ 'assets_note_no' | transloco }}
+		</label>
+		<input
+			class="form-control mb-2"
+			id="asset_note_no"
+			maxlength="40"
+			autocomplete="off"
+			[ngModel]="noteNumber()"
+			(ngModelChange)="noteNumber.set($event)"
+		/>
+		<label
+			class="form-label-title"
+			for="asset_note_on"
+		>
+			{{ 'assets_note_on' | transloco }}
+		</label>
+		<input
+			class="form-control mb-2"
+			id="asset_note_on"
+			type="date"
+			[min]="a.disposedOn"
+			[max]="today"
+			[ngModel]="noteOn()"
+			(ngModelChange)="noteOn.set($event)"
+		/>
+		<label
+			class="form-label-title"
+			for="asset_note_why"
+		>
+			{{ 'reason' | transloco }}
+		</label>
+		<input
+			class="form-control mb-2"
+			id="asset_note_why"
+			maxlength="300"
+			autocomplete="off"
+			[ngModel]="noteWhy()"
+			(ngModelChange)="noteWhy.set($event)"
+		/>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="asset_note"
+			[disabled]="busy() || !noteNumber().trim() || !noteOn() || noteWhy().trim().length < 3"
+			(click)="creditNote()"
+		>
+			{{ 'assets_note_save' | transloco }}
+		</button>
+	</div>
+</div>
+} } @if (a.status === 'cancelled' && a.cancellation; as c) {
 <div
 	class="alert alert-info py-2"
 	id="asset_cancelled"

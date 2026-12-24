@@ -322,6 +322,7 @@ describe('the release data migrations list', () => {
 			'listReverseChargeBillsToCheck',
 			'givePayoutsTheirReferences',
 			'listAdvancesReadWrongly',
+			'remakeInsightsRows',
 			'moveStuckRecurringEntriesOn',
 			'cancelVouchersOfReversedPayments',
 		]);

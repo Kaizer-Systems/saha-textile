@@ -694,6 +694,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 		up: () => listAdvancesReadWrongly(),
 	},
 	{
+		id: '0108-insights-rows-in-metres-and-own-gst',
+		description:
+			'Business Insights (24 Dec 2026): a summary row keeps what was sold in pieces or, for fabric, in metres; the GST its tax invoice charged, or will charge; the delivery the buyer paid for; and which customer’s order was their first, also after an earlier one was cancelled. Rows made before hold none of this, so fabric counted by the tenth of a metre, a sale abroad lost a GST nobody charged, and what one order leaves missed the delivery paid for. This step makes the summary rows of every order again, through the Insights refresh itself. Only the summaries are written, a copy that can be made again at any time: no order, payment, invoice, note, voucher or month changes. Safe to run twice: the same rows are written by the same ids; a run that stops half-way leaves the rest listed for the next refresh',
+		half: 'expand',
+		up: () => remakeInsightsRows(),
+	},
+	{
 		id: '0113-recurring-entries-that-stood-still',
 		description:
 			'Rent and recurring entries (24 Dec 2026): an entry changed on the day its draft was made was put back on that same day, and made nothing from then on, because that day’s draft was there already. This step moves each such entry to its next day still to come and keeps the days that went by meanwhile on the entry, for a person to make each draft on Accounts › Rent and recurring entries or let it go. It makes no draft itself, and touches no voucher and no month. Safe to run twice: an entry that is ahead of its last draft is left alone',

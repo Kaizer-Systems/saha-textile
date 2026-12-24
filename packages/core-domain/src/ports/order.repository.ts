@@ -12,6 +12,7 @@ export interface PurchasedProduct {
 /** The product lines of one paid order, for the weekly analytics. */
 export interface PurchasedOrder {
 	placedAt: string;
+	/** `quantity` in pieces, as Insights counts them: a cut of fabric is one. A line left out whole is not listed. */
 	lines: Array<{ productId: string; quantity: number }>;
 }
 

@@ -319,6 +319,32 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			});
 		});
 
+		it('counts a cut of fabric as one piece, and nothing of a line left out whole', async () => {
+			await insertRaw(ProductModel, {
+				_id: `${P}cloth`,
+				slug: `${P}cloth`,
+				sku: `${P}cloth`,
+				status: 'live',
+				soldBy: 'metre',
+			});
+			await insertRaw(OrderModel, {
+				_id: `${P}cut`,
+				orderNumber: `${P}cut`,
+				status: 'paid',
+				// 5.5 m, three stoles of which one was left out, and a saree left out whole.
+				lines: [
+					{ productId: `${P}cloth`, quantity: 55 },
+					{ productId: `${P}stole`, quantity: 3, leftOut: [{ quantity: 1 }] },
+					{ productId: `${P}gone`, quantity: 1, leftOut: [{ quantity: 1 }] },
+				],
+			});
+			const rows = await repo.listPurchased();
+			expect(rows.find((row) => row.lines[0]?.productId === `${P}cloth`)?.lines).toEqual([
+				{ productId: `${P}cloth`, quantity: 1 },
+				{ productId: `${P}stole`, quantity: 2 },
+			]);
+		});
+
 		it('gives an order with no date the earliest time', async () => {
 			await insertRaw(OrderModel, {
 				_id: `${P}dateless`,

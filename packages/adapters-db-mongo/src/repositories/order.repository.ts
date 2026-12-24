@@ -1,16 +1,17 @@
 import { type Order, type OrderStatus, PURCHASED_STORED_ORDER_STATUSES } from '@saha-textile/contracts';
-import type {
-	OrderRepository,
-	PageQuery,
-	PaidOrderLine,
-	Paginated,
-	PurchasedOrder,
-	PurchasedProduct,
-	TransactionContext,
+import {
+	leftOutOf,
+	type OrderRepository,
+	type PageQuery,
+	type PaidOrderLine,
+	type Paginated,
+	type PurchasedOrder,
+	type PurchasedProduct,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
-import { type OrderDoc, OrderModel } from '../models/index';
+import { type OrderDoc, OrderModel, ProductModel } from '../models/index';
 import { withOrderListed } from './insight-order-changes';
 
 export class MongoOrderRepository implements OrderRepository {
@@ -40,12 +41,20 @@ export class MongoOrderRepository implements OrderRepository {
 	}
 
 	async listPurchased(): Promise<PurchasedOrder[]> {
-		const docs = await OrderModel.find({ status: { $in: PURCHASED_STORED_ORDER_STATUSES } })
-			.lean<OrderDoc[]>()
-			.exec();
+		const [docs, fabrics] = await Promise.all([
+			OrderModel.find({ status: { $in: PURCHASED_STORED_ORDER_STATUSES } })
+				.lean<OrderDoc[]>()
+				.exec(),
+			ProductModel.distinct('_id', { soldBy: 'metre' }).exec(),
+		]);
+		// A line of fabric holds tenths of a metre, so 5.5 m would outrank 54 sarees.
+		const cuts = new Set(fabrics.map(String));
 		return docs.map(toOrder).map((order) => ({
 			placedAt: order.createdAt ?? new Date(0).toISOString(),
-			lines: order.lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+			lines: order.lines.flatMap(({ productId, quantity, ...line }) => {
+				const kept = quantity - leftOutOf(line);
+				return kept > 0 ? [{ productId, quantity: cuts.has(productId) ? 1 : kept }] : [];
+			}),
 		}));
 	}
 

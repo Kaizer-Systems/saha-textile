@@ -6,9 +6,9 @@ import {
 	PurchaseOrderListQuery,
 	PurchaseOrderSend,
 	PurchaseOrderWrite,
+	PurchaseReceiveDraft,
 	PurchaseOrderListResponse,
 	PurchaseOrder,
-	PurchaseEntryWrite,
 } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
@@ -83,7 +83,7 @@ export class PurchaseOrdersController {
 	@Get(':id/receive-draft')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.create')
-	@Returns(PurchaseEntryWrite)
+	@Returns(PurchaseReceiveDraft)
 	@ApiOperation({
 		operationId: 'purchaseOrderReceiveDraft',
 		summary: 'A purchase entry filled with what is still to come',

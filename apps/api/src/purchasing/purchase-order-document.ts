@@ -153,7 +153,15 @@ export class PurchaseOrderDocument {
 		].join('');
 		const rows = order.lines
 			.map((line, index) => {
-				const amount = roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR);
+				// A draft printed before every price is agreed leaves the price and its amount open.
+				const price =
+					line.agreedPriceINR === null
+						? '—'
+						: `${formatRupees(line.agreedPriceINR)}${line.soldBy === 'metre' ? ' / m' : ''}`;
+				const amount =
+					line.agreedPriceINR === null
+						? '—'
+						: formatRupees(roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR));
 				const detail = [
 					line.sku,
 					line.supplierItemCode ? `your code ${line.supplierItemCode}` : '',
@@ -162,7 +170,7 @@ export class PurchaseOrderDocument {
 					.filter(Boolean)
 					.join(' · ');
 				const name = [line.title, line.optionsLabel].filter(Boolean).join(', ');
-				return `<tr><td class="text-content">${index + 1}</td><td><ul class="text-start item-detail"><li>${escapeHtml(name)}</li><li class="text-content">${escapeHtml(detail)}</li></ul></td><td>${escapeHtml(formatQuantity(line.quantity, line.soldBy))}</td><td>${escapeHtml(formatRupees(line.agreedPriceINR))}${line.soldBy === 'metre' ? ' / m' : ''}</td><td>${escapeHtml(formatRupees(amount))}</td></tr>`;
+				return `<tr><td class="text-content">${index + 1}</td><td><ul class="text-start item-detail"><li>${escapeHtml(name)}</li><li class="text-content">${escapeHtml(detail)}</li></ul></td><td>${escapeHtml(formatQuantity(line.quantity, line.soldBy))}</td><td>${escapeHtml(price)}</td><td>${escapeHtml(amount)}</td></tr>`;
 			})
 			.join('');
 		const header = brand.hasLogo

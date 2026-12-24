@@ -141,6 +141,27 @@ An order cannot be cancelled or closed short while a draft or checked purchase e
 order again in the same transaction and refuses one that is cancelled or closed short (`order_not_open`), so the entry is
 posted without the order, or not at all.
 
+### The last price paid
+
+Each line of a purchase entry keeps its price before GST for one piece or metre (`unitPriceExGstINR`, core
+`unitPriceBeforeGst`: the line's taxable value over the units it bills, to the paisa), whether the bill printed its prices
+with GST or without. The latest posted line of an item that was not free on the bill gives its last price
+(`PurchaseEntryRepository.lastPurchases`), which these read:
+
+- the entry's warning that a price is above the last bill by more than Settings allows (`price_jump`);
+- **Last cost** in the item picker, the purchase entry, the purchase order and the reorder list;
+- the price a new line starts from, and the agreed price of an order made from the reorder list.
+
+An item with no price known reads empty everywhere, never ₹0. An order made from the reorder list keeps such a line with
+no agreed price (`agreedPriceINR: null`); the draft is saved, counts the line as nothing in its value, prints `—` for it,
+and can't be sent until the price is typed (`agreed_price_missing`).
+
+A purchase order's GST is an estimate: each line takes the rate the item's own HSN has in RS-HSN-RATES on the day the
+draft is saved, at its agreed price (`hsnRateOn`). A line with no price or no HSN adds no GST. The supplier's bill sets
+the real tax.
+
+Release step `0111-last-prices-paid` gives the lines saved before the price was kept theirs.
+
 ## Stock value on a past day
 
 The stock valuation report (`GET /admin/stock/valuation?asOn=`) and the year close read

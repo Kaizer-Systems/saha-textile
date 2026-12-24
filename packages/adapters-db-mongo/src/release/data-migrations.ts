@@ -15,6 +15,7 @@ import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { fillInvoiceCreditDueDays } from '../migrations/invoice-credit-due-days';
+import { keepLastPricesPaid } from '../migrations/last-prices-paid';
 import { remakeInsightsRows } from '../migrations/insights-credit-rows';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
@@ -701,6 +702,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Business Insights (24 Dec 2026): a summary row keeps what was sold in pieces or, for fabric, in metres; the GST its tax invoice charged, or will charge; the delivery the buyer paid for; and which customer’s order was their first, also after an earlier one was cancelled. Rows made before hold none of this, so fabric counted by the tenth of a metre, a sale abroad lost a GST nobody charged, and what one order leaves missed the delivery paid for. This step makes the summary rows of every order again, through the Insights refresh itself. Only the summaries are written, a copy that can be made again at any time: no order, payment, invoice, note, voucher or month changes. Safe to run twice: the same rows are written by the same ids; a run that stops half-way leaves the rest listed for the next refresh',
 		half: 'expand',
 		up: () => remakeInsightsRows(),
+	},
+	{
+		id: '0111-last-prices-paid',
+		description:
+			'Purchases (24 Dec 2026): the price before GST of a bill’s line was worked out and never kept, so the last cost of every item read ₹0: the warning that a bill is dearer than last time never came, and a draft order made from the re-order list was priced ₹0. This step gives each entry’s line that price from its own taxable value and quantity, empties the ₹0 that stood for "not known" on entries and orders, and leaves a draft order’s line priced at that ₹0 for a person to price. A sent order keeps the price it went out with. No total, cost into stock, voucher or month changes. Safe to run twice: a line that has its price is left alone',
+		half: 'expand',
+		up: () => keepLastPricesPaid(),
 	},
 	{
 		id: '0113-recurring-entries-that-stood-still',

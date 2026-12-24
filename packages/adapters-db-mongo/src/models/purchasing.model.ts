@@ -116,6 +116,17 @@ PurchaseOrderSchema.index({ supplierId: 1, status: 1 });
 export const PurchaseOrderModel: Model<AggregateDoc> =
 	(models.PurchaseOrder as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseOrder', PurchaseOrderSchema);
 
+/** The parts of a bill line that are asked for in queries; the rest is stored as its contract has it. */
+const PurchaseInvoiceLineSchema = new Schema(
+	{
+		variantId: { type: String },
+		freeOnBill: { type: Boolean },
+		/** The price before GST for one piece or metre: what the next purchase reads as the last price. */
+		unitPriceExGstINR: { type: Number },
+	},
+	{ ...loose, _id: false },
+);
+
 /**
  * A supplier's bill taken into stock (`purchaseInvoices`; staff call it a purchase entry). Its
  * lines live inside it, so the Schema Nebula `purchaseInvoiceLines` node is folded in here.
@@ -138,12 +149,13 @@ const PurchaseInvoiceSchema = new Schema<AggregateDoc>(
 		dueOn: { type: String, required: true },
 		/** The purchase order the entry was received against (A-51: an order is not closed under a waiting entry). */
 		purchaseOrderId: { type: String, default: null },
+		lines: { type: [PurchaseInvoiceLineSchema], default: undefined },
 		postRequestKey: { type: String, default: null },
 		version: { type: Number, required: true },
 		createdAt: { type: String, required: true },
 		postedAt: { type: String, default: null },
 	},
-	// Filters name fields this loose schema doesn't declare (totals, lines, decisions, search): keep them.
+	// Filters name fields this loose schema doesn't declare (totals, decisions, search): keep them.
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseInvoice },
 );
 PurchaseInvoiceSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: { $type: 'string' } } });

@@ -4,8 +4,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { addDays, istDay } from '@saha-textile/core-domain/purchasing';
-import { QueryClient } from '@tanstack/angular-query-experimental';
+import { addDays, billRateFor, istDay } from '@saha-textile/core-domain/purchasing';
+import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
@@ -32,6 +32,7 @@ import type {
 	PurchaseOrderLine,
 	PurchaseOrderWrite,
 	SupplierListRow,
+	TaxRuleEntry,
 } from '@saha-textile/contracts';
 
 /** One line as the form holds it while typing. */
@@ -46,15 +47,15 @@ export interface OrderFormLine {
 	imageUrl: string | null;
 	lastCostINR: number | null;
 	supplierItemCode: string | null;
-	gstRatePct: number;
+	/** The item's own HSN, which gives the estimate its GST rate at the price typed. */
+	productHsn: string | null;
+	/** The rate the order was saved with; used while the HSN gives none. */
+	savedRatePct: number | null;
 	quantity: string;
 	price: string;
 	/** Backorder lines this line covers (OD2); kept as saved, empty for new lines. */
 	backorderLineIds: string[];
 }
-
-/** GST used for the order's estimate only (example rate until the CA's table, round 2 B2.4). */
-export const ESTIMATE_GST_PCT = 5;
 
 export function lineFromOption(option: PurchaseItemOption, units: number | null, price: number | null): OrderFormLine {
 	return {
@@ -67,7 +68,8 @@ export function lineFromOption(option: PurchaseItemOption, units: number | null,
 		imageUrl: option.imageUrl,
 		lastCostINR: option.lastCostINR,
 		supplierItemCode: option.supplierItemCode,
-		gstRatePct: ESTIMATE_GST_PCT,
+		productHsn: option.hsnCode,
+		savedRatePct: null,
 		quantity: units === null ? '' : option.soldBy === 'metre' ? (units / 10).toFixed(1) : String(units),
 		price: price === null ? (option.lastCostINR === null ? '' : String(option.lastCostINR)) : String(price),
 		backorderLineIds: [],
@@ -86,15 +88,24 @@ export function lineFromOrder(line: PurchaseOrderLine): OrderFormLine {
 		imageUrl: null,
 		lastCostINR: line.lastCostINR,
 		supplierItemCode: line.supplierItemCode,
-		gstRatePct: line.gstRatePct,
+		productHsn: line.productHsn ?? null,
+		savedRatePct: line.gstRatePct,
 		quantity: line.soldBy === 'metre' ? (line.quantity / 10).toFixed(1) : String(line.quantity),
-		price: String(line.agreedPriceINR),
+		// No price agreed yet (an item from the re-order list nobody has a price for): the person types it.
+		price: line.agreedPriceINR === null ? '' : String(line.agreedPriceINR),
 		backorderLineIds: line.backorderLineIds ?? [],
 	};
 }
 
-/** Line value (quantity × agreed price, metres priced per metre) and the GST estimate. */
-export function orderEstimate(lines: readonly OrderFormLine[]): {
+/**
+ * Line value (quantity × agreed price, metres priced per metre) and the GST estimate, at the rate each item's own HSN
+ * has on `today` at that price, as the API works it out when the order is saved.
+ */
+export function orderEstimate(
+	lines: readonly OrderFormLine[],
+	hsnRates: readonly TaxRuleEntry[],
+	today: string,
+): {
 	linesINR: number;
 	gstINR: number;
 	totalINR: number;
@@ -102,16 +113,19 @@ export function orderEstimate(lines: readonly OrderFormLine[]): {
 } {
 	let lines100 = 0;
 	let gst100 = 0;
+	const rates = new Set<number>();
 	for (const line of lines) {
 		const quantity = parseQuantity(line.quantity, line.soldBy);
 		const price = parseRupees(line.price);
 		if (!quantity || !('units' in quantity) || price === null) continue;
 		const value = Math.round((line.soldBy === 'metre' ? quantity.units / 10 : quantity.units) * price * 100);
 		lines100 += value;
-		gst100 += Math.round((value * line.gstRatePct) / 100);
+		const rate = billRateFor(line.productHsn, price, false, 0, today, hsnRates) ?? line.savedRatePct;
+		if (rate === null) continue;
+		rates.add(rate);
+		gst100 += Math.round((value * rate) / 100);
 	}
-	const rates = [...new Set(lines.map((line) => line.gstRatePct))];
-	return { linesINR: lines100 / 100, gstINR: gst100 / 100, totalINR: (lines100 + gst100) / 100, rates };
+	return { linesINR: lines100 / 100, gstINR: gst100 / 100, totalINR: (lines100 + gst100) / 100, rates: [...rates] };
 }
 
 /**
@@ -172,6 +186,11 @@ export class OrderForm {
 	readonly touched = signal(false);
 	readonly conflict = signal<string | null>(null);
 	readonly today = istDay(new Date());
+	/** The GST rate of each HSN today, for the estimate (the entry form reads the same list on the bill's date). */
+	private readonly hsnRates = injectQuery(() => ({
+		queryKey: ['gst-hsn-rates', this.today],
+		queryFn: () => firstValueFrom(this.gateway.hsnRates(this.today)),
+	}));
 
 	readonly supplier = computed(() => this.known().get(this.supplierId()) ?? null);
 	readonly supplierOptions = computed<Select2Data>(() => {
@@ -183,7 +202,7 @@ export class OrderForm {
 	});
 	/** The address printed on the order for the chosen location. */
 	readonly deliverAddress = computed(() => this.places.addressOf(this.deliverToLocationId()));
-	readonly estimate = computed(() => orderEstimate(this.lines()));
+	readonly estimate = computed(() => orderEstimate(this.lines(), this.hsnRates.data()?.entries ?? [], this.today));
 	readonly lineProblems = computed(() =>
 		this.lines().map((line) => {
 			const quantity = parseQuantity(line.quantity, line.soldBy);
@@ -367,8 +386,9 @@ export class OrderForm {
 					...(line.lineId ? { lineId: line.lineId } : {}),
 					variantId: line.variantId,
 					quantity: quantity && 'units' in quantity ? quantity.units : 0,
-					agreedPriceINR: parseRupees(line.price) ?? 0,
-					gstRatePct: line.gstRatePct,
+					agreedPriceINR: parseRupees(line.price),
+					// The API reads the rate of the item's HSN at that price.
+					gstRatePct: null,
 					supplierItemCode: line.supplierItemCode,
 					backorderLineIds: line.backorderLineIds,
 				};

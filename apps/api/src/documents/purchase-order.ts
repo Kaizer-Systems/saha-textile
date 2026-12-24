@@ -53,9 +53,16 @@ export function purchaseOrderData(
 				item: [line.title, line.optionsLabel].filter(Boolean).join(', '),
 				supplierCode: line.supplierItemCode ?? '',
 				qty: formatQuantity(line.quantity, line.soldBy),
-				rate: `${formatRupees(line.agreedPriceINR)}${line.soldBy === 'metre' ? ' / m' : ''}`,
-				gstRate: `${line.gstRatePct}%`,
-				amount: formatRupees(roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR)),
+				// A draft printed before every price is agreed leaves the price and its amount open.
+				rate:
+					line.agreedPriceINR === null
+						? '—'
+						: `${formatRupees(line.agreedPriceINR)}${line.soldBy === 'metre' ? ' / m' : ''}`,
+				gstRate: line.gstRatePct === null ? '—' : `${line.gstRatePct}%`,
+				amount:
+					line.agreedPriceINR === null
+						? '—'
+						: formatRupees(roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR)),
 			},
 			sku: line.sku,
 		})),

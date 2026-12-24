@@ -665,7 +665,7 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		if (excludeEntryId) match._id = { $ne: excludeEntryId };
 		const rows = await PurchaseInvoiceModel.aggregate<{
 			_id: string;
-			unitPriceExGstINR: number;
+			unitPriceExGstINR: number | null;
 			number: string | null;
 			supplierId: string;
 			supplierName: string;
@@ -691,7 +691,7 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 				row._id,
 				{
 					variantId: row._id,
-					unitPriceExGstINR: row.unitPriceExGstINR ?? 0,
+					unitPriceExGstINR: row.unitPriceExGstINR ?? null,
 					entryNumber: row.number,
 					supplierId: row.supplierId,
 					supplierName: row.supplierName,

@@ -348,6 +348,7 @@ export class PurchaseEntryBuilder {
 				taxINR: lineMath.taxINR,
 				lineTotalINR: lineMath.lineTotalINR,
 				freightShareINR: lineMath.freightShareINR,
+				unitPriceExGstINR: lineMath.unitPriceExGstINR,
 				unitCostINR: lineMath.unitCostINR,
 				sellingPriceINR: fact.sellingPriceINR,
 				marginPct: lineMath.marginPct,

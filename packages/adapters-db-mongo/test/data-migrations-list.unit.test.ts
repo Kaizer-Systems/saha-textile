@@ -227,6 +227,9 @@ vi.mock('../src/migrations/advances-read-wrongly', () => ({
 vi.mock('../src/migrations/reverse-charge-bills-to-check', () => ({
 	listReverseChargeBillsToCheck: step('listReverseChargeBillsToCheck'),
 }));
+vi.mock('../src/migrations/last-prices-paid', () => ({
+	keepLastPricesPaid: step('keepLastPricesPaid'),
+}));
 vi.mock('../src/migrations/recurring-entries-stuck', () => ({
 	moveStuckRecurringEntriesOn: step('moveStuckRecurringEntriesOn'),
 }));
@@ -329,6 +332,7 @@ describe('the release data migrations list', () => {
 			'givePayoutsTheirReferences',
 			'listAdvancesReadWrongly',
 			'remakeInsightsRows',
+			'keepLastPricesPaid',
 			'moveStuckRecurringEntriesOn',
 			'cancelVouchersOfReversedPayments',
 			'keepWhatCreditNoteRefundsGaveBack',

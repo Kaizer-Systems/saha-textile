@@ -387,9 +387,16 @@ export const PurchaseOrderLine = z.object({
 	soldBy: z.enum(['piece', 'metre']),
 	supplierItemCode: z.string().nullable(),
 	quantity: PositiveUnits,
-	agreedPriceINR: PriceINR,
-	/** For the order's GST estimate only; the supplier's bill sets the real tax. */
-	gstRatePct: z.number().min(0).max(40),
+	/** Null until somebody types it: a draft made from the re-order list for an item whose last price isn't known. */
+	agreedPriceINR: PriceINR.nullable(),
+	/**
+	 * For the order's GST estimate only; the supplier's bill sets the real tax. The rate of the item's own HSN at the
+	 * agreed price on the day the order is saved; null while the price or the HSN is missing.
+	 */
+	gstRatePct: z.number().min(0).max(40).nullable(),
+	/** The HSN that rate is read by: copied from the item at each save of the draft, and kept as sent from then on. */
+	productHsn: z.string().nullish(),
+	/** What the item cost last time, before GST; null when that isn't known. */
 	lastCostINR: PriceINR.nullable(),
 	receivedQuantity: NonNegativeUnits,
 	/** The entries that brought this line's goods (po04 "Received on"). */
@@ -468,9 +475,10 @@ export const PurchaseOrderLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
 	quantity: EnteredUnits,
-	agreedPriceINR: EnteredUnitPriceINR,
-	/** For the estimate only (example rate until the CA's table, round 2 B2.4). */
-	gstRatePct: z.number().min(0).max(40).default(5),
+	/** Null: not agreed yet. The draft is kept, and can't be sent before it is typed. */
+	agreedPriceINR: EnteredUnitPriceINR.nullable(),
+	/** For the estimate only. Null or left out: the server reads the rate of the item's own HSN. */
+	gstRatePct: z.number().min(0).max(40).nullable().default(null),
 	supplierItemCode: OptionalText(60),
 	/** Backorder lines this line covers (OD2); the Backorders screen fills it. */
 	backorderLineIds: z.array(Id).max(500).default([]),
@@ -601,10 +609,17 @@ export const PurchaseEntryLine = z.object({
 	taxINR: PriceINR,
 	lineTotalINR: PriceINR,
 	freightShareINR: PriceINR,
+	/**
+	 * The price before GST for one piece or metre, whether the bill printed it with GST or without: what the next
+	 * purchase of the item reads as its last price. Worked out from the line itself at each save, and kept as posted.
+	 * Absent on a line nobody has worked it out for; readers then know no last price.
+	 */
+	unitPriceExGstINR: PriceINR.nullish(),
 	/** Cost into stock per piece or metre; null for anyone without `stock.cost` (P8). */
 	unitCostINR: z.number().nullable(),
 	sellingPriceINR: PriceINR,
 	marginPct: z.number().nullable(),
+	/** What the item cost last time, before GST; null when that isn't known. */
 	lastCostINR: PriceINR.nullable(),
 	costLayerId: Id.nullable(),
 });
@@ -762,6 +777,20 @@ export const PurchaseEntryWrite = z.object({
 	version: z.number().int().optional(),
 });
 export type PurchaseEntryWrite = z.infer<typeof PurchaseEntryWrite>;
+
+/**
+ * An entry's form filled from a purchase order: what is still to come, at the order's own prices and rates. A price or a
+ * rate the order doesn't have is null, never 0, and the form asks the person for it.
+ */
+export const PurchaseReceiveDraft = PurchaseEntryWrite.extend({
+	lines: z.array(
+		PurchaseEntryLineWrite.extend({
+			unitPriceINR: EnteredUnitPriceINR.nullable(),
+			gstRatePct: z.number().min(0).max(40).nullable(),
+		}),
+	),
+});
+export type PurchaseReceiveDraft = z.infer<typeof PurchaseReceiveDraft>;
 
 /** The goods check (p08, g01): per line, good / damaged / missing, with a reason when not good. */
 export const PurchaseGoodsCheck = z.object({

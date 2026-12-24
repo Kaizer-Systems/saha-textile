@@ -180,7 +180,8 @@ export interface PurchaseOrderRepository {
 
 export interface LastPurchaseFact {
 	variantId: string;
-	unitPriceExGstINR: number;
+	/** Null when the last entry doesn't say it: never 0, which would read as a free item. */
+	unitPriceExGstINR: number | null;
 	entryNumber: string | null;
 	supplierId: string;
 	supplierName: string;

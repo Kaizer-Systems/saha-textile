@@ -188,7 +188,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock repositories: the remaining
 		expect(Array.isArray((await requests.list({ status: 'pending', page: 1, pageSize: 5 })).items)).toBe(true);
 	});
 
-	it('reads a last purchase price that was never written as nothing', async () => {
+	it('reads a last purchase price that was never written as not known, never as 0', async () => {
 		await raw(PurchaseInvoiceModel, {
 			_id: id('pe_bare'),
 			status: 'posted',
@@ -200,7 +200,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock repositories: the remaining
 			lines: [{ variantId: id('v_var2'), freeOnBill: false }],
 		});
 		const last = await entries.lastPurchases([id('v_var2')], null);
-		expect(last.get(id('v_var2'))?.unitPriceExGstINR).toBe(0);
+		expect(last.get(id('v_var2'))).toMatchObject({ unitPriceExGstINR: null });
 	});
 
 	it('reads no differences from a posted count saved without its lines', async () => {

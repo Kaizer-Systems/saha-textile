@@ -6,7 +6,7 @@ import {
 	DEFAULT_DOCUMENT_NUMBERING,
 	PERMISSION_CODES,
 	type PurchaseEntry,
-	type PurchaseEntryWrite,
+	PurchaseEntryWrite,
 	type ShopDetailsWrite,
 	type StockAdjustmentWrite,
 	type SupplierWrite,
@@ -1576,7 +1576,11 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(sent.status).toBe('sent');
 			const draft = await orders.receiveDraft(order.id);
 			let entry = await entries.create(
-				{ ...draft, billNumber: 'STG/1201', lines: draft.lines.map((line) => ({ ...line, quantity: 6 })) },
+				PurchaseEntryWrite.parse({
+					...draft,
+					billNumber: 'STG/1201',
+					lines: draft.lines.map((line) => ({ ...line, quantity: 6 })),
+				}),
 				owner,
 			);
 			entry = await entries.update(

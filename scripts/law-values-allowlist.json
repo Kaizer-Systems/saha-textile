@@ -44,13 +44,6 @@
 			"reason": "the shop's own warning on a large price cut: not law"
 		},
 		{
-			"path": "apps/admin/src/app/features/purchasing/purchase-order/order-form.ts",
-			"line": 57,
-			"kind": "rate",
-			"text": "export const ESTIMATE_GST_PCT = 5;",
-			"reason": "LAW: the GST rate a purchase order's estimate uses; read it from RS-HSN-RATES on the order's day (purchasing)"
-		},
-		{
 			"path": "apps/admin/src/app/features/stock/opening-stock.ts",
 			"line": 161,
 			"kind": "date",

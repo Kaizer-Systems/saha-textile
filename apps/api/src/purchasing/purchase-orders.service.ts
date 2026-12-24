@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type {
-	PurchaseEntryWrite,
 	PurchaseOrder,
 	PurchaseOrderListQuery,
 	PurchaseOrderListResponse,
 	PurchaseOrderSend,
 	PurchaseOrderWrite,
+	PurchaseReceiveDraft,
 	Supplier,
 } from '@saha-textile/contracts';
 import { BOOKS_INR_MAX, BOOKS_PAISE_MAX, shopOnDocument } from '@saha-textile/contracts';
@@ -23,6 +23,7 @@ import {
 	describeUnits,
 	formatRupees,
 	fromPaise,
+	hsnRateOn,
 	purchaseOrderLate,
 	purchaseOrderStatusOf,
 	roundPaise,
@@ -38,9 +39,11 @@ import {
 	SUPPLIER_ITEM_CODE_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { purchaseOrderData } from '../documents/purchase-order';
+import { hsnRates } from '../gst/gst-law-entries';
 import { InboxService } from '../mailboxes/inbox.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { blockedReason } from './purchase-items.service';
@@ -70,6 +73,9 @@ export class PurchaseOrdersService {
 		@Optional() @Inject(InboxService) private readonly inbox: InboxService | null = null,
 		@Optional() @Inject(DOCUMENT_RENDERER) private readonly renderer: DocumentRendererPort | null = null,
 		@Optional() @Inject(DocumentFormatsService) private readonly formats: DocumentFormatsService | null = null,
+		/** The GST rates of HSN codes, for the estimate. A service built by hand estimates without them. */
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
 
 	private withLate(order: PurchaseOrder, today: string): PurchaseOrder {
@@ -130,11 +136,13 @@ export class PurchaseOrdersService {
 	/** Lines from what the form sends: item facts, the last price paid, the supplier's own code. */
 	private async lines(supplierId: string, write: PurchaseOrderWrite, existing: PurchaseOrder | null) {
 		const ids = [...new Set(write.lines.map((line) => line.variantId))];
-		const [facts, last, codes] = await Promise.all([
+		const [facts, last, codes, rates] = await Promise.all([
 			this.stock.items(ids),
 			this.entries.lastPurchases(ids, null),
 			this.itemCodes.codesFor(supplierId, ids),
+			this.templates ? hsnRates(this.templates) : [],
 		]);
+		const today = this.support.today();
 		return write.lines.map((line, index) => {
 			const fact = facts.get(line.variantId);
 			if (!fact) throw refuse('unknown_item', `Line ${index + 1}: this item no longer exists.`, String(index));
@@ -158,7 +166,11 @@ export class PurchaseOrdersService {
 				supplierItemCode: line.supplierItemCode ?? codes.get(fact.variantId) ?? null,
 				quantity: line.quantity,
 				agreedPriceINR: line.agreedPriceINR,
-				gstRatePct: line.gstRatePct,
+				// The rate the item's own HSN has today at the price agreed; none while either is missing.
+				gstRatePct:
+					line.gstRatePct ??
+					(line.agreedPriceINR === null ? null : hsnRateOn(rates, fact.hsnCode, line.agreedPriceINR, today)),
+				productHsn: fact.hsnCode,
 				lastCostINR: last.get(fact.variantId)?.unitPriceExGstINR ?? null,
 				receivedQuantity: before?.receivedQuantity ?? 0,
 				receivedOn: before?.receivedOn ?? [],
@@ -167,11 +179,14 @@ export class PurchaseOrdersService {
 		});
 	}
 
-	/** The estimate: lines before GST, and GST at each line's example rate (none for composition). */
+	/**
+	 * The estimate: lines before GST, and GST at each line's rate (none for composition). A line with no price agreed
+	 * yet, or no rate known, adds nothing.
+	 */
 	private estimate(lines: PurchaseOrder['lines'], taxed: boolean) {
 		const values = lines.map((line) => ({
-			paise: roundPaise(billedUnits(line.quantity, line.soldBy) * toPaise(line.agreedPriceINR)),
-			gstRatePct: line.gstRatePct,
+			paise: roundPaise(billedUnits(line.quantity, line.soldBy) * toPaise(line.agreedPriceINR ?? 0)),
+			gstRatePct: line.gstRatePct ?? 0,
 		}));
 		const gst = taxed
 			? values.reduce((sum, value) => sum + roundPaise((value.paise * value.gstRatePct) / 100), 0)
@@ -339,7 +354,8 @@ export class PurchaseOrdersService {
 					variantId: line.variantId,
 					quantity: line.quantity,
 					agreedPriceINR: line.agreedPriceINR,
-					gstRatePct: line.gstRatePct,
+					// The copy is a new order: its estimate reads the rates of the day it is made.
+					gstRatePct: null,
 					supplierItemCode: line.supplierItemCode,
 					// A copy is a new order: backorders stay with the order that covers them.
 					backorderLineIds: [],
@@ -350,7 +366,7 @@ export class PurchaseOrdersService {
 	}
 
 	/** po04 "Receive goods": a purchase entry filled with what is still to come (po04b). */
-	async receiveDraft(id: string): Promise<PurchaseEntryWrite> {
+	async receiveDraft(id: string): Promise<PurchaseReceiveDraft> {
 		const order = await this.load(id);
 		if (order.status !== 'sent' && order.status !== 'part_received') {
 			throw refuse('order_not_open', `${order.number} is not waiting for goods.`);
@@ -497,6 +513,14 @@ export class PurchaseOrdersService {
 			throw refuse('wrong_status', 'Goods have arrived or the order is closed: it cannot be sent again.');
 		}
 		if (order.lines.length === 0) throw refuse('no_lines', 'Add at least one line before sending.');
+		// An order goes out with every price agreed; one made from the re-order list may still wait for some.
+		const unpriced = order.lines.find((line) => line.agreedPriceINR === null);
+		if (unpriced)
+			throw refuse(
+				'agreed_price_missing',
+				`${unpriced.sku} has no agreed price yet. Type it, then send.`,
+				'lines',
+			);
 		// The shop details this order goes out with: its PDF prints them from now on (R3-1).
 		// A re-send keeps the first copy, so the supplier never gets two different letterheads.
 		if (!order.shopSnapshot) {

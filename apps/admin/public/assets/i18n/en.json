@@ -3594,7 +3594,7 @@
 	"goods_received_on": "Goods received on",
 	"received_at": "Received at",
 	"gst_estimate": "GST (estimate)",
-	"gst_estimate_rate": "GST {{rate}}% (estimate, example rate)",
+	"gst_estimate_rate": "GST {{rate}}% (estimate)",
 	"gst_rate_on_bill": "GST % on the bill",
 	"gst_rate_pct": "GST {{rate}}%",
 	"hsn_and_gst_on_bill": "HSN and GST on bill",

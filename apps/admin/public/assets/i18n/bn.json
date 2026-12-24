@@ -3594,7 +3594,7 @@
 	"goods_received_on": "মাল এসেছে",
 	"received_at": "মাল এসেছে যেখানে",
 	"gst_estimate": "GST (আনুমানিক)",
-	"gst_estimate_rate": "GST {{rate}}% (আনুমানিক, উদাহরণের রেট)",
+	"gst_estimate_rate": "GST {{rate}}% (আনুমানিক)",
 	"gst_rate_on_bill": "বিলে GST %",
 	"gst_rate_pct": "GST {{rate}}%",
 	"hsn_and_gst_on_bill": "বিলে HSN আর GST",

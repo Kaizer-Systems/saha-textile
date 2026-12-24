@@ -140,8 +140,8 @@ export class StockReportsService {
 			Array<{
 				variantId: string;
 				quantity: number;
-				agreedPriceINR: number;
-				gstRatePct: number;
+				agreedPriceINR: number | null;
+				gstRatePct: null;
 				supplierItemCode: string | null;
 				backorderLineIds: string[];
 			}>
@@ -154,8 +154,10 @@ export class StockReportsService {
 			group.push({
 				variantId: line.variantId,
 				quantity: line.quantity,
-				agreedPriceINR: last.get(line.variantId)?.unitPriceExGstINR ?? 0,
-				gstRatePct: 5,
+				// The last price paid; an item nobody has a price for is left blank for the person to type.
+				agreedPriceINR: last.get(line.variantId)?.unitPriceExGstINR ?? null,
+				// The order reads the rate of the item's own HSN.
+				gstRatePct: null,
 				supplierItemCode: null,
 				backorderLineIds: [],
 			});

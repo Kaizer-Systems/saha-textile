@@ -119,7 +119,7 @@ describe('stock reports: reorder list (i07)', () => {
 });
 
 describe('stock reports: reorder to purchase orders', () => {
-	it('groups ticked lines by the chosen or last supplier, at the last price or nothing', async () => {
+	it('groups ticked lines by the chosen or last supplier, at the last price, or none for the person to type', async () => {
 		const { service, orders } = build({
 			entries: {
 				lastPurchases: async () => new Map([['v1', { supplierId: 'sup_1', unitPriceExGstINR: 6200 }]]),
@@ -138,8 +138,8 @@ describe('stock reports: reorder to purchase orders', () => {
 				{
 					supplierId: 'sup_1',
 					lines: [
-						expect.objectContaining({ variantId: 'v1', agreedPriceINR: 6200, gstRatePct: 5 }),
-						expect.objectContaining({ variantId: 'v2', agreedPriceINR: 0 }),
+						expect.objectContaining({ variantId: 'v1', agreedPriceINR: 6200, gstRatePct: null }),
+						expect.objectContaining({ variantId: 'v2', agreedPriceINR: null }),
 					],
 				},
 				{ supplierId: 'sup_2', lines: [expect.objectContaining({ variantId: 'v3', quantity: 4 })] },

@@ -28,6 +28,7 @@ import type {
 	PurchaseOrderWrite,
 	PurchasePlace,
 	PurchasePost,
+	PurchaseReceiveDraft,
 	PurchaseReturn,
 	PurchaseReturnListQuery,
 	PurchaseReturnListResponse,
@@ -293,8 +294,8 @@ export class PurchasingGateway {
 	cancelOrder(id: string, reason: string): Observable<PurchaseOrder> {
 		return this.http.post<PurchaseOrder>(this.api(`purchase-orders/${this.id(id)}/cancel`), { reason }, QUIET);
 	}
-	receiveDraft(id: string): Observable<PurchaseEntryWrite> {
-		return this.http.get<PurchaseEntryWrite>(this.api(`purchase-orders/${this.id(id)}/receive-draft`));
+	receiveDraft(id: string): Observable<PurchaseReceiveDraft> {
+		return this.http.get<PurchaseReceiveDraft>(this.api(`purchase-orders/${this.id(id)}/receive-draft`));
 	}
 	orderPdf(id: string): Observable<Blob> {
 		return this.http.get(this.api(`purchase-orders/${this.id(id)}/pdf`), { responseType: 'blob' });

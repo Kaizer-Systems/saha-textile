@@ -22,9 +22,7 @@ import {
 	invoicedPieces,
 	buildInvoiceLines,
 	type BusinessRepository,
-	closingInvoiceTotals,
 	type CompanyRepository,
-	type CreditNoteRepository,
 	decideInvoiceAddress,
 	defaultStockLocation,
 	exportDetails,
@@ -32,13 +30,10 @@ import {
 	gstStateCodeOf,
 	gstStateName,
 	type InvoiceLineInput,
-	type InvoiceTotals,
 	invoiceDueOn,
 	isExport,
 	invoicePosting,
 	istDay,
-	noteMoney,
-	orderMoney,
 	termsOn,
 	type LocationRepository,
 	type ProductRepository,
@@ -48,13 +43,13 @@ import {
 	type TransactionContext,
 	type TransactionManagerPort,
 	rolesOf,
+	runningInvoiceTotals,
 	undecidedLines,
 } from '@saha-textile/core-domain';
 
 import {
 	BUSINESS_REPOSITORY,
 	COMPANY_REPOSITORY,
-	CREDIT_NOTE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
@@ -98,12 +93,19 @@ export function partOf<T extends Pick<OrderLine, 'quantity' | 'lineTotalINR' | '
 ): T {
 	if (quantity >= line.quantity) return line;
 	const share = (value: number) => Math.round((value * 100 * quantity) / line.quantity) / 100;
+	// What these pieces come to after their coupon share is the line less the share of the pieces that stay behind, to
+	// the paisa as the order money rule takes left-out pieces off (`orderMoney`): the invoice then bills exactly what the
+	// order still asks for the line.
+	const paise = (value: number) => Math.round(value * 100);
+	const whole = paise(line.lineTotalINR) - paise(line.couponINR);
+	const behind = Math.round((whole * (line.quantity - quantity)) / line.quantity);
+	const couponINR = share(line.couponINR);
 	return {
 		...line,
 		quantity,
-		lineTotalINR: share(line.lineTotalINR),
+		lineTotalINR: (whole - behind + paise(couponINR)) / 100,
 		lineTotalPaid: share(line.lineTotalPaid),
-		couponINR: share(line.couponINR),
+		couponINR,
 	};
 }
 
@@ -139,10 +141,6 @@ export class InvoicesService {
 		@Optional()
 		@Inject(AccountHoldService)
 		private readonly accountHold: Pick<AccountHoldService, 'invoiced'> | null = null,
-		/** The whole-rupee rule: the last invoice of an order reads the credit notes that cancelled invoiced pieces. */
-		@Optional()
-		@Inject(CREDIT_NOTE_REPOSITORY)
-		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
 		/** Picture 18: the credit days of the business an order on account is for, as they are when its invoice is made. */
 		@Optional()
 		@Inject(BUSINESS_REPOSITORY)
@@ -455,42 +453,6 @@ export class InvoicesService {
 	}
 
 	/**
-	 * The whole-rupee rule (owner, 19 Dec 2026; Order to Invoice brief, approved 22 Dec 2026: "the second invoice’s
-	 * Round off takes the difference, always under ₹1"). The invoice that decides the last pieces of an order placed
-	 * under the rule closes the order to the rupee: it comes to what the order's invoices must come to together (the
-	 * order money rule's `invoicesINR`, from the order as it stands with its left-out pieces) less the invoices issued
-	 * before it. Every other invoice, and every invoice of an order from before the rule, rounds its own total. Read
-	 * inside the caller's transaction, one read after the other.
-	 */
-	private async closing(
-		order: Order,
-		shipped: readonly { lineId: string; quantity: number }[],
-		earlier: readonly TaxInvoice[],
-		totals: InvoiceTotals,
-		extraDeliveryINR: number,
-	): Promise<InvoiceTotals> {
-		if (!order.wholeRupees) return totals;
-		const invoiced = invoicedPieces([...earlier, { status: 'issued' as const, lines: shipped }]);
-		if (undecidedLines(order, invoiced).length) return totals;
-		const notes = (await this.creditNotes?.listForOrder(order.id)) ?? [];
-		const { invoicesINR } = orderMoney({
-			cancelled: false,
-			wholeRupees: true,
-			lines: order.lines,
-			couponINR: order.balance?.couponINR ?? 0,
-			// The delivery charge as the first invoice bills it; a split's extra charge is on its own paper.
-			shippingINR: order.shipping?.chargeINR ?? 0,
-			payments: [],
-			creditNotes: notes.map((note) => noteMoney(note)),
-		});
-		const paise = (amount: number) => Math.round(amount * 100);
-		// An extra delivery charge billed on a tax invoice (the older dispatch way) is on top of the order's own delivery.
-		const extras = earlier.reduce((sum, invoice) => sum + paise(invoice.extraDeliveryINR), paise(extraDeliveryINR));
-		const before = earlier.reduce((sum, invoice) => sum + paise(invoice.totalINR), 0);
-		return closingInvoiceTotals(totals, (paise(invoicesINR) + extras - before) / 100);
-	}
-
-	/**
 	 * Order to Invoice brief, picture 18 ("Credit days count from the invoice date"): the invoice of an order on account
 	 * keeps the business's credit days of today and the day its money is due. Null for every other order.
 	 */
@@ -567,7 +529,13 @@ export class InvoicesService {
 			const sku = inputs.find((l) => l.lineId === problem.lineId)?.sku;
 			throw new BadRequestException(accountsRefusal(`invoice_problem:${problem.problem}${sku ? `:${sku}` : ''}`));
 		}
-		const totals = await this.closing(order, shipped, earlier, built.totals, extraDeliveryINR);
+		// The whole-rupee rule (owner, 19 Dec 2026): the order's invoices are rounded as a running total, so they come to
+		// what the order asks however many places it leaves from, each Round off under ₹1. An order from before the rule
+		// has each invoice round its own total. `earlier` is read inside the transaction that issues this one. A
+		// stock-out note, a parcel leaving and a counter sale save the order over its revision in it, so of two invoices
+		// of one order made at the same moment one is made again after the other; an invoice made ahead for an e-way bill
+		// takes every line still left, so a second one is refused by the key of its lines.
+		const totals = order.wholeRupees ? runningInvoiceTotals(built.totals, earlier) : built.totals;
 		const credit = await this.creditOf(order, date);
 		const id = `ti_${randomUUID()}`;
 		const number = await this.numbers.issue(

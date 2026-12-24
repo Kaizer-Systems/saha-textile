@@ -104,7 +104,7 @@ What a buyer is asked to pay is a whole rupee. The rule is written once, in `cor
 | The order             | It is saved with `wholeRupees: true`. From then on the order money rule keeps its total whole through every change: a line added to an open order, a piece left out or cancelled, an extra delivery charge. An order without the flag keeps its paise |
 | Wallet and gift cards | A balance pays whole rupees unless it covers everything that is due, so what is left for the gateway is a whole rupee. A wallet of ₹120.37 takes ₹120; the 37 paise stay in the wallet. Promotional gift card money is a discount in whole rupees     |
 | Another currency      | The rupee total is rounded; the PayPal amount is converted from it and charged to the cent. Those checkouts show no Round off row                                                                                                                     |
-| The books             | The receipt credits what was paid, a whole rupee. The tax invoice posts the paise to the Rounding off ledger ([Tax invoices](../accounts/tax-invoices.md#round-off-and-the-last-invoice-of-an-order))                                                 |
+| The books             | The receipt credits what was paid, a whole rupee. The tax invoice posts the paise to the Rounding off ledger ([Tax invoices](../accounts/tax-invoices.md#round-off))                                                 |
 
 ## Currency and gateway
 

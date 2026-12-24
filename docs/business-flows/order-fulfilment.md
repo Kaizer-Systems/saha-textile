@@ -243,11 +243,11 @@ The order page then reads "Billed on supplementary invoice DN/…, for tax invoi
 What a buyer is asked to pay is a whole rupee: an order's total, a tax invoice, a payment link. Under 50 paise goes down, 50 paise and over goes up (`wholeRupees` in `whole-rupees.ts`, the only place the rounding is written). The paise show as a **Round off** row and post to the Rounding off ledger.
 
 - An order placed under the rule carries `wholeRupees: true`. Its goods less coupons plus delivery come to a whole rupee, and so does what it is worth once pieces are left out, so held money is a whole rupee too.
-- Each tax invoice rounds its own total. The invoice that decides the last pieces of the order closes the order to the rupee: it comes to what the order's invoices must come to together, less the invoices before it. Its Round off takes the difference, always under ₹1.
+- The order's tax invoices are rounded as a running total: each comes to the whole rupees of everything invoiced so far with it, less the invoices before it. They add up to what the order asks from any number of places, and each Round off is under ₹1.
 - A balance held for the buyer (the wallet, held money) pays whole rupees unless it covers everything, so what is left for a gateway is a whole rupee too.
 - The order page's **Summary** shows a Round off row after GST ("− ₹0.25" or "+ ₹0.10") and, with more than one money paper, each tax invoice and supplementary invoice by number with what they come to together.
 
-The checkout's side of the rule is in [Checkout](./checkout.md#whole-rupees); the invoice's side in [Tax invoices](../accounts/tax-invoices.md#round-off-and-the-last-invoice-of-an-order).
+The checkout's side of the rule is in [Checkout](./checkout.md#whole-rupees); the invoice's side in [Tax invoices](../accounts/tax-invoices.md#round-off).
 
 ## Cancelling
 

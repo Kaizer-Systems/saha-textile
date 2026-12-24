@@ -29,7 +29,9 @@ import {
 	noteOutcomes,
 	noteReady,
 	noteRows,
+	invoicesBefore,
 	partOfLine,
+	runningTotalPaise,
 	placesOf,
 	roundMoney,
 	swapsShort,
@@ -263,7 +265,13 @@ export class StockOutNotesService {
 					return sum + Math.round(part.lineTotalINR * 100) - Math.round(part.couponINR * 100);
 				}, 0);
 			const deliveryINR = earlier.length ? 0 : (order.shipping?.chargeINR ?? 0);
-			const totalINR = Math.round(piecesPaise / 100 + deliveryINR);
+			// As the invoice will come out if it is made now: rounded with the order's invoices already issued, for an
+			// order under the whole-rupee rule.
+			const totalINR =
+				runningTotalPaise(
+					piecesPaise + Math.round(deliveryINR * 100),
+					invoicesBefore(order.wholeRupees ? earlier : []),
+				) / 100;
 			const last = !notes.some((n) => n.id !== note.id && n.status === 'open');
 			previews.set(note.id, {
 				piecesINR: piecesPaise / 100,

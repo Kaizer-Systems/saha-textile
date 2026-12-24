@@ -113,18 +113,19 @@ The rate comes from the `RS-HSN-RATES` rule set the company has installed: the e
 
 Branch invoices between GSTINs, the input tax a loss or a short transfer takes back (for a cost layer that kept no rate), our product's rate on a supplier's bill, and the bundle check that a piece's share of the set price falls under another rate read the same rule set by their own dates.
 
-### Round off, and the last invoice of an order
+### Round off
 
 Every tax invoice comes to a whole rupee. Its lines and delivery add up in paise; the difference to the whole rupee is its **Round off** row, posted to the Rounding off ledger.
 
-An order placed under the whole-rupee rule ([Checkout](../business-flows/checkout.md#whole-rupees)) was paid as a whole rupee, so its invoices must come to that figure together:
+An order placed under the whole-rupee rule ([Checkout](../business-flows/checkout.md#whole-rupees)) is paid as a whole rupee, so its invoices come to that figure together. The running total is rounded, never each invoice alone (`runningInvoiceTotals`): an invoice's total is the exact amount of all the order's issued invoices and this one, rounded to the rupee, less the totals already issued.
 
-- With one invoice, the invoice rounds the same lines the order rounded, and comes to the order's total.
-- With several (an order that leaves from two shops), each invoice but the last rounds itself. The invoice that decides the order's last pieces comes to what the order's invoices must come to together, less the invoices before it. Its Round off row takes the difference, which is always under ₹1. Two shops at ₹100.49 each on an order paid as ₹201 are invoiced ₹100 and ₹101.
-- "What the invoices must come to together" is the order money rule's `invoicesINR`: goods less coupons and left-out pieces, plus delivery, rounded to the rupee. `InvoicesService` reads it inside the invoice's own transaction.
-- An invoice is never moved more than a rupee from its own rounding. When the figures it is given would ask for more (an order not placed under the whole-rupee rule, a parcel invoice that rounded itself), it rounds itself.
+- The Round off of every invoice is under ₹1, from any number of places, and the order's invoices always add up to what the order asks. No invoice needs to know whether it is the last.
+- With one invoice, it comes to the order's total. Two shops at ₹100.49 each on an order paid as ₹201 are invoiced ₹100 and ₹101. Four places at ₹1,000.25, ₹1,000.48, ₹1,000.48 and ₹1,000.48 on an order paid as ₹4,002 are invoiced ₹1,000, ₹1,001, ₹1,000 and ₹1,001.
+- When part of a line is left out, the invoice bills the line less the left-out share, to the paisa as the order takes it off.
+- Credit notes do not change it. A cancelled invoice is left out of the running total. A credit note that takes everything an invoice has left comes to exactly what the invoice has left ([Returns and credit notes](./returns-and-credit-notes.md)).
+- The invoices issued so far are read inside the transaction that issues the invoice and saves the order over its revision, so of two invoices made at the same moment one is made after the other.
 
-An order not placed under the whole-rupee rule is never closed this way: each of its invoices rounds itself.
+On an order not placed under the whole-rupee rule each invoice rounds itself.
 
 ### Pieces and metres
 

@@ -72,13 +72,13 @@ The operations address has two keys, so that the key kept on the operator's comp
 - A route answers 404 while no key that opens it is set. The two keys are never the same value: the API refuses to start with one value for both.
 - The servers' routes (`/ops/locks`, `/ops/watch`, `/ops/certificates`, `/ops/sale-events`) answer on the private network only. The edge answers 404 for every address under `/ops` except the console's ([Hosting topology](../deployment/production-topology.md#nginx-edge)), and `scripts/deploy/edge-config.test.mjs` fails while the edge's list and the marks differ.
 
-| Route                      | Answer                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                               |
-| `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox                                                                       |
-| `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due                           |
-| `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                      |
-| `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts |
+| Route                      | Answer                                                                                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                                                          |
+| `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox; a message reported `undelivered` counts as failed                                               |
+| `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due; running and late are judged on the database's clock |
+| `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                                                 |
+| `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts                            |
 
 The same guard and limit cover the rest of the operations address: for the console, the shop's switches (`GET /ops/switches`) and the background-jobs-paused notice (`/ops/jobs-paused`); for the servers, the health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
 

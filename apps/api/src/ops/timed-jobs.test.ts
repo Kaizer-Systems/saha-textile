@@ -51,7 +51,8 @@ function serviceOver(
 	schedules: Array<{ scheduler: string; nextAt: Date }> = [],
 ) {
 	const history: TimedJobHistoryPort = {
-		states: vi.fn(async (names) => states.filter((one) => names.includes(one.job))),
+		// The database's clock is the test's moment.
+		states: vi.fn(async (names) => ({ at: NOW, states: states.filter((one) => names.includes(one.job)) })),
 		runs: vi.fn(async (name, limit, wrongOnly) =>
 			kept.filter((one) => one.job === name && (!wrongOnly || one.outcome !== 'done')).slice(0, limit),
 		),
@@ -62,7 +63,7 @@ function serviceOver(
 		schedules: async () => schedules,
 	});
 	const one = async (name: string) => {
-		const answer = OpsTimedJobs.parse(await service.list(NOW));
+		const answer = OpsTimedJobs.parse(await service.list());
 		return answer.jobs.find((found) => found.job === name);
 	};
 	return { service, history, one };
@@ -99,7 +100,7 @@ describe('the timed jobs’ words', () => {
 describe('the timed jobs read', () => {
 	it('lists the API’s jobs and the worker’s, those never run too, in the page’s order', async () => {
 		const { service, history } = serviceOver([job('unknown-round'), job('gift-card-round'), job(PAYPAL)]);
-		const answer = OpsTimedJobs.parse(await service.list(NOW));
+		const answer = OpsTimedJobs.parse(await service.list());
 		expect(answer.jobs.map((one) => one.job).slice(0, 3)).toEqual([
 			PAYPAL,
 			'gift-card-round',

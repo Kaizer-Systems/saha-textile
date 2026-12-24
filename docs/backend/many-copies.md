@@ -101,7 +101,9 @@ export class ShopPaymentSweep implements OnModuleInit {
 
 Every run writes one row to `jobRuns`: the job, the copy, its start and finish (database clock), how long it took and
 how it ended (`done`, `failed`, or `lost` when another copy took the lease over meanwhile). Rows are kept 14 days. They
-feed the Release Console's Schedules page (`GET /ops/timed-jobs`) and the overlap checks.
+feed the Release Console's Schedules page (`GET /ops/timed-jobs`) and the overlap checks. That page judges a run as
+running, and a job as late, on the database's clock, read in the same query as the leases, never on the answering
+copy's own clock.
 
 - **The copy's name.** In a container a copy asks Docker's name server for its own address's name when it starts, so its
   rows say `api-2` or `worker-1` (`ownCopyName`). Elsewhere, or when no name comes within 2 seconds, they carry the host

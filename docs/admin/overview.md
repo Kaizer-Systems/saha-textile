@@ -376,7 +376,7 @@ Hiding an action improves usability but does not secure it. The API authenticate
 
 ## Limitations
 
-- **Taxes**, **Points** and **Refund** in the menu, the Order statuses screen, **Theme Options**, **Settings › General** (apart from its Payment method tab), product **Tags**, the country and state lists and the customer ledger's wallet figures read static JSON files shipped with the admin. Actions on those screens that have no endpoint change nothing on the server.
+- **Taxes**, **Points** and **Refund** in the menu, the Order statuses screen, **Theme Options**, **Settings › General** (apart from its Payment method tab), product **Tags**, the country and state lists and the customer ledger's wallet figures read static JSON files shipped with the admin. Actions on those screens that have no endpoint change nothing on the server. Theme Options and Settings › General say so in a notice at the top, and offer no Save except on the tab that saves.
 - The route guards and the menu shape what a person sees; the API enforces every permission again on each request.
 
 ## Where to go next

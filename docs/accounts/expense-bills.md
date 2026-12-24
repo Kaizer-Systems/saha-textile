@@ -145,7 +145,9 @@ A line can be a **fixed asset** instead of an expense: its kind (Accounts › Fi
 was put to use and where it is used. The line is booked to its kind's ledger under Fixed assets (made the first time
 it is needed). Posting the bill adds each such line to the register at its cost (the taxable value, with the tax when
 its credit is blocked) with its kind's Schedule II life, tax rate and a 5% residual, its purchase already in the books
-through the bill; the bill keeps the tags (`assets`). A bill with assets can't be cancelled.
+through the bill; the bill keeps the tags (`assets`). Cancelling the bill takes an untouched asset out of the register
+with it. Once an asset has depreciation on it or is sold, the bill stays and the refusal names the asset; its own page
+corrects it ([An asset entered by mistake](./fixed-assets.md#an-asset-entered-by-mistake)).
 
 ## The bill's files
 

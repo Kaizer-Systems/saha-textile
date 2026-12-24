@@ -67,12 +67,12 @@ An icon-only admin action takes its hover name from a translation key. `pnpm che
 
 A law value never sits in code: time limits, rates and rate lists, thresholds, legal dates and States live in dated rule data read by the document's own date, and a State comes from the GST registration, the location or the employee. `pnpm check:law-values` (part of `pnpm lint`) reads the git-tracked shipping source under `apps/*/src` and `packages/*/src` with TypeScript's scanner and fails on a new one:
 
-| Kind    | What it catches                                                                                                   |
-| ------- | ----------------------------------------------------------------------------------------------------------------- |
-| `state` | A GST State code (01–38) as a string literal on a line about a State, such as `stateCode: shop.stateCode ?? '19'` |
-| `date`  | An ISO date as a string literal, such as `'2026-11-30'` or `'2026-04-01T00:00:00Z'`                               |
-| `rate`  | A `*_RATE` or `*_RATES` constant, `* 0.18` or `* 18 / 100` on a line about tax or money, or `max(28)` on a rate   |
-| `limit` | A constant named `*_LIMIT*`, `*_ABOVE*` or `*_FROM_INR` holding a number of four or more digits                   |
+| Kind    | What it catches                                                                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state` | A GST State code (01–38) as a string literal on a line about a State, such as `stateCode: shop.stateCode ?? '19'`                                                                                                         |
+| `date`  | An ISO date as a string literal, such as `'2026-11-30'` or `'2026-04-01T00:00:00Z'`                                                                                                                                       |
+| `rate`  | A `*_RATE`, `*_RATES`, `*_PERCENT` or `*_PCT` constant, `* 0.18`, `* 18 / 100` or a share of an amount such as `profit * 0.9`, or `max(28)` on a rate                                                                     |
+| `limit` | A constant named `*_LIMIT*`, `*_ABOVE*`, `*_CAP*` or `*_FROM_INR` holding a number of four or more digits, or an amount such as `600_000` that a line about money compares with, takes the higher or lower of, or returns |
 
 Tests, the dated rule data itself (`packages/core-domain/src/templates`, the turnover limits beside the registration checks, the professional tax starting sets), sample and seed data, and the tools that handle no tax law (Release Console, developer portal, gateway simulator) are left out. Known cases are in `scripts/law-values-allowlist.json`, each with its path, kind, line text and reason. An entry whose reason starts with LAW is a law value that belongs in rule data. A finding passes when its path, kind and line text match an entry, so edits elsewhere in a file never trip it. When a value moves into rule data, delete its entry (`node scripts/check-law-values.mjs --prune` lists entries that match nothing). A line that only looks like a law value, such as a sample row, can carry `law-values:allow` with the reason.
 

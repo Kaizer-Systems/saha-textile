@@ -123,7 +123,7 @@ The MSG91 adapter runs these steps for every message. The first that stops the m
 
 ## The two levels of switch
 
-**By channel and category** (`notificationChannelSettings`, Settings › Notifications). Six rows: each channel for transactional and for marketing. A row holds `enabled`, an optional `planLimit` for the period with `usedThisPeriod`, and `warnThresholdPct` (80 by default), from which the usage list marks a row as near its limit. A missing row counts as enabled; the list creates the six rows the first time it is read. This switch is the kill switch: it wins over everything else.
+**By channel and category** (`notificationChannelSettings`, Settings › Notifications). Six rows: each channel for transactional and for marketing. A row holds `enabled`, an optional `planLimit` for the period with `usedThisPeriod`, the period itself (`planPeriod`: day, week or month) with its next start (`periodResetAt`), `autoDisableAtLimit`, and `warnThresholdPct` (80 by default), from which the usage list marks a row as near its limit. A missing row counts as enabled; the list creates the six rows the first time it is read. This switch is the kill switch: it wins over everything else.
 
 **By message and channel** (`communicationSwitches`, Settings › Communications). `COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` lists every message the shop sends with its group and, per channel, whether the channel can carry it, the recommended state, and the risk of switching it on. `TEMPLATE_USE` in `communication-rules.ts` maps each template key to its message. A stored row exists only for a switch someone changed; a missing row means the recommended state. A template key that is not in the map is never stopped by this level. [Communications](../admin/communications.md) describes the rules for changing a switch: the password for a risky cell, the cells that can never be switched on, and the code rows that must keep a channel.
 
@@ -192,6 +192,8 @@ Every part of the system runs as several copies, and a caller may retry. Two mec
 - **The outbox row is the claim.** `claimSend` writes the row under the send key's unique index before MSG91 is called. A second caller gets the row back: `queued` while the first is still sending, then its result. A `failed` send may be tried again under the same key, on the same row. A row left `queued` by a copy that stopped is taken over 60 seconds after it was claimed, on the database's clock (`MSG91_SEND_CLAIM_MS`).
 - **The plan is taken before sending.** `reserveUsage` adds to the period's count in one write, only while the count stays within the limit, so parallel sends never pass it.
 
+The timed job `notification-plan-round` (`apps/api/src/admin/notification-plan-round.ts`) keeps the periods. `startPeriod` puts a count back to nothing only while the row still carries the start it was read with, and `stopAtLimit` turns a used-up row off only while it is on and set to, so two copies do each once. The audit row is written in the same transaction as the switch. Saving a row from the admin writes only the fields a person chose (`saveChoices`), never the count.
+
 | Sender                                        | Messages                                                                                                                                         | Send key                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `AuthService`                                 | `otp_register`, `otp_login`, `otp_step_up`, `otp_change_contact`, `password_reset`, `verify_email`                                               | None: each code is a new message, limited by the code's own rules                        |
@@ -238,17 +240,17 @@ A job that sends one kind of message to many people asks `stoppedNow(kind)` firs
 
 ## Admin routes
 
-| Method  | Path                             | Permission      | What it does                                                              |
-| ------- | -------------------------------- | --------------- | ------------------------------------------------------------------------- |
-| `GET`   | `/admin/notifications/provider`  | `setting.index` | Which provider is in use and what is configured; never a key              |
-| `GET`   | `/admin/notifications/channels`  | `setting.index` | The six channel and category rows                                         |
-| `PATCH` | `/admin/notifications/channels`  | `setting.edit`  | Switch a row, or set its plan limit and warning level (audited)           |
-| `GET`   | `/admin/notifications/usage`     | `setting.index` | Usage against the plan per row, with `nearLimit`                          |
-| `GET`   | `/admin/notifications/templates` | `setting.index` | Every template row                                                        |
-| `PUT`   | `/admin/notifications/templates` | `setting.edit`  | Save one row; an id left out keeps the stored one (audited)               |
-| `PUT`   | `/admin/notifications/messages`  | `setting.edit`  | Save one message with its SMS, email and WhatsApp rows in one transaction |
-| `GET`   | `/admin/communications`          | `setting.index` | The table of messages and channel switches                                |
-| `PUT`   | `/admin/communications`          | `setting.edit`  | Change one switch; a risky cell needs the admin's password (audited)      |
+| Method  | Path                             | Permission      | What it does                                                                                     |
+| ------- | -------------------------------- | --------------- | ------------------------------------------------------------------------------------------------ |
+| `GET`   | `/admin/notifications/provider`  | `setting.index` | Which provider is in use and what is configured; never a key                                     |
+| `GET`   | `/admin/notifications/channels`  | `setting.index` | The six channel and category rows                                                                |
+| `PATCH` | `/admin/notifications/channels`  | `setting.edit`  | Switch a row, or set its plan limit, period, what the limit does and its warning level (audited) |
+| `GET`   | `/admin/notifications/usage`     | `setting.index` | Usage against the plan per row, with `nearLimit`                                                 |
+| `GET`   | `/admin/notifications/templates` | `setting.index` | Every template row                                                                               |
+| `PUT`   | `/admin/notifications/templates` | `setting.edit`  | Save one row; an id left out keeps the stored one (audited)                                      |
+| `PUT`   | `/admin/notifications/messages`  | `setting.edit`  | Save one message with its SMS, email and WhatsApp rows in one transaction                        |
+| `GET`   | `/admin/communications`          | `setting.index` | The table of messages and channel switches                                                       |
+| `PUT`   | `/admin/communications`          | `setting.edit`  | Change one switch; a risky cell needs the admin's password (audited)                             |
 
 These settings belong to the whole company and are not tied to a location. The operations address `GET /ops/messages` answers counts per channel and status and the newest twenty rows without a destination ([Operations counts](./readiness-testing-and-observability.md#operations-counts)).
 
@@ -291,7 +293,6 @@ Another provider is a new adapter package that implements `NotificationPort` and
 
 - A delivery report finds its message only by the id MSG91's send answer gave it. A report whose id field names another id, a webhook body edited to other field names (unless it is the shop's own shape), and a report that arrives before the send has written `sent`, all leave the row `sent`.
 - Reports past `DELIVERY_REPORT_RATE_LIMIT_MAX` in a minute, or more than `RATE_LIMIT_MAX` from one address being checked at the same instant, are answered 429, and those messages stay `sent` unless MSG91 sends the report again.
-- A period's count is not reset by any job, and `autoDisableAtLimit` and `periodResetAt` are stored without being acted on. The limit itself is enforced on every send.
 - `newsletter_issue` has a switch and a template and no sender.
 - `EMAIL_FALLBACK_PROVIDER` and `RESEND_API_KEY` are read into the configuration and no fallback adapter exists: MSG91 is the only provider that sends.
 - The SMS call sends the template id under both `template_id` and `flow_id`, the two names MSG91's v5 API has used for it.

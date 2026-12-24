@@ -105,7 +105,7 @@ The shop reads the share settings through `GET /catalog/share-settings`. The sha
 | **About Us**     | About, Clients, Team, Testimonial and Blog blocks                                                                                                                                            |
 | **SEO**          | Meta title, tags and description; share title, description and picture                                                                                                                       |
 
-The screen is a scaffold. It fills its fields from a file shipped with the admin (`public/assets/data/theme-option.json`), and its **Save** button, shown with `theme_option.edit`, checks the form and sends nothing: the API has no theme options endpoint. Nothing typed on this screen reaches the shop.
+The screen is a scaffold. It fills its fields from a file shipped with the admin (`public/assets/data/theme-option.json`), and a notice at its top says that nothing on it is saved. Its **Submit** button, shown with `theme_option.edit`, is switched off: the API has no theme options endpoint. Nothing typed on this screen reaches the shop.
 
 ## What the shop reads
 

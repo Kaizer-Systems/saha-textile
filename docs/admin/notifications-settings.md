@@ -67,7 +67,7 @@ A panel names the provider (`msg91`, or `console` where messages are only logged
 
 ### Channel kill-switches
 
-One row per channel and category: **Channel**, **Category**, **Enabled**, **Used this period** and **Plan limit**. The six rows are created, all enabled and with no limit, the first time the list is read. Flipping **Enabled** saves at once and writes the audit line `notification.channel.toggle`.
+One row per channel and category: **Channel**, **Category**, **Enabled**, **Used this period**, **Count starts again**, **Plan limit** and **Turn off at the limit**. The six rows are created, all enabled, counted by the month and with no limit, the first time the list is read. Each change saves at once and writes the audit line `notification.channel.toggle`. [Plan limits and use](#plan-limits-and-use) says what the last four do.
 
 Use a kill-switch to stop a whole channel quickly, for example all marketing SMS. Use the Communications screen to stop one message on one channel.
 
@@ -158,36 +158,46 @@ A message saved under a key that is not in this list appears after them: under O
 
 ## API
 
-| Method       | Path                             | Permission                      | What it does                                                              |
-| ------------ | -------------------------------- | ------------------------------- | ------------------------------------------------------------------------- |
-| `GET`        | `/admin/notifications/provider`  | `setting.index`                 | The provider's state, without any secret                                  |
-| `GET`        | `/admin/notifications/channels`  | `setting.index`                 | The six channel rows with their switches, limits and use                  |
-| `PATCH`      | `/admin/notifications/channels`  | `setting.edit`                  | Changes one row: the switch, the plan limit, the warning percentage       |
-| `GET`        | `/admin/notifications/usage`     | `setting.index`                 | Use against the plan per row, with `nearLimit`                            |
-| `GET`        | `/admin/notifications/templates` | `setting.index`                 | Every template row                                                        |
-| `PUT`        | `/admin/notifications/templates` | `setting.edit`                  | Saves one row, for one message and channel                                |
-| `PUT`        | `/admin/notifications/messages`  | `setting.edit`                  | Saves one message with its SMS, email and WhatsApp rows, as the form does |
-| `GET`, `PUT` | `/admin/communications`          | `setting.index`, `setting.edit` | The message switches; see [Communications](./communications.md)           |
+| Method       | Path                             | Permission                      | What it does                                                                                  |
+| ------------ | -------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET`        | `/admin/notifications/provider`  | `setting.index`                 | The provider's state, without any secret                                                      |
+| `GET`        | `/admin/notifications/channels`  | `setting.index`                 | The six channel rows with their switches, limits and use                                      |
+| `PATCH`      | `/admin/notifications/channels`  | `setting.edit`                  | Changes one row: the switch, the plan limit, its period, what it does, the warning percentage |
+| `GET`        | `/admin/notifications/usage`     | `setting.index`                 | Use against the plan per row, with `nearLimit`                                                |
+| `GET`        | `/admin/notifications/templates` | `setting.index`                 | Every template row                                                                            |
+| `PUT`        | `/admin/notifications/templates` | `setting.edit`                  | Saves one row, for one message and channel                                                    |
+| `PUT`        | `/admin/notifications/messages`  | `setting.edit`                  | Saves one message with its SMS, email and WhatsApp rows, as the form does                     |
+| `GET`, `PUT` | `/admin/communications`          | `setting.index`, `setting.edit` | The message switches; see [Communications](./communications.md)                               |
 
 The shapes are in `packages/contracts/src/notification.ts`. The settings are the whole company's and are the same at every location.
 
 ## Stored state
 
-| Collection                    | Holds                                                                                    |
-| ----------------------------- | ---------------------------------------------------------------------------------------- |
-| `notificationChannelSettings` | The six channel rows: the switch, the plan limit, the count used, the warning percentage |
-| `notificationTemplates`       | One row per message and channel                                                          |
-| `communicationSwitches`       | One row per message switch an operator changed                                           |
-| `messageOutbox`               | One row per message sent or stopped, with its status. The address is stored as a hash    |
+| Collection                    | Holds                                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `notificationChannelSettings` | The six channel rows: the switch, the plan limit, its period, the count used, the warning percentage |
+| `notificationTemplates`       | One row per message and channel                                                                      |
+| `communicationSwitches`       | One row per message switch an operator changed                                                       |
+| `messageOutbox`               | One row per message sent or stopped, with its status. The address is stored as a hash                |
 
 ## Plan limits and use
 
 `usedThisPeriod` counts the messages the provider accepted on a channel and category. With a plan limit set, a send is refused as `suppressed_plan_limit` once the count would pass it. `GET /admin/notifications/usage` marks a row `nearLimit` when its use reaches the warning percentage of the limit (80 unless changed).
 
-The screen shows the count and the limit. The limit and the warning percentage are changed through `PATCH /admin/notifications/channels`.
+**Count starts again** (`planPeriod`) sets how often the count goes back to nothing: every day, every Monday or every month, at midnight India time. The date under it (`periodResetAt`) is the next start; a new choice counts from today. The timed job `notification-plan-round` starts each period within a minute, once, whichever API copy runs it.
+
+What reaching the limit does is the tick **Turn off at the limit** (`autoDisableAtLimit`):
+
+| Tick | At the limit                                                                                                                                  |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Off  | Messages of that channel and category are held back, and go again by themselves when the count starts again                                   |
+| On   | The job turns the row's **Enabled** off, with the audit line `notification.channel.stopped_at_limit`; it stays off until a person turns it on |
+
+A row turned off by its limit says so with the date. Turning it on again while its limit is still used up is refused (`notification_limit_reached`): raise the limit first, or wait for the count to start again.
+
+Sign-in and sign-up codes are transactional messages, so a limit on a transactional row can stop people signing in.
 
 ## Limitations
 
-- The screen has no field for the plan limit or the warning percentage.
-- Nothing resets the count used at the end of a period, and `autoDisableAtLimit` and `periodResetAt` are stored without effect.
+- The screen has no field for the warning percentage, which is changed through `PATCH /admin/notifications/channels`.
 - WhatsApp has one field on the form and no column in the table.

@@ -92,7 +92,7 @@ The screens: Settings › Accounts templates has **Roles**, **Import** and **New
 
 The library ships these starter templates, each marked for CA review (`packages/core-domain/src/templates/starter-packs.ts`):
 
-- each kind's chart gains its own items in a later version: a proprietorship's interest on capital and family loans; a firm's and an LLP's partners' drawings, loans from partners and an appropriation group with interest on capital and remuneration (an LLP also gains reserves and surplus); a company's securities premium, general reserve, dividend payable, tax provision and expense, deferred tax, directors' sitting fees and loans, and CSR;
+- each kind's chart gains its own items in a later version, and interest on the loans its owners' people make (the proprietor's family, partners, directors): a proprietorship's interest on capital and family loans; a firm's and an LLP's partners' drawings, loans from partners and an appropriation group with interest on capital and remuneration (an LLP also gains reserves and surplus); a company's securities premium, general reserve, dividend payable, tax provision and expense, deferred tax, directors' sitting fees and loans, and CSR;
 - `RS-TDS`: TDS sections, each under its 1961 number until 31 March 2026 and section 393 of the 2025 Act from 1 April 2026, with their rates and limits. Version 2 gives each section its deductor classes and test (below) and covers the years from 2021-22, 194A, 194-I on plant, 194M, 194-IB, 194-IA and 206AA, with 206AB, 206CCA and 206C(1H) ending on 31 March 2025;
 - `RS-LIMITS`: the tax audit, cash payment, LLP audit, e-invoice and GST annual return limits. Version 3 adds the 1961 Act's rows up to 31 March 2026 (s.40A(3), s.269ST, s.44AB), the preceding-year turnover limits TDS and TCS duties read, the professional tax cap, e-invoicing's earlier limits, and the QRMP, composition (with the special-category States' lower limit) and 30-day e-invoice limits that the GST registration checks read;
 - `RS-TDS-DUE`: when a month's TDS is paid, when a quarter's TDS return is filed and by when a TAN is applied for, for both Acts;
@@ -101,6 +101,7 @@ The library ships these starter templates, each marked for CA review (`packages/
 - `RS-STOCK`: the year-end count window's default and the most days a full count may be worked back or forward to the year end (a company's own setting overrides both);
 - `RS-CARO` (companies): CARO 2020's exemption limits, the one person company exclusion, the small company limits and the 10% stock count threshold;
 - `RS-YEARS`: the month income tax's year, GST's financial year and a company's books year start in, and the day the Code on Wages came into force;
+- `RS-PARTNERS` (partnerships and LLPs): what a firm may deduct for its partners in a year, the most interest on capital and the scale of remuneration on book profit, read on the year's last day;
 - `RS-DOC-FIELDS`: the seller lines GST documents print (`locked`: always; `ticked`: on in the starter format);
 - `RS-GSTR1-DOCS`: the row of GSTR-1 table 13 (documents issued) each numbered paper is listed in (the paper's document type in `code`, the row in `tableRow`; see [GST returns](./gst-returns.md));
 - `RS-GST-RETURNS`: what the GST returns read of the form and the portal: the row of GSTR-3B table 4(B) for each ground credit is taken back on, what the portal allows for a supplier's credit note, and the day that puts reverse-charge tax in a return (see [GST returns](./gst-returns.md));
@@ -151,7 +152,7 @@ Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kin
 
 ### Chart and layout versions
 
-`CH-COMMON` is at version 13. Each version adds to the one before:
+`CH-COMMON` is at version 14. Each version adds to the one before:
 
 | Version | Adds                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -167,6 +168,7 @@ Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kin
 | 11      | PayPal mark-up refunded, under indirect expenses                                                                                                                                                                                                                                                                 |
 | 12      | Gift cards outstanding under current liabilities and Gift cards lapsed under indirect incomes                                                                                                                                                                                                                    |
 | 13      | the [government corrections](./government-corrections.md) ledgers: the group Prior-period items (Tax for earlier years, GST and TDS for earlier periods), Interest on taxes, Late fees on returns, Penalties and fines, Tax paid under protest, Tax refunds due, Tax demands payable and Interest on tax refunds |
+| 14      | Electricity, Telephone and internet, Repairs and maintenance, Audit fees and Interest on loans, under indirect expenses                                                                                                                                                                                          |
 
 Version 6 of the four balance sheets adds the note of contingent liabilities under the layout's own title
 (`contingentNote`), and version 2 of `RP-NCE-PL` and `RP-LLP-PL` and version 3 of `RP-SCH3-PL` add the Prior-period
@@ -234,39 +236,41 @@ The first read of the chart seeds it from the templates the company's kind unloc
 
 Each group and ledger is installed with its template key as its system key and the template's roles. What was installed is recorded in `templateInstalls` (code, version, when, by whom) when the books are set up. A chart that already exists is never seeded again.
 
+Installing a newer chart version adds the groups and ledgers the books lack, by key, and changes nothing the company has. A ledger the company already keeps under a template ledger's name, of the same nature and open to hand postings, is not added a second time: the company's own ledger takes the roles that template ledger would have played, where no other ledger plays them.
+
 A financial statement (profit and loss, balance sheet) prints from an installed report layout. When none installed fits it, the statement first records every report layout the company's kind unlocks and the books lack, at its newest version, as the system's first use logged with the person who asked (`installUnlockedReports`), then prints. Only report layouts are recorded this way, never a chart or a tax rule set, so books set up before a layout joined the library still print it. When no layout fits even then, the statement is refused with `statement_not_installed`.
 
 The library row for each template says which version is installed, by whom and when, and whether a newer one is waiting (`updateAvailable`, `waiting`, `notNow`). A newer chart or report version is never installed by itself; a newer law rule set version is weighed by the next release.
 
 ## API
 
-| Method and path                                     | Purpose                                                                           | Permission                          |
-| --------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------- |
-| `GET /admin/accounts/templates`                     | every template without its versions, with lock state and installed version        | `accounts.index`                    |
-| `GET /admin/accounts/templates/:code`               | one template with every version (404 when unknown)                                | `accounts.index`                    |
-| `GET /admin/accounts/templates/opens?kind=`         | what a kind opens, and whether the books are set up (Settings › Company shows it) | `accounts.index` or `setting.index` |
-| `POST /admin/accounts/templates/set-up-books`       | install the books from the unlocked templates, once                               | `accounts_template.edit`            |
-| `POST /admin/accounts/templates`                    | New template (a draft)                                                            | `accounts_template.edit`            |
-| `POST /admin/accounts/templates/import`             | Import a template from another deployment                                         | `accounts_template.edit`            |
-| `PUT /admin/accounts/templates/:code/draft`         | Save draft                                                                        | `accounts_template.edit`            |
-| `GET /admin/accounts/templates/:code/changes`       | what the draft changes from the newest version                                    | `accounts.index`                    |
-| `POST /admin/accounts/templates/:code/publish`      | Publish the draft as the next version (a rule set's answer has `impact`)          | `accounts_template.edit`            |
-| `GET /admin/accounts/templates/:code/impact`        | documents of open periods a rule set version would change                         | `accounts.index`                    |
-| `GET /admin/company/books-start`                    | the books start day, or the one proposed from the books                           | `setting.index`                     |
-| `PUT /admin/company/books-start`                    | confirm or change it (`company.edit`; earlier: super admin)                       | `setting.index`                     |
-| `GET /admin/company/turnover?day=`                  | the preceding year's confirmed turnover, and every year confirmed                 | `setting.index`                     |
-| `PUT /admin/company/turnover`                       | confirm a year's turnover (`company.edit`)                                        | `setting.index`                     |
-| `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books                                         | `accounts.index`                    |
-| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes, what is kept and its impact                     | `accounts.index`                    |
-| `POST /admin/accounts/templates/:code/install`      | install that version (`{ version, reason }`, the one shown)                       | `accounts_template.edit`            |
-| `POST /admin/accounts/templates/:code/not-now`      | put off that version until the next release (`{ version, reason }`)               | `accounts_template.edit`            |
-| `GET /admin/accounts/templates/attention`           | law updates waiting, newer versions to install, templates never installed         | `accounts.index`                    |
-| `GET /admin/accounts/templates/law-updates`         | the law updates setting                                                           | `accounts.index`                    |
-| `PUT /admin/accounts/templates/law-updates`         | save it (`{ lawUpdates, expectedUpdatedAt }`)                                     | `accounts_template.edit`            |
-| `GET /admin/accounts/roles`                         | roles in this company's books                                                     | `accounts.index`                    |
-| `PUT /admin/accounts/roles/:key`                    | point a ledger role at another ledger (super admin)                               | `accounts_template.edit`            |
-| `GET /admin/company/convert/preview?kind=&lastDay=` | what converting would do (super admin)                                            | `accounts_template.edit`            |
-| `POST /admin/company/convert`                       | convert to another kind (super admin)                                             | `accounts_template.edit`            |
+| Method and path                                     | Purpose                                                                                                                                            | Permission                          |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `GET /admin/accounts/templates`                     | every template without its versions, with lock state and installed version                                                                         | `accounts.index`                    |
+| `GET /admin/accounts/templates/:code`               | one template with every version (404 when unknown)                                                                                                 | `accounts.index`                    |
+| `GET /admin/accounts/templates/opens?kind=`         | what a kind opens, whether the books are set up, and for a firm or LLP what it may deduct for its partners this year (Settings › Company shows it) | `accounts.index` or `setting.index` |
+| `POST /admin/accounts/templates/set-up-books`       | install the books from the unlocked templates, once                                                                                                | `accounts_template.edit`            |
+| `POST /admin/accounts/templates`                    | New template (a draft)                                                                                                                             | `accounts_template.edit`            |
+| `POST /admin/accounts/templates/import`             | Import a template from another deployment                                                                                                          | `accounts_template.edit`            |
+| `PUT /admin/accounts/templates/:code/draft`         | Save draft                                                                                                                                         | `accounts_template.edit`            |
+| `GET /admin/accounts/templates/:code/changes`       | what the draft changes from the newest version                                                                                                     | `accounts.index`                    |
+| `POST /admin/accounts/templates/:code/publish`      | Publish the draft as the next version (a rule set's answer has `impact`)                                                                           | `accounts_template.edit`            |
+| `GET /admin/accounts/templates/:code/impact`        | documents of open periods a rule set version would change                                                                                          | `accounts.index`                    |
+| `GET /admin/company/books-start`                    | the books start day, or the one proposed from the books                                                                                            | `setting.index`                     |
+| `PUT /admin/company/books-start`                    | confirm or change it (`company.edit`; earlier: super admin)                                                                                        | `setting.index`                     |
+| `GET /admin/company/turnover?day=`                  | the preceding year's confirmed turnover, and every year confirmed                                                                                  | `setting.index`                     |
+| `PUT /admin/company/turnover`                       | confirm a year's turnover (`company.edit`)                                                                                                         | `setting.index`                     |
+| `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books                                                                                                          | `accounts.index`                    |
+| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes, what is kept and its impact                                                                                      | `accounts.index`                    |
+| `POST /admin/accounts/templates/:code/install`      | install that version (`{ version, reason }`, the one shown)                                                                                        | `accounts_template.edit`            |
+| `POST /admin/accounts/templates/:code/not-now`      | put off that version until the next release (`{ version, reason }`)                                                                                | `accounts_template.edit`            |
+| `GET /admin/accounts/templates/attention`           | law updates waiting, newer versions to install, templates never installed                                                                          | `accounts.index`                    |
+| `GET /admin/accounts/templates/law-updates`         | the law updates setting                                                                                                                            | `accounts.index`                    |
+| `PUT /admin/accounts/templates/law-updates`         | save it (`{ lawUpdates, expectedUpdatedAt }`)                                                                                                      | `accounts_template.edit`            |
+| `GET /admin/accounts/roles`                         | roles in this company's books                                                                                                                      | `accounts.index`                    |
+| `PUT /admin/accounts/roles/:key`                    | point a ledger role at another ledger (super admin)                                                                                                | `accounts_template.edit`            |
+| `GET /admin/company/convert/preview?kind=&lastDay=` | what converting would do (super admin)                                                                                                             | `accounts_template.edit`            |
+| `POST /admin/company/convert`                       | convert to another kind (super admin)                                                                                                              | `accounts_template.edit`            |
 
 Making and publishing templates and setting up the books need `accounts_template.edit`, held by the Administrator role and the CA login. `pnpm --filter @saha-textile/adapters-db-mongo seed:system-roles` writes every permission code to the Administrator role.
 

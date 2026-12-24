@@ -142,7 +142,7 @@ Then look at three things on the Settlements page:
 
 ## Step 5: post what only the accountant posts
 
-1. **Depreciation.** Open **Accounts › Fixed assets**, press **Depreciation**, check the month's figures and press **Post**. One journal posts per month, and months go in order.
+1. **Depreciation.** Open **Accounts › Fixed assets**, press **Depreciation**, check the month's figures and press **Post**. One journal posts per month, and months go in order. An asset sold or scrapped in the month is charged by its own disposal up to its day, so post the months before that day first.
 2. **Drafts.** Open **Accounts › Vouchers** and choose **Drafts**. Open each draft dated in the month, complete it and post it, or delete it with **Delete draft**. A draft is not in the books.
 3. **Documents saved before the books took them.** On **Accounts › Periods and locks**, the card **Saved before the books took them** lists receipts and purchases that were saved while their posting failed. Press **Post them**. Each posts on its own date, once; one that cannot post is listed with the reason.
 

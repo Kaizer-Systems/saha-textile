@@ -251,9 +251,11 @@ a deed authorises, from its date).
 - **The rest** is shared in the ratio, weighted by the days each deed ruled, to the paisa.
 - **A loss year** pays interest and remuneration only when the deed says so; otherwise the whole loss is shared in
   the ratio. "Share in the ratio only" never pays interest or remuneration.
-- **Tax limits are shown, never forced:** interest above 12% a year, and remuneration above the s.40(b) limit
-  (s.35(e) of the Income-tax Act 2025) on book profit after interest: the higher of ₹3,00,000 and 90% of the first
-  ₹6,00,000, plus 60% of the rest.
+- **Tax limits are shown, never forced:** interest above the most the law allows a year, and remuneration above the
+  limit on book profit after that interest. Both come from the rule set
+  [RS-PARTNERS](./tax-rule-sets.md#rs-partners-what-a-firm-may-deduct-for-its-partners), read on the year's last day.
+  With no rule in force for the year, a sharing by the deed waits (`partner_rules_missing`); a sharing in the ratio only
+  needs none.
 - **TDS under s.194T** is taken at the rate of RS-TDS `partner_payments` (10% above ₹20,000 a year from 1 April 2025)
   once a partner's interest and remuneration for the year pass its limit, rounded to the rupee. The entry is read on
   the year's last day, the day those amounts are credited; with none in force, no TDS. A share of profit carries none.

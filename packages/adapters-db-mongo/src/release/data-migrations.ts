@@ -11,6 +11,7 @@ import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { fillInvoiceCreditDueDays } from '../migrations/invoice-credit-due-days';
+import { remakeInsightsRows } from '../migrations/insights-credit-rows';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
 import { fillMsg91SmsTemplateIds } from '../migrations/msg91-sms-template-ids';
@@ -574,17 +575,24 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 		up: () => keepSuppliersOnPapers(),
 	},
 	{
-		id: '0087-msg91-sms-template-ids',
-		description:
-			'SMS templates (owner, 24 Dec 2026): the 20 SMS approved on the DLT portal on 23 Dec and added to MSG91 since get the template ID MSG91 gave them, so they can be sent; before, each of these messages failed as "Provider template id missing". The 18 MSG91 verified are marked approved; the two offers (sale, new collection) keep waiting until MSG91 verifies them, which it does only inside DLT’s hours for promotional messages. Only the ID and a waiting status are written, on the SMS rows of Settings › Notifications: an ID staff entered, a row given another DLT template and a disabled message stay as they are. The five SMS the DLT portal rejected get nothing. Safe to run twice: a row that has an ID is left alone',
-		half: 'expand',
-		up: () => fillMsg91SmsTemplateIds(),
-	},
-	{
 		id: '0082-parcels-that-came-back-or-were-lost',
 		description:
 			'Parcels (24 Dec 2026): a parcel that came back undelivered, or that the courier lost or damaged on the way, has an end of its own, and the order’s status is worked out from its parcels: Delivered when another parcel reached the buyer, Not delivered when none did. Before, the parcel and its order stayed Shipped for good. This step puts the orders already written right: each parcel still on its way that has a credit note for a parcel come back or lost (not cancelled) is marked so, dated the day its note was made, and its order’s status, the parcel counts the list filters by and a line in its History are worked out by the app’s own rule and saved through the order’s own save. A parcel marked delivered that has a "came back" credit note is not guessed at: it is named for a person, who sets the parcel back to Shipped on the order page or cancels the note. Nothing issued is edited: no credit note, tax invoice, voucher, payment or month, filed or not. Safe to run twice: a parcel already marked is skipped, a parcel’s save lands only while it is still on its way, and an order’s save lands only over the revision read (an order saved by someone meanwhile is counted, for the next run)',
 		half: 'expand',
 		up: () => markParcelsThatCameBackOrWereLost(),
+	},
+	{
+		id: '0083-insights-rows-with-credit-notes',
+		description:
+			'Business Insights (24 Dec 2026): profit takes off every credit note once, with its GST and the cost of pieces that came back, from summary rows of their own, and the summaries follow a list of changed orders written with each change of an order, payment, return, note, refund voucher or dispute. Orders summarised before have no credit note rows, and an order placed long before its return or refund still shows its old figures. This step makes the summary rows of every order again, through the Insights refresh itself. Only the summaries are written, a copy that can be made again at any time: no order, payment, return, note, voucher or month changes. Safe to run twice: the same rows are written by the same ids; a run that stops half-way leaves the rest listed for the next refresh',
+		half: 'expand',
+		up: () => remakeInsightsRows(),
+	},
+	{
+		id: '0087-msg91-sms-template-ids',
+		description:
+			'SMS templates (owner, 24 Dec 2026): the 20 SMS approved on the DLT portal on 23 Dec and added to MSG91 since get the template ID MSG91 gave them, so they can be sent; before, each of these messages failed as "Provider template id missing". The 18 MSG91 verified are marked approved; the two offers (sale, new collection) keep waiting until MSG91 verifies them, which it does only inside DLT’s hours for promotional messages. Only the ID and a waiting status are written, on the SMS rows of Settings › Notifications: an ID staff entered, a row given another DLT template and a disabled message stay as they are. The five SMS the DLT portal rejected get nothing. Safe to run twice: a row that has an ID is left alone',
+		half: 'expand',
+		up: () => fillMsg91SmsTemplateIds(),
 	},
 ];

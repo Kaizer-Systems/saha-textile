@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 
 import { ServiceUnavailableException } from '@nestjs/common';
+import { PromotionalSmsHoursRule } from '@saha-textile/contracts';
+import type { SmsSendWindow, TimeZoneDataPort } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
@@ -11,11 +13,17 @@ import { PersistenceModule } from '../src/infra/persistence.module';
 import {
 	BUNDLE_READER,
 	DOCUMENT_RENDERER,
+	INSIGHTS_GLOBE_REPOSITORY,
+	POSTAL_PLACE_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
 	QUEUE_STATS,
 	SALE_PRICE_BOOK,
 	SEARCH_PORT,
+	SEO_REDIRECT_REPOSITORY,
+	SMS_SEND_WINDOW,
 	STOCK_MOVEMENT,
+	SUPPLIER_REPOSITORY,
+	TIME_ZONE_DATA_PORT,
 } from '../src/infra/tokens';
 import { UnavailableMailboxAdapter } from '../src/infra/unavailable-mailbox.adapter';
 import { UnavailableYouTubeAdapter } from '../src/infra/unavailable-youtube.adapter';
@@ -90,6 +98,49 @@ describe('persistence providers: the last factories', () => {
 		expect((moves as { inner: unknown }).inner).toBeInstanceOf(BackInStockMovement);
 		expect(factoryFor(DOCUMENT_RENDERER)({ redis, documents: { renderTimeoutMs: 30_000 } })).toBeDefined();
 		expect(factoryFor(QUEUE_STATS)({ redis })).toBeDefined();
+	});
+
+	it('answers when an offer SMS may go from the stored zones and hours, and reads the zones from the tz data', async () => {
+		const row = (country: string, zones: string[]) => ({
+			country,
+			zones,
+			origin: 'tz',
+			tzVersion: '2026a',
+			source: 'tz data',
+			refreshedAt: '2026-12-24T00:00:00.000Z',
+			states: [],
+		});
+		const hours = {
+			key: 'IN-2026-12-25',
+			country: 'IN',
+			from: '2026-12-25',
+			to: null,
+			windows: [{ days: [1, 2, 3, 4, 5, 6, 7], startMinute: 600, endMinute: 1260 }],
+			noPublicHolidays: false,
+			uncertain: false,
+			note: '',
+			source: 'test',
+		};
+		const smsWindow = factoryFor(SMS_SEND_WINDOW)(
+			{ zonesOf: async () => [row('IN', ['Asia/Kolkata'])] },
+			{ list: async () => [PromotionalSmsHoursRule.parse(hours)] },
+			{ holidaysOf: async () => [] },
+			{ findByPhone: async () => null },
+		) as SmsSendWindow;
+		// 09:59 and 10:00 in India.
+		expect(await smsWindow.openFor('+919830012345', new Date('2026-12-28T04:29:00.000Z'))).toBe(false);
+		expect(await smsWindow.openFor('+919830012345', new Date('2026-12-28T04:30:00.000Z'))).toBe(true);
+		const data = factoryFor(TIME_ZONE_DATA_PORT)() as TimeZoneDataPort;
+		// India has one zone, whichever of its two names the tz data of this Node prefers.
+		expect(data.countryZones().countries.find((one) => one.country === 'IN')?.zones).toHaveLength(1);
+	});
+
+	it('builds the redirects, the places for the maps, and suppliers that refuse a half-filled one', () => {
+		expect(factoryFor(SEO_REDIRECT_REPOSITORY)()).toBeDefined();
+		expect(factoryFor(SEO_REDIRECT_REPOSITORY)({ bump: vi.fn() })).toBeDefined();
+		expect(factoryFor(INSIGHTS_GLOBE_REPOSITORY)()).toBeDefined();
+		expect(factoryFor(POSTAL_PLACE_REPOSITORY)()).toBeDefined();
+		expect(factoryFor(SUPPLIER_REPOSITORY)()).toBeDefined();
 	});
 });
 

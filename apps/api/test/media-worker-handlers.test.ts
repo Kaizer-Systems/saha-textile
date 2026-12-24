@@ -29,6 +29,14 @@ const h = vi.hoisted(() => ({
 	fetchRatesIfDue: vi.fn(async (): Promise<unknown> => null),
 	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number } | null> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
+	websiteStock: vi.fn(async () => 0),
+	setStock: vi.fn(async () => ({
+		pieces: 0,
+		sets: 0,
+		failed: [] as Array<{ productId: string; error: string }>,
+	})),
+	ownCopyName: vi.fn(async (_options: { warn(message: string): void }): Promise<string | null> => null),
+	stoppedAtEmailFolder: vi.fn(async (): Promise<string[]> => []),
 	use: {
 		processMediaAsset: vi.fn(async (deps: { brandLogo(): unknown; brandColour(): Promise<unknown> }) => {
 			await deps.brandLogo();
@@ -210,6 +218,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoBundlePriceMethodRepository: plain,
 		MongoCategoryRepository: plain,
 		MongoShopEventRepository: plain,
+		photosStoppedAtEmailFolder: h.stoppedAtEmailFolder,
 	};
 });
 vi.mock('@saha-textile/core-domain', async (original) => ({
@@ -246,6 +255,14 @@ vi.mock('../src/page-builder/page-go-live.worker', () => ({ composePageBuilderJo
 vi.mock('../src/fx/fx-fetch', () => ({ fetchRatesIfDue: h.fetchRatesIfDue }));
 vi.mock('../src/insights/insights-refresh', () => ({ runInsightsRefresh: h.runInsightsRefresh }));
 vi.mock('../src/page-builder/page-warm', () => ({ warmPage: h.warmPage }));
+vi.mock('../src/worker/website-stock-sync', () => ({ composeWebsiteStockSync: () => h.websiteStock }));
+vi.mock('../src/worker/bundle-stock-sync', () => ({ composeBundleStockSync: () => h.setStock }));
+vi.mock('../src/infra/cluster/copy-name', async (original) => ({
+	...(await original<typeof import('../src/infra/cluster/copy-name')>()),
+	ownCopyName: h.ownCopyName,
+}));
+
+import { Logger } from '@nestjs/common';
 
 import { composeMediaWorker } from '../src/worker/media-worker';
 
@@ -305,6 +322,47 @@ describe('the media worker’s jobs', () => {
 		h.jobs.waiting.mockResolvedValueOnce(2);
 		expect(await run(all, 'page-go-live-waiting')).toEqual({ went: 2 });
 		expect(await run(all, 'page-builder-nightly')).toEqual({ withProblems: 0, pruned: 0, warms: 0 });
+	});
+
+	it('says which locations and sets the search pass worked out first, and which sets wait for the next one', async () => {
+		const all = await handlers();
+		const log = vi.spyOn(Logger.prototype, 'log');
+		const warn = vi.spyOn(Logger.prototype, 'warn');
+		await run(all, 'search-outbox');
+		expect(log).not.toHaveBeenCalled();
+		h.websiteStock.mockResolvedValueOnce(1);
+		h.setStock.mockResolvedValueOnce({
+			pieces: 2,
+			sets: 3,
+			failed: [{ productId: 'prd_1', error: 'database down' }],
+		});
+		await run(all, 'search-outbox');
+		expect(log.mock.calls.map(([line]) => line)).toEqual([
+			'Website stock worked out again after 1 location(s) changed',
+			'Set stock: 3 sets worked out after 2 products moved',
+		]);
+		expect(warn).toHaveBeenCalledWith('Set stock: the sets holding prd_1 wait for the next pass (database down)');
+		log.mockRestore();
+		warn.mockRestore();
+	});
+
+	it('passes on that this copy found no name, and sends photos stopped at the email folder back to be made', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log');
+		const warn = vi.spyOn(Logger.prototype, 'warn');
+		h.ownCopyName.mockImplementationOnce(async ({ warn: tell }) => {
+			tell('This copy found no container name for itself');
+			return null;
+		});
+		h.stoppedAtEmailFolder.mockResolvedValueOnce(['med_1']);
+		await handlers();
+		expect(warn).toHaveBeenCalledWith('This copy found no container name for itself');
+		await vi.waitFor(() =>
+			expect(log).toHaveBeenCalledWith(
+				expect.stringContaining('Email pictures: 1 photos stopped at the email folder sent back to be made'),
+			),
+		);
+		log.mockRestore();
+		warn.mockRestore();
 	});
 
 	it('warms a page with the shop address or none, naming a skip or the answers', async () => {

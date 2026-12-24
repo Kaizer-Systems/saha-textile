@@ -159,6 +159,24 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoCountryTimeZonesRepository: plain,
 		MongoCountryHolidaysRepository: plain,
 		MongoPromotionalSmsHoursRepository: plain,
+		// The search pass's first two steps: no location's switch changed the website's stock, and no piece moved.
+		MongoLocationRepository: class {
+			async websiteRecounts() {
+				return [];
+			}
+		},
+		MongoSearchOutboxRepository: class {
+			async stockMoved() {
+				return [];
+			}
+		},
+		MongoStockMovement: plain,
+		MongoTransactionManager: plain,
+		MongoShopEventRepository: plain,
+		MongoCategoryRepository: plain,
+		MongoProductBundleRepository: plain,
+		MongoBundlePriceMethodRepository: plain,
+		photosStoppedAtEmailFolder: async () => [],
 		MongoCustomerRepository: plain,
 		MongoMessageOutboxRepository: plain,
 		MongoNotificationSettingsRepository: plain,

@@ -1,8 +1,9 @@
 /**
  * Brief 26 B7, B8: the setup steps still to finish, whichever order things were set up in. Each is one row on the
  * worklist's "Setup to finish" tab for administrators, naming what is missing; the facts are read where they are kept.
- * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them, and
- * so is the Tax invoices switch left off by a shop that has its GST registration.
+ * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them, so
+ * is the day the books start, until a person has set or confirmed it, and so is the Tax invoices switch left off by a
+ * shop that has its GST registration.
  */
 
 export type SetupCheck =
@@ -17,6 +18,8 @@ export type SetupCheck =
 	| 'pf_numbers_missing'
 	| 'esi_numbers_missing'
 	| 'opening_numbers_not_confirmed'
+	| 'books_start_not_set'
+	| 'books_start_not_confirmed'
 	| 'tax_invoices_off';
 
 export interface SetupFacts {
@@ -54,6 +57,11 @@ export interface SetupFacts {
 	 * numbering, that every series starts at 1 or that the opening numbers saved are right. Left out: not asked here.
 	 */
 	openingNumbersConfirmed?: boolean;
+	/**
+	 * Go-live (audit DT-03): the day the books start on Settings › Company, and whether a person set or confirmed it (a
+	 * day worked out from the books, or set by bringing the books in, waits for that once). Left out: not asked here.
+	 */
+	booksStart?: { on: string | null; confirmed: boolean };
 	/**
 	 * Owner, 23 Dec 2026 ("Tax invoices are obviously required"): a shop with an active GST registration and Settings ›
 	 * Features › Tax invoices still off cannot invoice, pack or sell at the counter. `registered`: the company has an
@@ -111,6 +119,15 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 		items.push({ check: 'esi_numbers_missing', key: 'esi', params: { count: facts.esiMissing }, recordId: null });
 	if (facts.openingNumbersConfirmed === false)
 		items.push({ check: 'opening_numbers_not_confirmed', key: 'numbering', params: {}, recordId: null });
+	if (facts.booksStart && !facts.booksStart.on)
+		items.push({ check: 'books_start_not_set', key: 'company', params: {}, recordId: null });
+	else if (facts.booksStart?.on && !facts.booksStart.confirmed)
+		items.push({
+			check: 'books_start_not_confirmed',
+			key: 'company',
+			params: { day: facts.booksStart.on },
+			recordId: null,
+		});
 	if (facts.taxInvoices && facts.taxInvoices.registered && !facts.taxInvoices.on)
 		items.push({ check: 'tax_invoices_off', key: 'features', params: {}, recordId: null });
 	return items;

@@ -14,6 +14,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -27,6 +28,14 @@ import type {
 	PartnerDeed,
 	Shareholder,
 } from '@saha-textile/contracts';
+
+/** The refusals of a books start day, each with words of its own; any other failure keeps the page's general line. */
+const BOOKS_START_REFUSALS: readonly string[] = [
+	'books_start_needed',
+	'books_start_after_first_entry',
+	'books_start_earlier_super_admin',
+	'company_profile_changed',
+];
 
 const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
@@ -67,7 +76,26 @@ export class CompanyProfileSettings {
 	readonly booksSetUp = computed(() => this.opens.data()?.booksSetUp ?? false);
 	readonly saving = signal(false);
 	readonly effects = computed(() => (this.form() ? kindEffects(this.form()!.kind) : null));
-	readonly problems = computed(() => (this.form() ? companyProblems(this.form()!) : []));
+	/** The day the books start as the books themselves stand, and whether a person confirmed the one set. */
+	readonly booksStart = injectQuery(() => ({
+		queryKey: COMPANY_KEYS.booksStart,
+		queryFn: () => firstValueFrom(this.gateway.booksStart()),
+	}));
+	/** What stops the save: the kind's own rules, and a company being set up with no day for its books to start. */
+	readonly problems = computed<string[]>(() => {
+		const form = this.form();
+		if (!form) return [];
+		const noStart = !form.booksStartOn && !this.booksStart.data()?.proposed;
+		return [...companyProblems(form), ...(noStart ? ['books_start_needed'] : [])];
+	});
+	/** The day set, while nobody has confirmed it and the form still shows it. */
+	readonly startToConfirm = computed(() => {
+		const state = this.booksStart.data();
+		const shown = this.form()?.booksStartOn;
+		return state?.booksStartOn && !state.confirmedAt && shown === state.booksStartOn ? state : null;
+	});
+	/** Whether the form holds anything not saved yet: confirming the day reads the page again. */
+	readonly edited = computed(() => JSON.stringify(this.form()) !== JSON.stringify(this.query.data() ?? null));
 	readonly shareTotal = computed(() =>
 		(this.form()?.partners ?? []).reduce((sum, partner) => sum + partner.profitSharePercent, 0),
 	);
@@ -86,6 +114,38 @@ export class CompanyProfileSettings {
 
 	set<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]): void {
 		this.form.update((form) => (form ? { ...form, [key]: value } : form));
+	}
+
+	/** A stored day in the reader's words. */
+	day(date: string): string {
+		return shortDate(date);
+	}
+
+	/** The refusal's own words, with the day that stops it; the page's general line for anything else. */
+	private refused(error: unknown): string {
+		const code = apiProblem(error, '');
+		if (!BOOKS_START_REFUSALS.includes(code)) return this.transloco.translate('company_save_failed');
+		const { first } = apiIssueParams(error);
+		return this.transloco.translate(`co_problem_${code}`, { first: first ? shortDate(String(first)) : '' });
+	}
+
+	/** Confirms the day the books start as it stands; another day is confirmed by saving it. */
+	async confirmStart(): Promise<void> {
+		const state = this.startToConfirm();
+		if (!state?.booksStartOn || !this.canEdit() || this.edited()) return;
+		this.saving.set(true);
+		try {
+			await firstValueFrom(
+				this.gateway.confirmBooksStart(state.booksStartOn, this.query.data()?.updatedAt ?? null),
+			);
+			// The day's own query sits under the profile's key, so both are read again.
+			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
+			this.notifier.showSuccess(this.transloco.translate('co_books_start_confirmed'));
+		} catch (error) {
+			this.notifier.showError(this.refused(error));
+		} finally {
+			this.saving.set(false);
+		}
 	}
 
 	pickKind(kind: BusinessKind): void {
@@ -255,8 +315,8 @@ export class CompanyProfileSettings {
 				await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 			}
 			this.notifier.showSuccess(this.transloco.translate('company_saved'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('company_save_failed'));
+		} catch (error) {
+			this.notifier.showError(this.refused(error));
 		} finally {
 			this.saving.set(false);
 		}

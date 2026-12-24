@@ -72,6 +72,7 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 	const transactions = {
 		withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
 	};
+	const company = { startBooksFor: vi.fn(async (_day: string, _by: string | null) => undefined) };
 	const service = new BooksImportService(
 		store as never,
 		books as never,
@@ -79,8 +80,9 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 		transactions as never,
 		audit as never,
 		ledger as never,
+		company,
 	);
-	return { service, store, books, ledger, audit, transactions, saved };
+	return { service, store, books, ledger, audit, transactions, saved, company };
 }
 
 describe('reading a file and laying choices over the matches', () => {
@@ -148,7 +150,7 @@ describe('checking a file (W2–W3)', () => {
 
 describe('bringing the books in (W3)', () => {
 	it('makes the new ledgers with a balance, posts one opening journal the day before the books start, and logs it', async () => {
-		const { service, ledger, store, audit, transactions } = build();
+		const { service, ledger, store, audit, transactions, company } = build();
 		const entry = await service.bringIn(bringIn(), owner, now);
 		expect(ledger.addLedger.mock.calls).toEqual([
 			[{ name: 'Capital', groupId: 'g_cap', active: true, expectedUpdatedAt: null }, 'adm_owner'],
@@ -215,7 +217,9 @@ describe('bringing the books in (W3)', () => {
 			vouchersAtImport: 7,
 		});
 		expect(entry.id).toMatch(/^imp_/);
-		expect(store.save).toHaveBeenCalledWith(entry);
+		// The import's record stands with its journal, in one transaction, once the books start day is one with it.
+		expect(store.save).toHaveBeenCalledWith(entry, { session: 'tx' });
+		expect(company.startBooksFor).toHaveBeenCalledWith(entry.startOn, entry.createdBy);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({
 				actorUserId: 'adm_owner',

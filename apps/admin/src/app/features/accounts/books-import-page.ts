@@ -12,7 +12,7 @@ import { BOOKS_IMPORT_KEYS, BooksImportGateway } from '@core/accounts/books-impo
 import { yearStartMonth } from '@core/accounts/company-year';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { drCr, rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -151,7 +151,11 @@ export class BooksImportPage {
 	private problem(error: unknown): void {
 		// A request the server or the proxy in front of it found too large carries no refusal of ours.
 		if (apiStatus(error) === 413) return this.tooLarge();
-		this.notifier.showError(this.transloco.translate(`import_problem_${apiProblem(error, 'failed')}`));
+		// The days a refusal names (the start day set on Settings › Company, the first entry), in the reader's words.
+		const days = Object.fromEntries(
+			Object.entries(apiIssueParams(error)).map(([name, day]) => [name, shortDate(String(day))]),
+		);
+		this.notifier.showError(this.transloco.translate(`import_problem_${apiProblem(error, 'failed')}`, days));
 	}
 
 	async check(): Promise<void> {

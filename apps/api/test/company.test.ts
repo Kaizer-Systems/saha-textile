@@ -79,7 +79,10 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 	it('saves a profile only with company.edit, and refuses one that misses what its kind needs', async () => {
 		const repo = new MemoryCompany();
 		const service = new CompanyService(repo, shop(null), books(false), edits());
-		const write = CompanyProfile.parse({ kind: 'proprietorship' }) as CompanyProfileWrite;
+		const write = CompanyProfile.parse({
+			kind: 'proprietorship',
+			booksStartOn: '2026-04-01',
+		}) as CompanyProfileWrite;
 		await expect(service.saveProfile(write, 'u1', false, null)).rejects.toBeInstanceOf(ForbiddenException);
 		await expect(service.saveProfile(write, 'u1', true, null)).rejects.toMatchObject({
 			response: { message: 'proprietor_needed' },
@@ -183,7 +186,10 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 
 	it('keeps the kind once the books are installed: changing it goes through Convert (AT-D3)', async () => {
 		const owner = { proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } };
-		const prop = { ...(CompanyProfile.parse({ kind: 'proprietorship' }) as CompanyProfileWrite), ...owner };
+		const prop = {
+			...(CompanyProfile.parse({ kind: 'proprietorship', booksStartOn: '2026-04-01' }) as CompanyProfileWrite),
+			...owner,
+		};
 		const locked = new CompanyService(new MemoryCompany(), shop(null), books(true), edits());
 		expect((await locked.saveProfile(prop, 'u1', true, null)).kind).toBe('proprietorship');
 		const partners = CompanyProfile.parse({ kind: 'partnership' }) as CompanyProfileWrite;

@@ -151,8 +151,12 @@ export class WorklistPage {
 				holds: amount('holds'),
 			});
 		}
-		// Brief 26 B7: a setup row names its own missing step.
-		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
+		// Brief 26 B7: a setup row names its own missing step (a day it names, in the reader's words).
+		if (r.kind === 'setup')
+			return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, {
+				...r.params,
+				...(r.params['day'] ? { day: shortDate(String(r.params['day'])) } : {}),
+			});
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
 		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')
 			return this.transloco.translate(`wl_what_${r.kind}`, {

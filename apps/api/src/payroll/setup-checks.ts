@@ -47,6 +47,8 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	pf_numbers_missing: () => ['/payroll/employees'],
 	esi_numbers_missing: () => ['/payroll/employees'],
 	opening_numbers_not_confirmed: () => ['/setting/document-numbering'],
+	books_start_not_set: () => ['/setting/company'],
+	books_start_not_confirmed: () => ['/setting/company'],
 	tax_invoices_off: () => ['/setting/features'],
 };
 
@@ -67,8 +69,9 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
  * Brief 26 B7, B8: the "Setup to finish" tab of the worklist, for administrators. Every step found missing, whatever
  * order things were set up in: a location or store without a bank account, a store without its GST registration,
  * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, the
- * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, and
- * Tax invoices still switched off in a shop that has an active GST registration (owner, 23 Dec 2026).
+ * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, the
+ * day the books start not set or not confirmed by a person, and Tax invoices still switched off in a shop that has an
+ * active GST registration (owner, 23 Dec 2026).
  */
 @Injectable()
 export class SetupChecksService {
@@ -95,7 +98,10 @@ export class SetupChecksService {
 		/** Owner, 23 Dec 2026: the Tax invoices switch and the company's GST registrations, read where they are kept. */
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
-		private readonly company: Pick<CompanyRepository, 'getFeatures' | 'listRegistrations'> | null = null,
+		private readonly company: Pick<
+			CompanyRepository,
+			'getFeatures' | 'listRegistrations' | 'getProfile'
+		> | null = null,
 	) {}
 
 	/**
@@ -110,6 +116,13 @@ export class SetupChecksService {
 			registered: registrations.some((registration) => registration.active),
 			on: features?.on.tax_invoices === true,
 		};
+	}
+
+	/** The books start day and whether a person set or confirmed it; undefined where it is not asked. */
+	private async booksStart(): Promise<{ on: string | null; confirmed: boolean } | undefined> {
+		if (!this.company) return undefined;
+		const profile = await this.company.getProfile();
+		return { on: profile?.booksStartOn ?? null, confirmed: !!profile?.booksStartConfirmedAt };
 	}
 
 	/**
@@ -148,6 +161,7 @@ export class SetupChecksService {
 		const methodRows = (await this.paymentMethods?.rows(undefined, now)) ?? [];
 		const openingNumbersConfirmed = await this.openingNumbersConfirmed();
 		const taxInvoices = await this.taxInvoices();
+		const booksStart = await this.booksStart();
 		return setupItems({
 			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
 			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
@@ -167,6 +181,7 @@ export class SetupChecksService {
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,
 			...(openingNumbersConfirmed === undefined ? {} : { openingNumbersConfirmed }),
 			...(taxInvoices === undefined ? {} : { taxInvoices }),
+			...(booksStart === undefined ? {} : { booksStart }),
 		});
 	}
 

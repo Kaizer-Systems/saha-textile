@@ -49,6 +49,7 @@ import {
 	LOCATION_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { CompanyService } from '../company/company.service';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
@@ -97,6 +98,8 @@ export class BooksImportService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'chart' | 'addLedger' | 'post' | 'reverse'>,
+		/** DT-03: the opening balances and Settings › Company name one books start day. */
+		@Inject(CompanyService) private readonly company: Pick<CompanyService, 'startBooksFor'>,
 	) {}
 
 	private read(input: Pick<ImportInput, 'source' | 'text'>): ImportedLedger[] {
@@ -151,6 +154,10 @@ export class BooksImportService {
 		if ((await this.store.list()).some((kept) => !kept.undoneAt && kept.balancesKey === balancesKey))
 			throw new ConflictException(accountsRefusal('import_already_brought_in'));
 		const by = principal?.userId ?? null;
+		// The day the books start is one day: set from this import when none is set, refused when another is. It is saved
+		// before the transaction below, because the posting reads it with a read of its own; should the posting then
+		// fail, the day stands unconfirmed and can be changed on Settings › Company.
+		await this.company.startBooksFor(write.startOn, by);
 		const vouchersAtImport = await this.voucherCount();
 		const made: string[] = [];
 		const ids: (string | null)[] = [];

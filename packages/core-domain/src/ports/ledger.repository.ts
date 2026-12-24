@@ -13,6 +13,7 @@ import type {
 	ExpenseBillStatus,
 } from '@saha-textile/contracts';
 
+import type { PostedDays } from '../company/books-start';
 import type { StatementLine } from '../ledger/ledger-rules';
 import type { TransactionContext } from './transaction-manager.port';
 import type { PlaceSet } from '../locations/location-rules';
@@ -49,6 +50,12 @@ export interface GeneralLedgerRepository {
 		page: number;
 		pageSize: number;
 	}): Promise<{ items: JournalVoucher[]; total: number }>;
+	/**
+	 * The first and the last day posted vouchers stand on, by kind and source, for the day the books start (core
+	 * `booksFactsOf`). A voucher undone on its own day leaves nothing in the books, so neither it nor its reversal
+	 * counts; one undone on another day counts on the earlier of the two. Replaced versions never count.
+	 */
+	postedDays(): Promise<PostedDays[]>;
 	/**
 	 * Debit minus credit of a ledger before a day, at a set of locations. The set is two-way, never one list with a
 	 * special meaning: "every location" is said in so many words and an empty list reads nothing (audit IB-1: an

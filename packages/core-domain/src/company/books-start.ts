@@ -4,7 +4,7 @@ import type { CompanyProfile, YearTurnover } from '@saha-textile/contracts';
  * DT-03 (owner-approved 12 Dec 2026, corrected on the second pass): the books start day is never empty. It is required
  * at company set-up; an existing company with none gets the day proposed from its books set at once (the day after the
  * opening balances, or else the first day of the month of the earliest entry) and the owner confirms or changes it once.
- * Nothing is ever refused because it is missing. Once set, it never moves after the earliest posted document (other than
+ * No posting is ever refused because it is missing. Once set, it never moves after the earliest posted document (other than
  * the opening balances, dated the day before it), and only a super admin moves it earlier.
  */
 
@@ -46,10 +46,45 @@ export function withTurnover(profile: Pick<CompanyProfile, 'yearTurnovers'>, rec
 
 /** What the books say about where they start: the earliest posted document and the opening balances' day. */
 export interface BooksFacts {
-	/** The earliest posted document other than the opening balances. */
+	/**
+	 * The earliest day the books hold besides their opening balances. A bank account's own opening balance counts on
+	 * the day after its day: it is what the account held when that day closed.
+	 */
 	earliestEntryOn: string | null;
 	/** The opening balances' day (the day before the books start). */
 	openingBalancesOn: string | null;
+}
+
+/** One kind and source of posted vouchers, with the first and the last day they stand on. */
+export interface PostedDays {
+	kind: string;
+	sourceType: string | null;
+	first: string;
+	last: string;
+}
+
+/**
+ * Whether vouchers of a kind and source are the books' opening balances: those brought in from another program (an
+ * import posts them as a journal), or an opening entry (a change of business kind). A bank account's own opening
+ * balance is an opening entry too, but only of that account, entered whenever the account is added, so it says
+ * nothing about the day the books start.
+ */
+export function isBooksOpening(kind: string, sourceType: string | null): boolean {
+	return sourceType === 'import' || (kind === 'opening' && sourceType !== 'bankAccount');
+}
+
+/** The books' own facts, from the days its posted vouchers stand on (those undone on their own day left out). */
+export function booksFactsOf(posted: readonly PostedDays[]): BooksFacts {
+	const facts: BooksFacts = { earliestEntryOn: null, openingBalancesOn: null };
+	for (const row of posted) {
+		if (isBooksOpening(row.kind, row.sourceType)) {
+			if (!facts.openingBalancesOn || row.last > facts.openingBalancesOn) facts.openingBalancesOn = row.last;
+			continue;
+		}
+		const day = row.kind === 'opening' ? nextDay(row.first) : row.first;
+		if (!facts.earliestEntryOn || day < facts.earliestEntryOn) facts.earliestEntryOn = day;
+	}
+	return facts;
 }
 
 /**
@@ -80,17 +115,16 @@ export function booksStartForPosting(booksStartOn: string | null, facts: BooksFa
 }
 
 /**
- * DT-03: why a books start day may not be set or moved, or null: never after the earliest posted document, and moving
- * an existing day earlier is the super admin's step. Setting the first day, or the same day again, is anyone's with
- * company.edit.
+ * DT-03: why a books start day may not be set or moved, or null: never after the earliest posted document, nor later
+ * than the day after the opening balances (they would be left before the books), and moving an existing day earlier is
+ * the super admin's step. Setting the first day, or the same day again, is anyone's with company.edit.
  */
-export function booksStartMoveProblem(input: {
-	current: string | null;
-	next: string;
-	earliestEntryOn: string | null;
-	superAdmin: boolean;
-}): BooksStartRefusal | null {
-	if (input.earliestEntryOn && input.next > input.earliestEntryOn) return 'books_start_after_first_entry';
+export function booksStartMoveProblem(
+	input: { current: string | null; next: string; superAdmin: boolean } & BooksFacts,
+): BooksStartRefusal | null {
+	const { earliestEntryOn, openingBalancesOn } = input;
+	if (earliestEntryOn && input.next > earliestEntryOn) return 'books_start_after_first_entry';
+	if (openingBalancesOn && input.next > nextDay(openingBalancesOn)) return 'books_start_after_first_entry';
 	if (input.current && input.next < input.current && !input.superAdmin) return 'books_start_earlier_super_admin';
 	return null;
 }

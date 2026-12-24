@@ -244,6 +244,33 @@
 								(ngModelChange)="set('booksStartOn', $event || null)"
 							/>
 							<small class="help-text d-block">{{ 'co_books_start_help' | transloco }}</small>
+							@if (!f.booksStartOn && booksStart.data()?.proposed) {
+							<small
+								class="help-text d-block"
+								id="co_books_start_proposed"
+							>
+								{{ 'co_books_start_proposed' | transloco: { day: day(booksStart.data()!.proposed!) } }}
+							</small>
+							} @if (startToConfirm(); as state) {
+							<small
+								class="text-danger d-block"
+								id="co_books_start_unconfirmed"
+							>
+								{{ 'co_books_start_unconfirmed' | transloco }} @if (state.fromBooks && state.fromBooks
+								!== state.booksStartOn) { {{ 'co_books_start_from_books' | transloco: { day:
+								day(state.fromBooks) } }} }
+							</small>
+							@if (canEdit()) {
+							<button
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="co_books_start_confirm"
+								[disabled]="saving() || edited()"
+								(click)="confirmStart()"
+							>
+								{{ 'co_books_start_confirm' | transloco }}
+							</button>
+							} }
 						</div>
 						<div class="col-md-4">
 							<label

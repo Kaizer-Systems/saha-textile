@@ -48,14 +48,12 @@ class MemoryCompany implements CompanyRepository {
 	async saveFeatures() {}
 }
 
-/** The ledger's vouchers, newest first, as `listVouchers` pages them. */
-const ledger = (vouchers: Pick<JournalVoucher, 'date' | 'kind'>[]) => ({
-	listVouchers: async (q: { kinds: readonly string[]; page: number; pageSize: number }) => {
-		const rows = vouchers
-			.filter((v) => q.kinds.includes(v.kind))
-			.sort((a, b) => b.date.localeCompare(a.date)) as JournalVoucher[];
-		return { items: rows.slice((q.page - 1) * q.pageSize, q.page * q.pageSize), total: rows.length };
-	},
+/** A posted voucher as the books-start rules read it: its kind, its day and, for some, what posted it. */
+type Posted = Pick<JournalVoucher, 'date' | 'kind'> & { from?: string };
+/** The days the vouchers stand on, by kind and source, as the ledger answers them. */
+const ledger = (vouchers: Posted[]) => ({
+	postedDays: async () =>
+		vouchers.map((v) => ({ kind: v.kind, sourceType: v.from ?? null, first: v.date, last: v.date })),
 });
 const roles = { findByKey: async (key: string) => (key === 'administrator' ? { id: 'role_admin' } : null) } as never;
 const assignments = {
@@ -66,7 +64,7 @@ const templates = (years = LAW_YEARS.entries) =>
 		booksSetUp: async () => false,
 		ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? years : []),
 	}) as never;
-const setup = (vouchers: Pick<JournalVoucher, 'date' | 'kind'>[] = [], saved: Partial<CompanyProfile> | null = {}) => {
+const setup = (vouchers: Posted[] = [], saved: Partial<CompanyProfile> | null = {}) => {
 	const repo = new MemoryCompany();
 	repo.profile =
 		saved === null
@@ -87,6 +85,8 @@ const setup = (vouchers: Pick<JournalVoucher, 'date' | 'kind'>[] = [], saved: Pa
 		ledger(vouchers),
 		roles,
 		assignments,
+		null,
+		{ isAdministrator: async (userId: string | null | undefined) => userId === 'usr_super' },
 	);
 	return { repo, rows, service };
 };
@@ -113,6 +113,31 @@ describe('the books start day (DT-03)', () => {
 		// Once set, it is read straight from the profile.
 		expect(await service.booksStartFor('2027-01-01')).toBe('2025-04-01');
 		expect((await service.booksStart()).basis).toBe('set');
+	});
+
+	it('reads balances brought in from another program as the opening, and lets their day be confirmed', async () => {
+		const { service, repo } = setup([
+			{ date: '2025-03-31', kind: 'journal', from: 'import' },
+			{ date: '2025-04-03', kind: 'document', from: 'taxInvoice' },
+			// A bank account added later, with what it held that evening: not the day the books start.
+			{ date: '2025-08-31', kind: 'opening', from: 'bankAccount' },
+		]);
+		expect(await service.booksStart()).toMatchObject({
+			proposed: '2025-04-01',
+			basis: 'opening_balances',
+			earliestEntryOn: '2025-04-03',
+			openingBalancesOn: '2025-03-31',
+		});
+		// The import names the day itself; another day than the one then set is refused, and the day can be confirmed.
+		await service.startBooksFor('2025-04-01', 'usr_m');
+		expect(repo.profile).toMatchObject({ booksStartOn: '2025-04-01' });
+		expect(repo.profile?.booksStartConfirmedAt).toBeUndefined();
+		await expect(service.startBooksFor('2025-05-01', 'usr_m')).rejects.toMatchObject({
+			response: { message: 'import_start_differs' },
+		});
+		const state = await service.confirmBooksStart('2025-04-01', 'usr_m', true, repo.profile?.updatedAt ?? null);
+		expect(state.booksStartOn).toBe('2025-04-01');
+		expect(state.confirmedAt).not.toBeNull();
 	});
 
 	it('else the first day of the earliest entry’s month; on empty books the posting’s month, kept from then on', async () => {
@@ -221,15 +246,17 @@ describe('the books start day (DT-03)', () => {
 		);
 		expect(repo.profile).toMatchObject({ booksStartConfirmedBy: 'usr_m' });
 		expect(repo.profile?.yearTurnovers).toHaveLength(1);
-		// A first save on empty books keeps no day yet (the first posting sets it).
+		// Setting a company up asks for the day: with nothing posted there is none to propose.
 		const empty = setup([], null);
-		await empty.service.saveProfile(
-			CompanyProfileWrite.parse({ kind: 'proprietorship', proprietor: { name: 'K R', pan: 'AAAPK1234K' } }),
-			'usr_m',
-			true,
-			null,
-		);
-		expect(empty.repo.profile?.booksStartOn).toBeNull();
+		const first = CompanyProfileWrite.parse({
+			kind: 'proprietorship',
+			proprietor: { name: 'K R', pan: 'AAAPK1234K' },
+		});
+		await expect(empty.service.saveProfile(first, 'usr_m', true, null)).rejects.toMatchObject({
+			response: { message: 'books_start_needed' },
+		});
+		await empty.service.saveProfile({ ...first, booksStartOn: '2026-04-01' }, 'usr_m', true, null);
+		expect(empty.repo.profile).toMatchObject({ booksStartOn: '2026-04-01', booksStartConfirmedBy: 'usr_m' });
 	});
 
 	it('refuses a company’s books year in another month than the law’s (RS-YEARS), not a proprietor’s', async () => {
@@ -242,6 +269,7 @@ describe('the books start day (DT-03)', () => {
 				{ id: 'd2', name: 'B', din: '00000002', since: '2020-01-01' },
 			],
 			financialYearStartMonth: 1,
+			booksStartOn: '2026-04-01',
 		});
 		await expect(company.service.saveProfile(write, 'usr_m', true, null)).rejects.toMatchObject({
 			response: { message: 'books_year_fixed_by_law' },
@@ -253,6 +281,7 @@ describe('the books start day (DT-03)', () => {
 				kind: 'proprietorship',
 				proprietor: { name: 'K R', pan: 'AAAPK1234K' },
 				financialYearStartMonth: 1,
+				booksStartOn: '2026-01-01',
 			}),
 			'usr_m',
 			true,

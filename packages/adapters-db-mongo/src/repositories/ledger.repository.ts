@@ -27,6 +27,7 @@ import {
 	type LawUpdatesRepository,
 	type PeriodLockRepository,
 	type PlaceSet,
+	type PostedDays,
 	StaleRevisionError,
 	type StatementLine,
 	type TaxInvoiceRepository,
@@ -222,6 +223,38 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			JournalVoucherModel.countDocuments(filter).exec(),
 		]);
 		return { items: docs.map(voucherOf), total };
+	}
+
+	async postedDays(): Promise<PostedDays[]> {
+		type Row = { _id: { kind: string; sourceType?: string | null }; first: string; last: string };
+		const byKind = { kind: '$kind', sourceType: '$source.type' };
+		const standing = await JournalVoucherModel.aggregate<Row>([
+			// A missing field and null are one to this match: neither undone, nor the undoing of another.
+			{ $match: { replaced: { $ne: true }, reversedById: null, reversalOfId: null } },
+			{ $group: { _id: byKind, first: { $min: '$date' }, last: { $max: '$date' } } },
+		]).exec();
+		// Undone on another day: the earlier of the two days stays a day the books hold.
+		const undoneLater = await JournalVoucherModel.aggregate<Row>([
+			{ $match: { replaced: { $ne: true }, reversedById: { $type: 'string' } } },
+			{
+				$lookup: {
+					from: JournalVoucherModel.collection.name,
+					localField: 'reversedById',
+					foreignField: '_id',
+					pipeline: [{ $project: { date: 1 } }],
+					as: 'undoing',
+				},
+			},
+			{ $set: { undoneOn: { $first: '$undoing.date' } } },
+			{ $match: { $expr: { $ne: ['$date', '$undoneOn'] } } },
+			{ $group: { _id: byKind, first: { $min: { $min: ['$date', '$undoneOn'] } }, last: { $max: '$date' } } },
+		]).exec();
+		return [...standing, ...undoneLater].map((row) => ({
+			kind: row._id.kind,
+			sourceType: row._id.sourceType ?? null,
+			first: row.first,
+			last: row.last,
+		}));
 	}
 
 	async balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number> {

@@ -230,6 +230,8 @@ export const BooksStartState = z.object({
 	/** The earliest posted document other than the opening balances: the day can never move after it. */
 	earliestEntryOn: IsoDate.nullable(),
 	openingBalancesOn: IsoDate.nullable(),
+	/** The day the books themselves give, while the day set is not confirmed by anyone; absent otherwise. */
+	fromBooks: IsoDate.optional(),
 });
 export type BooksStartState = z.infer<typeof BooksStartState>;
 

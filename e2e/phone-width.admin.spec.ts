@@ -4,6 +4,7 @@ import { menu } from '../apps/admin/src/app/shared/data/menu';
 
 import { pastTheScreen } from './phone-width';
 import { ADMIN, API_URL } from './support';
+import { wordKeysOn } from './word-keys';
 
 /**
  * The admin on a phone: no page draws anything past the screen's edge, where nobody could reach it. Every page of the
@@ -45,6 +46,8 @@ test.describe('Every admin page keeps to a phone’s screen', () => {
 			await openPage(page, path);
 			expect(await pastTheScreen(page)).toEqual([]);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+			// Its words are there too: none is left as its key.
+			expect(await wordKeysOn(page)).toEqual([]);
 		});
 	}
 });
@@ -69,58 +72,62 @@ test.describe('The top bar on a phone', () => {
 		'a fixed pill': { ...chip, current: longest, choices: [longest], maySwitch: false, maySeeAll: false },
 	};
 
+	const looks = ['en', 'bn'].flatMap((language) => ['light', 'dark'].map((theme) => ({ language, theme })));
+
 	for (const [kind, answer] of Object.entries(pills)) {
-		test(`${kind} leaves every icon and the profile menu on the screen`, async ({ page }) => {
-			// The pill draws the server's answer for the person signed in: here, each answer it can give.
-			await page.route(`${API_URL}/admin/me/location`, async (route) => {
-				const response = await route.fetch();
-				await route.fulfill({ response, json: { ...(await response.json()), ...answer } });
-			});
-			await page.goto(`${ADMIN}/tag`);
-			for (const language of ['en', 'bn']) {
-				for (const mode of ['light', 'dark']) {
-					await page.evaluate(
-						([code, theme]) => {
-							localStorage.setItem('language', JSON.stringify({ code }));
-							localStorage.setItem('st_admin_theme', String(theme));
-						},
-						[language, mode],
+		for (const { language, theme } of looks) {
+			test(`${kind} leaves every icon and the profile menu on the screen (${language}, ${theme})`, async ({
+				page,
+			}) => {
+				// The pill draws the server's answer for the person signed in: here, each answer it can give.
+				await page.route(`${API_URL}/admin/me/location`, async (route) => {
+					const response = await route.fetch();
+					await route.fulfill({ response, json: { ...(await response.json()), ...answer } });
+				});
+				await page.addInitScript(
+					([code, mode]) => {
+						localStorage.setItem('language', JSON.stringify({ code }));
+						localStorage.setItem('st_admin_theme', String(mode));
+					},
+					[language, theme],
+				);
+				await page.goto(`${ADMIN}/tag`, { waitUntil: 'networkidle' });
+				await expect(page.locator('html')).toHaveAttribute('lang', language);
+				await expect(page.locator('body')).toHaveClass(theme === 'dark' ? /dark-only/ : /^(?!.*dark-only)/);
+				for (const width of [360, 375, 390]) {
+					const at = `${width} wide`;
+					await page.setViewportSize({ width, height: 844 });
+					const pill = page.locator('#location_chip_compact');
+					await expect(pill, at).toBeVisible();
+					expect(await pastTheScreen(page), at).toEqual([]);
+
+					// Nothing gives way by lying over its neighbour: each piece ends where the next begins.
+					const pieces = await page.locator('.toggle-sidebar a, .nav-menus > li').evaluateAll((all) =>
+						all
+							.map((one) => one.getBoundingClientRect())
+							.filter((box) => box.width > 0)
+							.map((box) => [Math.round(box.left), Math.round(box.right)]),
 					);
-					await page.reload({ waitUntil: 'networkidle' });
-					for (const width of [360, 375, 390]) {
-						const at = `${language}, ${mode}, ${width} wide`;
-						await page.setViewportSize({ width, height: 844 });
-						const pill = page.locator('#location_chip_compact');
-						await expect(pill, at).toBeVisible();
-						expect(await pastTheScreen(page), at).toEqual([]);
-
-						// Nothing gives way by lying over its neighbour: each piece ends where the next begins.
-						const pieces = await page.locator('.toggle-sidebar a, .nav-menus > li').evaluateAll((all) =>
-							all
-								.map((one) => one.getBoundingClientRect())
-								.filter((box) => box.width > 0)
-								.map((box) => [Math.round(box.left), Math.round(box.right)]),
+					for (const [index, [left]] of pieces.slice(1).entries())
+						expect(left, `${at}: piece ${index + 2} of the top bar`).toBeGreaterThanOrEqual(
+							pieces[index]?.[1] ?? 0,
 						);
-						for (const [index, [left]] of pieces.slice(1).entries())
-							expect(left, `${at}: piece ${index + 2} of the top bar`).toBeGreaterThanOrEqual(
-								pieces[index]?.[1] ?? 0,
-							);
 
-						// A code cut short is still named in full by the pill's title.
-						if (answer.current)
-							await expect(
-								page.locator('app-location-chip button[title]:visible').first(),
-							).toHaveAttribute('title', new RegExp(answer.current.name));
+					// A code cut short is still named in full by the pill's title.
+					if (answer.current)
+						await expect(page.locator('app-location-chip button[title]:visible').first()).toHaveAttribute(
+							'title',
+							new RegExp(answer.current.name),
+						);
 
-						const profile = page.locator('app-profile .profile-media');
-						await profile.click();
-						await expect(page.locator('app-profile .profile-dropdown')).toBeVisible();
-						expect(await pastTheScreen(page), `${at}, with the profile menu open`).toEqual([]);
-						await profile.click();
-					}
+					const profile = page.locator('app-profile .profile-media');
+					await profile.click();
+					await expect(page.locator('app-profile .profile-dropdown')).toBeVisible();
+					expect(await pastTheScreen(page), `${at}, with the profile menu open`).toEqual([]);
+					await profile.click();
 				}
-			}
-		});
+			});
+		}
 	}
 
 	test('an uploaded seal keeps its place and its size beside the longest pill', async ({ page }) => {

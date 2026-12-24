@@ -1,3 +1,5 @@
+import { createCipheriv, createHash } from 'node:crypto';
+
 import {
 	IssuedNumberModel,
 	MongoAdminOrderRepository,
@@ -14,6 +16,7 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
+import { CcavenuePaymentGateway, PayPalPaymentGateway } from '@saha-textile/adapters-payments';
 import { Order, type OrderPayment, OrderSettings, type PaymentRequest } from '@saha-textile/contracts';
 import { PaymentGatewayError, type PaymentRequestStatusReport } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -70,6 +73,8 @@ describe.skipIf(!hasMongoEnv())('a payment link and its order (replica set)', ()
 		meanwhile: async () => undefined as void,
 		/** The gateway makes the request and its answer is lost, or it refuses it. */
 		answer: null as Error | null,
+		/** What a real adapter reads from its gateway's own answer, in place of `reportOf`. */
+		reads: null as ((id: string) => Promise<PaymentRequestStatusReport>) | null,
 	};
 
 	const reportOf = (id: string): PaymentRequestStatusReport => ({
@@ -118,7 +123,7 @@ describe.skipIf(!hasMongoEnv())('a payment link and its order (replica set)', ()
 				return { gatewayRequestId: id, url: `https://gateway.test/${id}`, auditRecord: {} };
 			},
 			fetchPaymentRequestStatus: async (id: string) => {
-				const report = reportOf(id);
+				const report = gateway.reads ? await gateway.reads(id) : reportOf(id);
 				await gateway.meanwhile();
 				return report;
 			},
@@ -237,6 +242,7 @@ describe.skipIf(!hasMongoEnv())('a payment link and its order (replica set)', ()
 			paid: new Map(),
 			meanwhile: async () => undefined,
 			answer: null,
+			reads: null,
 		});
 		await Promise.all(models.map((model) => model.collection.deleteMany({})));
 		await orders.create(
@@ -285,6 +291,85 @@ describe.skipIf(!hasMongoEnv())('a payment link and its order (replica set)', ()
 	}, 180_000);
 
 	const slow = { timeout: 120_000 };
+
+	/** PayPal's invoice, as its Invoicing v2 prints it: the day of a payment alone. */
+	const payPalReads = (id: string) =>
+		new PayPalPaymentGateway({
+			config: {
+				configured: true,
+				environment: 'sandbox',
+				clientId: 'unit-test-client',
+				clientSecret: 'unit-test-login',
+				apiBase: 'https://paypal.test',
+				webhookId: null,
+				brandName: 'Saha Textile',
+				returnUrl: 'https://api.test/return',
+				cancelUrl: 'https://api.test/cancel',
+			} as never,
+			fetch: (async (url: string) =>
+				Response.json(
+					String(url).includes('/oauth2/token')
+						? { access_token: 'unit-test-session', expires_in: 900 }
+						: {
+								status: 'PAID',
+								payments: {
+									transactions: [
+										{
+											payment_id: 'PAY1',
+											amount: { value: `${DUE}.00`, currency_code: 'INR' },
+											payment_date: '2026-12-23',
+											method: 'PAYPAL',
+										},
+									],
+								},
+							},
+				)) as typeof fetch,
+		}).fetchPaymentRequestStatus(id);
+	/** CCAvenue's invoice records, as HDFC's document prints them: a time in India with no zone. */
+	const ccavenueReads = (id: string) => {
+		const key = 'ee2218722c8c4933764c35175455c308';
+		const cipher = createCipheriv(
+			'aes-128-cbc',
+			createHash('md5').update(key).digest(),
+			Buffer.from([...Array(16).keys()]),
+		);
+		const record = {
+			reference_no: '313012345678',
+			order_status: 'Shipped',
+			order_amt: `${DUE}.00`,
+			order_date_time: '2026-12-23 00:10:44.47',
+		};
+		const sealed = cipher.update(JSON.stringify({ invoice_List: [record] }), 'utf8', 'hex') + cipher.final('hex');
+		return new CcavenuePaymentGateway({
+			merchantId: '123456',
+			accessCode: 'TESTACCESSCODE',
+			workingKey: key,
+			baseUrl: 'https://test.ccavenue.com',
+			apiUrl: 'https://apitest.ccavenue.com',
+			returnUrl: 'https://api.test/return',
+			fetch: (async () => new Response(`status=0&enc_response=${sealed}&enc_error_code=`)) as typeof fetch,
+		}).fetchPaymentRequestStatus(id.replace(/\D/g, ''));
+	};
+
+	it.each([
+		['PayPal, the day alone', payPalReads, 'PAY1', '2026-12-23T06:30:00.000Z'],
+		['CCAvenue, India’s time with no zone', ccavenueReads, '313012345678', '2026-12-22T18:40:44.470Z'],
+	])('records a paid link from what the gateway itself writes: %s', slow, async (_gateway, reads, reference, at) => {
+		const one = copy();
+		const request = await send(one);
+		gateway.reads = reads;
+		expect((await one.asking.check(ORDER, request.id, STAFF, after(5))).recorded).toBe(true);
+		expect(await rows()).toMatchObject([
+			{ status: 'paid', attempts: [{ at, state: 'captured', gatewayReference: reference }] },
+		]);
+		expect(await paid.listByOrder(ORDER)).toMatchObject([
+			{ reference, amountINR: DUE, receivedOn: '2026-12-23', state: 'received' },
+		]);
+		expect(await stored()).toMatchObject({ status: 'placed', balance: { paidINR: DUE, dueINR: 0 } });
+		// Asked again, by another copy: nothing more is recorded.
+		expect((await copy().asking.check(ORDER, request.id, STAFF, after(6))).recorded).toBe(false);
+		expect(await paid.listByOrder(ORDER)).toHaveLength(1);
+	});
 
 	it('knows a request before the gateway is asked, and settles one whose answer was lost', slow, async () => {
 		gateway.meanwhile = async () => {

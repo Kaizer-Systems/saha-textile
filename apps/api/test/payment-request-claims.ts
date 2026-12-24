@@ -1,4 +1,4 @@
-import type { PaymentRequest } from '@saha-textile/contracts';
+import { PaymentRequestAttempt, type PaymentRequest } from '@saha-textile/contracts';
 import type { PaymentRequestChange, PaymentRequestEnd } from '@saha-textile/core-domain';
 
 /**
@@ -35,6 +35,8 @@ export function cancelClaims(rows: () => readonly PaymentRequest[], clock: () =>
 			return !!row;
 		},
 		addAttempts: async (id: string, attempts: PaymentRequest['attempts']): Promise<void> => {
+			// As the real one is read back: an attempt our records don't take fails the whole step.
+			for (const attempt of attempts) PaymentRequestAttempt.parse(attempt);
 			const row = rows().find((request) => request.id === id);
 			const known = new Set(row?.attempts.map((attempt) => attempt.gatewayReference));
 			if (row)

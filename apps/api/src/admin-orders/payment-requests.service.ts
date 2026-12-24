@@ -37,6 +37,7 @@ import {
 	greetingName,
 	indiaDateTime,
 	isRequestActive,
+	istDay,
 	messageForm,
 	nextRequestAsk,
 	type NotificationPort,
@@ -658,6 +659,8 @@ export class PaymentRequestsService {
 		// Brief 26 revision 8 (R8-D2): the agreed charge, card when the way of paying isn't known.
 		const agreed = (await this.routing?.current())?.expectedCharges ?? {};
 		const paymentId = `pay_${randomUUID()}`;
+		// The day in India, not the UTC clock's: a payment at half past midnight is that day's money.
+		const paidOn = istDay(paid.at);
 		return {
 			id: paymentId,
 			orderId,
@@ -673,11 +676,11 @@ export class PaymentRequestsService {
 				{ amountINR, gateway, paypal: null },
 				agreed,
 				'card',
-				(await this.routing?.feeGstRate(paid.at.slice(0, 10))) ?? null,
+				(await this.routing?.feeGstRate(paidOn)) ?? null,
 			),
 			collector: null,
 			collectedBy: null,
-			receivedOn: paid.at.slice(0, 10),
+			receivedOn: paidOn,
 			// N4: a receipt voucher while the order has no tax invoice (an advance), a money receipt after; a voucher
 			// is counted by the GST registration of the place the order ships from, else the home registration.
 			receiptNumber: await this.numbers.issue(

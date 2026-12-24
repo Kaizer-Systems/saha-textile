@@ -9,6 +9,8 @@ import {
 	type PaymentRequestStatusReport,
 } from '@saha-textile/core-domain';
 
+import { paymentTime } from '../payment-time';
+
 import { parseAmount } from './ccavenue-wire';
 
 import type { CcavenueMerchantApi } from './ccavenue-merchant-api';
@@ -155,6 +157,7 @@ async function invoiceRecords(
 }
 
 function reportOf(invoiceId: string, records: Array<Record<string, unknown>>): PaymentRequestStatusReport {
+	const readAt = new Date();
 	// Rows without a payment reference are left out before their amounts are read: only real payments must be readable.
 	const payments = records
 		.filter((record) => PAID_STATUSES.has(String(record.order_status ?? '')) && String(record.reference_no ?? ''))
@@ -162,7 +165,7 @@ function reportOf(invoiceId: string, records: Array<Record<string, unknown>>): P
 			gatewayReference: String(record.reference_no),
 			amountMinor: paidMinor(record.order_amt),
 			currency: String(record.order_currncy ?? record.order_curr ?? 'INR'),
-			at: String(record.order_date_time ?? ''),
+			at: paymentTime(record.order_date_time, readAt),
 			method: record.order_option_type ? String(record.order_option_type) : null,
 		}));
 	return {

@@ -554,6 +554,7 @@ export interface PaymentRequestStatusReport {
 		gatewayReference: string;
 		amountMinor: number;
 		currency: string;
+		/** A full time (ISO 8601): an adapter whose gateway writes a day, or a time without its zone, makes it one. */
 		at: string;
 		method: string | null;
 	}>;

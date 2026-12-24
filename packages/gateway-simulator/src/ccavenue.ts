@@ -98,6 +98,11 @@ function kitTime(at: Date): string {
 	return `${two(at.getUTCDate())}/${two(at.getUTCMonth() + 1)}/${at.getUTCFullYear()} ${two(at.getUTCHours())}:${two(at.getUTCMinutes())}:${two(at.getUTCSeconds())}`;
 }
 
+/** A record's day and time as HDFC's document prints them: India's, `yyyy-mm-dd hh:mm:ss.SSS`, with no zone. */
+function recordTime(at: Date): string {
+	return new Date(at.getTime() + 330 * 60_000).toISOString().replace('T', ' ').replace('Z', '');
+}
+
 export interface CcavenueDeps {
 	keys: CcavenueKeys;
 	store: StateStore;
@@ -346,7 +351,7 @@ export class CcavenueSimulator {
 			order_bank_ref_no: `BR${order.tracking}`,
 			order_bank_response: order.bankResponse,
 			order_fraud_status: order.fraud,
-			order_status_date_time: new Date().toISOString(),
+			order_status_date_time: recordTime(new Date()),
 			error_code: '',
 			status: '0',
 		});
@@ -440,7 +445,7 @@ export class CcavenueSimulator {
 				order_status: payment.status,
 				order_amt: payment.amount,
 				order_currncy: 'INR',
-				order_date_time: payment.at,
+				order_date_time: recordTime(new Date(payment.at)),
 				order_option_type: 'OPTUPI',
 			})),
 			error_code: '',

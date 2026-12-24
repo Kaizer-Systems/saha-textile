@@ -49,8 +49,10 @@ describe('a CCAvenue Quick Invoice after the shop is done with it (A-41)', () =>
 		expect((await control(simulator, `/simulator/ccavenue/invoices/${id}/pay`, { at: late })).status).toBe(200);
 		await expect(ccavenue.fetchPaymentRequestStatus(id)).resolves.toMatchObject({
 			state: 'paid',
-			payments: [{ amountMinor: 250_000, at: late }],
+			// Read as paid now: no payment is booked on a day that hasn't come.
+			payments: [{ amountMinor: 250_000, at: expect.any(String) }],
 		});
+		expect(simulator.store.state.invoices[id]?.payments).toMatchObject([{ at: late }]);
 		// Once its validity is over CCAvenue refuses the payment.
 		const after = new Date(Date.now() + 4 * DAY).toISOString();
 		const refused = await control(simulator, `/simulator/ccavenue/invoices/${id}/pay`, { at: after });

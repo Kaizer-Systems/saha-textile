@@ -579,8 +579,15 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 		await expect(invoices.fetchPaymentRequestStatus('INV/1')).resolves.toMatchObject({
 			state: 'partlyPaid',
 			payments: [
-				{ gatewayReference: 'PAY1', amountMinor: 3444, currency: 'GBP', at: '2026-11-20', method: 'PAYPAL' },
-				{ gatewayReference: 'PAY2', amountMinor: 0, currency: '', at: '', method: null },
+				// PayPal gives the day alone: a full time on that day, as our records take it.
+				{
+					gatewayReference: 'PAY1',
+					amountMinor: 3444,
+					currency: 'GBP',
+					at: '2026-11-20T06:30:00.000Z',
+					method: 'PAYPAL',
+				},
+				{ gatewayReference: 'PAY2', amountMinor: 0, currency: '', at: expect.any(String), method: null },
 			],
 		});
 		await expect(invoices.cancelPaymentRequest('INV/1')).resolves.toBeUndefined();
@@ -730,7 +737,8 @@ describe('CCAvenue quick invoice (HDFC API § 13, § 15)', () => {
 		const status = await quickInvoiceStatus({ call } as never, '9876543');
 		expect(status).toMatchObject({
 			state: 'paid',
-			payments: [{ gatewayReference: '313012345678', amountMinor: 2770000 }],
+			// CCAvenue's time is India's, written without a zone.
+			payments: [{ gatewayReference: '313012345678', amountMinor: 2770000, at: '2026-11-20T04:30:00.000Z' }],
 		});
 	});
 
@@ -847,8 +855,14 @@ describe('CCAvenue quick invoice (HDFC API § 13, § 15)', () => {
 			gatewayRequestId: '9876543',
 			state: 'paid',
 			payments: [
-				{ gatewayReference: '1', amountMinor: 4995, currency: 'INR', at: '', method: 'OPTCRDC' },
-				{ gatewayReference: '2', amountMinor: 12000, currency: 'INR', at: '', method: null },
+				{
+					gatewayReference: '1',
+					amountMinor: 4995,
+					currency: 'INR',
+					at: expect.any(String),
+					method: 'OPTCRDC',
+				},
+				{ gatewayReference: '2', amountMinor: 12000, currency: 'INR', at: expect.any(String), method: null },
 			],
 			auditRecord: { invoice_id: '9876543', records: '4' },
 		});

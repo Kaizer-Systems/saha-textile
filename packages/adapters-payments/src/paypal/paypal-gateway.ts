@@ -33,6 +33,8 @@ import {
 	type SignInOutcome,
 } from '@saha-textile/core-domain';
 
+import { paymentTime } from '../payment-time';
+
 import type { PayPalConfig } from './paypal-config';
 
 /**
@@ -485,11 +487,13 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 				transactions?: Array<{
 					payment_id?: string;
 					amount?: { value?: string; currency_code?: string };
+					/** The day alone, `yyyy-mm-dd`. */
 					payment_date?: string;
 					method?: string;
 				}>;
 			};
 		}>('GET', `/v2/invoicing/invoices/${encodeURIComponent(gatewayRequestId)}`);
+		const readAt = new Date();
 		const states: Record<string, PaymentRequestStatusReport['state']> = {
 			PAID: 'paid',
 			MARKED_AS_PAID: 'paid',
@@ -512,7 +516,7 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 					gatewayReference: String(row.payment_id),
 					amountMinor: minorOf(row.amount?.value),
 					currency: row.amount?.currency_code ?? '',
-					at: row.payment_date ?? '',
+					at: paymentTime(row.payment_date, readAt),
 					method: row.method ?? null,
 				})),
 			auditRecord: { invoice_id: gatewayRequestId, status: invoice.status ?? '' },

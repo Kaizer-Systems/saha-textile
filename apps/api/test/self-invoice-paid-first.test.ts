@@ -3,6 +3,7 @@ import { GST_LAW, GST_LAW_SET, GST_RETURN_RULES } from '@saha-textile/core-domai
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
+import { payingCash } from './cash-memory';
 
 /**
  * Audit C4-1.11: rent of ₹30,000 received on 1 June is paid on 25 June and its self-invoice made on 10 July 2026. The
@@ -71,68 +72,70 @@ function build(options: { rules?: readonly TaxRuleEntry[]; filed?: string[]; sta
 	const post = vi.fn(async (_posting: { date: string }, ..._rest: unknown[]) => ({
 		id: `jv_${post.mock.calls.length}`,
 	}));
-	const service = new SelfInvoicesService(
-		{
-			get: async () => kept,
-			save: async (next: SelfInvoice, expected: number) => {
-				if (kept.version !== expected) throw new Error('self_invoice_changed');
-				kept = { ...next, version: expected + 1 };
-				return kept;
-			},
-		} as never,
-		{
-			get: async (id: string) => vouchers.get(id) ?? null,
-			insert: async (v: PaymentVoucher, context: { made: string[] }) => {
-				vouchers.set(v.id, v);
-				context.made.push(v.id);
-			},
-			cancel: async (v: PaymentVoucher) => void vouchers.set(v.id, v),
-			forDocument: async () => [...vouchers.values()],
-		} as never,
-		{} as never,
-		{} as never,
-		{} as never,
-		{
-			list: async () =>
-				(options.filed ?? []).map(
-					(month) =>
-						({
-							gstRegistrationId: 'reg_wb',
-							returnType: 'GSTR-3B',
-							month,
-							months: [],
-						}) as unknown as GstReturnFiling,
-				),
-		} as never,
-		// A transaction that fails leaves nothing it wrote.
-		{
-			withTransaction: async (work: (context: { made: string[] }) => Promise<unknown>) => {
-				const context = { made: [] as string[] };
-				try {
-					return await work(context);
-				} catch (error) {
-					for (const id of context.made) vouchers.delete(id);
-					throw error;
-				}
-			},
-		} as never,
-		{
-			issueMoney: async () => ({
-				number: `PV/26-27/00000${vouchers.size + 1}`,
-				paper: 'paymentVoucher',
-				gstRegistrationId: 'reg_wb',
-			}),
-		} as never,
-		{ post, reverseByKey: async () => ({ id: 'jv_back' }), isSuperAdmin: async () => true } as never,
-		{} as never,
-		{
-			ruleSetEntries: async (set: string) =>
-				set === GST_LAW_SET ? GST_LAW.entries : (options.rules ?? EARLIEST),
-		} as never,
-		{ append: async () => undefined } as never,
-		{} as never,
-		{ list: async () => [] } as never,
-		{} as never,
+	const service = payingCash(
+		new SelfInvoicesService(
+			{
+				get: async () => kept,
+				save: async (next: SelfInvoice, expected: number) => {
+					if (kept.version !== expected) throw new Error('self_invoice_changed');
+					kept = { ...next, version: expected + 1 };
+					return kept;
+				},
+			} as never,
+			{
+				get: async (id: string) => vouchers.get(id) ?? null,
+				insert: async (v: PaymentVoucher, context: { made: string[] }) => {
+					vouchers.set(v.id, v);
+					context.made.push(v.id);
+				},
+				cancel: async (v: PaymentVoucher) => void vouchers.set(v.id, v),
+				forDocument: async () => [...vouchers.values()],
+			} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{
+				list: async () =>
+					(options.filed ?? []).map(
+						(month) =>
+							({
+								gstRegistrationId: 'reg_wb',
+								returnType: 'GSTR-3B',
+								month,
+								months: [],
+							}) as unknown as GstReturnFiling,
+					),
+			} as never,
+			// A transaction that fails leaves nothing it wrote.
+			{
+				withTransaction: async (work: (context: { made: string[] }) => Promise<unknown>) => {
+					const context = { made: [] as string[] };
+					try {
+						return await work(context);
+					} catch (error) {
+						for (const id of context.made) vouchers.delete(id);
+						throw error;
+					}
+				},
+			} as never,
+			{
+				issueMoney: async () => ({
+					number: `PV/26-27/00000${vouchers.size + 1}`,
+					paper: 'paymentVoucher',
+					gstRegistrationId: 'reg_wb',
+				}),
+			} as never,
+			{ post, reverseByKey: async () => ({ id: 'jv_back' }), isSuperAdmin: async () => true } as never,
+			{} as never,
+			{
+				ruleSetEntries: async (set: string) =>
+					set === GST_LAW_SET ? GST_LAW.entries : (options.rules ?? EARLIEST),
+			} as never,
+			{ append: async () => undefined } as never,
+			{} as never,
+			{ list: async () => [] } as never,
+			{} as never,
+		),
 	);
 	const pay = (paidOn: string, amountINR = 30_000) =>
 		service.pay(

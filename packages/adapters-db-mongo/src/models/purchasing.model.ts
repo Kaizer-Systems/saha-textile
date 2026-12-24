@@ -179,12 +179,15 @@ const SupplierPaymentSchema = new Schema<AggregateDoc>(
 		purchaseEntryId: { type: String, required: true },
 		amountINR: { type: Number, required: true },
 		paidOn: { type: String, required: true },
+		mode: { type: String },
 		reversedAt: { type: String, default: null },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.SupplierPayment },
 );
 SupplierPaymentSchema.index({ purchaseEntryId: 1 });
 SupplierPaymentSchema.index({ supplierId: 1, paidOn: 1 });
+// The cash paid on a day, for the limit on cash to one person (A-70).
+SupplierPaymentSchema.index({ mode: 1, paidOn: 1 });
 
 export const SupplierPaymentModel: Model<AggregateDoc> =
 	(models.SupplierPayment as Model<AggregateDoc>) ?? model<AggregateDoc>('SupplierPayment', SupplierPaymentSchema);

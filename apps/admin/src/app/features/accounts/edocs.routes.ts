@@ -185,6 +185,10 @@ export default [
 		loadComponent: () => import('./reports/form-3cd-page').then((m) => m.Form3cdPage),
 	},
 	{
+		path: 'reports/cash-paid-over-limit',
+		loadComponent: () => import('./reports/cash-paid-over-limit-page').then((m) => m.CashPaidOverLimitPage),
+	},
+	{
 		path: 'reports/new',
 		loadComponent: () => import('./reports/report-builder-page').then((m) => m.ReportBuilderPage),
 	},

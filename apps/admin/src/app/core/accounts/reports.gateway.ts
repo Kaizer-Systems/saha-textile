@@ -10,6 +10,7 @@ import type {
 	AuditReportQuery,
 	CaroStockReport,
 	CashFlow,
+	CashPaidOverLimitReport,
 	Clause35Report,
 	FinancialStatement,
 	OutstandingAgeing,
@@ -47,6 +48,7 @@ export const REPORT_KEYS = {
 	audit: (query: Partial<AuditReportQuery>) => ['reports', 'audit', query] as const,
 	statutoryDues: (within: number) => ['reports', 'statutory-dues', within] as const,
 	form3cd: (year: string) => ['reports', 'form-3cd-quantities', year] as const,
+	cashPaidOverLimit: (year: string) => ['reports', 'cash-paid-over-limit', year] as const,
 };
 
 /** Reports (accounts brief U, V): statements, the builder and saved reports. */
@@ -82,6 +84,11 @@ export class ReportsGateway {
 	/** Form 3CD clause 35: the quantities of goods traded in a books year (`2026-27`). */
 	form3cdQuantities(year: string): Observable<Clause35Report> {
 		return this.http.get<Clause35Report>(this.api('form-3cd-quantities'), { params: { year } });
+	}
+
+	/** Cash paid to one person above the day's income-tax limit in a books year, with the answer of each payment. */
+	cashPaidOverLimit(year: string): Observable<CashPaidOverLimitReport> {
+		return this.http.get<CashPaidOverLimitReport>(this.api('cash-paid-over-limit'), { params: { year } });
 	}
 
 	caroStock(query: PeriodQuery & { locationId?: string }): Observable<CaroStockReport> {

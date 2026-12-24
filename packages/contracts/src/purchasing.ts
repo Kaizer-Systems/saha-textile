@@ -927,6 +927,48 @@ export type TdsOnPayment = z.infer<typeof TdsOnPayment>;
 export const PaymentMode = z.enum(['bank_transfer', 'upi', 'cheque', 'cash']);
 export type PaymentMode = z.infer<typeof PaymentMode>;
 
+/**
+ * Audit A-70 (owner, 24 Dec 2026): cash paid to one person above the day's limit (rule data, by the payment's own day)
+ * is recorded only with an answer: the key of one of the exceptions the law allows (RS-CASH-EXCEPTIONS), or
+ * `not_deductible`: paid anyway, and not counted as an expense for income tax.
+ */
+export const CASH_NOT_DEDUCTIBLE = 'not_deductible';
+export const CashOverLimitPick = z.string().trim().min(1).max(60);
+export type CashOverLimitPick = z.infer<typeof CashOverLimitPick>;
+
+/** The answer as the payment keeps it: what was picked, the limit it passed, who answered and when. */
+export const CashOverLimit = z.object({
+	/** Copied value: the exception as its rule stood on the payment's day, kept as answered on purpose. Null: not deductible. */
+	exception: z
+		.object({
+			key: z.string(),
+			name: z.string(),
+			source: z.string(),
+			ruleSet: z.string(),
+			version: z.number().int().positive(),
+		})
+		.nullable(),
+	limitINR: PriceINR,
+	/** Cash the same person had been paid that day before this payment. */
+	paidBeforeINR: PriceINR,
+	at: IsoDateTime,
+	by: Id.nullable(),
+});
+export type CashOverLimit = z.infer<typeof CashOverLimit>;
+
+/** The limit on cash to one person on a day, and what a payment above it may be answered with. */
+export const CashOverLimitChoicesQuery = z.object({
+	day: IsoDate,
+	/** The person's cash of the day with this payment, in rupees: an exception with a limit of its own stops at it. */
+	totalINR: z.coerce.number().nonnegative().max(BOOKS_INR_MAX),
+});
+export type CashOverLimitChoicesQuery = z.infer<typeof CashOverLimitChoicesQuery>;
+export const CashOverLimitChoices = z.object({
+	limitINR: PriceINR.nullable(),
+	exceptions: z.array(z.object({ key: z.string(), name: z.string() })),
+});
+export type CashOverLimitChoices = z.infer<typeof CashOverLimitChoices>;
+
 export const SupplierPayment = z.object({
 	id: Id,
 	supplierId: Id,
@@ -943,6 +985,10 @@ export const SupplierPayment = z.object({
 	reverseReason: z.string().nullable(),
 	/** Brief 26 B2: TDS deducted on top of what was paid; the bill is settled by both. */
 	tdsINR: PriceINR.default(0),
+	/** A-70: cash above the day's limit for one person: the exception picked, or paid anyway. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
+	/** The cash ledger it was said to leave from; null or absent: where money lands says. Kept as paid on purpose. */
+	paidFromLedgerId: Id.nullable().optional(),
 });
 export type SupplierPayment = z.infer<typeof SupplierPayment>;
 
@@ -954,6 +1000,10 @@ export const SupplierPaymentWrite = z.object({
 	proofAssetId: Id.nullable().default(null),
 	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the supplier. */
 	tds: TdsOnPayment.nullable().default(null),
+	/** The cash ledger (a store's cash box, or Cash) a payment in cash left from; other ways use Where money lands. */
+	paidFromLedgerId: Id.nullable().optional(),
+	/** A-70: the answer for cash above the day's limit; left out, such a payment is refused with the figures to ask with. */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
 	/**
 	 * The late-document rule: the first open day the person accepted when the day the money left lies in a month shut
 	 * for its part of the books. The payment keeps its own day; only its entry in the books takes this one. Left out,

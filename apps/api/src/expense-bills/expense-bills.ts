@@ -114,6 +114,8 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { AssetsModule } from '../assets/assets.module';
 import { AssetsService } from '../assets/assets.service';
+import { CashModule } from '../cash/cash.module';
+import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 
 import { BillRegister, BillRegisterModule } from '../purchasing/bill-register';
 
@@ -193,11 +195,21 @@ export class ExpenseBillsService {
 		 * save then refuses instead of skipping the check.
 		 */
 		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
+		/**
+		 * A-70: the cash a payment leaves, and the income-tax limit on cash to one person in a day. Not optional to the
+		 * API (a missing provider stops the start); a service built by hand without it refuses a payment in cash.
+		 */
+		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
 	) {}
 
 	private get register(): BillRegister {
 		if (!this.billRegister) throw refuse('bill_register_unavailable');
 		return this.billRegister;
+	}
+
+	private get cash(): Pick<CashPayments, 'leaves' | 'answerFor'> {
+		if (!this.cashPayments) throw refuse('cash_limit_unavailable');
+		return this.cashPayments;
 	}
 
 	/** The bill as the register names it: by its EB number once posted, as a draft before. */
@@ -885,10 +897,14 @@ export class ExpenseBillsService {
 		return this.vouchers.forDocument('expenseBill', id);
 	}
 
-	/** Where the money left from: cash, the one bank, or the bank picked when there are several. */
-	/** The bank (or cash) a payment comes from: the one named, else the only bank ledger. */
-	async paidFrom(write: Pick<ExpenseBillPayWrite, 'mode' | 'paidFromLedgerId'>) {
-		if (write.mode === 'cash') return { role: 'cash' };
+	/**
+	 * The bank or the cash a payment comes from: the one named, else the only bank ledger, or the ledger playing "cash".
+	 */
+	async paidFrom(
+		write: Pick<ExpenseBillPayWrite, 'mode' | 'paidFromLedgerId'>,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ id: string } | { role: 'cash' }> {
+		if (write.mode === 'cash') return this.cash.leaves(write.paidFromLedgerId, principal);
 		const chart = await this.ledger.chart();
 		const banks = chart.ledgers.filter((l) => l.active && ledgerClass(l, chart.groups) === 'bank');
 		if (write.paidFromLedgerId) {
@@ -925,10 +941,29 @@ export class ExpenseBillsService {
 		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment');
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
 		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
-		const from = await this.paidFrom(write);
+		const from = await this.paidFrom(write, principal);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		const result = await this.transactions.withTransaction(async (context) => {
+			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
+			const cashOverLimit =
+				write.mode === 'cash'
+					? await this.cash.answerFor(
+							{
+								day: write.paidOn,
+								to: {
+									supplierId: bill.supplierId,
+									name: bill.supplierName,
+									gstin: bill.supplierGstin ?? null,
+								},
+								cashINR: write.amountINR,
+								pick: write.cashOverLimit,
+								by,
+								at,
+							},
+							context,
+						)
+					: null;
 			const voucherId = `pv_${randomUUID()}`;
 			// N4: a bill on which we pay the GST ourselves (a bill from abroad) is paid on the GST payment voucher
 			// (s.31(3)(g)), in the series of the registration its location falls under; every other bill on a supplier
@@ -1003,6 +1038,7 @@ export class ExpenseBillsService {
 						}
 					: {}),
 				remittance: write.remittance ?? null,
+				cashOverLimit,
 				journalVoucherId: posted.id,
 				locationId: bill.locationId,
 				createdAt: at,
@@ -1025,6 +1061,7 @@ export class ExpenseBillsService {
 		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
 			number: result.voucher.number,
 			against: result.bill.number ?? result.bill.billNumber,
+			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;
 	}
@@ -1459,7 +1496,7 @@ export class SupplierPrepaymentsController {
 		@Body(new ZodValidationPipe(SupplierAdvanceWrite)) body: SupplierAdvanceWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.prepayments.payAdvance(id, body, await this.bills.paidFrom(body), principal);
+		return this.prepayments.payAdvance(id, body, await this.bills.paidFrom(body, principal), principal);
 	}
 
 	@EveryPlaceOnly('act')
@@ -1477,7 +1514,15 @@ export class SupplierPrepaymentsController {
 
 @Module({
 	// The GST rates a bill line can carry come from RS-GST (owner lock 12 Dec 2026).
-	imports: [LedgerModule, OrdersSetupModule, AssetsModule, AccountsTemplatesModule, GstModule, BillRegisterModule],
+	imports: [
+		LedgerModule,
+		OrdersSetupModule,
+		AssetsModule,
+		AccountsTemplatesModule,
+		GstModule,
+		BillRegisterModule,
+		CashModule,
+	],
 	controllers: [ExpenseBillsController, SupplierPrepaymentsController, FeeInvoicesController],
 	providers: [ExpenseBillsService, SupplierPrepaymentsService, FeeInvoicesService],
 })

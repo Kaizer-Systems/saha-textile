@@ -95,7 +95,9 @@ ours to pay under reverse charge, always IGST:
 
 Record payment on a posted bill (`POST /admin/expense-bills/:id/pay`, `purchase.payment`) pays it in part or in full
 with the same fields as a self-invoice's payment and issues its paper with it, all or nothing: Sundry
-creditors debited, the bank (or cash) credited at the bill's location. A payment dated in a month shut for its part of the books is
+creditors debited, the bank (or cash) credited at the bill's location. Cash above the day's limit for one person asks
+for an exception or "paid anyway" first, and so does an advance in cash
+([Cash paid to one person](./cash.md#cash-paid-to-one-person)). A payment dated in a month shut for its part of the books is
 refused with the first open day; the pop-up asks "Book it on _day_?" with the reason and sends it again with `bookOn`,
 and the paper keeps the day it was paid ([A late document](./general-ledger.md#a-late-document)). The pop-up reads the banks to pay from and the
 TDS sections with `purchase.payment` alone. The paper is a **Supplier payment** (`SP/…`,

@@ -51,5 +51,7 @@ PaymentVoucherSchema.index(
 );
 PaymentVoucherSchema.index({ 'against.kind': 1, 'against.id': 1 });
 PaymentVoucherSchema.index({ supplierId: 1, date: 1 });
+// The cash paid on a day, for the limit on cash to one person (A-70).
+PaymentVoucherSchema.index({ mode: 1, date: 1 });
 export const PaymentVoucherModel: Model<AggregateDoc> =
 	(models.PaymentVoucher as Model<AggregateDoc>) ?? model<AggregateDoc>('PaymentVoucher', PaymentVoucherSchema);

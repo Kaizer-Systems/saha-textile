@@ -5,16 +5,19 @@ import {
 	CashSheetLine,
 	ExpenseClaim,
 	PettyExpense,
+	type CashOverLimit,
 	type ExpenseClaimStatus,
 } from '@saha-textile/contracts';
 import {
 	cashBuyerOf,
 	cashInShare,
 	indiaDayStart,
+	panOf,
 	payeeKey,
 	type CashDays,
 	type CashMatch,
 	type CashPage,
+	type CashPaid,
 	type CashReceived,
 	type CashRepository,
 	type TransactionContext,
@@ -38,7 +41,8 @@ import {
 	PaymentModel,
 	SupplierModel,
 } from '../models/index';
-import type { AggregateDoc } from '../models/purchasing.model';
+import { PurchaseInvoiceModel, SupplierPaymentModel, type AggregateDoc } from '../models/purchasing.model';
+import { PaymentVoucherModel } from '../models/self-invoices.model';
 import { sessionFrom } from '../transaction-manager';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
@@ -342,6 +346,110 @@ export class MongoCashRepository implements CashRepository {
 			),
 			buyer: buyers.get(payment.orderId) ?? cashBuyerOf({}),
 		}));
+	}
+
+	async cashPaid(from: string, to: string, context?: TransactionContext): Promise<CashPaid[]> {
+		const within = { $gte: from, $lte: to };
+		const vouchers = await PaymentVoucherModel.find({ mode: 'cash', date: within, status: { $ne: 'cancelled' } })
+			.session(session(context))
+			.lean<
+				Array<{
+					_id: string;
+					number: string;
+					date: string;
+					amountINR: number;
+					supplierId: string;
+					payeeName: string;
+					supplierPaymentId?: string | null;
+					against: { kind: string; id: string; number: string; detail?: string | null };
+					cashOverLimit?: CashOverLimit | null;
+				}>
+			>()
+			.exec();
+		const payments = await SupplierPaymentModel.find({ mode: 'cash', paidOn: within, reversedAt: null })
+			.session(session(context))
+			.lean<
+				Array<{
+					_id: string;
+					supplierId: string;
+					purchaseEntryId: string;
+					amountINR: number;
+					paidOn: string;
+					cashOverLimit?: CashOverLimit | null;
+				}>
+			>()
+			.exec();
+		const entries = await PurchaseInvoiceModel.find(
+			{ _id: { $in: [...new Set(payments.map((payment) => payment.purchaseEntryId))] } },
+			{ number: 1, billNumber: 1 },
+		)
+			.session(session(context))
+			.lean<Array<{ _id: string; number?: string | null; billNumber?: string | null }>>()
+			.exec();
+		const petty = (
+			await PettyExpenseModel.find({ date: within }).session(session(context)).lean<AggregateDoc[]>().exec()
+		).map(pettyOf);
+		const suppliers = await SupplierModel.find(
+			{ _id: { $in: [...new Set([...vouchers, ...payments].map((row) => row.supplierId))] } },
+			{ legalName: 1, gstin: 1, pan: 1 },
+		)
+			.session(session(context))
+			.lean<Array<{ _id: string; legalName: string; gstin?: string | null; pan?: string | null }>>()
+			.exec();
+		const known = new Map(suppliers.map((row) => [row._id, row]));
+		const payeeOf = (supplierId: string, name: string) => {
+			const supplier = known.get(supplierId);
+			return { supplierId, pan: panOf(supplier ?? {}) || null, name: supplier?.legalName ?? name };
+		};
+		// A supplier bill's payment has a paper of its own, a payment voucher too: it is counted once, as the payment.
+		const papers = new Map(
+			vouchers.flatMap((v) => (v.supplierPaymentId ? [[v.supplierPaymentId, v] as const] : [])),
+		);
+		const entryOf = new Map(entries.map((entry) => [entry._id, entry]));
+		return [
+			...payments.map((payment): CashPaid => {
+				const entry = entryOf.get(payment.purchaseEntryId);
+				return {
+					kind: 'supplierBill',
+					id: payment.purchaseEntryId,
+					number: papers.get(payment._id)?.number ?? entry?.number ?? '',
+					day: payment.paidOn,
+					paise: Math.round(payment.amountINR * 100),
+					payee: payeeOf(payment.supplierId, ''),
+					what: [entry?.number, entry?.billNumber].filter(Boolean).join(' · '),
+					expenseBillId: null,
+					answer: payment.cashOverLimit ?? null,
+				};
+			}),
+			...vouchers
+				.filter((voucher) => voucher.against.kind !== 'purchaseEntry')
+				.map((voucher): CashPaid => ({
+					kind: 'paymentVoucher',
+					id: voucher._id,
+					number: voucher.number,
+					day: voucher.date,
+					paise: Math.round(voucher.amountINR * 100),
+					payee: payeeOf(voucher.supplierId, voucher.payeeName),
+					what: [voucher.against.number, voucher.against.detail].filter(Boolean).join(' · '),
+					expenseBillId: voucher.against.kind === 'expenseBill' ? voucher.against.id : null,
+					answer: voucher.cashOverLimit ?? null,
+				})),
+			...petty.map((row): CashPaid => ({
+				kind: 'pettyExpense',
+				id: row.id,
+				number: row.number,
+				day: row.date,
+				paise: row.amountPaise,
+				payee: {
+					supplierId: null,
+					pan: panOf({ gstin: row.gst?.supplierGstin ?? null }) || null,
+					name: row.paidTo,
+				},
+				what: `${row.headName} · ${row.whatFor}`,
+				expenseBillId: null,
+				answer: row.cashOverLimit ?? null,
+			})),
+		];
 	}
 
 	async settings(): Promise<CashSettings | null> {

@@ -38,6 +38,7 @@ import {
 } from './law-packs';
 import { PARTNER_PAY, PARTNER_PAY_SET } from './partner-rules';
 import { BLOCKED_CREDIT, BLOCKED_CREDIT_SET } from './blocked-credit';
+import { CASH_EXCEPTIONS, CASH_EXCEPTIONS_SET } from './cash-exceptions';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
@@ -639,6 +640,21 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'2026-12-24',
 			),
 		]),
+		// What cash above the day's limit for one person may be paid under (audit A-70), as staff choose it.
+		template(
+			CASH_EXCEPTIONS_SET,
+			'taxRules',
+			'Cash payments above the limit that stay deductible',
+			{ all: true, kinds: [] },
+			[
+				version(
+					1,
+					CASH_EXCEPTIONS,
+					'Income-tax Rules 1962 rule 6DD and Income-tax Rules 2026 rule 26: the list, the words and the transporter limit are to be confirmed by the CA.',
+					'2026-12-24',
+				),
+			],
+		),
 		template('RS-YEARS', 'taxRules', 'Law years and dates', { all: true, kinds: [] }, [
 			version(
 				1,

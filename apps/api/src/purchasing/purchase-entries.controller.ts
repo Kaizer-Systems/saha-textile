@@ -318,6 +318,7 @@ export class PurchaseEntriesController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.entries.recordPayment(id, body, actorOf(principal), undefined, {
+			principal,
 			mayPostWhenClosed: mayPostWhenClosed(principal),
 		});
 	}

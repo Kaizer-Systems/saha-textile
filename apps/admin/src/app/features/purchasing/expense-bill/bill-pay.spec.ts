@@ -277,14 +277,14 @@ describe('paying an expense bill (EB2)', () => {
 			'',
 		]);
 		expect(page.banks().map((l) => l.id)).toEqual(['hdfc', 'sbi']);
-		expect(page.choosesBank()).toBe(true);
+		expect(page.choosesFrom()).toBe(true);
 		popup.view.detectChanges();
 		expect(modal('#eb_pay_from')).not.toBeNull();
 		expect(page.canConfirm()).toBe(false);
 		await enter(popup, modal('#eb_pay_from'), 'sbi');
 		expect(page.canConfirm()).toBe(true);
 		await enter(popup, modal('#eb_pay_mode'), 'cash');
-		expect([page.choosesBank(), modal('#eb_pay_from')]).toEqual([false, null]);
+		expect([page.choosesFrom(), modal('#eb_pay_from')]).toEqual([false, null]);
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
 		expect([chart.mock.calls.length, popups.length, page.mode()]).toEqual([1, 2, 'bank_transfer']);
@@ -295,7 +295,7 @@ describe('paying an expense bill (EB2)', () => {
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
 		const popup = popups[0] as Popup;
-		expect([page.choosesBank(), page.settles(), page.canConfirm()]).toEqual([false, true, true]);
+		expect([page.choosesFrom(), page.settles(), page.canConfirm()]).toEqual([false, true, true]);
 		await enter(popup, modal('#eb_pay_amount'), '20,000');
 		expect([page.amountValue(), page.settles(), page.canConfirm()]).toEqual([20_000, false, true]);
 		expect(document.querySelector('.ebp-test-modal')?.textContent).toContain('eb_pay_part');
@@ -332,6 +332,8 @@ describe('paying an expense bill (EB2)', () => {
 			paidFromLedgerId: 'hdfc',
 			version: 3,
 			tds: null,
+			cashOverLimit: null,
+			bookOn: null,
 		});
 		expect(popup.close).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('eb_paid_done');

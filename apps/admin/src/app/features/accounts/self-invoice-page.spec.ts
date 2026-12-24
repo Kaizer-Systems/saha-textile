@@ -174,7 +174,7 @@ describe('an issued self-invoice (D3)', () => {
 		await page.openPay('pay' as never);
 		await page.openPay('pay' as never);
 		expect([opened, chart.mock.calls.length, page.amount()]).toEqual([['pay', 'pay'], 1, '60000']);
-		expect([page.choosesBank(), page.canConfirm(), page.settles()]).toEqual([true, false, true]);
+		expect([page.choosesFrom(), page.canConfirm(), page.settles()]).toEqual([true, false, true]);
 		page.paidFrom.set('led_1');
 		page.reference.set(' NEFT 7712 ');
 		expect(page.canConfirm()).toBe(true);
@@ -187,12 +187,14 @@ describe('an issued self-invoice (D3)', () => {
 			paidFromLedgerId: 'led_1',
 			version: 1,
 			tds: null,
+			cashOverLimit: null,
+			bookOn: null,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith(expect.stringContaining('si_paid_done'));
 		page.mode.set('cash');
 		page.reference.set('');
 		page.amount.set('100');
-		expect([page.choosesBank(), page.settles(), page.canConfirm()]).toEqual([false, false, true]);
+		expect([page.choosesFrom(), page.settles(), page.canConfirm()]).toEqual([false, false, true]);
 		await page.pay(page.invoice.data() as never);
 		expect(gateway.pay).toHaveBeenLastCalledWith(
 			'si_1',

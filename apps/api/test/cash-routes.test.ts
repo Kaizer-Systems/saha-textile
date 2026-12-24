@@ -38,6 +38,7 @@ describe('cash routes', () => {
 			service(['check', 'list', 'pay', 'refillPreview', 'refill']) as never,
 			service(['list', 'create', 'get', 'decide']) as never,
 			service(['receive']) as never,
+			service(['choices']) as never,
 		);
 		const body = { any: true } as never;
 		expect(await controller.settings()).toBe('settingsView');
@@ -55,6 +56,7 @@ describe('cash routes', () => {
 		expect(await controller.releaseSuspense()).toEqual({ released: 2 });
 		await controller.checkPetty({ boxId: 'box_1', paidTo: 'x', amountPaise: 5 }, principal);
 		await controller.listPetty(body, principal);
+		await controller.overLimit(body);
 		await controller.pay(body, principal);
 		await controller.refillPreview('box_1', principal);
 		await controller.refill('box_1', body, principal);
@@ -65,8 +67,9 @@ describe('cash routes', () => {
 		expect(calls.find(([name]) => name === 'saveSettings')?.[1]).toEqual([body, 'adm_meera']);
 		expect(calls.filter(([name]) => name === 'saveSettings')[1]?.[1]).toEqual([body, null]);
 		expect(calls.find(([name]) => name === 'today')?.[1]).toEqual(['box_1', principal]);
-		expect(calls.find(([name]) => name === 'check')?.[1]).toEqual(['box_1', 'x', 5, principal]);
-		expect(calls).toHaveLength(22);
+		expect(calls.find(([name]) => name === 'check')?.[1]).toEqual(['box_1', 'x', 5, principal, undefined, {}]);
+		expect(calls.filter(([name]) => name === 'choices')[1]?.[1]).toEqual([body]);
+		expect(calls).toHaveLength(23);
 	});
 
 	it('guards settings, counting, managing and claims with their own permissions', () => {

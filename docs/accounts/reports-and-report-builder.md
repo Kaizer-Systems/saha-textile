@@ -4,7 +4,7 @@ description: The reports library on Accounts › Reports, the report builder wit
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-24'
-search_keywords: reports library report builder custom report dataset source ledger lines invoice lines invoices credit notes margin payments audit trail columns filters conditions all any none group by totals sort sum count average distinct date groups pivot columns shelf save as template saved report folder share roles moving period preview export trial balance cash flow ratios outstanding ageing debtors creditors audit report chips stock verification CARO customer money we hold
+search_keywords: reports library report builder custom report dataset source ledger lines invoice lines invoices credit notes margin payments audit trail columns filters conditions all any none group by totals sort sum count average distinct date groups pivot columns shelf save as template saved report folder share roles moving period preview export trial balance cash flow ratios outstanding ageing debtors creditors audit report chips stock verification CARO customer money we hold cash paid above the limit not deductible 40A(3)
 source_of_truth:
     - packages/contracts/src/reports.ts
     - packages/core-domain/src/reports/report-engine.ts
@@ -19,6 +19,7 @@ source_of_truth:
     - apps/api/src/reports/statements.controller.ts
     - apps/api/src/reports/books-export.ts
     - apps/api/src/reports/caro-stock.ts
+    - apps/api/src/reports/cash-paid-over-limit.ts
     - apps/api/src/insights/insights-report-sources.ts
     - apps/admin/src/app/features/accounts/reports
 ---
@@ -60,6 +61,7 @@ Accounts › **Reports** (`/accounts/reports`) opens for anyone with `accounts.i
 | Sales                    | Sales by anything (builder)                                       | `/accounts/reports/new?data=invoices`               | [The report builder](#the-report-builder)                 |
 | Fixed assets and payroll | Asset register, Depreciation                                      | `/accounts/assets`, `/accounts/assets/depreciation` | [Fixed assets](./fixed-assets.md)                         |
 | Cash                     | Cash sheets, Differences, Petty expenses, Counter summary         | `/cash/…`                                           | [Cash](./cash.md), [Counter](./counter.md)                |
+|                          | Cash paid above the limit                                         | `/accounts/reports/cash-paid-over-limit`            | [Cash paid above the limit](#cash-paid-above-the-limit)   |
 
 The audit report is listed only for people who hold `accounts.lock`, so nobody is offered a link that answers No access.
 
@@ -283,6 +285,16 @@ Accounts › Reports › **Statutory dues** (`/accounts/reports/statutory-dues`)
 
 Accounts › Reports › **Form 3CD quantities (clause 35)** (`/accounts/reports/form-3cd-quantities`) shows the quantities of goods traded in a books year, item by item: opening, opening stock loaded, purchases, purchase returns, sales, sales returns, shortage, excess, other and closing, in pieces or metres. The line above the table says whether a tax audit applies on the year's turnover, with the turnover and the limits in force from `RS-LIMITS`, and whether the turnover is the one confirmed on Settings › Company or the books' sales. The year is one of the books years Close the year offers. Below desktop width each item is a card.
 
+## Cash paid above the limit
+
+Accounts › Reports › **Cash paid above the limit** (`/accounts/reports/cash-paid-over-limit`) lists, for a books year, every person paid more cash in a day than the income-tax limit in force that day, for the CA. Each row gives the day, the person with their PAN, the day's cash and that day's limit, and every payment of the day with a link to it, what it was (the exception chosen, or not deductible), and who answered and when. The line above the table adds up what is not deductible, what is under an exception and what has no answer.
+
+- A payment made within the limit before another passed it shows as **not answered**: the law looks at the whole day.
+- A payment on a bill that bought a fixed asset is marked: for income tax the amount is left out of the asset's cost.
+- The rows are read from the payments themselves (`cashDaysOver`), so a payment that is reversed or cancelled leaves the list.
+
+[Cash paid to one person](./cash.md#cash-paid-to-one-person) says which payments are added up and how the answer is asked.
+
 ## Exports
 
 | What                                    | Where                                    | Formats                                                         |
@@ -294,23 +306,24 @@ Accounts › Reports › **Form 3CD quantities (clause 35)** (`/accounts/reports
 
 ## API
 
-| Method | Path                                                | Permission       | Does                                                               |
-| ------ | --------------------------------------------------- | ---------------- | ------------------------------------------------------------------ |
-| GET    | `/admin/accounts/reports/catalogue`                 | `accounts.index` | Every source and its fields                                        |
-| POST   | `/admin/accounts/reports/run`                       | `accounts.index` | A report's table for a period (`ReportRun`; `preview` for 50 rows) |
-| GET    | `/admin/accounts/reports/saved`                     | `accounts.index` | Saved reports this person may open                                 |
-| GET    | `/admin/accounts/reports/saved/:id`                 | `accounts.index` | One saved report                                                   |
-| POST   | `/admin/accounts/reports/saved`                     | `accounts.index` | Save a report as a template                                        |
-| PUT    | `/admin/accounts/reports/saved/:id`                 | `accounts.index` | Change a saved report (its maker only)                             |
-| DELETE | `/admin/accounts/reports/saved/:id`                 | `accounts.index` | Delete a saved report (its maker only)                             |
-| GET    | `/admin/accounts/reports/ageing/:side`              | `accounts.index` | Outstanding with ageing; `asAt` optional                           |
-| GET    | `/admin/accounts/reports/audit`                     | `accounts.lock`  | The audit report: `from`, `to`, `chip`, `q`, `page`, `pageSize`    |
-| GET    | `/admin/accounts/reports/cash-flow`                 | `accounts.index` | Cash flow for `from`–`to`                                          |
-| GET    | `/admin/accounts/reports/ratios`                    | `accounts.index` | Ratios for `from`–`to`                                             |
-| GET    | `/admin/accounts/reports/caro-stock`                | `accounts.index` | Stock verification for a period and location                       |
-| GET    | `/admin/accounts/reports/customer-money`            | `accounts.index` | Customer money held today                                          |
-| GET    | `/admin/accounts/reports/form-3cd-quantities?year=` | `accounts.index` | Quantities of goods traded in a year, for the tax audit form       |
-| GET    | `/admin/accounts/trial-balance?on=&locationId=`     | `accounts.index` | The trial balance as at a day                                      |
+| Method | Path                                                 | Permission       | Does                                                               |
+| ------ | ---------------------------------------------------- | ---------------- | ------------------------------------------------------------------ |
+| GET    | `/admin/accounts/reports/catalogue`                  | `accounts.index` | Every source and its fields                                        |
+| POST   | `/admin/accounts/reports/run`                        | `accounts.index` | A report's table for a period (`ReportRun`; `preview` for 50 rows) |
+| GET    | `/admin/accounts/reports/saved`                      | `accounts.index` | Saved reports this person may open                                 |
+| GET    | `/admin/accounts/reports/saved/:id`                  | `accounts.index` | One saved report                                                   |
+| POST   | `/admin/accounts/reports/saved`                      | `accounts.index` | Save a report as a template                                        |
+| PUT    | `/admin/accounts/reports/saved/:id`                  | `accounts.index` | Change a saved report (its maker only)                             |
+| DELETE | `/admin/accounts/reports/saved/:id`                  | `accounts.index` | Delete a saved report (its maker only)                             |
+| GET    | `/admin/accounts/reports/ageing/:side`               | `accounts.index` | Outstanding with ageing; `asAt` optional                           |
+| GET    | `/admin/accounts/reports/audit`                      | `accounts.lock`  | The audit report: `from`, `to`, `chip`, `q`, `page`, `pageSize`    |
+| GET    | `/admin/accounts/reports/cash-flow`                  | `accounts.index` | Cash flow for `from`–`to`                                          |
+| GET    | `/admin/accounts/reports/ratios`                     | `accounts.index` | Ratios for `from`–`to`                                             |
+| GET    | `/admin/accounts/reports/caro-stock`                 | `accounts.index` | Stock verification for a period and location                       |
+| GET    | `/admin/accounts/reports/customer-money`             | `accounts.index` | Customer money held today                                          |
+| GET    | `/admin/accounts/reports/form-3cd-quantities?year=`  | `accounts.index` | Quantities of goods traded in a year, for the tax audit form       |
+| GET    | `/admin/accounts/reports/cash-paid-over-limit?year=` | `accounts.index` | Cash paid to one person above the day's limit in a year            |
+| GET    | `/admin/accounts/trial-balance?on=&locationId=`      | `accounts.index` | The trial balance as at a day                                      |
 
 Every route here gives figures of the whole company and opens only for people who have every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
 

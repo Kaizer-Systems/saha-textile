@@ -10,21 +10,25 @@ import {
 	MongoCashRepository,
 	MongoGeneralLedgerRepository,
 	MongoOrderPaymentRepository,
+	MongoSupplierPaymentRepository,
 	MongoTransactionManager,
 	OrderModel,
 	PaymentModel,
 	PettyExpenseModel,
+	SupplierModel,
+	SupplierPaymentModel,
 	buildMongoConfig,
 	connectMongo,
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { CashBox, CashMoveRequest, JournalVoucher, OrderPayment } from '@saha-textile/contracts';
-import type { TransactionContext } from '@saha-textile/core-domain';
+import { CashBox, CashMoveRequest, JournalVoucher, OrderPayment, SupplierPayment } from '@saha-textile/contracts';
+import { CASH_EXCEPTIONS, entriesInForce, type TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CashMovesService } from '../src/cash/cash-moves.service';
+import { CashPayments } from '../src/cash/cash-payments';
 import { CashReceiptLimit } from '../src/cash/cash-receipt-limit';
 import { CashService } from '../src/cash/cash.service';
 import { PettyService } from '../src/cash/petty.service';
@@ -41,7 +45,8 @@ import { cashChart } from './cash-memory';
  * - one deposit approved twice (a double press): one voucher, the other told it was answered;
  * - two refunds out of one till that together pass what it holds: one is posted;
  * - two bills paid out of Cash, a ledger with no box, that together pass what it holds: one is posted;
- * - two petty payments to one person, from two boxes, that together pass the day's limit: one is paid;
+ * - two petty payments to one person, from two boxes, that together pass the day's limit: one is paid, the other asked
+ *   about; so are a petty payment and a supplier's bill paid to them at once;
  * - two tills taking cash from one buyer that together reach the income-tax limit: one takes it.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_cash_once_test -- pnpm --filter @saha-textile/api exec vitest run test/cash-once-replica-set.test.ts
@@ -100,6 +105,9 @@ interface Posting {
 	/** The document's own day, when the books took its entry on a later one. */
 	ownDate?: string;
 }
+
+/** The person paid, as a supplier; petty cash knows them by the name typed. */
+const RIDER = { id: 'sup_rider', legalName: 'Bike Courier Rider', gstin: null, pan: 'ABCPR1234K' };
 
 type Listener = Parameters<LedgerService['onPosted']>[0];
 const CASH = 'led_cash';
@@ -164,6 +172,8 @@ function copy() {
 	const templates = {
 		limitOn: async (key: string) => (key === 'cash_receipt_one_person' ? 200_000 : 10_000),
 		ruleSetEntries: async () => [],
+		rulesOn: async (setCode: string, day: string) =>
+			entriesInForce(CASH_EXCEPTIONS.entries, day).map((entry) => ({ entry, ref: { setCode, version: 1 } })),
 	};
 	const cash = new CashService(
 		repo,
@@ -184,6 +194,13 @@ function copy() {
 	);
 	cash.onModuleInit();
 	const moves = new CashMovesService(store, repo, places as never, tx, cash, books as never, log as never);
+	const payments = new CashPayments(
+		repo,
+		{ findById: async () => RIDER } as never,
+		templates as never,
+		books as never,
+		cash,
+	);
 	const petty = new PettyService(
 		repo,
 		tx,
@@ -201,8 +218,9 @@ function copy() {
 			hold: async () => undefined,
 			rethrow: () => (error: unknown) => Promise.reject(error),
 		} as never,
+		payments,
 	);
-	return { tx, repo, store, books, moves, petty, limit: new CashReceiptLimit(repo, templates as never) };
+	return { tx, repo, store, books, moves, petty, payments, limit: new CashReceiptLimit(repo, templates as never) };
 }
 
 const code = (error: unknown): string => {
@@ -275,6 +293,8 @@ describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the 
 				PaymentModel,
 				PettyExpenseModel,
 				OrderModel,
+				SupplierModel,
+				SupplierPaymentModel,
 			].map(async (model) => {
 				await model.createCollection();
 				await model.createIndexes();
@@ -295,6 +315,8 @@ describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the 
 				PaymentModel,
 				PettyExpenseModel,
 				OrderModel,
+				SupplierModel,
+				SupplierPaymentModel,
 			].map((model) => model.collection.deleteMany({})),
 		);
 		await first.repo.saveBox(TILL);
@@ -396,7 +418,8 @@ describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the 
 		expect(await balance(CASH)).toBe(100_000);
 	});
 
-	it('pays one of two petty payments to one person that together pass the day’s limit, from two boxes', async () => {
+	/** Both boxes with ₹20,000 and their sheet open. */
+	const openBoxes = async () => {
 		await cashIn(TILL, 2_000_000);
 		await cashIn(SECOND, 2_000_000);
 		for (const [id, of] of [
@@ -424,24 +447,98 @@ describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the 
 				version: 0,
 				updatedAt: NOW.toISOString(),
 			});
-		const { won, lost } = await race(2, (index) =>
-			copy().petty.pay(
-				{
-					boxId: index ? SECOND.id : TILL.id,
-					headLedgerId: 'led_conv',
-					amountPaise: 600_000,
-					// The same person, typed two ways.
-					paidTo: index ? 'bike  courier rider' : 'Bike Courier Rider',
-					whatFor: 'Deliveries',
-					billMediaId: 'med_bill',
-					gst: null,
-				},
-				manager,
-				NOW,
-			),
+	};
+	const petty = (index: number, more: { cashOverLimit?: string; amountPaise?: number } = {}) =>
+		copy().petty.pay(
+			{
+				boxId: index ? SECOND.id : TILL.id,
+				headLedgerId: 'led_conv',
+				amountPaise: 600_000,
+				// The same person, typed two ways.
+				paidTo: index ? 'bike  courier rider' : 'Bike Courier Rider',
+				whatFor: 'Deliveries',
+				billMediaId: 'med_bill',
+				gst: null,
+				...more,
+			},
+			manager,
+			NOW,
 		);
-		expect([won, lost]).toEqual([1, ['cash_limit_exceeded']]);
-		expect(await first.repo.pettyPaidOn(TODAY, 'Bike courier rider')).toBe(600_000);
+	/** A bill of the same person paid in cash, as the pay steps do it: judged first, then saved, in one transaction. */
+	const bill = (id: string, amountINR: number, pick: string | null = null) => {
+		const mine = copy();
+		return mine.tx.withTransaction(async (context) => {
+			const cashOverLimit = await mine.payments.answerFor(
+				{
+					day: TODAY,
+					to: { supplierId: RIDER.id, name: 'As typed on the bill' },
+					cashINR: amountINR,
+					pick,
+					by: 'adm_meera',
+					at: NOW.toISOString(),
+				},
+				context,
+			);
+			await new MongoSupplierPaymentRepository().save(
+				SupplierPayment.parse({
+					id,
+					supplierId: RIDER.id,
+					purchaseEntryId: 'pe_1',
+					amountINR,
+					paidOn: TODAY,
+					mode: 'cash',
+					reference: null,
+					proofAssetId: null,
+					createdBy: 'adm_meera',
+					createdAt: NOW.toISOString(),
+					reversedAt: null,
+					reversedBy: null,
+					reverseReason: null,
+					cashOverLimit,
+				}),
+				context,
+			);
+			return cashOverLimit;
+		});
+	};
+
+	it('pays one of two petty payments to one person that together pass the day’s limit, from two boxes', async () => {
+		await openBoxes();
+		const { won, lost } = await race(2, (index) => petty(index));
+		expect([won, lost]).toEqual([1, ['cash_payment_over_limit']]);
+		const paid = await first.repo.cashPaid(TODAY, TODAY);
+		expect(paid.map((row) => [row.paise, row.answer])).toEqual([[600_000, null]]);
+	});
+
+	it('asks about one of a bill and a petty payment to one person at once, and keeps the answer given', async () => {
+		await openBoxes();
+		await SupplierModel.collection.insertOne({
+			_id: RIDER.id as never,
+			legalName: RIDER.legalName,
+			pan: RIDER.pan,
+		});
+		const { won, lost } = await race(2, (index) => (index ? petty(0) : bill('pay_1', 6_000)));
+		expect([won, lost]).toEqual([1, ['cash_payment_over_limit']]);
+		// Sent again with the answer: kept with the limit, what was paid before it, who and when.
+		await expect(bill('pay_2', 5_000, 'not_deductible')).resolves.toEqual({
+			exception: null,
+			limitINR: 10_000,
+			paidBeforeINR: 6_000,
+			at: NOW.toISOString(),
+			by: 'adm_meera',
+		});
+		await expect(petty(1, { cashOverLimit: 'cottage_producer', amountPaise: 550_000 })).resolves.toMatchObject({
+			cashOverLimit: {
+				exception: { key: 'cottage_producer', ruleSet: 'RS-CASH-EXCEPTIONS' },
+				paidBeforeINR: 11_000,
+			},
+		});
+		// An exception with a limit of its own is not offered above it, and an unknown one never.
+		await expect(bill('pay_3', 19_000, 'goods_transporter')).rejects.toMatchObject({
+			response: { message: 'cash_exception_not_offered' },
+		});
+		const paid = await first.repo.cashPaid(TODAY, TODAY);
+		expect(paid.reduce((sum, row) => sum + row.paise, 0)).toBe(1_650_000);
 	});
 
 	it('takes one of two cash sales to one buyer that together reach the income-tax limit, from two tills', async () => {

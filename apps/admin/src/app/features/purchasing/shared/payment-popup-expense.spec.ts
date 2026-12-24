@@ -102,12 +102,12 @@ const enter = async (redraw: () => Promise<void>, box: Element | null, value: st
 };
 
 describe('paying an expense bill from the payment pop-up (EB2)', () => {
-	it('reads the banks only when an expense bill is among the bills, and asks which bank when there are several', async () => {
+	it('reads what it can be paid from, and asks which bank on an expense bill when there are several', async () => {
 		const entries = setup();
 		entries.popup.start([ENTRY]);
 		await entries.redraw();
-		expect(entries.chart).not.toHaveBeenCalled();
-		expect([entries.popup.isExpenseBill(), entries.popup.choosesBank()]).toEqual([false, false]);
+		expect(entries.chart).toHaveBeenCalledTimes(1);
+		expect([entries.popup.isExpenseBill(), entries.popup.choosesFrom()]).toEqual([false, false]);
 		expect(el(entries.fixture, '#payment_paid_from')).toBeNull();
 		expect(entries.fixture.nativeElement.textContent).toContain('payment_proof');
 
@@ -115,7 +115,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		popup.start([ENTRY, EXPENSE], 'eb_1');
 		await redraw();
 		expect(chart).toHaveBeenCalledTimes(1);
-		expect([popup.isExpenseBill(), popup.choosesBank(), popup.amount()]).toEqual([true, true, '50000']);
+		expect([popup.isExpenseBill(), popup.choosesFrom(), popup.amount()]).toEqual([true, true, '50000']);
 		expect(
 			[...(el<HTMLSelectElement>(fixture, '#payment_paid_from')?.options ?? [])].map((o) => o.value),
 		).toContain('sbi');
@@ -124,7 +124,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		await enter(redraw, el(fixture, '#payment_paid_from'), 'sbi');
 		expect(popup.canSave()).toBe(true);
 		await enter(redraw, el(fixture, '#payment_mode'), 'cash');
-		expect([popup.choosesBank(), el(fixture, '#payment_paid_from')]).toEqual([false, null]);
+		expect([popup.choosesFrom(), el(fixture, '#payment_paid_from')]).toEqual([false, null]);
 	});
 
 	it('pays an expense bill through its own route with the bank picked and its version, and closes with the bill', async () => {
@@ -145,6 +145,8 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 			paidFromLedgerId: 'hdfc',
 			version: 4,
 			tds: null,
+			cashOverLimit: null,
+			bookOn: null,
 		});
 		expect(close).toHaveBeenCalledWith({ id: 'eb_1', paidINR: 59_000 });
 	});
@@ -153,7 +155,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		const one = setup({ chart: vi.fn(() => of(chartWith(['hdfc']))) });
 		one.popup.start([EXPENSE]);
 		await one.redraw();
-		expect(one.popup.choosesBank()).toBe(false);
+		expect(one.popup.choosesFrom()).toBe(false);
 		await one.popup.save();
 		expect(one.pay).toHaveBeenCalledWith(
 			'eb_1',

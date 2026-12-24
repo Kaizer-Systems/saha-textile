@@ -4,6 +4,7 @@ import {
 	CashCountWrite,
 	CashMoveReceiveWrite,
 	CashMoveWrite,
+	CashOverLimitChoicesQuery,
 	CashSettingsWrite,
 	CashSettleWrite,
 	CashSheetListQuery,
@@ -24,6 +25,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CashMovesService } from './cash-moves.service';
+import { CashPayments } from './cash-payments';
 import { CashService } from './cash.service';
 import { ClaimsService } from './claims.service';
 import { PettyService } from './petty.service';
@@ -42,6 +44,7 @@ export class CashController {
 		private readonly petty: PettyService,
 		private readonly claims: ClaimsService,
 		private readonly moves: CashMovesService,
+		private readonly payments: CashPayments,
 	) {}
 
 	@NotPlaceBound(
@@ -195,6 +198,18 @@ export class CashController {
 	@ApiOperation({ operationId: 'releaseCashSuspense', summary: 'Let unexplained excess go to other income when due' })
 	async releaseSuspense() {
 		return { released: await this.cash.releaseSuspense() };
+	}
+
+	@NotPlaceBound('the income-tax limit on cash to one person and its exceptions are rule data, the same everywhere')
+	@Get('over-limit')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions(['cash.count', 'purchase.payment', 'accounts.post'])
+	@ApiOperation({
+		operationId: 'cashOverLimitChoices',
+		summary: 'What a payment in cash above the day’s limit for one person may be answered with',
+	})
+	overLimit(@Query(new ZodValidationPipe(CashOverLimitChoicesQuery)) query: CashOverLimitChoicesQuery) {
+		return this.payments.choices(query);
 	}
 
 	@WithinReach('act')

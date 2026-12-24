@@ -12,7 +12,8 @@ import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
-import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -52,7 +53,9 @@ export function parseRupees(text: string): number | null {
  * page (s03), where a bill picker is shown first. Part payments are fine; the entry reads Part
  * paid until the rest is in. No bank account numbers are asked for or kept. Every payment gets its own payment
  * voucher (accounts brief D4, decision D5). An expense bill is paid the way its own page pays it: no proof file, and
- * "Paid from" when a transfer could come from more than one bank.
+ * "Paid from" when a transfer could come from more than one bank. Cash asks "Paid from" on both kinds when the books
+ * hold more than one cash (a store's cash box, or Cash), and above the day's limit for one person it asks which
+ * exception applies, or that it is paid anyway (audit A-70).
  */
 @Component({
 	selector: 'app-payment-popup',
@@ -77,14 +80,21 @@ export class PaymentPopup {
 	readonly proof = signal<FmPicked | null>(null);
 	readonly paidFrom = signal('');
 	readonly banks = signal<Ledger[]>([]);
+	readonly cash = signal<Ledger[]>([]);
 	readonly error = signal<string | null>(null);
 	readonly saving = signal(false);
 	readonly modes = PAYMENT_MODES;
 	readonly today = istDay(new Date());
 
 	readonly isExpenseBill = computed(() => this.bill()?.expenseBillVersion !== undefined);
-	/** "Paid from" shows only for an expense bill, when a transfer could come from more than one bank. */
-	readonly choosesBank = computed(() => this.isExpenseBill() && this.mode() !== 'cash' && this.banks().length > 1);
+	/** Where it can be paid from: the cash ledgers for cash; the banks for an expense bill's other ways. */
+	readonly payFrom = computed(() =>
+		this.mode() === 'cash' ? this.cash() : this.isExpenseBill() ? this.banks() : [],
+	);
+	/** "Paid from" shows only when it could come from more than one of them. */
+	readonly choosesFrom = computed(() => this.payFrom().length > 1);
+	/** The ledger picked, when it is one this way of paying can come from. */
+	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	/** Brief 26 B2: the TDS deducted with this payment; the bill is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
@@ -114,13 +124,15 @@ export class PaymentPopup {
 	start(bills: readonly PayableBill[], billId: string | null = null): void {
 		this.bills.set(bills);
 		this.choose(billId ?? bills[0]?.id ?? '');
-		if (bills.some((bill) => bill.expenseBillVersion !== undefined)) void this.loadBanks();
+		void this.loadPayFrom();
 	}
 
-	/** The bank ledgers an expense bill can be paid from; without them the API picks the only bank, or says to choose. */
-	private async loadBanks(): Promise<void> {
+	/** The banks and the cash it can be paid from; without them the API picks the only bank, or says to choose. */
+	private async loadPayFrom(): Promise<void> {
 		try {
-			this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
+			const chart = await firstValueFrom(this.ledgers.chart());
+			this.banks.set(bankLedgers(chart));
+			this.cash.set(cashLedgers(chart));
 		} catch {
 			// The chart failed to load; paying still works when the books have one bank, and the API says so otherwise.
 		}
@@ -145,7 +157,7 @@ export class PaymentPopup {
 			this.amountValue() !== null &&
 			!this.amountProblem() &&
 			!!this.paidOn() &&
-			(!this.choosesBank() || !!this.paidFrom())
+			(!this.choosesFrom() || !!this.from())
 		);
 	}
 
@@ -179,17 +191,20 @@ export class PaymentPopup {
 			mode: this.mode(),
 			reference: this.reference().trim() || null,
 			tds: tdsWriteOf(this.tds()),
+			paidFromLedgerId: this.choosesFrom() ? this.from() : null,
 		};
 		const version = bill.expenseBillVersion;
 		try {
 			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it
-			// on <day>?", saying why); it keeps its own day, only its entry in the books takes the day accepted.
-			const paid = await sendOrBookOn(this.modals, async (bookOn) => {
+			// on <day>?", saying why); it keeps its own day, only its entry in the books takes the day accepted. Cash above
+			// the day's limit for one person is asked about first (audit A-70).
+			const send = askingOverLimit(this.modals, async (cashOverLimit, bookOn: string | null) => {
 				if (version === undefined) {
 					const { entry } = await firstValueFrom(
 						this.vouchers.payPurchaseEntry(bill.id, {
 							...write,
 							proofAssetId: this.proof()?.assetId ?? null,
+							cashOverLimit,
 							bookOn,
 						}),
 					);
@@ -198,13 +213,14 @@ export class PaymentPopup {
 				const { bill: settled } = await firstValueFrom(
 					this.expenseBills.pay(bill.id, {
 						...write,
-						paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
 						version,
+						cashOverLimit,
 						bookOn,
 					}),
 				);
 				return settled;
 			});
+			const paid = await sendOrBookOn(this.modals, send);
 			this.modal.close(paid);
 		} catch (error) {
 			if (error instanceof BookOnDeclined) {

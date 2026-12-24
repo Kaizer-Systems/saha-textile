@@ -274,14 +274,14 @@
 			<ul class="list-unstyled small mb-0">
 				<li class="d-flex align-items-start border-bottom gap-2 py-2">
 					<i
-						[class]="c.withinLimit ? 'ri-checkbox-circle-line text-success' : 'ri-close-circle-line text-danger'"
+						[class]="c.withinLimit ? 'ri-checkbox-circle-line text-success' : 'ri-error-warning-line text-warning'"
 					></i>
 					<div class="flex-grow-1">
 						<b>
 							{{ 'cash_check_limit' | transloco: { limit: c.limitPaise === null ? '—' : inr(c.limitPaise)
 							} }}
 						</b>
-						<span class="d-block text-muted">{{ 'cash_check_limit_body' | transloco }}</span>
+						<span class="d-block text-muted">{{ 'cash_check_limit_asks' | transloco }}</span>
 					</div>
 					<span class="text-nowrap">
 						{{ 'cash_check_today' | transloco: { amount: inr(c.paidTodayPaise + (paise() ?? 0)) } }}

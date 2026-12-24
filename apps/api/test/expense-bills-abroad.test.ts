@@ -2,6 +2,7 @@ import { ExpenseBill as ExpenseBillSchema, type ExpenseBill, type ExpenseBillWri
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { payingCash } from './cash-memory';
 
 /**
  * Brief 26 revision 10, H2: DigitalOcean's US$ 48.00 bill at ₹ 84.20. A supplier outside India bills in its own
@@ -79,26 +80,28 @@ function build(options: { selfInvoices?: boolean; stored?: ExpenseBill; invoice?
 		get: vi.fn(async () => options.invoice ?? null),
 		save: vi.fn(async (next: unknown) => next),
 	};
-	const service = new ExpenseBillsService(
-		bills as never,
-		{ findById: async (id: string) => (options.suppliers === false ? null : (SUPPLIERS[id] ?? null)) } as never,
-		{ list: async () => LOCATIONS } as never,
-		{ listRegistrations: async () => REGISTRATIONS } as never,
-		ledger as never,
-		numbers as never,
-		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({ tx: 1 }) } as never,
-		{ insert: vi.fn(), forDocument: vi.fn() } as never,
-		{ append: vi.fn() } as never,
-		null,
-		options.selfInvoices === false ? null : (selfInvoices as never),
-		options.selfInvoices === false
-			? null
-			: ({
-					listAll: async () => [
-						{ code: 'INR', rateFromINR: 1 },
-						{ code: 'USD', rateFromINR: 0.011876 },
-					],
-				} as never),
+	const service = payingCash(
+		new ExpenseBillsService(
+			bills as never,
+			{ findById: async (id: string) => (options.suppliers === false ? null : (SUPPLIERS[id] ?? null)) } as never,
+			{ list: async () => LOCATIONS } as never,
+			{ listRegistrations: async () => REGISTRATIONS } as never,
+			ledger as never,
+			numbers as never,
+			{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({ tx: 1 }) } as never,
+			{ insert: vi.fn(), forDocument: vi.fn() } as never,
+			{ append: vi.fn() } as never,
+			null,
+			options.selfInvoices === false ? null : (selfInvoices as never),
+			options.selfInvoices === false
+				? null
+				: ({
+						listAll: async () => [
+							{ code: 'INR', rateFromINR: 1 },
+							{ code: 'USD', rateFromINR: 0.011876 },
+						],
+					} as never),
+		),
 	);
 	return { service, bills, ledger, numbers, selfInvoices };
 }

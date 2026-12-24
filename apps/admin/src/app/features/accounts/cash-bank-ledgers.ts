@@ -5,6 +5,7 @@ import type { ChartOfAccounts, Ledger } from '@saha-textile/contracts';
 
 const CASH_OR_BANK = ['cash_in_hand', 'bank_accounts', 'bank_od'];
 const BANK = ['bank_accounts', 'bank_od'];
+const CASH = ['cash_in_hand'];
 
 /** Active ledgers whose group, or a group above it, has one of these system keys. */
 function ledgersUnder(chart: ChartOfAccounts | undefined, keys: readonly string[]): Ledger[] {
@@ -26,6 +27,11 @@ export function cashAndBankLedgers(chart: ChartOfAccounts | undefined): Ledger[]
 /** A bank transfer, UPI or cheque is paid from one of these (D3's "Paid from" when the books have several). */
 export function bankLedgers(chart: ChartOfAccounts | undefined): Ledger[] {
 	return ledgersUnder(chart, BANK);
+}
+
+/** Cash is paid from one of these: the Cash ledger and each store's cash box ("Paid from" when the books have several). */
+export function cashLedgers(chart: ChartOfAccounts | undefined): Ledger[] {
+	return ledgersUnder(chart, CASH);
 }
 
 /**

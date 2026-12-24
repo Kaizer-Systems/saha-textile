@@ -709,3 +709,50 @@ export const Clause35Report = z.object({
 	),
 });
 export type Clause35Report = z.infer<typeof Clause35Report>;
+
+/**
+ * Cash paid above the day's limit in a financial year (audit A-70), for the tax computation and Form 3CD clause 21(d):
+ * each person paid more cash in a day than the limit of that day, with every payment of theirs that day.
+ */
+export const CashPaidOverLimitQuery = Clause35Query;
+export type CashPaidOverLimitQuery = z.infer<typeof CashPaidOverLimitQuery>;
+
+/**
+ * How a payment stands: one of the exceptions, paid anyway and not deductible, or not answered: a payment within the
+ * limit by itself that a later one carried over it, or one recorded before the question was asked.
+ */
+export const CashPaidAnswer = z.enum(['exception', 'not_deductible', 'not_answered']);
+export type CashPaidAnswer = z.infer<typeof CashPaidAnswer>;
+
+export const CashPaidOverLimitReport = z.object({
+	year: z.string(),
+	from: IsoDate,
+	to: IsoDate,
+	rows: z.array(
+		z.object({
+			day: IsoDate,
+			payee: z.string(),
+			pan: z.string().nullable(),
+			limitINR: z.number(),
+			paidINR: z.number(),
+			payments: z.array(
+				z.object({
+					kind: z.enum(['supplierBill', 'paymentVoucher', 'pettyExpense']),
+					id: Id,
+					number: z.string(),
+					/** What it paid for: the bill, or the petty expense's own words. */
+					what: z.string(),
+					amountINR: z.number(),
+					/** It paid for a fixed asset: the CA leaves the amount out of the asset's cost for depreciation. */
+					asset: z.boolean(),
+					answer: CashPaidAnswer,
+					exception: z.string().nullable(),
+					answeredBy: z.string().nullable(),
+					answeredAt: z.string().nullable(),
+				}),
+			),
+		}),
+	),
+	totals: z.object({ exceptionINR: z.number(), notDeductibleINR: z.number(), notAnsweredINR: z.number() }),
+});
+export type CashPaidOverLimitReport = z.infer<typeof CashPaidOverLimitReport>;

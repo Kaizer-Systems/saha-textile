@@ -79,7 +79,14 @@
 					<span class="text-muted d-block">{{ 'rf_can_cancel' | transloco }}</span>
 					<b>{{ 'pv_never_edited' | transloco }}</b>
 				</div>
-				@if (v.cancelReason) {
+				@if (v.cashOverLimit; as over) {
+				<div class="col-md-6">
+					<span class="text-muted d-block">
+						{{ 'cash_over_limit_on' | transloco: { limit: inr(over.limitINR) } }}
+					</span>
+					<b>{{ over.exception ? over.exception.name : ('cash_not_deductible' | transloco) }}</b>
+				</div>
+				} @if (v.cancelReason) {
 				<div class="col-md-6">
 					<span class="text-muted d-block">{{ 'si_cancelled_because' | transloco }}</span>
 					<b>{{ v.cancelReason }}</b>

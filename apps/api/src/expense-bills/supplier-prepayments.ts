@@ -29,6 +29,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import {
 	EXPENSE_BILL_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -68,6 +69,8 @@ export class SupplierPrepaymentsService {
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issueMoney'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		/** A-70: the income-tax limit on cash to one person in a day; without it an advance in cash is refused. */
+		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'answerFor'> | null = null,
 	) {}
 
 	/** A supplier's advance or prepaid use has no store of its own: it is booked where stock is kept by default. */
@@ -133,7 +136,22 @@ export class SupplierPrepaymentsService {
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
 		const locationId = await this.bookedAt();
 		const at = now.toISOString();
+		if (write.mode === 'cash' && !this.cashPayments) throw refuse('cash_limit_unavailable');
 		const voucher = await this.transactions.withTransaction(async (context) => {
+			const cashOverLimit =
+				write.mode === 'cash' && this.cashPayments
+					? await this.cashPayments.answerFor(
+							{
+								day: write.paidOn,
+								to: { supplierId, name: supplier.legalName },
+								cashINR: write.amountINR,
+								pick: write.cashOverLimit,
+								by,
+								at,
+							},
+							context,
+						)
+					: null;
 			const voucherId = `pv_${randomUUID()}`;
 			// N4: an advance to a supplier is not a payment under reverse charge, so it takes a supplier payment number,
 			// which the company counts (core `MONEY_PAPERS`, where the CA's answer on advances would move it).
@@ -181,6 +199,7 @@ export class SupplierPrepaymentsService {
 				paidFromLedgerId: 'id' in paidFrom ? paidFrom.id : null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
+				cashOverLimit,
 				journalVoucherId: posted.id,
 				locationId,
 				createdAt: at,
@@ -193,6 +212,7 @@ export class SupplierPrepaymentsService {
 			number: voucher.number,
 			supplier: supplier.legalName,
 			amountINR: voucher.amountINR,
+			...overLimitFacts(voucher.cashOverLimit),
 		});
 		return voucher;
 	}

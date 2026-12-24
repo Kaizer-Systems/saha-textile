@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SupplierPrepaymentsController } from '../src/expense-bills/expense-bills';
 import { prepaidPut, SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
+import { payingCash } from './cash-memory';
 
 /** Brief 26 revision 10, H3: paying a supplier before their bill, chosen per supplier (R10-D3). */
 
@@ -94,15 +95,17 @@ function setup(
 	const numbers = { issue: vi.fn(async () => 'PV/26-27/000020') };
 	const transactions = { withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) };
 	const log = { append: vi.fn(async () => undefined) };
-	const service = new SupplierPrepaymentsService(
-		suppliers as never,
-		bills as never,
-		vouchers as never,
-		locations as never,
-		ledger as never,
-		numbers as never,
-		transactions as never,
-		log as never,
+	const service = payingCash(
+		new SupplierPrepaymentsService(
+			suppliers as never,
+			bills as never,
+			vouchers as never,
+			locations as never,
+			ledger as never,
+			numbers as never,
+			transactions as never,
+			log as never,
+		),
 	);
 	return { service, suppliers, bills, vouchers, ledger, log, saved };
 }

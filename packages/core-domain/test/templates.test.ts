@@ -84,6 +84,7 @@ describe('accounts templates (T2)', () => {
 			'RS-CARO',
 			'RS-PARTNERS',
 			'RS-ITC-BLOCKED',
+			'RS-CASH-EXCEPTIONS',
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
@@ -186,6 +187,7 @@ describe('accounts templates (T2)', () => {
 			'RS-CARO',
 			'RS-PARTNERS',
 			'RS-ITC-BLOCKED',
+			'RS-CASH-EXCEPTIONS',
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
@@ -261,6 +263,12 @@ describe('what a kind opens (AT1)', () => {
 			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
 			// A proprietor's books year is its own: the company row is not for it.
 			{ code: 'RS-ITC-BLOCKED', name: 'Input tax credit usually blocked', version: 1, entries: 2 },
+			{
+				code: 'RS-CASH-EXCEPTIONS',
+				name: 'Cash payments above the limit that stay deductible',
+				version: 1,
+				entries: 7,
+			},
 			{ code: 'RS-YEARS', name: 'Law years and dates', version: 2, entries: 3 },
 			// The Code on Wages' values begin on 21 Nov 2025: on 24 Nov 2026 all five labour values are in force.
 			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },

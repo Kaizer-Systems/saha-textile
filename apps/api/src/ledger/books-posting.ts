@@ -400,7 +400,7 @@ export class BooksPostingService {
 		);
 	}
 
-	/** A supplier paid: their account against cash or the bank set in "Where money lands". */
+	/** A supplier paid: their account against the cash the payment names, or what "Where money lands" sets. */
 	async supplierPaid(
 		payment: SupplierPayment,
 		entry: Pick<PurchaseEntry, 'number' | 'supplierName'>,
@@ -413,7 +413,9 @@ export class BooksPostingService {
 		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
-		const from = await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
+		const from = payment.paidFromLedgerId
+			? { id: payment.paidFromLedgerId }
+			: await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
 		return this.post(
 			supplierPaymentPosting(payment.amountINR, from, payment.tdsINR),
 			{

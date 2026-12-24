@@ -9,6 +9,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import type { CashDays, CashReceived } from '../cash/cash-limits';
+import type { CashPaid } from '../cash/cash-paid-limit';
 import type { TransactionContext } from './transaction-manager.port';
 
 /** O11 and the claims list: one page and the count behind every chip, over the same period and search. */
@@ -53,6 +54,13 @@ export interface CashRepository {
 	cashReceivedOn(day: string, context?: TransactionContext): Promise<CashReceived[]>;
 	/** Cash taken for these orders on any day: each order's share of a business's cash receipt, and cash paid back too. */
 	cashReceivedFor(orderIds: readonly string[], context?: TransactionContext): Promise<CashReceived[]>;
+
+	/**
+	 * Every payment in cash to a supplier or a petty payee between two days, both counted, each once: a payment of a
+	 * supplier's bill, a payment voucher of its own (an expense bill, a self-invoice, an advance) and a petty expense.
+	 * One reversed or cancelled is not among them.
+	 */
+	cashPaid(from: string, to: string, context?: TransactionContext): Promise<CashPaid[]>;
 
 	settings(): Promise<CashSettings | null>;
 	saveSettings(settings: CashSettings, context?: TransactionContext): Promise<void>;

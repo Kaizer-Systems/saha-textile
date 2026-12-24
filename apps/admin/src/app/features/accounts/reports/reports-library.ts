@@ -100,6 +100,7 @@ export const REPORT_LIBRARY: readonly { group: string; items: readonly LibraryIt
 			{ key: 'cash_differences', link: '/cash/differences' },
 			{ key: 'petty_expenses', link: '/cash/petty' },
 			{ key: 'counter_summary', link: '/cash/counter-summary' },
+			{ key: 'cash_paid_over_limit', link: '/accounts/reports/cash-paid-over-limit' },
 		],
 	},
 ];

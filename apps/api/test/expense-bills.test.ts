@@ -17,6 +17,7 @@ import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepay
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
+import { payingCash } from './cash-memory';
 
 /**
  * Purchases › Expense bills (brief 25 EB1): a registered supplier's bill for something that isn't stock, saved as a
@@ -171,18 +172,22 @@ function build(options: Options = {}) {
 	const transactions = {
 		withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
 	};
-	const service = new ExpenseBillsService(
-		bills as never,
-		{ findById: async (id: string) => SUPPLIERS[id] ?? null } as never,
-		{ list: async () => LOCATIONS } as never,
-		company as never,
-		ledger as never,
-		numbers as never,
-		transactions as never,
-		vouchers as never,
-		log as never,
-		...(options.tdsINR === undefined && !options.law ? [] : [(options.tdsINR === undefined ? null : tds) as never]),
-		...(options.law ? [null, null, null, { ruleSetEntries: async () => options.law } as never] : []),
+	const service = payingCash(
+		new ExpenseBillsService(
+			bills as never,
+			{ findById: async (id: string) => SUPPLIERS[id] ?? null } as never,
+			{ list: async () => LOCATIONS } as never,
+			company as never,
+			ledger as never,
+			numbers as never,
+			transactions as never,
+			vouchers as never,
+			log as never,
+			...(options.tdsINR === undefined && !options.law
+				? []
+				: [(options.tdsINR === undefined ? null : tds) as never]),
+			...(options.law ? [null, null, null, { ruleSetEntries: async () => options.law } as never] : []),
+		),
 	);
 	return { service, bills, ledger, numbers, transactions, company, vouchers, log, tds, keep };
 }

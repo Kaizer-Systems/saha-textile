@@ -1,14 +1,16 @@
 ---
 title: Cash
-description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, petty expenses, refills of a fixed float, and staff expense claims.
+description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, cash from one buyer and to one person against the income-tax limits, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-24'
-search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff petty expense refill expense claim reimbursement 40A(3) cash limit
+search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff petty expense refill expense claim reimbursement 40A(3) cash limit paid anyway not deductible exception rule 6DD rule 26 RS-CASH-EXCEPTIONS
 source_of_truth:
     - packages/contracts/src/cash.ts
     - packages/core-domain/src/cash/cash-rules.ts
     - packages/core-domain/src/cash/cash-limits.ts
+    - packages/core-domain/src/cash/cash-paid-limit.ts
+    - packages/core-domain/src/templates/cash-exceptions.ts
     - packages/core-domain/src/ports/cash.repository.ts
     - packages/adapters-db-mongo/src/repositories/cash.repository.ts
     - apps/api/src/cash
@@ -105,11 +107,28 @@ Money from someone who is no buyer is judged on the one receipt: a fixed asset s
 
 The buyer is known by the PAN (alone or inside a GSTIN), the customer account, the business account and the mobile, whichever are given; one in common is enough. A walk-in buyer who gives none is judged on the bill alone. Money given back does not lower what was received; a payment or receipt taken back as entered wrongly was never received. Cash collected by a courier is not counted. Each check takes the buyer's turn for the day and each order's turn in `cashTurns`, so two receipts at once, from two people or two API copies, cannot both pass.
 
+## Cash paid to one person
+
+The income-tax law does not count a payment in cash above the day's limit to one person as an expense, unless one of its exceptions applies. The payment itself is allowed. So a payment above the limit is recorded only with an answer: one of the exceptions, or **Paid anyway, not deductible**.
+
+- **The limit** is `cash_payment_one_person` in the limits rule set, read by the day the cash was paid.
+- **The exceptions** are the rule set `RS-CASH-EXCEPTIONS` ([Tax rule sets](./tax-rule-sets.md#rs-cash-exceptions-cash-the-law-still-allows)), read by the same day. One with a limit of its own (a goods transporter) is offered only while the person's cash of the day is within it.
+- **What is added up**: every payment in cash to that person that day, on a purchase entry, an expense bill, a self-invoice, an advance to a supplier or a petty expense. A payment that was reversed or cancelled is left out.
+- **Who the person is**: the PAN (typed, or inside the GSTIN) when both payments have one; else the supplier's record or the name, ignoring case and spaces.
+
+The first press above the limit is answered `cash_payment_over_limit` with the person, the day, the limit and the day's total, and nothing is saved. The pop-up **More cash than the day's limit** shows them with the exceptions of that day (`GET /admin/cash/over-limit`) and sends the payment again with the choice in `cashOverLimit`. An exception that does not cover the payment is refused (`cash_exception_not_offered`). The payment then keeps the choice, the limit, what was paid before it that day, who chose and when, as they stood; its page shows it.
+
+`CashPayments` does this first in the payment's transaction. It takes the person's turn for the day in `cashTurns`, by each of their PAN, supplier and name, so two payments to one person at once, from two people or two API copies, are added up one after the other.
+
+**Paid from**: where the books have several cash ledgers, a payment in cash names the box or ledger it leaves; with none named it leaves the ledger that plays `cash`. A box must be at a location the person works at. The box's own rule applies as well: [cash the books do not hold](#what-a-box-can-give) is refused.
+
+Accounts › Reports › **Cash paid above the limit** lists every such person and day of a year for the CA ([Cash paid above the limit](./reports-and-report-builder.md#cash-paid-above-the-limit)). An expense claim paid back from a box, a refund to a buyer and a voucher typed by hand are outside it.
+
 ## Petty expenses and refills
 
 A petty expense is paid from a box with its sheet open. It is numbered from the petty cash series (`PC/26-27/000001`), posted to its head (a ledger under the Petty expenses group, editable on Accounts › Ledgers) against the box, and checked before it is paid:
 
-- **Cash to one payee in a day** against the limits rule set (`cash_payment_one_person`, Income-tax s.40A(3)); above it, it is refused. The day's total is added up again as the payment is saved, so two payments to one person at once cannot both pass.
+- **Cash to one payee in a day**: above the limit, staff choose an exception or "paid anyway" ([Cash paid to one person](#cash-paid-to-one-person)). The payee of a petty expense is the name typed and the PAN inside the bill's GSTIN.
 - **An open sheet** for the box.
 - **A bill** above the amount set: a photo in the media library (`bill_not_found` for one that isn't there).
 - **A GST bill with our GSTIN**: the supplier's GSTIN, bill number, date and rate; the tax inside the amount is split CGST and SGST within the State or IGST across, and posted as input GST. The rate must be one RS-GST puts in force on the bill's date (`gst_rate_not_in_force` names the rates that work); the contract keeps only a technical bound.
@@ -136,22 +155,23 @@ Version 3 of the shared chart (`CH-COMMON`) adds the Petty expenses group with e
 
 ## API
 
-| Method    | Path                                                                                       | Permission                 |
-| --------- | ------------------------------------------------------------------------------------------ | -------------------------- |
-| GET, PUT  | `/admin/cash/settings`                                                                     | `cash.settings`            |
-| GET       | `/admin/cash/choices`, `/admin/cash/today`, `/admin/cash/sheets`, `/admin/cash/sheets/:id` | `cash.index`               |
-| POST      | `/admin/cash/sheets`, `…/:id/count`, `…/:id/submit-difference`, `…/:id/moves`              | `cash.count`               |
-| POST      | `/admin/cash/sheets/:id/settle`, `/admin/cash/suspense/release`                            | `cash.manage`              |
-| GET       | `/admin/cash/petty/check`                                                                  | `cash.count`               |
-| GET, POST | `/admin/cash/petty`                                                                        | `cash.index`, `cash.count` |
-| GET, POST | `/admin/cash/boxes/:id/refill`                                                             | `cash.manage`              |
-| POST      | `/admin/cash/moves/:id/receive`                                                            | `cash.count`               |
-| GET       | `/admin/cash/claims`, `/admin/cash/claims/:id`                                             | `cash.index`               |
-| POST      | `/admin/cash/claims`                                                                       | `expense_claim.create`     |
-| POST      | `/admin/cash/claims/:id/decide`                                                            | `cash.manage`              |
+| Method    | Path                                                                                       | Permission                                          |
+| --------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| GET, PUT  | `/admin/cash/settings`                                                                     | `cash.settings`                                     |
+| GET       | `/admin/cash/choices`, `/admin/cash/today`, `/admin/cash/sheets`, `/admin/cash/sheets/:id` | `cash.index`                                        |
+| POST      | `/admin/cash/sheets`, `…/:id/count`, `…/:id/submit-difference`, `…/:id/moves`              | `cash.count`                                        |
+| POST      | `/admin/cash/sheets/:id/settle`, `/admin/cash/suspense/release`                            | `cash.manage`                                       |
+| GET       | `/admin/cash/petty/check`                                                                  | `cash.count`                                        |
+| GET       | `/admin/cash/over-limit`                                                                   | `cash.count`, `purchase.payment` or `accounts.post` |
+| GET, POST | `/admin/cash/petty`                                                                        | `cash.index`, `cash.count`                          |
+| GET, POST | `/admin/cash/boxes/:id/refill`                                                             | `cash.manage`                                       |
+| POST      | `/admin/cash/moves/:id/receive`                                                            | `cash.count`                                        |
+| GET       | `/admin/cash/claims`, `/admin/cash/claims/:id`                                             | `cash.index`                                        |
+| POST      | `/admin/cash/claims`                                                                       | `expense_claim.create`                              |
+| POST      | `/admin/cash/claims/:id/decide`                                                            | `cash.manage`                                       |
 
 Cash follows the person's locations through [the place guard](../backend/security-and-identity.md). The lists, today's sheet, the petty check and the suspense release cover the locations the person works at, and are refused (`403 location_out_of_scope`) for someone who works at none. A sheet, a box's refill and a claim open at a location the person may see, and every step on them (opening a sheet on a box, counting, submitting, settling, a move and receiving it, a refill, deciding a claim) needs the person to work at the record's location. A new claim names its location (`location_needed` without one). Saving the settings needs every location.
 
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, payee's day, buyer's day and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, person's day (paid or paying) and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).

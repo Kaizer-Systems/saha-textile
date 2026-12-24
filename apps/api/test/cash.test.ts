@@ -6,11 +6,12 @@ import type {
 	JournalVoucher,
 	TaxRuleEntry,
 } from '@saha-textile/contracts';
-import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import { CASH_EXCEPTIONS, GST_LAW, LAW_YEARS, entriesInForce } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cashGroup, groupPlays, isBank, personName, stateOf } from '../src/cash/cash-books';
 import { CashMovesService } from '../src/cash/cash-moves.service';
+import { CashPayments } from '../src/cash/cash-payments';
 import { CashReceiptLimit } from '../src/cash/cash-receipt-limit';
 import { CASH_SWEEP_MS, CashService } from '../src/cash/cash.service';
 import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
@@ -155,7 +156,16 @@ function setup(
 		limitOn: async () => (options.limit === undefined ? 10_000 : options.limit),
 		// RS-GST and RS-YEARS: a bill's GST rate must be one in force on its date (owner lock).
 		ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries],
+		rulesOn: async (setCode: string, day: string) =>
+			entriesInForce(CASH_EXCEPTIONS.entries, day).map((entry) => ({ entry, ref: { setCode, version: 1 } })),
 	};
+	const payments = new CashPayments(
+		repo,
+		{ findById: async () => null } as never,
+		templates as never,
+		ledger as never,
+		cash,
+	);
 	const company = {
 		getRegistration: async (id: string) => (id === 'reg_wb' ? { gstin: '19ABCDE1234F1Z5' } : null),
 	};
@@ -185,6 +195,7 @@ function setup(
 		numbers as never,
 		log as never,
 		register as never,
+		payments,
 	);
 	const claims = new ClaimsService(
 		repo,
@@ -1315,10 +1326,15 @@ describe('petty expenses and refills (O4, O13)', () => {
 		).rejects.toMatchObject({
 			response: { message: 'bill_not_found' },
 		});
+		// Enough in the till for it: what stops the payment is the limit for one person in a day.
+		await sale(s, till, 2_000_000);
 		await expect(
 			s.petty.pay(pay(till.id, { amountPaise: 1_000_100, billMediaId: 'med_bill' }), cashier, DAY),
 		).rejects.toMatchObject({
-			response: { message: 'cash_limit_exceeded' },
+			response: {
+				message: 'cash_payment_over_limit',
+				issues: [{ params: { limitINR: 10_000, totalINR: 10_001 } }],
+			},
 		});
 		await expect(s.petty.pay(pay(till.id, { headLedgerId: 'led_old_head' }), cashier, DAY)).rejects.toMatchObject({
 			response: { message: 'not_a_petty_head' },

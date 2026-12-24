@@ -11,6 +11,7 @@ import type {
 import {
 	payeeKey,
 	rolesOf,
+	type CashPaid,
 	type CashReceived,
 	type CashRepository,
 	type TransactionContext,
@@ -25,6 +26,18 @@ import type { LedgerService } from '../src/ledger/ledger.service';
  */
 
 export const AT = '2026-11-23T04:32:00.000Z';
+
+/**
+ * A service that pays in cash, for a test that is not about the cash itself: it leaves the ledger named (or the one
+ * playing "cash"), and no payment passes the day's limit for one person.
+ */
+export const payingCash = <T extends object>(service: T): T =>
+	Object.assign(service, {
+		cashPayments: {
+			leaves: async (ledgerId: string | null | undefined) => (ledgerId ? { id: ledgerId } : { role: 'cash' }),
+			answerFor: async () => null,
+		},
+	});
 
 export class MemoryCash implements CashRepository {
 	stored: CashSettings | null = null;
@@ -58,6 +71,22 @@ export class MemoryCash implements CashRepository {
 			return { beforePaise, days: [...byDay].map(([date, paise]) => ({ date, paise })) };
 		};
 		return { booked: daysBy((voucher) => voucher.date), own: daysBy((voucher) => voucher.ownDate ?? voucher.date) };
+	}
+	/** Cash paid on bills and advances, beside the petty expenses kept here. */
+	paidOnBills: CashPaid[] = [];
+	async cashPaid(from: string, to: string): Promise<CashPaid[]> {
+		const petty = this.pettyRows.map((row): CashPaid => ({
+			kind: 'pettyExpense',
+			id: row.id,
+			number: row.number,
+			day: row.date,
+			paise: row.amountPaise,
+			payee: { supplierId: null, pan: row.gst?.supplierGstin.slice(2, 12) ?? null, name: row.paidTo },
+			what: row.whatFor,
+			expenseBillId: null,
+			answer: row.cashOverLimit ?? null,
+		}));
+		return [...this.paidOnBills, ...petty].filter((row) => row.day >= from && row.day <= to);
 	}
 	async cashReceivedOn(day: string) {
 		return this.received.filter((row) => row.day === day);

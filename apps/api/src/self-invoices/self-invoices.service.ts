@@ -62,6 +62,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -120,7 +121,17 @@ export class SelfInvoicesService {
 			Partial<Pick<ExpenseBillRepository, 'list'>>,
 		/** Brief 26 B2: TDS deducted with a payment. */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
+		/**
+		 * A-70: the cash a payment leaves, and the income-tax limit on cash to one person in a day. Not optional to the
+		 * API (a missing provider stops the start); a service built by hand without it refuses a payment in cash.
+		 */
+		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
 	) {}
+
+	private get cash(): Pick<CashPayments, 'leaves' | 'answerFor'> {
+		if (!this.cashPayments) throw new BadRequestException(accountsRefusal('cash_limit_unavailable'));
+		return this.cashPayments;
+	}
 
 	/** B2: a payment's TDS, worked out now and kept with its voucher. */
 	private async tdsFor(write: SelfInvoicePayWrite, supplierId: string) {
@@ -486,9 +497,12 @@ export class SelfInvoicesService {
 		return issued;
 	}
 
-	/** Paid from: the cash ledger for cash; otherwise the bank ledger chosen, or the only one the books have. */
-	private async paidFrom(write: Pick<SelfInvoicePayWrite, 'mode' | 'paidFromLedgerId'>) {
-		if (write.mode === 'cash') return { role: 'cash' };
+	/** Paid from: the cash named, or the cash ledger, for cash; else the bank ledger chosen, or the only one the books have. */
+	private async paidFrom(
+		write: Pick<SelfInvoicePayWrite, 'mode' | 'paidFromLedgerId'>,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ id: string } | { role: 'cash' }> {
+		if (write.mode === 'cash') return this.cash.leaves(write.paidFromLedgerId, principal);
 		const chart = await this.ledger.chart();
 		const banks = chart.ledgers.filter((l) => l.active && ledgerClass(l, chart.groups) === 'bank');
 		if (write.paidFromLedgerId) {
@@ -521,10 +535,25 @@ export class SelfInvoicesService {
 		});
 		if (dayProblem) throw new BadRequestException(accountsRefusal(dayProblem));
 		const issuedOn = invoice.date as string;
-		const from = await this.paidFrom(write);
+		const from = await this.paidFrom(write, principal);
 		const actor = actorOf(principal);
 		const at = now.toISOString();
 		const result = await this.tx.withTransaction(async (context) => {
+			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
+			const cashOverLimit =
+				write.mode === 'cash'
+					? await this.cash.answerFor(
+							{
+								day: write.paidOn,
+								to: { supplierId: invoice.supplierId, name: invoice.supplierName },
+								cashINR: write.amountINR,
+								pick: write.cashOverLimit,
+								by: actor,
+								at,
+							},
+							context,
+						)
+					: null;
 			const voucherId = `pv_${randomUUID()}`;
 			// A payment under reverse charge: the GST payment voucher (s.31(3)(g)), in the series of the self-invoice's
 			// own registration.
@@ -576,6 +605,7 @@ export class SelfInvoicesService {
 				reverseChargeTaxINR: invoice.taxINR,
 				supplierPaymentId: null,
 				tdsINR,
+				cashOverLimit,
 				journalVoucherId: posted.id,
 				locationId: invoice.locationId,
 				createdAt: at,
@@ -609,6 +639,7 @@ export class SelfInvoicesService {
 		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
 			number: result.voucher.number,
 			against: invoice.number,
+			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;
 	}
@@ -738,7 +769,9 @@ export class SelfInvoicesService {
 				amountINR: payment.amountINR,
 				mode: payment.mode,
 				reference: payment.reference,
-				paidFromLedgerId: null,
+				// Copied values: the cash it left and the answer above the limit, kept as the payment has them on purpose.
+				paidFromLedgerId: payment.paidFromLedgerId ?? null,
+				cashOverLimit: payment.cashOverLimit ?? null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: payment.id,
 				tdsINR: payment.tdsINR,
@@ -753,6 +786,7 @@ export class SelfInvoicesService {
 			papers.push(made);
 		};
 		const paid = await this.purchases.recordPayment(entryId, write, actor, issuePaper, {
+			principal,
 			// The late-document rule: the right to post into a month closed for staff is the person's, from the session.
 			mayPostWhenClosed: mayPostWhenClosed(principal),
 		});

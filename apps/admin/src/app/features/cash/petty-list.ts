@@ -97,7 +97,7 @@ export class CashPettyListPage {
 					boxText: escapeHtml(row.boxName),
 					headText: escapeHtml(row.headName),
 					paidToText: escapeHtml(row.paidTo),
-					whatForText: escapeHtml(row.whatFor),
+					whatForText: [row.whatFor, this.overLimitText(row)].filter(Boolean).map(escapeHtml).join('<br>'),
 					amountText: rupees(row.amountPaise),
 					gstText:
 						gst === null
@@ -111,6 +111,13 @@ export class CashPettyListPage {
 			total: page?.total ?? 0,
 		};
 	});
+
+	/** How an expense above the day's limit on cash to one person was answered; nothing for one within it. */
+	private overLimitText(row: PettyList['items'][number]): string {
+		if (!row.cashOverLimit) return '';
+		const answer = row.cashOverLimit.exception?.name ?? this.transloco.translate('cash_not_deductible');
+		return this.transloco.translate('cash_over_limit_kept', { answer });
+	}
 
 	setPeriod(choice: PeriodChoice): void {
 		this.range.set(accountsRange(choice));

@@ -917,7 +917,7 @@
 						(ngModelChange)="reference.set($event)"
 					/>
 				</div>
-				@if (choosesBank()) {
+				@if (choosesFrom()) {
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
@@ -932,7 +932,7 @@
 						(ngModelChange)="paidFrom.set($event)"
 					>
 						<option value="">—</option>
-						@for (l of banks(); track l.id) {
+						@for (l of payFrom(); track l.id) {
 						<option [value]="l.id">{{ l.name }}</option>
 						}
 					</select>

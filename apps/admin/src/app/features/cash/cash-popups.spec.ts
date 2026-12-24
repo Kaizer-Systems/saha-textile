@@ -234,6 +234,7 @@ describe('the petty expense pop-up (O4)', () => {
 			whatFor: 'Urgent saree',
 			billMediaId: null,
 			gst: null,
+			cashOverLimit: null,
 		});
 		expect(active.close).toHaveBeenCalledWith({ id: 'pc_1' });
 	});

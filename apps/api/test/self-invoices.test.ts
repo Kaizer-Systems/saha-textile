@@ -11,6 +11,7 @@ import {
 } from '../src/self-invoices/self-invoices.controller';
 import { SelfInvoicesModule } from '../src/self-invoices/self-invoices.module';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
+import { payingCash } from './cash-memory';
 
 /** Reverse charge: self-invoices and payment vouchers (accounts brief D2–D4, decision D5). */
 
@@ -119,71 +120,77 @@ function setup(
 		),
 		reversePayment: vi.fn(async () => ({})),
 	};
-	const service = new SelfInvoicesService(
-		{
-			get: async (id: string) => invoices.get(id) ?? null,
-			insert: async (i: SelfInvoice) => void invoices.set(i.id, i),
-			save: async (i: SelfInvoice, expected: number) => {
-				if (raced.has(i.id) || invoices.get(i.id)?.version !== expected)
-					throw new Error('self_invoice_changed');
-				const next = { ...i, version: expected + 1 };
-				invoices.set(i.id, next);
-				return next;
+	const service = payingCash(
+		new SelfInvoicesService(
+			{
+				get: async (id: string) => invoices.get(id) ?? null,
+				insert: async (i: SelfInvoice) => void invoices.set(i.id, i),
+				save: async (i: SelfInvoice, expected: number) => {
+					if (raced.has(i.id) || invoices.get(i.id)?.version !== expected)
+						throw new Error('self_invoice_changed');
+					const next = { ...i, version: expected + 1 };
+					invoices.set(i.id, next);
+					return next;
+				},
+				removeDraft: async (id: string) => id !== 'si_gone' && invoices.delete(id),
+				forSupplier: async () => [],
+				issuedForGstin: async () => [],
+				list: vi.fn(
+					async (query: unknown) => ({ items: options.listed ?? [], total: 0, counts: {}, query }) as never,
+				),
 			},
-			removeDraft: async (id: string) => id !== 'si_gone' && invoices.delete(id),
-			forSupplier: async () => [],
-			issuedForGstin: async () => [],
-			list: vi.fn(
-				async (query: unknown) => ({ items: options.listed ?? [], total: 0, counts: {}, query }) as never,
-			),
-		},
-		{
-			get: async (id: string) => vouchers.get(id) ?? null,
-			insert: async (v: PaymentVoucher) => void vouchers.set(v.id, v),
-			list: vi.fn(async (query: unknown) => ({ items: [], total: 0, counts: {}, query }) as never),
-			forSupplier: async () => (options.supplierVouchers ? [...vouchers.values()] : []),
-			cancel: async (v: PaymentVoucher) => {
-				if (vouchers.get(v.id)?.status === 'cancelled') throw new Error('payment_voucher_changed');
-				vouchers.set(v.id, v);
+			{
+				get: async (id: string) => vouchers.get(id) ?? null,
+				insert: async (v: PaymentVoucher) => void vouchers.set(v.id, v),
+				list: vi.fn(async (query: unknown) => ({ items: [], total: 0, counts: {}, query }) as never),
+				forSupplier: async () => (options.supplierVouchers ? [...vouchers.values()] : []),
+				cancel: async (v: PaymentVoucher) => {
+					if (vouchers.get(v.id)?.status === 'cancelled') throw new Error('payment_voucher_changed');
+					vouchers.set(v.id, v);
+				},
+				forDocument: async (kind: string, id: string) =>
+					[...vouchers.values()].filter((v) => v.against.kind === kind && v.against.id === id),
 			},
-			forDocument: async (kind: string, id: string) =>
-				[...vouchers.values()].filter((v) => v.against.kind === kind && v.against.id === id),
-		},
-		suppliers as never,
-		{ getRegistration: async (id: string) => (id === 'reg_wb' ? { id, gstin: '19DBYPS6736R1ZZ' } : null) } as never,
-		{
-			list: async () => [
-				{ id: 'loc_bar', gstRegistrationId: 'reg_wb' },
-				{ id: 'loc_office', gstRegistrationId: null },
-				{ id: 'loc_lost', gstRegistrationId: 'reg_gone' },
-			],
-		} as never,
-		{
-			list: async () =>
-				options.filed ? [{ gstRegistrationId: 'reg_wb', month: '2026-11', returnType: 'gstr3b' }] : [],
-		} as never,
-		{ withTransaction: (work: (c: object) => Promise<unknown>) => work({}) } as never,
-		{ issue: async (type: string) => `${type === 'selfInvoice' ? 'SI' : 'PV'}/26-27/00000${++n}` } as never,
-		ledger as never,
-		{ scope: async () => options.scope ?? { current: 'loc_bar', ids: ['loc_bar'] } } as never,
-		{
-			rcmChoices: async (day: string) =>
-				day >= '2024-10-10' ? [choice('shop_rent'), choice('goods_transport')] : [choice('goods_transport')],
-			ruleSetEntries: async () => options.law ?? GST_LAW.entries,
-		} as never,
-		{ append: log } as never,
-		purchases as never,
-		{
-			list: async () =>
-				options.locked
-					? [{ month: '2026-11', part: 'bank', state: 'locked', reason: 'Filed', by: null, at: null }]
-					: [],
-		} as never,
-		{
-			get: async () => null,
-			save: async () => undefined,
-			...(options.bills ? { list: async () => options.bills } : {}),
-		} as never,
+			suppliers as never,
+			{
+				getRegistration: async (id: string) => (id === 'reg_wb' ? { id, gstin: '19DBYPS6736R1ZZ' } : null),
+			} as never,
+			{
+				list: async () => [
+					{ id: 'loc_bar', gstRegistrationId: 'reg_wb' },
+					{ id: 'loc_office', gstRegistrationId: null },
+					{ id: 'loc_lost', gstRegistrationId: 'reg_gone' },
+				],
+			} as never,
+			{
+				list: async () =>
+					options.filed ? [{ gstRegistrationId: 'reg_wb', month: '2026-11', returnType: 'gstr3b' }] : [],
+			} as never,
+			{ withTransaction: (work: (c: object) => Promise<unknown>) => work({}) } as never,
+			{ issue: async (type: string) => `${type === 'selfInvoice' ? 'SI' : 'PV'}/26-27/00000${++n}` } as never,
+			ledger as never,
+			{ scope: async () => options.scope ?? { current: 'loc_bar', ids: ['loc_bar'] } } as never,
+			{
+				rcmChoices: async (day: string) =>
+					day >= '2024-10-10'
+						? [choice('shop_rent'), choice('goods_transport')]
+						: [choice('goods_transport')],
+				ruleSetEntries: async () => options.law ?? GST_LAW.entries,
+			} as never,
+			{ append: log } as never,
+			purchases as never,
+			{
+				list: async () =>
+					options.locked
+						? [{ month: '2026-11', part: 'bank', state: 'locked', reason: 'Filed', by: null, at: null }]
+						: [],
+			} as never,
+			{
+				get: async () => null,
+				save: async () => undefined,
+				...(options.bills ? { list: async () => options.bills } : {}),
+			} as never,
+		),
 	);
 	return { service, invoices, vouchers, log, post, purchases, raced, ledger };
 }

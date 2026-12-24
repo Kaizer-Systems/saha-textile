@@ -13,7 +13,10 @@ import { apiIssueParams, apiProblem, rupees, shortDate } from '@core/purchasing/
  * - `cash_receipt_over_limit` → the income-tax limit on cash from one person, with the limit, what they paid already and
  *   on which test (a day, one order), from the figures the API sent with it (`values`, `apiIssueParams`);
  * - `cash_box_below_zero` → a cash box or another cash ledger that would hold less than nothing: which, the first day,
- *   and by how much (left out for a box still to be counted blind).
+ *   and by how much (left out for a box still to be counted blind);
+ * - `cash_payment_over_limit` → a payment in cash above the day's income-tax limit for one person, still to be answered
+ *   (an exception, or paid anyway); `cash_exception_not_offered` → an answer that day's list does not hold;
+ * - `payment_needs_a_cash_ledger` → a payment in cash from a ledger that is not cash.
  */
 export function booksRefusalKey(
 	message: string,
@@ -39,6 +42,18 @@ export function booksRefusalKey(
 			},
 		};
 	}
+	if (message === 'cash_payment_over_limit')
+		return {
+			key: 'books_cash_payment_over_limit',
+			params: {
+				payee: String(values['payee'] ?? ''),
+				day: shortDate(String(values['day'] ?? '')),
+				total: rupees(Number(values['totalINR'] ?? 0)),
+				limit: rupees(Number(values['limitINR'] ?? 0)),
+			},
+		};
+	if (message === 'cash_exception_not_offered' || message === 'payment_needs_a_cash_ledger')
+		return { key: `books_${message}`, params: {} };
 	const role = /^voucher_problem:role_(not_mapped|ambiguous):(.+)$/.exec(message);
 	if (role) return { key: `books_role_${String(role[1])}`, params: { role: String(role[2]) } };
 	const problem = /^voucher_problem:([a-z_]+)$/.exec(message);

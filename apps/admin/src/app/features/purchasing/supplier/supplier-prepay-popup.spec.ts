@@ -69,6 +69,7 @@ describe('paying a supplier before the bill', () => {
 			mode: 'bank_transfer',
 			reference: 'NEFT 9',
 			paidFromLedgerId: 'led_1',
+			cashOverLimit: null,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'pv_1' });
 		popup.mode.set('cash');

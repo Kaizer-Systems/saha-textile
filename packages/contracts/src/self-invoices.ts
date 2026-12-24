@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { TemplateCode } from './accounts-templates';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { RoleKey, VoucherAttachment } from './ledger';
-import { IsoDate, PaymentMode, TdsOnPayment } from './purchasing';
+import { CashOverLimit, CashOverLimitPick, IsoDate, PaymentMode, TdsOnPayment } from './purchasing';
 
 /**
  * Reverse charge (accounts brief D, Rules 47A and 52): something bought from a supplier without a GSTIN on which we pay
@@ -158,8 +158,13 @@ export const SelfInvoicePayWrite = z.object({
 	paidOn: IsoDate,
 	mode: PaymentMode,
 	reference: z.string().trim().max(80).nullable().default(null),
-	/** The bank ledger paid from, when the books have more than one; cash uses the cash ledger. */
+	/**
+	 * The bank ledger paid from, when the books have more than one; for cash, the cash ledger it left (a store's cash
+	 * box, or Cash), else the one playing "cash".
+	 */
 	paidFromLedgerId: Id.nullable().default(null),
+	/** A-70: the answer for cash above the day's limit; left out, such a payment is refused with the figures to ask with. */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
 	version: z.number().int().nonnegative(),
 	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the payee. */
 	tds: TdsOnPayment.nullable().default(null),
@@ -234,6 +239,8 @@ export const PaymentVoucher = z.object({
 	/** H2: the bill's value of what was paid less the rupees paid: a gain above nothing, a loss below. */
 	exchangeINR: z.number().optional(),
 	remittance: RemittanceRecord.nullable().optional(),
+	/** A-70: cash above the day's limit for one person: the exception picked, or paid anyway. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	journalVoucherId: Id.nullable(),
 	locationId: Id.nullable(),
 	createdAt: IsoDateTime,

@@ -12,6 +12,8 @@ import type {
 	CashMoveReceiveWrite,
 	CashMoveRequest,
 	CashMoveWrite,
+	CashOverLimitChoices,
+	CashOverLimitChoicesQuery,
 	CashSettingsView,
 	CashSettingsWrite,
 	CashSettleWrite,
@@ -114,6 +116,11 @@ export class CashGateway {
 		return this.http.get<PettyCheck>(this.api('petty/check'), {
 			params: { boxId, paidTo, amountPaise: String(amountPaise), ...of },
 		});
+	}
+
+	/** What a payment in cash above the limit of its day may be answered with. */
+	overLimitChoices(query: CashOverLimitChoicesQuery): Observable<CashOverLimitChoices> {
+		return this.http.get<CashOverLimitChoices>(this.api('over-limit'), { params: { ...query } });
 	}
 
 	pay(write: PettyExpenseWrite): Observable<PettyExpense> {
@@ -225,7 +232,8 @@ export function cashProblemKey(
 			params: { holds: rupees(Number(values['holdsINR'] ?? 0)), asked: rupees(asked) },
 		};
 	}
-	if (message === 'cash_box_below_zero') return booksRefusalKey(message, values) as ReturnType<typeof cashProblemKey>;
+	if (['cash_box_below_zero', 'cash_payment_over_limit', 'cash_exception_not_offered'].includes(message))
+		return booksRefusalKey(message, values) as ReturnType<typeof cashProblemKey>;
 	// The supplier bill or the bill photo is already in the books as another document, named in the words.
 	const seen = billSeenKey(message);
 	if (seen) return seen;

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { Paise } from './ledger';
-import { IsoDate } from './purchasing';
+import { CashOverLimit, CashOverLimitPick, IsoDate } from './purchasing';
 
 /**
  * Cash (accounts brief O1–O14): cash boxes per location, the day's sheet a cashier opens by counting the float and
@@ -502,6 +502,8 @@ export const PettyExpense = z.object({
 	voucherId: Id,
 	/** The refill that put it back, once one has. */
 	refillId: Id.nullable(),
+	/** A-70: cash above the day's limit for one person: the exception picked, or paid anyway. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 });
@@ -537,6 +539,8 @@ export const PettyExpenseWrite = z.object({
 	 * reason goes into the edit log word for word.
 	 */
 	sameAgainReason: z.string().trim().min(3).max(500).optional(),
+	/** A-70: the answer for cash above the day's limit; left out, such a payment is refused with the figures to ask with. */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
 });
 export type PettyExpenseWrite = z.infer<typeof PettyExpenseWrite>;
 

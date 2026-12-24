@@ -23,7 +23,8 @@ import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { BookOnDeclined, askBookOn, bookOnOffer, sendOrBookOn } from '@features/accounts/book-on';
-import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -679,6 +680,7 @@ export class ExpenseBillFormPage {
 	readonly reference = signal('');
 	readonly paidFrom = signal('');
 	readonly banks = signal<Ledger[]>([]);
+	readonly cash = signal<Ledger[]>([]);
 	private modal: NgbModalRef | null = null;
 
 	/** What is still owed: the total less what was paid and what their credit notes took off (H4). */
@@ -766,8 +768,12 @@ export class ExpenseBillFormPage {
 		() => this.status() === 'posted' && this.owed() > 0 && this.auth.permissions().includes('purchase.payment'),
 	);
 	readonly amountValue = computed(() => parseRupees(this.amount()));
-	/** "Paid from" shows only when a transfer could come from more than one bank. */
-	readonly choosesBank = computed(() => this.mode() !== 'cash' && this.banks().length > 1);
+	/** Where it can be paid from: the cash ledgers for cash, else the banks. */
+	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
+	/** "Paid from" shows only when it could come from more than one of them. */
+	readonly choosesFrom = computed(() => this.payFrom().length > 1);
+	/** The ledger picked, when it is one this way of paying can come from. */
+	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	/** Brief 26 B2: TDS deducted with this payment; the bill is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
 	/** B2: the share of the bill before GST that what is owed settles. */
@@ -827,7 +833,7 @@ export class ExpenseBillFormPage {
 			(!this.payForeign() || (this.foreignPaidValue() ?? 0) > 0) &&
 			settles + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
-			(!this.choosesBank() || !!this.paidFrom())
+			(!this.choosesFrom() || !!this.from())
 		);
 	});
 	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
@@ -849,7 +855,7 @@ export class ExpenseBillFormPage {
 		this.form15cb.set(null);
 		this.remittanceNotNeeded.set(false);
 		try {
-			if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
+			await this.loadPayFrom();
 		} catch (error) {
 			this.notifier.showError(this.problem(error));
 			return;
@@ -863,6 +869,14 @@ export class ExpenseBillFormPage {
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
+	/** The banks and the cash a payment can come from, read once for the page. */
+	private async loadPayFrom(): Promise<void> {
+		if (this.banks().length) return;
+		const chart = await firstValueFrom(this.ledgers.chart());
+		this.banks.set(bankLedgers(chart));
+		this.cash.set(cashLedgers(chart));
+	}
+
 	private tdsWrite() {
 		return tdsWriteOf(this.tds());
 	}
@@ -871,14 +885,16 @@ export class ExpenseBillFormPage {
 		return this.run(async () => {
 			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it on
 			// <day>?", saying why); the voucher keeps its own day, only its entry in the books takes the day accepted.
-			const { bill: paid, voucher } = await sendOrBookOn(this.modals, (bookOn) =>
+			// Cash above the day's limit for one person is asked about first (audit A-70).
+			const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
 				firstValueFrom(
 					this.gateway.pay(bill.id, {
 						amountINR: this.amountValue() ?? 0,
 						paidOn: this.paidOn(),
 						mode: this.mode(),
 						reference: this.reference().trim() || null,
-						paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
+						paidFromLedgerId: this.choosesFrom() ? this.from() : null,
+						cashOverLimit,
 						version: bill.version,
 						tds: this.payForeign() ? null : this.tdsWrite(),
 						...(this.payForeign()
@@ -897,6 +913,7 @@ export class ExpenseBillFormPage {
 					}),
 				),
 			);
+			const { bill: paid, voucher } = await sendOrBookOn(this.modals, send);
 			this.modal?.close();
 			await this.settle(paid);
 			this.notifier.showSuccess(this.transloco.translate('eb_paid_done', { number: voucher.number }));

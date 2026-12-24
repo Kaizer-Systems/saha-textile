@@ -58,6 +58,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	PRODUCT_REPOSITORY,
@@ -154,7 +155,17 @@ export class PurchaseEntriesService {
 		 * missing provider stops the start); only a service built by hand can lack it, and posting then refuses.
 		 */
 		@Inject(SUPPLIER_REPOSITORY) private readonly supplierStore: Pick<SupplierRepository, 'findById'> | null = null,
+		/**
+		 * A-70: the cash a payment leaves, and the income-tax limit on cash to one person in a day. Not optional to the
+		 * API (a missing provider stops the start); a service built by hand without it refuses a payment in cash.
+		 */
+		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
 	) {}
+
+	private get cash(): Pick<CashPayments, 'leaves' | 'answerFor'> {
+		if (!this.cashPayments) throw refuse('cash_limit_unavailable', 'A payment in cash cannot be checked here.');
+		return this.cashPayments;
+	}
 
 	private get suppliers(): Pick<SupplierRepository, 'findById'> {
 		if (!this.supplierStore) throw refuse('supplier_store_unavailable', 'Suppliers are not available.');
@@ -1064,7 +1075,11 @@ export class PurchaseEntriesService {
 		write: SupplierPaymentWrite,
 		actor: string | null,
 		withPayment?: (payment: SupplierPayment, entry: PurchaseEntry, context: TransactionContext) => Promise<void>,
-		how: { mayPostWhenClosed?: boolean } = {},
+		how: {
+			mayPostWhenClosed?: boolean;
+			/** Who pays: a cash box is paid from only by someone who works at its location. */
+			principal?: AuthenticatedPrincipal | undefined;
+		} = {},
 	): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted') throw refuse('wrong_status', 'Payments are recorded against a posted entry.');
@@ -1092,8 +1107,9 @@ export class PurchaseEntriesService {
 			step: 'payment',
 		});
 		if (person) throw refuse(person.code, person.detail);
+		const from = write.mode === 'cash' ? await this.cash.leaves(write.paidFromLedgerId, how.principal) : null;
 		const now = new Date().toISOString();
-		const payment: SupplierPayment = {
+		const recorded: SupplierPayment = {
 			id: `pay_${randomUUID()}`,
 			supplierId: entry.supplierId,
 			purchaseEntryId: entry.id,
@@ -1108,9 +1124,25 @@ export class PurchaseEntriesService {
 			reversedBy: null,
 			reverseReason: null,
 			tdsINR,
+			...(from && 'id' in from ? { paidFromLedgerId: from.id } : {}),
 		};
 		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {
+				// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
+				const cashOverLimit = from
+					? await this.cash.answerFor(
+							{
+								day: write.paidOn,
+								to: { supplierId: entry.supplierId, name: entry.supplierName },
+								cashINR: write.amountINR,
+								pick: write.cashOverLimit,
+								by: actor,
+								at: now,
+							},
+							context,
+						)
+					: null;
+				const payment: SupplierPayment = cashOverLimit ? { ...recorded, cashOverLimit } : recorded;
 				await this.payments.save(payment, context);
 				// A posted entry always has its number.
 				if (tds)
@@ -1140,7 +1172,7 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} recorded ${formatRupees(write.amountINR)} paid to ${entry.supplierName} for ${entry.number} by ${modes[write.mode]}${write.reference ? `, ref ${write.reference}` : ''}.`,
-						facts: { paymentId: payment.id },
+						facts: { paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) },
 					},
 					context,
 				);

@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
 import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { askReason } from '@features/purchasing/shared/popups';
@@ -20,8 +21,8 @@ import type { CashBox, PettyExpense, PettyExpenseWrite } from '@saha-textile/con
 
 /**
  * O4: a petty expense paid from a box with its sheet open: head, amount, paid to, what for, the bill when it is over
- * the limit set, and the checks before paying (the cash limit to one payee in a day, s.40A(3), and the open sheet). A
- * GST bill's tax is claimed only when the bill shows our GSTIN; on a head whose credit is usually blocked it stays in
+ * the limit set, and the checks before paying (the cash limit to one payee in a day, above which paying asks for an
+ * exception or "paid anyway" (audit A-70), and the open sheet). A GST bill's tax is claimed only when the bill shows our GSTIN; on a head whose credit is usually blocked it stays in
  * the expense unless the person says why it can be claimed (audit A-71). The rates offered are the API's, by the bill's
  * date.
  */
@@ -107,7 +108,6 @@ export class CashPettyPopup {
 			// Not on the last answer kept on screen while these fields are asked about.
 			!this.checks.isPlaceholderData() &&
 			checks.sheetOpen &&
-			checks.withinLimit &&
 			(!checks.billNeeded || !!this.bill()) &&
 			!!this.head() &&
 			this.paise() !== null &&
@@ -186,10 +186,14 @@ export class CashPettyPopup {
 	/**
 	 * Pays. When the same person was already paid the same amount today and no supplier's bill is named, the pop-up names
 	 * that payment and asks why this is another one; the reason goes with it. Null when it was closed: nothing is paid.
+	 * Cash above the day's limit for one person is asked about first, once for the payment.
 	 */
 	private async payOrSayWhy(write: PettyExpenseWrite): Promise<PettyExpense | null> {
+		const send = askingOverLimit(this.modals, (cashOverLimit, more: Pick<PettyExpenseWrite, 'sameAgainReason'>) =>
+			firstValueFrom(this.gateway.pay({ ...write, ...more, cashOverLimit })),
+		);
 		try {
-			return await firstValueFrom(this.gateway.pay(write));
+			return await send({});
 		} catch (error) {
 			if (apiIssues(error)[0]?.code !== 'petty_same_payment') throw error;
 			return (await askReason(this.modals, {
@@ -204,7 +208,7 @@ export class CashPettyPopup {
 				help: 'petty_same_help',
 				confirm: 'petty_same_confirm',
 				act: (reason) =>
-					firstValueFrom(this.gateway.pay({ ...write, sameAgainReason: reason })).catch((again: unknown) => {
+					send({ sameAgainReason: reason }).catch((again: unknown) => {
 						const known = cashProblemKey(apiProblem(again, 'cash_failed'), apiIssueParams(again));
 						throw { error: { message: this.transloco.translate(known.key, known.params) } };
 					}),

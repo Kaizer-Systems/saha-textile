@@ -2,13 +2,14 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
-import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -98,7 +99,7 @@ export type PrepayStep = 'advance' | 'use';
 							}
 						</select>
 					</div>
-					@if (mode() !== 'cash' && banks().length > 1) {
+					@if (choosesFrom()) {
 						<div class="col-md-6">
 							<label
 								class="form-label-title"
@@ -113,7 +114,7 @@ export type PrepayStep = 'advance' | 'use';
 								(ngModelChange)="paidFrom.set($event)"
 							>
 								<option value="">—</option>
-								@for (b of banks(); track b.id) {
+								@for (b of payFrom(); track b.id) {
 									<option [value]="b.id">{{ b.name }}</option>
 								}
 							</select>
@@ -184,6 +185,7 @@ export type PrepayStep = 'advance' | 'use';
 })
 export class SupplierPrepayPopup {
 	readonly modal = inject(NgbActiveModal);
+	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(ExpenseBillsGateway);
 	private readonly ledgers = inject(LedgerGateway);
 	private readonly transloco = inject(TranslocoService);
@@ -202,6 +204,13 @@ export class SupplierPrepayPopup {
 	readonly reference = signal('');
 	readonly note = signal('');
 	readonly banks = signal<Ledger[]>([]);
+	readonly cash = signal<Ledger[]>([]);
+	/** Where it can be paid from: the cash ledgers for cash, else the banks. */
+	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
+	/** "Paid from" shows only when it could come from more than one of them. */
+	readonly choosesFrom = computed(() => this.payFrom().length > 1);
+	/** The ledger picked, when it is one this way of paying can come from. */
+	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly amountValue = computed(() => parseRupees(this.amount()));
@@ -213,15 +222,18 @@ export class SupplierPrepayPopup {
 		this.name.set(supplier.name);
 		this.left.set(left);
 		if (step === 'use') this.amount.set(left > 0 ? String(left) : '');
-		if (step === 'advance')
-			this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart()).catch(() => undefined)));
+		if (step === 'advance') {
+			const chart = await firstValueFrom(this.ledgers.chart()).catch(() => undefined);
+			this.banks.set(bankLedgers(chart));
+			this.cash.set(cashLedgers(chart));
+		}
 	}
 
 	canSave(): boolean {
 		const value = this.amountValue();
 		if (this.busy() || value === null || value <= 0 || !this.date()) return false;
 		if (this.step() === 'use') return value <= this.left() + 0.005;
-		return this.mode() === 'cash' || this.banks().length < 2 || !!this.paidFrom();
+		return !this.choosesFrom() || !!this.from();
 	}
 
 	async save(): Promise<void> {
@@ -232,15 +244,19 @@ export class SupplierPrepayPopup {
 		try {
 			const done =
 				this.step() === 'advance'
-					? await firstValueFrom(
-							this.gateway.payAdvance(this.supplierId(), {
-								amountINR: value,
-								paidOn: this.date(),
-								mode: this.mode(),
-								reference: this.reference().trim() || null,
-								paidFromLedgerId: this.mode() !== 'cash' && this.paidFrom() ? this.paidFrom() : null,
-							}),
-						)
+					? // Cash above the day's limit for one person is asked about, then sent again (audit A-70).
+						await askingOverLimit(this.modals, (cashOverLimit) =>
+							firstValueFrom(
+								this.gateway.payAdvance(this.supplierId(), {
+									amountINR: value,
+									paidOn: this.date(),
+									mode: this.mode(),
+									reference: this.reference().trim() || null,
+									paidFromLedgerId: this.choosesFrom() ? this.from() : null,
+									cashOverLimit,
+								}),
+							),
+						)()
 					: await firstValueFrom(
 							this.gateway.useUp(this.supplierId(), {
 								amountINR: value,

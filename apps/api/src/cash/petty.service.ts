@@ -15,7 +15,6 @@ import {
 	gstInside,
 	gstRatesOn,
 	istDay,
-	payeeKey,
 	pettyClaimProblem,
 	pettyPosting,
 	rateNotInForce,
@@ -40,6 +39,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { BillRegister } from '../purchasing/bill-register';
 import { isBank, ledgersUnder, stateOf } from './cash-books';
+import { CashPayments, overLimitFacts } from './cash-payments';
 import { CashService } from './cash.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -66,7 +66,17 @@ export class PettyService {
 		 * payment then refuses instead of skipping the check.
 		 */
 		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
+		/**
+		 * A-70: the income-tax limit on cash to one person in a day, over every kind of payment. Not optional to the API
+		 * (a missing provider stops the start); a service built by hand without it refuses to pay instead of skipping it.
+		 */
+		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'today' | 'answerFor'> | null = null,
 	) {}
+
+	private get payments(): Pick<CashPayments, 'today' | 'answerFor'> {
+		if (!this.cashPayments) throw refuse('cash_limit_unavailable');
+		return this.cashPayments;
+	}
 
 	private get register(): BillRegister {
 		if (!this.billRegister) throw refuse('bill_register_unavailable');
@@ -84,8 +94,9 @@ export class PettyService {
 	}
 
 	/**
-	 * O4's checks: today's cash to the payee against the limit, an open sheet, and whether a bill is needed; and, for a
-	 * GST bill (`of`), the rates of its date and whether the head's input tax is usually blocked.
+	 * O4's checks: today's cash to the payee (petty cash and bills) against the limit, above which paying asks for an
+	 * exception or "paid anyway" (A-70); an open sheet; and whether a bill is needed. For a GST bill (`of`), the rates of
+	 * its date and whether the head's input tax is usually blocked.
 	 */
 	async check(
 		boxId: string,
@@ -98,13 +109,13 @@ export class PettyService {
 		const access = await this.cash.access(principal);
 		const box = await this.cash.boxIn(boxId, access);
 		const today = istDay(now);
-		const [paidToday, limitINR, open, settings] = await Promise.all([
-			paidTo ? this.repo.pettyPaidOn(today, paidTo) : 0,
-			this.templates.limitOn('cash_payment_one_person', today),
+		const [paid, open, settings] = await Promise.all([
+			this.payments.today(today, { supplierId: null, name: paidTo }),
 			this.repo.openSheet(box.id),
 			this.cash.settings(),
 		]);
-		const limitPaise = limitINR === null ? null : Math.round(limitINR * 100);
+		const paidToday = Math.round(paid.paidINR * 100);
+		const limitPaise = paid.limitINR === null ? null : Math.round(paid.limitINR * 100);
 		const billDate = of.billDate ?? today;
 		const gstRates = gstRatesOn(billDate, await gstLaw(this.templates));
 		const creditBlocked = of.headLedgerId ? await this.blockedOn(of.headLedgerId, billDate) : null;
@@ -132,7 +143,6 @@ export class PettyService {
 		const checks = await this.check(box.id, write.paidTo, write.amountPaise, principal, now);
 		if (!checks.sheetOpen) throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
 		if (checks.billNeeded && !write.billMediaId) throw refuse('bill_photo_required');
-		if (!checks.withinLimit) throw refuse('cash_limit_exceeded');
 		const chart = await this.ledger.chart();
 		const head = ledgersUnder(chart, 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
@@ -162,12 +172,20 @@ export class PettyService {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
 			if (!sheet) throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
-			// A-67: the box holds it. A-70: the payee's cash of the day is added up again here, in the payee's turn, so
-			// two payments to one person at once (two tills, two API copies) cannot both pass under the limit.
+			// A-67: the box holds it. A-70: the payee's cash of the day is added up here, in the payee's turn, so of two
+			// payments to one person at once (two tills, a till and a bill, two API copies) the second is asked about.
 			await this.cash.takeFromBox(box, write.amountPaise, access, context);
-			await this.repo.takeTurns([`payee:${today}:${payeeKey(write.paidTo)}`], today, context);
-			const paidToday = await this.repo.pettyPaidOn(today, write.paidTo, context);
-			if (!withinCashLimit(paidToday, write.amountPaise, checks.limitPaise)) throw refuse('cash_limit_exceeded');
+			const cashOverLimit = await this.payments.answerFor(
+				{
+					day: today,
+					to: { supplierId: null, name: write.paidTo, gstin: gst?.supplierGstin ?? null },
+					cashINR: write.amountPaise / 100,
+					pick: write.cashOverLimit,
+					by: access.userId,
+					at: now.toISOString(),
+				},
+				context,
+			);
 			// A payment that names no supplier's bill has nothing to know it by: the same payee and amount on one day is
 			// asked about, in the same turn, and goes on with the reason (kept in the edit log).
 			same = write.gst ? null : await this.repo.pettySameOn(today, write.paidTo, write.amountPaise, context);
@@ -209,6 +227,7 @@ export class PettyService {
 				gst,
 				voucherId: voucher.id,
 				refillId: null,
+				cashOverLimit,
 				createdAt: now.toISOString(),
 				createdBy: access.userId,
 			};
@@ -227,6 +246,7 @@ export class PettyService {
 			amountPaise: expense.amountPaise,
 			box: box.name,
 			...(same ? { besides: same, reason: write.sameAgainReason } : {}),
+			...overLimitFacts(expense.cashOverLimit),
 		});
 		return expense;
 	}

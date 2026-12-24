@@ -25,7 +25,8 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
 
 import { BookOnDeclined, sendOrBookOn } from './book-on';
-import { bankLedgers } from './cash-bank-ledgers';
+import { bankLedgers, cashLedgers } from './cash-bank-ledgers';
+import { askingOverLimit } from './cash-over-limit';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -72,6 +73,7 @@ export class SelfInvoicePage {
 	readonly reference = signal('');
 	readonly paidFrom = signal('');
 	readonly banks = signal<Ledger[]>([]);
+	readonly cash = signal<Ledger[]>([]);
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 	private modal: NgbModalRef | null = null;
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
@@ -140,8 +142,12 @@ export class SelfInvoicePage {
 		);
 	});
 	readonly amountValue = computed(() => parseRupees(this.amount()));
-	/** "Paid from" shows only when a transfer could come from more than one bank. */
-	readonly choosesBank = computed(() => this.mode() !== 'cash' && this.banks().length > 1);
+	/** Where it can be paid from: the cash ledgers for cash, else the banks. */
+	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
+	/** "Paid from" shows only when it could come from more than one of them. */
+	readonly choosesFrom = computed(() => this.payFrom().length > 1);
+	/** The ledger picked, when it is one this way of paying can come from. */
+	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	/** Brief 26 B2: TDS deducted with this payment (rent, professional fees); the invoice is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
 
@@ -159,7 +165,7 @@ export class SelfInvoicePage {
 			value > 0 &&
 			value + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
-			(!this.choosesBank() || !!this.paidFrom())
+			(!this.choosesFrom() || !!this.from())
 		);
 	});
 	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
@@ -221,8 +227,16 @@ export class SelfInvoicePage {
 		this.reference.set('');
 		this.paidFrom.set('');
 		this.tds.set(null);
-		if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
+		await this.loadPayFrom();
 		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	/** The banks and the cash a payment can come from, read once for the page. */
+	private async loadPayFrom(): Promise<void> {
+		if (this.banks().length) return;
+		const chart = await firstValueFrom(this.ledgers.chart());
+		this.banks.set(bankLedgers(chart));
+		this.cash.set(cashLedgers(chart));
 	}
 
 	private tdsWrite() {
@@ -233,20 +247,23 @@ export class SelfInvoicePage {
 		return this.run(async () => {
 			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it on
 			// <day>?", saying why); the voucher keeps its own day, only its entry in the books takes the day accepted.
-			const { voucher } = await sendOrBookOn(this.modals, (bookOn) =>
+			// Cash above the day's limit for one person is asked about first (audit A-70).
+			const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
 				firstValueFrom(
 					this.gateway.pay(invoice.id, {
 						amountINR: this.amountValue() ?? 0,
 						paidOn: this.paidOn(),
 						mode: this.mode(),
 						reference: this.reference().trim() || null,
-						paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
+						paidFromLedgerId: this.choosesFrom() ? this.from() : null,
+						cashOverLimit,
 						version: invoice.version,
 						tds: this.tdsWrite(),
 						bookOn,
 					}),
 				),
 			);
+			const { voucher } = await sendOrBookOn(this.modals, send);
 			this.notifier.showSuccess(this.transloco.translate('si_paid_done', { number: voucher.number }));
 		});
 	}

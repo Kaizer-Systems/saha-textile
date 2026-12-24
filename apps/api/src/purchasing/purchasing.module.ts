@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
+import { CashModule } from '../cash/cash.module';
 import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
 import { BillRegisterModule } from './bill-register';
@@ -71,6 +72,8 @@ import { SuppliersService } from './suppliers.service';
 		OrdersSetupModule,
 		// The one register of supplier papers, shared with expense bills, petty cash and claims.
 		BillRegisterModule,
+		// The cash a payment leaves, and the limit on cash to one person in a day.
+		CashModule,
 	],
 	controllers: [
 		SuppliersController,

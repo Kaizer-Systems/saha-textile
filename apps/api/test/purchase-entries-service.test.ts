@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntriesService, entryView } from '../src/purchasing/purchase-entries.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
+import { payingCash } from './cash-memory';
 
 /** The GST financial year, April to March. */
 const gstYear = (day: string) => financialYearOfDay(day, 4);
@@ -196,92 +197,96 @@ function setupEntries(o: Options = {}) {
 	};
 	// MC-03: the real check over the stored entries.
 	const bills = new SupplierBills(entryRepo as never);
-	const service = new PurchaseEntriesService(
-		entryRepo as never,
-		{
-			findById: async (id: string) => (o.orders ?? []).find((row) => row['id'] === id) ?? null,
-			save: async (order: Row) => void orderSaves.push(order),
-		} as never,
-		{
-			forEntry: async () => o.returns ?? [],
-			save: async (doc: Row) => void returnSaves.push(doc),
-			remove: async (id: string) => void removedReturns.push(id),
-		} as never,
-		{
-			forEntry: async () => payments,
-			findById: async (id: string) => payments.find((row) => row['id'] === id) ?? null,
-			save: async (payment: Row) => void paymentSaves.push(payment),
-		} as never,
-		{ remember: async (...args: unknown[]) => void remembered.push(args) } as never,
-		{
-			variantsOfProduct: async (productId: string) => {
-				if (o.emptyBefore && !readBefore.has(productId)) {
-					readBefore.add(productId);
-					return [];
-				}
-				return (o.variants ?? {})[productId] ?? [];
-			},
-			layersForEntry: async () => o.layers ?? [],
-		} as never,
-		{
-			move: async (move: Row) => {
-				if (o.moveFails) throw o.moveFails;
-				moves.push(move);
-			},
-			consumeLayer: async (...args: unknown[]) => void moves.push({ consumed: args }),
-		} as never,
-		{
-			// Audit V-11: the day the books take the layer in by rides along as `booksDay`.
-			createLayer: async (layer: Row, _context: unknown, on?: string | null) =>
-				void layers.push({ ...layer, booksDay: on }),
-		} as never,
-		// The number allocator's answers: the entry's own number, and the one the next entry would get.
-		{ issue: async () => 'PE/26-27/000007', preview: async () => 'PE/26-27/000008' } as never,
-		{
-			findById: async (id: string) =>
-				o.products && id in o.products ? o.products[id] : { id, lifetimeUnitsReceived: 0, backInStockAt: null },
-			save: async (product: Row) => void productSaves.push(product),
-		} as never,
-		{
-			build: async (write: unknown, existing: Row | null) => {
-				const entry = o.built ? o.built(write, existing) : { ...(existing ?? entryOf()) };
-				return {
-					entry,
-					math: { lines: [{ lineId: 'l1', unitCostPerStockUnitINR: 100 }] },
-					settings,
-					order: (entry['__order'] as Row | undefined) ?? null,
-				};
-			},
-		} as never,
-		{
-			record: async (input: { action: string; text: string }) => void audit.push(input),
-			nameOf: async (id: string | null) => (id ? 'Asha' : 'Someone'),
-			settings: async () => settings,
-			stepRoleProblem: async (_actor: string | null, step: string) =>
-				o.stepProblem === step ? { code: 'step_role', detail: 'Not your step' } : null,
-			staleConflict: async () => new ConflictException('stale'),
-			guardStale: async <T>(work: () => Promise<T>) => {
-				try {
-					return await work();
-				} catch (error) {
-					if (error instanceof StaleVersionError) throw new ConflictException('stale');
-					throw error;
-				}
-			},
-			inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
-			today: () => TODAY,
-			activity: async (type: string, ids: string[]) => [{ type, ids }],
-		} as never,
-		books as never,
-		bills,
-		o.outbox === 'none'
-			? null
-			: ({
-					request: async (ids: unknown) => {
-						if (o.outbox === 'fails') throw new Error('queue down');
-						outbox.push(ids);
-					},
-				} as never),
+	const service = payingCash(
+		new PurchaseEntriesService(
+			entryRepo as never,
+			{
+				findById: async (id: string) => (o.orders ?? []).find((row) => row['id'] === id) ?? null,
+				save: async (order: Row) => void orderSaves.push(order),
+			} as never,
+			{
+				forEntry: async () => o.returns ?? [],
+				save: async (doc: Row) => void returnSaves.push(doc),
+				remove: async (id: string) => void removedReturns.push(id),
+			} as never,
+			{
+				forEntry: async () => payments,
+				findById: async (id: string) => payments.find((row) => row['id'] === id) ?? null,
+				save: async (payment: Row) => void paymentSaves.push(payment),
+			} as never,
+			{ remember: async (...args: unknown[]) => void remembered.push(args) } as never,
+			{
+				variantsOfProduct: async (productId: string) => {
+					if (o.emptyBefore && !readBefore.has(productId)) {
+						readBefore.add(productId);
+						return [];
+					}
+					return (o.variants ?? {})[productId] ?? [];
+				},
+				layersForEntry: async () => o.layers ?? [],
+			} as never,
+			{
+				move: async (move: Row) => {
+					if (o.moveFails) throw o.moveFails;
+					moves.push(move);
+				},
+				consumeLayer: async (...args: unknown[]) => void moves.push({ consumed: args }),
+			} as never,
+			{
+				// Audit V-11: the day the books take the layer in by rides along as `booksDay`.
+				createLayer: async (layer: Row, _context: unknown, on?: string | null) =>
+					void layers.push({ ...layer, booksDay: on }),
+			} as never,
+			// The number allocator's answers: the entry's own number, and the one the next entry would get.
+			{ issue: async () => 'PE/26-27/000007', preview: async () => 'PE/26-27/000008' } as never,
+			{
+				findById: async (id: string) =>
+					o.products && id in o.products
+						? o.products[id]
+						: { id, lifetimeUnitsReceived: 0, backInStockAt: null },
+				save: async (product: Row) => void productSaves.push(product),
+			} as never,
+			{
+				build: async (write: unknown, existing: Row | null) => {
+					const entry = o.built ? o.built(write, existing) : { ...(existing ?? entryOf()) };
+					return {
+						entry,
+						math: { lines: [{ lineId: 'l1', unitCostPerStockUnitINR: 100 }] },
+						settings,
+						order: (entry['__order'] as Row | undefined) ?? null,
+					};
+				},
+			} as never,
+			{
+				record: async (input: { action: string; text: string }) => void audit.push(input),
+				nameOf: async (id: string | null) => (id ? 'Asha' : 'Someone'),
+				settings: async () => settings,
+				stepRoleProblem: async (_actor: string | null, step: string) =>
+					o.stepProblem === step ? { code: 'step_role', detail: 'Not your step' } : null,
+				staleConflict: async () => new ConflictException('stale'),
+				guardStale: async <T>(work: () => Promise<T>) => {
+					try {
+						return await work();
+					} catch (error) {
+						if (error instanceof StaleVersionError) throw new ConflictException('stale');
+						throw error;
+					}
+				},
+				inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
+				today: () => TODAY,
+				activity: async (type: string, ids: string[]) => [{ type, ids }],
+			} as never,
+			books as never,
+			bills,
+			o.outbox === 'none'
+				? null
+				: ({
+						request: async (ids: unknown) => {
+							if (o.outbox === 'fails') throw new Error('queue down');
+							outbox.push(ids);
+						},
+					} as never),
+		),
 	);
 	return {
 		service,
@@ -1047,6 +1052,7 @@ describe('paying a bill', () => {
 				expect.objectContaining({ id: 'pe_1' }),
 				{},
 				'adm_b',
+				{ bookOn: null, mayPostWhenClosed: false },
 			);
 			expect(audit[0]?.text).toContain(`by ${words}${mode === 'cash' ? '.' : ', ref R1.'}`);
 		}

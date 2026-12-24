@@ -157,6 +157,8 @@ const fakeCustomerAuth = {
 	setPasswordHash: notImplemented,
 	markEmailVerified: notImplemented,
 	markPhoneVerified: notImplemented,
+	moveToProvenEmail: notImplemented,
+	moveToProvenPhone: notImplemented,
 	setStatus: notImplemented,
 	activatePending: notImplemented,
 	bumpTokenVersion: notImplemented,

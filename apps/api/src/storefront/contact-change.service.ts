@@ -195,9 +195,10 @@ export class ContactChangeService {
 	 * enumeration oracle the flow is shaped to avoid, and the only sensible next move is a
 	 * different address, which needs a fresh code regardless.
 	 *
-	 * ## The three writes commit together
+	 * ## The writes commit together
 	 *
-	 * Spending the proof, moving the value and recording the audit are ONE transaction. Run in
+	 * Spending the proof, moving the value, ending the older links and codes, and recording the audit
+	 * are ONE transaction. Run in
 	 * sequence they each failed differently and badly: a failed write left the proof spent and
 	 * the account unchanged, forcing the whole step-up dance again; and a failed audit left the
 	 * credential MOVED, the caller told it had not been, and no record of it — a changed recovery
@@ -215,7 +216,8 @@ export class ContactChangeService {
 			code,
 			ip,
 		});
-		if (!verified) throw domainRefusal('otp_invalid', 'That code is not valid');
+		// A code for this address that was sent for another account's change confirms nothing here.
+		if (verified?.userId !== customerId) throw domainRefusal('otp_invalid', 'That code is not valid');
 
 		if (await this.ownedByAnother(record)) {
 			throw domainRefusal('contact_in_use', 'That value already belongs to another account');
@@ -225,16 +227,28 @@ export class ContactChangeService {
 
 		try {
 			await this.transactions.withTransaction(async () => {
-				const consumed = await this.pending.consume(record.id);
-				if (!consumed) {
+				// Spent only as the value the code was checked for: a change started again for another address
+				// meanwhile keeps this record's id, and stays in flight waiting for its own code.
+				const consumed = await this.pending.consume(record.id, {
+					field: record.field,
+					newValue: record.newValue,
+				});
+				const moved =
+					consumed !== null &&
+					(consumed.field === 'email'
+						? await this.customerAuth.moveToProvenEmail(customerId, {
+								from: previous.email,
+								to: consumed.newValue,
+							})
+						: await this.customerAuth.moveToProvenPhone(customerId, {
+								from: previous.phone,
+								to: consumed.newValue,
+							}));
+				if (!consumed || !moved) {
 					throw domainRefusal('contact_change_expired', 'That change is no longer in flight');
 				}
-
-				if (consumed.field === 'email') {
-					await this.customerAuth.markEmailVerified(customerId, consumed.newValue);
-				} else {
-					await this.customerAuth.markPhoneVerified(customerId, consumed.newValue);
-				}
+				// Whatever was already sent to the old address stops working with the change, not after it.
+				await this.auth.endLinksAndCodes(customerId, new Date().toISOString());
 				// Same transaction: the switch's address follows the account's, and that channel's offers stop.
 				await this.consents?.contactChanged(
 					customerId,

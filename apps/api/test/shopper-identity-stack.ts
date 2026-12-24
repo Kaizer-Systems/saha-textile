@@ -7,6 +7,7 @@ import {
 	connectMongo,
 	CustomerModel,
 	disconnectMongo,
+	EmailVerificationTokenModel,
 	getMongoose,
 	MongoAdminUserAuthRepository,
 	MongoAdminUserRepository,
@@ -21,6 +22,7 @@ import {
 	MongoPendingSignupRepository,
 	MongoTransactionManager,
 	OtpChallengeModel,
+	PasswordResetTokenModel,
 	PendingContactChangeModel,
 	PendingSignupModel,
 } from '@saha-textile/adapters-db-mongo';
@@ -68,6 +70,8 @@ export async function openDatabase(): Promise<void> {
 		PendingContactChangeModel.syncIndexes(),
 		AuditLogModel.syncIndexes(),
 		OtpChallengeModel.syncIndexes(),
+		PasswordResetTokenModel.syncIndexes(),
+		EmailVerificationTokenModel.syncIndexes(),
 		AuthRateLimitModel.syncIndexes(),
 	]);
 }

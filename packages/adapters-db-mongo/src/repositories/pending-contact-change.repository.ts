@@ -58,13 +58,20 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 	 *
 	 * The single-use guarantee: two confirmations racing the same proof would otherwise both read
 	 * a live record and both swap. The loser gets `null` and is told the change expired, which is
-	 * true from where it is standing.
+	 * true from where it is standing. The proved field and value are part of the match, so a change
+	 * started again for another address is never confirmed by the older address's code.
 	 */
-	async consume(id: string): Promise<PendingContactChange | null> {
+	async consume(
+		id: string,
+		proven: { field: PendingContactChange['field']; newValue: string },
+	): Promise<PendingContactChange | null> {
 		// Joins the confirmation's transaction through the async context, so that spending the
 		// proof, moving the value and writing the audit row are one commit: a later failure puts
 		// the record back rather than leaving somebody with no proof and no change.
-		const doc = await PendingContactChangeModel.findOneAndDelete({ _id: id }, { session: sessionFrom() })
+		const doc = await PendingContactChangeModel.findOneAndDelete(
+			{ _id: id, field: proven.field, newValue: proven.newValue },
+			{ session: sessionFrom() },
+		)
 			.lean<PendingContactChangeDoc>()
 			.exec();
 		return doc ? toDomain(doc) : null;

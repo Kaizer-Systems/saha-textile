@@ -67,8 +67,12 @@ export interface PendingContactChangeRepository {
 	 * Returns the record and removes it atomically, so two confirmations cannot both swap from one
 	 * proof. Called only after the code has verified — a failed code must leave the change in
 	 * flight, or one wrong digit would end the attempt.
+	 *
+	 * The proof belongs to the VALUE the code was sent to, not to this record, which keeps its id when
+	 * the change is started again for another address. So it is spent only while the record still holds
+	 * exactly what was `proven`; null otherwise, and the record stays as it is.
 	 */
-	consume(id: string): Promise<PendingContactChange | null>;
+	consume(id: string, proven: { field: ContactField; newValue: string }): Promise<PendingContactChange | null>;
 
 	deleteByCustomerId(customerId: string): Promise<boolean>;
 }

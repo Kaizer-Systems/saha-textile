@@ -255,6 +255,7 @@ describe.skipIf(!hasTestMongo())('customer soft delete and restore (integration,
 			consumedAt: null,
 			purpose: 'password_reset' as const,
 			channel: null,
+			sentTo: null,
 			usableUntil: null,
 		});
 		const mine = token(row.id);

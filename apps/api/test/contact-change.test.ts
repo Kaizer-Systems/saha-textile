@@ -58,6 +58,8 @@ type Harness = {
 	/** What each send was counted against, and how many were given back. */
 	reserved: Array<{ destination: string; accountId?: string; ip: string }>;
 	givenBack: number;
+	/** The accounts whose older links and codes were ended. */
+	ended: string[];
 };
 
 /**
@@ -73,6 +75,8 @@ function harness(
 		auditFails?: boolean;
 		/** The shared limits are spent. */
 		limited?: boolean;
+		/** Staff changed the address between the read and the write. */
+		movedMeanwhile?: boolean;
 		/** The consent store, when the change must also end that channel's offers (consent brief, 23 Dec 2026). */
 		consents?: { contactChanged: (...args: unknown[]) => Promise<void> };
 	} = {},
@@ -87,6 +91,7 @@ function harness(
 		stepUpCalls: 0,
 		reserved: [],
 		givenBack: 0,
+		ended: [],
 	} as unknown as Harness;
 
 	const auth = {
@@ -107,6 +112,9 @@ function harness(
 					result.givenBack += 1;
 				},
 			};
+		},
+		endLinksAndCodes: async (customerId: string) => {
+			result.ended.push(customerId);
 		},
 		issueOtp: async (input: { identifier: string; purpose: string; channel: string }) => {
 			result.sent.push(input);
@@ -140,8 +148,9 @@ function harness(
 			};
 			return result.pending;
 		},
-		consume: async () => {
+		consume: async (_id: string, proven: { field: string; newValue: string }) => {
 			const held = result.pending;
+			if (held?.field !== proven.field || held.newValue !== proven.newValue) return null;
 			result.pending = null;
 			return held;
 		},
@@ -156,13 +165,17 @@ function harness(
 	const customers = { findByEmail: async () => owner, findByPhone: async () => owner };
 
 	const customerAuth = {
-		markEmailVerified: async (_id: string, email: string) => {
+		moveToProvenEmail: async (_id: string, move: { from: string | null; to: string }) => {
 			if (options.writeFails) throw options.writeFails;
-			result.row = { ...result.row, email, emailVerified: true };
+			if (options.movedMeanwhile || result.row.email !== move.from) return false;
+			result.row = { ...result.row, email: move.to, emailVerified: true };
+			return true;
 		},
-		markPhoneVerified: async (_id: string, phone: string) => {
+		moveToProvenPhone: async (_id: string, move: { from: string | null; to: string }) => {
 			if (options.writeFails) throw options.writeFails;
-			result.row = { ...result.row, phone, phoneVerified: true };
+			if (options.movedMeanwhile || result.row.phone !== move.from) return false;
+			result.row = { ...result.row, phone: move.to, phoneVerified: true };
+			return true;
 		},
 	};
 
@@ -343,6 +356,25 @@ describe('the old value keeps working until the new one is proven', () => {
 
 		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 		expect(h.row.phone).toBe('+919900000002');
+	});
+
+	it('ends the links and codes already sent for the account', async () => {
+		const h = harness();
+		await startEmail(h);
+		expect(h.ended).toEqual([]);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
+		expect(h.ended).toEqual([CUSTOMER_ID]);
+	});
+
+	it('changes nothing when staff moved the account’s address meanwhile', async () => {
+		for (const field of ['email', 'phone'] as const) {
+			const h = harness({ movedMeanwhile: true });
+			await startEmail(h, field === 'phone' ? { field, rawValue: '+919900000002' } : {});
+			expect(await refusalCodeOf(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP))).toBe('contact_change_expired');
+			expect(h.row).toMatchObject({ email: 'old@example.test', phone: '+919900000001' });
+			expect(h.audits).toEqual([]);
+			expect(h.ended).toEqual([]);
+		}
 	});
 
 	it('ends that channel’s offers in the same transaction: the yes named the old address', async () => {

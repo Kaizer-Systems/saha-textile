@@ -584,11 +584,32 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			expect(await repo.bumpTokenVersion(`${P}none`)).toBe(0);
 		});
 
-		it('marks contact details verified', async () => {
-			await repo.markEmailVerified(id, email);
-			await repo.markPhoneVerified(id, phone);
+		it('marks contact details verified, only as the ones the account holds', async () => {
+			expect(await repo.markEmailVerified(id, `left.${email}`)).toBe(false);
+			expect(await repo.markPhoneVerified(id, `${phone}9`)).toBe(false);
+			expect(await CustomerModel.findById(id).lean()).toMatchObject({
+				email,
+				phone,
+				emailVerified: false,
+				phoneVerified: false,
+			});
+			expect(await repo.markEmailVerified(id, email)).toBe(true);
+			expect(await repo.markPhoneVerified(id, phone)).toBe(true);
+			// Proved a second time is still proved.
+			expect(await repo.markEmailVerified(id, email)).toBe(true);
 			const stored = await CustomerModel.findById(id).lean<{ emailVerified: boolean; phoneVerified: boolean }>();
 			expect(stored).toMatchObject({ emailVerified: true, phoneVerified: true });
+		});
+
+		it('moves to a proved address only from the one it was read with', async () => {
+			const [nextEmail, nextPhone] = [`next.${email}`, `${phone}8`];
+			expect(await repo.moveToProvenEmail(id, { from: null, to: nextEmail })).toBe(false);
+			expect(await repo.moveToProvenPhone(id, { from: nextPhone, to: nextPhone })).toBe(false);
+			expect(await repo.moveToProvenEmail(id, { from: email, to: nextEmail })).toBe(true);
+			expect(await repo.moveToProvenPhone(id, { from: phone, to: nextPhone })).toBe(true);
+			expect(await CustomerModel.findById(id).lean()).toMatchObject({ email: nextEmail, phone: nextPhone });
+			await repo.moveToProvenEmail(id, { from: nextEmail, to: email });
+			await repo.moveToProvenPhone(id, { from: nextPhone, to: phone });
 		});
 
 		it('translates a lost race and passes on anything else', async () => {
@@ -600,14 +621,18 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 				} as never);
 			const duplicate = (field: string) => ({ code: 11000, keyPattern: { [field]: 1 } });
 			let spy = rejecting(duplicate('email'));
-			await expect(repo.markEmailVerified(id, email)).rejects.toMatchObject({ field: 'email' });
+			await expect(repo.moveToProvenEmail(id, { from: email, to: email })).rejects.toMatchObject({
+				field: 'email',
+			});
 			spy.mockRestore();
 			spy = rejecting(duplicate('phone'));
-			await expect(repo.markPhoneVerified(id, phone)).rejects.toMatchObject({ field: 'phone' });
+			await expect(repo.moveToProvenPhone(id, { from: phone, to: phone })).rejects.toMatchObject({
+				field: 'phone',
+			});
 			spy.mockRestore();
 			spy = rejecting(new Error('disk full'));
-			await expect(repo.markEmailVerified(id, email)).rejects.toThrow('disk full');
-			await expect(repo.markPhoneVerified(id, phone)).rejects.toThrow('disk full');
+			await expect(repo.moveToProvenEmail(id, { from: email, to: email })).rejects.toThrow('disk full');
+			await expect(repo.moveToProvenPhone(id, { from: phone, to: phone })).rejects.toThrow('disk full');
 			spy.mockRestore();
 		});
 

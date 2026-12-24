@@ -126,10 +126,11 @@ describe('AdminCustomersService', () => {
 					consumedAt: null,
 					purpose: 'activation',
 					channel: 'email',
+					sentTo: 'new.shopper@example.test',
 				}),
 			);
 			expect(resets.create).toHaveBeenCalledWith(
-				expect.objectContaining({ purpose: 'activation', channel: 'sms' }),
+				expect.objectContaining({ purpose: 'activation', channel: 'sms', sentTo: '+919876543210' }),
 			);
 			const [[row]] = resets.create.mock.calls as unknown as [
 				[{ usableUntil: string; expiresAt: string; createdAt: string }],

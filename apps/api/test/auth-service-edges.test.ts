@@ -14,7 +14,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		findAuthStateById: vi.fn(async () => null as unknown),
 		setPasswordHash: vi.fn(async () => {}),
 		setStatus: vi.fn(async () => {}),
-		markEmailVerified: vi.fn(async () => {}),
+		markEmailVerified: vi.fn(async () => true),
 	};
 	const adminAuth = {
 		findAuthStateByIdentifier: vi.fn(async () => 'admin-state' as unknown),
@@ -350,6 +350,21 @@ describe('password reset', () => {
 		await h.service.completePasswordReset('t', ok, 'admin');
 		expect(h.adminAuth.setPasswordHash).toHaveBeenCalledTimes(1);
 	});
+
+	it.each(['storefront', 'admin'] as const)(
+		'sets no %s password from a link sent to an address left since',
+		async (audience) => {
+			const accounts = audience === 'admin' ? h.adminAuth : h.customerAuth;
+			h.resets.consume.mockResolvedValue({ userId: 'u_1', audience, sentTo: 'old@example.test' });
+			for (const holder of [null, { email: null }, { email: 'new@example.test' }]) {
+				accounts.findAuthStateById.mockResolvedValue(holder);
+				expect(await h.service.completePasswordReset('t', ok, audience)).toBeNull();
+			}
+			expect(accounts.setPasswordHash).not.toHaveBeenCalled();
+			accounts.findAuthStateById.mockResolvedValue({ email: 'Old@example.test' });
+			expect(await h.service.completePasswordReset('t', ok, audience)).toEqual({ userId: 'u_1' });
+		},
+	);
 });
 
 describe('activation', () => {
@@ -402,15 +417,18 @@ describe('email verification', () => {
 	});
 
 	it('refuses a bad token and an admin token', async () => {
-		expect(await h.service.completeEmailVerification('t')).toBe(false);
+		expect(await h.service.completeEmailVerification('t')).toBe('used');
 		h.verifications.consume.mockResolvedValue({ userId: 'adm_1', emailNormalized: 'a@example.test' });
-		expect(await h.service.completeEmailVerification('t')).toBe(false);
+		expect(await h.service.completeEmailVerification('t')).toBe('not_held');
 		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 
-	it('marks a customer verified', async () => {
+	it('marks a customer verified, only while the account holds the address the link went to', async () => {
 		h.verifications.consume.mockResolvedValue({ userId: 'cus_1', emailNormalized: 'a@example.test' });
-		expect(await h.service.completeEmailVerification('t')).toBe(true);
+		expect(await h.service.completeEmailVerification('t')).toBe('verified');
+		expect(h.customerAuth.markEmailVerified).toHaveBeenLastCalledWith('cus_1', 'a@example.test');
+		h.customerAuth.markEmailVerified.mockResolvedValue(false);
+		expect(await h.service.completeEmailVerification('t')).toBe('not_held');
 	});
 });
 

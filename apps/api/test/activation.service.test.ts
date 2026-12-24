@@ -23,6 +23,7 @@ const link = (token: string, over: Partial<PasswordResetToken> = {}): PasswordRe
 	consumedAt: null,
 	purpose: 'activation',
 	channel: 'email',
+	sentTo: over.channel === 'sms' ? '+919876543210' : 'riya@example.com',
 	usableUntil: iso(47),
 	...over,
 });
@@ -54,15 +55,15 @@ function harness(rows: PasswordResetToken[] = [link('e'), link('s', { channel: '
 			consent.customers.add({ ...customer, status: 'active' });
 			return true;
 		}),
-		markEmailVerified: vi.fn(async () => {}),
-		markPhoneVerified: vi.fn(async () => {}),
+		markEmailVerified: vi.fn(async () => true),
+		markPhoneVerified: vi.fn(async () => true),
 		setPasswordHash: vi.fn(async () => {}),
 	};
 	const auth = {
 		findByHash: vi.fn(async (token: string, lookup: (hash: string) => Promise<unknown>) => lookup(`h:${token}`)),
 		normalizeEmail: (email: string) => email.toLowerCase(),
 		hashPassword: vi.fn(async (plain: string) => `argon:${plain}`),
-		completeEmailVerification: vi.fn(async () => true),
+		completeEmailVerification: vi.fn(async (): Promise<'verified' | 'used' | 'not_held'> => 'verified'),
 	};
 	const service = new ActivationService(
 		auth as never,
@@ -91,7 +92,7 @@ describe('activating an account staff created (consent brief, 23 Dec 2026)', () 
 		expect((await h.service.read('s')).proves).toBe('sms');
 		expect(h.store.get('h:e')?.consumedAt).toBeNull();
 		// A link written before links had a channel proves the email; nothing missing is invented.
-		const old = harness([link('old', { channel: null })]);
+		const old = harness([link('old', { channel: null, sentTo: null })]);
 		old.consent.customers.add(
 			customerFixture({
 				status: 'pending',
@@ -171,6 +172,26 @@ describe('activating an account staff created (consent brief, 23 Dec 2026)', () 
 		expect(await code(h.service.read('nothing'))).toBe('link_invalid');
 	});
 
+	it('activates nothing for an address the account no longer holds', async () => {
+		const moved = customerFixture({ status: 'pending', email: 'right@example.com', phone: '+919800000001' });
+		for (const token of ['e', 's']) {
+			const h = harness();
+			h.consent.customers.add(moved);
+			expect(await code(h.service.read(token))).toBe('link_invalid');
+			expect(await code(h.service.activate({ token, termsAccepted: true, offers: false }, meta))).toBe(
+				'link_invalid',
+			);
+			expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
+			expect(h.customerAuth.markPhoneVerified).not.toHaveBeenCalled();
+		}
+		// The address moved in the very moment of activating: the write itself finds it gone.
+		const h = harness();
+		h.customerAuth.markEmailVerified.mockResolvedValue(false);
+		expect(await code(h.service.activate({ token: 'e', termsAccepted: true, offers: false }, meta))).toBe(
+			'link_invalid',
+		);
+	});
+
 	it('checks the password, the terms versions and the offers words before touching the link', async () => {
 		const h = harness();
 		await expect(
@@ -227,8 +248,12 @@ describe('the "verify your email" link', () => {
 		h.verifications.findByHash.mockResolvedValueOnce(row({ usableUntil: iso(-0.5) }));
 		expect(await code(h.service.verifyEmail('v'))).toBe('link_expired');
 		h.verifications.findByHash.mockResolvedValueOnce(row());
-		h.auth.completeEmailVerification.mockResolvedValueOnce(false);
+		h.auth.completeEmailVerification.mockResolvedValueOnce('used');
 		expect(await code(h.service.verifyEmail('v'))).toBe('link_used');
+		// The account has another email by now, so the link proves nothing about it.
+		h.verifications.findByHash.mockResolvedValueOnce(row());
+		h.auth.completeEmailVerification.mockResolvedValueOnce('not_held');
+		expect(await code(h.service.verifyEmail('v'))).toBe('link_invalid');
 	});
 
 	it('reads a row with no usable time by its removal time', () => {

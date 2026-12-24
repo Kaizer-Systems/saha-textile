@@ -292,6 +292,7 @@ export class AdminCustomersService {
 
 		for (const channel of channels) {
 			const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
+			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
 			await this.resets.create({
 				id: `prt_${randomUUID()}`,
 				userId: customer.id,
@@ -304,13 +305,13 @@ export class AdminCustomersService {
 				consumedAt: null,
 				purpose: 'activation',
 				channel: channel === 'email' ? 'email' : 'sms',
+				sentTo: destination,
 				usableUntil: new Date(usableUntil).toISOString(),
 			});
 			// The shop's activation page on this deployment, with this channel's own token. `token` alone is for the MSG91
 			// version that built the link itself, until the one with `activate_url` is approved. `name` is what the email's
 			// "Welcome, {{name}}" reads: the first name. Copied value, kept as issued on purpose: a sent message keeps the
 			// name of its day.
-			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
 			await this.notifications.send({
 				channel,
 				category: 'transactional',

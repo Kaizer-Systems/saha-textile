@@ -45,6 +45,10 @@ export function linkProblem(
 	return (row.usableUntil ?? row.expiresAt) <= now ? 'link_expired' : null;
 }
 
+/** Whether the account still holds the address the link was sent to: the link proves that address and no other. */
+const holdsTheAddress = (row: PasswordResetToken, customer: Customer): boolean =>
+	!row.sentTo || row.sentTo === (row.channel === 'sms' ? customer.phone : customer.email);
+
 /**
  * Activating an account staff created (consent brief, owner's flow of 23 Dec 2026; question 6 A with an optional
  * password). The link opens the sign-up form filled in and disabled; Activate Account takes the terms box (needed), the
@@ -80,7 +84,7 @@ export class ActivationService {
 	async read(token: string): Promise<ActivationReadResponse> {
 		const row = await this.openActivation(token);
 		const customer = await this.customers.findById(row.userId);
-		if (customer?.status !== 'pending') throw linkRefusal('link_invalid');
+		if (customer?.status !== 'pending' || !holdsTheAddress(row, customer)) throw linkRefusal('link_invalid');
 		const proves = row.channel ?? 'email';
 		return {
 			displayName: customer.displayName ?? null,
@@ -110,15 +114,14 @@ export class ActivationService {
 			await this.resets.endActivations(claimed.userId, now, 'used', claimed.id);
 			// The account was just turned active, so it is there; a link goes only to an address the account has.
 			const customer = (await this.customers.findById(claimed.userId)) as Customer;
-			// Only the address the link came to is proven by it (an SMS link never proves the email).
-			if (claimed.channel === 'sms') {
-				await this.customerAuth.markPhoneVerified(customer.id, customer.phone as string);
-			} else {
-				await this.customerAuth.markEmailVerified(
-					customer.id,
-					this.auth.normalizeEmail(customer.email as string),
-				);
-			}
+			// Only the address the link came to is proven by it (an SMS link never proves the email), and only while
+			// the account still holds it: staff may have corrected it since the link was sent.
+			const marked =
+				holdsTheAddress(claimed, customer) &&
+				(claimed.channel === 'sms'
+					? await this.customerAuth.markPhoneVerified(customer.id, customer.phone as string)
+					: await this.customerAuth.markEmailVerified(customer.id, customer.email as string));
+			if (!marked) throw linkRefusal('link_invalid');
 			await this.consents.afterAccountCreated({
 				customer,
 				source: 'activation',
@@ -148,7 +151,8 @@ export class ActivationService {
 		const problem = linkProblem(row, new Date().toISOString());
 		if (problem) throw linkRefusal(problem);
 		// Claimed in one step; losing that race means the other tap used it.
-		if (!(await this.auth.completeEmailVerification(token))) throw linkRefusal('link_used');
+		const outcome = await this.auth.completeEmailVerification(token);
+		if (outcome !== 'verified') throw linkRefusal(outcome === 'used' ? 'link_used' : 'link_invalid');
 		return { userId: row.userId };
 	}
 }

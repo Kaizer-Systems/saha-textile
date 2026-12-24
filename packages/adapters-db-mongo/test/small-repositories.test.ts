@@ -393,8 +393,12 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		});
 
 		it('consumes once', async () => {
-			expect((await repo.consume(`${P}pc1`))?.id).toBe(`${P}pc1`);
-			expect(await repo.consume(`${P}pc1`)).toBeNull();
+			const proven = { field: 'email' as const, newValue: 'other@example.test' };
+			// The code of an address the change held before, or of the other field, spends nothing.
+			expect(await repo.consume(`${P}pc1`, { ...proven, newValue: 'new@example.test' })).toBeNull();
+			expect(await repo.consume(`${P}pc1`, { ...proven, field: 'phone' })).toBeNull();
+			expect((await repo.consume(`${P}pc1`, proven))?.id).toBe(`${P}pc1`);
+			expect(await repo.consume(`${P}pc1`, proven)).toBeNull();
 		});
 
 		it('deletes by customer', async () => {

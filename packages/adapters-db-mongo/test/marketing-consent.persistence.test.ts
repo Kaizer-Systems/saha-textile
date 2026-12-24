@@ -259,6 +259,7 @@ describe.runIf(hasMongoEnv())('account links that say why they did nothing (rs0)
 		consumedAt: null,
 		purpose: 'activation' as const,
 		channel: 'email' as const,
+		sentTo: null,
 		usableUntil: later(48),
 		...extra,
 	});

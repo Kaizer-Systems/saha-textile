@@ -1575,9 +1575,11 @@ export class MongoStockMovement implements StockMovementPort {
 		}));
 	}
 
-	async locationStock(variantIds: readonly string[]): Promise<LocationStock[]> {
+	/** Joins a transaction only when it is given one: some callers read this beside another query of theirs. */
+	async locationStock(variantIds: readonly string[], context?: TransactionContext): Promise<LocationStock[]> {
 		if (!variantIds.length) return [];
 		const docs = await LocationStockModel.find({ variantId: { $in: [...variantIds] } })
+			.session(context ? (sessionFrom(context) ?? null) : null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => LocationStock.parse(doc));

@@ -138,11 +138,17 @@ export class OrderStock {
 	 * Settings › Order routing's plan applied, its main place and, when it splits into two parcels, each line's own place;
 	 * Not assigned when the plan leaves it to a manager. Read before the order's stock is kept, so each piece is kept at
 	 * the place it goes from. Each place it goes from is checked against composition tax.
+	 *
+	 * Inside a transaction, give it its `context`: the free stock is then read there, at the moment `reserve` judges it.
+	 * Read outside, a sale that lands between the two sends the order to a place just emptied, and `reserve` turns the
+	 * buyer away although another place has the piece.
 	 */
-	async route(order: Order): Promise<Order> {
+	async route(order: Order, context?: TransactionContext): Promise<Order> {
 		if (!this.locations) return withPlan(order, null);
 		const locations = await this.locations.list();
-		const assign = this.routing ? (await this.plan(order, locations, await this.routing.get())).assign : null;
+		const assign = this.routing
+			? (await this.plan(order, locations, await this.routing.get(), context)).assign
+			: null;
 		const day = istDay(order.createdAt ?? new Date());
 		for (const place of assign?.places ?? [defaultStockLocation(locations)])
 			await this.refuseOutsideComposition(order, place, day, locations);
@@ -211,13 +217,19 @@ export class OrderStock {
 		order: Pick<Order, 'lines' | 'addresses'>,
 		locations: Awaited<ReturnType<Pick<LocationRepository, 'list'>['list']>>,
 		settings: Pick<OrderRoutingSettings, 'mode'>,
+		context?: TransactionContext,
 	): Promise<RoutingResult> {
 		const lines = await this.routingLines(order);
 		const shipping = locations.filter((l) => l.active && l.warehouse && l.shipsOnline);
 		return routeOrder(
 			{
 				lines,
-				stock: lines.length ? await this.stock.locationStock(lines.map((line) => line.variantId)) : [],
+				stock: lines.length
+					? await this.stock.locationStock(
+							lines.map((line) => line.variantId),
+							context,
+						)
+					: [],
 				shippingLocationIds: shipping.map((l) => l.id),
 				defaultLocationId: defaultStockLocation(locations),
 				nearLocationIds: await this.nearOf(order, shipping),
@@ -254,13 +266,13 @@ export class OrderStock {
 	 * few in all.
 	 */
 	async keepAgain(order: Order, actorId: string | null, context: TransactionContext, at: string): Promise<Order> {
-		const placed = (await this.placesHaveThem(order)) ? order : await this.route(order);
+		const placed = (await this.placesHaveThem(order, context)) ? order : await this.route(order, context);
 		await this.reserve(placed, placed.lines, actorId, context, at, { guardLocation: true, guardWebsite: true });
 		return placed;
 	}
 
 	/** Whether each place the order goes from has its pieces free now; pieces with no place yet ask nothing of one. */
-	private async placesHaveThem(order: Order): Promise<boolean> {
+	private async placesHaveThem(order: Order, context: TransactionContext): Promise<boolean> {
 		const wanted = new Map<string, { variantId: string; locationId: string; quantity: number }>();
 		for (const line of order.lines) {
 			const locationId = lineFrom(order, line);
@@ -272,9 +284,10 @@ export class OrderStock {
 		}
 		const rows = [...wanted.values()];
 		const free = new Map(
-			(rows.length ? await this.stock.locationStock([...new Set(rows.map((row) => row.variantId))]) : []).map(
-				(row) => [`${row.variantId}:${row.locationId}`, row.onHand - row.held - row.reserved],
-			),
+			(rows.length
+				? await this.stock.locationStock([...new Set(rows.map((row) => row.variantId))], context)
+				: []
+			).map((row) => [`${row.variantId}:${row.locationId}`, row.onHand - row.held - row.reserved]),
 		);
 		for (const [key, { variantId, quantity }] of wanted) {
 			if ((free.get(key) ?? 0) >= quantity) continue;

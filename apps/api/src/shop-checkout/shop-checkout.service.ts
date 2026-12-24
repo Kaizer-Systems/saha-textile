@@ -492,12 +492,15 @@ export class ShopCheckoutService {
 					const orderNumber = await this.numbers.orderNumber(context, now);
 					// Where it goes from (accounts brief M2; Order to Invoice brief: one place, or two by itself), before its
 					// pieces are kept there.
-					const order: Order = await this.stock.route({
-						...base,
-						id: `ord_${randomUUID()}`,
-						orderNumber,
-						lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
-					});
+					const order: Order = await this.stock.route(
+						{
+							...base,
+							id: `ord_${randomUUID()}`,
+							orderNumber,
+							lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+						},
+						context,
+					);
 					// Free at each line's own place and the website's to sell, checked in the update that keeps them: two
 					// shoppers taking the last online piece at the same moment end with one order.
 					await this.stock.reserve(order, order.lines, built.customer.id, context, at, {

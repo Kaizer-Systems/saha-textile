@@ -30,7 +30,8 @@ import { NOW, checkoutCopy, request, shopper, type World } from './checkout-copy
  *
  * - the last online piece, wanted by two shoppers at once while a store that doesn't ship has another: one order;
  * - the same when every order waits for a manager, so the order has no place yet;
- * - two places that ship with one piece each, two shoppers at once: two orders, one from each place, none refused;
+ * - two places that ship with one piece each, two shoppers at once: two orders, one from each place, none refused, and
+ *   the same when the other sale lands at the very moment between reading the stock and keeping the piece;
  * - a hold that ended, kept again: where the order was, or from another place that ships once its own has run out; two
  *   late payments for one last piece end with one order keeping it;
  * - a location with more kept for orders than it has is a row on the Worklist until it has enough again.
@@ -74,10 +75,11 @@ describe.skipIf(!hasMongoEnv())('the shop sells what the website may sell, from 
 	const world: World = { unitPriceINR: 10_000, quantity: 1, deliveryINR: 0, coupon: null };
 	let mode: OrderRoutingSettings['mode'];
 
+	const movement = () => new LocationStockMovement(new MongoStockMovement(), { list: async () => PLACES } as never);
 	/** One API copy's order stock over the shared database. */
-	const stock = () => {
+	const stock = (moves = movement()) => {
 		const service = new OrderStock(
-			new LocationStockMovement(new MongoStockMovement(), { list: async () => PLACES } as never),
+			moves,
 			{
 				listForProduct: async () => [{ id: VARIANT, isBaseVariant: true }],
 				findById: async () => ProductVariantModel.findById(VARIANT).lean().exec(),
@@ -88,8 +90,8 @@ describe.skipIf(!hasMongoEnv())('the shop sells what the website may sell, from 
 		Reflect.set(service, 'routing', { get: async () => ({ mode }) });
 		return service;
 	};
-	const pay = async (customer: string) => {
-		const copy = () => checkoutCopy(() => world, { onStart: () => undefined, stock: stock() });
+	const pay = async (customer: string, moves = movement()) => {
+		const copy = () => checkoutCopy(() => world, { onStart: () => undefined, stock: stock(moves) });
 		const shown = await copy().quote(request(), shopper(customer), NOW);
 		return () =>
 			copy().place(
@@ -197,6 +199,42 @@ describe.skipIf(!hasMongoEnv())('the shop sells what the website may sell, from 
 		expect(two.filter((result) => !result.ok)).toEqual([]);
 		expect(await reserved()).toEqual({ [NORTH.id]: 1, [SOUTH.id]: 1, [STORE.id]: 0 });
 	});
+
+	it(
+		'sends an order from the other place when a sale empties the one just chosen',
+		{ timeout: 120_000 },
+		async () => {
+			await fill({ [NORTH.id]: 1, [SOUTH.id]: 1 });
+			// Riya's sale is set up outside Asma's transaction, so it is a sale of its own; it starts when the gate opens.
+			let open = () => undefined as void;
+			const gate = new Promise<void>((resolve) => {
+				open = resolve;
+			});
+			const riya = await pay('cus_riya');
+			const sale = gate.then(() => riya());
+			// Asma's order reads the stock, and Riya's takes the north piece and commits before Asma's keeps anything.
+			const moves = movement();
+			const read = moves.locationStock.bind(moves);
+			let reads = 0;
+			moves.locationStock = async (ids, context) => {
+				const rows = await read(ids, context);
+				reads += 1;
+				if (reads === 1) {
+					open();
+					await sale;
+				}
+				return rows;
+			};
+
+			const asma = await (await pay('cus_asma', moves))();
+
+			expect((await orders.findById((await sale).orderId))?.shipsFromLocationId).toBe(NORTH.id);
+			expect((await orders.findById(asma.orderId))?.shipsFromLocationId).toBe(SOUTH.id);
+			expect(await reserved()).toEqual({ [NORTH.id]: 1, [SOUTH.id]: 1, [STORE.id]: 0 });
+			// The database ran Asma's step again, planning and all; nothing here did.
+			expect(reads).toBe(2);
+		},
+	);
 
 	it(
 		'keeps pieces again where the order was, else at another place that has them',

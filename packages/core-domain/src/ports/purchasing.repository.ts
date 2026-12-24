@@ -537,8 +537,12 @@ export interface StockMovementPort {
 		},
 		context?: TransactionContext,
 	): Promise<{ ledgerId: string; onHandAfter: number; heldAfter: number }>;
-	/** Each variant's stock split by location (N1); variants with no split yet return no rows. */
-	locationStock(variantIds: readonly string[]): Promise<LocationStock[]>;
+	/**
+	 * Each variant's stock split by location (N1); variants with no split yet return no rows. With `context` it is read
+	 * inside that transaction, so what is decided from it and a guarded `move` after it judge the same moment: when
+	 * another sale lands in between, the move conflicts and the whole step runs again, instead of being refused.
+	 */
+	locationStock(variantIds: readonly string[], context?: TransactionContext): Promise<LocationStock[]>;
 	/**
 	 * What one document still keeps for itself, per variant and location, from its own ledger rows (the sum of their
 	 * `reservedDelta`; rows netting to nought are left out). A release or a sale then happens where the pieces were kept,

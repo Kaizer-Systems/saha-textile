@@ -77,8 +77,8 @@ export class LocationStockMovement implements StockMovementPort {
 		return this.inner.consumeLayer(layerId, quantity, context, on);
 	}
 
-	locationStock(variantIds: readonly string[]): Promise<LocationStock[]> {
-		return this.inner.locationStock(variantIds);
+	locationStock(variantIds: readonly string[], context?: TransactionContext): Promise<LocationStock[]> {
+		return this.inner.locationStock(variantIds, context);
 	}
 
 	reservedFor(referenceType: string, referenceId: string, context?: TransactionContext) {

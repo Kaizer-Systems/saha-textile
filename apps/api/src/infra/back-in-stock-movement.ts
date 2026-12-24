@@ -65,8 +65,8 @@ export class BackInStockMovement implements StockMovementPort {
 		return this.inner.consumeLayer(layerId, quantity, context, on);
 	}
 
-	locationStock(variantIds: readonly string[]) {
-		return this.inner.locationStock(variantIds);
+	locationStock(variantIds: readonly string[], context?: TransactionContext) {
+		return this.inner.locationStock(variantIds, context);
 	}
 
 	reservedFor(referenceType: string, referenceId: string, context?: TransactionContext) {

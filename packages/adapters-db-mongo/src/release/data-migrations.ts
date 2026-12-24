@@ -4,6 +4,7 @@ import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-ca
 import { takeBackChargesOfOrdersNotOnAccount } from '../migrations/account-hold-not-on-account';
 import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { listBillsToCheck } from '../migrations/bills-to-check';
+import { keepBonusesPaidInOneEntry } from '../migrations/bonus-paid-in-one-entry';
 import { compareBooksStartWithImport } from '../migrations/books-start-with-import';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
@@ -769,5 +770,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payment disputes (24 Dec 2026): a dispute or chargeback holds its order, so nothing of it is checked on a stock-out note, invoiced, packed or sent while the case is open. Each order whose dispute was waiting to be confirmed or open before gets its hold here; staff can let one go on the order’s page, with the reason. No money, voucher, dispute, status or month changes. Safe to run twice: an order that has the hold is left alone',
 		half: 'expand',
 		up: () => holdOrdersOfOpenDisputes(),
+	},
+	{
+		id: '0128-bonus-paid-in-one-entry',
+		description:
+			'Payroll (24 Dec 2026): a year’s bonus was paid in one entry for everyone, with nothing kept on the people paid. It is paid in parts now, and what is left to pay, the year’s income tax, the salary TDS return and Form 16 read each person’s own payments, so such a year read as not paid and could be paid again in full. This step gives each person their part of every such entry that stands, worked out from the entry and the year’s payroll runs. An entry that was reversed counts nothing. Where the runs do not give the entry’s own amounts any more, or the entry was edited, the year is named for the accountant and stays refused. The next payroll of the year the bonus was paid in counts it in the year’s income tax. No entry, run or month changes. Safe to run twice: a year already kept is left alone',
+		half: 'expand',
+		up: () => keepBonusesPaidInOneEntry(),
 	},
 ];

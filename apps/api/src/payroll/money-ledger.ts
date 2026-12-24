@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { ChartOfAccounts } from '@saha-textile/contracts';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { isBank, ledgersUnder } from '../cash/cash-books';
+import { groupPlays, isBank, ledgersUnder } from '../cash/cash-books';
 import type { CashPayments } from '../cash/cash-payments';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
@@ -16,6 +16,15 @@ const isCash = (chart: ChartOfAccounts, ledgerId: string): boolean =>
  */
 export function isCashOrBank(chart: ChartOfAccounts, ledgerId: string): boolean {
 	return isBank(chart, ledgerId) || isCash(chart, ledgerId);
+}
+
+/** Whether a ledger is a bank, overdraft or cash ledger, also one switched off since: what an entry of before paid from. */
+export function holdsMoney(chart: ChartOfAccounts, ledgerId: string): boolean {
+	const ledger = chart.ledgers.find((l) => l.id === ledgerId);
+	return (
+		!!ledger &&
+		['cash_in_hand', 'bank_accounts', 'bank_od'].some((role) => groupPlays(chart.groups, ledger.groupId, role))
+	);
 }
 
 /** `CashPayments`, for a payment in cash: a service built by hand without it refuses cash, never skips its checks. */

@@ -45,6 +45,8 @@ import {
 	taxAdjustmentPaise,
 	BASIC_DA_HEADS,
 	bonusDue,
+	bonusEntryKey,
+	bonusInOneEntry,
 	bonusOn,
 	bonusPaidIn,
 	bonusPaymentOf,
@@ -131,7 +133,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { TdsService } from '../ledger/tds.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AttendanceDaysService } from './attendance-days';
-import { cashPaymentsOf, isCashOrBank, movesAsCash } from './money-ledger';
+import { cashPaymentsOf, holdsMoney, isCashOrBank, movesAsCash } from './money-ledger';
 import { OpeningPayService } from './opening-pay';
 import { PayrollRulesService } from './payroll-rules.service';
 import { applyEdits, taxKept } from './payslip-edits';
@@ -247,9 +249,6 @@ export async function payrollLedger(
 /** The brought-in months from one month up to another (not counted). */
 const between = (months: readonly BroughtInMonth[], from: string, before: string) =>
 	months.filter((m) => m.month >= from && m.month < before);
-
-/** A payment of a year's bonus, posted once: its form's key names it. */
-const bonusKey = (year: string, paymentId: string) => `bonusPay:${year}:${paymentId}`;
 
 /** Audit A-70: a person's answer for cash above the day's limit, kept on their payment; nothing for one within it. */
 const answerOf = (answers: ReadonlyMap<string, CashOverLimit | null>, employeeId: string) => {
@@ -391,7 +390,7 @@ export class PayrollService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'addLedger' | 'saveLedger' | 'post' | 'voucherByKey' | 'undoHold' | 'undoByKeys'
+			'chart' | 'addLedger' | 'saveLedger' | 'post' | 'voucher' | 'voucherByKey' | 'undoHold' | 'undoByKeys'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
@@ -826,6 +825,7 @@ export class PayrollService {
 			people.set(row.employeeId, one);
 		}
 		const records = new Map((await this.employees.list()).map((e) => [e.id, e]));
+		const inOne = await this.bonusNotSplit(year, [...records.values()]);
 		const paidOf = (id: string) => bonusPayments(records.get(id) ?? {}).filter((p) => p.year === year);
 		const total = (pick: (r: BonusYearRow) => number) => rows.reduce((sum, r) => sum + pick(r), 0);
 		const rows = [...people.values()]
@@ -837,11 +837,14 @@ export class PayrollService {
 			});
 		const lastMonth = financialYearMonths(year).at(-1) as string;
 		const lastMonthOpen = paidRows.some((r) => r.month === lastMonth) ? null : lastMonth;
-		const toPay = rows.some((r) => {
+		const paidPaise = total((r) => r.paidPaise) + (inOne?.paise ?? 0);
+		const restPaise = inOne ? Math.max(0, total((r) => r.duePaise) - paidPaise) : total((r) => r.restPaise);
+		const partsToPay = rows.some((r) => {
 			const part = bonusPaymentOf({ ...r, paid: paidOf(r.employeeId), yearOver: !lastMonthOpen });
 			return part.paise > 0 || part.fromPayablePaise > 0;
 		});
 		const payments = new Map<string, Omit<BonusYear['payments'][number], 'voucherId'>>();
+		if (inOne) payments.set(inOne.paymentId, inOne);
 		for (const e of records.values())
 			for (const { paymentId, paidOn, paise: amount } of paidOf(e.id)) {
 				const one = payments.get(paymentId) ?? { paymentId, paidOn, people: 0, paise: 0 };
@@ -857,18 +860,48 @@ export class PayrollService {
 			rows,
 			providedPaise: total((r) => r.providedPaise),
 			duePaise: total((r) => r.duePaise),
-			paidPaise: total((r) => r.paidPaise),
-			restPaise: total((r) => r.restPaise),
+			paidPaise,
+			restPaise,
 			lastMonthOpen,
-			toPay,
+			toPay: inOne ? restPaise > 0 : partsToPay,
 			payments: await Promise.all(
 				[...payments.values()]
 					.sort((a, b) => a.paidOn.localeCompare(b.paidOn))
-					.map(async (p) => ({
-						...p,
-						voucherId: (await this.ledger.voucherByKey(bonusKey(year, p.paymentId)))?.id ?? null,
+					.map(async ({ paymentId, paidOn, people: paidTo, paise: amount }) => ({
+						paymentId,
+						paidOn,
+						people: paidTo,
+						paise: amount,
+						voucherId: (await this.ledger.voucherByKey(bonusEntryKey(year, paymentId)))?.id ?? null,
 					})),
 			),
+		};
+	}
+
+	/**
+	 * The year's bonus paid in one entry for everyone, while nobody's record holds their part of it (release step 0128
+	 * writes the parts; a year it can't divide stays so): each person was paid with a line of their own. Null when there
+	 * is none, when it was undone, and once the parts are kept.
+	 */
+	private async bonusNotSplit(
+		year: string,
+		people: readonly Employee[],
+	): Promise<(Omit<BonusYear['payments'][number], 'voucherId'> & { number: string; key: string }) | null> {
+		const paymentId = bonusInOneEntry(year);
+		if (people.some((e) => e.bonusPaid?.some((p) => p.paymentId === paymentId))) return null;
+		let entry = await this.ledger.voucherByKey(bonusEntryKey(year, paymentId));
+		// An entry edited since is reversed by its own next version, which stands in its place.
+		while (entry?.supersededById) entry = await this.ledger.voucher(entry.supersededById);
+		if (!entry || entry.reversedById) return null;
+		const chart = await this.ledger.chart();
+		const paid = entry.lines.filter((l) => l.creditPaise > 0 && holdsMoney(chart, l.ledgerId));
+		return {
+			paymentId,
+			key: entry.idempotencyKey ?? bonusEntryKey(year, paymentId),
+			number: entry.number,
+			paidOn: entry.ownDate ?? entry.date,
+			people: paid.length,
+			paise: paid.reduce((sum, l) => sum + l.creditPaise, 0),
 		};
 	}
 
@@ -878,7 +911,8 @@ export class PayrollService {
 	 * set aside comes off the payable, anything more is the year's bonus expense, at each person's last location.
 	 *
 	 * Each person's record keeps their payment, saved over the version read in the posting's own transaction, so of two
-	 * presses at once one is refused, and a press sent again with its key finds the payment made.
+	 * presses at once one is refused, and a press sent again with its key finds the payment made. While the year's bonus
+	 * stands in one entry that nobody's record holds a part of, nothing more of it is paid (`bonus_paid_in_one`).
 	 */
 	async payBonus(
 		year: string,
@@ -889,6 +923,8 @@ export class PayrollService {
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
 		if ([...people.values()].some((e) => e.bonusPaid?.some((p) => p.paymentId === write.requestKey)))
 			return this.bonusYear(year);
+		const inOne = await this.bonusNotSplit(year, [...people.values()]);
+		if (inOne) throw new ConflictException(accountsRefusal('bonus_paid_in_one', { number: inOne.number }));
 		const view = await this.bonusYear(year);
 		if (!view.rows.length) throw refuse('bonus_nothing');
 		const lastMonth = financialYearMonths(year).at(-1) as string;
@@ -956,7 +992,7 @@ export class PayrollService {
 						source: { type: 'bonus', id: year, number: null },
 						// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
 						late: 'automatic',
-						idempotencyKey: bonusKey(year, write.requestKey),
+						idempotencyKey: bonusEntryKey(year, write.requestKey),
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						lines,
 					},
@@ -979,12 +1015,16 @@ export class PayrollService {
 		now = new Date(),
 	): Promise<BonusYear> {
 		const of = (p: BonusPaid) => p.year === year && p.paymentId === write.paymentId;
-		const paid = (await this.employees.list()).filter((e) => e.bonusPaid?.some(of));
-		if (!paid.length) throw new NotFoundException(accountsRefusal('bonus_payment_not_found'));
+		const people = await this.employees.list();
+		const paid = people.filter((e) => e.bonusPaid?.some(of));
+		// Paid in one entry with nobody's part kept: only the entry is turned round.
+		const notSplit = await this.bonusNotSplit(year, people);
+		const inOne = notSplit?.paymentId === write.paymentId ? notSplit : null;
+		if (!paid.length && !inOne) throw new NotFoundException(accountsRefusal('bonus_payment_not_found'));
 		const standing = paid.filter((e) => bonusPayments(e).some(of));
-		if (!standing.length) return this.bonusYear(year);
+		if (!standing.length && !inOne) return this.bonusYear(year);
 		const by = principal?.userId ?? null;
-		const key = bonusKey(year, write.paymentId);
+		const key = inOne?.key ?? bonusEntryKey(year, write.paymentId);
 		const on = write.on ?? istDay(now);
 		const hold = await this.ledger.undoHold([key], on, istDay(now));
 		if (hold) throw refuse(hold);

@@ -254,6 +254,9 @@ vi.mock('../src/migrations/account-money-catch-up', () => ({
 vi.mock('../src/migrations/search-word-name-keys', () => ({
 	fillSearchWordNameKeys: step('fillSearchWordNameKeys'),
 }));
+vi.mock('../src/migrations/bonus-paid-in-one-entry', () => ({
+	keepBonusesPaidInOneEntry: step('keepBonusesPaidInOneEntry'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -353,6 +356,7 @@ describe('the release data migrations list', () => {
 			'bringAccountsToTheirOrdersMoney',
 			'fillSearchWordNameKeys',
 			'holdOrdersOfOpenDisputes',
+			'keepBonusesPaidInOneEntry',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -85,6 +85,97 @@ describe('a year’s bonus paid in parts', () => {
 		expect(await pay(undone, 'march-form-2', '2027-04-11')).toMatchObject({ restPaise: 0 });
 	});
 
+	it('paid in one entry for everyone before their parts were kept, is not paid again', async () => {
+		const { stores, books, run, pay, view } = await desk(YEAR.slice(0, 7));
+		const puja = await view();
+		// What Pay bonus left behind before each person's part was kept: the entry alone, its key naming the year.
+		await books.ledger.post({
+			idempotencyKey: 'bonusPay:2026-27',
+			date: '2026-10-10',
+			lines: [
+				{ ledger: { id: 'led_payable' }, locationId: 'loc_bar', debitPaise: puja.duePaise },
+				{ ledger: { id: 'led_bank' }, locationId: 'loc_bar', creditPaise: puja.duePaise },
+			],
+		});
+		const refused = { response: { message: 'bonus_paid_in_one', issues: [{ params: { number: 'JV/8' } }] } };
+		// The year reads as paid, with its payment and nothing to pay; an open page is refused as well.
+		expect(await view()).toMatchObject({
+			paidPaise: puja.duePaise,
+			restPaise: 0,
+			toPay: false,
+			payments: [
+				{
+					paymentId: 'whole-year-2026-27',
+					paidOn: '2026-10-10',
+					people: 1,
+					paise: puja.duePaise,
+					voucherId: 'jv_8',
+				},
+			],
+		});
+		await expect(pay(puja, 'puja-form-1', '2026-10-10')).rejects.toMatchObject(refused);
+		// Once more months are posted there is a rest, still refused while nobody's part is known.
+		await run('2026-11');
+		const later = await view();
+		expect(later).toMatchObject({ toPay: true, restPaise: later.duePaise - puja.duePaise });
+		await expect(pay(later, 'later-form', '2026-12-10')).rejects.toMatchObject(refused);
+		expect(books.balance('led_bank')).toBe(-puja.duePaise);
+		// Release step 0128 keeps the person's part: only the rest is left, and it is paid.
+		const part = { paymentId: 'whole-year-2026-27', year: '2026-27', paidOn: '2026-10-10' };
+		const asha = (await stores.employees.get(ASHA.id)) as Employee;
+		const bonusPaid = [{ ...part, paise: puja.duePaise, fromPayablePaise: puja.duePaise }];
+		await stores.employees.save({ ...asha, bonusPaid }, asha.version);
+		expect(await view()).toEqual({
+			...later,
+			rows: [{ ...later.rows[0], paidPaise: puja.duePaise, restPaise: later.restPaise }],
+		});
+		expect(await pay(later, 'later-form', '2026-12-10')).toMatchObject({ restPaise: 0, toPay: false });
+		expect(books.balance('led_bank')).toBe(-later.duePaise);
+		expect(books.balance('led_payable')).toBe(0);
+	});
+
+	it('paid in one entry nobody has a part of, is undone and paid again', async () => {
+		const { books, payroll, pay, view } = await desk(YEAR);
+		const before = await view();
+		await books.ledger.post({
+			idempotencyKey: 'bonusPay:2026-27',
+			date: '2027-04-10',
+			lines: [
+				{ ledger: { id: 'led_payable' }, locationId: 'loc_bar', debitPaise: before.duePaise },
+				{ ledger: { id: 'led_bank' }, locationId: 'loc_bar', creditPaise: before.duePaise },
+			],
+		});
+		const write = { paymentId: 'whole-year-2026-27', reason: 'Entered again for each person' };
+		expect(await payroll.undoBonus('2026-27', write, HEAD, NOW)).toEqual(before);
+		expect(books.undone).toEqual(['bonusPay:2026-27']);
+		await expect(payroll.undoBonus('2026-27', write, HEAD, NOW)).rejects.toMatchObject({
+			response: { message: 'bonus_payment_not_found' },
+		});
+		expect(await pay(before, 'april-form', '2027-04-10')).toMatchObject({ restPaise: 0, toPay: false });
+		expect(books.balance('led_bank')).toBe(-before.duePaise);
+	});
+
+	it('paid in one entry edited since, reads the version that stands, and Undo turns that one round', async () => {
+		const { books, payroll, view } = await desk(YEAR);
+		const before = await view();
+		const paidOf = (idempotencyKey: string, paise: number) =>
+			books.ledger.post({
+				idempotencyKey,
+				date: '2027-04-10',
+				lines: [
+					{ ledger: { id: 'led_payable' }, locationId: 'loc_bar', debitPaise: paise },
+					{ ledger: { id: 'led_bank' }, locationId: 'loc_bar', creditPaise: paise },
+				],
+			});
+		const first = await paidOf('bonusPay:2026-27', before.duePaise);
+		const next = await paidOf('edit-of-bonus-1', before.duePaise - 10_000);
+		Object.assign(first, { reversedById: 'jv_turned_round', supersededById: next.id });
+		expect(await view()).toMatchObject({ paidPaise: before.duePaise - 10_000, restPaise: 10_000, toPay: true });
+		const write = { paymentId: 'whole-year-2026-27', reason: 'Entered again for each person' };
+		await payroll.undoBonus('2026-27', write, HEAD, NOW);
+		expect(books.undone).toEqual(['edit-of-bonus-1']);
+	});
+
 	it('of two presses at the same moment, one pays', async () => {
 		const { pay, view, books } = await desk(YEAR.slice(0, 6));
 		const puja = await view();

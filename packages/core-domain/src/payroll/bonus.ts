@@ -95,6 +95,16 @@ export function bonusDue(yearWagesPaise: number, rules: BonusRules, daysWorked: 
 	return Math.max(bonusOn(yearWagesPaise, rules), rules.minimumPaise);
 }
 
+/**
+ * The payment of a year's bonus made in one entry for everyone, before each person's part was kept on their record: its
+ * entry's key names the year alone. Release step 0128 keeps the parts under this id.
+ */
+export const bonusInOneEntry = (year: string): string => `whole-year-${year}`;
+
+/** The key of a bonus payment's entry in the books: its form's key names it, so it is posted once. */
+export const bonusEntryKey = (year: string, paymentId: string): string =>
+	paymentId === bonusInOneEntry(year) ? `bonusPay:${year}` : `bonusPay:${year}:${paymentId}`;
+
 /** The payments of a person's bonus that stand (an undone one counts nowhere). */
 export const bonusPayments = (person: { bonusPaid?: readonly BonusPaid[] }): BonusPaid[] =>
 	(person.bonusPaid ?? []).filter((p) => !p.undone);

@@ -148,10 +148,22 @@ export function countedBooks(extra: { id: string; groupId: string; name: string;
 			post: async (request: Entry) => {
 				const kept = entries.get(request.idempotencyKey);
 				if (kept) return kept;
-				const voucher = { ...request, id: `jv_${entries.size + 1}` };
+				const voucher = {
+					...request,
+					id: `jv_${entries.size + 1}`,
+					number: `JV/${entries.size + 1}`,
+					// As the books keep a line: its ledger by id, and both sides.
+					lines: request.lines.map((l) => ({
+						...l,
+						ledgerId: l.ledger.id,
+						debitPaise: l.debitPaise ?? 0,
+						creditPaise: l.creditPaise ?? 0,
+					})),
+				};
 				entries.set(request.idempotencyKey, voucher);
 				return voucher;
 			},
+			voucher: async (id: string) => [...entries.values()].find((v) => v.id === id),
 			voucherByKey: async (key: string) => (undone.includes(key) ? null : (entries.get(key) ?? null)),
 			undoHold: async () => null,
 			undoByKeys: async (keys: string[]) => {

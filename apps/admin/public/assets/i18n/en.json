@@ -15512,6 +15512,7 @@
 	"payroll_problem_bonus_paid": "Nothing is left to pay: the bonus of the months posted so far is paid.",
 	"payroll_problem_bonus_changed": "What is left of the bonus has changed since you opened the page. Check the new figure and pay again.",
 	"payroll_problem_bonus_payment_not_found": "This bonus payment was not found.",
+	"payroll_problem_bonus_paid_in_one": "This year's bonus was already paid, for everyone together, by entry {{number}}. What each person got isn't on their record, so it can't be paid again. Undo that payment in the Bonus card and enter it again: this changes only the books, no money moves.",
 	"payroll_problem_bonus_nothing": "No one is covered by the bonus this year.",
 	"payroll_rule_gratuity": "Gratuity · Code on Social Security",
 	"payroll_rule_gratuity_from": "21 Nov 2025",

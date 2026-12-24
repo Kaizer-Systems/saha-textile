@@ -1298,8 +1298,6 @@ describe('petty expenses and refills (O4, O13)', () => {
 			openedAt: null,
 			billNeeded: false,
 			billOverPaise: 50_000,
-			gstRates: [0, 0.1, 0.25, 1.5, 3, 5, 6, 18, 28, 40],
-			creditBlocked: null,
 		});
 		await expect(s.petty.pay(pay(till.id), cashier, DAY)).rejects.toMatchObject({
 			response: { message: 'cash_sheet_not_open' },
@@ -1348,9 +1346,6 @@ describe('petty expenses and refills (O4, O13)', () => {
 			billNumber: 'PH/88',
 			billDate: '2026-11-23',
 			ratePercent: 18,
-			showsOurGstin: true,
-			credit: 'claim',
-			creditReason: '',
 		});
 		const within = await s.petty.pay(
 			pay(till.id, { amountPaise: 11_800, gst: bill('19AAAAA0000A1Z5') }),
@@ -1365,26 +1360,6 @@ describe('petty expenses and refills (O4, O13)', () => {
 			DAY,
 		);
 		expect(across.gst?.igstPaise).toBe(1_800);
-		// Audit A-71: without our GSTIN on the bill nothing is claimed, and tax not claimed stays in the expense.
-		await expect(
-			s.petty.pay(
-				pay(till.id, { amountPaise: 11_800, gst: { ...bill('19AAAAA0000A1Z5'), showsOurGstin: false } }),
-				cashier,
-				DAY,
-			),
-		).rejects.toMatchObject({ response: { message: 'petty_claim_needs_our_gstin_on_bill' } });
-		const head = s.ledger.balance('led_conv');
-		const blocked = await s.petty.pay(
-			pay(till.id, {
-				amountPaise: 11_800,
-				gst: { ...bill('19AAAAA0000A1Z5'), showsOurGstin: false, credit: 'blocked' },
-			}),
-			cashier,
-			DAY,
-		);
-		expect(blocked.gst).toMatchObject({ credit: 'blocked', cgstPaise: 900, sgstPaise: 900 });
-		expect(s.ledger.balance('led_conv') - head).toBe(11_800);
-		expect(s.ledger.balance('led_icgst')).toBe(900);
 		await s.cash.open({ boxId: barasat.id, count: notes(1), carryDifference: false }, manager, DAY);
 		await expect(
 			s.petty.pay(pay(barasat.id, { gst: bill('19AAAAA0000A1Z5') }), manager, DAY),

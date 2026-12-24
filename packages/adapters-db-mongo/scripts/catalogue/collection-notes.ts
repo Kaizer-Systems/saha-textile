@@ -42,7 +42,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	cashSettings: 'The cash settings, kept as one document.',
 	cashSheetLines: 'One line on a cash sheet, for a voucher and box.',
 	cashSheets: 'One cash sheet for a box and day, open or closed.',
-	cashTurns: 'One turn on a cash box, a payee’s day or a buyer’s day, so two cash payments at once are judged in turn.',
+	cashTurns:
+		'One turn on a cash box, a payee’s day or a buyer’s day, so two cash payments at once are judged in turn.',
 	categories: 'Current category hierarchy and presentation metadata.',
 	categoryFacetConfigs: 'Category-scoped storefront facet configuration.',
 	categoryPlacements: 'Category placement paths, canonical placement, and visibility.',
@@ -241,6 +242,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	supplierBillKeys: 'One key of a supplier paper (bill, note or bill photo) and the document holding it.',
 	supplierItemCodes: 'The code a supplier uses for an item, mapped to a variant.',
 	supplierPayments: 'One payment made to a supplier against a bill.',
+	supplierReturnNotes: 'One supplier credit note settling purchase returns, its total and how much is used.',
 	suppliers: 'One supplier, with its tax details, contacts and active state.',
 	taxInvoices: 'One tax invoice issued for an order, with its number and GSTIN.',
 	tdsChallans: 'One tax-deducted-at-source challan for a month and code.',

@@ -141,6 +141,8 @@ export const COLLECTION_NAMES = {
 	SupplierItemCode: 'supplierItemCodes',
 	/** The register of supplier papers already in the books: one row per key a document holds. */
 	SupplierBillKey: 'supplierBillKeys',
+	/** One supplier credit note settling purchase returns: its total and how much of it is used. */
+	SupplierReturnNote: 'supplierReturnNotes',
 	PurchaseOrder: 'purchaseOrders',
 	PurchaseInvoice: 'purchaseInvoices',
 	SupplierPayment: 'supplierPayments',

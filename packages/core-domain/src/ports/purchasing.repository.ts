@@ -18,6 +18,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import type { SameBillByYear } from '../purchasing/purchase-rules';
+import type { ReturnCreditNote } from '../purchasing/return-credit-note';
 import type { TransactionContext } from './transaction-manager.port';
 
 /**
@@ -223,6 +224,18 @@ export interface PurchaseReturnRepository {
 	remove(id: string): Promise<void>;
 	forEntry(entryId: string): Promise<PurchaseReturn[]>;
 	forSupplier(supplierId: string): Promise<PurchaseReturn[]>;
+	/** What one supplier credit note settles across returns, by its key; null for a note not used yet. */
+	creditNote(key: string, context?: TransactionContext): Promise<ReturnCreditNote | null>;
+	/**
+	 * Keeps a credit note's total and what it settles, in the settlement's own transaction. `expectedUsedPaise` is what it
+	 * stood at when read (null: not used yet); one used by another return meanwhile raises
+	 * `CreditNoteUsedMeanwhileError`.
+	 */
+	saveCreditNote(
+		note: ReturnCreditNote,
+		expectedUsedPaise: number | null,
+		context?: TransactionContext,
+	): Promise<void>;
 	/** Records the send request key so a repeated Send never sends twice (idempotency). */
 	claimSendKey(key: string, returnId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
 }

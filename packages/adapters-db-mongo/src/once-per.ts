@@ -18,7 +18,7 @@ import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
-import { SUPPLIER_BILL_KEY } from './models/purchasing.model';
+import { SUPPLIER_BILL_KEY, SUPPLIER_RETURN_NOTE_KEY } from './models/purchasing.model';
 import { HAS_NUMBER, REGISTRATION_NUMBER_KEY } from './models/self-invoices.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
@@ -94,6 +94,11 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one document per supplier paper: a supplier, paper class, number and GST financial year, or a bill photo, is held by one purchase entry, expense bill, petty cash bill, note or claim (audit A-28, A-68, MC-03)',
 		collection: COLLECTION_NAMES.SupplierBillKey,
 		key: SUPPLIER_BILL_KEY.key,
+	},
+	{
+		rule: 'one record per supplier credit note that settles purchase returns (supplier, number and GST financial year): several returns share it, and their shares never come to more than its total',
+		collection: COLLECTION_NAMES.SupplierReturnNote,
+		key: SUPPLIER_RETURN_NOTE_KEY.key,
 	},
 	{
 		rule: 'one fixed asset per tag (FA-0001; numbering review, 23 Dec 2026, N8: the key was there, unlisted)',

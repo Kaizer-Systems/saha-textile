@@ -10,6 +10,8 @@ import type {
 	PurchaseReturnSettle,
 	PurchaseReturnWrite,
 	ReturnableLine,
+	ReturnCreditNoteQuery,
+	ReturnCreditNoteUse,
 } from '@saha-textile/contracts';
 import {
 	type PurchaseEntryRepository,
@@ -21,16 +23,22 @@ import {
 	StockMovementRefusedError,
 	type StockReadRepository,
 	type SupplierRepository,
+	type TransactionContext,
 	booksClosedProblem,
 	computeReturnTotals,
+	creditNoteShare,
+	CreditNoteUsedMeanwhileError,
 	describeUnits,
 	entryPaymentStatus,
 	formatQuantity,
 	formatRupees,
 	freeToReturn,
+	fromPaise,
 	returnsCredit,
+	returnCreditNoteKey,
 	settlementOpen,
 	supplierOnPaper,
+	toPaise,
 } from '@saha-textile/core-domain';
 
 import {
@@ -47,6 +55,9 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
+
+/** How many times a settlement is run again when another return takes a share of the same credit note meanwhile. */
+const NOTE_ATTEMPTS = 4;
 
 const REASON_WORDS: Record<PurchaseReturn['reason'], string> = {
 	damaged_on_arrival: 'damaged on arrival',
@@ -96,7 +107,8 @@ export class PurchaseReturnsService {
 		 * Owner, 23 Dec 2026: "One DC series", then "Their own series". The challan takes the number transfers and
 		 * parcels take; the return's own paper is the Purchase return note, in its own PR series.
 		 */
-		@Inject(DocumentNumbersService) private readonly documentNumbers: Pick<DocumentNumbersService, 'issue'>,
+		@Inject(DocumentNumbersService)
+		private readonly documentNumbers: Pick<DocumentNumbersService, 'issue' | 'years'>,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 		/**
 		 * C-04: the supplier as the return is sent, kept on it for its note and challan. Not optional to the API (a
@@ -609,6 +621,7 @@ export class PurchaseReturnsService {
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);
 		if (closed) throw refuse(closed.code, closed.detail, 'date');
+		const credit = await this.creditNoteOf(doc, body);
 		const now = new Date().toISOString();
 		const settledINR = roundMoney(doc.settledINR + body.amountINR);
 		const done = settlementOpen(doc.totalINR, settledINR) <= 0.005;
@@ -616,6 +629,7 @@ export class PurchaseReturnsService {
 			id: `prs_${randomUUID()}`,
 			how: body.how,
 			reference: body.reference,
+			...(credit ? { noteDate: credit.date } : {}),
 			date: body.date,
 			amountINR: body.amountINR,
 			attachmentAssetId: body.attachmentAssetId,
@@ -632,8 +646,9 @@ export class PurchaseReturnsService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		return this.support.guardStale(() =>
+		return this.sharingNote(() =>
 			this.support.inTransaction(async (context) => {
+				if (credit) await this.takeShare(doc, credit, body, context);
 				const version = await this.returns.save(next, doc.version, context);
 				await this.creditEntry(doc.purchaseEntryId, [next], context);
 				await this.books.purchaseReturnSettled(next, settlement, context, actor);
@@ -650,6 +665,130 @@ export class PurchaseReturnsService {
 				return { ...next, version };
 			}),
 		);
+	}
+
+	/**
+	 * The supplier's credit note a settlement names, by its number and its own date; null when the return is settled
+	 * another way, or the note has no number. The years its key needs are rule data, read before the transaction.
+	 */
+	private async creditNoteOf(
+		doc: Pick<PurchaseReturn, 'supplierId'>,
+		body: Pick<PurchaseReturnSettle, 'how' | 'reference' | 'date' | 'noteDate'>,
+	): Promise<{
+		key: string;
+		number: string;
+		date: string;
+		keyOf: (number: string, date: string) => string | null;
+	} | null> {
+		if (body.how !== 'credit_note' || !body.reference) return null;
+		const date = body.noteDate ?? body.date;
+		if (date > this.support.today())
+			throw refuse('note_date_in_future', 'A credit note cannot be dated in the future.', 'noteDate');
+		const years = await this.documentNumbers.years();
+		const keyOf = (number: string, on: string) =>
+			returnCreditNoteKey({ supplierId: doc.supplierId, number, date: on }, years);
+		const key = keyOf(body.reference, date);
+		return key ? { key, number: body.reference, date, keyOf } : null;
+	}
+
+	/** Every share of a credit note kept on the supplier's returns, each return once. */
+	private async sharesOf(
+		supplierId: string,
+		credit: { key: string; keyOf: (number: string, date: string) => string | null },
+	): Promise<{ id: string; number: string; paise: number }[]> {
+		return (await this.returns.forSupplier(supplierId)).flatMap((other) => {
+			const paise = other.settlements
+				.filter(
+					(row) =>
+						row.how === 'credit_note' &&
+						!!row.reference &&
+						credit.keyOf(row.reference, row.noteDate ?? row.date) === credit.key,
+				)
+				.reduce((sum, row) => sum + toPaise(row.amountINR), 0);
+			return paise ? [{ id: other.id, number: other.number ?? '', paise }] : [];
+		});
+	}
+
+	/**
+	 * This return's share taken from its supplier's credit note, in the settlement's own transaction: the shares of every
+	 * return the note settles never come to more than its total (core `creditNoteShare`). The first share kept for a note
+	 * counts the shares settled with it before its total was kept.
+	 */
+	private async takeShare(
+		doc: PurchaseReturn,
+		credit: NonNullable<Awaited<ReturnType<PurchaseReturnsService['creditNoteOf']>>>,
+		body: PurchaseReturnSettle,
+		context: TransactionContext,
+	): Promise<void> {
+		const kept = await this.returns.creditNote(credit.key, context);
+		const usedPaise =
+			kept?.usedPaise ??
+			(await this.sharesOf(doc.supplierId, credit)).reduce((sum, share) => sum + share.paise, 0);
+		const share = creditNoteShare({
+			statedPaise: body.noteTotalINR ? toPaise(body.noteTotalINR) : null,
+			keptPaise: kept?.totalPaise ?? null,
+			usedPaise,
+			sharePaise: toPaise(body.amountINR),
+		});
+		if (!share.ok)
+			throw share.problem === 'credit_note_below_used'
+				? refuse(
+						'credit_note_below_used',
+						`Credit note ${credit.number} already settles ${formatRupees(fromPaise(usedPaise))}. Its total cannot be less.`,
+						'noteTotalINR',
+					)
+				: refuse(
+						'credit_note_over_total',
+						`Credit note ${credit.number} is for ${formatRupees(fromPaise(share.totalPaise))} and ${formatRupees(fromPaise(share.leftPaise))} of it is left. Settle at most that much with it.`,
+						'amountINR',
+					);
+		await this.returns.saveCreditNote(
+			{
+				key: credit.key,
+				supplierId: doc.supplierId,
+				number: kept?.number ?? credit.number,
+				date: kept?.date ?? credit.date,
+				totalPaise: share.totalPaise,
+				usedPaise: share.usedPaise,
+			},
+			kept?.usedPaise ?? null,
+			context,
+		);
+	}
+
+	/** Runs a settlement again when another return used the same credit note at the same moment: it reads the note anew. */
+	private async sharingNote<T>(work: () => Promise<T>): Promise<T> {
+		for (let attempt = 1; ; attempt += 1) {
+			try {
+				return await this.support.guardStale(work);
+			} catch (error) {
+				if (!(error instanceof CreditNoteUsedMeanwhileError) || attempt >= NOTE_ATTEMPTS) throw error;
+			}
+		}
+	}
+
+	/** What a supplier's credit note already settles, for the return about to be settled with it. */
+	async creditNoteUse(id: string, query: ReturnCreditNoteQuery): Promise<ReturnCreditNoteUse> {
+		const doc = await this.load(id);
+		const credit = await this.creditNoteOf(doc, {
+			how: 'credit_note',
+			reference: query.number,
+			date: query.date,
+			noteDate: query.date,
+		});
+		if (!credit) return { number: query.number, totalINR: null, usedINR: 0, leftINR: null, returns: [] };
+		const [kept, shares] = await Promise.all([
+			this.returns.creditNote(credit.key),
+			this.sharesOf(doc.supplierId, credit),
+		]);
+		const usedPaise = shares.reduce((sum, share) => sum + share.paise, 0);
+		return {
+			number: kept?.number ?? credit.number,
+			totalINR: kept ? fromPaise(kept.totalPaise) : null,
+			usedINR: fromPaise(usedPaise),
+			leftINR: kept ? fromPaise(Math.max(0, kept.totalPaise - usedPaise)) : null,
+			returns: shares.map((share) => ({ id: share.id, number: share.number, amountINR: fromPaise(share.paise) })),
+		};
 	}
 
 	async activity(id: string) {

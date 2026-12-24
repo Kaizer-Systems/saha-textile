@@ -38,6 +38,8 @@ import type {
 	PurchaseReturnWrite,
 	PurchaseWarning,
 	ReturnableLine,
+	ReturnCreditNoteQuery,
+	ReturnCreditNoteUse,
 	Supplier,
 	SupplierGstinCheck,
 	SupplierListQuery,
@@ -333,6 +335,13 @@ export class PurchasingGateway {
 	}
 	sendReturn(id: string, body: PurchaseReturnSend): Observable<PurchaseReturn> {
 		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/send`), body, QUIET);
+	}
+	/** What a supplier's credit note already settles, by its number and own date. */
+	returnCreditNote(id: string, query: ReturnCreditNoteQuery): Observable<ReturnCreditNoteUse> {
+		return this.http.get<ReturnCreditNoteUse>(this.api(`purchase-returns/${this.id(id)}/credit-note`), {
+			params: { ...query },
+			...QUIET,
+		});
 	}
 	settleReturn(id: string, body: PurchaseReturnSettle): Observable<PurchaseReturn> {
 		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/settle`), body, QUIET);

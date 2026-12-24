@@ -49,7 +49,57 @@
 				maxlength="80"
 				[ngModel]="reference()"
 				(ngModelChange)="reference.set($event)"
+				(change)="how() === 'credit_note' && readNote()"
 			/>
+		</div>
+	</div>
+	} @if (how() === 'credit_note') {
+	<!-- One credit note can settle several returns: its own date and total, and what of it is already used. -->
+	<div class="row align-items-center g-2 mb-4">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="settle_note_date"
+		>
+			{{ 'settle_note_date' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<div class="col-sm-9">
+			<input
+				class="form-control"
+				id="settle_note_date"
+				type="date"
+				[max]="today"
+				[ngModel]="noteDate()"
+				(ngModelChange)="noteDate.set($event)"
+				(change)="readNote()"
+			/>
+		</div>
+	</div>
+	<div class="row align-items-center g-2 mb-4">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="settle_note_total"
+		>
+			{{ 'settle_note_total' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<div class="col-sm-9">
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="settle_note_total"
+					inputmode="decimal"
+					[ngModel]="noteTotal()"
+					(ngModelChange)="noteTotal.set($event)"
+				/>
+			</div>
+			<p class="help-text">
+				@if (noteUse()?.returns?.length) { {{ 'settle_note_used' | transloco: { used: money(noteUse()?.usedINR
+				?? 0), returns: noteReturns(), left: noteLeftText() } }} } @else { {{ 'settle_note_total_help' |
+				transloco }} }
+			</p>
 		</div>
 	</div>
 	}
@@ -77,7 +127,7 @@
 			class="form-label-title col-sm-3 mb-0"
 			for="settle_amount"
 		>
-			{{ 'amount_rupees' | transloco }}
+			{{ (how() === 'credit_note' ? 'settle_share' : 'amount_rupees') | transloco }}
 			<span class="theme-color required-dot ms-2">*</span>
 		</label>
 		<div class="col-sm-9">
@@ -94,7 +144,9 @@
 				/>
 			</div>
 			@if (problem(); as key) {
-			<div class="invalid-feedback d-block">{{ key | transloco: { open: (open() | rupees) } }}</div>
+			<div class="invalid-feedback d-block">
+				{{ key | transloco: { open: (open() | rupees), left: noteLeftText() } }}
+			</div>
 			} @else {
 			<p class="help-text">{{ 'settle_amount_help' | transloco: { open: (open() | rupees) } }}</p>
 			}

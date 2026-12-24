@@ -8,6 +8,8 @@ import {
 	ReturnableQuery,
 	PurchaseReturnListResponse,
 	PurchaseReturn,
+	ReturnCreditNoteQuery,
+	ReturnCreditNoteUse,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
@@ -148,6 +150,22 @@ export class PurchaseReturnsController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.returns.send(id, body, actorOf(principal), principal ?? null);
+	}
+
+	@AtPlace('purchaseReturn', 'see')
+	@Get(':id/credit-note')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('purchase_return.settle')
+	@Returns(ReturnCreditNoteUse)
+	@ApiOperation({
+		operationId: 'purchaseReturnCreditNoteUse',
+		summary: 'What a supplier credit note already settles: its total, what is left, and each return it covers',
+	})
+	creditNote(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(ReturnCreditNoteQuery)) query: ReturnCreditNoteQuery,
+	) {
+		return this.returns.creditNoteUse(id, query);
 	}
 
 	@AtPlace('purchaseReturn', 'act')

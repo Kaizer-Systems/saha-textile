@@ -216,6 +216,42 @@ PurchaseReturnSchema.index({ status: 1, createdAt: -1 });
 export const PurchaseReturnModel: Model<AggregateDoc> =
 	(models.PurchaseReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseReturn', PurchaseReturnSchema);
 
+/** What one supplier credit note settles across purchase returns (core `return-credit-note.ts`). */
+export interface SupplierReturnNoteDoc {
+	_id: string;
+	key: string;
+	supplierId: string;
+	number: string;
+	date: string;
+	totalPaise: number;
+	usedPaise: number;
+}
+
+/** One record per supplier credit note that settles purchase returns. Listed in `once-per.ts`. */
+export const SUPPLIER_RETURN_NOTE_KEY = { key: { key: 1 } } as const;
+
+/**
+ * `usedPaise` is a sum of the shares kept on the returns: it is written in the same transaction as each settlement, and a
+ * settlement is never changed or taken back, so the two never differ.
+ */
+const SupplierReturnNoteSchema = new Schema<SupplierReturnNoteDoc>(
+	{
+		_id: { type: String, required: true },
+		key: { type: String, required: true },
+		supplierId: { type: String, required: true },
+		number: { type: String, required: true },
+		date: { type: String, required: true },
+		totalPaise: { type: Number, required: true },
+		usedPaise: { type: Number, required: true },
+	},
+	{ versionKey: false, timestamps: false, collection: COLLECTION_NAMES.SupplierReturnNote },
+);
+SupplierReturnNoteSchema.index(SUPPLIER_RETURN_NOTE_KEY.key, { unique: true });
+
+export const SupplierReturnNoteModel: Model<SupplierReturnNoteDoc> =
+	(models.SupplierReturnNote as Model<SupplierReturnNoteDoc>) ??
+	model<SupplierReturnNoteDoc>('SupplierReturnNote', SupplierReturnNoteSchema);
+
 /* ------------------------------------------------------------------ the register of supplier papers */
 
 /** One key of the register: which document holds it. The holder's fields are a copy, written with the claim. */

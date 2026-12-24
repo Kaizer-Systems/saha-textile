@@ -16,6 +16,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	insightOrderChanges: 'analytics-reporting',
 	cashTurns: 'banking-cash',
 	supplierBillKeys: 'inventory-procurement',
+	supplierReturnNotes: 'inventory-procurement',
 };
 
 export type NebulaCluster = { id: string; label: string; summary: string };

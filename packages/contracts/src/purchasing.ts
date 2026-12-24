@@ -1063,6 +1063,8 @@ export const PurchaseReturn = z.object({
 			id: Id,
 			how: SettlementHow,
 			reference: z.string().nullable(),
+			/** The supplier credit note's own date (it can settle several returns, each keeping its share in `amountINR`). */
+			noteDate: IsoDate.nullable().optional(),
 			date: IsoDate,
 			amountINR: PriceINR,
 			attachmentAssetId: Id.nullable(),
@@ -1165,10 +1167,33 @@ export const PurchaseReturnSettle = z.object({
 	how: SettlementHow,
 	reference: OptionalText(80),
 	date: IsoDate,
+	/** What this return settles; on a credit note, this return's own share of it. */
 	amountINR: EnteredINR,
 	attachmentAssetId: Id.nullable().default(null),
+	/** Credit note only: the date printed on it; left out, `date`. */
+	noteDate: IsoDate.nullable().optional(),
+	/**
+	 * Credit note only: the total printed on it. The shares of every return it settles never come to more. Left out, the
+	 * total kept from its first share, or (never used before) this share alone.
+	 */
+	noteTotalINR: EnteredBillINR.nullable().optional(),
 });
 export type PurchaseReturnSettle = z.infer<typeof PurchaseReturnSettle>;
+
+/** The supplier's credit note a return is about to be settled with, by its number and own date. */
+export const ReturnCreditNoteQuery = z.object({ number: z.string().trim().min(1).max(80), date: IsoDate });
+export type ReturnCreditNoteQuery = z.infer<typeof ReturnCreditNoteQuery>;
+
+/** What that credit note already settles: its total, what is left of it, and each return's share. */
+export const ReturnCreditNoteUse = z.object({
+	number: z.string(),
+	/** Null when no total was kept for it yet. */
+	totalINR: PriceINR.nullable(),
+	usedINR: PriceINR,
+	leftINR: PriceINR.nullable(),
+	returns: z.array(z.object({ id: Id, number: z.string(), amountINR: PriceINR })),
+});
+export type ReturnCreditNoteUse = z.infer<typeof ReturnCreditNoteUse>;
 
 export const ReturnableQuery = z.object({
 	entryId: Id,

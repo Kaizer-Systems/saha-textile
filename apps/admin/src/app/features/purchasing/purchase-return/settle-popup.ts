@@ -6,20 +6,21 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay, settlementOpen } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { parseRupees } from '../shared/payment-popup';
 
-import type { PurchaseReturn, SettlementHow } from '@saha-textile/contracts';
+import type { PurchaseReturn, ReturnCreditNoteUse, SettlementHow } from '@saha-textile/contracts';
 
 export const SETTLE_HOWS: readonly SettlementHow[] = ['credit_note', 'refund', 'later_bill', 'written_off'];
 
 /**
  * Settle a sent return (r04): their credit note, a refund, taken off a later bill, or written off
- * because they refused. Less than the debit note leaves the rest open on their statement.
+ * because they refused. Less than the debit note leaves the rest open on their statement. One credit
+ * note can settle several returns: its total is typed once, and each return keeps its own share.
  */
 @Component({
 	selector: 'app-settle-popup',
@@ -37,6 +38,10 @@ export class SettlePopup {
 	readonly reference = signal('');
 	readonly date = signal(istDay(new Date()));
 	readonly amount = signal('');
+	/** The credit note's own date and the total printed on it; what of it other returns already settle. */
+	readonly noteDate = signal(istDay(new Date()));
+	readonly noteTotal = signal('');
+	readonly noteUse = signal<ReturnCreditNoteUse | null>(null);
 	readonly copy = signal<FmPicked | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
@@ -53,8 +58,22 @@ export class SettlePopup {
 		if (!this.amount().trim()) return null;
 		if (value === null || value <= 0) return 'payment_amount_invalid';
 		if (value > this.open() + 0.005) return 'settle_more_than_open';
+		if (this.how() === 'credit_note' && value > this.noteLeft() + 0.005) return 'settle_more_than_note';
 		return null;
 	});
+	readonly noteTotalValue = computed(() => parseRupees(this.noteTotal()));
+	/** What the credit note has left for this return: its total less what other shares took. */
+	readonly noteLeft = computed(() => {
+		const total = this.noteTotalValue();
+		return total === null ? Infinity : Math.max(0, total - (this.noteUse()?.usedINR ?? 0));
+	});
+	/** The returns the note already settles, each with its share ("PR/26-27/000003 ₹4,000"). */
+	readonly noteReturns = computed(() =>
+		(this.noteUse()?.returns ?? []).map((row) => `${row.number} ${rupees(row.amountINR)}`).join(', '),
+	);
+	readonly money = rupees;
+	/** What is left of the note in words; a dash until its total is typed. */
+	readonly noteLeftText = computed(() => (this.noteTotalValue() === null ? '—' : rupees(this.noteLeft())));
 	/** A credit note or a refund names its reference; the others need none. */
 	readonly needsReference = computed(() => this.how() === 'credit_note');
 	readonly canSave = computed(
@@ -63,12 +82,34 @@ export class SettlePopup {
 			this.amountValue() !== null &&
 			!this.problem() &&
 			!!this.date() &&
-			(!this.needsReference() || !!this.reference().trim()),
+			(!this.needsReference() ||
+				(!!this.reference().trim() && !!this.noteDate() && (this.noteTotalValue() ?? 0) > 0)),
 	);
 
 	start(doc: PurchaseReturn): void {
 		this.doc.set(doc);
 		this.amount.set(String(settlementOpen(doc.totalINR, doc.settledINR)));
+		this.noteTotal.set(this.amount());
+	}
+
+	/**
+	 * The credit note's number and date are typed: what it already settles is read, so a note used for another return
+	 * shows its total and what is left, and this return's share starts at no more than that.
+	 */
+	async readNote(): Promise<void> {
+		const doc = this.doc();
+		const number = this.reference().trim();
+		const date = this.noteDate();
+		if (!doc || !number || !date) return;
+		const use = await firstValueFrom(this.gateway.returnCreditNote(doc.id, { number, date })).catch(() => null);
+		// Typed on since: the answer is for another note.
+		if (number !== this.reference().trim() || date !== this.noteDate()) return;
+		this.noteUse.set(use);
+		if (!use || (use.totalINR === null && !use.usedINR)) return;
+		// Used before its total was kept: it covers those shares and this one, until the total on it is typed.
+		const total = use.totalINR ?? Math.round((use.usedINR + this.open()) * 100) / 100;
+		this.noteTotal.set(String(total));
+		this.amount.set(String(Math.min(this.open(), Math.round((total - use.usedINR) * 100) / 100)));
 	}
 
 	async pickCopy(): Promise<void> {
@@ -102,11 +143,16 @@ export class SettlePopup {
 					date: this.date(),
 					amountINR: amount,
 					attachmentAssetId: this.copy()?.assetId ?? null,
+					...(this.how() === 'credit_note'
+						? { noteDate: this.noteDate(), noteTotalINR: this.noteTotalValue() }
+						: {}),
 				}),
 			);
 			this.modal.close(settled);
 		} catch (error) {
 			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			// Another return may have taken a share of the note meanwhile: what is left is read again.
+			if (this.how() === 'credit_note') await this.readNote();
 		} finally {
 			this.busy.set(false);
 		}

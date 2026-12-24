@@ -35,6 +35,8 @@ import {
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type PurchaseReturnRepository,
+	CreditNoteUsedMeanwhileError,
+	type ReturnCreditNote,
 	SHOP_LOW_STOCK_THRESHOLD,
 	StaleVersionError,
 	StockMovementRefusedError,
@@ -101,6 +103,8 @@ import {
 	StockHoldModel,
 	SupplierItemCodeModel,
 	SupplierModel,
+	type SupplierReturnNoteDoc,
+	SupplierReturnNoteModel,
 	SupplierPaymentModel,
 	isGstinClash,
 } from '../models/index';
@@ -807,6 +811,41 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 			{ session: sessionFrom(context) },
 		).exec();
 		return result.modifiedCount === 1 ? 'claimed' : 'seen';
+	}
+
+	async creditNote(key: string, context?: TransactionContext): Promise<ReturnCreditNote | null> {
+		const doc = await SupplierReturnNoteModel.findOne({ key })
+			.session(sessionFrom(context) ?? null)
+			.lean<SupplierReturnNoteDoc>()
+			.exec();
+		if (!doc) return null;
+		const { _id, ...note } = doc;
+		void _id;
+		return note;
+	}
+
+	async saveCreditNote(
+		note: ReturnCreditNote,
+		expectedUsedPaise: number | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		const session = sessionFrom(context);
+		if (expectedUsedPaise === null) {
+			await SupplierReturnNoteModel.create([{ _id: `srn_${randomUUID()}`, ...note }], { session }).catch(
+				(error: unknown) => {
+					// Another return used the note first: its record stands, and the caller reads it.
+					if ((error as { code?: number }).code === 11000) throw new CreditNoteUsedMeanwhileError(note.key);
+					throw error;
+				},
+			);
+			return;
+		}
+		const done = await SupplierReturnNoteModel.updateOne(
+			{ key: note.key, usedPaise: expectedUsedPaise },
+			{ $set: { totalPaise: note.totalPaise, usedPaise: note.usedPaise } },
+			{ session },
+		).exec();
+		if (done.matchedCount !== 1) throw new CreditNoteUsedMeanwhileError(note.key);
 	}
 
 	async forSupplier(supplierId: string): Promise<PurchaseReturn[]> {

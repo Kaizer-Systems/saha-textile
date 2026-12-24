@@ -10,3 +10,4 @@ export * from './supplier-side';
 export * from './bill-register';
 export * from './supplier-on-paper';
 export * from './count-reversal';
+export * from './return-credit-note';

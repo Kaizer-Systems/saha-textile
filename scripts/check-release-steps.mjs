@@ -9,6 +9,9 @@
  *   repeated  an id listed twice, or one number given to two steps
  *   page      an id the release steps page does not name, or one it names that the list does not hold
  *
+ * A new step needs its row on that page, and its line in packages/adapters-db-mongo/test/data-migrations-list.unit.test.ts,
+ * which runs the list with stand-ins and says each step hands over to its own migration.
+ *
  *   pnpm check:release-steps
  */
 import { readFileSync } from 'node:fs';

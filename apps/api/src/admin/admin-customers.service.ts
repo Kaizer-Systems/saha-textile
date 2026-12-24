@@ -184,25 +184,16 @@ export class AdminCustomersService {
 		}
 	}
 
-	async update(customerId: string, body: UpdateCustomerRequest): Promise<Customer> {
+	/**
+	 * The directory's own fields: the name and the status. The sign-in email and mobile are NOT written here: changing
+	 * one hands the account to whoever holds the new address, so it is its own audited step that ends sessions and
+	 * warns the old details (`CustomerLifecycleService.changeSignInAddress`), and this method's type refuses them.
+	 */
+	async update(customerId: string, body: Omit<UpdateCustomerRequest, 'email' | 'phone'>): Promise<Customer> {
 		const current = await this.get(customerId);
 
-		const patch: {
-			displayName?: string;
-			email?: string;
-			phone?: string | null;
-			status?: UpdateCustomerRequest['status'];
-		} = {};
+		const patch: { displayName?: string; status?: UpdateCustomerRequest['status'] } = {};
 		if (body.displayName !== undefined) patch.displayName = body.displayName.trim();
-		if (body.email !== undefined) {
-			const email = this.normalizeEmail(body.email);
-			const clash = await this.customers.findByEmail(email);
-			if (clash && clash.id !== customerId) {
-				throw new ConflictException('A customer with that email already exists');
-			}
-			patch.email = email;
-		}
-		if (body.phone !== undefined) patch.phone = body.phone.trim();
 		if (body.status !== undefined) {
 			// Only the customer's own activation link turns a waiting account on, so nobody skips the terms box.
 			if (body.status === 'active' && current.status === 'pending') {
@@ -214,17 +205,11 @@ export class AdminCustomersService {
 			patch.status = body.status;
 		}
 
-		const updated = await this.withIdentifierGuard(() => this.customers.update(customerId, patch));
+		const updated = await this.customers.update(customerId, patch);
 		if (!updated) throw new NotFoundException('Customer not found');
-		// Offers follow the account: a changed address ends that channel's yes (it named the old one), and a closed or
-		// blocked account stops both. Each writes its own history row.
-		if (this.consents) {
-			if (patch.email && patch.email !== current.email)
-				await this.consents.contactChanged(customerId, 'email', patch.email);
-			if (patch.phone && patch.phone !== current.phone)
-				await this.consents.contactChanged(customerId, 'sms', patch.phone);
-			if (patch.status === 'disabled' || patch.status === 'locked') await this.consents.accountClosed(customerId);
-		}
+		// Offers follow the account: a closed or blocked account stops both, with its own history row.
+		if (this.consents && (patch.status === 'disabled' || patch.status === 'locked'))
+			await this.consents.accountClosed(customerId);
 		// Copy check 9: the customer's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a name sent here joins those words right after the save. Adding is idempotent, so saving the same
 		// name again repairs a step that failed.

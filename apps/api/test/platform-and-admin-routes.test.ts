@@ -34,7 +34,11 @@ describe('admin customer routes', () => {
 		updateAddress: vi.fn(async () => 'changed'),
 		deleteAddress: vi.fn(async () => 'gone'),
 	};
-	const lifecycle = { softDelete: vi.fn(async () => 'deleted'), restore: vi.fn(async () => 'restored') };
+	const lifecycle = {
+		softDelete: vi.fn(async () => 'deleted'),
+		restore: vi.fn(async () => 'restored'),
+		changeSignInAddress: vi.fn(async () => 'address'),
+	};
 	const controller = new AdminCustomersController(customers as never, lifecycle as never);
 
 	it('hands every route to the service', async () => {
@@ -44,7 +48,7 @@ describe('admin customer routes', () => {
 		expect(await controller.create({} as never)).toBe('created');
 		expect(await controller.get('c')).toBe('one');
 		expect(await controller.listOrders('c', {} as never)).toBe('orders');
-		expect(await controller.update('c', {} as never)).toBe('updated');
+		expect(await controller.update('c', {} as never, principal, request())).toBe('updated');
 		expect(await controller.resend('c', {} as never)).toBe('resent');
 		expect(await controller.addAddress('c', {} as never)).toBe('added');
 		expect(await controller.updateAddress('c', 'a', {} as never)).toBe('changed');

@@ -1,5 +1,10 @@
 import type { Address, Customer, CustomerListQuery, Paginated, CustomerStatus } from '@saha-textile/contracts';
-import type { CustomerCredential, CustomerRepository, CustomerUpdateInput } from '@saha-textile/core-domain';
+import type {
+	CustomerCredential,
+	CustomerRepository,
+	CustomerUpdateInput,
+	SignInAddressChange,
+} from '@saha-textile/core-domain';
 
 import { asDuplicateIdentifier } from '../duplicate-key';
 import { sessionFrom } from '../transaction-manager';
@@ -171,6 +176,39 @@ export class MongoCustomerRepository implements CustomerRepository {
 
 	async setStatus(customerId: string, status: CustomerStatus): Promise<Customer | null> {
 		return this.update(customerId, { status });
+	}
+
+	/**
+	 * One guarded write: the row is matched only while it still holds the values the caller read, and the same write
+	 * moves the address, clears its "proved" flag and raises the token version. A second save of the same change
+	 * finds no row and changes nothing.
+	 */
+	async changeSignInAddress(customerId: string, change: SignInAddressChange): Promise<Customer | null> {
+		const held: Record<string, unknown> = {};
+		const $set: Record<string, unknown> = {};
+		if (change.email) {
+			held.email = change.email.from;
+			$set.email = change.email.to;
+			$set.emailVerified = false;
+		}
+		if (change.phone) {
+			held.phone = change.phone.from;
+			$set.phone = change.phone.to;
+			$set.phoneVerified = false;
+		}
+		if (Object.keys($set).length === 0) return null;
+		try {
+			const doc = await CustomerModel.findOneAndUpdate(
+				{ _id: customerId, ...NOT_DELETED, ...held },
+				{ $set, $inc: { tokenVersion: 1 } },
+				{ returnDocument: 'after', session: sessionFrom() },
+			)
+				.lean<CustomerDoc>()
+				.exec();
+			return doc ? mapCustomer(doc) : null;
+		} catch (error) {
+			throw asDuplicateIdentifier(error) ?? error;
+		}
 	}
 
 	/**

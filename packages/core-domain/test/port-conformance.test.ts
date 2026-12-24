@@ -125,6 +125,7 @@ const fakeCustomers = {
 	create: notImplemented,
 	update: notImplemented,
 	setStatus: notImplemented,
+	changeSignInAddress: notImplemented,
 	softDelete: notImplemented,
 	restore: notImplemented,
 	addAddress: notImplemented,

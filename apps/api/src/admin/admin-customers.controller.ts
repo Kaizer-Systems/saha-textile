@@ -95,12 +95,21 @@ export class AdminCustomersController {
 
 	@Patch(':customerId')
 	@RequirePermissions('customer.update')
-	@ApiOperation({ operationId: 'updateCustomer', summary: 'Patch customer profile fields' })
-	update(
+	@ApiOperation({
+		operationId: 'updateCustomer',
+		summary: 'Patch customer profile fields; a changed sign-in email or mobile is its own audited step',
+	})
+	async update(
 		@Param('customerId') customerId: string,
 		@Body(new ZodValidationPipe(UpdateCustomerRequest)) body: UpdateCustomerRequest,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		return this.customers.update(customerId, body);
+		const { email, phone, ...profile } = body;
+		// The sign-in address is its own audited step (`CustomerLifecycleService.changeSignInAddress`); the directory
+		// service never writes it. It goes first, so a refused address leaves the rest of the form unsaved too.
+		await this.lifecycle.changeSignInAddress(customerId, { email, phone }, actorOf(principal, request));
+		return this.customers.update(customerId, profile);
 	}
 
 	@Delete(':customerId')

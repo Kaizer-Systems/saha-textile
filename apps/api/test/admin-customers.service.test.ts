@@ -229,22 +229,21 @@ describe('AdminCustomersService', () => {
 				consents as never,
 			);
 
-		it('ends a channel’s offers when staff change its address, and both when they block the account', async () => {
+		it('stops both offers when staff block the account, and never writes the sign-in address', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));
 			customers.update.mockImplementation(async (_id: string, patch: Partial<Customer>) =>
 				customerFixture(patch),
 			);
-			await withConsents().update('cus_test_1', { email: 'new@example.test', phone: '+919800000000' });
-			expect(consents.contactChanged).toHaveBeenCalledWith('cus_test_1', 'email', 'new@example.test');
-			expect(consents.contactChanged).toHaveBeenCalledWith('cus_test_1', 'sms', '+919800000000');
-			await withConsents().update('cus_test_1', { email: 'shopper@example.test', phone: '+919876543210' });
-			expect(consents.contactChanged).toHaveBeenCalledTimes(2);
 			await withConsents().update('cus_test_1', { status: 'disabled' });
 			await withConsents().update('cus_test_1', { status: 'locked' });
 			await withConsents().update('cus_test_1', { status: 'active', displayName: 'Shopper' });
 			expect(consents.accountClosed).toHaveBeenCalledTimes(2);
-			await service().update('cus_test_1', { email: 'other@example.test' });
-			expect(consents.contactChanged).toHaveBeenCalledTimes(2);
+			// The sign-in email and mobile are `CustomerLifecycleService.changeSignInAddress`'s to write.
+			expect(consents.contactChanged).not.toHaveBeenCalled();
+			for (const [, patch] of customers.update.mock.calls) {
+				expect(patch).not.toHaveProperty('email');
+				expect(patch).not.toHaveProperty('phone');
+			}
 		});
 
 		it('never turns a waiting account on: only the customer’s own link does', async () => {

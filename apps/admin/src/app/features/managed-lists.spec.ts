@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -5,8 +8,9 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { SeoRedirectReason } from '@saha-textile/contracts';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
@@ -26,7 +30,7 @@ import { Blog } from './blog/blog';
 import { Customer } from './customer/customer';
 import { Faq } from './faq/faq';
 import { Product } from './product/product';
-import { Redirect } from './redirect/redirect';
+import { Redirect, REDIRECT_REASONS } from './redirect/redirect';
 import { Review } from './review/review';
 import { Role } from './role/role';
 import { Tag } from './tag/tag';
@@ -683,6 +687,7 @@ describe('Redirects', () => {
 		{ id: '1', sourcePath: '/old', statusCode: 301, targetPath: '/new', reason: 'manual' },
 		{ id: '2', sourcePath: '/gone', statusCode: 410, reason: 'slug_change' },
 	];
+	const langChanges$ = new BehaviorSubject('en');
 	const setup = (url = '/redirect', answer: unknown = of(rows)) => {
 		const api = {
 			list: vi.fn(() => answer),
@@ -707,6 +712,14 @@ describe('Redirects', () => {
 				[
 					{ provide: RedirectService, useValue: api },
 					{ provide: ActivatedRoute, useValue: route },
+					{
+						provide: TranslocoService,
+						useValue: {
+							translate: (key: string, _params: object, lang: string) => `${lang}:${key}`,
+							langChanges$,
+							getActiveLang: () => langChanges$.value,
+						},
+					},
 				],
 				url,
 			),
@@ -756,6 +769,37 @@ describe('Redirects', () => {
 		expect(page.tableConfig().total).toBe(2);
 		page.setReason('slug_change');
 		expect(page.tableConfig().total).toBe(1);
+	});
+
+	it('says each reason and kind of record in the filter’s words, in the reader’s language', () => {
+		const written = [
+			{ id: '1', sourcePath: '/a', statusCode: 410, reason: 'legacy_woo' },
+			{ id: '2', sourcePath: '/b', statusCode: 410, reason: 'product_archived', entityType: 'product' },
+			{ id: '3', sourcePath: '/c', statusCode: 301, reason: 'slug_change', entityType: 'blog_post' },
+			{ id: '4', sourcePath: '/d', statusCode: 301, reason: 'other_code', entityType: 'other_kind' },
+		];
+		const { page } = setup('/redirect', of(written));
+		const shown = () => page.tableConfig().data?.map((row) => [row.reasonText, row.entityText]);
+		expect(shown()).toEqual([
+			['en:legacy', ''],
+			['en:discontinue', 'en:product'],
+			['en:rename', 'en:blog'],
+			['en:other_code', 'en:other_kind'],
+		]);
+		// The search reads the words on the page.
+		page.onTableChange({ search: 'legacy' });
+		expect(page.tableConfig().data?.map((row) => row.sourcePath)).toEqual(['/a']);
+		langChanges$.next('bn');
+		expect(shown()).toEqual([['bn:legacy', '']]);
+		langChanges$.next('en');
+	});
+
+	it.each(['en', 'bn'])('has a word for every reason the API writes, in %s', (lang) => {
+		const words = JSON.parse(
+			readFileSync(resolve(__dirname, `../../../public/assets/i18n/${lang}.json`), 'utf8'),
+		) as Record<string, string>;
+		expect(REDIRECT_REASONS.map(({ value }) => value).sort()).toEqual([...SeoRedirectReason.options].sort());
+		expect(REDIRECT_REASONS.filter(({ label }) => !words[label])).toEqual([]);
 	});
 
 	it('edits and deletes a row', () => {

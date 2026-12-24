@@ -97,7 +97,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 
 ## Redirects
 
-**Redirects** (`/redirect`, `product.index`) lists every redirect the shop applies to an old address, with **Path**, **Status**, **Target**, **Reason**, **Entity** and **Updated**. A **Reason** filter offers **All**, **Rename**, **Discontinue**, **Legacy** and **Manual**; the search box filters on the path.
+**Redirects** (`/redirect`, `product.index`) lists every redirect the shop applies to an old address, with **Path**, **Status**, **Target**, **Reason**, **Entity** and **Updated**. A **Reason** filter offers **All**, **Rename**, **Discontinue**, **Category moved**, **Category archived**, **Legacy** and **Manual**, and the Reason column uses the same words; both come from one list (`REDIRECT_REASONS`). The search box reads the path, the target and the reason's words.
 
 **Create** opens the form with **Path**, **Status** and, for 301 and 302, **Target**. The create and edit pages need `product.edit`:
 

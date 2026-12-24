@@ -136,7 +136,7 @@ describe('refused tries in the audit source and its reports', () => {
 	};
 
 	it('names every action on people, sign-ins and refused tries that the API writes', () => {
-		const source = join(import.meta.dirname, '../src');
+		const source = join(__dirname, '../src');
 		const written = new Set<string>();
 		for (const file of readdirSync(source, { recursive: true, encoding: 'utf8' })) {
 			if (!file.endsWith('.ts')) continue;

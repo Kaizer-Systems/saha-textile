@@ -127,7 +127,7 @@ describe('restock and stock-outs', () => {
 			]),
 			balances: vi.fn(
 				async () =>
-					new Map([
+					new Map<string, (number | null)[]>([
 						['v1', line],
 						['v2', new Array<number>(days).fill(0)],
 						// First came in on the 11th day and has sold out once since: the days before are no gap.

@@ -323,3 +323,42 @@ test('no password or key is a word of a command: whoever lists the processes wou
 		}
 	}
 });
+
+test('move-step: a Redis that gives no offset, keys or role fails the step, so nothing is compared with it', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'move-step-'));
+	const bin = join(dir, 'bin');
+	mkdirSync(bin);
+	// Docker stands in for one running Redis container, which answers what the file `answer` holds.
+	writeFileSync(
+		join(bin, 'docker'),
+		`#!/usr/bin/env bash\nif [[ "$1" == ps ]]; then echo c1; else cat "${dir}/answer"; fi\n`,
+	);
+	chmodSync(join(bin, 'docker'), 0o755);
+	const step = (name, answer) => {
+		writeFileSync(join(dir, 'answer'), answer);
+		return spawnSync('bash', [join(BIN, 'move-step.sh'), 'redis', name], {
+			encoding: 'utf8',
+			env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAHA_TEXTILE_ROOT: dir },
+		});
+	};
+	for (const [name, answer, said] of [
+		['offset', 'role:master\r\nmaster_repl_offset:121\r\n', 'offset 121\n'],
+		['keys', '42\r\n', 'keys 42\n'],
+		['master', 'role:master\r\n', 'master yes\n'],
+		['master', 'role:slave\r\n', 'master no\n'],
+	]) {
+		const run = step(name, answer);
+		assert.equal(run.status, 0, run.stderr);
+		assert.equal(run.stdout, said);
+	}
+	for (const [name, answer] of [
+		['offset', ''],
+		['keys', 'NOAUTH Authentication required.\n'],
+		['master', ''],
+	]) {
+		const run = step(name, answer);
+		assert.equal(run.status, 1, name);
+		assert.equal(run.stdout, '');
+		assert.match(run.stderr, /This server's Redis gave no (offset|keys|role)\./);
+	}
+});

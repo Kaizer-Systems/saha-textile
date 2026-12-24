@@ -441,6 +441,8 @@ function moveBench(part = 'mongo') {
 	// The old copy takes over again when put back (a put back checks it before it stops the new one).
 	writeFileSync(join(b.answers, 'db-1.move mongo primary'), 'primary yes\n');
 	writeFileSync(join(b.answers, 'db-1.move redis master'), 'master yes\n');
+	// The new Redis copy, once promoted, says so when a put back asks whether it took over.
+	writeFileSync(join(b.answers, 'db-2.move redis master'), 'master yes\n');
 	let runs = 0;
 	const move = (args, env = {}) =>
 		b.run(
@@ -989,4 +991,62 @@ test('move-part (review R6 A8): a put back stopped half-way resumes, and Redis n
 	assert.equal(w.stage('put-back').status, 0);
 	assert.equal(w.count(`db-2|move mongo handover=${MEMBER('db-1')}`), 1);
 	assert.equal(w.count(`db-1|move mongo demote=${MEMBER('db-2')}`), 2);
+});
+
+test('move-part: two servers that both fail to answer, or answer nothing, never count as the same', () => {
+	// The database: neither gives its counts, then both give an empty answer. The new copy goes; nothing has moved.
+	const m = moveBench('mongo');
+	const counts = 'move mongo counts=saha_textile_prod';
+	writeFileSync(join(m.answers, 'fail'), `db-1|${counts}\ndb-2|${counts}\n`);
+	const silent = m.move([m.release, ID]);
+	writeFileSync(join(m.answers, 'fail'), 'none\n');
+	for (const host of ['db-1', 'db-2']) writeFileSync(join(m.answers, `${host}.${counts}`), '');
+	const empty = m.move([m.release, ID]);
+	for (const run of [silent, empty]) {
+		assert.equal(run.status, 1);
+		assert.match(run.stdout, /the counts still differ, or one of the two servers did not give them\./);
+		assert.doesNotMatch(run.stdout, /the same documents/);
+		assert.match(run.stderr, /The copy did not complete\. Nothing has moved/);
+	}
+	assert.ok(!m.calls().some((call) => call.includes('handover')));
+	assert.equal(m.calls().at(-1), 'db-2|move mongo drop');
+
+	// Redis: the last write is not shown to be on the new copy, because both fail or because it stays behind.
+	for (const say of [
+		(r) => writeFileSync(join(r.answers, 'fail'), 'db-1|move redis offset\ndb-2|move redis offset\n'),
+		(r) => writeFileSync(join(r.answers, 'db-2.move redis offset'), 'offset 80\n'),
+	]) {
+		const r = staged('redis', 'verify');
+		writeFileSync(join(r.answers, 'db-1.move redis offset'), 'offset 121\n');
+		// The new copy still follows the old one, and says so.
+		writeFileSync(join(r.answers, 'db-2.move redis master'), 'master no\n');
+		say(r);
+		const run = r.stage('switch', { MOVE_STEP_SECONDS: '0' });
+		assert.equal(run.status, 1);
+		assert.match(
+			run.stdout,
+			/Switch: db-2 has not shown that it holds the last write of db-1, so it does not take over\./,
+		);
+		assert.equal(r.count('db-2|move redis promote'), 0);
+		// Put back: the old one still leads and holds every write, so it follows nobody; writes and jobs go on.
+		const back = r.stage('put-back');
+		assert.equal(back.status, 0, back.stderr);
+		assert.match(back.stdout, /Put back: redis serves from db-1 again\./);
+		assert.ok(!r.calls().some((call) => call.startsWith('db-1|move redis follow=')));
+		assert.equal(r.count('db-1|move redis unpause'), 1);
+		assert.ok(r.count('app-1|move redis workers-start') >= 1);
+		assert.equal(r.calls().at(-1), 'db-2|move redis drop');
+	}
+
+	// After the promote the key counts must be given, and be the same.
+	const k = staged('redis', 'verify');
+	writeFileSync(join(k.answers, 'fail'), 'db-1|move redis keys\ndb-2|move redis keys\n');
+	const keys = k.stage('switch');
+	assert.equal(keys.status, 1);
+	assert.match(keys.stdout, /Switch: the key counts differ, or one of the two servers did not give them\./);
+	// Whether the new one took over is not known: nobody follows anybody, and nothing is stopped.
+	writeFileSync(join(k.answers, 'fail'), 'db-2|move redis master\n');
+	assert.equal(k.stage('put-back').status, 1);
+	assert.ok(!k.calls().some((call) => call.startsWith('db-1|move redis follow=')));
+	assert.equal(k.count('db-2|move redis drop'), 0);
 });

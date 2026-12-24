@@ -66,6 +66,12 @@ redis_cli() {
 	docker exec -i "$(running)" sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning "$@"' sh "$@"
 }
 redis_info() { redis_cli INFO replication | tr -d '\r' | sed -n "s/^$1://p"; }
+# Says a number that is compared with the other server's: with none, the step fails, so that two servers whose Redis
+# does not answer never look alike.
+say_number() {
+	[[ "$2" =~ ^[0-9]+$ ]] || die "This server's Redis gave no $1."
+	say "$1 $2"
+}
 
 # The release the API runs here, for the readiness check and the search rebuild.
 api_release() {
@@ -160,7 +166,9 @@ mongo:counts)
 	move_js <<'JS'
 db.getMongo().setReadPref('nearest');
 const app = db.getSiblingDB(process.env.VALUE);
-for (const name of app.getCollectionNames().filter((item) => !item.startsWith('system.')).sort()) {
+const names = app.getCollectionNames().filter((item) => !item.startsWith('system.')).sort();
+if (names.length === 0) throw new Error('This copy holds nothing of the database.');
+for (const name of names) {
 	print(`${name} ${app.getCollection(name).countDocuments({})} ${app.getCollection(name).getIndexes().length}`);
 }
 JS
@@ -225,17 +233,21 @@ redis:unpause)
 	say 'writes resumed'
 	;;
 redis:offset)
-	say "offset $(redis_info master_repl_offset)"
+	say_number offset "$(redis_info master_repl_offset)"
 	;;
 redis:promote)
 	redis_cli REPLICAOF NO ONE >/dev/null
 	say 'promoted'
 	;;
 redis:master)
-	say "master $([[ "$(redis_info role)" == master ]] && echo yes || echo no)"
+	case "$(redis_info role)" in
+	master) say 'master yes' ;;
+	slave) say 'master no' ;;
+	*) die "This server's Redis gave no role." ;;
+	esac
 	;;
 redis:keys)
-	say "keys $(redis_cli DBSIZE | tr -d '\r')"
+	say_number keys "$(redis_cli DBSIZE | tr -d '\r')"
 	;;
 redis:workers-stop | redis:workers-start)
 	workers="$(docker ps --all --quiet --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \

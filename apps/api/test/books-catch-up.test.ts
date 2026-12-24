@@ -113,6 +113,7 @@ function setup(
 		biz_1: [
 			{
 				kind: 'receipt',
+				documentType: 'receipt',
 				documentId: 'rcpt_1',
 				documentNumber: 'RC/2',
 				note: 'bankTransfer · NEFT 1',
@@ -121,7 +122,15 @@ function setup(
 			},
 			{ kind: 'tdsDeducted', documentId: 'rcpt_1', documentNumber: 'RC/2', note: '194Q', amountINR: -5, at },
 			{ kind: 'invoice', documentId: 'inv_1', documentNumber: 'X', note: null, amountINR: 500, at },
-			{ kind: 'receipt', documentId: 'rcpt_2', documentNumber: null, note: null, amountINR: -50, at },
+			{
+				kind: 'receipt',
+				documentType: 'receipt',
+				documentId: 'rcpt_2',
+				documentNumber: null,
+				note: null,
+				amountINR: -50,
+				at,
+			},
 		],
 		biz_2: [],
 	};
@@ -289,7 +298,14 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 		};
 		const rows: Record<string, Row[]> = {
 			biz_1: [
-				{ kind: 'receipt', documentId: 'rcpt_old', documentNumber: 'RC/7', amountINR: -990, at },
+				{
+					kind: 'receipt',
+					documentType: 'receipt',
+					documentId: 'rcpt_old',
+					documentNumber: 'RC/7',
+					amountINR: -990,
+					at,
+				},
 				{ kind: 'tdsDeducted', documentId: 'rcpt_old', documentNumber: 'RC/7', amountINR: -10, at },
 				{ kind: 'tdsDeducted', documentId: 'rcpt_new', documentNumber: 'RC/8', amountINR: -5, at },
 				{ kind: 'tdsDeducted', documentId: 'rcpt_done', documentNumber: 'RC/9', amountINR: -1, at },

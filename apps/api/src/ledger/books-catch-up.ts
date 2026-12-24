@@ -221,7 +221,8 @@ export class BooksCatchUpService implements OnModuleInit {
 				const { rows, total } = await this.accounts.list(business.id, 'receivable', { page, pageSize: PAGE });
 				return { items: rows, total };
 			});
-			for (const row of rows.filter((entry) => entry.kind === 'receipt')) {
+			// A payment on one order is posted as that payment (`receipts()`), never again from its row on the account.
+			for (const row of rows.filter((entry) => entry.kind === 'receipt' && entry.documentType === 'receipt')) {
 				const method = RECEIPT_METHODS.find((name) => (row.note ?? '').split(' · ')[0] === name) ?? null;
 				const receivedOn = istDay(row.at);
 				// F-15: the TDS the customer deducted posts with its receipt, to TDS receivable (its row holds the section).

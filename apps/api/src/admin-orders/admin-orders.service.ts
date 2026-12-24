@@ -540,7 +540,7 @@ export class AdminOrdersService implements OnModuleInit {
 		/** OS-09: an order on account stops holding the business's credit once it is cancelled or nothing more is invoiced. */
 		@Optional()
 		@Inject(AccountHoldService)
-		private readonly accountHold: Pick<AccountHoldService, 'letGo'> | null = null,
+		private readonly accountHold: Pick<AccountHoldService, 'letGo' | 'moneyFollows'> | null = null,
 		/** Picture 18: what the Credit card says about an order's invoices on credit and their reminders. */
 		@Optional()
 		@Inject(CreditRemindersService)
@@ -1150,6 +1150,8 @@ export class AdminOrdersService implements OnModuleInit {
 	async moneyMoved(orderId: string, context: TransactionContext, now = new Date()): Promise<void> {
 		const order = await this.orders.findById(orderId);
 		if (!order) return;
+		// R1-02: a refund sent or a dispute lost changes what a business owes on its account, in this same transaction.
+		await this.accountHold?.moneyFollows(order, null, now.toISOString(), context);
 		const next: Order = { ...order, ...(await this.summary(order, now)) };
 		const same =
 			JSON.stringify([next.balance, next.paymentStatus, next.moneyLeft ?? null]) ===
@@ -1923,7 +1925,6 @@ export class AdminOrdersService implements OnModuleInit {
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
 			});
-			if (input.received) await this.ledgerReceipt(order, payment, actor, at, context);
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
 				comment: input.note,
@@ -2026,7 +2027,6 @@ export class AdminOrdersService implements OnModuleInit {
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
 			});
-			await this.ledgerReceipt(order, received, actor, at, context);
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
 				messages: this.notices?.plan(order, receipt) ?? [],
@@ -2037,37 +2037,6 @@ export class AdminOrdersService implements OnModuleInit {
 		await this.tell(order, saved);
 		if (receipt.length) await this.notices?.send(saved, receipt, { payment: received }, received.id);
 		return this.detail(id, now);
-	}
-
-	/** A business's account: a payment on an order placed on account lowers what it owes. */
-	private async ledgerReceipt(
-		order: Order,
-		payment: OrderPayment,
-		actor: Actor,
-		at: string,
-		context: TransactionContext,
-	) {
-		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
-		if (!businessId || order.placedWith !== 'onAccount') return;
-		await this.ledgers.append(
-			{
-				id: `led_${randomUUID()}`,
-				businessId,
-				side: 'receivable',
-				kind: 'receipt',
-				amountINR: -payment.amountINR,
-				documentType: 'payment',
-				documentId: payment.id,
-				documentNumber: payment.receiptNumber,
-				dueOn: null,
-				note: `Order ${order.orderNumber}`,
-				reversalOf: null,
-				agreement: null,
-				at,
-				by: actor.id ?? 'unknown',
-			},
-			context,
-		);
 	}
 
 	/** Saves an order the caller built whole, with the revision check and the stored attention list. */
@@ -2837,6 +2806,8 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 		// B-11: placed by this money, whoever recorded it: the order's coupon uses are spent in the same step.
 		if (this.coupons && placeNow) await spendCouponUses(this.coupons, saved, context);
+		// R1-02: whoever recorded the payment, a business's account follows it in the same transaction.
+		await this.accountHold?.moneyFollows(saved, actor.id, at, context);
 		return saved;
 	}
 }

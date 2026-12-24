@@ -35,6 +35,7 @@ import {
 	applyCoupons,
 	type BusinessRepository,
 	canOrderAtAll,
+	chargedToAccount,
 	checkCredit,
 	type CouponContext,
 	type CouponDefinition,
@@ -97,6 +98,7 @@ import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/docu
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { AdminCartService } from './admin-cart.service';
+import { AccountHoldService } from '../invoicing/account-hold.service';
 import { AdminOrdersService, historyEntry, linesSummary, metaOf, type Actor } from './admin-orders.service';
 import { refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
@@ -202,6 +204,12 @@ export class AdminOrderCreateService {
 		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
 		@Inject(ReturnableAtSale)
 		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
+		/** What the order writes on its business's account. Always wired: a missing provider stops the start. */
+		@Inject(AccountHoldService)
+		private readonly accountHold: Pick<
+			AccountHoldService,
+			'goesOnAccount' | 'moneyFollows' | 'creditInTurn'
+		> | null = null,
 	) {}
 
 	/**
@@ -603,9 +611,26 @@ export class AdminOrderCreateService {
 						overrideReason: input.payment.creditOverrideReason,
 					}
 				: null;
+		const { businessAccounts } = await this.settings.get();
 		for (let attempt = 0; ; attempt += 1) {
 			try {
 				const placed = await this.transactions.withTransaction(async (context) => {
+					// R1-28: the limit is asked again in the account's turn, so two orders at once never both pass on it.
+					const limit =
+						onAccount && quote.credit
+							? await this.accountHold?.creditInTurn(
+									onAccount.business.id,
+									quote.credit.thisOrderINR,
+									businessAccounts,
+									context,
+								)
+							: null;
+					if (limit?.refusal && !(limit.refusal === 'overLimit' && this.overrideAllowed(input, rights)))
+						throw new ConflictException(
+							codedRefusal('method_off', 'That payment method cannot be used here', 'payment', {
+								reason: limit.refusal,
+							}),
+						);
 					const orderNumber = await this.numbers.orderNumber(context, now);
 					let order: Order = { ...base, id: `ord_${randomUUID()}`, orderNumber };
 					order = await this.stock.route(order, context);
@@ -795,27 +820,17 @@ export class AdminOrderCreateService {
 					await takeCouponUses(this.couponRepo, saved, context);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);
-					if (onAccount) {
-						await this.ledgers.append(
-							{
-								id: `led_${randomUUID()}`,
-								businessId: onAccount.business.id,
-								side: 'receivable',
-								kind: 'orderOnAccount',
-								amountINR: quote.totals.totalINR,
-								documentType: 'order',
-								documentId: saved.id,
-								documentNumber: saved.orderNumber,
-								dueOn: onAccount.dueOn,
-								note: onAccount.overrideReason,
-								reversalOf: null,
-								agreement: null,
-								at,
-								by: actor.id ?? 'unknown',
-							},
+					// The whole order is held and what the wallet or held money paid is given to the account (R1-02); held money
+					// taken off a business's account for an order paid otherwise leaves the account the same way.
+					if (onAccount)
+						await this.accountHold?.goesOnAccount(
+							saved,
+							{ dueOn: onAccount.dueOn, note: onAccount.overrideReason },
+							actor.id,
+							at,
 							context,
 						);
-					}
+					else await this.accountHold?.moneyFollows(saved, actor.id, at, context);
 					return saved;
 				});
 				await this.saveNewAddresses(input, built.buyer);
@@ -1152,34 +1167,6 @@ export class AdminOrderCreateService {
 		// only for staff who may keep orders open. Placing it otherwise is refused like any method that is off.
 		if (!settings.openOrders.enabled) methodsOff.push({ method: 'keepOpen', reason: 'switchedOff' });
 		else if (!rights.keepOpen) methodsOff.push({ method: 'keepOpen', reason: 'noPermission' });
-		let credit: AdminCheckoutQuote['credit'] = null;
-		if (buyer.kind === 'business') {
-			// buyer() has refused a business that doesn't buy from us, so its customer terms are here.
-			const customer = buyer.business.roles.customer as NonNullable<Business['roles']['customer']>;
-			if (!canOrderAtAll(customer.standing)) {
-				throw new ConflictException(
-					codedRefusal('business_blocked', 'This business cannot order now', 'buyer'),
-				);
-			}
-			const outstanding = Math.max(0, await this.ledgers.balance(buyer.business.id, 'receivable'));
-			const check = checkCredit({
-				standing: customer.standing,
-				limitINR: customer.creditLimitINR,
-				outstandingINR: outstanding,
-				orderINR: totalINR,
-				businessAccounts: settings.businessAccounts,
-			});
-			credit = {
-				limitINR: customer.creditLimitINR,
-				usedINR: outstanding,
-				thisOrderINR: totalINR,
-				availableINR: check.availableINR,
-				dueOn: onAccountDueDate(istDay(now), customer.creditDays),
-			};
-			if (check.refusal) methodsOff.push({ method: 'onAccount', reason: check.refusal });
-		} else {
-			methodsOff.push({ method: 'onAccount', reason: 'notABusiness' });
-		}
 		if (view.currency !== 'INR') {
 			for (const method of ['upi', 'bankTransfer', 'card', 'cashOnDelivery'] as const) {
 				if (settings.manualPaymentCurrency === 'homeCurrencyOnly') continue;
@@ -1215,6 +1202,38 @@ export class AdminOrderCreateService {
 						holds: [],
 					}
 				: null;
+
+		let credit: AdminCheckoutQuote['credit'] = null;
+		if (buyer.kind === 'business') {
+			// buyer() has refused a business that doesn't buy from us, so its customer terms are here.
+			const customer = buyer.business.roles.customer as NonNullable<Business['roles']['customer']>;
+			if (!canOrderAtAll(customer.standing)) {
+				throw new ConflictException(
+					codedRefusal('business_blocked', 'This business cannot order now', 'buyer'),
+				);
+			}
+			// R1-02: only what the order leaves to pay goes on the account. Held money of an order on account is on it already.
+			const heldApartINR = heldOrder && !chargedToAccount(heldOrder.order) ? heldTakesINR : 0;
+			const onAccountINR = round2(totalINR - takesINR - heldApartINR);
+			const outstanding = Math.max(0, await this.ledgers.balance(buyer.business.id, 'receivable'));
+			const check = checkCredit({
+				standing: customer.standing,
+				limitINR: customer.creditLimitINR,
+				outstandingINR: outstanding,
+				orderINR: onAccountINR,
+				businessAccounts: settings.businessAccounts,
+			});
+			credit = {
+				limitINR: customer.creditLimitINR,
+				usedINR: outstanding,
+				thisOrderINR: onAccountINR,
+				availableINR: check.availableINR,
+				dueOn: onAccountDueDate(istDay(now), customer.creditDays),
+			};
+			if (check.refusal) methodsOff.push({ method: 'onAccount', reason: check.refusal });
+		} else {
+			methodsOff.push({ method: 'onAccount', reason: 'notABusiness' });
+		}
 
 		const quote: AdminCheckoutQuote = {
 			wallet,

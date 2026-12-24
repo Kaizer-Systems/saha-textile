@@ -1,9 +1,10 @@
-import { Order, OrderSettings, type OrderPayment, type Shipment } from '@saha-textile/contracts';
+import { Order, OrderSettings, type LedgerEntry, type OrderPayment, type Shipment } from '@saha-textile/contracts';
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, type NotificationMessage } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService, attentionTimesOf, paymentDetailOf } from '../src/admin-orders/admin-orders.service';
 import { OrderNoticesService } from '../src/admin-orders/order-notices.service';
+import { accountHoldOn } from './account-hold-memory';
 
 const address = {
 	fullName: 'Ananya Das',
@@ -508,7 +509,7 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 	});
 
 	it('takes a payment on an order placed on account off the business account', async () => {
-		const { svc, ledger } = service(
+		const { svc, payments } = service(
 			baseOrder({
 				status: 'placed',
 				paymentStatus: 'on_account',
@@ -524,6 +525,8 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 				},
 			}),
 		);
+		const ledger: LedgerEntry[] = [];
+		Object.assign(svc, { accountHold: accountHoldOn({ rows: ledger, business: null, payments: () => payments }) });
 		const after = await svc.recordPayment(
 			'ord_1',
 			{

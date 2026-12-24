@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
 	AdminOrderDetail,
@@ -37,6 +35,7 @@ import {
 import { ShippingAdminService } from '../shipping/shipping-admin.service';
 import { AdminCartService } from './admin-cart.service';
 import type { CheckoutRights } from './admin-order-create.service';
+import { AccountHoldService } from '../invoicing/account-hold.service';
 import { AdminOrdersService, historyEntry, linesSummary, type Actor } from './admin-orders.service';
 import { childLines, keepsStock, setLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
@@ -66,6 +65,9 @@ export class OpenOrdersService {
 		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
 		@Inject(ReturnableAtSale)
 		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
+		/** What an order put on account writes on its business's account. Always wired: a missing provider stops the start. */
+		@Inject(AccountHoldService)
+		private readonly accountHold: Pick<AccountHoldService, 'goesOnAccount' | 'creditInTurn'> | null = null,
 	) {}
 
 	private async openOrder(id: string): Promise<Order> {
@@ -386,29 +388,21 @@ export class OpenOrdersService {
 				}),
 			],
 		};
+		const businessId = input.then === 'toAccount' ? order.buyer?.businessId : null;
+		const { businessAccounts } = await this.settings.get();
 		const saved = await this.transactions.withTransaction(async (context) => {
-			const saved = await this.orders.updateRaw(next, input.revision, context);
-			if (input.then === 'toAccount' && order.buyer?.businessId && balance.dueINR > 0) {
-				await this.ledgers.append(
-					{
-						id: `led_${randomUUID()}`,
-						businessId: order.buyer.businessId,
-						side: 'receivable',
-						kind: 'orderOnAccount',
-						amountINR: balance.dueINR,
-						documentType: 'order',
-						documentId: saved.id,
-						documentNumber: saved.orderNumber,
-						dueOn,
-						note: null,
-						reversalOf: null,
-						agreement: null,
-						at,
-						by: actor.id ?? 'unknown',
-					},
-					context,
+			// R1-28: the limit is asked again in the account's turn, so two orders at once never both pass on it.
+			const credit = businessId
+				? await this.accountHold?.creditInTurn(businessId, balance.dueINR, businessAccounts, context)
+				: null;
+			if (credit?.refusal)
+				throw new ConflictException(
+					codedRefusal('credit_refused', 'It cannot go on account', 'then', { reason: credit.refusal }),
 				);
-			}
+			const saved = await this.orders.updateRaw(next, input.revision, context);
+			// The whole order is held and every payment it already has is given to the account (R1-02).
+			if (input.then === 'toAccount')
+				await this.accountHold?.goesOnAccount(saved, { dueOn, note: null }, actor.id, at, context);
 			return saved;
 		});
 		await this.orders.tell(order, saved);

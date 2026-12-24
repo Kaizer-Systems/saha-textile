@@ -330,7 +330,11 @@ describe('set-off (so01–so03)', () => {
 		await popup.save();
 		expect(gateway.recordSetOff).toHaveBeenCalledWith(
 			'biz_1',
-			expect.objectContaining({ amountINR: 18_400, basis: { kind: 'standingAgreement' } }),
+			expect.objectContaining({
+				requestKey: expect.stringMatching(/^setoff-/),
+				amountINR: 18_400,
+				basis: { kind: 'standingAgreement' },
+			}),
 		);
 		expect(popup.afterUs()).toBe(0);
 		expect(popup.afterThem()).toBe(106_100);

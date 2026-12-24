@@ -1,7 +1,14 @@
-import { Order, OrderSettings, type AdminCartView, type AdminOrderCreate } from '@saha-textile/contracts';
+import {
+	Order,
+	OrderSettings,
+	type AdminCartView,
+	type AdminOrderCreate,
+	type LedgerEntry,
+} from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
+import { accountHoldOn } from './account-hold-memory';
 
 const kolkata = {
 	fullName: 'Boutique Nila',
@@ -110,6 +117,18 @@ const freeShip = {
 	value: 0,
 };
 
+const business = (creditLimitINR: number) => ({
+	id: 'biz_1',
+	legalName: 'Boutique Nila',
+	gstin: '19ABCDE1234F1Z5',
+	contacts: [{ id: 'c', name: 'Accounts', email: 'accounts@nila.test', mobile: null, isAccounts: true }],
+	addresses: [],
+	roles: {
+		supplier: false,
+		customer: { zoneId: 'zone_w', creditLimitINR, creditDays: 30, standing: 'active' },
+	},
+});
+
 function harness(
 	cart = view(),
 	limitINR = 200_000,
@@ -119,7 +138,7 @@ function harness(
 	offers: { email: boolean; sms: boolean } | null = null,
 ) {
 	const created: Order[] = [];
-	const ledger: Array<Record<string, unknown>> = [];
+	const ledger: LedgerEntry[] = [];
 	const reserved: number[] = [];
 	const payments: unknown[] = [];
 	const saved: Array<[string, unknown]> = [];
@@ -164,17 +183,7 @@ function harness(
 		{ save: async (payment: unknown) => payments.push(payment) } as never,
 		{ get: async () => OrderSettings.parse(orderSettings) } as never,
 		{
-			findById: async () => ({
-				id: 'biz_1',
-				legalName: 'Boutique Nila',
-				gstin: '19ABCDE1234F1Z5',
-				contacts: [{ id: 'c', name: 'Accounts', email: 'accounts@nila.test', mobile: null, isAccounts: true }],
-				addresses: [],
-				roles: {
-					supplier: false,
-					customer: { zoneId: 'zone_w', creditLimitINR: limitINR, creditDays: 30, standing: 'active' },
-				},
-			}),
+			findById: async () => business(limitINR),
 		} as never,
 		{
 			findById: async (id: string) =>
@@ -204,7 +213,6 @@ function harness(
 		} as never,
 		{
 			balance: async () => outstanding,
-			append: async (entry: Record<string, unknown>) => ledger.push(entry),
 		} as never,
 		{
 			findByCode: async (code: string) =>
@@ -232,6 +240,11 @@ function harness(
 		null,
 		null,
 		(offers ? { offersOf: async () => offers } : null) as never,
+		null,
+		null,
+		null,
+		null,
+		accountHoldOn({ rows: ledger, business: business(limitINR), outstandingINR: outstanding }),
 	);
 	return { svc, created, ledger, reserved, payments, saved, told };
 }

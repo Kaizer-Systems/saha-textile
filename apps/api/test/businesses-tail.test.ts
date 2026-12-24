@@ -68,6 +68,12 @@ function setup(options: Setup = {}) {
 				appended.push(entry);
 				return entry;
 			},
+			forDocument: async (documentId: string) =>
+				Object.values(options.rows ?? {})
+					.flat()
+					.filter((row) => (row as { documentId: string }).documentId === documentId),
+			findReversalOf: async (_businessId: string, id: string) =>
+				appended.find((row) => row['reversalOf'] === id) ?? null,
 		} as never,
 		{
 			findById: async (id: string) => zones.find((zone) => zone.id === id) ?? null,
@@ -210,6 +216,7 @@ describe('businesses: the last cases', () => {
 		Object.assign(service, {
 			ledger: {
 				balance: async () => 1_000,
+				forDocument: async () => [],
 				append: async (entry: Record<string, unknown>) => {
 					appended.push(entry);
 					return entry;
@@ -219,6 +226,7 @@ describe('businesses: the last cases', () => {
 		await service.recordSetOff(
 			'biz_1',
 			{
+				requestKey: 'setoff-0000-0007',
 				amountINR: 400,
 				on: '2026-11-20',
 				note: 'Agreed by letter',

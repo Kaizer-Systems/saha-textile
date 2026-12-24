@@ -327,6 +327,8 @@ export interface LedgerRepository {
 	 * transaction, so rows appended earlier in it are seen (OS-09: what an order still holds of the credit limit).
 	 */
 	forDocument(documentId: string, context?: TransactionContext): Promise<LedgerEntry[]>;
+	/** The row of a business's account that turned this one round, if one did; joins the caller's transaction. */
+	findReversalOf(businessId: string, id: string, context?: TransactionContext): Promise<LedgerEntry | null>;
 }
 
 export interface PriceZoneRepository {

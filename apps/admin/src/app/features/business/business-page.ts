@@ -262,7 +262,8 @@ export class BusinessPage {
 	 * (no "Cheque bounced" or "Receipt entered wrongly" row of the same receipt on the page).
 	 */
 	receiptStands(row: LedgerStatementRow): boolean {
-		if (row.kind !== 'receipt' || row.side !== 'receivable') return false;
+		// A payment made on one order is taken back on that order's page.
+		if (row.kind !== 'receipt' || row.documentType !== 'receipt' || row.side !== 'receivable') return false;
 		return !(this.receivable.data()?.rows ?? []).some(
 			(other) =>
 				other.documentId === row.documentId &&

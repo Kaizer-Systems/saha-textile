@@ -1,7 +1,8 @@
-import { Order, OrderSettings, type OrderPayment } from '@saha-textile/contracts';
+import { Order, OrderSettings, type LedgerEntry, type OrderPayment } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
+import { accountHoldOn } from './account-hold-memory';
 
 const line = (lineId: string, total: number) => ({
 	lineId,
@@ -63,7 +64,11 @@ const open = (over: Record<string, unknown> = {}) =>
 function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000) {
 	let stored = order;
 	const moves: Array<[string, string[]]> = [];
-	const ledger: Array<Record<string, unknown>> = [];
+	const ledger: LedgerEntry[] = [];
+	const business = {
+		id: 'biz_1',
+		roles: { customer: { creditLimitINR: limitINR, creditDays: 30, standing: 'active' } },
+	};
 	const settled: string[] = [];
 	const tells: string[] = [];
 	const svc = new OpenOrdersService(
@@ -132,14 +137,11 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 		} as never,
 		{ listByOrder: async () => payments } as never,
 		{ get: async () => OrderSettings.parse({}) } as never,
-		{
-			findById: async () => ({
-				id: 'biz_1',
-				roles: { customer: { creditLimitINR: limitINR, creditDays: 30, standing: 'active' } },
-			}),
-		} as never,
-		{ balance: async () => 0, append: async (entry: Record<string, unknown>) => ledger.push(entry) } as never,
+		{ findById: async () => business } as never,
+		{ balance: async () => 0 } as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
+		null,
+		accountHoldOn({ rows: ledger, business, payments: () => payments }),
 	);
 	return { svc, moves, ledger, settled, tells, current: () => stored };
 }
@@ -227,7 +229,15 @@ describe('open orders (oo01–oo08)', () => {
 		const ok = harness(open());
 		await ok.svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor);
 		expect(ok.current()).toMatchObject({ status: 'placed', placedWith: 'onAccount', paymentStatus: 'on_account' });
+		expect(ok.ledger).toHaveLength(1);
 		expect(ok.ledger[0]).toMatchObject({ kind: 'orderOnAccount', amountINR: 22_000 });
+		// R1-02: what was received while it was open lowers the account in the same step.
+		const partPaid = harness(open(), [received(10_000)], 12_000);
+		await partPaid.svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor);
+		expect(partPaid.ledger).toMatchObject([
+			{ id: 'led_order_ord_1', kind: 'orderOnAccount', amountINR: 22_000, documentType: 'order' },
+			{ id: 'led_money_p_0', kind: 'receipt', amountINR: -10_000, documentType: 'payment', documentId: 'p' },
+		]);
 		const over = harness(open(), [], 10_000);
 		await expect(
 			over.svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor),

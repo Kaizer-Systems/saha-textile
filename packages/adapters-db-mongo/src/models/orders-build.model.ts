@@ -160,6 +160,8 @@ const LedgerEntrySchema = new Schema<OrdersBuildDoc>(
 		documentId: { type: String, required: true },
 		/** What the row is (`invoice`, `receipt`, `tdsDeducted`…); declared so a filter on it stays under strictQuery. */
 		kind: { type: String },
+		/** Its paper: a business's own receipt (`receipt`), or a payment typed on one order (`payment`). */
+		documentType: { type: String },
 		/** How a receipt's money came, and the note that begins with it on receipts saved before it was kept. */
 		method: { type: String },
 		note: { type: String },

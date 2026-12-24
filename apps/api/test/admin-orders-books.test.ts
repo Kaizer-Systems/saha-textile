@@ -1,4 +1,5 @@
 import {
+	type LedgerEntry,
 	type ManualPaymentWrite,
 	Order,
 	OrderSettings,
@@ -18,6 +19,7 @@ import {
 	metaOf,
 	paymentDetailOf,
 } from '../src/admin-orders/admin-orders.service';
+import { accountHoldOn } from './account-hold-memory';
 
 /**
  * The order page service: every path the older tests leave, and a payment received by hand posted to the books in the
@@ -131,7 +133,7 @@ function harness(options: Options = {}) {
 	let stored = options.order === undefined ? makeOrder() : options.order;
 	const payments = [...(options.payments ?? [])];
 	const shipments: Shipment[] = [];
-	const ledger: unknown[] = [];
+	const ledger: LedgerEntry[] = [];
 	const metas: unknown[] = [];
 	const stockMoves: string[] = [];
 	const edocs = {
@@ -192,7 +194,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{ get: async () => OrderSettings.parse(options.settings ?? {}) } as never,
 		{ findById: async () => options.business ?? null } as never,
-		{ balance: async () => 0, append: async (entry: unknown) => ledger.push(entry) } as never,
+		{ balance: async () => 0 } as never,
 		options.eInvoice ?? NOT_CONNECTED_EINVOICE,
 		NOT_CONNECTED_EWAYBILL,
 		{
@@ -232,6 +234,7 @@ function harness(options: Options = {}) {
 		options.money ? ({ listForOrder: async () => options.money?.refunds } as never) : null,
 		options.money ? ({ listForOrder: async () => options.money?.disputes } as never) : null,
 	);
+	Object.assign(service, { accountHold: accountHoldOn({ rows: ledger, business: null, payments: () => payments }) });
 	return {
 		service,
 		payments,

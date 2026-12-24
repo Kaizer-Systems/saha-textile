@@ -25,6 +25,7 @@ import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
 import { keepWhatCreditNoteRefundsGaveBack } from '../migrations/credit-note-gave-back';
+import { bringAccountsToTheirOrdersMoney } from '../migrations/account-money-catch-up';
 import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
 import { cancelVouchersOfReversedPayments } from '../migrations/payment-vouchers-of-reversed-payments';
@@ -721,5 +722,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Credit notes (24 Dec 2026): a credit note first lowers what its order owes, so its refund may give back less than the note’s total. Readers counted the total: a second return on the order was refused its refund, and "The buyer returned the money" put more into the bank than had left it. A refund keeps what it really gave back now, by way, and every reader counts that. This step fills it for the refunds settled before, from their own entries: the rupees each took from Customers, and a part set off as it is written on the refund. A note kept on a business buyer’s account is filled where nobody ever paid on its order, or where the order was fully paid before its only note. Where the documents do not prove the amount the note is named for a person and is still read by its total. No money, voucher, note or month changes. Safe to run twice: a refund that has its amount is left alone',
 		half: 'expand',
 		up: () => keepWhatCreditNoteRefundsGaveBack(),
+	},
+	{
+		id: '0117-accounts-follow-their-orders-money',
+		description:
+			'Businesses on account (24 Dec 2026): only a payment typed on an order that was on account already lowered the business’s account. One made while the order was still open, through our payment link, from the wallet or from held money did not, so the account, its reminders and its statement asked for money already paid; and a payment taken back never came on again. This step reads every order of a business with its payments, refunds and lost disputes, and adds to the account only the difference between what they come to and the rows they have there. An order closed to account after a part payment held too little of the credit limit: while pieces still wait for their invoice, its hold is raised by what was paid before. The answer names each order with its amount, so an entry somebody made by hand to correct it can be taken back. Rows are only added: no payment, invoice, order, voucher in the books or month changes. Safe to run twice: a paper whose rows are right gets none',
+		half: 'expand',
+		up: () => bringAccountsToTheirOrdersMoney(),
 	},
 ];

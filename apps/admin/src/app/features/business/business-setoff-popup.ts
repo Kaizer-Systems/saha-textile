@@ -5,7 +5,7 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
-import { RupeesPipe, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, apiProblem, requestKey, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -239,6 +239,8 @@ export class BusinessSetOffPopup {
 	readonly signedCopy = signal<{ assetId: string; name: string } | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
+	/** One key for this form: the same set-off sent again answers the one already recorded. */
+	private readonly requestKey = requestKey('setoff');
 
 	readonly limit = computed(() => Math.max(0, Math.min(this.theyOweUs(), this.weOweThem())));
 	readonly agreement = computed(() => {
@@ -310,6 +312,7 @@ export class BusinessSetOffPopup {
 		try {
 			await firstValueFrom(
 				this.gateway.recordSetOff(business.id, {
+					requestKey: this.requestKey,
 					amountINR: value,
 					basis,
 					note: this.note().trim(),

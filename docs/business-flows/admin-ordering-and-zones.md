@@ -100,7 +100,7 @@ An order is paid in one or more of these ways, each a payment record of its own:
 - **Through a gateway**: the shop's Pay, or a payment request staff send from the order (the INR gateway for rupees, PayPal for other currencies).
 - **Typed by hand**: UPI, card, bank transfer or cash on delivery, in rupees, with its reference and receipt number.
 - **From a balance**: the customer's wallet, a gift card, or money held on an earlier order.
-- **On account**: a business's credit, charged from its tax invoices.
+- **On account**: a business's credit, charged from its tax invoices and lowered by every payment on the order.
 
 Recording a payment, payment requests and the pay link are in [Orders list and order page](../admin/orders-list-and-order-page.md#payments); the payment cards of Create order in [Create order](../admin/create-order.md#the-payment-cards); where a method, a machine or a bank account is set up in [Payment methods](../accounts/payment-methods.md).
 

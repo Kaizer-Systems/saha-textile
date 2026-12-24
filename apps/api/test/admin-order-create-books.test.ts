@@ -3,6 +3,7 @@ import {
 	OrderSettings,
 	type AdminCartView,
 	type AdminOrderCreate,
+	type LedgerEntry,
 	type Order,
 	type OrderPayment,
 } from '@saha-textile/contracts';
@@ -10,6 +11,7 @@ import { DuplicateOrderKeyError, StaleRevisionError } from '@saha-textile/core-d
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
+import { accountHoldOn } from './account-hold-memory';
 
 /**
  * Create order: every path the older tests leave, and a payment typed at checkout posted to the books with the order
@@ -195,7 +197,7 @@ interface Options {
 
 function harness(options: Options = {}) {
 	const created: Order[] = [];
-	const ledger: Array<Record<string, unknown>> = [];
+	const ledger: LedgerEntry[] = [];
 	const payments: OrderPayment[] = [];
 	const saved: Array<[string, unknown]> = [];
 	const uses: string[] = [];
@@ -265,7 +267,6 @@ function harness(options: Options = {}) {
 		} as never,
 		{
 			balance: async () => 0,
-			append: async (entry: Record<string, unknown>) => ledger.push(entry),
 		} as never,
 		{
 			findByCode: async (code: string) =>
@@ -298,6 +299,13 @@ function harness(options: Options = {}) {
 				}) as never,
 		(options.walletBalance === undefined ? null : { ensureRoleLedger: async () => 'led_wallet' }) as never,
 	);
+	Object.assign(svc, {
+		accountHold: accountHoldOn({
+			rows: ledger,
+			business: options.business === undefined ? business() : options.business,
+			payments: () => payments,
+		}),
+	});
 	return { svc, created, ledger, payments, saved, uses, tried, books, moves, walletOwners, updates };
 }
 

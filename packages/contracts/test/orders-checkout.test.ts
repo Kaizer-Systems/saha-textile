@@ -221,11 +221,13 @@ describe('businesses', () => {
 	});
 
 	it('records a one-off set-off only with its own signed copy', () => {
-		expect(SetOffWrite.safeParse({ amountINR: 5000, basis: { kind: 'oneOff' }, note: 'agreed' }).success).toBe(
-			false,
-		);
+		const requestKey = 'setoff-0000-0001';
+		expect(
+			SetOffWrite.safeParse({ requestKey, amountINR: 5000, basis: { kind: 'oneOff' }, note: 'agreed' }).success,
+		).toBe(false);
 		expect(
 			SetOffWrite.safeParse({
+				requestKey,
 				amountINR: 5000,
 				basis: { kind: 'oneOff', reference: 'SO-1', signedOn: '2026-11-20', mediaId: 'med_1' },
 				note: 'agreed in writing',

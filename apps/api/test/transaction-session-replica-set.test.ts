@@ -152,7 +152,13 @@ describe.skipIf(!hasMongoEnv())('one operation at a time on a transaction sessio
 		const setOff = (amountINR: number) =>
 			service.recordSetOff(
 				'biz_1',
-				{ amountINR, basis: { kind: 'standingAgreement' }, note: 'Agreed set-off', on: null },
+				{
+					requestKey: `setoff-${amountINR}-0001`,
+					amountINR,
+					basis: { kind: 'standingAgreement' },
+					note: 'Agreed set-off',
+					on: null,
+				},
 				'adm',
 			);
 		const [first, second] = await Promise.all([setOff(100), setOff(150)]);

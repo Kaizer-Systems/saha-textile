@@ -25,6 +25,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	GstinTakenError,
+	accountTurn,
 	checkSetOff,
 	entryOutstanding,
 	istDay,
@@ -33,6 +34,7 @@ import {
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
+	type CashRepository,
 	type InventorySettingsRepository,
 	type LedgerRepository,
 	type PriceZoneRepository,
@@ -49,6 +51,7 @@ import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
+	CASH_REPOSITORY,
 	INVENTORY_SETTINGS_REPOSITORY,
 	LEDGER_REPOSITORY,
 	PRICE_ZONE_REPOSITORY,
@@ -139,6 +142,10 @@ export class BusinessesService {
 		@Optional()
 		@Inject(INVENTORY_SETTINGS_REPOSITORY)
 		private readonly inventorySettings: Pick<InventorySettingsRepository, 'get'> | null = null,
+		/** The account's turn (core `accountTurn`): two set-offs at once are checked one after the other. */
+		@Optional()
+		@Inject(CASH_REPOSITORY)
+		private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 	) {}
 
 	/**
@@ -558,21 +565,22 @@ export class BusinessesService {
 	 */
 	async reverseSetOff(id: string, documentId: string, reason: string, actor: string | null): Promise<LedgerEntry[]> {
 		await this.get(id);
-		const rowsOf = (side: 'receivable' | 'payable') =>
-			this.ledger.list(id, side, { page: 1, pageSize: 1000 }).then((page) => page.rows);
-		// Read as a pair, so both lists are typed as there (two never-run `?? []` went).
-		const [receivable, payable] = await Promise.all([rowsOf('receivable'), rowsOf('payable')]);
-		const all = [...receivable, ...payable];
-		const originals = all.filter((row) => row.documentId === documentId && row.kind === 'setOff');
-		if (!originals.length) {
-			throw new NotFoundException(codedRefusal('setoff_missing', 'That set-off does not exist', 'documentId'));
-		}
-		if (all.some((row) => row.reversalOf && originals.some((original) => original.id === row.reversalOf))) {
-			throw new ConflictException(
-				codedRefusal('setoff_already_reversed', 'That set-off was already reversed', 'documentId'),
-			);
-		}
+		// R1-27: read and written in the account's turn, so two presses can never both find it standing; each reversing
+		// row's id is made from the row it turns, and the database refuses a second one.
 		const entries = await this.transactions.withTransaction(async (context) => {
+			await this.turns?.takeTurns([accountTurn(id)], null, context);
+			const originals = (await this.ledger.forDocument(documentId, context)).filter(
+				(row) => row.businessId === id && row.kind === 'setOff',
+			);
+			if (!originals.length)
+				throw new NotFoundException(
+					codedRefusal('setoff_missing', 'That set-off does not exist', 'documentId'),
+				);
+			for (const original of originals)
+				if (await this.ledger.findReversalOf(id, original.id, context))
+					throw new ConflictException(
+						codedRefusal('setoff_already_reversed', 'That set-off was already reversed', 'documentId'),
+					);
 			const reversalId = `jv_${randomUUID()}`;
 			const number = await this.numbers.issue(
 				'journal',
@@ -586,7 +594,7 @@ export class BusinessesService {
 				written.push(
 					await this.ledger.append(
 						LedgerEntry.parse({
-							id: `led_${randomUUID()}`,
+							id: `${original.id}_reversed`,
 							businessId: id,
 							side: original.side,
 							kind: 'reversal',
@@ -629,25 +637,6 @@ export class BusinessesService {
 	/** One journal entry (JV) shown in both accounts, at most the smaller balance (so02, so03). */
 	async recordSetOff(id: string, input: SetOffWrite, actor: string | null): Promise<LedgerEntry[]> {
 		const business = await this.get(id);
-		const [receivable, payable] = await Promise.all([this.ledger.balance(id, 'receivable'), this.payableINR(id)]);
-		const refusal = checkSetOff({
-			setting:
-				business.setOff.mode === 'agreement'
-					? { mode: 'agreement', signedOn: business.setOff.signedOn, validUntil: business.setOff.validUntil }
-					: { mode: 'never' },
-			basis: input.basis.kind,
-			receivableINR: receivable,
-			payableINR: payable,
-			amountINR: input.amountINR,
-			today: istDay(new Date()),
-		});
-		if (refusal)
-			throw new ConflictException(
-				codedRefusal(`setoff_${refusal}`, 'This set-off can’t be recorded', 'amountINR', {
-					receivableINR: receivable,
-					payableINR: payable,
-				}),
-			);
 		// N7: the day typed dates the journal and decides the year of its number, so it is never after today in India.
 		if (input.on && input.on > istDay(new Date()))
 			throw new BadRequestException(
@@ -657,8 +646,48 @@ export class BusinessesService {
 			input.basis.kind === 'oneOff'
 				? { reference: input.basis.reference, signedOn: input.basis.signedOn, mediaId: input.basis.mediaId }
 				: null;
-		const entries = await this.transactions.withTransaction(async (context) => {
-			const documentId = `jv_${randomUUID()}`;
+		const documentId = `jv_setoff_${input.requestKey}`;
+		const { entries, already } = await this.transactions.withTransaction(async (context) => {
+			// R1-27: the form's key makes the entry's id and the two balances are read in the account's turn, so the same
+			// press sent again answers the entry it made, and two set-offs at once never both use one balance.
+			await this.turns?.takeTurns([accountTurn(id)], null, context);
+			const made = await this.ledger.forDocument(documentId, context);
+			if (made.length) {
+				if (made.some((row) => row.businessId !== id || row.amountINR !== -input.amountINR))
+					throw new ConflictException(
+						codedRefusal(
+							'setoff_already_recorded',
+							'This set-off was already recorded with another amount',
+							'amountINR',
+							{ amountINR: Math.abs(made[0]?.amountINR ?? 0) },
+						),
+					);
+				return { entries: made, already: true };
+			}
+			const receivableINR = await this.ledger.balance(id, 'receivable');
+			const payableINR = await this.payableINR(id);
+			const refusal = checkSetOff({
+				setting:
+					business.setOff.mode === 'agreement'
+						? {
+								mode: 'agreement',
+								signedOn: business.setOff.signedOn,
+								validUntil: business.setOff.validUntil,
+							}
+						: { mode: 'never' },
+				basis: input.basis.kind,
+				receivableINR,
+				payableINR,
+				amountINR: input.amountINR,
+				today: istDay(new Date()),
+			});
+			if (refusal)
+				throw new ConflictException(
+					codedRefusal(`setoff_${refusal}`, 'This set-off can’t be recorded', 'amountINR', {
+						receivableINR,
+						payableINR,
+					}),
+				);
 			// N7: a journal is dated and numbered by its own date (core `PAPER_KINDS`): the day of the entry when one
 			// was typed (so02), today otherwise.
 			const number = await this.numbers.issue(
@@ -682,18 +711,24 @@ export class BusinessesService {
 			const receivable = await this.ledger.append(
 				LedgerEntry.parse({
 					...base,
-					id: `led_${randomUUID()}`,
+					id: `led_${documentId}_receivable`,
 					side: 'receivable',
 					amountINR: -input.amountINR,
 				}),
 				context,
 			);
 			const payable = await this.ledger.append(
-				LedgerEntry.parse({ ...base, id: `led_${randomUUID()}`, side: 'payable', amountINR: -input.amountINR }),
+				LedgerEntry.parse({
+					...base,
+					id: `led_${documentId}_payable`,
+					side: 'payable',
+					amountINR: -input.amountINR,
+				}),
 				context,
 			);
-			return [receivable, payable];
+			return { entries: [receivable, payable], already: false };
 		});
+		if (already) return entries;
 		await auditOrdersChange(this.audit, actor, 'business.setoff', 'business', id, {
 			amountINR: input.amountINR,
 			number: entries[0]?.documentNumber,

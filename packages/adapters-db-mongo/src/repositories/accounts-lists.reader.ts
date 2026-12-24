@@ -210,7 +210,13 @@ const SOURCES: readonly Source[] = [
 		day: 'receipts',
 		model: LedgerEntryModel as unknown as ReadModel,
 		collection: COLLECTION_NAMES.LedgerEntry,
-		match: (from, to) => ({ kind: 'receipt', documentNumber: { $ne: null }, ...instants('at', from, to) }),
+		// A payment on one order is on the register as that payment already; its row on the account is not a second receipt.
+		match: (from, to) => ({
+			kind: 'receipt',
+			documentType: 'receipt',
+			documentNumber: { $ne: null },
+			...instants('at', from, to),
+		}),
 		chips: { all: {}, on_account: {} },
 		search: ['documentNumber', 'note'],
 		date: istDayOf('$at'),

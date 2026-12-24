@@ -118,7 +118,6 @@ const freeShip = {
 
 function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettings: Record<string, unknown> = {}) {
 	const created: Order[] = [];
-	const ledger: Array<Record<string, unknown>> = [];
 	const reserved: number[] = [];
 	const payments: unknown[] = [];
 	const saved: Array<[string, unknown]> = [];
@@ -203,7 +202,6 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 		} as never,
 		{
 			balance: async () => outstanding,
-			append: async (entry: Record<string, unknown>) => ledger.push(entry),
 		} as never,
 		{
 			findByCode: async (code: string) => (code === 'TEN' ? tenOff : code === 'FREESHIP' ? freeShip : null),
@@ -220,7 +218,7 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 				void told.push(...templates.map((template) => `${order.orderNumber}:${template}`)),
 		} as never,
 	);
-	return { svc, created, ledger, reserved, payments, saved, told };
+	return { svc, created, reserved, payments, saved, told };
 }
 
 const actor = { id: 'adm_1', name: null };

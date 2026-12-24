@@ -464,8 +464,10 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	): Promise<
 		Array<{ orderId: string; orderNumber: string; dueINR: number; placedAt: string; dueOn: string | null }>
 	> {
+		// R1-12: only what the account charges. An order paid by link, bank or cash is settled on its own page.
 		const docs = await OrderModel.find({
 			'buyer.businessId': businessId,
+			placedWith: 'onAccount',
 			'balance.dueINR': { $gt: 0 },
 			status: { $ne: 'cancelled' },
 		})
@@ -1299,6 +1301,16 @@ export class MongoLedgerRepository implements LedgerRepository {
 
 	async findById(id: string): Promise<LedgerEntry | null> {
 		const doc = fromDoc(await LedgerEntryModel.findById(id).lean<OrdersBuildDoc>().exec());
+		return doc ? LedgerEntry.parse(doc) : null;
+	}
+
+	async findReversalOf(businessId: string, id: string, context?: TransactionContext): Promise<LedgerEntry | null> {
+		const doc = fromDoc(
+			await LedgerEntryModel.findOne({ businessId, reversalOf: id })
+				.session(sessionFrom(context) ?? null)
+				.lean<OrdersBuildDoc>()
+				.exec(),
+		);
 		return doc ? LedgerEntry.parse(doc) : null;
 	}
 

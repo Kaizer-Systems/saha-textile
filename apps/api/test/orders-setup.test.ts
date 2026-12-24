@@ -345,6 +345,8 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			{
 				balance: async (_id: string, side: 'receivable' | 'payable') => balances[side],
 				append: async (entry: unknown) => (entries.push(entry), entry),
+				forDocument: async (documentId: string) =>
+					entries.filter((entry) => (entry as { documentId: string }).documentId === documentId),
 			} as never,
 			{ findById: async (id: string) => zones.get(id) ?? null, list: async () => [...zones.values()] } as never,
 			{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
@@ -424,6 +426,7 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		const { service } = await setup({ receivable: 50000, payable: 20000 });
 		await service.create(write, 'adm', true, true);
 		const input = {
+			requestKey: 'setoff-0000-0001',
 			amountINR: 20000,
 			basis: { kind: 'standingAgreement' as const },
 			note: 'agreed in writing',
@@ -447,6 +450,11 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			['receivable', -20000, 'JV/26-27/000001'],
 			['payable', -20000, 'JV/26-27/000001'],
 		]);
+		// R1-27: the same press sent again answers the entry it made; another amount under its key is refused.
+		expect(await withAgreement.service.recordSetOff('x', input, 'adm')).toEqual(entries);
+		await expect(
+			withAgreement.service.recordSetOff('x', { ...input, amountINR: 100 }, 'adm'),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'setoff_already_recorded' }] } });
 	});
 });
 
@@ -463,6 +471,9 @@ describe('what we owe a business, and reversing a set-off (bz01, so02, so04)', (
 				openingINR: 0,
 			}),
 			append: async (entry: Record<string, unknown>) => (ledgerRows.push(entry), entry),
+			forDocument: async (documentId: string) => ledgerRows.filter((row) => row.documentId === documentId),
+			findReversalOf: async (_businessId: string, id: string) =>
+				ledgerRows.find((row) => row.reversalOf === id) ?? null,
 		} as never,
 		{ list: async () => [] } as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
@@ -479,16 +490,17 @@ describe('what we owe a business, and reversing a set-off (bz01, so02, so04)', (
 
 	it('counts the unpaid posted purchase bills and our set-off entries', async () => {
 		expect(await service.payableINR('biz_1')).toBe(124_500);
-		ledgerRows.push({ id: 'led_1', side: 'payable', kind: 'setOff', amountINR: -18_400, documentId: 'jv_1' });
-		ledgerRows.push({ id: 'led_2', side: 'receivable', kind: 'setOff', amountINR: -18_400, documentId: 'jv_1' });
+		const setOff = { businessId: 'biz_1', kind: 'setOff', amountINR: -18_400, documentId: 'jv_1' };
+		ledgerRows.push({ ...setOff, id: 'led_1', side: 'payable' });
+		ledgerRows.push({ ...setOff, id: 'led_2', side: 'receivable' });
 		expect(await service.payableINR('biz_1')).toBe(106_100);
 	});
 
 	it('reverses a set-off once, in both accounts', async () => {
 		const reversed = await service.reverseSetOff('biz_1', 'jv_1', 'Typed against the wrong business', 'adm');
 		expect(reversed.map((row) => [row.side, row.amountINR, row.reversalOf])).toEqual([
-			['receivable', 18_400, 'led_2'],
 			['payable', 18_400, 'led_1'],
+			['receivable', 18_400, 'led_2'],
 		]);
 		expect(await service.payableINR('biz_1')).toBe(124_500);
 		await expect(service.reverseSetOff('biz_1', 'jv_1', 'Again', 'adm')).rejects.toMatchObject({

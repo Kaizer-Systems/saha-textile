@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
-import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime, PriceINR } from './common';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
 import { IsoDate, PurchaseTaxType, Supplier, SupplierKind, SupplierWrite, supplierPlaceIssues } from './purchasing';
@@ -352,6 +352,8 @@ export type BusinessOpenOrder = z.infer<typeof BusinessOpenOrder>;
 
 /** A set-off entry (so02, so03): at most the smaller balance; shown in both accounts as one journal. */
 export const SetOffWrite = z.object({
+	/** Made by the form when it opens and sent with every press, so one set-off is recorded once. */
+	requestKey: FormKey,
 	amountINR: EnteredINR.positive(),
 	/** Under the standing agreement, or a one-off with its own signed copy. */
 	basis: z.discriminatedUnion('kind', [

@@ -165,7 +165,8 @@ export class ReceiptUndoService {
 	private async receiptOf(businessId: string, receiptId: string) {
 		await this.businesses.get(businessId);
 		const rows = (await this.accounts.forDocument(receiptId)).filter((row) => row.businessId === businessId);
-		const receipt = rows.find((row) => row.kind === 'receipt');
+		// A payment on one order has its own two actions on that order's page: here only the account's own receipts.
+		const receipt = rows.find((row) => row.kind === 'receipt' && row.documentType === 'receipt');
 		if (!receipt) throw new NotFoundException(accountsRefusal('receipt_not_found'));
 		const tdsRow = rows.find((row) => row.kind === 'tdsDeducted') ?? null;
 		const standing: ReceiptUndoWay | null = rows.some((row) => row.kind === 'receiptBounced')

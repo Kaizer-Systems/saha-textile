@@ -26,11 +26,19 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { Location, Order, Product, ProductBundle, ProductVariant } from '@saha-textile/contracts';
+import {
+	Location,
+	Order,
+	Product,
+	ProductBundle,
+	ProductMerchandisingWrite,
+	ProductVariant,
+} from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { OrderStock } from '../src/admin-orders/order-stock';
+import { CatalogService } from '../src/catalog/catalog.service';
 import { FollowedStockMovement } from '../src/infra/followed-stock-movement';
 import { LocationsService } from '../src/locations/locations.service';
 import { StockWriter } from '../src/purchasing/stock-writer';
@@ -45,6 +53,7 @@ import { composeWebsiteStockSync } from '../src/worker/website-stock-sync';
  * - two sales at once, with the worker's pass running into them on two copies, leave the set at the pieces that are left;
  * - a sale, a staff hold and a location taken off the website by two copies, all at once, are all counted;
  * - a location taken off the website by a copy that stops before it counts is counted by the worker;
+ * - a product two people move to different categories at once leaves every set filled from a category right;
  * - an API copy killed right after its commit (a process of its own, SIGKILL) loses nothing: the next pass refreshes;
  * - an order that is undone leaves no request, and a pass over nothing changes nothing;
  * - an older figure never lands over a newer one, and a move made while a set is worked out is not lost.
@@ -111,6 +120,67 @@ const apiCopy = () => {
 			await stock.reserve(order, order.lines, null, context, new Date().toISOString());
 			await after?.();
 		});
+};
+
+/** The product form saved from one API copy, filing the shelf piece under other categories. */
+const fileUnder = async (categoryIds: string[]) => {
+	const none = null as never;
+	const catalog = new CatalogService(
+		new MongoProductRepository(),
+		none,
+		new MongoProductVariantRepository(),
+		none,
+		none,
+		none,
+		new MongoTransactionManager(),
+	);
+	Reflect.set(catalog, 'searchOutbox', new MongoSearchOutboxRepository());
+	Reflect.set(catalog, 'bundleRepo', new MongoProductBundleRepository());
+	return catalog.updateMerchandising(
+		'p_shelf',
+		ProductMerchandisingWrite.parse({
+			sku: 'SKU-p_shelf',
+			status: 'live',
+			featured: false,
+			madeToOrder: false,
+			estimatedDeliveryText: null,
+			lowStockThreshold: null,
+			pinnedBadges: [],
+			hiddenBadges: [],
+			addonPriceINR: null,
+			shipping: { weightGrams: 450, lengthCm: null, widthCm: null, heightCm: null },
+			hsnCode: '5007',
+			variants: [
+				{
+					id: 'v_p_shelf',
+					sku: 'SKU-p_shelf',
+					mrpINR: null,
+					sellingINR: 1_000,
+					quantity: START,
+					available: true,
+					weightGrams: null,
+					lengthCm: null,
+					widthCm: null,
+					heightCm: null,
+					barcode: null,
+					hsnCode: null,
+				},
+			],
+			content: {
+				title: { en: 'Shelf piece' },
+				shortDescription: {},
+				description: {},
+				metaTitle: {},
+				metaDescription: {},
+				categoryIds,
+				optionGroups: [],
+				imageMode: 'simple',
+				gallery: [],
+				compound: [],
+				altOverrides: {},
+			},
+		}),
+	);
 };
 
 describe.skipIf(!hasMongoEnv())('a set’s stock follows the orders of its pieces, on the replica set', () => {
@@ -334,6 +404,73 @@ describe.skipIf(!hasMongoEnv())('a set’s stock follows the orders of its piece
 		await composeWebsiteStockSync()();
 		await composeBundleStockSync()();
 		expect(await setsPossible('p_set')).toBe(START);
+	});
+
+	it('follows a product that two people move to other categories at once, in the sets filled from each', async () => {
+		const filledFrom = async (categoryId: string) => {
+			const productId = `p_from_${categoryId}`;
+			await bundles.save(
+				ProductBundle.parse({
+					id: `bnd_${categoryId}`,
+					productId,
+					levels: [
+						{
+							code: 'any',
+							label: { en: 'Any' },
+							source: { kind: 'category', categoryId, limit: 5 },
+							items: [],
+						},
+					],
+					pricing: { methodId: 'bpm_fixed_price', params: { setPrice: 1_800 } },
+					status: 'live',
+				}),
+			);
+			await new MongoProductRepository().save(
+				Product.parse({
+					id: productId,
+					type: 'bundle',
+					sku: `BND-${categoryId}`,
+					title: { en: productId },
+					slug: productId.replaceAll('_', '-'),
+					basePriceINR: 0,
+					status: 'live',
+				}),
+			);
+			return productId;
+		};
+		const [silk, cotton] = [await filledFrom('cat_silk'), await filledFrom('cat_cotton')];
+		await new MongoSearchOutboxRepository().requestStockMoved([silk, cotton], new Date());
+		await composeBundleStockSync()();
+		expect([await setsPossible(silk), await setsPossible(cotton)]).toEqual([0, 0]);
+
+		const calls = [
+			() => fileUnder(['cat_silk']),
+			() => fileUnder(['cat_cotton']),
+			() => composeBundleStockSync()(),
+			() => composeBundleStockSync()(),
+		];
+		const results = await raceAtOnce(calls.length, (index) => (calls[index] as () => Promise<unknown>)());
+		expect(results.filter((result) => !result.ok)).toEqual([]);
+		await composeBundleStockSync()();
+		// The product is where the last save put it. Only that category's set has it; the one it was in first has not.
+		const filed = (await new MongoProductRepository().findById('p_shelf', 'admin'))?.categoryIds;
+		expect([['cat_silk'], ['cat_cotton']]).toContainEqual(filed);
+		const inSilk = filed?.[0] === 'cat_silk';
+		expect([await setsPossible(silk), await setsPossible(cotton), await setsPossible('p_filled')]).toEqual([
+			inSilk ? START : 0,
+			inSilk ? 0 : START,
+			0,
+		]);
+		expect(await waiting()).toEqual([]);
+
+		// One after the other, with a pass between: the set of the category it leaves is worked out again too.
+		await fileUnder(['cat_shelf']);
+		await composeBundleStockSync()();
+		expect([await setsPossible(silk), await setsPossible(cotton), await setsPossible('p_filled')]).toEqual([
+			0,
+			0,
+			START,
+		]);
 	});
 
 	it('refreshes the set after a copy was killed right after its commit, a set filled from a category too', async () => {

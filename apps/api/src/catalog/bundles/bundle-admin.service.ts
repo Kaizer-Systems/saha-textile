@@ -274,7 +274,11 @@ export class BundleAdminService {
 			showOnShop: body.showOnShop,
 			lowStockThreshold: body.lowStockThreshold,
 		};
-		await this.products.save(next);
+		await this.catalog.inTransaction(async () => {
+			await this.products.save(next);
+			// Its low-stock line decides when the set reads as low.
+			await this.catalog.askForSets(product.id);
+		});
 		await this.catalog.saveProductFaq(product.id, body.faq);
 		await this.catalog.syncSearch(next);
 		await this.catalog.record(actor, 'catalog.bundle.details', product.id, { showOnShop: body.showOnShop });

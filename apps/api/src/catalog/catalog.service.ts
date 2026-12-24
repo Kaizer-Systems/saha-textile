@@ -750,6 +750,7 @@ export class CatalogService {
 			throw new BadRequestException('That address is already taken');
 		}
 		await this.inTransaction(async () => {
+			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
 			await this.products.save(next);
 			for (const row of nextRows) await this.variants.save(row);
 			if (body.content) for (const row of syncVariantRows(next, priced)) await this.variants.save(row);
@@ -765,8 +766,12 @@ export class CatalogService {
 				});
 			}
 			// In the same transaction, so a committed change is never missing from the queue. The sets holding it are
-			// worked out again as well: its price or status may change what they can make (V3).
-			await this.searchOutbox?.requestStockMoved([product.id], new Date());
+			// worked out again as well: its price or status may change what they can make (V3), and so may a category it
+			// entered or left, for the sets filled from one.
+			await this.askForSets(
+				product.id,
+				filedUnder.filter((id) => !next.categoryIds.includes(id)),
+			);
 		});
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(next);
@@ -883,9 +888,16 @@ export class CatalogService {
 	/**
 	 * Asks for the sets this product reaches (itself, when it is a set) to be worked out again: its price, status or
 	 * make-up changed what they can make. Call it inside the transaction of the change (`inTransaction`).
+	 *
+	 * The worker finds the sets by the product as it is then, so the sets filled from a category the product has just
+	 * left (`leftCategoryIds`) are asked for by their own ids here.
 	 */
-	async askForSets(productId: string): Promise<void> {
-		await this.searchOutbox?.requestStockMoved([productId], new Date());
+	async askForSets(productId: string, leftCategoryIds: readonly string[] = []): Promise<void> {
+		const left = leftCategoryIds.length ? ((await this.bundleRepo?.listFilledFrom(leftCategoryIds)) ?? []) : [];
+		await this.searchOutbox?.requestStockMoved(
+			[...new Set([productId, ...left.map((set) => set.productId)])],
+			new Date(),
+		);
 	}
 
 	async inTransaction(write: () => Promise<void>) {

@@ -113,6 +113,15 @@ export class MongoProductRepository implements ProductRepository {
 		return toProduct(doc as ProductDoc);
 	}
 
+	async storedCategoryIds(id: string): Promise<string[]> {
+		const doc = await ProductModel.findById(id)
+			.select('categoryIds')
+			.session(sessionFrom() ?? null)
+			.lean<Pick<ProductDoc, 'categoryIds'>>()
+			.exec();
+		return doc?.categoryIds ?? [];
+	}
+
 	async listByMainCategory(categoryId: string): Promise<Product[]> {
 		const docs = await ProductModel.find({ 'categoryIds.0': categoryId }).lean<ProductDoc[]>().exec();
 		return docs.map(toProduct);

@@ -44,6 +44,11 @@ export interface ProductRepository {
 	findBySlug(slug: string, audience?: CatalogAudience): Promise<Product | null>;
 	list(filter: ProductFilter): Promise<Paginated<Product>>;
 	save(product: Product): Promise<Product>;
+	/**
+	 * The categories a product is filed under as stored now, read inside the running transaction: what a save in that
+	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.
+	 */
+	storedCategoryIds?(id: string): Promise<string[]>;
 	deleteById(id: string): Promise<void>;
 	/** Live product slugs for the storefront redirect allow-list. */
 	listPublicSlugs(): Promise<string[]>;

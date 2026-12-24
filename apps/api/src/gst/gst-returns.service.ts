@@ -18,6 +18,7 @@ import type {
 	GstReturnDraft,
 	GstReturnPrepare,
 	GstReturnStep,
+	GstReturnView,
 	GstReversalGrounds,
 	GstReversalGroundsQuery,
 	GstHsnRates,
@@ -31,6 +32,7 @@ import type {
 import {
 	dueFromRules,
 	earlierUnfiledPeriod,
+	filingHeldBy,
 	gstRatesOn,
 	financialYear,
 	HSN_RATE_SET,
@@ -38,6 +40,7 @@ import {
 	gstr1,
 	gstr3b,
 	istDay,
+	markFiledProblem,
 	quarterOf,
 	reclaimBalance,
 	reversalGrounds,
@@ -426,6 +429,36 @@ export class GstReturnsService {
 		return filing ? { ...draft, status: 'filed', arn: filing.arn, filedOn: filing.filedOn } : draft;
 	}
 
+	/** The return's page: the draft, and whether it can be marked filed or its filing taken back now. */
+	async view(id: string, now = new Date()): Promise<GstReturnView> {
+		const draft = await this.get(id);
+		const [registration, filings, profile] = await Promise.all([
+			this.registration(draft.gstRegistrationId),
+			this.filings.list(),
+			this.company.getProfile(),
+		]);
+		const own = filings.filter((f) => f.gstRegistrationId === registration.id);
+		const today = istDay(now);
+		return {
+			...draft,
+			filing:
+				draft.status === 'filed'
+					? { waits: null, canTakeBack: !filingHeldBy(draft, own) }
+					: {
+							waits: markFiledProblem({
+								returnType: draft.returnType,
+								month: draft.month,
+								filedOn: today,
+								today,
+								booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+								termsOn: (month) => termsOn(registration, `${month}-01`),
+								filings: own,
+							}),
+							canTakeBack: false,
+						},
+		};
+	}
+
 	/** G4: Accountant checked (from prepared), then Approve (CA), only with `gst_return.approve` and nothing to fix. */
 	async step(id: string, write: GstReturnStep, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const draft = await this.get(id);
@@ -450,6 +483,8 @@ export class GstReturnsService {
 		// Owner, 23 Dec 2026 (audit A-14): approving a return is its own permission, apart from closing and locking months.
 		if (!principal?.permissions.includes('gst_return.approve')) throw refuse('gst_return_approver_only');
 		if (draft.problems.length) throw refuse('gst_return_has_problems');
+		// An approved return's figures no longer change: one of a running period would miss the rest of it.
+		if (istDay(now) <= monthEnd(draft.month)) throw refuse(`gst_period_not_over:${draft.month}`);
 		const earlier = await this.earlierUnapproved(draft);
 		if (earlier) throw refuse(`gst_earlier_period_unapproved:${earlier}`);
 		// Copy check 6 (owner, C1, 19 Dec 2026): the draft's figures are a copy of the books as they stood at Prepare;

@@ -9,11 +9,12 @@ import { firstValueFrom } from 'rxjs';
 import { GST_KEYS } from '@core/accounts/gst-returns.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 
 import { gstProblemWords } from './gst-returns-page';
 
-import type { GstDraftType, VoucherAttachment } from '@saha-textile/contracts';
+import type { GstDraftType, GstReturnType, VoucherAttachment } from '@saha-textile/contracts';
 
 export interface MarkFiledStart {
 	gstRegistrationId: string;
@@ -21,6 +22,28 @@ export interface MarkFiledStart {
 	returnType: GstDraftType;
 	month: string;
 	monthName: string;
+}
+
+/**
+ * An Administrator takes back a filing marked by mistake: asked for its reason in the shared undo pop-up, whose refusals
+ * keep their own words (a later period filed is taken back first). True when it went through; the pages read again.
+ */
+export async function askTakeBackFiling(
+	tools: { modals: NgbModal; transloco: TranslocoService; ledger: LedgerGateway; queries: QueryClient },
+	filing: Pick<MarkFiledStart, 'gstRegistrationId' | 'gstin' | 'month' | 'monthName'> & { returnType: GstReturnType },
+): Promise<boolean> {
+	const { gstRegistrationId, returnType, month, gstin, monthName } = filing;
+	const done = await askUndo(tools.modals, tools.transloco, {
+		title: 'gst_filing_take_back_title',
+		body: 'gst_filing_take_back_body',
+		params: { type: returnType, month: monthName, gstin },
+		help: 'gst_filing_take_back_help',
+		act: (reason) => firstValueFrom(tools.ledger.takeBackFiling({ gstRegistrationId, returnType, month, reason })),
+	});
+	if (!done) return false;
+	await tools.queries.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
+	await tools.queries.invalidateQueries({ queryKey: GST_KEYS.all });
+	return true;
 }
 
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);

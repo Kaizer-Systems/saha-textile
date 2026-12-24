@@ -466,6 +466,10 @@ export const PeriodGrid = z.object({
 	months: z.array(YearMonth),
 	locks: z.array(PeriodLock),
 	filings: z.array(z.lazy(() => GstReturnFiling)).default([]),
+	/** The GSTR-3B periods that can be marked filed today, by GSTIN: over, and next in order. */
+	gstr3bToFile: z.array(z.object({ gstRegistrationId: Id, month: YearMonth })).default([]),
+	/** The GSTR-3B filings an Administrator can take back: the latest of each GSTIN. */
+	gstr3bToTakeBack: z.array(z.object({ gstRegistrationId: Id, month: YearMonth })).default([]),
 	/**
 	 * Owner, 23 Dec 2026: the months and parts taken out of `locked` today, with who reopened each (their name as
 	 * read now) and the day it holds through: from the next day the month reads as locked again.
@@ -652,6 +656,17 @@ export const GstReturnFilingWrite = GstReturnFiling.pick({
 	acknowledgement: true,
 });
 export type GstReturnFilingWrite = z.infer<typeof GstReturnFilingWrite>;
+
+/**
+ * A filing marked by mistake, taken back by an Administrator with a reason: the months it shut open again to what their
+ * own locks say, and the edit log keeps the filing as it was.
+ */
+export const GstReturnFilingTakeBack = GstReturnFiling.pick({
+	gstRegistrationId: true,
+	returnType: true,
+	month: true,
+}).extend({ reason: z.string().trim().min(3).max(300) });
+export type GstReturnFilingTakeBack = z.infer<typeof GstReturnFilingTakeBack>;
 
 /**
  * Where money lands (approved 24 Nov, AP-D1): the ledger each way of paying posts to. Null means the role's own ledger

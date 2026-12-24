@@ -58,7 +58,7 @@ Open **Accounts › GST returns**. Choose the **GSTIN** at the top. The table li
 
 Every return page shows the same path as five steps: **Prepared**, **Accountant checked**, **CA approved**, **Filed (ARN)** and **Locked**.
 
-A GSTIN's returns of one kind are approved and marked filed in period order. An earlier period that is still open holds the later one.
+A GSTIN's returns of one kind are approved and marked filed in period order, once the period is over. An earlier period that is still open holds the later one. A return marked filed by mistake is taken back by an Administrator with **Take back the filing** on its page, the latest first.
 
 ## Step 1: GSTR-1, the month's sales
 

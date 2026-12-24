@@ -22,6 +22,7 @@ import {
 	HAND_VOUCHER_KINDS,
 	filingMonths,
 	GstReturnFiling,
+	type GstReturnFilingTakeBack,
 	type GstReturnFilingWrite,
 	type JournalLine,
 	JournalVoucher,
@@ -87,7 +88,8 @@ import {
 	voucherTotals,
 	withoutVoucher,
 	coveredMonths,
-	earlierUnfiledPeriod,
+	filingHeldBy,
+	markFiledProblem,
 	periodStateOf,
 	lateDocumentPlan,
 	plannedReversalDay,
@@ -1805,18 +1807,55 @@ export class LedgerService {
 		months: string[];
 		locks: PeriodLock[];
 		filings: GstReturnFiling[];
+		gstr3bToFile: { gstRegistrationId: string; month: string }[];
+		gstr3bToTakeBack: { gstRegistrationId: string; month: string }[];
 		reopened: { month: string; part: BookPart; byName: string; reopenedOn: string }[];
 	}> {
 		// The books year, by the company's own setting (Settings › Company, "Financial year starts in"): the month it
 		// starts in is read, never written here.
-		const startMonth = yearStartMonthOf(await this.company.getProfile());
+		const profile = await this.company.getProfile();
+		const startMonth = yearStartMonthOf(profile);
 		const start = Number(financialYearOfDay(today, startMonth).from.slice(0, 4)) - 1;
 		const months: string[] = [];
 		for (let i = 0; i < 24; i += 1) {
 			const at = startMonth - 1 + i;
 			months.push(`${start + Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`);
 		}
-		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
+		const [locks, filings, registrations] = await Promise.all([
+			this.periods.list(),
+			this.gstReturns.list(),
+			this.company.listRegistrations(),
+		]);
+		// The GSTR-3B column offers only what the server would accept today.
+		const gstr3bToFile = registrations
+			.filter((registration) => registration.active)
+			.flatMap((registration) =>
+				months
+					.filter((month) => {
+						const own = filings.filter((f) => f.gstRegistrationId === registration.id);
+						if (own.some((f) => f.returnType === 'GSTR-3B' && f.month === month)) return false;
+						return !markFiledProblem({
+							returnType: 'GSTR-3B',
+							month,
+							filedOn: today,
+							today,
+							booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+							termsOn: (m) => termsOn(registration, `${m}-01`),
+							filings: own,
+						});
+					})
+					.map((month) => ({ gstRegistrationId: registration.id, month })),
+			);
+		const gstr3bToTakeBack = filings
+			.filter(
+				(filing) =>
+					filing.returnType === 'GSTR-3B' &&
+					!filingHeldBy(
+						filing,
+						filings.filter((f) => f.gstRegistrationId === filing.gstRegistrationId),
+					),
+			)
+			.map(({ gstRegistrationId, month }) => ({ gstRegistrationId, month }));
 		// The rows still out of `locked` today because someone reopened them: who, and the day the reopening holds through.
 		const reopened: { month: string; part: BookPart; byName: string; reopenedOn: string }[] = [];
 		for (const lock of locks)
@@ -1832,6 +1871,8 @@ export class LedgerService {
 			months,
 			locks: locks.map((lock) => ({ ...lock, state: periodStateOf(locks, lock.month, lock.part, today) })),
 			filings,
+			gstr3bToFile,
+			gstr3bToTakeBack,
 			reopened,
 		};
 	}
@@ -1965,10 +2006,6 @@ export class LedgerService {
 	}
 
 	/**
-	 * G8 Mark filed: a return filed on the GST portal, entered with its ARN. From then on that month locks for that
-	 * GSTIN in the parts the return covers (GSTR-1: sales; GSTR-3B: sales and purchases). Logged with the ARN.
-	 */
-	/**
 	 * A-27: the months an input tax reversal for a GSTIN can't go into: its return locking purchases filed, or its
 	 * purchases part locked or closed for staff (the first open month after them takes the reversal).
 	 */
@@ -1988,22 +2025,29 @@ export class LedgerService {
 		return closed;
 	}
 
+	/**
+	 * G8 Mark filed: a return filed on the GST portal, entered with its ARN. From then on that month locks for that
+	 * GSTIN in the parts the return covers (GSTR-1: sales; GSTR-3B: sales and purchases). Logged with the ARN. Only for a
+	 * period that is over, in order, with a filing day between its end and today (core `markFiledProblem`).
+	 */
 	async markFiled(
 		write: GstReturnFilingWrite,
 		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
 	): Promise<GstReturnFiling> {
 		const registration = await this.company.getRegistration(write.gstRegistrationId);
 		if (!registration) throw new BadRequestException(accountsRefusal('gst_registration_unknown'));
-		// Audit 2 C-18: periods are marked filed in order, never one while an earlier one of the same return is not.
 		const [filings, profile] = await Promise.all([this.gstReturns.list(), this.company.getProfile()]);
-		const earlier = earlierUnfiledPeriod({
+		const problem = markFiledProblem({
 			returnType: write.returnType,
 			month: write.month,
+			filedOn: write.filedOn,
+			today: istDay(now),
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
 			termsOn: (month) => termsOn(registration, `${month}-01`),
 			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
 		});
-		if (earlier) throw new BadRequestException(accountsRefusal(`gst_earlier_period_unfiled:${earlier}`));
+		if (problem) throw new BadRequestException(accountsRefusal(problem));
 		const filing = GstReturnFiling.parse({
 			...write,
 			months: coveredMonths(
@@ -2013,7 +2057,7 @@ export class LedgerService {
 			),
 			gstin: registration.gstin,
 			by: principal?.userId ?? null,
-			at: new Date().toISOString(),
+			at: now.toISOString(),
 		});
 		try {
 			await this.gstReturns.insert(filing);
@@ -2029,6 +2073,54 @@ export class LedgerService {
 			arn: filing.arn,
 		});
 		return filing;
+	}
+
+	/**
+	 * A filing marked by mistake is taken back: an Administrator's alone, with a reason, the latest first (a later period
+	 * of the return, or a return worked out from it, is taken back before it). The filing only ever shut its months by
+	 * standing in the list, so without it each month is again what its own locks say. The edit log keeps the filing as it
+	 * was, written in the same transaction; a second press finds nothing to take back.
+	 */
+	async takeBackFiling(
+		write: GstReturnFilingTakeBack,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ takenBack: true }> {
+		if (!(await this.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('gst_filing_administrator_only'));
+		const own = (await this.gstReturns.list()).filter((f) => f.gstRegistrationId === write.gstRegistrationId);
+		const filing = own.find((f) => f.returnType === write.returnType && f.month === write.month);
+		if (!filing) throw new NotFoundException(accountsRefusal('gst_filing_not_found'));
+		const later = filingHeldBy(filing, own);
+		if (later)
+			throw new ConflictException(
+				accountsRefusal('gst_filing_later_first', { returnType: later.returnType, month: later.month }),
+			);
+		await this.tx.withTransaction(async (context) => {
+			if (!(await this.gstReturns.remove(filing, context)))
+				throw new NotFoundException(accountsRefusal('gst_filing_not_found'));
+			await this.log(
+				principal?.userId ?? null,
+				'accounts.gst.filing_taken_back',
+				'gstReturn',
+				null,
+				[
+					{ field: 'arn', before: filing.arn, after: null },
+					{ field: 'filedOn', before: filing.filedOn, after: null },
+				],
+				{
+					gstin: filing.gstin,
+					returnType: filing.returnType,
+					month: filing.month,
+					arn: filing.arn,
+					markedBy: filing.by,
+					markedAt: filing.at,
+					acknowledgement: filing.acknowledgement,
+					reason: write.reason,
+				},
+				context,
+			);
+		});
+		return { takenBack: true };
 	}
 
 	/** D10: take the document, or learn who holds it. */

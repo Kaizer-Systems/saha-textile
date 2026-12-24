@@ -37,7 +37,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock'];
+const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock', 'gst_return.approve'];
 
 interface Opened {
 	content: unknown;
@@ -77,7 +77,10 @@ function mount<T>(
 			{ provide: CompanyGateway, useValue: gateways.company ?? { registrations: vi.fn(() => of([])) } },
 			{ provide: LedgerGateway, useValue: gateways.ledger ?? {} },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ALL), administrator: signal(false) },
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: of(convertToParamMap(options.id === null ? {} : { id: options.id ?? 'd1' })) },
@@ -415,6 +418,8 @@ const draft = (over: Record<string, unknown> = {}) => ({
 	approvedByName: '',
 	arn: null,
 	filedOn: null,
+	// Nothing stops it being marked filed, and no filing to take back.
+	filing: { waits: null, canTakeBack: false },
 	version: 2,
 	...over,
 });

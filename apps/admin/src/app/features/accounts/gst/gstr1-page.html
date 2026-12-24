@@ -182,7 +182,14 @@
 								@if (d.arn) { {{ 'gst_filed_with' | transloco: { arn: d.arn, date: day(d.filedOn ?? '')
 								} }} } @else { {{ 'gst_enter_arn_body' | transloco: { month: monthName() } }} }
 							</div>
-							@if (d.status === 'approved') {
+							@if (d.status === 'approved') { @if (d.filing.waits; as waits) {
+							<div
+								class="small text-warning mt-1"
+								id="gst_file_waits"
+							>
+								{{ refusalWords(waits) }}
+							</div>
+							} @else {
 							<button
 								*hasPermission="'accounts.lock'"
 								type="button"
@@ -191,6 +198,15 @@
 								(click)="openFile(fileTemplate)"
 							>
 								{{ 'gst_enter_arn' | transloco }}
+							</button>
+							} } @if (d.filing.canTakeBack && administrator()) {
+							<button
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_filing_take_back"
+								(click)="takeBackFiling(d)"
+							>
+								{{ 'gst_filing_take_back' | transloco }}
 							</button>
 							}
 						</li>

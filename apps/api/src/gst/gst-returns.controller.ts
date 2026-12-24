@@ -49,7 +49,7 @@ export class GstReturnsController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'gstReturn', summary: 'A prepared return with its tables and checks' })
 	get(@Param('id') id: string) {
-		return this.returns.get(id);
+		return this.returns.view(id);
 	}
 
 	@Get(':id/changes')

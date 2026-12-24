@@ -105,7 +105,7 @@ export const VoucherDraftModel: Model<AggregateDoc> =
 
 /** G8: returns marked filed; `_id` is `<gstRegistrationId>:<returnType>:<month>`. */
 const GstReturnSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true } },
+	{ _id: { type: String, required: true }, at: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.GstReturn },
 );
 export const GstReturnModel: Model<AggregateDoc> =

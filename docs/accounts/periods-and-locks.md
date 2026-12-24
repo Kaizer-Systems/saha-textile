@@ -134,6 +134,8 @@ The consequences:
 
 Returns are marked filed in period order. A GSTIN's GSTR-1, GSTR-3B, CMP-08 or GSTR-6 is refused with `gst_earlier_period_unfiled:<month>` while an earlier period of the same return is not marked, counted from the month the books start. IFF, PMT-06 and the yearly returns are not held to the order. A second filing of the same return and period is refused with `gst_already_filed`.
 
+A period is marked filed only once it is over: the month, or the whole quarter for a quarterly return, which is filed under its quarter's last month. The filing day is after the period's last day and never after today; a PMT-06 is a payment, so its day may fall inside its month. `markFiledProblem` in `gst-filing-order.ts` holds these rules. The grid and each return's page read it too, so **Not filed** is a link only on a period the server would accept today.
+
 The pop-up that marks a return filed, here and on the GST return pages, says each refusal in words. For a period out of order it names the earlier period by its month and says what to do: open that return from Accounts › GST returns, mark it filed with its ARN, then mark this one. A person who does not work at every location is told the step covers the whole company.
 
 ## Late documents
@@ -252,7 +254,14 @@ The rules are `lockChangeRefusal` in the core:
 4. Read **What this changes**: the month's sales and purchases under that GSTIN lock.
 5. Press **Mark filed and lock**.
 
-The filing is saved with who marked it and the ARN (`accounts.gst.filed` in the edit log). GSTR-1 and the other returns are marked filed on their own pages ([GST returns](./gst-returns.md#locks)). A filing cannot be taken back from a screen.
+The filing is saved with who marked it and the ARN (`accounts.gst.filed` in the edit log). GSTR-1 and the other returns are marked filed on their own pages ([GST returns](./gst-returns.md#locks)).
+
+## Taking back a filing marked by mistake
+
+1. As an Administrator, click **Take back the filing** under **Filed** in the **GSTR-3B** column, or on the return's own page.
+2. Type the reason and confirm.
+
+The months the filing had shut are again what their own locks say. The latest filing goes first: a filing is held (`gst_filing_later_first`, naming the other) while a later period of the same return is filed, or a return worked out from it (a GSTR-3B on its GSTR-1, the year's GSTR-9 on both). The edit log keeps the ARN, the day, who had marked it and the reason (`accounts.gst.filing_taken_back`). Nothing changes on the GST portal, so this is only for a return that was not filed, or was marked under the wrong period or ARN. The return itself stays approved, with its set-off as posted.
 
 ## API
 
@@ -264,6 +273,7 @@ All routes are under `/admin/accounts`.
 | POST   | `/periods`               | `accounts.lock`  | Set a state for months and parts: `{ months, parts, state, reason }`            |
 | GET    | `/periods/checks?month=` | `accounts.lock`  | The eight checks for a month                                                    |
 | POST   | `/gst-filings`           | `accounts.lock`  | Record a return as filed                                                        |
+| POST   | `/gst-filings/take-back` | `accounts.lock`  | Take back a filing marked by mistake (the Administrator role)                   |
 
 The grid holds no figure and opens with its permission alone. The other three cover the whole company and need every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)). One `POST /periods` takes up to 24 months.
 
@@ -282,6 +292,14 @@ The grid holds no figure and opens with its permission alone. The other three co
 | `gst_registration_unknown`                | 400    | The GSTIN does not exist                                           |
 | `gst_earlier_period_unfiled:<month>`      | 400    | An earlier period of the same return is not marked filed           |
 | `gst_already_filed`                       | 409    | The return is already marked filed for the period                  |
+| `gst_period_not_over:<month>`             | 400    | The month, or the quarter that ends with it, still runs            |
+| `gst_filing_quarter_month:<month>`        | 400    | A quarterly return is filed under its quarter's last month         |
+| `gst_filed_before_period_end`             | 400    | The filing day is not after the period's last day                  |
+| `gst_filed_in_future`                     | 400    | The filing day is after today                                      |
+| `gst_return_not_for_this_gstin`           | 400    | The GSTIN's kind or scheme does not file that return               |
+| `gst_filing_administrator_only`           | 403    | Someone without the Administrator role takes a filing back         |
+| `gst_filing_later_first`                  | 409    | Another filing stands on this one; `params` name it                |
+| `gst_filing_not_found`                    | 404    | The filing was already taken back                                  |
 
 ## Collections
 
@@ -316,4 +334,3 @@ The requests, the approval, the finalised mark and the year's history are in [Ye
 - A hand journal takes no `bookOn`: it is dated by the day the person types.
 - The **Lock a month** pop-up sets one month at a time.
 - The grid's **GSTR-3B** column marks GSTR-3B only.
-- A filing has no undo.

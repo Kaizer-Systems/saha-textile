@@ -32,7 +32,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock'];
+const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock', 'gst_return.approve'];
 const heads = (igst: number, cgst: number, sgst: number) => ({ igst, cgst, sgst });
 
 const SET_OFF = {
@@ -74,6 +74,8 @@ const draft = (over: Record<string, unknown> = {}) => ({
 	approvedByName: '',
 	arn: null,
 	filedOn: null,
+	// Nothing stops it being marked filed, and no filing to take back.
+	filing: { waits: null, canTakeBack: false },
 	version: 4,
 	setOff: SET_OFF,
 	adjustments: CHANGES,
@@ -117,7 +119,10 @@ function mount(gst: Record<string, unknown>, options: { permissions?: string[]; 
 			// The bank accounts a set-off is paid from.
 			{ provide: BanksGateway, useValue: BANKS },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ALL), administrator: signal(false) },
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: of(convertToParamMap(options.id === null ? {} : { id: options.id ?? 'd3' })) },

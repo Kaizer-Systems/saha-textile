@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1322 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1328 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1147,6 +1147,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `PUT`    | `/admin/company/books-start`                                    | `setting.index`                                                              | Confirm or change the books start day; earlier needs the super admin                               |
 | `GET`    | `/admin/company/turnover`                                       | `setting.index`                                                              | The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed           |
 | `PUT`    | `/admin/company/turnover`                                       | `setting.index`                                                              | Confirm a year's turnover for the whole PAN, business and profession                               |
+| `PUT`    | `/admin/company/asset-first-month`                              | `setting.index` or `accounts.index`                                          | How an asset's first month of use is depreciated, from a day on                                    |
 | `GET`    | `/admin/company/registrations`                                  | `setting.index` or `accounts.index`                                          | Every GSTIN with its dated terms                                                                   |
 | `POST`   | `/admin/company/registrations`                                  | `setting.index`                                                              | Add a GSTIN                                                                                        |
 | `PUT`    | `/admin/company/registrations/:id`                              | `setting.index`                                                              | Add dated terms or change names; earlier terms stay                                                |
@@ -1186,6 +1187,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/vouchers/:id/reverse`                          | `accounts.post`                                                              | Undo a posted voucher on a date (super admin; an entry a document posted is changed there)         |
 | `GET`    | `/admin/accounts/periods`                                       | `accounts.index`                                                             | Months of this year and the last, each part’s state                                                |
 | `POST`   | `/admin/accounts/gst-filings`                                   | `accounts.lock`                                                              | Mark a GST return filed with its ARN; locks that month                                             |
+| `POST`   | `/admin/accounts/gst-filings/take-back`                         | `accounts.lock`                                                              | Take back a GST filing marked by mistake, the latest first (Administrator); opens its months again |
 | `GET`    | `/admin/accounts/periods/checks`                                | `accounts.lock`                                                              | What still needs doing in a month before it is locked                                              |
 | `POST`   | `/admin/accounts/periods`                                       | `accounts.lock`                                                              | Close or lock months, part by part, with a reason                                                  |
 | `GET`    | `/admin/accounts/money-landing`                                 | `accounts.index`                                                             | Where money lands, by each way of paying                                                           |
@@ -1210,106 +1212,109 @@ The books: accounts, journals, periods, imports, year close, account templates a
 
 ## Admin accounts: banks, cash and transfers routes
 
-| Method   | Route                                                | Access                              | Purpose                                                                                  |
-| -------- | ---------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/accounts/banks/matching-rules`               | `accounts.index`                    | How statement lines are matched                                                          |
-| `PUT`    | `/admin/accounts/banks/matching-rules`               | `accounts.edit`                     | Add or change a matching rule                                                            |
-| `GET`    | `/admin/accounts/banks/:id/reconcile`                | `accounts.index`                    | Statement lines with their suggested matches                                             |
-| `GET`    | `/admin/accounts/banks/:id/reconcile/entries`        | `accounts.index`                    | Entries of the books a line can be linked to                                             |
-| `GET`    | `/admin/accounts/banks/:id/brs`                      | `accounts.index`                    | Bank reconciliation statement as at a day                                                |
-| `POST`   | `/admin/accounts/banks/:id/reconcile/accept-sure`    | `accounts.edit`                     | Accept every sure match in the period                                                    |
-| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/accept`     | `accounts.edit`                     | Accept a line’s suggested match                                                          |
-| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/confirm`    | `accounts.post`                     | Post a line’s draft entry, as drafted or edited, and match the line                      |
-| `POST`   | `/admin/accounts/banks/:id/reconcile/confirm-drafts` | `accounts.post`                     | Post the draft entries ticked in the list, each as drafted                               |
-| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/reject`     | `accounts.edit`                     | Turn down a line’s suggested match                                                       |
-| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/link`       | `accounts.edit`                     | Link a line to entries that come to its amount                                           |
-| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/unmatch`    | `accounts.edit`                     | Break a line’s match                                                                     |
-| `GET`    | `/admin/accounts/banks/layouts`                      | `accounts.index`                    | Saved statement layouts                                                                  |
-| `PUT`    | `/admin/accounts/banks/layouts`                      | `accounts.edit`                     | Save a statement layout, once per bank                                                   |
-| `POST`   | `/admin/accounts/banks/:id/lines/preview`            | `accounts.edit`                     | Read a statement file’s rows by a layout                                                 |
-| `POST`   | `/admin/accounts/banks/:id/lines`                    | `accounts.edit`                     | Save a statement’s lines, each once                                                      |
-| `GET`    | `/admin/accounts/banks/:id/lines`                    | `accounts.index`                    | An account’s imported statement lines                                                    |
-| `GET`    | `/admin/accounts/banks`                              | `accounts.index` or `setting.index` | Bank accounts with their balance in the books                                            |
-| `GET`    | `/admin/accounts/banks/ifsc`                         | `accounts.index`                    | The bank an IFSC names, from the app’s own list                                          |
-| `GET`    | `/admin/accounts/banks/:id`                          | `accounts.index`                    | One bank account                                                                         |
-| `POST`   | `/admin/accounts/banks`                              | `accounts.edit`                     | Add a bank account: its ledger and opening balance                                       |
-| `PUT`    | `/admin/accounts/banks/:id`                          | `accounts.edit`                     | Change a bank account’s details                                                          |
-| `POST`   | `/admin/accounts/banks/transfer`                     | `accounts.edit`                     | Move money between two bank accounts: one contra                                         |
-| `PUT`    | `/admin/accounts/banks/location/:locationId`         | `accounts.edit`                     | The bank accounts used at a location, from its form                                      |
-| `GET`    | `/admin/accounts/settlements`                        | `accounts.index`                    | Payouts and COD remittances in a period                                                  |
-| `POST`   | `/admin/accounts/settlements/preview`                | `accounts.edit`                     | A payout file’s payouts, matched, before saving                                          |
-| `POST`   | `/admin/accounts/settlements`                        | `accounts.edit`                     | Import a payout file and post each payout                                                |
-| `GET`    | `/admin/accounts/settlements/:id`                    | `accounts.index`                    | One payout with its rows                                                                 |
-| `DELETE` | `/admin/accounts/banks/:id/lines/:lineId`            | `accounts.edit`                     | Take out a statement line imported by mistake                                            |
-| `GET`    | `/admin/cash/settings`                               | `cash.settings`                     | Cash boxes, the notes and coins counted, and the rules                                   |
-| `PUT`    | `/admin/cash/settings`                               | `cash.settings`                     | Save the cash boxes, notes and coins, and rules                                          |
-| `GET`    | `/admin/cash/choices`                                | `cash.index`                        | Boxes, banks, petty heads and staff a cash screen offers                                 |
-| `GET`    | `/admin/cash/today`                                  | `cash.index`                        | Today's sheet of a box, or what stands in the way of one                                 |
-| `GET`    | `/admin/cash/sheets`                                 | `cash.index`                        | Every box and day, with every chip counted                                               |
-| `POST`   | `/admin/cash/sheets`                                 | `cash.count`                        | Open a sheet by counting the float                                                       |
-| `GET`    | `/admin/cash/sheets/:id`                             | `cash.index`                        | One sheet; amounts only for a manager while it is open                                   |
-| `POST`   | `/admin/cash/sheets/:id/count`                       | `cash.count`                        | A close count; the answer never says how much or which way                               |
-| `POST`   | `/admin/cash/sheets/:id/submit-difference`           | `cash.count`                        | Close a sheet with a difference, for a manager                                           |
-| `POST`   | `/admin/cash/sheets/:id/moves`                       | `cash.count`                        | A bank deposit, cash from the bank, or a move to another box                             |
-| `POST`   | `/admin/cash/moves/:id/receive`                      | `cash.count`                        | The receiving location confirms what arrived of a cash move                              |
-| `POST`   | `/admin/cash/sheets/:id/settle`                      | `cash.manage`                       | Settle a difference in one of the ten ways                                               |
-| `POST`   | `/admin/cash/suspense/release`                       | `cash.manage`                       | Let unexplained excess go to other income when due                                       |
-| `GET`    | `/admin/cash/petty/check`                            | `cash.count`                        | A petty expense's checks before it is paid                                               |
-| `GET`    | `/admin/cash/petty`                                  | `cash.index`                        | Petty expenses in a period                                                               |
-| `POST`   | `/admin/cash/petty`                                  | `cash.count`                        | Pay a petty expense from a box with its sheet open                                       |
-| `GET`    | `/admin/cash/boxes/:id/refill`                       | `cash.manage`                       | What a fixed float spent since its last refill                                           |
-| `POST`   | `/admin/cash/boxes/:id/refill`                       | `cash.manage`                       | Refill a fixed float from a bank                                                         |
-| `GET`    | `/admin/cash/claims`                                 | `cash.index`                        | Staff expense claims, with every chip counted                                            |
-| `POST`   | `/admin/cash/claims`                                 | `expense_claim.create`              | A staff member’s own-pocket spend with its bill                                          |
-| `GET`    | `/admin/cash/claims/:id`                             | `cash.index`                        | One expense claim                                                                        |
-| `POST`   | `/admin/cash/claims/:id/decide`                      | `cash.manage`                       | Approve (and pay back) or reject an expense claim                                        |
-| `GET`    | `/admin/counter/summary`                             | `cash.count`                        | A store's day at the counter; the cashier's copy leaves out cash                         |
-| `GET`    | `/admin/counter/sales`                               | `cash.count`                        | A counter bill by its order or tax invoice number                                        |
-| `GET`    | `/admin/counter/sales/:orderId`                      | `cash.count`                        | A counter bill: the lines that can still come back                                       |
-| `POST`   | `/admin/counter/sales/:orderId/exchange`             | `order.return`, `cash.count`        | Exchange at the counter: a credit note for what comes back, a new sale for what goes out |
-| `GET`    | `/admin/counter/here`                                | `cash.count`                        | The stores this person sells at, and whether each sheet is open                          |
-| `GET`    | `/admin/counter/scan`                                | `cash.count`                        | What a scanned SKU is                                                                    |
-| `POST`   | `/admin/counter/quote`                               | `cash.count`                        | The counter items priced, with the tax their invoice will show                           |
-| `POST`   | `/admin/counter/sales`                               | `order.create`, `cash.count`        | Sell over the counter: invoice, stock, cash sheet and books at once                      |
-| `GET`    | `/admin/counter/sales/:orderId/print`                | `cash.count`                        | A counter sale's tax invoice on its format's paper or the 80 mm roll (PDF)               |
-| `GET`    | `/admin/transfers/stock`                             | `transfer.index`                    | Each item's stock at each location, and in transit                                       |
-| `GET`    | `/admin/transfers`                                   | `transfer.index`                    | Transfers to and from the locations in reach                                             |
-| `GET`    | `/admin/transfers/:id`                               | `transfer.index`                    | A transfer and what this person may do with it now                                       |
-| `POST`   | `/admin/transfers`                                   | `transfer.create`                   | Ask another location for stock                                                           |
-| `POST`   | `/admin/transfers/send`                              | `transfer.manage`                   | Send stock without being asked: kept at once, packing starts                             |
-| `POST`   | `/admin/transfers/:id/decide`                        | `transfer.manage`                   | Approve (keep the pieces) or reject at the sender                                        |
-| `POST`   | `/admin/transfers/:id/pack`                          | `transfer.manage`                   | Save the stock-out checklist, or dispatch it                                             |
-| `POST`   | `/admin/transfers/:id/e-way-bill`                    | `transfer.manage`                   | A new e-way bill for goods on their way with none, as packing takes it                   |
-| `POST`   | `/admin/transfers/:id/receive`                       | `transfer.manage`                   | Receive what arrived on the stock-in checklist                                           |
-| `POST`   | `/admin/transfers/:id/cancel`                        | `transfer.manage`                   | Cancel a transfer before it leaves                                                       |
-| `GET`    | `/admin/transfers/:id/undo`                          | `transfer.manage`                   | What cancelling a transfer in transit checks, for a day                                  |
-| `POST`   | `/admin/transfers/:id/undo`                          | `transfer.manage`                   | Cancel a transfer in transit: the goods never left, or came back to the sender           |
-| `POST`   | `/admin/transfers/:id/back`                          | `transfer.manage`                   | Send a received transfer's pieces back as a new transfer the other way                   |
-| `GET`    | `/admin/transfers/:id/print`                         | `transfer.index`                    | The delivery challan, or the branch invoice to another GSTIN (PDF)                       |
+| Method   | Route                                                | Access                                                | Purpose                                                                                  |
+| -------- | ---------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/accounts/banks/matching-rules`               | `accounts.index`                                      | How statement lines are matched                                                          |
+| `PUT`    | `/admin/accounts/banks/matching-rules`               | `accounts.edit`                                       | Add or change a matching rule                                                            |
+| `GET`    | `/admin/accounts/banks/:id/reconcile`                | `accounts.index`                                      | Statement lines with their suggested matches                                             |
+| `GET`    | `/admin/accounts/banks/:id/reconcile/entries`        | `accounts.index`                                      | Entries of the books a line can be linked to                                             |
+| `GET`    | `/admin/accounts/banks/:id/brs`                      | `accounts.index`                                      | Bank reconciliation statement as at a day                                                |
+| `POST`   | `/admin/accounts/banks/:id/reconcile/accept-sure`    | `accounts.edit`                                       | Accept every sure match in the period                                                    |
+| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/accept`     | `accounts.edit`                                       | Accept a line’s suggested match                                                          |
+| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/confirm`    | `accounts.post`                                       | Post a line’s draft entry, as drafted or edited, and match the line                      |
+| `POST`   | `/admin/accounts/banks/:id/reconcile/confirm-drafts` | `accounts.post`                                       | Post the draft entries ticked in the list, each as drafted                               |
+| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/reject`     | `accounts.edit`                                       | Turn down a line’s suggested match                                                       |
+| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/link`       | `accounts.edit`                                       | Link a line to entries that come to its amount                                           |
+| `POST`   | `/admin/accounts/banks/:id/lines/:lineId/unmatch`    | `accounts.edit`                                       | Break a line’s match                                                                     |
+| `GET`    | `/admin/accounts/banks/layouts`                      | `accounts.index`                                      | Saved statement layouts                                                                  |
+| `PUT`    | `/admin/accounts/banks/layouts`                      | `accounts.edit`                                       | Save a statement layout, once per bank                                                   |
+| `POST`   | `/admin/accounts/banks/:id/lines/preview`            | `accounts.edit`                                       | Read a statement file’s rows by a layout                                                 |
+| `POST`   | `/admin/accounts/banks/:id/lines`                    | `accounts.edit`                                       | Save a statement’s lines, each once                                                      |
+| `GET`    | `/admin/accounts/banks/:id/lines`                    | `accounts.index`                                      | An account’s imported statement lines                                                    |
+| `GET`    | `/admin/accounts/banks`                              | `accounts.index` or `setting.index`                   | Bank accounts with their balance in the books                                            |
+| `GET`    | `/admin/accounts/banks/ifsc`                         | `accounts.index`                                      | The bank an IFSC names, from the app’s own list                                          |
+| `GET`    | `/admin/accounts/banks/:id`                          | `accounts.index`                                      | One bank account                                                                         |
+| `POST`   | `/admin/accounts/banks`                              | `accounts.edit`                                       | Add a bank account: its ledger and opening balance                                       |
+| `PUT`    | `/admin/accounts/banks/:id`                          | `accounts.edit`                                       | Change a bank account’s details                                                          |
+| `POST`   | `/admin/accounts/banks/transfer`                     | `accounts.edit`                                       | Move money between two bank accounts: one contra                                         |
+| `PUT`    | `/admin/accounts/banks/location/:locationId`         | `accounts.edit`                                       | The bank accounts used at a location, from its form                                      |
+| `GET`    | `/admin/accounts/settlements`                        | `accounts.index`                                      | Payouts and COD remittances in a period                                                  |
+| `POST`   | `/admin/accounts/settlements/preview`                | `accounts.edit`                                       | A payout file’s payouts, matched, before saving                                          |
+| `POST`   | `/admin/accounts/settlements`                        | `accounts.edit`                                       | Import a payout file and post each payout                                                |
+| `GET`    | `/admin/accounts/settlements/:id`                    | `accounts.index`                                      | One payout with its rows                                                                 |
+| `DELETE` | `/admin/accounts/banks/:id/lines/:lineId`            | `accounts.edit`                                       | Take out a statement line imported by mistake                                            |
+| `GET`    | `/admin/cash/settings`                               | `cash.settings`                                       | Cash boxes, the notes and coins counted, and the rules                                   |
+| `PUT`    | `/admin/cash/settings`                               | `cash.settings`                                       | Save the cash boxes, notes and coins, and rules                                          |
+| `GET`    | `/admin/cash/choices`                                | `cash.index`                                          | Boxes, banks, petty heads and staff a cash screen offers                                 |
+| `GET`    | `/admin/cash/today`                                  | `cash.index`                                          | Today's sheet of a box, or what stands in the way of one                                 |
+| `GET`    | `/admin/cash/sheets`                                 | `cash.index`                                          | Every box and day, with every chip counted                                               |
+| `POST`   | `/admin/cash/sheets`                                 | `cash.count`                                          | Open a sheet by counting the float                                                       |
+| `GET`    | `/admin/cash/sheets/:id`                             | `cash.index`                                          | One sheet; amounts only for a manager while it is open                                   |
+| `POST`   | `/admin/cash/sheets/:id/count`                       | `cash.count`                                          | A close count; the answer never says how much or which way                               |
+| `POST`   | `/admin/cash/sheets/:id/submit-difference`           | `cash.count`                                          | Close a sheet with a difference, for a manager                                           |
+| `POST`   | `/admin/cash/sheets/:id/moves`                       | `cash.count`                                          | A bank deposit, cash from the bank, or a move to another box                             |
+| `POST`   | `/admin/cash/moves/:id/receive`                      | `cash.count`                                          | The receiving location confirms what arrived of a cash move                              |
+| `POST`   | `/admin/cash/sheets/:id/settle`                      | `cash.manage`                                         | Settle a difference in one of the ten ways                                               |
+| `POST`   | `/admin/cash/suspense/release`                       | `cash.manage`                                         | Let unexplained excess go to other income when due                                       |
+| `GET`    | `/admin/cash/over-limit`                             | `cash.count` or `purchase.payment` or `accounts.post` | What a payment in cash above the day’s limit for one person may be answered with         |
+| `GET`    | `/admin/cash/petty/check`                            | `cash.count`                                          | A petty expense's checks before it is paid                                               |
+| `GET`    | `/admin/cash/petty`                                  | `cash.index`                                          | Petty expenses in a period                                                               |
+| `POST`   | `/admin/cash/petty`                                  | `cash.count`                                          | Pay a petty expense from a box with its sheet open                                       |
+| `GET`    | `/admin/cash/boxes/:id/refill`                       | `cash.manage`                                         | What a fixed float spent since its last refill                                           |
+| `POST`   | `/admin/cash/boxes/:id/refill`                       | `cash.manage`                                         | Refill a fixed float from a bank                                                         |
+| `GET`    | `/admin/cash/claims`                                 | `cash.index`                                          | Staff expense claims, with every chip counted                                            |
+| `POST`   | `/admin/cash/claims`                                 | `expense_claim.create`                                | A staff member’s own-pocket spend with its bill                                          |
+| `GET`    | `/admin/cash/claims/:id`                             | `cash.index`                                          | One expense claim                                                                        |
+| `POST`   | `/admin/cash/claims/:id/decide`                      | `cash.manage`                                         | Approve (and pay back) or reject an expense claim                                        |
+| `GET`    | `/admin/counter/summary`                             | `cash.count`                                          | A store's day at the counter; the cashier's copy leaves out cash                         |
+| `GET`    | `/admin/counter/sales`                               | `cash.count`                                          | A counter bill by its order or tax invoice number                                        |
+| `GET`    | `/admin/counter/sales/:orderId`                      | `cash.count`                                          | A counter bill: the lines that can still come back                                       |
+| `POST`   | `/admin/counter/sales/:orderId/exchange`             | `order.return`, `cash.count`                          | Exchange at the counter: a credit note for what comes back, a new sale for what goes out |
+| `GET`    | `/admin/counter/here`                                | `cash.count`                                          | The stores this person sells at, and whether each sheet is open                          |
+| `GET`    | `/admin/counter/scan`                                | `cash.count`                                          | What a scanned SKU is                                                                    |
+| `POST`   | `/admin/counter/quote`                               | `cash.count`                                          | The counter items priced, with the tax their invoice will show                           |
+| `POST`   | `/admin/counter/sales`                               | `order.create`, `cash.count`                          | Sell over the counter: invoice, stock, cash sheet and books at once                      |
+| `GET`    | `/admin/counter/sales/:orderId/print`                | `cash.count`                                          | A counter sale's tax invoice on its format's paper or the 80 mm roll (PDF)               |
+| `GET`    | `/admin/transfers/stock`                             | `transfer.index`                                      | Each item's stock at each location, and in transit                                       |
+| `GET`    | `/admin/transfers`                                   | `transfer.index`                                      | Transfers to and from the locations in reach                                             |
+| `GET`    | `/admin/transfers/:id`                               | `transfer.index`                                      | A transfer and what this person may do with it now                                       |
+| `POST`   | `/admin/transfers`                                   | `transfer.create`                                     | Ask another location for stock                                                           |
+| `POST`   | `/admin/transfers/send`                              | `transfer.manage`                                     | Send stock without being asked: kept at once, packing starts                             |
+| `POST`   | `/admin/transfers/:id/decide`                        | `transfer.manage`                                     | Approve (keep the pieces) or reject at the sender                                        |
+| `POST`   | `/admin/transfers/:id/pack`                          | `transfer.manage`                                     | Save the stock-out checklist, or dispatch it                                             |
+| `POST`   | `/admin/transfers/:id/e-way-bill`                    | `transfer.manage`                                     | A new e-way bill for goods on their way with none, as packing takes it                   |
+| `POST`   | `/admin/transfers/:id/receive`                       | `transfer.manage`                                     | Receive what arrived on the stock-in checklist                                           |
+| `POST`   | `/admin/transfers/:id/cancel`                        | `transfer.manage`                                     | Cancel a transfer before it leaves                                                       |
+| `GET`    | `/admin/transfers/:id/undo`                          | `transfer.manage`                                     | What cancelling a transfer in transit checks, for a day                                  |
+| `POST`   | `/admin/transfers/:id/undo`                          | `transfer.manage`                                     | Cancel a transfer in transit: the goods never left, or came back to the sender           |
+| `POST`   | `/admin/transfers/:id/back`                          | `transfer.manage`                                     | Send a received transfer's pieces back as a new transfer the other way                   |
+| `GET`    | `/admin/transfers/:id/print`                         | `transfer.index`                                      | The delivery challan, or the branch invoice to another GSTIN (PDF)                       |
 
 ## Admin accounts: fixed assets routes
 
-| Method   | Route                                            | Access                                    | Purpose                                                                    |
-| -------- | ------------------------------------------------ | ----------------------------------------- | -------------------------------------------------------------------------- |
-| `GET`    | `/admin/accounts/assets/recurring`               | `accounts.index`                          | Rent and recurring entries                                                 |
-| `POST`   | `/admin/accounts/assets/recurring`               | `accounts.edit`                           | Add a recurring entry                                                      |
-| `PUT`    | `/admin/accounts/assets/recurring/:id`           | `accounts.edit`                           | Change a recurring entry                                                   |
-| `DELETE` | `/admin/accounts/assets/recurring/:id`           | `accounts.edit`                           | Remove a recurring entry                                                   |
-| `GET`    | `/admin/accounts/assets`                         | `accounts.index`                          | The fixed asset register                                                   |
-| `GET`    | `/admin/accounts/assets/categories`              | `accounts.index` or `expense_bill.create` | Kinds of asset with their presets                                          |
-| `GET`    | `/admin/accounts/assets/ledger-tie`              | `accounts.index`                          | The register against the ledgers under Fixed assets on a day               |
-| `GET`    | `/admin/accounts/assets/method-check`            | `accounts.index`                          | Written-down-value assets charged less than their method in earlier months |
-| `GET`    | `/admin/accounts/assets/depreciation/:month`     | `accounts.index`                          | A month’s depreciation                                                     |
-| `POST`   | `/admin/accounts/assets/depreciation/:month`     | `accounts.post`                           | Post a month’s depreciation once                                           |
-| `GET`    | `/admin/accounts/assets/:id`                     | `accounts.index`                          | A fixed asset                                                              |
-| `POST`   | `/admin/accounts/assets`                         | `accounts.post`                           | Add a fixed asset                                                          |
-| `PUT`    | `/admin/accounts/assets/:id`                     | `accounts.edit`                           | Change a fixed asset                                                       |
-| `POST`   | `/admin/accounts/assets/:id/dispose`             | `accounts.post`                           | Sell or scrap a fixed asset and post it to the books                       |
-| `POST`   | `/admin/accounts/assets/:id/dispose/preview`     | `accounts.post`                           | What a disposal comes to, before it is posted                              |
-| `POST`   | `/admin/accounts/assets/:id/dispose/journalled`  | `accounts.post`                           | Name the hand journal that already holds a disposal                        |
-| `POST`   | `/admin/accounts/assets/:id/dispose/undo`        | `accounts.post`                           | Undo a disposal and put the asset back in use                              |
-| `POST`   | `/admin/accounts/assets/:id/dispose/credit-note` | `accounts.post`                           | Take a sold asset back with the credit note given to its buyer             |
-| `POST`   | `/admin/accounts/assets/:id/correct`             | `accounts.post`                           | Move the cost of an asset entered by mistake to the right ledger           |
+| Method   | Route                                             | Access                                    | Purpose                                                                    |
+| -------- | ------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/admin/accounts/assets/recurring`                | `accounts.index`                          | Rent and recurring entries                                                 |
+| `POST`   | `/admin/accounts/assets/recurring`                | `accounts.edit`                           | Add a recurring entry                                                      |
+| `PUT`    | `/admin/accounts/assets/recurring/:id`            | `accounts.edit`                           | Change a recurring entry                                                   |
+| `DELETE` | `/admin/accounts/assets/recurring/:id`            | `accounts.edit`                           | Remove a recurring entry                                                   |
+| `GET`    | `/admin/accounts/assets`                          | `accounts.index`                          | The fixed asset register                                                   |
+| `GET`    | `/admin/accounts/assets/categories`               | `accounts.index` or `expense_bill.create` | Kinds of asset with their presets                                          |
+| `GET`    | `/admin/accounts/assets/ledger-tie`               | `accounts.index`                          | The register against the ledgers under Fixed assets on a day               |
+| `GET`    | `/admin/accounts/assets/method-check`             | `accounts.index`                          | Written-down-value assets charged less than their method in earlier months |
+| `GET`    | `/admin/accounts/assets/depreciation/:month`      | `accounts.index`                          | A month’s depreciation                                                     |
+| `POST`   | `/admin/accounts/assets/depreciation/:month`      | `accounts.post`                           | Post a month’s depreciation once                                           |
+| `POST`   | `/admin/accounts/assets/depreciation/:month/undo` | `accounts.post`                           | Undo the latest month’s depreciation, in the books and on each asset       |
+| `GET`    | `/admin/accounts/assets/:id`                      | `accounts.index`                          | A fixed asset                                                              |
+| `POST`   | `/admin/accounts/assets`                          | `accounts.post`                           | Add a fixed asset                                                          |
+| `PUT`    | `/admin/accounts/assets/:id`                      | `accounts.edit`                           | Change a fixed asset                                                       |
+| `POST`   | `/admin/accounts/assets/:id/purchase/undo`        | `accounts.post`                           | Undo the purchase posted for an asset, which then leaves the register      |
+| `POST`   | `/admin/accounts/assets/:id/dispose`              | `accounts.post`                           | Sell or scrap a fixed asset and post it to the books                       |
+| `POST`   | `/admin/accounts/assets/:id/dispose/preview`      | `accounts.post`                           | What a disposal comes to, before it is posted                              |
+| `POST`   | `/admin/accounts/assets/:id/dispose/journalled`   | `accounts.post`                           | Name the hand journal that already holds a disposal                        |
+| `POST`   | `/admin/accounts/assets/:id/dispose/undo`         | `accounts.post`                           | Undo a disposal and put the asset back in use                              |
+| `POST`   | `/admin/accounts/assets/:id/dispose/credit-note`  | `accounts.post`                           | Take a sold asset back with the credit note given to its buyer             |
+| `POST`   | `/admin/accounts/assets/:id/correct`              | `accounts.post`                           | Move the cost of an asset entered by mistake to the right ledger           |
 
 ## Admin accounts: bills and invoices routes
 
@@ -1413,28 +1418,29 @@ The books: accounts, journals, periods, imports, year close, account templates a
 
 ## Admin accounts: reports routes
 
-| Method   | Route                                              | Access           | Purpose                                                                                     |
-| -------- | -------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/accounts/trial-balance`                    | `accounts.index` | A trial balance as at a day: the year’s figures, before closing on a year’s last day        |
-| `GET`    | `/admin/accounts/export`                           | `accounts.index` | Export the books for the CA or another program                                              |
-| `GET`    | `/admin/accounts/reports/caro-stock`               | `accounts.index` | Stock counts against CARO 3(ii)(a)’s line, where CARO applies                               |
-| `GET`    | `/admin/accounts/reports/customer-money`           | `accounts.index` | Every customer’s money we hold, tied to the books                                           |
-| `GET`    | `/admin/accounts/reports/catalogue`                | `accounts.index` | The kinds of data and their fields                                                          |
-| `POST`   | `/admin/accounts/reports/run`                      | `accounts.index` | A report’s table for a period                                                               |
-| `GET`    | `/admin/accounts/reports/saved`                    | `accounts.index` | Saved reports this person may open                                                          |
-| `GET`    | `/admin/accounts/reports/saved/:id`                | `accounts.index` | A saved report                                                                              |
-| `POST`   | `/admin/accounts/reports/saved`                    | `accounts.index` | Save a report as a template                                                                 |
-| `PUT`    | `/admin/accounts/reports/saved/:id`                | `accounts.index` | Change a saved report (its maker only)                                                      |
-| `DELETE` | `/admin/accounts/reports/saved/:id`                | `accounts.index` | Delete a saved report (its maker only)                                                      |
-| `GET`    | `/admin/accounts/reports/ageing/:side`             | `accounts.index` | Customer or supplier outstanding with ageing                                                |
-| `GET`    | `/admin/accounts/reports/audit`                    | `accounts.lock`  | Every change across the books in a period                                                   |
-| `GET`    | `/admin/accounts/reports/cash-flow`                | `accounts.index` | Cash flow for a period, indirect method                                                     |
-| `GET`    | `/admin/accounts/reports/ratios`                   | `accounts.index` | The usual ratios for a period                                                               |
-| `GET`    | `/admin/accounts/reports/pl-by-location`           | `accounts.index` | Profit and loss for a period by location                                                    |
-| `GET`    | `/admin/accounts/reports/pl-by-location/:format`   | `accounts.index` | Profit and loss by location as a PDF or an Excel file                                       |
-| `GET`    | `/admin/accounts/reports/statements/:kind/:format` | `accounts.index` | A balance sheet or profit and loss as a PDF or an Excel file                                |
-| `GET`    | `/admin/accounts/reports/statements/:kind`         | `accounts.index` | Balance sheet as at a day or profit and loss for a period                                   |
-| `GET`    | `/admin/accounts/reports/form-3cd-quantities`      | `accounts.index` | Quantities of goods traded in a year, with whether a tax audit applies (Form 3CD clause 35) |
+| Method   | Route                                              | Access           | Purpose                                                                                                |
+| -------- | -------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `GET`    | `/admin/accounts/trial-balance`                    | `accounts.index` | A trial balance as at a day: the year’s figures, before closing on a year’s last day                   |
+| `GET`    | `/admin/accounts/export`                           | `accounts.index` | Export the books for the CA or another program                                                         |
+| `GET`    | `/admin/accounts/reports/caro-stock`               | `accounts.index` | Stock counts against CARO 3(ii)(a)’s line, where CARO applies                                          |
+| `GET`    | `/admin/accounts/reports/cash-paid-over-limit`     | `accounts.index` | Cash paid to one person above the day’s income-tax limit in a year, with the exception picked for each |
+| `GET`    | `/admin/accounts/reports/customer-money`           | `accounts.index` | Every customer’s money we hold, tied to the books                                                      |
+| `GET`    | `/admin/accounts/reports/catalogue`                | `accounts.index` | The kinds of data and their fields                                                                     |
+| `POST`   | `/admin/accounts/reports/run`                      | `accounts.index` | A report’s table for a period                                                                          |
+| `GET`    | `/admin/accounts/reports/saved`                    | `accounts.index` | Saved reports this person may open                                                                     |
+| `GET`    | `/admin/accounts/reports/saved/:id`                | `accounts.index` | A saved report                                                                                         |
+| `POST`   | `/admin/accounts/reports/saved`                    | `accounts.index` | Save a report as a template                                                                            |
+| `PUT`    | `/admin/accounts/reports/saved/:id`                | `accounts.index` | Change a saved report (its maker only)                                                                 |
+| `DELETE` | `/admin/accounts/reports/saved/:id`                | `accounts.index` | Delete a saved report (its maker only)                                                                 |
+| `GET`    | `/admin/accounts/reports/ageing/:side`             | `accounts.index` | Customer or supplier outstanding with ageing                                                           |
+| `GET`    | `/admin/accounts/reports/audit`                    | `accounts.lock`  | Every change across the books in a period                                                              |
+| `GET`    | `/admin/accounts/reports/cash-flow`                | `accounts.index` | Cash flow for a period, indirect method                                                                |
+| `GET`    | `/admin/accounts/reports/ratios`                   | `accounts.index` | The usual ratios for a period                                                                          |
+| `GET`    | `/admin/accounts/reports/pl-by-location`           | `accounts.index` | Profit and loss for a period by location                                                               |
+| `GET`    | `/admin/accounts/reports/pl-by-location/:format`   | `accounts.index` | Profit and loss by location as a PDF or an Excel file                                                  |
+| `GET`    | `/admin/accounts/reports/statements/:kind/:format` | `accounts.index` | A balance sheet or profit and loss as a PDF or an Excel file                                           |
+| `GET`    | `/admin/accounts/reports/statements/:kind`         | `accounts.index` | Balance sheet as at a day or profit and loss for a period                                              |
+| `GET`    | `/admin/accounts/reports/form-3cd-quantities`      | `accounts.index` | Quantities of goods traded in a year, with whether a tax audit applies (Form 3CD clause 35)            |
 
 ## Admin FX and payment method routes
 

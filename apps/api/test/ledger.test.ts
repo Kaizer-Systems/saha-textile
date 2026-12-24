@@ -157,6 +157,7 @@ const setup = (
 	const company = {
 		getProfile: async () => (options.noProfile ? null : { kind: options.kind ?? 'proprietorship' }),
 		getRegistration: async (id: string) => (id === 'reg_wb' ? { id, gstin: '19DBYPS6736R1ZZ', terms: [] } : null),
+		listRegistrations: async () => [{ id: 'reg_wb', gstin: '19DBYPS6736R1ZZ', terms: [], active: true }],
 	};
 	const templates = templatesFor(company);
 	const service = new LedgerService(
@@ -609,7 +610,11 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		expect(
 			(await service.postByHand(rentPaid({ date: '2026-10-15', idempotencyKey: 'oct-cash-01' }), owner)).date,
 		).toBe('2026-10-15');
-		expect((await service.periodGrid('2026-11-23')).filings).toHaveLength(1);
+		const grid = await service.periodGrid('2026-11-23');
+		expect(grid.filings).toHaveLength(1);
+		// October is the GSTIN's latest filing, and November still runs: one to take back, none of it to mark.
+		expect(grid.gstr3bToTakeBack).toEqual([{ gstRegistrationId: 'reg_wb', month: '2026-10' }]);
+		expect(grid.gstr3bToFile.some(({ month }) => month >= '2026-10')).toBe(false);
 	});
 
 	it('adds groups and ledgers, renames and switches off a ledger, and refuses what can’t be', async () => {

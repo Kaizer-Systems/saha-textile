@@ -26,6 +26,8 @@ import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
 
 const at = '2026-11-28T06:00:00.000Z';
 const now = new Date(at);
+/** Once November is over: when its returns can be approved. */
+const afterMonth = new Date('2026-12-05T10:00:00.000Z');
 const GSTIN = '19DBYPS6736R1ZZ';
 const accountant = { userId: 'adm_acc', permissions: ['accounts.post'] } as never;
 const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'gst_return.approve'] } as never;
@@ -563,7 +565,7 @@ describe('who took each step, by name (G4)', () => {
 		});
 		const checked = await service.step(prepared.id, { to: 'checked', version: 0 }, person('adm_rina'), now);
 		expect(checked).toMatchObject({ checkedBy: 'adm_rina', checkedByName: 'rina', preparedByName: 'Sudip Ghosh' });
-		const approved = await service.step(prepared.id, { to: 'approved', version: 1 }, ca, now);
+		const approved = await service.step(prepared.id, { to: 'approved', version: 1 }, ca, afterMonth);
 		expect(approved).toMatchObject({ approvedBy: 'adm_ca', approvedByName: 'ca@saha-textile.test' });
 	});
 
@@ -655,10 +657,14 @@ describe('checking and approving a return (G4)', () => {
 		await expect(withProblems.service.step('gsr_1', { to: 'approved', version: 0 }, ca)).rejects.toMatchObject(
 			refusal('gst_return_has_problems'),
 		);
-		expect(await checked.service.step('gsr_1', { to: 'approved', version: 0 }, ca, now)).toMatchObject({
+		// A return approved while its month runs would miss the sales still to come, and can't be prepared again.
+		await expect(checked.service.step('gsr_1', { to: 'approved', version: 0 }, ca, now)).rejects.toMatchObject(
+			refusal('gst_period_not_over:2026-11'),
+		);
+		expect(await checked.service.step('gsr_1', { to: 'approved', version: 0 }, ca, afterMonth)).toMatchObject({
 			status: 'approved',
 			approvedBy: 'adm_ca',
-			approvedAt: at,
+			approvedAt: afterMonth.toISOString(),
 			version: 1,
 		});
 	});
@@ -824,7 +830,7 @@ describe('the GST return routes', () => {
 			['calendar', query],
 			['prepare', body, accountant],
 			['prepare', body, undefined],
-			['get', 'gsr_1'],
+			['view', 'gsr_1'],
 			['step', 'gsr_1', stepTo, ca],
 			['step', 'gsr_1', stepTo, undefined],
 		]);

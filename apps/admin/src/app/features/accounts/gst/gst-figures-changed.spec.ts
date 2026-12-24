@@ -68,6 +68,8 @@ const draft = (returnType: string, status = 'checked') => ({
 	filedOn: null,
 	setOff: null,
 	adjustments: [],
+	// Nothing stops it being marked filed, and no filing to take back.
+	filing: { waits: null, canTakeBack: false },
 	version: 1,
 });
 
@@ -98,7 +100,10 @@ function mount<T>(component: Type<T>, returnType: string, status = 'checked', ch
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
-				useValue: { permissions: signal(['accounts.edit', 'accounts.post', 'accounts.lock']) },
+				useValue: {
+					permissions: signal(['accounts.edit', 'accounts.post', 'accounts.lock', 'gst_return.approve']),
+					administrator: signal(false),
+				},
 			},
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'd1' })) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },

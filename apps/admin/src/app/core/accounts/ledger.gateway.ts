@@ -11,6 +11,7 @@ import type {
 	AccountStatement,
 	ChartOfAccounts,
 	GstReturnFiling,
+	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
 	JournalVoucher,
 	JournalVoucherWrite,
@@ -137,6 +138,10 @@ export class LedgerGateway {
 	}
 	markFiled(write: GstReturnFilingWrite): Observable<GstReturnFiling> {
 		return this.http.post<GstReturnFiling>(this.api('/gst-filings'), write, QUIET);
+	}
+	/** A filing marked by mistake, taken back by an Administrator with a reason; its months open again. */
+	takeBackFiling(write: GstReturnFilingTakeBack): Observable<{ takenBack: true }> {
+		return this.http.post<{ takenBack: true }>(this.api('/gst-filings/take-back'), write, QUIET);
 	}
 	periodChecks(month: string): Observable<PeriodCheck[]> {
 		return this.http.get<PeriodCheck[]>(this.api('/periods/checks'), { params: { month } });

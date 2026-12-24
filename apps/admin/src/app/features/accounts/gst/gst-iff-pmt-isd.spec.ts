@@ -64,6 +64,8 @@ const draft = (returnType: string, status: string, over: Record<string, unknown>
 	preparedByName: 'Asha',
 	arn: null,
 	filedOn: null,
+	// Nothing stops it being marked filed, and no filing to take back.
+	filing: { waits: null, canTakeBack: false },
 	version: 5,
 	setOff: null,
 	adjustments: [],
@@ -119,7 +121,10 @@ function mount<T>(
 				},
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ALL), administrator: signal(false) },
+			},
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'd1' })) } },
 			{
 				provide: NgbModal,

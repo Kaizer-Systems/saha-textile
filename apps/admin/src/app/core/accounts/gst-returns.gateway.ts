@@ -12,6 +12,7 @@ import type {
 	GstCalendarQuery,
 	GstReturnChanges,
 	GstReturnDraft,
+	GstReturnView,
 	GstReturnPrepareInput,
 	GstReversalGrounds,
 	GstOpeningQuery,
@@ -62,8 +63,8 @@ export class GstReturnsGateway {
 		return this.http.post<GstReturnDraft>(this.api(), write);
 	}
 
-	one(id: string): Observable<GstReturnDraft> {
-		return this.http.get<GstReturnDraft>(this.api(`/${encodeURIComponent(id)}`));
+	one(id: string): Observable<GstReturnView> {
+		return this.http.get<GstReturnView>(this.api(`/${encodeURIComponent(id)}`));
 	}
 
 	/** Round 4 G4a: whether the books still give the draft's figures, and the documents that changed since. */

@@ -13,6 +13,7 @@ import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway'
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -20,7 +21,15 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
-import { FIGURES_CHANGED, GST_STATUS_PILL, changeLine, gstProblem, gstProblemWords } from './gst-returns-page';
+import {
+	FIGURES_CHANGED,
+	GST_STATUS_PILL,
+	changeLine,
+	gstProblem,
+	gstProblemWords,
+	gstRefusalWords,
+} from './gst-returns-page';
+import { askTakeBackFiling } from './mark-filed-popup';
 
 import type { GstReturnDraft, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -64,6 +73,7 @@ export class Gstr1Page {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 	private readonly banks = inject(BanksGateway);
+	private readonly auth = inject(AuthStore);
 
 	readonly steps = GST_STEPS;
 	readonly pill = GST_STATUS_PILL;
@@ -217,6 +227,22 @@ export class Gstr1Page {
 		const d = this.draft.data();
 		return !!d && d.status !== 'filed' && !!(d.challanVoucherId || d.expenseVoucherId || d.distributionVoucherId);
 	});
+
+	/** Why the return can't be marked filed yet, in words. */
+	refusalWords(refusal: string): string {
+		return gstRefusalWords(refusal, this.transloco);
+	}
+
+	readonly administrator = this.auth.administrator;
+
+	/** An Administrator takes back a filing marked by mistake; the return is approved again and its month opens. */
+	async takeBackFiling(draft: GstReturnDraft): Promise<void> {
+		const done = await askTakeBackFiling(
+			{ modals: this.modals, transloco: this.transloco, ledger: this.ledger, queries: this.queries },
+			{ ...draft, monthName: this.monthName() },
+		);
+		if (done) this.notifier.showSuccess(this.transloco.translate('gst_filing_taken_back'));
+	}
 
 	async undoPostings(draft: GstReturnDraft): Promise<void> {
 		const done = await askUndo(this.modals, this.transloco, {

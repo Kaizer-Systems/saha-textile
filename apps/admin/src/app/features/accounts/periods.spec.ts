@@ -29,11 +29,18 @@ const grid = {
 		{ month: '2026-04', part: 'bank', state: 'locked' },
 	],
 	filings: [{ returnType: 'GSTR-3B', month: '2026-04', gstRegistrationId: 'reg_wb' }],
+	// Each GSTIN's next period in order; the one filed is its latest.
+	gstr3bToFile: [
+		{ gstRegistrationId: 'reg_tr', month: '2026-04' },
+		{ gstRegistrationId: 'reg_wb', month: '2026-05' },
+	],
+	gstr3bToTakeBack: [{ gstRegistrationId: 'reg_wb', month: '2026-04' }],
 };
 
 function setup(
 	options: {
 		permissions?: string[];
+		administrator?: boolean;
 		grid?: unknown;
 		registrations?: unknown[];
 		fail?: unknown;
@@ -97,7 +104,13 @@ function setup(
 			{ provide: BooksCatchUpGateway, useValue: { summary: () => NEVER, run: () => NEVER } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['accounts.lock']) } },
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: signal(options.permissions ?? ['accounts.lock']),
+					administrator: signal(options.administrator ?? false),
+				},
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(PeriodsPage);
@@ -137,7 +150,7 @@ describe('Accounts › Periods and locks', () => {
 		bare.fixture.detectChanges();
 		await vi.waitFor(() => expect(bare.page.activeRegistrations()).toHaveLength(2));
 		await vi.waitFor(() => expect(bare.page.grid.data()).toBeTruthy());
-		expect(bare.page.unfiledRegistrations()).toHaveLength(2);
+		expect(bare.page.toFile('2026-04')).toEqual([]);
 	});
 
 	it('marks a month’s GSTR-3B filed, with its acknowledgement, and says why when it can’t', async () => {
@@ -160,7 +173,11 @@ describe('Accounts › Periods and locks', () => {
 		page.fileRegistration.set('reg_none');
 		expect(page.fileGstin()).toBe('');
 		page.openFile(template, '2026-05');
-		expect(page.unfiledRegistrations().map((r) => r.id)).toEqual(['reg_wb', 'reg_tr']);
+		expect(page.unfiledRegistrations().map((r) => r.id)).toEqual(['reg_wb']);
+		// A month the server would refuse (still running, or out of order) offers nothing to mark.
+		opened.length = 0;
+		page.openFile(template, '2026-06');
+		expect(opened).toEqual([]);
 
 		const none = setup({ picked: 'dismissed', registrations: [] });
 		none.page.openFile(template, '2026-04');
@@ -183,6 +200,25 @@ describe('Accounts › Periods and locks', () => {
 		const readOnly = setup({ permissions: [] });
 		readOnly.page.openFile(template, '2026-04');
 		expect(readOnly.modals.open).not.toHaveBeenCalled();
+	});
+
+	it('offers an Administrator the latest filing to take back, and nobody else', async () => {
+		const { fixture, page, notifier } = setup({ administrator: true, picked: {} });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.activeRegistrations()).toHaveLength(2));
+		await vi.waitFor(() => expect(page.toTakeBack('2026-04')).toHaveLength(1));
+		fixture.detectChanges();
+		const link = fixture.nativeElement.querySelector('#periods_take_back_reg_wb') as HTMLElement;
+		expect(link.textContent).toContain('19DBYPS6736R1ZZ');
+		expect(fixture.nativeElement.querySelectorAll('[id^="periods_take_back_"]')).toHaveLength(1);
+		link.click();
+		await vi.waitFor(() => expect(notifier.showSuccess).toHaveBeenCalled());
+
+		const accountant = setup();
+		accountant.fixture.detectChanges();
+		await vi.waitFor(() => expect(accountant.page.toTakeBack('2026-04')).toHaveLength(1));
+		accountant.fixture.detectChanges();
+		expect(accountant.fixture.nativeElement.querySelector('[id^="periods_take_back_"]')).toBeNull();
 	});
 
 	it('opens Lock a month on a chosen month, this month, the first, or none', async () => {

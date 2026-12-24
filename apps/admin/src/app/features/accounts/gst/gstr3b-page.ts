@@ -11,8 +11,10 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -21,9 +23,16 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { FIGURES_CHANGED, GST_STATUS_PILL, changeLine, gstProblem, gstProblemWords } from './gst-returns-page';
+import {
+	FIGURES_CHANGED,
+	GST_STATUS_PILL,
+	changeLine,
+	gstProblem,
+	gstProblemWords,
+	gstRefusalWords,
+} from './gst-returns-page';
 import { GST_STEPS, signedRupees, stepIcon } from './gstr1-page';
-import { MarkFiledPopup } from './mark-filed-popup';
+import { MarkFiledPopup, askTakeBackFiling } from './mark-filed-popup';
 
 import type {
 	GstOpeningCredit,
@@ -163,6 +172,8 @@ export class Gstr3bPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 	private readonly banks = inject(BanksGateway);
+	private readonly auth = inject(AuthStore);
+	private readonly ledger = inject(LedgerGateway);
 
 	readonly steps = GST_STEPS;
 	readonly pill = GST_STATUS_PILL;
@@ -444,6 +455,22 @@ export class Gstr3bPage {
 		this.postOpen.set(true);
 		this.challan.set('');
 		this.postModal = this.modals.open(template, { centered: true });
+	}
+
+	/** Why the return can't be marked filed yet, in words. */
+	refusalWords(refusal: string): string {
+		return gstRefusalWords(refusal, this.transloco);
+	}
+
+	readonly administrator = this.auth.administrator;
+
+	/** An Administrator takes back a filing marked by mistake; the return is approved again and its month opens. */
+	async takeBackFiling(draft: GstReturnDraft): Promise<void> {
+		const done = await askTakeBackFiling(
+			{ modals: this.modals, transloco: this.transloco, ledger: this.ledger, queries: this.queries },
+			{ ...draft, monthName: this.monthName() },
+		);
+		if (done) this.notifier.showSuccess(this.transloco.translate('gst_filing_taken_back'));
 	}
 
 	/** NB-01: the set-off and the challan's payment are undone here, until the return is marked filed. */

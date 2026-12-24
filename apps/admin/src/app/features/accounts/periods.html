@@ -78,7 +78,7 @@
 							</td>
 							}
 							<td>
-								@if (gstr3b(m); as g) { @if (canLock() && g.filed < g.of) {
+								@if (gstr3b(m); as g) { @if (canLock() && toFile(m).length) {
 								<a
 									href="javascript:void(0)"
 									[class.text-success]="g.filed === g.of && g.of > 0"
@@ -90,8 +90,19 @@
 								} @else {
 								<span [class.text-success]="g.filed > 0 && g.filed === g.of">
 									{{ (g.of === 0 ? 'accounts_gst_no_gstin' : g.filed === g.of ? 'accounts_gst_filed' :
-									'accounts_gst_not_filed') | transloco }}
+									g.filed ? 'accounts_gst_some_filed' : 'accounts_gst_not_filed') | transloco: {
+									filed: g.filed, of: g.of } }}
 								</span>
+								} } @if (administrator()) { @for (r of toTakeBack(m); track r.id) {
+								<a
+									href="javascript:void(0)"
+									class="d-block small text-decoration-underline"
+									[id]="'periods_take_back_' + r.id"
+									(click)="takeBackFiling(r, m)"
+								>
+									{{ 'gst_filing_take_back' | transloco }} {{ activeRegistrations().length > 1 ?
+									r.gstin : '' }}
+								</a>
 								} }
 							</td>
 						</tr>

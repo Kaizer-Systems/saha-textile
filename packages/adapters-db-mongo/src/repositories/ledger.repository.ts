@@ -510,16 +510,28 @@ export class MongoGstReturnRepository implements GstReturnRepository {
 		return docs.map((doc) => GstReturnFiling.parse(strip(doc)));
 	}
 
-	async insert(filing: GstReturnFiling): Promise<void> {
+	async insert(filing: GstReturnFiling, context?: TransactionContext): Promise<void> {
 		try {
-			await GstReturnModel.create({
-				_id: `${filing.gstRegistrationId}:${filing.returnType}:${filing.month}`,
-				...filing,
-			});
+			await GstReturnModel.create(
+				[{ _id: `${filing.gstRegistrationId}:${filing.returnType}:${filing.month}`, ...filing }],
+				{ session: sessionFrom(context) },
+			);
 		} catch (error) {
 			if ((error as { code?: number }).code === 11000) throw new Error('duplicate_gst_filing', { cause: error });
 			throw error;
 		}
+	}
+
+	async remove(
+		filing: Pick<GstReturnFiling, 'gstRegistrationId' | 'returnType' | 'month' | 'at'>,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const { gstRegistrationId, returnType, month, at } = filing;
+		const removed = await GstReturnModel.deleteOne(
+			{ _id: `${gstRegistrationId}:${returnType}:${month}`, at },
+			{ session: sessionFrom(context) },
+		).exec();
+		return removed.deletedCount === 1;
 	}
 }
 

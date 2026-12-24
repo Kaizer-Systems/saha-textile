@@ -68,6 +68,10 @@ const GST_PROBLEMS = new Set([
 	'gst_return_figures_changed',
 	'gst_earlier_period_unapproved',
 	'gst_earlier_period_unfiled',
+	'gst_filing_quarter_month',
+	'gst_period_not_over',
+	'gst_filed_in_future',
+	'gst_filed_before_period_end',
 	'gst_registration_not_in_force',
 	'gst_year_not_in_rules',
 	'composition_rate_missing',
@@ -105,15 +109,17 @@ export function returnLink(returnType: GstCalendarRow['returnType'], id: string)
  * A refusal's code apart from the period it names: a return approved or marked filed out of period order names the
  * earlier period after a colon (`gst_earlier_period_unfiled:2026-04`).
  */
-function refusalParts(error: unknown): { code: string; month: string } {
-	const [code = '', month = ''] = apiProblem(error, '').split(':');
+function refusalParts(refusal: string): { code: string; month: string } {
+	const [code = '', month = ''] = refusal.split(':');
 	return { code, month };
 }
 
+const problemKey = (code: string): string =>
+	GST_PROBLEMS.has(code) ? `gst_problem_${code.replace(/^gst_/, '')}` : 'gst_problem_failed';
+
 /** A failed GST call as its words' key: `gst_problem_<refusal without "gst_">`, or the general one. */
 export function gstProblem(error: unknown): string {
-	const { code } = refusalParts(error);
-	return GST_PROBLEMS.has(code) ? `gst_problem_${code.replace(/^gst_/, '')}` : 'gst_problem_failed';
+	return problemKey(refusalParts(apiProblem(error, '')).code);
 }
 
 /**
@@ -124,9 +130,17 @@ export function gstProblemWords(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
-	const { month } = refusalParts(error);
+	return gstRefusalWords(apiProblem(error, ''), transloco);
+}
+
+/** A refusal's code in words, also one the server gives before anything is asked (why a return can't be filed yet). */
+export function gstRefusalWords(
+	refusal: string,
+	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
+): string {
+	const { code, month } = refusalParts(refusal);
 	return transloco.translate(
-		gstProblem(error),
+		problemKey(code),
 		/^\d{4}-\d{2}$/.test(month) ? { month: monthLabel(month, transloco.getActiveLang()) } : {},
 	);
 }

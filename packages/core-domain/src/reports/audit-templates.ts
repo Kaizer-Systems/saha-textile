@@ -83,7 +83,12 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 		'AR-LOCK',
 		'Periods locked and returns filed',
 		'business',
-		actionIn('accounts.period.lock', 'accounts.gst.filed', 'attendance.month.lock'),
+		actionIn(
+			'accounts.period.lock',
+			'accounts.gst.filed',
+			'accounts.gst.filing_taken_back',
+			'attendance.month.lock',
+		),
 	),
 	template('AR-RETURN', 'Returns and refunds', 'business', moduleIn('returns')),
 	template('AR-CASH', 'Cash sheets, differences and cash paid out', 'business', moduleIn('cash')),

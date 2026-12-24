@@ -5,6 +5,7 @@ import {
 	AccountStatementSearch,
 	BalancesQuery,
 	DocumentLockTarget,
+	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
 	JournalVoucherWrite,
 	LedgerWrite,
@@ -281,6 +282,21 @@ export class LedgerController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.ledger.markFiled(body, principal);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post('gst-filings/take-back')
+	@HttpCode(200)
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'takeBackGstReturnFiling',
+		summary: 'Take back a GST filing marked by mistake, the latest first (Administrator); opens its months again',
+	})
+	takeBackFiling(
+		@Body(new ZodValidationPipe(GstReturnFilingTakeBack)) body: GstReturnFilingTakeBack,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.ledger.takeBackFiling(body, principal);
 	}
 
 	@EveryPlaceOnly('see')

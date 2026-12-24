@@ -323,6 +323,12 @@ A GSTIN's GSTR-1, GSTR-3B, CMP-08 and GSTR-6 are approved in period order: a per
 filed, counted from the month the books start; drafts can always be prepared and checked. Mark filed follows the same
 order (`gst_earlier_period_unfiled:<month>`).
 
+A return is approved and marked filed only once its period is over (`gst_period_not_over:<month>`): an approved return
+keeps its figures, so one approved while its month runs would miss the rest of it. A filing marked by mistake is taken
+back by an Administrator, the latest first ([Periods and locks](./periods-and-locks.md#taking-back-a-filing-marked-by-mistake)).
+The return's page asks `GET /admin/accounts/gst/returns/:id`, whose `filing` says why it can't be marked now (`waits`) and
+whether its filing can be taken back (`canTakeBack`).
+
 The return pages, the returns list and the Mark filed pop-up say both refusals in words: the earlier period is named by
 its month, with what to do next (open that return, finish it, then come back to this one). `gstProblem` in
 `gst-returns-page.ts` holds the refusals that have their own words; `gstProblemWords` writes the sentence. A refusal
@@ -439,6 +445,7 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 | GET    | `/admin/accounts/gst/lapsed-credit`            | Credit lost under s.16(4) by GSTIN and GST year (`year` optional)                      |
 | POST   | `/admin/accounts/gst/lapsed-credit`            | Write one bill's lost credit off (once)                                                |
 | POST   | `/admin/accounts/gst-filings`                  | Enter a filed return's ARN (locks its months)                                          |
+| POST   | `/admin/accounts/gst-filings/take-back`        | Take back a filing marked by mistake (Administrator); its months open again            |
 
 A GST return is a figure of the whole company: the calendar, preparing, the steps, the set-off and distribution, the
 annual return, GST by month, the input credit check and the lost-credit list open only for people who have every

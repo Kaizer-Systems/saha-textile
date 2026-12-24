@@ -132,7 +132,12 @@ export interface DocumentLockRepository {
 export interface GstReturnRepository {
 	list(): Promise<GstReturnFiling[]>;
 	/** Refused with `duplicate_gst_filing` when that return is already marked filed. */
-	insert(filing: GstReturnFiling): Promise<void>;
+	insert(filing: GstReturnFiling, context?: TransactionContext): Promise<void>;
+	/** Takes a filing marked by mistake off, as it was read (`at`); false when it no longer stands as read. */
+	remove(
+		filing: Pick<GstReturnFiling, 'gstRegistrationId' | 'returnType' | 'month' | 'at'>,
+		context?: TransactionContext,
+	): Promise<boolean>;
 }
 
 /** Where money lands (approved 24 Nov, AP-D1): one setting; a save refused with `money_landing_changed` when stale. */

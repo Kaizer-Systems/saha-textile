@@ -19,6 +19,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import { CatchUpCard } from './catch-up-card';
 import { gstProblem, gstProblemWords } from './gst/gst-returns-page';
+import { askTakeBackFiling } from './gst/mark-filed-popup';
 
 import type { BookPart, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -133,20 +134,38 @@ export class PeriodsPage {
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	readonly filing = signal(false);
 	private fileModal: NgbModalRef | null = null;
-	readonly unfiledRegistrations = computed(() =>
-		this.activeRegistrations().filter(
-			(r) =>
-				!(this.grid.data()?.filings ?? []).some(
-					(f) => f.returnType === 'GSTR-3B' && f.month === this.fileMonth() && f.gstRegistrationId === r.id,
-				),
-		),
-	);
+	/** The GSTINs whose GSTR-3B for a month can be marked filed today, as the server answers it. */
+	readonly toFile = (month: string) => {
+		const due = (this.grid.data()?.gstr3bToFile ?? []).filter((f) => f.month === month);
+		return this.activeRegistrations().filter((r) => due.some((f) => f.gstRegistrationId === r.id));
+	};
+	readonly unfiledRegistrations = computed(() => this.toFile(this.fileMonth()));
+	readonly administrator = this.auth.administrator;
+	/** The GSTINs whose filing for a month is their latest, which an Administrator can take back. */
+	readonly toTakeBack = (month: string) => {
+		const latest = (this.grid.data()?.gstr3bToTakeBack ?? []).filter((f) => f.month === month);
+		return (this.registrations.data() ?? []).filter((r) => latest.some((f) => f.gstRegistrationId === r.id));
+	};
+
+	async takeBackFiling(registration: { id: string; gstin: string }, month: string): Promise<void> {
+		const done = await askTakeBackFiling(
+			{ modals: this.modals, transloco: this.transloco, ledger: this.gateway, queries: this.queryClient },
+			{
+				gstRegistrationId: registration.id,
+				gstin: registration.gstin,
+				returnType: 'GSTR-3B',
+				month,
+				monthName: this.monthWords(month),
+			},
+		);
+		if (done) this.notifier.showSuccess(this.transloco.translate('gst_filing_taken_back'));
+	}
 	readonly fileGstin = computed(
 		() => this.activeRegistrations().find((r) => r.id === this.fileRegistration())?.gstin ?? '',
 	);
 
 	openFile(template: TemplateRef<unknown>, month: string): void {
-		if (!this.canLock()) return;
+		if (!this.canLock() || !this.toFile(month).length) return;
 		this.fileMonth.set(month);
 		this.fileRegistration.set(this.unfiledRegistrations()[0]?.id ?? '');
 		this.arn.set('');

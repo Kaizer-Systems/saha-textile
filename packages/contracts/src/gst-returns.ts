@@ -190,6 +190,17 @@ export const GstReturnDraft = z.object({
 });
 export type GstReturnDraft = z.infer<typeof GstReturnDraft>;
 
+/** A return's page: the draft with what can be done about its filing now, worked out at each read and never stored. */
+export const GstReturnView = GstReturnDraft.extend({
+	filing: z.object({
+		/** Why it can't be marked filed now (a refusal's code, with the month it names after a colon), or null. */
+		waits: z.string().nullable(),
+		/** Filed, and nothing filed since stands on it: an Administrator can take the filing back. */
+		canTakeBack: z.boolean(),
+	}),
+});
+export type GstReturnView = z.infer<typeof GstReturnView>;
+
 /** Q7 Post the set-off: the challan paid on the portal and the bank account it was paid from. */
 export const GstSetOffPost = z.object({
 	bankAccountId: Id,

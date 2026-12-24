@@ -256,8 +256,9 @@ export function isBooksAudit(entry: Pick<AuditLike, 'action'>): boolean {
 }
 
 /**
- * U8's chips an entry falls under: cancelled (cancel, void, reverse), unlocks (a period lock made looser), take-overs,
- * edits (update, edit, save), backdated (dated before the day it was made, in India), and anything a super admin did.
+ * U8's chips an entry falls under: cancelled (cancel, void, reverse), unlocks (a period lock made looser, or a GST filing
+ * taken back), take-overs, edits (update, edit, save), backdated (dated before the day it was made, in India), and
+ * anything a super admin did.
  */
 export function auditCategories(entry: AuditLike, superAdmins: ReadonlySet<string>): AuditCategory[] {
 	const out: AuditCategory[] = [];
@@ -265,6 +266,8 @@ export function auditCategories(entry: AuditLike, superAdmins: ReadonlySet<strin
 	if (/cancel|void|reverse/.test(action)) out.push('cancelled');
 	if (
 		action.includes('unlock') ||
+		// A GST filing taken back opens its months again.
+		action === 'accounts.gst.filing_taken_back' ||
 		(action === 'accounts.period.lock' &&
 			entry.diffs.some((d) => (LOCK_RANK[String(d.after)] ?? 0) < (LOCK_RANK[String(d.before)] ?? 0)))
 	)

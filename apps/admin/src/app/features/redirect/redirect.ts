@@ -12,6 +12,7 @@ import { RedirectRow, RedirectService } from '@data-access/services/redirect.ser
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
 import { adminBreadcrumb } from '@shared/util/admin-breadcrumb';
 
@@ -19,14 +20,14 @@ import type { SeoRedirectReason } from '@saha-textile/contracts';
 
 const AUTOMATIC_REASONS = new Set(['slug_change', 'product_archived', 'category_move', 'category_archived']);
 
-/** What wrote a redirect, each with its word: the filter's choices and the list's Reason column. */
-export const REDIRECT_REASONS: readonly { value: SeoRedirectReason; label: string }[] = [
-	{ value: 'slug_change', label: 'rename' },
-	{ value: 'product_archived', label: 'discontinue' },
-	{ value: 'category_move', label: 'redirect_category_moved' },
-	{ value: 'category_archived', label: 'redirect_category_archived' },
-	{ value: 'legacy_woo', label: 'legacy' },
-	{ value: 'manual', label: 'manual' },
+/** What wrote a redirect, each with the key of its word: the filter's choices and the list's Reason column. */
+export const REDIRECT_REASONS: readonly { value: SeoRedirectReason; key: string }[] = [
+	{ value: 'slug_change', key: 'rename' },
+	{ value: 'product_archived', key: 'discontinue' },
+	{ value: 'category_move', key: 'redirect_category_moved' },
+	{ value: 'category_archived', key: 'redirect_category_archived' },
+	{ value: 'legacy_woo', key: 'legacy' },
+	{ value: 'manual', key: 'manual' },
 ];
 
 /** What a redirect was written for: the kinds of record the API names. */
@@ -58,7 +59,7 @@ export class Redirect {
 		{ value: '410', label: '410' },
 	];
 
-	readonly reasons = [{ value: '', label: 'all' }, ...REDIRECT_REASONS];
+	readonly reasons = translatedOptions(() => [{ value: '', key: 'all' }, ...REDIRECT_REASONS]);
 	readonly reasonFilter = signal('');
 	private search = '';
 
@@ -179,7 +180,7 @@ export class Redirect {
 		const word = (key: string) => this.transloco.translate(key, {}, lang);
 		return rows.map((row) => ({
 			...row,
-			reasonText: word(REDIRECT_REASONS.find(({ value }) => value === row.reason)?.label ?? row.reason),
+			reasonText: word(REDIRECT_REASONS.find(({ value }) => value === row.reason)?.key ?? row.reason),
 			entityText: row.entityType ? word(ENTITY_WORDS[row.entityType] ?? row.entityType) : '',
 		}));
 	}

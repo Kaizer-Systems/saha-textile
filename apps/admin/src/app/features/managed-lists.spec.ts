@@ -10,7 +10,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { SeoRedirectReason } from '@saha-textile/contracts';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, map, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
@@ -715,8 +715,9 @@ describe('Redirects', () => {
 					{
 						provide: TranslocoService,
 						useValue: {
-							translate: (key: string, _params: object, lang: string) => `${lang}:${key}`,
+							translate: (key: string, _params?: object, lang = langChanges$.value) => `${lang}:${key}`,
 							langChanges$,
+							selectTranslation: () => langChanges$.pipe(map((lang) => ({ lang }))),
 							getActiveLang: () => langChanges$.value,
 						},
 					},
@@ -799,7 +800,18 @@ describe('Redirects', () => {
 			readFileSync(resolve(__dirname, `../../../public/assets/i18n/${lang}.json`), 'utf8'),
 		) as Record<string, string>;
 		expect(REDIRECT_REASONS.map(({ value }) => value).sort()).toEqual([...SeoRedirectReason.options].sort());
-		expect(REDIRECT_REASONS.filter(({ label }) => !words[label])).toEqual([]);
+		expect(REDIRECT_REASONS.filter(({ key }) => !words[key])).toEqual([]);
+	});
+
+	it('offers every reason in the filter in words, and follows the language', () => {
+		const { page } = setup();
+		const keys = ['all', ...REDIRECT_REASONS.map(({ key }) => key)];
+		expect(page.reasons().map(({ value }) => value)).toEqual(['', ...REDIRECT_REASONS.map(({ value }) => value)]);
+		expect(page.reasons().map(({ label }) => label)).toEqual(keys.map((key) => `en:${key}`));
+		langChanges$.next('bn');
+		TestBed.tick();
+		expect(page.reasons().map(({ label }) => label)).toEqual(keys.map((key) => `bn:${key}`));
+		langChanges$.next('en');
 	});
 
 	it('edits and deletes a row', () => {

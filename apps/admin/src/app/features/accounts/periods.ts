@@ -21,7 +21,7 @@ import { CatchUpCard } from './catch-up-card';
 import { gstProblem, gstProblemWords } from './gst/gst-returns-page';
 import { askTakeBackFiling } from './gst/mark-filed-popup';
 
-import type { BookPart, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
+import type { BookPart, GstRegistration, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
 
 /** T1's columns: "Cash and bank" is one column over the two parts. */
 export const PERIOD_COLUMNS: { key: string; parts: BookPart[] }[] = [
@@ -147,12 +147,12 @@ export class PeriodsPage {
 		return (this.registrations.data() ?? []).filter((r) => latest.some((f) => f.gstRegistrationId === r.id));
 	};
 
-	async takeBackFiling(registration: { id: string; gstin: string }, month: string): Promise<void> {
+	async takeBackFiling(registration: Pick<GstRegistration, 'id' | 'gstin'>, month: string): Promise<void> {
 		const done = await askTakeBackFiling(
 			{ modals: this.modals, transloco: this.transloco, ledger: this.gateway, queries: this.queryClient },
 			{
 				gstRegistrationId: registration.id,
-				gstin: registration.gstin,
+				gstin: registration.gstin ?? '',
 				returnType: 'GSTR-3B',
 				month,
 				monthName: this.monthWords(month),

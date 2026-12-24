@@ -212,16 +212,16 @@ You need `accounts.lock` (**Close and lock months**) and every location.
 
 The pop-up lists what still needs doing in the month (`GET /admin/accounts/periods/checks?month=`). A check is `ok`, needs `attention` with a count, or is `not_in_use` when its part of the software holds nothing to check. A lock may go ahead whatever they say.
 
-| Check             | Needs attention when                                                                      |
-| ----------------- | ----------------------------------------------------------------------------------------- |
-| `cash_sheets`     | A cash sheet of the month is still open or waiting for a manager                          |
-| `transfers`       | A transfer that left in the month is still on its way                                     |
-| `depreciation`    | An asset in use has no depreciation posted for the month                                  |
-| `payroll`         | The month has no posted or paid payroll run, counted from the first month payroll was run |
-| `drafts`          | A draft voucher is dated in the month                                                     |
-| `reversals`       | A voucher set to reverse in the month has not reversed                                    |
-| `stock_counts`    | A stock count is still being counted or reviewed                                          |
-| `stock_approvals` | A stock change is waiting for approval                                                    |
+| Check             | Needs attention when                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `cash_sheets`     | A cash sheet of the month is still open or waiting for a manager                                                           |
+| `transfers`       | A transfer that left in the month is still on its way                                                                      |
+| `depreciation`    | An asset in use has no depreciation posted for the month (one run yearly counts only in the last month of the books' year) |
+| `payroll`         | The month has no posted or paid payroll run, counted from the first month payroll was run                                  |
+| `drafts`          | A draft voucher is dated in the month                                                                                      |
+| `reversals`       | A voucher set to reverse in the month has not reversed                                                                     |
+| `stock_counts`    | A stock count is still being counted or reviewed                                                                           |
+| `stock_approvals` | A stock change is waiting for approval                                                                                     |
 
 ## Reopening a month
 

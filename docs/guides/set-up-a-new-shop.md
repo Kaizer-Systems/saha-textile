@@ -170,7 +170,7 @@ The opening balances carry the earlier books into these.
 
 The import can be undone, by a person who holds **Close and lock months**, until the first entry after it is posted.
 
-Stock, open bills and fixed assets are not read from the file. Stock comes in through step 9. An asset bought before the books start is added on **Accounts › Fixed assets** with its original cost and the depreciation already charged. Party balances come in on the control ledgers, with each party named.
+Stock, open bills and fixed assets are not read from the file. Stock comes in through step 9. An asset bought before the books start is added on **Accounts › Fixed assets** with its original cost, the depreciation already charged (0 when none was) and the ledger that holds its cost. Party balances come in on the control ledgers, with each party named.
 
 ## Step 9: opening stock
 

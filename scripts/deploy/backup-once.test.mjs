@@ -1,8 +1,9 @@
 /**
  * One backup per database (F-BACKUP-ONCE): bin/backup.sh saves the database once however many of its members run,
  * nightly under the environment's `backup` lock and not again when tonight's copy is in the bucket, before a change
- * only from the first member's server, and reads a database of several members from a secondary. Docker is a stand-in
- * that plays the containers, the bucket and the API's /ops/locks, and keeps every call.
+ * only from the first member's server, and reads a database of several members from a secondary. A copy is marked whole
+ * last, after every step ended well, and only a whole one counts. Docker is a stand-in that plays the containers, the
+ * bucket and the API's /ops/locks, and keeps every call.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -38,6 +39,9 @@ const tail = args.slice(args.indexOf('--file') + 2);
 log('calls', tail.join(' '));
 if (tail[0] === 'config') { console.log(world.services.join('\\n')); process.exit(0); }
 if (tail[0] === 'exec') {
+	const script = tail.join(' ');
+	if (script.includes('run.js')) { input(); console.log(world.restoring ? 'restoring' : 'open'); process.exit(0); }
+	if (script.includes('mongodump') && world.dumpFails) { process.stdout.write('HALF A DUMP'); process.exit(1); }
 	log('execs', tail.filter((arg) => arg.startsWith('DATABASE=') || arg.startsWith('MEMBERS=')).join(' '));
 	if (tail.join(' ').includes('INFO replication')) process.stdout.write('role:' + (world.role || 'master') + '\\r\\n');
 	else process.stdout.write(tail.includes('mongo') ? 'DUMP' : 'RDB');
@@ -62,8 +66,8 @@ if (url) {
 }
 const script = tail.find((arg) => arg.includes('aws ') || arg.includes('age ')) || '';
 if (script.includes('aws s3 ls')) process.stdout.write(world.listing.join('\\n') + '\\n');
-else if (script.includes('database-nightly')) log('uploads', 'daily/' + tail.at(-1) + '/database-nightly');
-else if (script.includes('age -r')) log('uploads', tail.at(-1) + ' <- ' + input());
+else if (script.includes('printf "%s')) log('uploads', tail.at(-2) + ' = ' + tail.at(-1));
+else if (script.includes('age -r')) { log('uploads', tail.at(-1) + ' <- ' + input()); if (world.uploadFails) process.exit(1); }
 else if (script.includes('monthly')) log('uploads', 'monthly');
 process.exit(0);
 `;
@@ -110,7 +114,7 @@ function server({ services = ['mongo'], member = A, members = [A, B], key = KEY,
 		execs: lines('execs'),
 		uploads: lines('uploads'),
 	});
-	return { root, release, backup, state };
+	return { root, release, env, backup, state };
 }
 
 /** A bucket folder's time, `hours` ago, as backup.sh names them. */
@@ -134,9 +138,10 @@ test('one member: saved every night and before a change, from its own port, with
 		['DATABASE=shop MEMBERS=', '', ''],
 		'the database from its own port, then Redis (its role, then its file)',
 	);
-	assert.equal(state.uploads.length, 2);
+	assert.equal(state.uploads.length, 3);
 	assert.match(state.uploads[0], /^daily\/[^/]+\/mongo\.archive\.gz\.age <- DUMP$/);
 	assert.match(state.uploads[1], /^daily\/[^/]+\/redis\.rdb\.age <- RDB$/);
+	assert.match(state.uploads[2], /^daily\/[^/]+\/whole = mongo\.archive\.gz\.age redis\.rdb\.age$/, 'marked last');
 	assert.deepEqual(state.takes, []);
 	assert.ok(
 		!state.calls.some((call) => call.includes('aws s3 ls')),
@@ -145,11 +150,18 @@ test('one member: saved every night and before a change, from its own port, with
 	assert.equal(readFileSync(join(s.root, 'status', 'last-backup'), 'utf8').trim(), run.stdout.split(': ')[1].trim());
 	assert.match(readFileSync(join(s.release, 'bin', 'backup.sh'), 'utf8'), /where="--port=\$\{MONGO_PORT:-27017\}"/);
 	assert.equal(s.backup('now').status, 0);
-	assert.equal(s.state().uploads.length, 4);
+	assert.equal(s.state().uploads.length, 6);
 });
 
 test('several members, nightly: one server saves the database under the backup lock, from a secondary, and marks it', () => {
-	const s = server({ listing: [`2026-12-01 21:00:04 0 daily/${stampAgo(30)}/database-nightly`] });
+	const s = server({
+		listing: [
+			`2026-12-01 21:00:04 0 daily/${stampAgo(30)}/database-nightly`,
+			`2026-12-01 21:00:05 21 daily/${stampAgo(30)}/whole`,
+			// Tonight's try from another server, which failed after the database's part: it does not count.
+			`2026-12-02 21:00:04 0 daily/${stampAgo(1)}/database-nightly`,
+		],
+	});
 	const run = s.backup();
 	assert.equal(run.status, 0, run.stderr);
 	assert.match(run.stdout, /^The backup lock is held for this change\nBacking up MongoDB\nBackup finished: /);
@@ -160,10 +172,12 @@ test('several members, nightly: one server saves the database under the backup l
 	assert.deepEqual(state.execs, [`DATABASE=shop MEMBERS=${A},${B}`]);
 	assert.match(
 		readFileSync(join(s.release, 'bin', 'backup.sh'), 'utf8'),
-		/where="--host=rs0\/\$MEMBERS --readPreference=secondaryPreferred"/,
+		/where="--host=rs0\/\$MEMBERS --readPreference=\$READ_FROM"/,
 	);
-	assert.equal(state.uploads.length, 2);
-	assert.match(state.uploads[1], /^daily\/[^/]+\/database-nightly$/);
+	assert.match(state.calls.join('\n'), /-e READ_FROM=secondaryPreferred /);
+	assert.equal(state.uploads.length, 3);
+	assert.match(state.uploads[1], /^daily\/[^/]+\/database-nightly = /);
+	assert.match(state.uploads[2], /^daily\/[^/]+\/whole = mongo\.archive\.gz\.age$/);
 	assert.deepEqual(state.released, ['backup'], 'given back when done');
 	assert.deepEqual(state.locks, {});
 });
@@ -189,6 +203,7 @@ test('several members, nightly: another server holds the lock, or tonight’s co
 			`2026-12-16 20:00:04 0 daily/${stampAgo(30)}/database-nightly`,
 			`2026-12-16 21:00:04 9 daily/${stampAgo(1)}/mongo.archive.gz.age`,
 			`2026-12-16 21:00:04 0 daily/${stampAgo(1)}/database-nightly`,
+			`2026-12-16 21:00:05 21 daily/${stampAgo(1)}/whole`,
 		],
 	});
 	const tonight = saved.backup();
@@ -217,7 +232,7 @@ test('before a change: only the first member’s server saves the database, with
 	assert.equal(run.status, 0, run.stderr);
 	assert.match(run.stdout, /^Backing up MongoDB\nBackup finished/);
 	assert.deepEqual(first.state().takes, []);
-	assert.equal(first.state().uploads.length, 1, 'no nightly mark');
+	assert.equal(first.state().uploads.length, 2, 'the copy and its mark, no nightly mark');
 	const second = server({ member: B });
 	const skipped = second.backup('now');
 	assert.equal(
@@ -237,4 +252,47 @@ test('before a change: only the first member’s server saves the database, with
 		readFileSync(join(ROOT, 'docker/production/first-boot.yaml'), 'utf8'),
 		/bash "\$release\/bin\/backup\.sh" "\$release" >"\$log"/,
 	);
+});
+
+test('a step that fails leaves the copy unmarked, and none is made of data a restore has not finished', () => {
+	const change = (s, more) => {
+		const file = join(s.root, '..', 'world.json');
+		writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...more }));
+	};
+	for (const fault of ['dumpFails', 'uploadFails']) {
+		const s = server({ services: ['mongo', 'redis'], members: [], key: '' });
+		change(s, { [fault]: true });
+		assert.notEqual(s.backup().status, 0, fault);
+		assert.ok(!s.state().uploads.some((line) => line.includes('/whole')), fault);
+		assert.ok(!existsSync(join(s.root, 'status', 'last-backup')), fault);
+	}
+	// In the tools container a failing `age` fails the upload: the shell answers for every part of a pipe.
+	const script = readFileSync(join(BIN, 'backup.sh'), 'utf8');
+	assert.match(script, /set -o pipefail\n\s+age -r "\$BACKUP_AGE_RECIPIENT" \| aws s3 cp -/);
+	const here = server({ members: [], key: '' });
+	writeFileSync(join(here.root, 'restoring'), 'Replacing the database\n');
+	assert.match(here.backup().stderr, /^FAILED: A restore has not finished on this server, so its data is not saved/);
+	const elsewhere = server();
+	change(elsewhere, { restoring: true });
+	const refused = elsewhere.backup();
+	assert.equal(refused.status, 1);
+	assert.match(refused.stderr, /A restore of the database is running on another server, so it is not saved now\./);
+	for (const s of [here, elsewhere]) assert.deepEqual(s.state().uploads, []);
+});
+
+test('a restore’s safety copy: the database alone, from the primary, on whichever server, under the name it is given', () => {
+	const s = server({ services: ['mongo', 'redis'], member: B });
+	writeFileSync(join(s.root, 'restoring'), 'Pausing\n');
+	const run = spawnSync('bash', [join(s.release, 'bin', 'backup.sh'), s.release, 'safety'], {
+		encoding: 'utf8',
+		env: { ...s.env, BACKUP_STAMP: '2026-12-16T10-00-00Z' },
+	});
+	assert.equal(run.status, 0, run.stderr);
+	const state = s.state();
+	assert.deepEqual(state.uploads, [
+		'daily/2026-12-16T10-00-00Z/mongo.archive.gz.age <- DUMP',
+		'daily/2026-12-16T10-00-00Z/whole = mongo.archive.gz.age',
+	]);
+	assert.match(state.calls.join('\n'), /-e READ_FROM=primary /);
+	assert.ok(!existsSync(join(s.root, 'status', 'last-backup')), 'it does not stand for the nightly backup');
 });

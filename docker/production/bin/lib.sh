@@ -1008,6 +1008,34 @@ sync_boot() {
 	return 0
 }
 
+# ---- Backups and restores ------------------------------------------------------------------------------------
+# While a restore runs, and after one that stopped half-way, this file is there: this server's apps stay stopped, and no
+# deploy, restart, scale, backup or reboot happens here (bin/restore.sh writes it, and removes it when the data is whole).
+RESTORING="$SAHA_TEXTILE_ROOT/restoring"
+
+# Everything in the bucket's copies, one object a line: "<bytes> <daily|monthly>/<stamp>/<name>". Fails when the bucket
+# cannot be read; a folder with nothing in it (`aws s3 ls` answers 1) is no failure.
+list_copies() {
+	ops "$1" sh -c '
+		for prefix in daily monthly; do
+			aws s3 ls "s3://$BACKUP_BUCKET/$prefix/" --recursive --endpoint-url "$BACKUP_ENDPOINT" || [ "$?" -eq 1 ] || exit 1
+		done' | sed -nE 's#^[^ ]+ +[^ ]+ +([0-9]+) +(.*/)?((daily|monthly)/[^/]+/[^/]+)$#\1 \3#p'
+}
+
+# The whole copies in <listing> (list_copies) that hold <file>: "<daily|monthly>/<stamp>", oldest first. A copy is whole
+# when bin/backup.sh wrote its `whole` mark, which it does last, once every step before it ended well.
+whole_copies() {
+	printf '%s\n' "$1" | awk -v file="$2" '
+		NF == 2 {
+			at = match($2, /\/[^\/]*$/)
+			folder = substr($2, 1, at - 1)
+			name = substr($2, at + 1)
+			if (name == "whole") whole[folder] = 1
+			if (name == file) holds[folder] = 1
+		}
+		END { for (folder in holds) if (folder in whole) print folder }' | sort -t / -k 2
+}
+
 # True while a release received in waves is being deployed here (marked within the last 6 hours, a deploy job's longest
 # run; receive-release.sh writes and clears the mark).
 deploying_now() {

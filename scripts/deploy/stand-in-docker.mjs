@@ -7,6 +7,10 @@
  * Files in its folder: state.json (services, containers), docker.log (every call), stdin.log (what a container's
  * script was given), and the switches a test writes: `docker-off`, `edge-fails`, `env-lock` (the operations address's
  * answer), `refuse-<service>` (its containers do not start) and `sick-<service>` (they start and stay unhealthy).
+ *
+ * For a restore it also plays the bucket (`listing`: the lines of `aws s3 ls`; `bucket-off`: it cannot be read), the
+ * copies in it and MongoDB's own tools, and writes what was done to the data, in order, to events.log. `fails` names,
+ * one a line, the events that fail (`read the copy`, `replaced the data`, …).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -46,6 +50,40 @@ const render = (format, c) => format
 	.replace('{{.State.Running}}', String(live(c)))
 	.replace('{{.Names}}', c.name).replace('{{.Name}}', '/' + c.name).replace('{{.ID}}', c.id).replace('{{.State}}', c.state);
 
+const did = (event) => {
+	fs.appendFileSync(path.join(dir, 'events.log'), event + '\\n');
+	if (has('fails') && fs.readFileSync(path.join(dir, 'fails'), 'utf8').split('\\n').some((f) => f && event.startsWith(f))) process.exit(1);
+};
+/** What a script does in the tools container, the database's or an API's, by the commands in it; false for any other. */
+const plays = (words) => {
+	const script = words.join(' ');
+	const last = words.at(-1);
+	if (script.includes('aws s3 ls')) {
+		if (has('bucket-off')) process.exit(1);
+		if (has('listing')) process.stdout.write(fs.readFileSync(path.join(dir, 'listing'), 'utf8'));
+	} else if (script.includes('age -d')) {
+		const identity = fs.readFileSync(0, 'utf8').trim();
+		did('downloaded ' + last + ' with ' + identity);
+		process.stdout.write('ARCHIVE-OF-' + last);
+	} else if (script.includes('age -r')) did('uploaded ' + last + ' <- ' + fs.readFileSync(0, 'utf8'));
+	else if (script.includes('aws s3 cp -')) did('marked ' + words.at(-2));
+	else if (script.includes('mongodump')) { did('saved the data'); process.stdout.write('DUMP'); }
+	else if (script.includes('mongorestore')) {
+		const given = fs.readFileSync(0, 'utf8');
+		const members = words.find((w) => w.startsWith('MEMBERS=')).slice(8);
+		if (script.includes('--dryRun')) { did('looked into the copy'); console.log(has('copy-holds') ? fs.readFileSync(path.join(dir, 'copy-holds'), 'utf8') : 'archive prelude \`shop.products\`'); }
+		else if (script.includes('--drop')) did('replaced the data of ' + last + (members ? ' on ' + members : '') + ' with ' + given);
+		else did('read the copy to its end: ' + given);
+	} else if (script.includes('run.js')) {
+		const text = fs.readFileSync(0, 'utf8');
+		fs.appendFileSync(path.join(dir, 'stdin.log'), text + '\\n--\\n');
+		did(script.includes('MODE=prepare') ? 'let the apps in' : text.includes('roles: [] }') ? 'shut the apps out' : text.includes('dropDatabase') ? 'emptied the database' : 'asked the database');
+	} else if (script.includes('release-steps.js')) did('ran the release steps ' + last);
+	else if (script.includes('rebuild-search-index.js')) did('rebuilt search');
+	else return false;
+	return true;
+};
+
 if (has('docker-off')) process.exit(1);
 if (args[0] === 'info') process.exit(0);
 if (args[0] === 'compose') {
@@ -57,6 +95,7 @@ if (args[0] === 'compose') {
 	const mine = (service) => state.containers.filter((c) => c.project === project && c.service === service && !c.oneoff);
 	if (command === 'config') out(state.services);
 	else if (command === 'ps') out(mine(words.at(-1)).filter((c) => words.includes('--all') || live(c)).map((c) => c.id));
+	else if (['exec', 'run'].includes(command) && plays(words)) process.exit(Number(command === 'exec' ? (state.database ?? 0) : 0));
 	else if (command === 'stop') { for (const service of words) mine(service).filter(live).forEach(stop); save(); }
 	else if (command === 'up') {
 		const scales = {};
@@ -109,6 +148,7 @@ if (args[0] === 'inspect') {
 if (args[0] === 'exec') {
 	const words = args.slice(1).filter((a) => !a.startsWith('-'));
 	const c = find(words[0]);
+	if (plays(words)) process.exit(0);
 	if (args.includes('-i')) input();
 	process.exit(c && live(c) && !has('sick-' + c.service) ? 0 : 1);
 }
@@ -186,6 +226,8 @@ export function installDocker({ dir, bin, services, copies = {}, folder, databas
 		log: () => text('docker.log'),
 		/** What the containers' scripts were given on standard input. */
 		stdin: () => text('stdin.log'),
+		/** What was done to the data and the copies, in order. */
+		events: () => text('events.log').split('\n').slice(0, -1),
 		clearLog: () => writeFileSync(join(dir, 'docker.log'), ''),
 	};
 }

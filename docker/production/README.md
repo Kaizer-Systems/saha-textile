@@ -106,6 +106,8 @@ bin/deploy.sh --check-only <release-folder>
 bin/rollback.sh
 bin/backup.sh
 CONFIRM_REPLACE_DATA=yes bin/restore.sh <backup-stamp> <age-identity-file>
+bin/restore.sh pause                      # on the other servers of a layout, before a restore; `resume` after it
+bin/restore.sh search                     # the search index only
 ```
 
 Each deploy also brings `/opt/saha-textile/bin/receive-release.sh` and `observe.sh` up to date from
@@ -171,7 +173,19 @@ release's own `bin/backup.sh` on that release, as `deploy.sh` does, and only in 
 does nothing. `backup.sh` writes `/opt/saha-textile/status/last-backup` (the backup's time). A failure writes
 `status/last-backup-failed`: the time, then one line of why (backup.sh's `FAILED:` line, or the step it stopped in);
 the next backup that works removes it. The output goes to the journal (`journalctl -u saha-textile-backup`), step names
-only. With a layout, the timer is on every server that runs MongoDB or Redis, and each backs up what it runs.
+only. With a layout, the timer is on every server that runs MongoDB or Redis, and each backs up what it runs. A copy's
+folder in the bucket gets the mark `whole` last, after every step ended well; the restore, the check on the backup's age
+and the next nightly run count marked copies only.
+
+**A restore** (`bin/restore.sh`). The copy, from `daily/` or else `monthly/`, is downloaded, decrypted and read to its end
+first; until that has worked nothing is touched and the shop keeps serving. Then the restore takes the environment's lock
+and the server's, stops the apps (visitors see the back-in-a-moment page), shuts the shop's login out of the database, and
+saves the database as it stands (the safety copy). It empties the database, restores the copy, runs the live release's
+steps on it, starts and checks every part, and rebuilds the search index. Stopped while it replaces the data, it prints
+the command that puts the safety copy back. Until a restore has finished, the file `restoring` keeps the apps stopped
+through any restart of the server, and refuses deploys, restarts, scaling, the nightly reboot and backups there. A copy
+with no mark is restored with a warning when it is older than the first marked one; a later one is a backup that failed,
+and needs `CONFIRM_COPY_NOT_WHOLE=yes`. `CONFIRM_NO_SAFETY_COPY=yes` goes on when no safety copy can be made.
 
 The `observer` user is the Release Console's read-only way in (Release Path brief Q8). Its key, made
 on the console's machine, is forced to `sudo -n /opt/saha-textile/bin/observe.sh`, which answers

@@ -31,6 +31,7 @@ REQUESTS="$SCALER/requests"
 RESULTS="$HOST/results"
 LOCK="$SAHA_TEXTILE_ROOT/change.flock"
 DEPLOYING="$SAHA_TEXTILE_ROOT/deploying"
+RESTORING="$SAHA_TEXTILE_ROOT/restoring"
 
 say() { printf '%s\n' "$*"; }
 
@@ -95,6 +96,7 @@ busy() {
 fcntl.flock(open(sys.argv[1]), fcntl.LOCK_SH | fcntl.LOCK_NB)' "$LOCK" 2>/dev/null; then
 		return 0
 	fi
+	[[ ! -f "$RESTORING" ]] || return 0
 	[[ -f "$DEPLOYING" && -n "$(find "$DEPLOYING" -mmin -360 2>/dev/null)" ]]
 }
 

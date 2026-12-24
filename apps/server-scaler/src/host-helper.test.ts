@@ -173,7 +173,7 @@ describe('scaler-host.sh: the copies', { timeout: 60_000 }, () => {
 		});
 	});
 
-	it('says the server is busy while its lock is held or a release is being deployed', async () => {
+	it('says the server is busy while its lock is held, a release is being deployed or a restore has not finished', async () => {
 		const holder = await holdServer(root);
 		run();
 		expect(copies().busy).toBe(true);
@@ -182,9 +182,12 @@ describe('scaler-host.sh: the copies', { timeout: 60_000 }, () => {
 		expect(readFileSync(join(root, 'change.flock'), 'utf8')).not.toBe('');
 		run();
 		expect(copies().busy).toBe(false);
-		writeFileSync(join(root, 'deploying'), '20261216-120000-0123abcd\n');
-		run();
-		expect(copies().busy).toBe(true);
+		for (const mark of ['deploying', 'restoring']) {
+			writeFileSync(join(root, mark), '20261216-120000-0123abcd\n');
+			run();
+			expect(copies().busy).toBe(true);
+			rmSync(join(root, mark));
+		}
 	});
 
 	it('writes an empty list when Docker has nothing', () => {

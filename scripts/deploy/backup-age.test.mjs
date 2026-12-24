@@ -101,7 +101,9 @@ function server({
 	};
 }
 
-const copy = (hours) => `daily/${stampAgo(hours)}/mongo.archive.gz.age`;
+/** A whole copy's objects in the bucket: the database, and the mark bin/backup.sh writes last. */
+const copyOf = (stamp) => [`daily/${stamp}/mongo.archive.gz.age`, `daily/${stamp}/whole`];
+const copy = (hours) => copyOf(stampAgo(hours));
 
 test('a recent backup of its own: nothing to report, and nothing asked of Docker or the bucket', () => {
 	const s = server({ status: { 'last-backup': stampAgo(5) } });
@@ -116,7 +118,13 @@ test('its own backup is old and so is the bucket’s newest: reported once, with
 	const newest = stampAgo(50);
 	const s = server({
 		status: { 'last-backup': stampAgo(80) },
-		bucket: [copy(80), `daily/${newest}/mongo.archive.gz.age`, `daily/${newest}/redis.rdb.age`],
+		bucket: [
+			...copy(80),
+			...copyOf(newest),
+			`daily/${newest}/redis.rdb.age`,
+			// Newer, and unmarked: a backup that stopped half-way is no backup.
+			`daily/${stampAgo(2)}/mongo.archive.gz.age`,
+		],
 	});
 	const run = s.check();
 	assert.equal(run.status, 0, run.stderr);
@@ -132,7 +140,7 @@ test('its own backup is old and so is the bucket’s newest: reported once, with
 
 test('a server that saves nothing itself: another member’s recent copy in the bucket counts, and is asked for once', () => {
 	const saved = stampAgo(6);
-	const s = server({ services: ['mongo'], bucket: [copy(40), `daily/${saved}/mongo.archive.gz.age`] });
+	const s = server({ services: ['mongo'], bucket: [...copy(40), ...copyOf(saved)] });
 	assert.equal(s.check().status, 0);
 	assert.equal(s.report(), null);
 	assert.equal(s.file('last-backup-seen'), `${saved}\n`);
@@ -169,7 +177,7 @@ test('the bucket cannot be read while this server’s own backup is old: reporte
 
 test('one report a day: a failure written under a day ago stays as it is, an older one is written again', () => {
 	const nightly = `${stampAgo(3)} FAILED: The bucket refused the upload.`;
-	const s = server({ status: { 'last-backup': stampAgo(60), 'last-backup-failed': nightly }, bucket: [copy(60)] });
+	const s = server({ status: { 'last-backup': stampAgo(60), 'last-backup-failed': nightly }, bucket: copy(60) });
 	assert.equal(s.check().status, 0);
 	// The nightly script's own report says more, and the console has alerted on it.
 	assert.equal(s.file('last-backup-failed'), `${nightly}\n`);
@@ -194,7 +202,7 @@ test('the limit is the release’s own setting: BACKUP_MAX_AGE_HOURS, in whole h
 	const five = stampAgo(5);
 	const strict = server({
 		status: { 'last-backup': five },
-		bucket: [`daily/${five}/mongo.archive.gz.age`],
+		bucket: copyOf(five),
 		limit: 2,
 	});
 	assert.equal(strict.check().status, 0);
@@ -222,18 +230,18 @@ test('only where the nightly backup runs: production, on a server that runs Mong
 		assert.equal(s.report(), null, environment);
 		assert.deepEqual(s.calls(), [], environment);
 	}
-	const apps = server({ services: ['api', 'storefront', 'edge'], bucket: [copy(500)] });
+	const apps = server({ services: ['api', 'storefront', 'edge'], bucket: copy(500) });
 	assert.equal(apps.check().status, 0);
 	assert.equal(apps.report(), null);
 	// It asked what the release runs, and not the bucket.
 	assert.deepEqual(apps.calls(), ['services']);
-	const cache = server({ services: ['redis'], bucket: [copy(500)] });
+	const cache = server({ services: ['redis'], bucket: copy(500) });
 	assert.equal(cache.check().status, 0);
 	assert.match(cache.report(), /^No backup of the database in the last 30 hours/);
 });
 
 test('the server’s ten-minute timer runs it: bin/reboot-check.sh checks the backup’s age whether or not a reboot waits', () => {
-	const s = server({ status: { 'last-backup': stampAgo(90) }, bucket: [copy(90)] });
+	const s = server({ status: { 'last-backup': stampAgo(90) }, bucket: copy(90) });
 	const run = s.tenMinutes();
 	assert.equal(run.status, 0, run.stderr);
 	assert.match(s.report(), /^No backup of the database in the last 30 hours/);

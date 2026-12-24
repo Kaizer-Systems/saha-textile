@@ -149,10 +149,14 @@ test('a database member: only while the other members are healthy, stepping down
 	assert.doesNotMatch(sick.calls(), /shutdown|stop/);
 });
 
-test('never in the middle of a change: a deploy in waves, another server’s change, or one running here', async () => {
+test('never in the middle of a change: a deploy in waves, a restore, another server’s change, or one running here', async () => {
 	const waves = server();
 	writeFileSync(join(waves.root, 'deploying'), '20261216-120000-0123abcd\n');
 	assert.equal(waves.check().stdout, 'Not rebooting now: a release is being deployed here.\n');
+	// A restore that has not finished, also one that stopped half-way: nobody restarts the server under it.
+	const restore = server();
+	writeFileSync(join(restore.root, 'restoring'), 'Replacing the database\n');
+	assert.equal(restore.check().stdout, 'Not rebooting now: a restore has not finished here.\n');
 	const elsewhere = server();
 	mkdirSync(join(elsewhere.release, 'secrets'));
 	writeFileSync(join(elsewhere.release, 'secrets', 'ops-lock.env'), 'OPS_TOKEN=not-a-real-key\n');
@@ -167,7 +171,7 @@ test('never in the middle of a change: a deploy in waves, another server’s cha
 	const here = server();
 	const holder = await holdServer(join(BIN, 'lib.sh'), here.root);
 	assert.equal(here.check().stdout, 'Not rebooting now: another change is running on this server.\n');
-	for (const s of [waves, elsewhere, here]) assert.doesNotMatch(s.calls(), /shutdown| stop /);
+	for (const s of [waves, restore, elsewhere, here]) assert.doesNotMatch(s.calls(), /shutdown| stop /);
 	// The run that held it is killed: nothing is left to clear, and the next look reboots.
 	await holder.kill();
 	assert.match(here.check().stdout, /Rebooting/);

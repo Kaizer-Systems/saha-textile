@@ -50,6 +50,10 @@ if deploying_now; then
 	say 'Not rebooting now: a release is being deployed here.'
 	exit 0
 fi
+if [[ -f "$RESTORING" ]]; then
+	say 'Not rebooting now: a restore has not finished here.'
+	exit 0
+fi
 if ! env_lock_take "$RELEASE" environment restart "$(env_lock_holder "$RELEASE" restart reboot)" 0; then
 	say "Not rebooting now: another change holds the environment: $ENV_LOCK_HELD."
 	exit 0

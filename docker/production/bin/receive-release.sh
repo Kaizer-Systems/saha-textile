@@ -101,6 +101,8 @@ on_exit() {
 }
 trap on_exit EXIT
 hold() {
+	# While a restore runs here, and after one that stopped half-way, nothing else changes this server (bin/restore.sh).
+	[[ ! -f "$ROOT/restoring" ]] || die 'A restore has not finished on this server: finish it first (bin/restore.sh).'
 	hold_server "$1" || return 1
 	HELD=1
 }

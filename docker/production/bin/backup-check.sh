@@ -10,9 +10,10 @@
 # Where the nightly backup runs, and only there: production, on a server that runs MongoDB or Redis. "Too old" is
 # BACKUP_MAX_AGE_HOURS in release.env (whole hours; 30 when unset: a nightly backup, and six hours for it to be late).
 # The age is read from this server's own status/last-backup first. A server that saves nothing itself (a member of a
-# database of several members whose turn it is not, a Redis standby) then asks the bucket for the newest copy of the
-# database, through the release's tools container, and keeps that answer in status/last-backup-seen so it asks about
-# once a day and not every ten minutes. A server watched for less than the limit with no backup yet is not late.
+# database of several members whose turn it is not, a Redis standby) then asks the bucket for the newest whole copy of
+# the database (bin/backup.sh marks one whole once every step ended well; one that stopped half-way never counts),
+# through the release's tools container, and keeps that answer in status/last-backup-seen so it asks about once a day
+# and not every ten minutes. A server watched for less than the limit with no backup yet is not late.
 #
 # One report a day: a failure already written less than a day ago is left as it is (the nightly script's own says
 # more), and an older one is written again while the backup stays old. Once a backup is recent again, a report this
@@ -63,9 +64,9 @@ NEWEST="$(printf '%s\n%s\n' "$(stamp_in last-backup)" "$(stamp_in last-backup-se
 SERVICES="$(release_services "$RELEASE")"
 [[ "$SERVICES" == *' mongo '* || "$SERVICES" == *' redis '* ]] || exit 0
 
-# The newest copy of the database in the bucket, whichever server saved it.
-if LISTED="$(ops "$RELEASE" sh -c 'aws s3 ls "s3://$BACKUP_BUCKET/daily/" --recursive --endpoint-url "$BACKUP_ENDPOINT"' 2>/dev/null)"; then
-	BUCKET="$(printf '%s\n' "$LISTED" | sed -n 's#.*daily/\([^/]*\)/mongo\.archive\.gz\.age$#\1#p' | sort | tail -n 1)"
+# The newest whole copy of the database in the bucket, whichever server saved it.
+if LISTED="$(list_copies "$RELEASE" 2>/dev/null)"; then
+	BUCKET="$(whole_copies "$LISTED" mongo.archive.gz.age | sed 's#^[a-z]*/##' | tail -n 1)"
 	READ=yes
 else
 	BUCKET=''

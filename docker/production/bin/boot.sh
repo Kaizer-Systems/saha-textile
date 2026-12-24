@@ -2,6 +2,7 @@
 # Brings back every part this server runs, after any start of the server, and checks it: bin/boot.sh
 #   bin/boot.sh            brings the parts back, waits until each is healthy, and reports one that is not
 #   bin/boot.sh --check    looks only, once: clears the report when every part is back (the server's ten-minute timer)
+#   bin/boot.sh --after-restore    the same as the first, once a restore has put the data back (bin/restore.sh)
 #
 # saha-textile-boot.service runs it once after every start of the server (/usr/local/sbin/saha-textile-boot,
 # first-boot.yaml and lib.sh's sync_boot), and again every two minutes, a few times, while a part is not back.
@@ -18,7 +19,8 @@
 #   - each app runs the count its last scale recorded, never fewer than the layout's (lib.sh, swap_target);
 #   - the edge's lists name the running copies again; a copy held out of traffic stays out;
 #   - what was stopped on purpose stays stopped: the old copy of a data part that moved (moves/<part>), the workers a
-#     Redis move has paused, and every part of a server that left the layout (.retired).
+#     Redis move has paused, the apps while a restore has not finished (`restoring`), and every part of a server that
+#     left the layout (.retired).
 #
 # While a release received in waves is being deployed here (`deploying`), its containers are the ones to keep: only a
 # part with no copy running at all is started, and its next wave, or its undo, does the rest.
@@ -42,7 +44,11 @@ BOOT_LOCK_SECONDS="${BOOT_LOCK_SECONDS:-600}"
 BOOT_STARTED="${BOOT_STARTED:-/run/saha-textile-boot.started}"
 APPS='api worker storefront admin portal'
 CHECK_ONLY=0
-[[ "${1:-}" != --check ]] || CHECK_ONLY=1
+AFTER='After a restart of this server'
+case "${1:-}" in
+--check) CHECK_ONLY=1 ;;
+--after-restore) AFTER='After a restore on this server' ;;
+esac
 
 [[ -L "$CURRENT" ]] || exit 0
 
@@ -78,6 +84,8 @@ read_release() {
 	for service in $(release_services "$RELEASE"); do
 		part="$service"
 		[[ "$service" != meilisearch ]] || part=search
+		# The data is not whole until the restore has finished, so nothing may read or write it.
+		[[ ! -f "$RESTORING" || " $APPS " != *" $service "* ]] || continue
 		case "$service" in
 		mongo | redis | meilisearch)
 			# The old copy of a part that moved to another server: kept stopped, never started from here.
@@ -293,6 +301,7 @@ words_of_missing() {
 
 if [[ "$CHECK_ONLY" == 1 ]]; then
 	[[ -f "$STATUS/last-boot-failed" ]] || exit 0
+	[[ ! -f "$RESTORING" ]] || exit 1
 	read_release
 	[[ -f "$RELEASE/.retired" || -z "$(not_back "$SERVICES")" ]] || exit 1
 	rm -f "$STATUS/last-boot-failed"
@@ -301,15 +310,17 @@ if [[ "$CHECK_ONLY" == 1 ]]; then
 fi
 
 # A start of the server is a new story: what the one before it reported ends here.
-if [[ ! -e "$BOOT_STARTED" ]]; then
+if [[ "$AFTER" == *restart* && ! -e "$BOOT_STARTED" ]]; then
 	rm -f "$STATUS/last-boot-failed"
+	# A restore the server went down in had the shop's data here, decrypted.
+	rm -rf "$SAHA_TEXTILE_ROOT/restore-work"
 	: >"$BOOT_STARTED"
 fi
 
 deadline=$((SECONDS + BOOT_TIMEOUT))
 until docker info >/dev/null 2>&1; do
 	((SECONDS < deadline)) || {
-		report 'After a restart of this server Docker did not start, so none of its parts run.'
+		report "$AFTER Docker did not start, so none of its parts run."
 		exit 1
 	}
 	sleep 2
@@ -328,7 +339,7 @@ live="$(readlink "$CURRENT")"
 env_lock_take "$live" environment restart "$(env_lock_holder "$live" restart boot)" "$((ENV_LOCK_TTL + 30))" ||
 	warn "Another change holds the environment: $ENV_LOCK_HELD. This server's parts come back under its own lock."
 hold_server "$BOOT_LOCK_SECONDS" || {
-	report "After a restart of this server another change held it for $((BOOT_LOCK_SECONDS / 60)) minutes, so its parts were not checked."
+	report "$AFTER another change held it for $((BOOT_LOCK_SECONDS / 60)) minutes, so its parts were not checked."
 	exit 1
 }
 HELD=1
@@ -351,7 +362,7 @@ wait_for "link $DATA" || failed+=" $(printf '%s' "$MISSING" | tr '\n' ' ')"
 if [[ "$WAVES" == 1 ]]; then
 	say 'A release is being deployed here: only parts with no copy running are started, and its next wave does the rest.'
 elif ! put_back_interrupted; then
-	report 'After a restart of this server the passwords or certificates an unfinished deploy had replaced could not be put back.'
+	report "$AFTER the passwords or certificates an unfinished deploy had replaced could not be put back."
 	exit 1
 fi
 say 'Starting the apps'
@@ -375,12 +386,16 @@ if [[ "$WAVES" == 0 ]]; then
 	done
 	sync_agent "$RELEASE" || true
 	# With every part back, the shop itself: health and pages through this server's edge.
-	if [[ -z "${failed// /}" ]] && runs edge && ! edge_answers; then failed+=' edge'; fi
+	if [[ -z "${failed// /}" && ! -f "$RESTORING" ]] && runs edge && ! edge_answers; then failed+=' edge'; fi
 fi
 
 if [[ -n "${failed// /}" ]]; then
-	report "After a restart of this server these parts did not come back: $(words_of_missing "$failed")."
+	report "$AFTER these parts did not come back: $(words_of_missing "$failed")."
 	exit 1
+fi
+if [[ -f "$RESTORING" ]]; then
+	report "$AFTER its apps stay stopped: a restore had not finished. What to do is in $RESTORING."
+	exit 0
 fi
 rm -f "$STATUS/last-boot-failed"
 say 'Every part of this server is back and healthy.'

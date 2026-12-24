@@ -198,9 +198,9 @@ describe('the starter data (CH-COMMON v13, the layouts)', () => {
 	};
 
 	it('adds the register’s group and ledgers to the shared chart', () => {
-		const v13 = latest('CH-COMMON');
-		expect(v13.version).toBe(13);
-		const content = v13.content as { groups: { key: string }[]; ledgers: { key: string; groupKey: string }[] };
+		const versions = library.find((x) => x.code === 'CH-COMMON')?.versions ?? [];
+		const v13 = versions.find((v) => v.version === 13);
+		const content = v13?.content as { groups: { key: string }[]; ledgers: { key: string; groupKey: string }[] };
 		expect(content.groups.map((g) => g.key)).toContain('prior_period_items');
 		expect(content.ledgers.find((l) => l.key === 'tax_paid_under_protest')?.groupKey).toBe('loans_and_advances');
 	});

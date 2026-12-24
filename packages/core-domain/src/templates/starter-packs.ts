@@ -113,6 +113,61 @@ export const KIND_PACKS: Record<BusinessKind, { groups: ChartTemplateGroup[]; le
 	private_limited: companyItems(),
 };
 
+/** A ledger interest or a fee is booked to, which can need TDS: it names the TDS rule set beside its source. */
+const withTds = (key: string, name: string, source: string): ChartTemplateLedger => ({
+	...ledger(key, name, 'indirect_expenses', source),
+	ruleSetCode: 'RS-TDS',
+});
+const LENDER_TDS = 'TDS on interest applies when the business has to deduct it';
+
+/**
+ * CH-COMMON v14 (audit F-11): the expense heads almost every shop books to and the starting chart lacked, so a bill for
+ * electricity or the auditor no longer goes to a head that is not its own.
+ */
+export const COMMON_EXPENSE_LEDGERS: ChartTemplateLedger[] = [
+	ledger('electricity', 'Electricity', 'indirect_expenses'),
+	ledger('telephone_internet', 'Telephone and internet', 'indirect_expenses'),
+	ledger('repairs_maintenance', 'Repairs and maintenance', 'indirect_expenses'),
+	withTds('audit_fees', 'Audit fees', 'Fees for professional services (RS-TDS); to be confirmed by the CA.'),
+	withTds(
+		'interest_on_loans',
+		'Interest on loans',
+		`${LENDER_TDS} (a bank is paid in full); to be confirmed by the CA.`,
+	),
+];
+
+/**
+ * Audit F-11: interest on money the owners' own people lend, kept apart from interest on capital and from a bank's
+ * loan, beside the kind's own loan ledger. One per kind, as each kind's pack names its lenders.
+ */
+export const OWNERS_LOAN_INTEREST: Record<BusinessKind, ChartTemplateLedger> = {
+	proprietorship: withTds(
+		'interest_on_family_loans',
+		"Interest on loans from the proprietor's family",
+		`An expense of the business, unlike interest on the proprietor's own capital; ${LENDER_TDS}; to be confirmed by the CA.`,
+	),
+	partnership: withTds(
+		'interest_on_partners_loans',
+		'Interest on loans from partners',
+		`Counted with interest on capital for the limit on interest to a partner (RS-PARTNERS); ${LENDER_TDS}; to be confirmed by the CA.`,
+	),
+	llp: withTds(
+		'interest_on_partners_loans',
+		'Interest on loans from partners',
+		`Counted with interest on contribution for the limit on interest to a partner (RS-PARTNERS); ${LENDER_TDS}; to be confirmed by the CA.`,
+	),
+	private_limited_opc: withTds(
+		'interest_on_directors_loans',
+		'Interest on loans from directors',
+		`${SCHEDULE_III} ${LENDER_TDS}.`,
+	),
+	private_limited: withTds(
+		'interest_on_directors_loans',
+		'Interest on loans from directors',
+		`${SCHEDULE_III} ${LENDER_TDS}.`,
+	),
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* TDS sections (AT5b) and limits (AT5c)                                                           */
 /* ---------------------------------------------------------------------------------------------- */

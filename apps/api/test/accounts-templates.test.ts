@@ -57,12 +57,12 @@ describe('accounts templates library (T2)', () => {
 		expect(rows.find((r) => r.code === 'CH-PROP')).toMatchObject({
 			locked: true,
 			lockReason: 'not_this_kind',
-			latestVersion: 2,
+			latestVersion: 3,
 			installedVersion: null,
 			updateAvailable: false,
 		});
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 13,
+			latestVersion: 14,
 			validFrom: '2026-12-19',
 			caReview: 'pending',
 		});
@@ -86,7 +86,7 @@ describe('accounts templates library (T2)', () => {
 		] as never[]);
 		const rows = await service.library();
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 13,
+			latestVersion: 14,
 			installedVersion: 1,
 			updateAvailable: true,
 		});
@@ -134,15 +134,15 @@ describe('accounts templates library (T2)', () => {
 		const { stores, service } = serviceFor(null);
 		const { chart, picks } = await service.startingChart();
 		expect(picks).toEqual([
-			{ code: 'CH-COMMON', version: 13 },
-			{ code: 'CH-PROP', version: 2 },
+			{ code: 'CH-COMMON', version: 14 },
+			{ code: 'CH-PROP', version: 3 },
 		]);
 		expect(chart.ledgers.find((l) => l.key === 'legal_fees')?.roles).toEqual(['legal_fees']);
 		await service.recordInstalls(picks);
 		await service.recordInstalls([{ code: 'CH-FIRM', version: 1 }]);
 		expect(stores.installs.rows.map((i) => [i.code, i.version])).toEqual([
-			['CH-COMMON', 13],
-			['CH-PROP', 2],
+			['CH-COMMON', 14],
+			['CH-PROP', 3],
 		]);
 		expect(await service.kind()).toBe('proprietorship');
 	});
@@ -241,11 +241,11 @@ describe('accounts templates library (T2)', () => {
 		const { stores, service } = serviceFor('private_limited');
 		expect(await service.booksSetUp()).toBe(false);
 		const opens = await service.opens('private_limited', new Date('2026-11-24T06:00:00Z'));
-		expect(opens).toMatchObject({ locked: 10, booksSetUp: false });
+		expect(opens).toMatchObject({ locked: 11, booksSetUp: false, partnerPay: null });
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-SCH3-BS', 'RP-SCH3-PL']);
 		expect(opens.charts.map((c) => [c.code, c.version])).toEqual([
-			['CH-COMMON', 13],
-			['CH-PVT', 3],
+			['CH-COMMON', 14],
+			['CH-PVT', 4],
 		]);
 		expect(opens.taxRules).toEqual([
 			{ code: 'RS-CARO', name: 'CARO limits', version: 1, entries: 7 },
@@ -277,7 +277,7 @@ describe('accounts templates library (T2)', () => {
 			['RS-TDS', 2, 'usr_owner'],
 			['RS-TDS-DUE', 1, 'usr_owner'],
 			['RS-YEARS', 1, 'usr_owner'],
-			['CH-PVT', 3, 'usr_owner'],
+			['CH-PVT', 4, 'usr_owner'],
 			['RP-SCH3-BS', 6, 'usr_owner'],
 			['RP-SCH3-PL', 3, 'usr_owner'],
 			['RS-CARO', 1, 'usr_owner'],

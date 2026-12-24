@@ -120,8 +120,8 @@ describe('accounts templates (T2)', () => {
 		const rcm = templates.find((t) => t.code === 'RS-RCM')!;
 		const entries = (rcm.versions[0]!.content as { entries: { expenseRole: string; kinds: string[] | null }[] })
 			.entries;
-		expect(byKey(templates, 'CH-PROP').versions.map((v) => v.version)).toEqual([1, 2]);
-		expect(byKey(templates, 'CH-PVT').versions.map((v) => v.version)).toEqual([1, 2, 3]);
+		expect(byKey(templates, 'CH-PROP').versions.map((v) => v.version)).toEqual([1, 2, 3]);
+		expect(byKey(templates, 'CH-PVT').versions.map((v) => v.version)).toEqual([1, 2, 3, 4]);
 		for (const kind of Object.keys(KIND_CHART_CODES)) {
 			const chart = mergeCharts(
 				unlockedFor(
@@ -136,6 +136,26 @@ describe('accounts templates (T2)', () => {
 				kind,
 			).toEqual([]);
 		}
+	});
+
+	it('gives every kind the common expense heads, and its own ledger for interest its owners’ people are paid (F-11)', () => {
+		const templates = starterTemplates('2026-12-24T00:00:00.000Z');
+		const common = latestVersion(byKey(templates, 'CH-COMMON')).content as ChartTemplateContent;
+		const heads = ['electricity', 'telephone_internet', 'repairs_maintenance', 'audit_fees', 'interest_on_loans'];
+		expect(common.ledgers.filter((l) => heads.includes(l.key)).map((l) => [l.key, l.groupKey])).toEqual(
+			heads.map((key) => [key, 'indirect_expenses']),
+		);
+		const own = Object.values(KIND_CHART_CODES).map((code) => {
+			const ledgers = (latestVersion(byKey(templates, code)).content as ChartTemplateContent).ledgers;
+			return [code, ledgers.at(-1)?.key, ledgers.at(-1)?.ruleSetCode];
+		});
+		expect(own).toEqual([
+			['CH-PROP', 'interest_on_family_loans', 'RS-TDS'],
+			['CH-FIRM', 'interest_on_partners_loans', 'RS-TDS'],
+			['CH-LLP', 'interest_on_partners_loans', 'RS-TDS'],
+			['CH-OPC', 'interest_on_directors_loans', 'RS-TDS'],
+			['CH-PVT', 'interest_on_directors_loans', 'RS-TDS'],
+		]);
 	});
 
 	it('adds missing starter templates and newer starter versions, never over a person’s own versions', () => {
@@ -182,7 +202,7 @@ describe('accounts templates (T2)', () => {
 		]);
 		expect(
 			updates.map((u) => [u.template.code, u.template.versions.map((v) => v.version), u.expectedUpdatedAt]),
-		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 'old']]);
+		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], 'old']]);
 		expect(updates[0]?.template.updatedAt).toBe(at);
 	});
 
@@ -226,8 +246,8 @@ describe('what a kind opens (AT1)', () => {
 		};
 		const opens = whatOpens([...templates, report], 'proprietorship', '2026-11-24');
 		expect(opens.charts).toEqual([
-			{ code: 'CH-COMMON', name: 'Shared chart', version: 13 },
-			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 2 },
+			{ code: 'CH-COMMON', name: 'Shared chart', version: 14 },
+			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 3 },
 		]);
 		expect(opens.taxRules).toEqual([
 			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 4 },

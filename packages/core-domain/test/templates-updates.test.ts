@@ -166,4 +166,23 @@ describe('what Install adds to the books (AT7)', () => {
 			['agency', ['commission']],
 		]);
 	});
+
+	it('never adds a second ledger of a name the company already keeps: its own takes the free roles', () => {
+		const own = bookLedger(null, ' electricity  ', []);
+		const books = {
+			groups: [bookGroup('indirect_expenses', 'Overheads')],
+			ledgers: [
+				own,
+				bookLedger(null, 'Rent', ['rent']),
+				{ ...bookLedger(null, 'Audit fees', []), active: false },
+			],
+		};
+		const content = chart(
+			[tledger('electricity', 'Electricity'), tledger('rent', 'Rent'), tledger('audit_fees', 'Audit fees')],
+			[group('indirect_expenses')],
+		);
+		const plan = chartInstallPlan(content, books);
+		expect(plan.adopts).toEqual([{ ledger: own, roles: ['electricity'] }]);
+		expect(plan.ledgers.map((l) => l.key)).toEqual(['audit_fees']);
+	});
 });

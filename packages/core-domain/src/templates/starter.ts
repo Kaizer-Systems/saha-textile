@@ -8,6 +8,7 @@ import type {
 
 import { type ChartGroupSeed, type ChartLedgerSeed, defaultChart } from '../ledger/chart';
 import {
+	COMMON_EXPENSE_LEDGERS,
 	DUE_DATES,
 	DUE_DATES_V2,
 	FIRM_SHARE_LEDGERS,
@@ -15,6 +16,7 @@ import {
 	KIND_PACKS,
 	LIMITS,
 	LIMITS_V2,
+	OWNERS_LOAN_INTEREST,
 	STARTER_REPORTS,
 	TDS_DUE_DATES,
 	TDS_SECTIONS,
@@ -233,6 +235,10 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		'Adds the government corrections ledgers (E7, 19 Dec 2026): Prior-period items (Tax for earlier years, GST and TDS for earlier periods), Interest on taxes, Late fees on returns, Penalties and fines (not allowed for income tax), Tax paid under protest, Tax refunds due, Tax demands payable and Interest on tax refunds; to be confirmed by the CA.';
 	const giftCards =
 		'Adds Gift cards outstanding under current liabilities (money owed on gift cards sold, with no GST until a card is used) and Gift cards lapsed under indirect incomes (an unused lot on its last day), brief "Gift cards", 7 Dec 2026; to be confirmed by the CA (round 2 B4.1–B4.2, A1.8, A2.1–A2.2).';
+	const commonExpenses =
+		'Adds Electricity, Telephone and internet, Repairs and maintenance, Audit fees and Interest on loans under indirect expenses (24 Dec 2026); to be confirmed by the CA.';
+	const loanInterest =
+		"Adds the ledger for interest on loans from the owners' own people, beside those loans and apart from interest on capital (24 Dec 2026); to be confirmed by the CA.";
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
 		...body,
 		ledgers: [...body.ledgers, ...more],
@@ -430,6 +436,27 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				govCorrections,
 				'2026-12-19',
 			),
+			version(
+				14,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+						...SUPPLIER_ADVANCE_LEDGERS,
+						...MARKUP_REFUND_LEDGERS,
+						...GIFT_CARD_LEDGERS,
+						...GOV_CORRECTION_CHART_LEDGERS,
+						...COMMON_EXPENSE_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP, PRIOR_PERIOD_GROUP],
+				},
+				commonExpenses,
+				'2026-12-24',
+			),
 		]),
 		...charts.map(({ kind, chart }) => {
 			const own = content(
@@ -445,22 +472,20 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				ledgers: [...latest.ledgers, ...pack.ledgers],
 			};
 			const firm = kind === 'partnership' || kind === 'llp';
+			const shared = firm ? { ...t8, ledgers: [...t8.ledgers, ...FIRM_SHARE_LEDGERS] } : t8;
 			return template(KIND_CHART_CODES[kind], 'chart', KIND_NAMES[kind], { all: false, kinds: [kind] }, [
 				version(1, own, start),
 				...before,
 				// T8: the kind's own groups and ledgers from the plan's matrix.
 				version(before.length + 2, t8, packs),
 				// Brief 25 YC3: a firm's sharing ledgers.
-				...(firm
-					? [
-							version(
-								before.length + 3,
-								{ ...t8, ledgers: [...t8.ledgers, ...FIRM_SHARE_LEDGERS] },
-								FIRM_SHARE_SOURCE,
-								'2026-11-25',
-							),
-						]
-					: []),
+				...(firm ? [version(before.length + 3, shared, FIRM_SHARE_SOURCE, '2026-11-25')] : []),
+				version(
+					before.length + (firm ? 4 : 3),
+					{ ...shared, ledgers: [...shared.ledgers, OWNERS_LOAN_INTEREST[kind]] },
+					loanInterest,
+					'2026-12-24',
+				),
 			]);
 		}),
 		template('RS-RCM', 'taxRules', 'Reverse-charge list', { all: true, kinds: [] }, [

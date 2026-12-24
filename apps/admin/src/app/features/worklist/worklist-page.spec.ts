@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { WorklistKind } from '@saha-textile/contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -340,6 +344,16 @@ describe('the worklist (WL1)', () => {
 			{ text: 'ST-2612-204417', whole: true },
 		]);
 		expect(page.unbroken('Asha Das claims ₹450')).toEqual([{ text: 'Asha Das claims ₹450', whole: false }]);
+	});
+
+	it('has words for every kind of row the API sends', () => {
+		const en = JSON.parse(
+			readFileSync(resolve(__dirname, '../../../../public/assets/i18n/en.json'), 'utf8'),
+		) as Record<string, string>;
+		// These three name their words by what is missing or why, never by the kind alone.
+		const byReason = ['setup', 'order_waiting', 'reversal_waiting'];
+		const wordless = WorklistKind.options.filter((kind) => !byReason.includes(kind) && !(`wl_what_${kind}` in en));
+		expect(wordless).toEqual([]);
 	});
 
 	it('approves an item at once, holding its buttons meanwhile, and names a refusal', async () => {

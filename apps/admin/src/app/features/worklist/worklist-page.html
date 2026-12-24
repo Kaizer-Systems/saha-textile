@@ -86,9 +86,10 @@
 						</span>
 					</td>
 					<td class="text-nowrap">{{ 'wl_area_' + r.area | transloco }}</td>
-					<!-- Round 4: an order number never breaks across two lines, nor gains a space ("ST-…-এ"). -->
+					<!-- Round 4: an order number never breaks across two lines, nor gains a space ("ST-…-এ"). `d-inline`: the
+					theme makes every span a box of its own, which drops the space at its end. -->
 					<!-- prettier-ignore -->
-					<td class="text-wrap">@for (part of unbroken(what(r)); track $index) {<span [class.text-nowrap]="part.whole">{{ part.text }}</span>}</td>
+					<td class="text-wrap">@for (part of unbroken(what(r)); track $index) {<span class="d-inline" [class.text-nowrap]="part.whole">{{ part.text }}</span>}</td>
 					<td class="text-nowrap">{{ askedBy(r) }}</td>
 					<td class="text-nowrap">{{ when(r.since) }}</td>
 					<td>

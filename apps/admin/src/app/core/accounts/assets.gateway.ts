@@ -5,7 +5,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 
 import type {
 	AssetCategories,
-	AssetDisposal,
+	AssetDisposalInput,
 	DepreciationRun,
 	FixedAsset,
 	FixedAssetEdit,
@@ -50,7 +50,7 @@ export class AssetsGateway {
 		return this.http.put<FixedAsset>(this.api(`/${encodeURIComponent(id)}`), edit);
 	}
 
-	dispose(id: string, write: AssetDisposal): Observable<FixedAsset> {
+	dispose(id: string, write: AssetDisposalInput): Observable<FixedAsset> {
 		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/dispose`), write);
 	}
 

@@ -1,7 +1,10 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	AssetCorrection,
 	AssetDisposal,
+	AssetDisposalJournalled,
+	AssetDisposalUndo,
 	AssetLedgerTieQuery,
 	FixedAssetEdit,
 	FixedAssetWrite,
@@ -99,13 +102,25 @@ export class AssetsController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'assetsLedgerTie',
-		summary: 'The register against the ledgers under Fixed assets on a day (V-14, F-06)',
+		summary: 'The register against the ledgers under Fixed assets on a day',
 	})
 	ledgerTie(
 		@Query(new ZodValidationPipe(AssetLedgerTieQuery)) query: AssetLedgerTieQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.assets.ledgerTie(query.on, principal);
+	}
+
+	@EveryPlaceOnly('see')
+	@Get('method-check')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'assetsMethodCheck',
+		summary: 'Written-down-value assets charged less than their method in earlier months',
+	})
+	methodCheck() {
+		return this.assets.methodCheck();
 	}
 
 	@EveryPlaceOnly('see')
@@ -162,8 +177,67 @@ export class AssetsController {
 	@Post(':id/dispose')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
-	@ApiOperation({ operationId: 'assetsDispose', summary: 'Dispose of a fixed asset' })
-	dispose(@Param('id') id: string, @Body(new ZodValidationPipe(AssetDisposal)) body: AssetDisposal) {
-		return this.assets.dispose(id, body);
+	@ApiOperation({ operationId: 'assetsDispose', summary: 'Sell or scrap a fixed asset and post it to the books' })
+	dispose(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(AssetDisposal)) body: AssetDisposal,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.assets.dispose(id, body, principal);
+	}
+
+	@AtPlace('fixedAsset', 'see')
+	@Post(':id/dispose/preview')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'assetsDisposePreview', summary: 'What a disposal comes to, before it is posted' })
+	disposePreview(@Param('id') id: string, @Body(new ZodValidationPipe(AssetDisposal)) body: AssetDisposal) {
+		return this.assets.disposalPreview(id, body);
+	}
+
+	@AtPlace('fixedAsset', 'act')
+	@Post(':id/dispose/journalled')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'assetsDisposeJournalled',
+		summary: 'Name the hand journal that already holds a disposal',
+	})
+	disposeJournalled(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(AssetDisposalJournalled)) body: AssetDisposalJournalled,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.assets.disposalJournalled(id, body, principal);
+	}
+
+	@AtPlace('fixedAsset', 'act')
+	@Post(':id/dispose/undo')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'assetsDisposeUndo', summary: 'Undo a disposal and put the asset back in use' })
+	disposeUndo(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(AssetDisposalUndo)) body: AssetDisposalUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.assets.undoDisposal(id, body, principal);
+	}
+
+	@AtPlace('fixedAsset', 'act')
+	@Post(':id/correct')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'assetsCorrect',
+		summary: 'Move the cost of an asset entered by mistake to the right ledger',
+	})
+	correct(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(AssetCorrection)) body: AssetCorrection,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.assets.correct(id, body, principal);
 	}
 }

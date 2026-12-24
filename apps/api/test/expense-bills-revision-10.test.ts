@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import 'reflect-metadata';
 
 import { ExpenseBill as ExpenseBillSchema, type ExpenseBill, type ExpenseBillWrite } from '@saha-textile/contracts';
@@ -101,6 +102,10 @@ function build(
 	const assets = {
 		assetLedgerFor: vi.fn(async (kind: string) => `led_fa_${kind}`),
 		fromBill: vi.fn(async (input: { name: string }) => ({ id: `fa_${input.name}`, tag: 'FA-0007' })),
+		// The register's own answer for an asset with a month's depreciation on it.
+		cancelWithBill: vi.fn(async (_ids: readonly string[]) => {
+			throw new BadRequestException('expense_bill_asset_depreciated');
+		}),
 	};
 	const service = new ExpenseBillsService(
 		bills as never,
@@ -260,7 +265,7 @@ describe('H4: the supplier’s credit and debit notes', () => {
 		);
 	});
 
-	it('won’t cancel a bill a credit note was recorded on, or one whose equipment is in the register', async () => {
+	it('won’t cancel a bill a credit note was recorded on, or one whose equipment the register can’t let go', async () => {
 		const noted = bill({
 			creditNotes: [
 				{
@@ -287,7 +292,7 @@ describe('H4: the supplier’s credit and debit notes', () => {
 				'Wrong',
 				ca,
 			),
-		).rejects.toThrow('expense_bill_has_assets');
+		).rejects.toThrow('expense_bill_asset_depreciated');
 	});
 });
 

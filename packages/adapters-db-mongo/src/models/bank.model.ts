@@ -117,7 +117,14 @@ export const ReportDefinitionModel = reuse('ReportDefinition', ReportDefinitionS
 
 /** R1: fixed assets, one per tag. */
 const FixedAssetSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, tag: String },
+	{
+		_id: { type: String, required: true },
+		tag: String,
+		status: String,
+		method: String,
+		residualINR: Number,
+		version: Number,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.FixedAsset },
 );
 FixedAssetSchema.index({ tag: 1 }, { unique: true });

@@ -4,8 +4,12 @@ import type { TransactionContext } from './transaction-manager.port';
 
 /** Fixed assets (accounts brief R1–R4). */
 export interface FixedAssetRepository {
-	list(): Promise<FixedAsset[]>;
-	get(id: string): Promise<FixedAsset | null>;
+	/**
+	 * The register, by tag. An asset taken out of it (its bill cancelled, or entered by mistake) is left out unless
+	 * asked for: nothing that counts or depreciates assets reads one.
+	 */
+	list(options?: { cancelled?: boolean }): Promise<FixedAsset[]>;
+	get(id: string, context?: TransactionContext): Promise<FixedAsset | null>;
 	/** How many assets were ever added (the next tag is one more). */
 	count(): Promise<number>;
 	/** Refused with `fixed_asset_tag_taken` when another asset has the tag. */

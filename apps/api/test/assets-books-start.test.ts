@@ -74,6 +74,10 @@ const asset = (id: string, over: Partial<FixedAsset> = {}): FixedAsset => ({
 	disposalINR: null,
 	accumulatedPaise: 5_300_000,
 	depreciatedThrough: '2025-03',
+	charges: [],
+	disposal: null,
+	disposalRuns: 0,
+	cancellation: null,
 	assetLedgerId: 'led_computers',
 	acquisitionVoucherId: null,
 	createdBy: 'adm_acc',
@@ -104,7 +108,7 @@ function build(
 		balancesAtLocations: vi.fn(
 			async (_day: string, _principal: unknown, _only: readonly string[]) => options.balances ?? {},
 		),
-		addLedger: vi.fn(async () => ({ id: 'led_new' })),
+		ensureRoleLedger: vi.fn(async () => 'led_new'),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: `jv_${++posted}` })),
 	};
 	const company = {
@@ -201,7 +205,7 @@ describe('the ledger that holds an asset already in the books (F-06)', () => {
 			now,
 		);
 		expect(added.assetLedgerId).toBe('led_computers_printers');
-		expect(ledger.addLedger).not.toHaveBeenCalled();
+		expect(ledger.ensureRoleLedger).not.toHaveBeenCalled();
 	});
 
 	it('refuses a ledger outside Fixed assets, or one the chart hasn’t got', async () => {

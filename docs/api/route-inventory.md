@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1308 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1313 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1286,21 +1286,26 @@ The books: accounts, journals, periods, imports, year close, account templates a
 
 ## Admin accounts: fixed assets routes
 
-| Method   | Route                                        | Access                                    | Purpose                                                      |
-| -------- | -------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------ |
-| `GET`    | `/admin/accounts/assets/recurring`           | `accounts.index`                          | Rent and recurring entries                                   |
-| `POST`   | `/admin/accounts/assets/recurring`           | `accounts.edit`                           | Add a recurring entry                                        |
-| `PUT`    | `/admin/accounts/assets/recurring/:id`       | `accounts.edit`                           | Change a recurring entry                                     |
-| `DELETE` | `/admin/accounts/assets/recurring/:id`       | `accounts.edit`                           | Remove a recurring entry                                     |
-| `GET`    | `/admin/accounts/assets`                     | `accounts.index`                          | The fixed asset register                                     |
-| `GET`    | `/admin/accounts/assets/categories`          | `accounts.index` or `expense_bill.create` | Kinds of asset with their presets                            |
-| `GET`    | `/admin/accounts/assets/ledger-tie`          | `accounts.index`                          | The register against the ledgers under Fixed assets on a day |
-| `GET`    | `/admin/accounts/assets/depreciation/:month` | `accounts.index`                          | A month’s depreciation                                       |
-| `POST`   | `/admin/accounts/assets/depreciation/:month` | `accounts.post`                           | Post a month’s depreciation once                             |
-| `GET`    | `/admin/accounts/assets/:id`                 | `accounts.index`                          | A fixed asset                                                |
-| `POST`   | `/admin/accounts/assets`                     | `accounts.post`                           | Add a fixed asset                                            |
-| `PUT`    | `/admin/accounts/assets/:id`                 | `accounts.edit`                           | Change a fixed asset                                         |
-| `POST`   | `/admin/accounts/assets/:id/dispose`         | `accounts.post`                           | Dispose of a fixed asset                                     |
+| Method   | Route                                           | Access                                    | Purpose                                                                    |
+| -------- | ----------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/admin/accounts/assets/recurring`              | `accounts.index`                          | Rent and recurring entries                                                 |
+| `POST`   | `/admin/accounts/assets/recurring`              | `accounts.edit`                           | Add a recurring entry                                                      |
+| `PUT`    | `/admin/accounts/assets/recurring/:id`          | `accounts.edit`                           | Change a recurring entry                                                   |
+| `DELETE` | `/admin/accounts/assets/recurring/:id`          | `accounts.edit`                           | Remove a recurring entry                                                   |
+| `GET`    | `/admin/accounts/assets`                        | `accounts.index`                          | The fixed asset register                                                   |
+| `GET`    | `/admin/accounts/assets/categories`             | `accounts.index` or `expense_bill.create` | Kinds of asset with their presets                                          |
+| `GET`    | `/admin/accounts/assets/ledger-tie`             | `accounts.index`                          | The register against the ledgers under Fixed assets on a day               |
+| `GET`    | `/admin/accounts/assets/method-check`           | `accounts.index`                          | Written-down-value assets charged less than their method in earlier months |
+| `GET`    | `/admin/accounts/assets/depreciation/:month`    | `accounts.index`                          | A month’s depreciation                                                     |
+| `POST`   | `/admin/accounts/assets/depreciation/:month`    | `accounts.post`                           | Post a month’s depreciation once                                           |
+| `GET`    | `/admin/accounts/assets/:id`                    | `accounts.index`                          | A fixed asset                                                              |
+| `POST`   | `/admin/accounts/assets`                        | `accounts.post`                           | Add a fixed asset                                                          |
+| `PUT`    | `/admin/accounts/assets/:id`                    | `accounts.edit`                           | Change a fixed asset                                                       |
+| `POST`   | `/admin/accounts/assets/:id/dispose`            | `accounts.post`                           | Sell or scrap a fixed asset and post it to the books                       |
+| `POST`   | `/admin/accounts/assets/:id/dispose/preview`    | `accounts.post`                           | What a disposal comes to, before it is posted                              |
+| `POST`   | `/admin/accounts/assets/:id/dispose/journalled` | `accounts.post`                           | Name the hand journal that already holds a disposal                        |
+| `POST`   | `/admin/accounts/assets/:id/dispose/undo`       | `accounts.post`                           | Undo a disposal and put the asset back in use                              |
+| `POST`   | `/admin/accounts/assets/:id/correct`            | `accounts.post`                           | Move the cost of an asset entered by mistake to the right ledger           |
 
 ## Admin accounts: bills and invoices routes
 

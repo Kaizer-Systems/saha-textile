@@ -3,6 +3,7 @@ import type { DataMigration } from '@saha-textile/core-domain';
 import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
 import { takeBackChargesOfOrdersNotOnAccount } from '../migrations/account-hold-not-on-account';
 import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
+import { compareBooksStartWithImport } from '../migrations/books-start-with-import';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
@@ -65,11 +66,13 @@ import { keepOneOrderPerCheckout } from '../migrations/checkout-order-key';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
+import { giveFixedAssetLedgersTheirRoles } from '../migrations/fixed-asset-ledgers';
 import { listNumberSeriesThatRepeat } from '../migrations/number-series-that-repeat';
 import { keepOrderChildNumbersOnce } from '../migrations/order-child-number-keys';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
+import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
@@ -613,10 +616,31 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 		up: () => fillMsg91SmsTemplateIds(),
 	},
 	{
+		id: '0088-fixed-asset-ledgers',
+		description:
+			'Fixed assets (24 Dec 2026): the ledger of each kind of asset and Accumulated depreciation are found by a role, not by their name, so renaming one no longer makes the next depreciation run open a second. This step gives each ledger of that name under Fixed assets its role, beside any it plays; two active ledgers of one name are not guessed at but named for the accountant. It then lists, for a person to answer on the asset’s page, the assets marked disposed while a disposal posted nothing (post it now, or name the journal that holds it) and the written-down-value assets with no residual value (give one, or move the asset to straight line), which hold the month’s depreciation. Only a ledger’s roles are written: no name, voucher, amount, asset or month changes. Safe to run twice: a role some ledger plays is left alone, and the lists are read again',
+		half: 'expand',
+		up: () => giveFixedAssetLedgersTheirRoles(),
+	},
+	{
+		id: '0090-tds-deductions-tied-to-challans',
+		description:
+			'TDS (24 Dec 2026): the quarter’s 26Q names the challan that paid each deduction. A deduction was matched to a challan only at the moment one was recorded, so one entered after its challan, or left waiting when another was reversed, stayed with none though its tax was paid. The match is now worked out again with every challan and deduction of the month and section. This step works it out once for those already there, by the same rule: the oldest first, as far as the money paid reaches; a deduction that has its challan keeps it. Only that link is written: no deduction, challan, amount, voucher, month or return changes. Safe to run twice: a deduction that has its challan is left alone',
+		half: 'expand',
+		up: () => tieTdsDeductions(),
+	},
+	{
 		id: '0094-emails-approved-at-msg91',
 		description:
 			'Email templates (owner, 24 Dec 2026: "check once before approving"): the newsletter, the newsletter confirmation and the two offer emails (sale, new collection) are marked approved. Their MSG91 templates were checked that day: approved, in use, and the same text we registered. Until now their rows still said waiting for approval, and an offer or newsletter is sent only from an approved row. Only that status is written, on the email rows of Settings › Notifications: a disabled message, a row given another template and the offers’ SMS rows stay as they are, and nothing is sent by this step. Safe to run twice: a row that is no longer waiting is left alone',
 		half: 'expand',
 		up: () => approveEmailsMsg91Approved(),
+	},
+	{
+		id: '0096-books-start-with-import',
+		description:
+			'Books start day (24 Dec 2026): opening balances brought in from another program sit on the day before the books start. A company that brought them in with no start day set was given the first day of that month, a month early, and the right day could not be set afterwards. The day is worked out rightly now and can be moved. This step compares the day on Settings › Company with the start day typed on the import that stands, or with the day the books themselves give, and names one that differs for a person to correct there. It changes nothing: no day, voucher, return or month. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => compareBooksStartWithImport(),
 	},
 ];

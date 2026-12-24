@@ -12,13 +12,19 @@ const assetOf = (doc: AggregateDoc): FixedAsset => {
 
 /** The fixed asset register in MongoDB (`fixedAssets`). */
 export class MongoFixedAssetRepository implements FixedAssetRepository {
-	async list(): Promise<FixedAsset[]> {
-		const docs = await FixedAssetModel.find({}).sort({ tag: 1 }).lean<AggregateDoc[]>().exec();
+	async list(options: { cancelled?: boolean } = {}): Promise<FixedAsset[]> {
+		const docs = await FixedAssetModel.find(options.cancelled ? {} : { status: { $ne: 'cancelled' } })
+			.sort({ tag: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(assetOf);
 	}
 
-	async get(id: string): Promise<FixedAsset | null> {
-		const doc = await FixedAssetModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<FixedAsset | null> {
+		const doc = await FixedAssetModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? assetOf(doc) : null;
 	}
 

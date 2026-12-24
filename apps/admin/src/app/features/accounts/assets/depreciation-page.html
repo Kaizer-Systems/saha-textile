@@ -37,10 +37,28 @@
 	>
 		{{ 'assets_problem_asset_wdv_needs_residual' | transloco: { tag: r.needResidual.join(', ') } }}
 	</div>
+	} @if (r.needEarlier.length) {
+	<div
+		class="alert alert-warning py-2"
+		id="dep_need_earlier"
+	>
+		{{ 'assets_problem_asset_earlier_depreciation_needed' | transloco: { tag: r.needEarlier.join(', ') } }}
+	</div>
 	} @if (r.voucherId) {
-	<div class="alert alert-info py-2">
-		{{ 'assets_depreciation_done' | transloco }}
-		<a [routerLink]="['/accounts/vouchers', r.voucherId]">{{ 'view' | transloco }}</a>
+	<div class="alert alert-info d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+		<span>
+			{{ 'assets_depreciation_done' | transloco }}
+			<a [routerLink]="['/accounts/vouchers', r.voucherId]">{{ 'view' | transloco }}</a>
+		</span>
+		<button
+			*hasPermission="'accounts.post'"
+			type="button"
+			class="btn btn-sm btn-outline"
+			id="dep_undo"
+			(click)="undo()"
+		>
+			{{ 'assets_dep_undo' | transloco }}
+		</button>
 	</div>
 	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
@@ -112,4 +130,5 @@
 		</ul>
 	</div>
 	}
+	<app-first-month-policy />
 </app-page-wrapper>

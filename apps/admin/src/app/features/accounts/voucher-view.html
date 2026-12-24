@@ -23,7 +23,7 @@
 			} @if (v.reverseOn) {
 			<small class="text-muted d-block">{{ 'accounts_reverse_on' | transloco }} {{ v.reverseOn }}</small>
 			} @if (v.source && v.source.type !== 'bankLine') {
-			<small class="text-muted d-block">{{ v.source.number ?? v.source.type }}</small>
+			<small class="text-muted d-block">{{ v.source.number ?? sourceDocument()?.kind }}</small>
 			}
 		</div>
 		<div class="d-flex gap-2">
@@ -41,18 +41,26 @@
 			>
 				{{ 'accounts_edit_voucher' | transloco }}
 			</a>
+			} @if (canPost() && (!v.postedByDocument || v.booksEve) && !v.reversedById && !v.reversalOfId) {
 			<button
 				type="button"
 				class="btn btn-outline"
 				id="voucher_reverse_open"
-				(click)="reversing.set(true)"
+				(click)="startReversal()"
 			>
 				{{ 'accounts_reverse' | transloco }}
 			</button>
 			}
 		</div>
 	</div>
-	@if (v.postedByDocument) {
+	@if (eve(); as e) {
+	<div
+		class="alert alert-warning"
+		id="voucher_older_than_books"
+	>
+		{{ 'accounts_older_than_books' | transloco: { eve: day(e) } }}
+	</div>
+	} @if (v.postedByDocument && !v.booksEve) {
 	<div
 		class="alert alert-light border"
 		id="voucher_through_document"
@@ -74,6 +82,13 @@
 			id="voucher_never_undone"
 		>
 			{{ 'accounts_doc_next_' + v.source.type | transloco }}
+		</small>
+		} @else if (v.source && undoNamed.includes(v.source.type)) {
+		<small
+			class="d-block mt-1"
+			id="voucher_undo_named"
+		>
+			{{ 'accounts_doc_how_' + v.source.type | transloco }}
 		</small>
 		} @else if (v.undoWay === 'owed') {
 		<small

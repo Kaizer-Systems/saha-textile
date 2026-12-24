@@ -11,6 +11,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -295,6 +296,14 @@ function setup(list: string, options: { fails?: boolean; permissions?: string[] 
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ActivatedRoute, useValue: { data: of({ list }) } },
 			{ provide: AccountsListsGateway, useValue: gateway },
+			{
+				provide: LedgerGateway,
+				useValue: {
+					vouchersBeforeBooks: vi.fn(() =>
+						of({ items: [], total: 0, page: 1, pageSize: 25, booksStartOn: null }),
+					),
+				},
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([{ id: 'loc_gar', name: 'Gariahat' }])) } },
 			{

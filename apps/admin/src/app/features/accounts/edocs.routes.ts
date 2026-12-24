@@ -64,6 +64,11 @@ export default [
 		data: { tab: 'drafts', ...asks('accounts.post') },
 		loadComponent: () => import('./vouchers-list').then((m) => m.VouchersListPage),
 	},
+	// V-14: the entries dated before the books start (before `vouchers/:id`).
+	{
+		path: 'vouchers/before-books',
+		loadComponent: () => import('./vouchers-before-books').then((m) => m.VouchersBeforeBooksPage),
+	},
 	{
 		path: 'vouchers/drafts/:draftId',
 		data: asks('accounts.post'),
@@ -136,6 +141,11 @@ export default [
 	{ path: 'assets', loadComponent: () => import('./assets/assets-register').then((m) => m.AssetsRegisterPage) },
 	{
 		path: 'assets/depreciation',
+		loadComponent: () => import('./assets/depreciation-page').then((m) => m.DepreciationPage),
+	},
+	// The month a depreciation voucher was posted for.
+	{
+		path: 'assets/depreciation/:month',
 		loadComponent: () => import('./assets/depreciation-page').then((m) => m.DepreciationPage),
 	},
 	{ path: 'recurring', loadComponent: () => import('./assets/recurring-page').then((m) => m.RecurringPage) },

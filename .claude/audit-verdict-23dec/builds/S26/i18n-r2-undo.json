@@ -1,0 +1,38 @@
+{
+	"app": "admin",
+	"after": "undo_problem_fixed_asset_changed",
+	"en": {
+		"undo_problem_fixed_asset_cancelled": "This asset is already out of the register.",
+		"undo_problem_depreciation_not_posted": "No depreciation is posted for {{month}}.",
+		"undo_problem_depreciation_undo_latest_first": "Undo {{month}} first: the latest month goes first.",
+		"undo_problem_depreciation_undo_before_books": "That month is before the books start. Reverse its entry on Accounts › Vouchers › Before the books.",
+		"undo_problem_depreciation_undo_month_locked": "{{month}} is closed or locked for this part of the books, so its depreciation stays. Ask the Administrator to open the month first.",
+		"undo_problem_depreciation_undo_asset_gone": "{{tag}} was sold, scrapped or corrected after this month was posted, and that entry counts this month too. Undo the sale or scrapping on the asset's page first.",
+		"undo_problem_depreciation_undo_unknown": "The register can't say exactly what this month charged on {{tag}}, so nothing was changed. Ask your CA for a journal of the difference.",
+		"undo_problem_asset_purchase_by_document": "This asset came with {{reference}}. Undo it on that document's page.",
+		"undo_problem_asset_purchase_in_books": "Its purchase wasn't posted from this register, so there is nothing here to undo. If it is no asset, use 'Entered as an asset by mistake'.",
+		"undo_problem_asset_purchase_sold": "This asset was sold. Undo the sale first.",
+		"undo_problem_asset_purchase_scrapped": "This asset was scrapped. Undo that first.",
+		"undo_problem_asset_purchase_depreciated": "Depreciation is posted on it, last for {{month}}. Undo those months on the Depreciation page first.",
+		"undo_problem_asset_purchase_before_books": "It was bought before the books start. Reverse its entry on Accounts › Vouchers › Before the books; the asset stays.",
+		"undo_problem_asset_purchase_bank_matched": "A bank statement line is matched to its payment, so the money did move. Unmatch the line in Bank reconciliation first.",
+		"undo_problem_asset_purchase_cash_closed": "It was paid in cash on a day whose cash sheet is closed. Put the correction in today's cash sheet."
+	},
+	"bn": {
+		"undo_problem_fixed_asset_cancelled": "এই সম্পদ আগেই রেজিস্টার থেকে বেরিয়ে গেছে।",
+		"undo_problem_depreciation_not_posted": "{{month}}-এর কোনো অবচয় পোস্ট নেই।",
+		"undo_problem_depreciation_undo_latest_first": "আগে {{month}} বাতিল করুন: সবচেয়ে শেষের মাস আগে।",
+		"undo_problem_depreciation_undo_before_books": "ওই মাস খাতা শুরুর আগে। Accounts › Vouchers › খাতা শুরুর আগের তালিকা থেকে এন্ট্রিটা উল্টে দিন।",
+		"undo_problem_depreciation_undo_month_locked": "{{month}} এই খাতার জন্য বন্ধ বা লক করা, তাই এর অবচয় যেমন আছে থাকবে। আগে Administrator-কে মাসটা খুলতে বলুন।",
+		"undo_problem_depreciation_undo_asset_gone": "এই মাস পোস্ট হওয়ার পরে {{tag}} বিক্রি, বাতিল বা সংশোধন হয়েছে, আর সেই এন্ট্রিতে এই মাসও ধরা আছে। আগে সম্পদের পেজে বিক্রি বা বাতিলটা ফেরান।",
+		"undo_problem_depreciation_undo_unknown": "এই মাসে {{tag}}-এ ঠিক কত ধরা হয়েছিল রেজিস্টার তা বলতে পারছে না, তাই কিছু বদলানো হয়নি। তফাতটার জার্নালের জন্য CA-কে বলুন।",
+		"undo_problem_asset_purchase_by_document": "এই সম্পদ এসেছে {{reference}} থেকে। ওই ডকুমেন্টের পেজে গিয়ে বাতিল করুন।",
+		"undo_problem_asset_purchase_in_books": "এর কেনার এন্ট্রি এই রেজিস্টার থেকে পোস্ট হয়নি, তাই এখানে বাতিল করার কিছু নেই। এটা সম্পদ না হলে 'ভুল করে সম্পদ বলে লেখা' ব্যবহার করুন।",
+		"undo_problem_asset_purchase_sold": "এই সম্পদ বিক্রি হয়ে গেছে। আগে বিক্রিটা ফেরান।",
+		"undo_problem_asset_purchase_scrapped": "এই সম্পদ বাতিল (স্ক্র্যাপ) করা হয়েছে। আগে সেটা ফেরান।",
+		"undo_problem_asset_purchase_depreciated": "এতে অবচয় পোস্ট করা আছে, শেষ মাস {{month}}। আগে অবচয় পেজে ওই মাসগুলো বাতিল করুন।",
+		"undo_problem_asset_purchase_before_books": "এটা খাতা শুরুর আগে কেনা। Accounts › Vouchers › খাতা শুরুর আগের তালিকা থেকে এন্ট্রিটা উল্টে দিন; সম্পদটা থাকবে।",
+		"undo_problem_asset_purchase_bank_matched": "ব্যাঙ্ক স্টেটমেন্টের একটা লাইন এর পেমেন্টের সঙ্গে মেলানো, মানে টাকাটা সত্যিই গেছে। আগে ব্যাঙ্ক মেলানোর পেজে লাইনটা আলাদা করুন।",
+		"undo_problem_asset_purchase_cash_closed": "ক্যাশে দাম দেওয়া হয়েছে এমন দিনে যার ক্যাশ শিট বন্ধ। আজকের ক্যাশ শিটে সংশোধনটা লিখুন।"
+	}
+}

@@ -1,0 +1,14 @@
+{
+	"app": "admin",
+	"after": "accounts_tab_drafts",
+	"en": {
+		"accounts_tab_before_books": "Before the books",
+		"accounts_before_books_sub": "Entries dated before {{day}}, the day the books start, that still stand. The opening balances hold what came before, so each of these may be counted twice. Open one to reverse it.",
+		"accounts_before_books_none": "No entry is dated before the books start."
+	},
+	"bn": {
+		"accounts_tab_before_books": "খাতা শুরুর আগের",
+		"accounts_before_books_sub": "{{day}} খাতা শুরুর দিন; তার আগের তারিখের যেসব এন্ট্রি এখনও রয়ে গেছে। ওপেনিং ব্যালান্সে আগের সবকিছু ধরা থাকে, তাই এগুলো দু'বার ধরা হয়ে থাকতে পারে। উল্টে দিতে একটা খুলুন।",
+		"accounts_before_books_none": "খাতা শুরুর আগের তারিখের কোনো এন্ট্রি নেই।"
+	}
+}

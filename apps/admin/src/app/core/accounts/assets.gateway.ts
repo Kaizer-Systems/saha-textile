@@ -11,9 +11,12 @@ import type {
 	AssetDisposalInput,
 	AssetDisposalJournalled,
 	AssetDisposalUndo,
+	AssetLedgerTie,
 	AssetMethodCheck,
+	AssetPurchaseUndo,
 	AssetSaleNoteWriteInput,
 	DepreciationRun,
+	DepreciationUndo,
 	FixedAsset,
 	FixedAssetEdit,
 	FixedAssetWriteInput,
@@ -29,6 +32,7 @@ export const ASSET_KEYS = {
 	one: (id: string) => ['assets', 'one', id] as const,
 	run: (month: string) => ['assets', 'depreciation', month] as const,
 	methodCheck: ['assets', 'method-check'] as const,
+	tie: (on: string) => ['assets', 'tie', on] as const,
 	disposal: (id: string, write: string) => ['assets', 'disposal', id, write] as const,
 	recurring: ['assets', 'recurring'] as const,
 };
@@ -97,6 +101,16 @@ export class AssetsGateway {
 		return this.http.get<AssetMethodCheck>(this.api('/method-check'));
 	}
 
+	/** The register against the ledgers under Fixed assets, as at a day. */
+	ledgerTie(on: string): Observable<AssetLedgerTie> {
+		return this.http.get<AssetLedgerTie>(this.api('/ledger-tie'), { ...QUIET, params: { on } });
+	}
+
+	/** The purchase posted for an asset turned round; the asset leaves the register. */
+	undoPurchase(id: string, write: AssetPurchaseUndo): Observable<FixedAsset> {
+		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/purchase/undo`), write, QUIET);
+	}
+
 	recurring(): Observable<RecurringEntry[]> {
 		return this.http.get<RecurringEntry[]>(this.api('/recurring'));
 	}
@@ -119,5 +133,10 @@ export class AssetsGateway {
 
 	post(month: string): Observable<DepreciationRun> {
 		return this.http.post<DepreciationRun>(this.api(`/depreciation/${month}`), {});
+	}
+
+	/** The latest month posted taken back, in the books and on each asset; the month then stands ready to post again. */
+	undoMonth(month: string, write: DepreciationUndo): Observable<DepreciationRun> {
+		return this.http.post<DepreciationRun>(this.api(`/depreciation/${month}/undo`), write, QUIET);
 	}
 }

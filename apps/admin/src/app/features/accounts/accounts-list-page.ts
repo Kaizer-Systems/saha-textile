@@ -20,6 +20,7 @@ import { Table } from '@shared/ui/table/table';
 
 import { LIST_COLUMNS, listCell, viewLink, type ListKind } from './accounts-list-columns';
 import { accountsHint, accountsRange } from './accounts-period';
+import { BeforeBooksTab } from './before-books-tab';
 
 import type { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import type { AccountsListQuery, AccountsListRow, AccountsListTab } from '@saha-textile/contracts';
@@ -134,7 +135,7 @@ export const CSV_HEAD = [
  */
 @Component({
 	selector: 'app-accounts-list-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, Table, ExportMenu],
+	imports: [BeforeBooksTab, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, Table, ExportMenu],
 	templateUrl: './accounts-list-page.html',
 })
 export class AccountsListPage {

@@ -302,6 +302,11 @@ describe('an entry a document posted (E3)', () => {
 		expect(documentLink({ type: 'creditNoteRefund', id: 'cn_1' })).toEqual(['/accounts/credit-notes', 'cn_1']);
 		// A supplier payment opens from its purchase entry, whose id the voucher doesn't carry.
 		expect(documentLink({ type: 'supplierPayment', id: 'sp_1' })).toBeNull();
+		expect(documentLink({ type: 'depreciation', id: '2026-10' })).toEqual([
+			'/accounts/assets/depreciation',
+			'2026-10',
+		]);
+		expect(documentLink({ type: 'fixedAsset', id: 'fa_1' })).toEqual(['/accounts/assets', 'fa_1']);
 	});
 
 	it('links a document with a page of its own but no number by its kind, and names kinds inside a sentence', async () => {
@@ -325,6 +330,55 @@ describe('an entry a document posted (E3)', () => {
 		const { page, notifier } = await opened({ reverse });
 		await page.reverse();
 		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_posted_by_document');
+	});
+});
+
+describe('an entry of the asset register, or older than the books (V-14)', () => {
+	const run = {
+		...VOUCHER,
+		source: { type: 'depreciation', id: '2026-02', number: null },
+		postedByDocument: true,
+		undoWay: 'undo',
+	};
+
+	it('names the asset register’s own undo, and offers no Reverse', async () => {
+		const { fixture } = await opened({ voucher: { ...run, booksEve: null } });
+		expect(el(fixture, '#voucher_undo_named')?.textContent?.trim()).toBe('accounts_doc_how_depreciation');
+		expect(el(fixture, 'a#voucher_open_document')?.getAttribute('href')).toBe(
+			'/accounts/assets/depreciation/2026-02',
+		);
+		expect(el(fixture, '#voucher_reverse_open')).toBeNull();
+		expect(text(fixture)).toContain('accounts_doc_depreciation');
+	});
+
+	it('reverses one dated before the books start on their eve, its assets read again', async () => {
+		const { fixture, page, calls, invalidate } = await opened({ voucher: { ...run, booksEve: '2026-03-31' } });
+		expect(el(fixture, '#voucher_older_than_books')).not.toBeNull();
+		expect(el(fixture, '#voucher_through_document')).toBeNull();
+		expect(el(fixture, '#voucher_edit')).toBeNull();
+		el<HTMLButtonElement>(fixture, '#voucher_reverse_open')?.click();
+		expect(page.reverseDate()).toBe('2026-03-31');
+		page.reason.set('The opening balances hold it');
+		await page.reverse();
+		expect(calls.reverse).toHaveBeenCalledWith('jv_1', expect.objectContaining({ date: '2026-03-31' }));
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] });
+	});
+
+	it('takes the first open day when the books’ eve is shut, and says when there is none', async () => {
+		const shut = (params: Record<string, string>) => ({
+			error: { error: { message: 'books_eve_shut', issues: [{ code: 'books_eve_shut', params }] } },
+		});
+		const reverse = vi
+			.fn()
+			.mockReturnValueOnce(throwError(() => shut({ eve: '2026-03-31', bookOn: '2026-11-01' })))
+			.mockReturnValueOnce(throwError(() => shut({ eve: '2026-03-31' })));
+		const { page, notifier } = await opened({ voucher: { ...run, booksEve: '2026-03-31' }, reverse });
+		page.startReversal();
+		await page.reverse();
+		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_books_eve_shut');
+		expect(page.reverseDate()).toBe('2026-11-01');
+		await page.reverse();
+		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_books_eve_shut_all');
 	});
 });
 

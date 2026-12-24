@@ -30,6 +30,7 @@ import type {
 	VoucherPage,
 	VoucherReverse,
 	VoucherTaxRate,
+	VouchersBeforeBooks,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -43,6 +44,7 @@ export const LEDGER_KEYS = {
 	history: (id: string) => ['accounts', 'voucher', id, 'history'] as const,
 	taxRate: (id: string, date: string) => ['accounts', 'voucher', id, 'tax-rate', date] as const,
 	drafts: ['accounts', 'drafts'] as const,
+	beforeBooks: (page: number) => ['accounts', 'before-books', page] as const,
 	draft: (id: string) => ['accounts', 'draft', id] as const,
 	periods: ['accounts', 'periods'] as const,
 	checks: (month: string) => ['accounts', 'periods', 'checks', month] as const,
@@ -91,6 +93,10 @@ export class LedgerGateway {
 	}
 	voucher(id: string): Observable<VoucherDetail> {
 		return this.http.get<VoucherDetail>(this.api(`/vouchers/${encodeURIComponent(id)}`));
+	}
+	/** V-14: the entries dated before the books start that still stand, and the day the books start. */
+	vouchersBeforeBooks(page: number): Observable<VouchersBeforeBooks> {
+		return this.http.get<VouchersBeforeBooks>(this.api('/vouchers/before-books'), { ...QUIET, params: { page } });
 	}
 	drafts(): Observable<VoucherDraft[]> {
 		return this.http.get<VoucherDraft[]>(this.api('/vouchers/drafts'));

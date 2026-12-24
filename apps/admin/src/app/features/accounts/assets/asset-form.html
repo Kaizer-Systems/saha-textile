@@ -294,7 +294,60 @@
 						<option [value]="l.id">{{ l.name }}</option>
 						}
 					</select>
-					} }
+					} } @if (asksCostLedger()) {
+					<label
+						class="form-label-title mt-3"
+						for="asset_cost_ledger"
+					>
+						{{ 'assets_cost_ledger' | transloco }}
+					</label>
+					<select2
+						class="custom-select d-block"
+						id="asset_cost_ledger"
+						[data]="costLedgers()"
+						[value]="costLedgerId()"
+						[placeholder]="'assets_cost_ledger_pick' | transloco"
+						noResultMessage="{{ 'no_data_found' | transloco }}"
+						(update)="pickCostLedger($event)"
+					/>
+					<small class="text-muted d-block">{{ 'assets_cost_ledger_help' | transloco }}</small>
+					} @if (handover(); as h) {
+					<label
+						class="form-label-title mt-3"
+						for="asset_earlier"
+					>
+						{{ 'assets_earlier' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="asset_earlier"
+						type="number"
+						min="0"
+						[disabled]="earlierUsed()"
+						[ngModel]="earlier()"
+						(ngModelChange)="setEarlier($event)"
+					/>
+					<small class="text-muted d-block">
+						{{ 'assets_earlier_help' | transloco: h }} {{ 'assets_earlier_zero' | transloco }}
+					</small>
+					} @if (asset.data(); as a) { @if (a.acquisitionVoucherId) {
+					<p class="small mt-3 mb-2">
+						{{ 'assets_purchase_here' | transloco }}
+						<a [routerLink]="['/accounts/vouchers', a.acquisitionVoucherId]">{{ 'view' | transloco }}</a>
+					</p>
+					@if (a.status === 'active') {
+					<button
+						*hasPermission="'accounts.post'"
+						type="button"
+						class="btn btn-sm btn-outline"
+						id="asset_undo_purchase"
+						[disabled]="busy()"
+						(click)="undoPurchase(a)"
+					>
+						{{ 'assets_purchase_undo' | transloco }}
+					</button>
+					} } }
 					<p class="small text-muted mt-3 mb-0">
 						{{ 'assets_schedule_line' | transloco: { amount: money(monthly(cost(), residual(),
 						lifeMonths())) } }}

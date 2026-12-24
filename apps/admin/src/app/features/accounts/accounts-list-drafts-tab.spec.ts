@@ -8,6 +8,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -17,7 +18,10 @@ import { Table } from '@shared/ui/table/table';
 
 import { AccountsListPage } from './accounts-list-page';
 
-/** The voucher lists' Drafts tab: it opens Accounts › Vouchers › Drafts, for someone who may post. */
+/**
+ * The voucher lists' Drafts tab: it opens Accounts › Vouchers › Drafts, for someone who may post. And the tab of the
+ * entries dated before the books start, there only while one stands (V-14).
+ */
 
 const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
 	for (let i = 0; i < 6; i++) {
@@ -27,7 +31,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 
-async function opened(list: string, permissions: string[]) {
+async function opened(list: string, permissions: string[], older = 0) {
 	const page = { items: [], total: 0, counts: {}, totals: {} };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -46,6 +50,14 @@ async function opened(list: string, permissions: string[]) {
 			{
 				provide: AccountsListsGateway,
 				useValue: { list: vi.fn(() => of(page)), dayBook: vi.fn(() => of(page)) },
+			},
+			{
+				provide: LedgerGateway,
+				useValue: {
+					vouchersBeforeBooks: vi.fn(() =>
+						of({ items: [], total: older, page: 1, pageSize: 25, booksStartOn: '2026-04-01' }),
+					),
+				},
 			},
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
@@ -80,5 +92,23 @@ describe('the Drafts tab on the voucher lists', () => {
 				'#al_tab_drafts',
 			),
 		).toBeNull();
+	});
+});
+
+describe('the tab of the entries older than the books', () => {
+	const tab = (fixture: { nativeElement: HTMLElement }) =>
+		fixture.nativeElement.querySelector('#vouchers_tab_before_books') as HTMLAnchorElement | null;
+
+	it('shows how many still stand, and is out of the way when none does', async () => {
+		const some = tab(await opened('journal', ['accounts.index'], 4));
+		expect([some?.getAttribute('href'), some?.querySelector('.badge')?.textContent?.trim()]).toEqual([
+			'/accounts/vouchers/before-books',
+			'4',
+		]);
+		expect(some?.parentElement?.classList.contains('d-none')).toBe(false);
+		expect(tab(await opened('journal', ['accounts.index']))?.parentElement?.classList.contains('d-none')).toBe(
+			true,
+		);
+		expect(tab(await opened('taxInvoices', ['accounts.index'], 4))).toBeNull();
 	});
 });

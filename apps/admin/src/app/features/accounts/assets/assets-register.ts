@@ -10,6 +10,8 @@ import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { RegisterTie } from './register-tie';
+
 import type { FixedAsset } from '@saha-textile/contracts';
 
 /** An asset's book value now (paise). */
@@ -21,11 +23,11 @@ type AssetChip = FixedAsset['status'];
 
 /**
  * Fixed assets (accounts brief R1): the register with cost, depreciation taken and book value: in use, disposed of, and
- * (once there is one) taken out of it.
+ * (once there is one) taken out of it. `RegisterTie` under it sets the register beside the books.
  */
 @Component({
 	selector: 'app-assets-register',
-	imports: [PageWrapper, TranslocoModule, RouterLink],
+	imports: [PageWrapper, RegisterTie, TranslocoModule, RouterLink],
 	templateUrl: './assets-register.html',
 })
 export class AssetsRegisterPage {

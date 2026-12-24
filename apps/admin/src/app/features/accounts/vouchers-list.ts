@@ -16,6 +16,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { VOUCHER_TABS } from './accounts-list-page';
+import { BeforeBooksTab } from './before-books-tab';
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
 
@@ -26,7 +27,7 @@ const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString()
 /** Accounts › Vouchers (accounts brief A, Q3, Q4): every voucher in a period, by kind, with a search. */
 @Component({
 	selector: 'app-vouchers-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, RouterLink, ShortDatePipe],
+	imports: [BeforeBooksTab, PageWrapper, TranslocoModule, FormsModule, PeriodPicker, RouterLink, ShortDatePipe],
 	templateUrl: './vouchers-list.html',
 })
 export class VouchersListPage {

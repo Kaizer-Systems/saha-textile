@@ -6,6 +6,8 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET } from '../purchasing/purchasing.gateway';
 
 import type {
+	AssetFirstMonthChoice,
+	AssetFirstMonthWrite,
 	BooksStartState,
 	CompanyProfile,
 	CompanyProfileWrite,
@@ -46,6 +48,10 @@ export class CompanyGateway {
 	}
 	confirmBooksStart(booksStartOn: string, expectedUpdatedAt: string | null): Observable<BooksStartState> {
 		return this.http.put<BooksStartState>(this.api('/books-start'), { booksStartOn, expectedUpdatedAt }, QUIET);
+	}
+	/** How an asset's first month of use is depreciated, for the assets put to use from a day on. */
+	saveAssetFirstMonth(write: AssetFirstMonthWrite): Observable<AssetFirstMonthChoice[]> {
+		return this.http.put<AssetFirstMonthChoice[]>(this.api('/asset-first-month'), write, QUIET);
 	}
 	registrations(): Observable<GstRegistration[]> {
 		return this.http.get<GstRegistration[]>(this.api('/registrations'));

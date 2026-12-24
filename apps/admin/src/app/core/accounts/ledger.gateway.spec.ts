@@ -27,6 +27,7 @@ describe('the ledger gateway', () => {
 			LEDGER_KEYS.statement('led_1'),
 			LEDGER_KEYS.voucher('jv_1'),
 			LEDGER_KEYS.draft('dr_1'),
+			LEDGER_KEYS.beforeBooks(2),
 			LEDGER_KEYS.checks('2026-10'),
 		]).toEqual([
 			['accounts', 'balances', '2026-11-25'],
@@ -34,6 +35,7 @@ describe('the ledger gateway', () => {
 			['accounts', 'statement', 'led_1'],
 			['accounts', 'voucher', 'jv_1'],
 			['accounts', 'draft', 'dr_1'],
+			['accounts', 'before-books', 2],
 			['accounts', 'periods', 'checks', '2026-10'],
 		]);
 	});
@@ -81,6 +83,7 @@ describe('the ledger gateway', () => {
 			],
 			[() => gateway.voucher('jv/1'), 'GET', '/vouchers/jv%2F1', null, false],
 			[() => gateway.drafts(), 'GET', '/vouchers/drafts', null, false],
+			[() => gateway.vouchersBeforeBooks(2), 'GET', '/vouchers/before-books?page=2', null, true],
 			[() => gateway.draft('dr/1'), 'GET', '/vouchers/drafts/dr%2F1', null, false],
 			[() => gateway.saveDraft('dr/1', body), 'PUT', '/vouchers/drafts/dr%2F1', body, true],
 			[() => gateway.saveDraft(null, body), 'POST', '/vouchers/drafts', body, true],

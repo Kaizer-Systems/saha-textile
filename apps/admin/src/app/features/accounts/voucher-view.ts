@@ -7,9 +7,11 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { ASSET_KEYS } from '@core/accounts/assets.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { apiIssueParams, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -54,7 +56,13 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	payroll: { page: '/payroll/runs', byId: false },
 	payrollPay: { page: '/payroll/runs', byId: false },
 	bonus: { page: '/payroll/runs', byId: false },
+	// A month's depreciation opens its month; an asset's purchase, sale, scrapping or correction opens the asset.
+	depreciation: { page: '/accounts/assets/depreciation', byId: true },
+	fixedAsset: { page: '/accounts/assets', byId: true },
 };
+
+/** Documents with more than one undo on their page, which the page names (`accounts_doc_how_<type>`). */
+const UNDO_NAMED: readonly string[] = ['depreciation', 'fixedAsset'];
 
 /**
  * A document's name inside a sentence ("the refund voucher does"): its first letter small, unless the name starts with
@@ -77,7 +85,8 @@ export function documentLink(source: { type: string; id: string } | null): strin
  * One voucher with its lines (accounts brief Q3, Q5). Edit (E1) opens the same lines and saves the next version
  * under the same number; Reverse posts the opposite entry on a chosen date with a reason (super admin; the API
  * refuses anyone else). E3: an entry a document posted is changed through that document, so the page hides its Edit
- * and Reverse, says why and links to the document. D5: the History beneath tells every step, with who, when and
+ * and Reverse, says why and links to the document. V-14: an entry dated before the books start is reversed here on their
+ * eve, its register following, whatever posted it. D5: the History beneath tells every step, with who, when and
  * exactly what changed. On a phone the lines are cards, as drawn.
  */
 @Component({
@@ -101,6 +110,7 @@ export class VoucherViewPage {
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	private readonly key = `rev-${crypto.randomUUID()}`;
+	readonly undoNamed = UNDO_NAMED;
 	readonly rupees = rupees;
 
 	readonly voucher = injectQuery(() => ({
@@ -149,6 +159,30 @@ export class VoucherViewPage {
 	readonly ledgerName = (id: string) => this.chart.data()?.ledgers.find((l) => l.id === id)?.name ?? id;
 	readonly locationName = (id: string) => this.locations.data()?.find((l) => l.id === id)?.name ?? id;
 
+	/** V-14: the day before the books start, for an entry older than them that still stands. */
+	readonly eve = computed(() => this.voucher.data()?.booksEve ?? null);
+	day(date: string): string {
+		return shortDate(date);
+	}
+
+	/** Opens the reversal: on the books' eve for an entry older than the books, today for any other. */
+	startReversal(): void {
+		this.reverseDate.set(this.eve() ?? today());
+		this.reversing.set(true);
+	}
+
+	/** The books' eve is shut: said with the first open day, which the date box then holds. */
+	private eveShut(error: unknown): string {
+		const { eve, bookOn } = apiIssueParams(error);
+		if (!bookOn)
+			return this.transloco.translate('accounts_refused_books_eve_shut_all', { eve: shortDate(String(eve)) });
+		this.reverseDate.set(String(bookOn));
+		return this.transloco.translate('accounts_refused_books_eve_shut', {
+			eve: shortDate(String(eve)),
+			date: shortDate(String(bookOn)),
+		});
+	}
+
 	async reverse(): Promise<void> {
 		this.busy.set(true);
 		try {
@@ -159,22 +193,28 @@ export class VoucherViewPage {
 					idempotencyKey: this.key,
 				}),
 			);
-			await this.queryClient.invalidateQueries({ queryKey: ['accounts'] });
+			await Promise.all([
+				this.queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+				// An older depreciation or purchase takes its assets with it.
+				...(this.eve() ? [this.queryClient.invalidateQueries({ queryKey: ASSET_KEYS.all })] : []),
+			]);
 			this.notifier.showSuccess(this.transloco.translate('accounts_reversed_as', { number: reversal.number }));
 			this.reversing.set(false);
 			await this.router.navigate(['/accounts/vouchers', reversal.id]);
 		} catch (error) {
 			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
 			this.notifier.showError(
-				this.transloco.translate(
-					code === 'reverse_super_admin_only'
-						? 'accounts_reverse_super_admin'
-						: code === 'voucher_posted_by_document'
-							? 'accounts_refused_posted_by_document'
-							: code.startsWith('voucher_problem:')
-								? `accounts_problem_${code.split(':')[1]}`
-								: 'accounts_post_failed',
-				),
+				code === 'books_eve_shut'
+					? this.eveShut(error)
+					: this.transloco.translate(
+							code === 'reverse_super_admin_only'
+								? 'accounts_reverse_super_admin'
+								: code === 'voucher_posted_by_document'
+									? 'accounts_refused_posted_by_document'
+									: code.startsWith('voucher_problem:')
+										? `accounts_problem_${code.split(':')[1]}`
+										: 'accounts_post_failed',
+						),
 			);
 		} finally {
 			this.busy.set(false);

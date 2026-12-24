@@ -108,7 +108,8 @@ describe('Msg91NotificationAdapter', () => {
 	it('dispatches email tool and records sent + usage', async () => {
 		const fetchImpl = vi.fn(
 			async () =>
-				new Response(JSON.stringify({ type: 'success', request_id: 'req_abc' }), {
+				// MSG91's email answer, as its Send Email reference documents it: the queued message's id in data.unique_id.
+				new Response(JSON.stringify({ data: { unique_id: 'req_abc' }, status: 'success', hasError: false }), {
 					status: 200,
 					headers: { 'content-type': 'application/json' },
 				}),
@@ -186,6 +187,8 @@ describe('Msg91NotificationAdapter', () => {
 
 		expect(result.status).toBe('sent');
 		expect(result.providerMessageId).toBe('req_abc');
+		// Kept on the outbox row, where the delivery report finds the message.
+		expect(outbox.entries.get('outbox_test_2')?.['providerMessageId']).toBe('req_abc');
 		expect(usage).toBe(1);
 		expect(fetchImpl).toHaveBeenCalledOnce();
 		const calls = fetchImpl.mock.calls as unknown as Array<[unknown, RequestInit]>;

@@ -68,7 +68,22 @@ export async function sendSmsFlowViaMsg91(
 	if (config.senderId) {
 		body['sender'] = config.senderId;
 	}
-	return client.postJson('https://control.msg91.com/api/v5/flow', body);
+	return client.postJson('https://control.msg91.com/api/v5/flow', body, flowMessageId);
+}
+
+/**
+ * The message's id in a successful Flow answer, kept on the outbox row so the SMS delivery report can find it. MSG91's
+ * Send SMS reference (send-sms.openapi.yml) answers 200 with `{ "message": "5e1e93cad6fc054d8e759a5b", "type":
+ * "success" }`: `message` is read only when `type` is `success`, and kept only when the whole value is 24 hexadecimal
+ * characters, so the sentence another answer carries in `message` is never kept as an id. Anything else keeps no id
+ * (null). That this is the message's id, and which delivery-report field carries it back, is listed with the other
+ * facts to confirm in `MSG91_DELIVERY_REPORT_FORMAT`.
+ */
+export function flowMessageId(answer: unknown): string | null {
+	if (!answer || typeof answer !== 'object') return null;
+	const { type, message } = answer as Record<string, unknown>;
+	if (type !== 'success' || typeof message !== 'string') return null;
+	return /^[0-9a-f]{24}$/i.test(message) ? message : null;
 }
 
 /** A whole web address, the kind of value MSG91 shortens: a link to one of our pages. */

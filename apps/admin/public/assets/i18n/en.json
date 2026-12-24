@@ -4836,7 +4836,7 @@
 	"category_hsn_help": "Products in this category take this HSN; a product may override it. The CA gives the codes.",
 	"category_returnable_help": "Default for products here; a product may override it. Not returnable: made-to-measure, altered, innerwear and petticoats.",
 	"category_hsn_note": "Changing the HSN here asks whether the products that use the category's HSN take the new one. Products with their own HSN are listed and left alone.",
-	"category_hsn_no_rate": "No GST rate is known today for HSN {{hsn}}. {{products}} products take it from this category, {{live}} of them live: their tax invoice can’t be made until the code is put right.",
+	"category_hsn_no_rate": "No GST rate is known today for HSN {{hsn}}. Products that take it from this category: {{products}}, of them live: {{live}}. Their tax invoice can’t be made until the code is put right.",
 	"category_hsn_no_rate_none": "No GST rate is known today for HSN {{hsn}}. A product that takes it from this category can’t go live.",
 	"category_hsn_title": "Also update the products?",
 	"category_hsn_body": "{{count}} products use this category's HSN ({{from}}). Give them {{to}} as well?",

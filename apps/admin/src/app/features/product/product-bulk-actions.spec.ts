@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
@@ -46,6 +47,12 @@ const make = (popupAnswer: unknown = undefined) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
 			{ provide: Router, useValue: router },
 			{ provide: ProductService, useValue: service },
 			{ provide: NotificationService, useValue: toasts },

@@ -9,6 +9,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { BlogService } from '@data-access/services/blog.service';
 import { CategoryService } from '@data-access/services/category.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -73,6 +74,12 @@ function render(options: Options = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
 			{ provide: CategoryService, useValue: service },
 			{ provide: BlogService, useValue: blogs },
 			{ provide: ShippingGateway, useValue: shipping },

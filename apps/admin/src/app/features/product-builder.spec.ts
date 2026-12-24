@@ -15,6 +15,7 @@ import { OPTION_LOOKS } from '@core/catalog/option-looks';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
 import { LocalizedFields } from '@core/i18n/localized-fields';
 import { MediaGateway } from '@core/media/media.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
 import { BlogService } from '@data-access/services/blog.service';
@@ -82,7 +83,17 @@ const both = { en: 'Red', bn: 'লাল' };
 
 const mount = <T>(type: Type<T>, providers: unknown[], inputs: Record<string, unknown> = {}) => {
 	TestBed.resetTestingModule();
-	TestBed.configureTestingModule({ providers: providers as never[] });
+	TestBed.configureTestingModule({
+		providers: [
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
+			...(providers as never[]),
+		],
+	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(type);
 	for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
@@ -831,6 +842,11 @@ describe('FormProduct builder', () => {
 		page.openGap({ field: 'value:color:red', locale: null });
 		expect(page.fields.locale()).toBe('bn');
 		expect(select).toHaveBeenLastCalledWith('inventory');
+		// A missing HSN and a code with no GST rate open the HSN box; a variant's own code opens its row.
+		const opened = (field: string) => (page.openGap({ field, locale: null }), select.mock.lastCall?.[0]);
+		expect(opened('hsn')).toBe('setup');
+		expect(opened('hsn_rate:7007:(BAN-1)')).toBe('setup');
+		expect(opened('hsn_rate_variant:7007:(BAN-1-RED)')).toBe('inventory');
 	});
 
 	it('knows the saved axes and image sizes of a product', () => {
@@ -887,7 +903,7 @@ describe('FormCategory', () => {
 		};
 		const blogs = { getTerms: () => of([blogRow]), saveTerm: vi.fn(saveBlog) };
 		const router = { navigateByUrl: vi.fn() };
-		const toasts = { showSuccess: vi.fn(), showError: vi.fn() };
+		const toasts = { showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() };
 		const client = { invalidateQueries: vi.fn() };
 		const page = mount(
 			FormCategory,
@@ -955,6 +971,25 @@ describe('FormCategory', () => {
 		page.submit();
 		expect(service.saveCategory).toHaveBeenCalledTimes(2);
 		open.mockRestore();
+	});
+
+	it('saves a code with no GST rate, and warns with the products that take it from the category', () => {
+		const saved = (products: number, live: number) => () =>
+			of({ id: 'cat_1', hsnWithoutRate: { hsn: '7007', products, live } }) as never;
+		const some = render(undefined, {}, saved(3, 2));
+		some.page.form.patchValue({ name: 'Slips', slug: 'slips', hsn_code: '7007' });
+		some.page.submit();
+		expect(some.toasts.showSuccess).toHaveBeenCalledWith('saved');
+		expect(some.toasts.showWarning).toHaveBeenCalledWith('category_hsn_no_rate');
+		const none = render(undefined, {}, saved(0, 0));
+		none.page.form.patchValue({ name: 'Slips', slug: 'slips', hsn_code: '7007' });
+		none.page.submit();
+		expect(none.toasts.showWarning).toHaveBeenCalledWith('category_hsn_no_rate_none');
+		const rated = render();
+		rated.page.form.patchValue({ name: 'Silk', slug: 'silk', hsn_code: '5007' });
+		rated.page.submit();
+		expect(rated.toasts.showSuccess).toHaveBeenCalledWith('saved');
+		expect(rated.toasts.showWarning).not.toHaveBeenCalled();
 	});
 
 	it('switches to the language of a to-do line', () => {

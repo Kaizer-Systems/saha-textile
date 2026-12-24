@@ -12,7 +12,8 @@ import { placeRefusalKey } from '@shared/util/place-refusal';
 /**
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
  * rules (a price changed without Change prices; a product put live, taken off the shop or hidden without its
- * permission) and its check that a live product can still be invoiced (a code with no GST rate, or none). The place guard's refusals are found by `placeRefusalKey`.
+ * permission) and its check that a live product can still be invoiced (a code with no GST rate, or none). The place
+ * guard's refusals are found by `placeRefusalKey`.
  */
 const CODED_WORDS: Readonly<Record<string, string>> = {
 	product_price_not_allowed: 'prod_problem_product_price_not_allowed',

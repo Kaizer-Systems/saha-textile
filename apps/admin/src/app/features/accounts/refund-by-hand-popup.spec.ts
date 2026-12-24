@@ -7,12 +7,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { RefundByHandPopup } from './refund-by-hand-popup';
 
 /** Pay by bank transfer for a refused refund (accounts brief C2), promoted for Cancel and refund (B7-RF3). */
-function setup(fail: string | null = null) {
+function setup(fail: string | null = null, permissions = ['refund.action']) {
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
 	const notifier = { showError: vi.fn() };
 	const byHand = vi.fn(() =>
@@ -32,6 +33,7 @@ function setup(fail: string | null = null) {
 			{ provide: RefundVouchersGateway, useValue: { byHand } },
 			{ provide: LedgerGateway, useValue: { chart } },
 			{ provide: NotificationService, useValue: notifier },
+			{ provide: AuthStore, useValue: { permissions: () => permissions } },
 		],
 	});
 	const fixture = TestBed.createComponent(RefundByHandPopup);
@@ -49,6 +51,19 @@ describe('Pay by bank transfer (C2, B7-RF3)', () => {
 		expect(given.chart).not.toHaveBeenCalled();
 		given.fixture.detectChanges();
 		expect((given.fixture.nativeElement as HTMLElement).querySelectorAll('option')).toHaveLength(2);
+	});
+
+	it('says why there is no account to pay from, without asking the server for someone who may not read them', async () => {
+		const looker = setup(null, ['order.index']);
+		expect(await looker.popup.start('rf_18')).toEqual([]);
+		expect(looker.chart).not.toHaveBeenCalled();
+		looker.fixture.detectChanges();
+		const el = looker.fixture.nativeElement as HTMLElement;
+		expect([el.textContent?.includes('rf_ledgers_not_allowed'), el.querySelector('select')]).toEqual([true, null]);
+		const down = setup();
+		down.chart.mockReturnValueOnce(throwError(() => new Error('down')));
+		await down.popup.start('rf_18');
+		expect(down.popup.noLedgers()).toBe('failed');
 	});
 
 	it('pays it from the ledger with the UTR typed and closes with the voucher', async () => {

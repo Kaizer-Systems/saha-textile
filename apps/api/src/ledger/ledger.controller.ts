@@ -38,10 +38,11 @@ export class LedgerController {
 	@NotPlaceBound('the chart of accounts is one for the whole company; it holds names, not figures')
 	@Get('chart')
 	@Header('Cache-Control', 'no-store')
-	// The books' own pages read it whole. The pay forms of payroll (runs, advances, statutory returns) and the Pay
-	// pop-up of an expense bill list the banks and the cash they pay from: See payroll or Record payments made to
-	// suppliers opens it too, and those people are answered with the cash, bank and overdraft ledgers only.
-	@RequirePermissions(['accounts.index', 'payroll.index', 'purchase.payment'])
+	// The books' own pages read it whole. The pay forms of payroll (runs, advances, statutory returns), the Pay pop-up
+	// of an expense bill and the pop-ups that give a buyer's money back list the banks and the cash they pay from: See
+	// payroll, Record payments made to suppliers or Give money back opens it too, and those people are answered with
+	// the cash, bank and overdraft ledgers only.
+	@RequirePermissions(['accounts.index', 'payroll.index', 'purchase.payment', 'refund.action'])
 	@ApiOperation({ operationId: 'chartOfAccounts', summary: 'Groups and ledgers, made for the kind of business' })
 	chart(@Principal() principal?: AuthenticatedPrincipal) {
 		return seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart();

@@ -12,6 +12,7 @@ import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period
 
 import { rupees } from './ledger-helpers';
 
+import type { NoLedgers } from './cash-bank-ledgers';
 import type { CreditNote, CreditNoteRefundUndoChecks, Ledger } from '@saha-textile/contracts';
 
 /** Today in India, `YYYY-MM-DD`. */
@@ -54,6 +55,8 @@ export class RefundUndoPopup {
 	/** The refund's own ledger ("from HDFC current") and the cash and bank ledgers money can come back into. */
 	readonly fromName = signal('');
 	readonly ledgers = signal<readonly Ledger[]>([]);
+	/** Why there is no account for the money to come back into, once they were read. */
+	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly how = signal<'never_left' | 'came_back'>('never_left');
 	readonly cameOn = signal(istToday());
 	readonly into = signal<string | null>(null);
@@ -103,10 +106,17 @@ export class RefundUndoPopup {
 	 * Into opens on the ledger the refund was paid from, as drawn (the bank account, or cash when it went in cash). When
 	 * that ledger is not known it opens empty, to be picked: never quietly on the first ledger in the list.
 	 */
-	start(note: CreditNote, fromName: string, ledgers: readonly Ledger[], fromId: string | null = null): Promise<void> {
+	start(
+		note: CreditNote,
+		fromName: string,
+		ledgers: readonly Ledger[],
+		fromId: string | null = null,
+		noLedgers: NoLedgers | null = null,
+	): Promise<void> {
 		this.note.set(note);
 		this.fromName.set(fromName);
 		this.ledgers.set(ledgers);
+		this.noLedgers.set(noLedgers);
 		this.into.set(ledgers.find((l) => l.id === fromId)?.id ?? null);
 		return this.check();
 	}

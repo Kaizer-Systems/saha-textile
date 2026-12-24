@@ -13,9 +13,10 @@ import { refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, rupees } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
 
 import type { AdminOrderDetail, Ledger, MoneyLeftRefundWrite } from '@saha-textile/contracts';
@@ -43,6 +44,7 @@ export class OrderGiveBack {
 	readonly modal = inject(NgbActiveModal);
 	private readonly http = inject(HttpClient);
 	private readonly ledgerGateway = inject(LedgerGateway);
+	private readonly auth = inject(AuthStore);
 	private readonly orders = inject(OrdersGateway);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifier = inject(NotificationService);
@@ -53,6 +55,8 @@ export class OrderGiveBack {
 	readonly rowChoices = signal<Readonly<Record<string, RefundRowChoice>>>({});
 	readonly cashLedgers = signal<Ledger[]>([]);
 	readonly bankLedgers = signal<Ledger[]>([]);
+	/** Why a way back has no account to pay from, once they were read. */
+	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly saving = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly rupees = rupees;
@@ -103,10 +107,10 @@ export class OrderGiveBack {
 		// The rows take the pressed way before the first paint; the ledgers for a bank transfer follow (OA-20).
 		this.detail.set(detail);
 		this.seed();
-		const chart = await firstValueFrom(this.ledgerGateway.chart()).catch(() => undefined);
-		const bank = bankLedgers(chart);
+		const { cash, bank, why } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
 		this.bankLedgers.set(bank);
-		this.cashLedgers.set(cashAndBankLedgers(chart).filter((l) => !bank.includes(l)));
+		this.cashLedgers.set(cash);
+		this.noLedgers.set(why);
 	}
 
 	/**

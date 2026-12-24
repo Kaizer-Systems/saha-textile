@@ -32,7 +32,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
-import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
 import { SetOffChoice } from '../../accounts/set-off-choice';
@@ -198,6 +198,8 @@ export class OrderStatusPopup {
 	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
 	readonly cashLedgers = signal<Ledger[]>([]);
 	readonly bankLedgers = signal<Ledger[]>([]);
+	/** Why a way back has no account to pay from, once they were read. */
+	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly today = indiaToday();
@@ -859,10 +861,10 @@ export class OrderStatusPopup {
 
 	/** The ledgers money paid back by hand leaves from, read once when the popup has rupee money to give back. */
 	private async readLedgers(): Promise<void> {
-		const chart = await firstValueFrom(this.ledgerGateway.chart()).catch(() => undefined);
-		const bank = bankLedgers(chart);
+		const { cash, bank, why } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
 		this.bankLedgers.set(bank);
-		this.cashLedgers.set(cashAndBankLedgers(chart).filter((l) => !bank.includes(l)));
+		this.cashLedgers.set(cash);
+		this.noLedgers.set(why);
 	}
 
 	readonly cancelReasons: ReadonlyArray<NonNullable<StatusChangeWrite['cancel']>['reason']> = [

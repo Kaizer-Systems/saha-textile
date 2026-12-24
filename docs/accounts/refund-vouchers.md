@@ -260,6 +260,8 @@ A business account that buys on account can have a refund set off against what i
 
 Every route that sends money back asks `refund.action` (Give money back). Cancelling also asks `order.cancel`; giving back held money asks only that the person can see the order. A voucher, its log and its PDF open with either the books (`accounts.index`) or the orders (`order.index`), so the person who made a refund from the order page can read its voucher.
 
+Every pop-up that gives money back by hand (Cancel and refund, Cancel pieces, Give back held money, a credit note's Refund now, Pay by bank transfer) lists the accounts it is paid from through one reader, `readPayingLedgers`. `refund.action` is enough to read them: someone without `accounts.index` is given the cash, bank and overdraft ledgers alone ([the chart](./general-ledger.md#api)). Where a way has no account to pay from, the pop-up says why in place of an empty list: the person may not read them, the read failed, or the books have none of that kind. A counter exchange pays from the till and a gift card's refund goes back through its own voucher, so neither lists accounts.
+
 Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_way_missing`, `refund_payment_not_by_gateway`, `refund_card_machine_not_card`, `refund_upi_not_upi`, `refund_upi_needs_bank`, `refund_cash_needs_cash_ledger`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
 
 ## Collection

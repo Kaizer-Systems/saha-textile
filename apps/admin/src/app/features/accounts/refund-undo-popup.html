@@ -157,6 +157,9 @@
 			>
 				{{ 'cn_undo_into' | transloco }}
 			</label>
+			@if (noLedgers() && !ledgers().length) {
+			<small class="help-text d-block">{{ 'rf_ledgers_' + noLedgers() | transloco }}</small>
+			} @else {
 			<select
 				class="form-select"
 				id="cn_undo_into"
@@ -167,6 +170,7 @@
 				<option [ngValue]="l.id">{{ l.name }}</option>
 				}
 			</select>
+			}
 		</div>
 		<div class="col-md-4">
 			<label

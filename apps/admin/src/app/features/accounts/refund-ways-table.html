@@ -144,7 +144,9 @@
 	let-how="how"
 	let-layout="layout"
 >
-	@let c = choiceOf(row); @switch (asks(how)) { @case ('ledger') {
+	@let c = choiceOf(row); @switch (asks(how)) { @case ('ledger') { @if (noLedgers() && !ledgersFor(how).length) {
+	<div class="alert alert-warning mt-1 mb-1 py-2">{{ 'rf_ledgers_' + noLedgers() | transloco }}</div>
+	} @else {
 	<div class="row g-2 mt-1">
 		<div class="col-6">
 			<label
@@ -180,7 +182,7 @@
 			/>
 		</div>
 	</div>
-	} @case ('reference') {
+	} } @case ('reference') {
 	<div class="row g-2 mt-1">
 		<div class="col-6">
 			<label

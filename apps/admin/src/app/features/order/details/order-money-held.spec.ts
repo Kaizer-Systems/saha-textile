@@ -213,6 +213,7 @@ describe('the "Give back" pop-up', () => {
 				{ provide: HttpClient, useValue: http },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: LedgerGateway, useValue: { chart: vi.fn(chartOf) } },
+				{ provide: AuthStore, useValue: { permissions: signal(['order.index', 'refund.action']) } },
 				{ provide: OrdersGateway, useValue: { detail: vi.fn(fresh) } },
 				{ provide: NotificationService, useValue: notifier },
 				{ provide: TranslocoService, useValue: { translate: t } },

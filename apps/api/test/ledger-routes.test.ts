@@ -86,10 +86,10 @@ describe('Accounts routes', () => {
 	it('give the whole chart to someone who sees the books, and the paying ledgers alone to anyone else', async () => {
 		const { calls, service } = recording();
 		const routes = new LedgerController(service);
-		for (const permissions of [['accounts.index'], ['payroll.index'], ['purchase.payment']])
+		for (const permissions of [['accounts.index'], ['payroll.index'], ['purchase.payment'], ['refund.action']])
 			await routes.chart({ userId: 'adm_1', permissions } as never);
 		await routes.chart();
-		expect(calls.map(([name]) => name)).toEqual(['chart', 'payingChart', 'payingChart', 'payingChart']);
+		expect(calls.map(([name]) => name)).toEqual(['chart', 'payingChart', 'payingChart', 'payingChart', 'payingChart']);
 	});
 
 	it('pass document locks to the ledger', async () => {

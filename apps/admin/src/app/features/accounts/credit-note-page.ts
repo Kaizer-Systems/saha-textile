@@ -27,7 +27,7 @@ import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
+import { bankLedgers, cashAndBankLedgers, mayReadPayingLedgers, type NoLedgers } from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -129,7 +129,8 @@ export class CreditNotePage {
 	readonly refundVoucher = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.voucher(this.refundVoucherId()),
 		queryFn: () => firstValueFrom(this.ledgers.voucher(this.refundVoucherId())),
-		enabled: !!this.refundVoucherId(),
+		// A voucher is read with See the books; without it the refund reads with no link to its entry.
+		enabled: !!this.refundVoucherId() && this.auth.permissions().includes('accounts.index'),
 	}));
 	/** The cash or bank ledger the refund's entry paid from; none when it went another way. */
 	private readonly refundFromLedger = computed(() => {
@@ -260,8 +261,17 @@ export class CreditNotePage {
 		queryKey: LEDGER_KEYS.chart,
 		queryFn: () => firstValueFrom(this.ledgers.chart()),
 		// B7-ED5: a paid refund names its ledger, and one due again names where the money came back.
-		enabled: this.canRefund() || this.note.data()?.refund?.status === 'paid' || !!this.note.data()?.refund?.undone,
+		// The page also opens with See orders: a person who may not read the accounts is not refused, and reads the
+		// refund without its ledger's name.
+		enabled:
+			mayReadPayingLedgers(this.auth.permissions()) &&
+			(this.canRefund() || this.note.data()?.refund?.status === 'paid' || !!this.note.data()?.refund?.undone),
 	}));
+	/** What to say where a way back has no account to pay from; null while they are being read. */
+	readonly noLedgers = computed<NoLedgers | null>(() => {
+		if (!mayReadPayingLedgers(this.auth.permissions())) return 'not_allowed';
+		return this.chart.isError() ? 'failed' : this.chart.data() ? 'none' : null;
+	});
 	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
 	readonly bankLedgers = computed(() => bankLedgers(this.chart.data()));
 	readonly cashLedgers = computed(() =>
@@ -473,6 +483,7 @@ export class CreditNotePage {
 			this.refundFrom(),
 			cashAndBankLedgers(this.chart.data()),
 			this.refundFromLedger()?.id ?? null,
+			this.noLedgers(),
 		);
 		const saved = (await popup.result.catch(() => null)) as CreditNote | null;
 		if (!saved) return;

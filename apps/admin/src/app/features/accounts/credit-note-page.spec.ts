@@ -244,7 +244,7 @@ function setup(
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: signal(options.permissions ?? ['refund.action']),
+					permissions: signal(options.permissions ?? ['accounts.index', 'refund.action']),
 					user: signal({ id: 'adm_1' }),
 				},
 			},

@@ -28,15 +28,17 @@ Some purchases put the GST on the buyer: shop rent from a landlord without GST r
 
 The "What" choices are the [accounts template](./accounts-templates.md) `RS-RCM`, a tax rule set. Each entry has its name, SAC, rate, the role of the expense ledger it posts to, the kinds of company it applies to, and the dates it applies from and to. The form offers the entries in force on the day the supply was received for the company's kind, from the version of `RS-RCM` the company has installed (the newest, on first use).
 
-| Entry                                    | SAC    | Rate | Supplier        | Expense role             | Applies to                          | From        |
-| ---------------------------------------- | ------ | ---- | --------------- | ------------------------ | ----------------------------------- | ----------- |
-| Rent of the shop (commercial property)   | 997212 | 18%  | without a GSTIN | `rent`                   | every kind                          | 10 Oct 2024 |
-| Rent of a house or flat for the business | 997211 | 18%  | any             | `rent`                   | every kind                          | 18 Jul 2022 |
-| Goods transport agency                   | 996511 | 5%   | any             | `freight_inward`         | every kind                          | 1 Jul 2017  |
-| Advocate's fees                          | 998212 | 18%  | any             | `legal_fees`             | every kind                          | 1 Jul 2017  |
-| Security services by a non-company       | 998525 | 18%  | any             | `security_services`      | every kind                          | 1 Jan 2019  |
-| Sponsorship                              | 998397 | 18%  | any             | `advertising`            | partnership firm, LLP, companies    | 1 Jul 2017  |
-| A director's services to the company     | 999799 | 18%  | any             | `directors_remuneration` | private limited, one person company | 1 Jul 2017  |
+| Entry                                    | SAC    | Rate | Supplier        | Expense role                             | Applies to                          | From        |
+| ---------------------------------------- | ------ | ---- | --------------- | ---------------------------------------- | ----------------------------------- | ----------- |
+| Rent of the shop (commercial property)   | 997212 | 18%  | without a GSTIN | `rent`                                   | every kind                          | 10 Oct 2024 |
+| Rent of a house or flat for the business | 997211 | 18%  | any             | `rent`                                   | every kind                          | 18 Jul 2022 |
+| Goods transport agency                   | 996511 | 5%   | any             | `freight_inward`, also `courier_charges` | every kind                          | 1 Jul 2017  |
+| Advocate's fees                          | 998212 | 18%  | any             | `legal_fees`                             | every kind                          | 1 Jul 2017  |
+| Security services by a non-company       | 998525 | 18%  | any             | `security_services`                      | every kind                          | 1 Jan 2019  |
+| Sponsorship                              | 998397 | 18%  | any             | `advertising`                            | partnership firm, LLP, companies    | 1 Jul 2017  |
+| A director's services to the company     | 999799 | 18%  | any             | `directors_remuneration`                 | private limited, one person company | 1 Jul 2017  |
+
+An entry can name more ledgers its service is booked to (`alsoRoles`): a transporter's bill is asked about on Courier charges as on Freight inward, on an expense bill and in petty cash. A line with a service code is matched by that code alone, and a line on which the supplier charged GST is never asked about, so a courier company's bill with its GST asks nothing. A self-invoice posts to the entry's first role. In the editor (Settings › Accounts templates › the rule set) the roles are typed with commas, the first one first.
 
 Besides these, an entry's `reverseCharge` says:
 

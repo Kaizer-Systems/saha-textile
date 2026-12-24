@@ -13,6 +13,7 @@ import type {
 import { ROLE_REGISTRY, missingRoles, rolesOf } from '../ledger/roles';
 import { istDay } from '../purchasing/fiscal-year';
 import { reportProblems } from './report-rules';
+import { expenseRolesOf } from './reverse-charge-rules';
 import { kindEffects } from '../company/company-rules';
 import { entriesInForce, overlappingKeys, sameThing } from './rule-lookup';
 
@@ -237,7 +238,7 @@ export function ruleSetProblems(
 	for (const kind of kindsOf(template)) {
 		const roles = new Set(
 			content.entries.flatMap((entry) =>
-				entry.expenseRole && (entry.kinds === null || entry.kinds.includes(kind)) ? [entry.expenseRole] : [],
+				entry.kinds === null || entry.kinds.includes(kind) ? expenseRolesOf(entry) : [],
 			),
 		);
 		if (!roles.size) continue;
@@ -324,6 +325,7 @@ export function ruleSetChanges(before: TaxRuleSetContent | null, after: TaxRuleS
 			entry.code,
 			entry.ratePercent,
 			entry.expenseRole,
+			entry.alsoRoles ?? null,
 			entry.kinds,
 			entry.from,
 			entry.to,

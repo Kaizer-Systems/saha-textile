@@ -49,6 +49,7 @@ import {
 import {
 	billLeft,
 	entryTestedOn,
+	ledgersOfRule,
 	rcmChoiceOf,
 	reverseChargeCovers,
 	reverseChargeFallsOn,
@@ -338,8 +339,8 @@ export class ExpenseBillsService {
 		return hits.flatMap(({ entry, ref }) => {
 			const choice = rcmChoiceOf(entry, { code: ref.setCode, version: ref.version });
 			if (!choice || !reverseChargeFallsOn(entry, buyer) || !reverseChargeCovers(choice, gstin)) return [];
-			const { key, name, code, ratePercent, expenseRole } = choice;
-			const plays = chart.ledgers.filter((l) => l.active && rolesOf(l).includes(expenseRole));
+			const { key, name, code, ratePercent } = choice;
+			const plays = ledgersOfRule(entry, chart.ledgers).filter((l) => l.active);
 			return [{ key, name, code, ratePercent, ledgerIds: plays.map((l) => l.id), choice }];
 		});
 	}

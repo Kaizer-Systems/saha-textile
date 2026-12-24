@@ -2,17 +2,21 @@ import type { ExpenseBillLine, TaxRuleEntry } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { reverseChargeTaxDay, selfInvoiceProblems } from '../src/invoicing/self-invoice-rules';
+import { defaultChart } from '../src/ledger/chart';
 import {
 	advanceDaysOf,
 	expenseBillPosting,
 	expenseBillTotals,
 	reverseChargePosting,
+	reverseChargeRulesFor,
 	reverseChargeUnanswered,
 	underReverseCharge,
 	type ExpensePostingLine,
 } from '../src/ledger/expense-bills';
 import { GST_RETURN_RULES } from '../src/templates/law-packs';
 import {
+	expenseRolesOf,
+	ledgersOfRule,
 	rcmChoiceOf,
 	reverseChargeCovers,
 	reverseChargeFallsOn,
@@ -113,6 +117,59 @@ describe('the money of a registered supplier’s bill under reverse charge', () 
 		expect(-on(tax, 'rcm_payable')).toBe(payable);
 		expect(on([...booked, ...tax], billed.expenseLedgerId)).toBe(expense);
 		expect(on([...booked, ...tax], 'input_cgst') + on([...booked, ...tax], 'input_igst')).toBe(0);
+	});
+});
+
+/*
+ * R5-12: a rule names every ledger its service is booked to, so a transporter's bill on Courier charges is asked about as
+ * on Freight inward. The ledgers are those of a new company's books.
+ */
+describe('the ledgers a rule’s service is booked to', () => {
+	const chart = defaultChart('proprietorship').ledgers.map((ledger) => ({
+		...ledger,
+		id: `led_${ledger.systemKey}`,
+		roles: [],
+	}));
+	const books = [...chart, { id: 'led_freight', systemKey: 'freight_inward', name: 'Freight inward', roles: [] }];
+	const rules = (gstin: string | null) =>
+		entriesInForce(LIST, DAY).flatMap((entry) => {
+			const choice = rcmChoiceOf(entry, { code: 'RS-RCM', version: 3 });
+			return choice && reverseChargeCovers(choice, gstin)
+				? [{ ...choice, ledgerIds: ledgersOfRule(entry, books).map((ledger) => ledger.id) }]
+				: [];
+		});
+	const COURIER = { expenseLedgerId: 'led_courier_charges', what: 'Lorry, Surat to Kolkata' };
+
+	it.each([
+		// [what, line, asked of a registered supplier, asked of one with no GSTIN]
+		['on Freight inward', {}, ['goods_transport'], ['goods_transport']],
+		['on Courier charges, no code', COURIER, ['goods_transport'], ['goods_transport']],
+		[
+			'on Courier charges, transport’s own code',
+			{ ...COURIER, sac: '9965' },
+			['goods_transport'],
+			['goods_transport'],
+		],
+		['on Courier charges, a courier’s code', { ...COURIER, sac: '996812' }, [], []],
+		['a courier who charged GST', { ...COURIER, gstRatePct: 18 }, [], []],
+		['on Bank charges', { expenseLedgerId: 'led_bank_charges' }, [], []],
+	] as const)('%s', (_what, over, registered, unregistered) => {
+		for (const [gstin, asked] of [
+			[GSTIN, registered],
+			[null, unregistered],
+		] as const) {
+			const open = reverseChargeUnanswered([line(over)], rules(gstin));
+			expect(!!open).toBe(asked.length > 0);
+			if (open) expect(reverseChargeRulesFor(open, rules(gstin)).map((rule) => rule.key)).toEqual(asked);
+		}
+	});
+
+	it('is one ledger each for the other entries, and none for an entry with no role', () => {
+		const entry = (key: string) => LIST.find((each) => each.key === key) as TaxRuleEntry;
+		expect(expenseRolesOf(entry('goods_transport'))).toEqual(['freight_inward', 'courier_charges']);
+		expect(expenseRolesOf(entry('advocate_fees'))).toEqual(['legal_fees']);
+		expect(expenseRolesOf({ expenseRole: null })).toEqual([]);
+		expect(ledgersOfRule({ expenseRole: null }, books)).toEqual([]);
 	});
 });
 

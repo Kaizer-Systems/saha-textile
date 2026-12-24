@@ -174,6 +174,7 @@ function figures(entry: TaxRuleEntry): string {
 		entry.code,
 		entry.ratePercent,
 		entry.expenseRole,
+		entry.alsoRoles ?? null,
 		entry.limitINR,
 		entry.limitPer,
 		entry.due,

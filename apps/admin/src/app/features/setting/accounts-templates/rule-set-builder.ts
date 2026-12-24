@@ -200,10 +200,19 @@ export class RuleSetBuilderPage {
 		this.patch(key, { limitINR: value === '' || value === null ? null : Math.max(0, Number(value)) });
 	}
 
-	/** An expense role typed as a key ("legal_fees"); anything else clears it. */
+	/** An entry's expense roles as they are typed: the one it posts to, then the others that are asked about. */
+	rolesText(entry: TaxRuleEntry): string {
+		return [entry.expenseRole, ...(entry.alsoRoles ?? [])].filter(Boolean).join(', ');
+	}
+
+	/**
+	 * The expense roles typed as keys ("freight_inward, courier_charges"): the first is the one a self-invoice posts to, and
+	 * a bill's line on any of them is asked about. What isn't a key is left out; none clears them.
+	 */
 	role(key: string, text: string): void {
-		const role = text.trim();
-		this.patch(key, { expenseRole: ROLE.test(role) ? role : null });
+		const roles = [...new Set(text.split(',').map((part) => part.trim()))].filter((role) => ROLE.test(role));
+		const [expenseRole = null, ...alsoRoles] = roles;
+		this.patch(key, { expenseRole, alsoRoles: alsoRoles.length ? alsoRoles : undefined });
 	}
 
 	/** "All kinds", or each kind ticked on its own (starting from every kind when "All" is unticked). */

@@ -11,6 +11,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { PLAYS_NO_ROLE, rolesOf, withRole } from '../ledger/roles';
+import { expenseRolesOf } from './reverse-charge-rules';
 import { chartChanges, ruleSetChanges } from './rules';
 
 import type { ReportBooks } from './report-rules';
@@ -70,7 +71,7 @@ export function keptChanges(content: TemplateContent, books: ReportBooks, chart:
 			for (const role of rolesOf({ systemKey: ledger.key, roles: ledger.roles })) roleKept(ledger.name, role);
 	}
 	if (content.kind === 'taxRules')
-		for (const entry of content.entries) if (entry.expenseRole) roleKept(entry.name, entry.expenseRole);
+		for (const entry of content.entries) for (const role of expenseRolesOf(entry)) roleKept(entry.name, role);
 	return kept;
 }
 

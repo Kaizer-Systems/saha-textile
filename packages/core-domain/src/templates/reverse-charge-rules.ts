@@ -1,4 +1,6 @@
-import type { GstTaxpayerKind, RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
+import type { GstTaxpayerKind, Ledger, RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
+
+import { rolesOf } from '../ledger/roles';
 
 /**
  * RS-RCM read for one buyer (audit A-03): whether an entry of the reverse-charge list makes a registered buyer of a kind
@@ -11,6 +13,20 @@ export function reverseChargeFallsOn(
 	buyer: GstTaxpayerKind | null,
 ): boolean {
 	return buyer !== null && !entry.reverseCharge?.exceptBuyers.includes(buyer);
+}
+
+/** The roles an entry's service is booked to: the one it posts to first, then the others it names (R5-12). */
+export function expenseRolesOf(entry: Pick<TaxRuleEntry, 'expenseRole' | 'alsoRoles'>): string[] {
+	return [entry.expenseRole, ...(entry.alsoRoles ?? [])].filter((role): role is string => !!role);
+}
+
+/** The ledgers of the books an entry's service is booked to: those playing any of its roles. */
+export function ledgersOfRule<T extends Pick<Ledger, 'systemKey' | 'roles'>>(
+	entry: Pick<TaxRuleEntry, 'expenseRole' | 'alsoRoles'>,
+	ledgers: readonly T[],
+): T[] {
+	const roles = expenseRolesOf(entry);
+	return ledgers.filter((ledger) => rolesOf(ledger).some((role) => roles.includes(role)));
 }
 
 /**

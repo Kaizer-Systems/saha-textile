@@ -101,7 +101,7 @@
 							<td>{{ e.code }}</td>
 							<td>{{ e.ratePercent }}%</td>
 							} @if (list() === 'reverseCharge') {
-							<td>{{ e.expenseRole ?? '—' }}</td>
+							<td>{{ rolesText(e) || '—' }}</td>
 							} @else {
 							<td class="text-nowrap">{{ limitText(e) }}</td>
 							} }
@@ -333,13 +333,13 @@
 							class="form-label-title"
 							for="rs_role"
 						>
-							{{ 'rs_expense_role' | transloco }}
+							{{ 'rs_expense_roles_typed' | transloco }}
 						</label>
 						<input
 							class="form-control"
 							id="rs_role"
 							[disabled]="!canEdit()"
-							[ngModel]="e.expenseRole ?? ''"
+							[ngModel]="rolesText(e)"
 							(change)="role(e.key, $any($event.target).value)"
 						/>
 					</div>

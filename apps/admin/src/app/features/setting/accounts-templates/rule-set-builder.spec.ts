@@ -160,8 +160,13 @@ describe('the rule set builder (AT5)', () => {
 		expect(page.selected()).toBe('security');
 		page.role('security', ' security_services ');
 		expect(page.entry()?.expenseRole).toBe('security_services');
+		// Several, by commas: the first is posted to, a bill's line on any of them is asked about.
+		page.role('security', 'security_services, courier_charges, Not A Role,security_services');
+		expect(page.entry()).toMatchObject({ expenseRole: 'security_services', alsoRoles: ['courier_charges'] });
+		expect(page.rolesText(page.entry() as TaxRuleEntry)).toBe('security_services, courier_charges');
 		page.role('security', 'Not A Role');
-		expect(page.entry()?.expenseRole).toBeNull();
+		expect(page.entry()).toMatchObject({ expenseRole: null, alsoRoles: undefined });
+		expect(page.rolesText(page.entry() as TaxRuleEntry)).toBe('');
 		page.allKinds('security', false);
 		expect(page.entry()?.kinds).toEqual(page.kinds);
 		page.toggleKind(page.entry() as TaxRuleEntry, 'llp', false);

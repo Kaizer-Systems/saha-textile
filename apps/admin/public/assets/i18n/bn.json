@@ -11536,6 +11536,7 @@
 	"rs_sac": "SAC",
 	"rs_rate": "হার",
 	"rs_expense_role": "খরচের ভূমিকা",
+	"rs_expense_roles_typed": "খরচের ভূমিকা (প্রথমটায় পোস্ট হয়; আরও থাকলে কমা দিয়ে)",
 	"rs_from": "থেকে",
 	"rs_to": "পর্যন্ত",
 	"rs_source": "উৎস",

@@ -11536,6 +11536,7 @@
 	"rs_sac": "SAC",
 	"rs_rate": "Rate",
 	"rs_expense_role": "Expense role",
+	"rs_expense_roles_typed": "Expense roles (the first is posted to; more after commas)",
 	"rs_from": "From",
 	"rs_to": "Until",
 	"rs_source": "Source",

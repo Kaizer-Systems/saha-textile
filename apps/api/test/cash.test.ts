@@ -1465,8 +1465,11 @@ describe('petty expenses and refills (O4, O13)', () => {
 			);
 		// The head holds no service on the list: an exempt bill goes on.
 		expect((await paid(0)).gst).toMatchObject({ ratePercent: 0, cgstPaise: 0 });
-		head.roles = ['freight_inward'];
-		await expect(paid(0)).rejects.toMatchObject({ response: { message: 'petty_reverse_charge_needs_bill' } });
+		// Freight inward, or Courier charges, where a person as easily puts a transporter (R5-12).
+		for (const role of ['freight_inward', 'courier_charges']) {
+			head.roles = [role];
+			await expect(paid(0)).rejects.toMatchObject({ response: { message: 'petty_reverse_charge_needs_bill' } });
+		}
 		// The transporter charged the GST: theirs to pay.
 		expect((await paid(5)).gst).toMatchObject({ taxablePaise: 10_000, cgstPaise: 250, sgstPaise: 250 });
 	});

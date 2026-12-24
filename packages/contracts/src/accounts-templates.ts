@@ -169,6 +169,11 @@ export const TaxRuleEntry = z.object({
 	ratePercent: z.number().min(0).max(100),
 	/** The role the expense posts to (a self-invoice's expense ledger). */
 	expenseRole: RoleKey.nullable().default(null),
+	/**
+	 * RS-RCM: the roles of the other ledgers such a service is booked to (a transporter's bill on Courier charges, R5-12).
+	 * A line on one of them with no service code is asked about too; a self-invoice still posts to `expenseRole`.
+	 */
+	alsoRoles: z.array(RoleKey).max(10).optional(),
 	/** The kinds it applies to; null = every kind the rule set applies to. */
 	kinds: z.array(BusinessKind).nullable().default(null),
 	from: IsoDate,

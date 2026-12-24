@@ -15,13 +15,13 @@ import {
 	gstInside,
 	gstRatesOn,
 	istDay,
+	ledgersOfRule,
 	pettyClaimProblem,
 	pettyPosting,
 	rateNotInForce,
 	rateNotInForceWords,
 	refillOf,
 	reverseChargeFallsOn,
-	rolesOf,
 	termsOn,
 	usuallyBlocked,
 	withinCashLimit,
@@ -291,8 +291,7 @@ export class PettyService {
 					entry.reverseCharge?.supplier === 'any' &&
 					reverseChargeFallsOn(entry, buyer) &&
 					!!head &&
-					!!entry.expenseRole &&
-					rolesOf(head).includes(entry.expenseRole),
+					ledgersOfRule(entry, [head]).length > 0,
 			);
 			if (onUs) throw refuse('petty_reverse_charge_needs_bill');
 		}

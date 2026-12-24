@@ -3,13 +3,13 @@ import {
 	entriesInForce,
 	istDay,
 	latestVersion,
+	ledgersOfRule,
 	registrationOfLocation,
 	reverseChargeCovers,
 	reverseChargeFallsOn,
 	type ReverseChargeRule,
 	reverseChargeUnanswered,
 	rcmChoiceOf,
-	rolesOf,
 	starterTemplates,
 	termsOn,
 } from '@saha-textile/core-domain';
@@ -60,9 +60,9 @@ export async function rulesReader(chart: ChartOfAccounts, now: Date, gstin: stri
 		return entriesInForce(entries, day, { kind }).flatMap((entry) => {
 			const choice = rcmChoiceOf(entry, { code: LIST, version: 0 });
 			if (!choice || !reverseChargeFallsOn(entry, buyer) || !reverseChargeCovers(choice, gstin)) return [];
-			const plays = chart.ledgers.filter((ledger) => rolesOf(ledger).includes(choice.expenseRole));
 			const { key, name, code, ratePercent } = choice;
-			return [{ key, name, code, ratePercent, ledgerIds: plays.map((ledger) => ledger.id) }];
+			const ledgerIds = ledgersOfRule(entry, chart.ledgers).map((ledger) => ledger.id);
+			return [{ key, name, code, ratePercent, ledgerIds }];
 		});
 	};
 }

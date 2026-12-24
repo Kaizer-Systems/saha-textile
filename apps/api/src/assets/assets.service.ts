@@ -473,6 +473,7 @@ export class AssetsService {
 				charges: [],
 				disposal: null,
 				disposalRuns: 0,
+				salesTakenBack: [],
 				cancellation: null,
 				...opening,
 				assetLedgerId,

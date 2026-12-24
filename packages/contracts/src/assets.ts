@@ -133,6 +133,39 @@ export const AssetDisposalEntry = z.object({
 });
 export type AssetDisposalEntry = z.infer<typeof AssetDisposalEntry>;
 
+/** The credit note a sold asset was taken back with: the number on the paper given to the buyer, and its day. */
+export const AssetSaleNote = z.object({ number: z.string().trim().min(1).max(40), date: IsoDate });
+export type AssetSaleNote = z.infer<typeof AssetSaleNote>;
+
+/**
+ * A sale with GST that was taken back; the asset is in use again. Copied from the disposal and kept as issued on
+ * purpose: the GST returns read it (the documents issued, the sale of a month already filed, its credit note) after the
+ * asset's own `disposal` is gone.
+ *
+ * `note` null: undone in the sale's own GST month, so the sale left that month's return and only its number stays, as
+ * cancelled. With a note: the sale stays in the return of the month it was booked in, and the note lowers the return of
+ * the month of `takenBackOn`.
+ */
+export const AssetSaleTakenBack = z.object({
+	/** Which of the asset's disposals it was (`disposalRuns`), as its voucher's key counts them. */
+	run: z.number().int().positive(),
+	soldOn: IsoDate,
+	bookedOn: IsoDate,
+	figures: AssetDisposalFigures,
+	sale: AssetSale.nullable(),
+	extraGst: AssetExtraGst.nullable(),
+	gstRegistrationId: Id.nullable(),
+	soldAt: IsoDateTime,
+	note: AssetSaleNote.nullable(),
+	/** The day the books carry the undo or the note. */
+	takenBackOn: IsoDate,
+	voucherId: Id.nullable(),
+	reason: z.string(),
+	by: Id.nullable(),
+	at: IsoDateTime,
+});
+export type AssetSaleTakenBack = z.infer<typeof AssetSaleTakenBack>;
+
 /** Why an asset left the register without being sold or scrapped. */
 export const AssetCancellation = z.object({
 	kind: z.enum(['bill_cancelled', 'not_an_asset']),
@@ -166,6 +199,8 @@ export const FixedAsset = FixedAssetWrite.omit({ acquisition: true }).extend({
 	disposal: AssetDisposalEntry.nullable().default(null),
 	/** How many disposals were posted for it, undone ones included: each has a key of its own. */
 	disposalRuns: z.number().int().nonnegative().default(0),
+	/** Its sales with GST that were taken back, oldest first. */
+	salesTakenBack: z.array(AssetSaleTakenBack).default([]),
 	cancellation: AssetCancellation.nullable().default(null),
 	assetLedgerId: Id,
 	acquisitionVoucherId: Id.nullable().default(null),
@@ -211,6 +246,18 @@ export const AssetDisposalUndo = z.object({
 	version: z.number().int().nonnegative(),
 });
 export type AssetDisposalUndo = z.infer<typeof AssetDisposalUndo>;
+
+/** A credit note given for a sold asset the buyer sent back, or whose GST month is shut: the asset is in use again. */
+export const AssetSaleNoteWrite = z
+	.object({
+		number: AssetSaleNote.shape.number,
+		on: IsoDate,
+		reason: z.string().trim().min(3).max(300),
+		version: z.number().int().nonnegative(),
+	})
+	.extend(LateDocumentChoice.shape);
+export type AssetSaleNoteWrite = z.infer<typeof AssetSaleNoteWrite>;
+export type AssetSaleNoteWriteInput = z.input<typeof AssetSaleNoteWrite>;
 
 /**
  * An asset entered by mistake: its cost moves to the ledger it belonged to on `on`, and the depreciation these books

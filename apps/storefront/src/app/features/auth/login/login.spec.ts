@@ -14,6 +14,30 @@ import { AuthService } from '@data-access/services/auth.service';
 
 import { Login } from './login';
 
+import type { CountryListResponse, ListedCountry } from '@saha-textile/contracts';
+
+/** The server's one list: three countries we offer and two we don't. */
+const listed = (code: string, name: string, callingCode: string): ListedCountry => ({
+	code,
+	name,
+	callingCode,
+	phoneCode: callingCode,
+	mobileLengths: [],
+	subdivisionLabel: 'state',
+	postalCodeLabel: 'postal',
+	postalCodeRequired: false,
+	postalCodePattern: null,
+	hasSubdivisions: false,
+});
+const LISTS: CountryListResponse = {
+	version: 'v1',
+	countries: [listed('IN', 'India', '91'), listed('SG', 'Singapore', '65'), listed('US', 'United States', '1')],
+	notOffered: [listed('CW', 'Curaçao', '599'), listed('SM', 'San Marino', '378')],
+};
+const NO_LISTS: CountryListResponse = { version: '', countries: [], notOffered: [] };
+const lists = signal<CountryListResponse>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
+
 const render = (platform = 'browser', notice: string | null = null) => {
 	const store = {
 		error: signal<string | null>(null),
@@ -46,6 +70,25 @@ const render = (platform = 'browser', notice: string | null = null) => {
 afterEach(() => {
 	sessionStorage.clear();
 	history.replaceState(null, '');
+	lists.set(LISTS);
+});
+
+describe('Login phone codes', () => {
+	it('lists every code, also of a country we don’t offer, so an existing customer always gets in', () => {
+		const { login } = render();
+		expect(login.codes().map((option) => [option.value, option.data.class])).toEqual([
+			['599', 'cw'],
+			['91', 'in'],
+			['378', 'sm'],
+			['65', 'sg'],
+			['1', 'us'],
+		]);
+	});
+
+	it('keeps India’s code while the list has not come', () => {
+		lists.set(NO_LISTS);
+		expect(render().login.codes()).toEqual([{ value: '91', label: '+91', data: { class: '', code: '+91' } }]);
+	});
 });
 
 describe('Login identifier', () => {

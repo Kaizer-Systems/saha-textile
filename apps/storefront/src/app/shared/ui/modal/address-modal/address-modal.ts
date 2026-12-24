@@ -5,16 +5,19 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } 
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { phoneCodesFor } from '@saha-textile/core-domain/countries';
 import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { IUserAddress } from '@data-access/interfaces/user.interface';
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
-import * as data from '@shared/data/country-code';
 import { resolveAddressLocation, type CountryRecord, type StateRecord } from '@shared/util/address-location';
+import { numberedCountries } from '@shared/util/numbered-countries';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 import { englishLetters, toLatinDigits } from '@shared/validators/english-letters';
 
 import { Button } from '../../button/button';
@@ -39,14 +42,23 @@ export class AddressModal {
 	private readonly selectedCountryId = signal<number | null>(null);
 	states$: Observable<Select2Data> = toObservable(computed(() => this.filterStates(this.selectedCountryId())));
 	public address: IUserAddress | null;
-	public codes = data.countryCodes;
+	private readonly countries = injectCountryList();
+	/** The two letters and the phone code the saved address already has: always in the lists. */
+	private readonly savedCountry = signal<string | undefined>(undefined);
+	private readonly savedCode = signal('91');
+	public readonly codes = computed(() => phoneCodeOptions(phoneCodesFor(this.countries(), [this.savedCode()])));
 	public isBrowser: boolean;
 
 	readonly AddressModal = viewChild<TemplateRef<string>>('addressModal');
 
 	private readonly countriesQuery = injectCountriesQuery();
 	countries$: Observable<Select2Data> = toObservable(
-		computed(() => this.countriesQuery.data()?.map((cn) => ({ label: cn.name, value: cn.id })) ?? []),
+		computed(() =>
+			numberedCountries(this.countries(), this.countriesQuery.data() ?? [], this.savedCountry()).map((cn) => ({
+				label: cn.name,
+				value: cn.id,
+			})),
+		),
 	);
 
 	constructor() {
@@ -88,7 +100,9 @@ export class AddressModal {
 
 		const country = (this.countriesQuery.data() ?? []).find((entry) => entry.id === countryId);
 		const callingCode = (country as CountryRecord | undefined)?.calling_code;
-		if (callingCode) this.form.controls['country_code'].setValue(callingCode);
+		if (!callingCode) return;
+		this.savedCode.set(callingCode);
+		this.form.controls['country_code'].setValue(callingCode);
 	}
 
 	// Replicates the old NGXS `states` filter-function selector over query data.
@@ -149,6 +163,10 @@ export class AddressModal {
 			});
 			// Drives the state list, which is filtered by the country that was just resolved.
 			this.selectedCountryId.set(location.countryId);
+			this.savedCountry.set(location.isoCode ?? undefined);
+			// From the resolved COUNTRY, never from the stored number: `+1` alone cannot say
+			// whether this address is in the USA, Canada or American Samoa.
+			this.savedCode.set(location.callingCode ?? String(value.country_code ?? '91'));
 
 			this.form.patchValue({
 				user_id: value?.user_id,
@@ -158,9 +176,7 @@ export class AddressModal {
 				state_id: location.stateId ?? '',
 				city: value?.city,
 				pincode: value?.pincode,
-				// From the resolved COUNTRY, never from the stored number: `+1` alone cannot say
-				// whether this address is in the USA, Canada or American Samoa.
-				country_code: location.callingCode ?? String(value?.country_code ?? '91'),
+				country_code: this.savedCode(),
 				phone: value?.phone,
 			});
 		} else {

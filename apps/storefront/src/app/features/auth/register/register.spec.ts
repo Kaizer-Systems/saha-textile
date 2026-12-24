@@ -1,5 +1,6 @@
 import { locks } from 'node:worker_threads';
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
@@ -13,6 +14,11 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Register } from './register';
+
+import type { CountryListResponse } from '@saha-textile/contracts';
+
+const lists = signal<CountryListResponse>({ version: '', countries: [], notOffered: [] });
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
 /**
  * What the screen does with the record the SERVER is holding.

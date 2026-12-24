@@ -1,11 +1,11 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { countriesFor, countriesOfCodes } from '@saha-textile/core-domain/countries';
 import { addressCaseWords, titleCaseWords } from '@saha-textile/core-domain/title-case';
 import { firstValueFrom } from 'rxjs';
 
-import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
+import { GeoGateway, injectCountryList, injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { countryRows } from '@shared/util/country-rows';
 
 import type { PinLookup, PostalAddressInput } from '@saha-textile/contracts';
@@ -96,21 +96,45 @@ export class ShopAddressForm {
 	/** The PIN directory's answer, for the "Kolkata, West Bengal · couriers deliver here" line. */
 	readonly pinFound = signal<PinLookup | null>(null);
 
-	readonly countries = toSignal(this.geo.countries(), { initialValue: [] });
+	private readonly lists = injectCountryList();
+	/** What a new address can pick (Settings, Countries we don't offer), plus the country this saved one has. */
+	readonly countries = computed(() => countriesFor(this.lists(), [this.initial()?.countryCode]));
+	/** The phone pickers' countries: the same, plus the ones behind this saved address's own phone codes. */
+	readonly phoneCountries = computed(() => {
+		const { countryCode, phoneCountry, altPhoneCountry, callingCode, altCallingCode } = this.initial() ?? {};
+		const byCode = countriesOfCodes(this.lists(), [callingCode, altCallingCode]);
+		return countriesFor(this.lists(), [countryCode, phoneCountry, altPhoneCountry, ...byCode]);
+	});
 	readonly country = injectGeoCountryQuery(() => this.draft().countryCode || null);
 	readonly states = computed(() => this.country.data()?.subdivisions ?? []);
 	readonly subdivisionLabel = computed(() => this.country.data()?.subdivisionLabel ?? 'state');
 	readonly postalLabel = computed(() => this.country.data()?.postalCodeLabel ?? 'postal');
+	private readonly heldCountry = computed(() => this.draft().countryCode);
+	private readonly heldPhoneCountry = computed(() => this.draft().phoneCountry);
+	private readonly heldCallingCode = computed(() => this.draft().callingCode);
 	readonly countryRows = computed(() =>
-		countryRows(this.countries(), this.transloco.getActiveLang() === 'bn' ? 'bn' : 'en'),
+		countryRows(this.countries(), this.lang(), {
+			code: this.heldCountry(),
+			callingCode: this.heldCallingCode(),
+		}),
+	);
+	readonly phoneRows = computed(() =>
+		countryRows(this.phoneCountries(), this.lang(), {
+			code: this.heldPhoneCountry(),
+			callingCode: this.heldCallingCode(),
+		}),
 	);
 
 	/** Which flag each code picker shows: the chosen country when its code matches, else the first with that code. */
 	readonly mobilePick = computed(() => this.pickFor(this.draft().phoneCountry, this.draft().callingCode));
 	readonly altPick = computed(() => this.pickFor(this.draft().altPhoneCountry, this.draft().altCallingCode));
 
+	private lang(): 'en' | 'bn' {
+		return this.transloco.getActiveLang() === 'bn' ? 'bn' : 'en';
+	}
+
 	private pickFor(country: string, callingCode: string): string {
-		const rows = this.countries();
+		const rows = this.phoneCountries();
 		const code = digits(callingCode);
 		return (
 			rows.find((row) => row.code === country && row.callingCode === code)?.code ??
@@ -124,7 +148,7 @@ export class ShopAddressForm {
 		const d = this.draft();
 		if (d.countryCode === 'IN')
 			return this.transloco.translate('addr_states_help_in', { count: this.states().length });
-		const country = this.countryRows().find((row) => row.code === d.countryCode)?.name ?? d.countryCode;
+		const [country] = this.countryRows().flatMap((row) => (row.code === d.countryCode ? [row.name] : []));
 		// "Only the United Kingdom’s counties are listed." (ad05): English names a few countries with "the".
 		return this.transloco.translate(
 			THE_COUNTRIES.has(d.countryCode) ? 'addr_states_help_the' : 'addr_states_help',
@@ -159,16 +183,24 @@ export class ShopAddressForm {
 		} as PostalAddressInput;
 	});
 
+	/**
+	 * The phone code the form opens with: an address without one gets its country's, as a country picked here does. On its
+	 * own, so the countries read again while the form is open never undo what the shopper has typed.
+	 */
+	private readonly startCode = computed(() => {
+		const { callingCode, countryCode = EMPTY_ADDRESS.countryCode }: Partial<PostalAddressDraft> = {
+			...this.initial(),
+		};
+		const row = this.countries().find((country) => country.code === countryCode);
+		return callingCode ?? row?.callingCode ?? EMPTY_ADDRESS.callingCode;
+	});
+
 	constructor() {
 		effect(() => {
 			const start = this.initial();
 			if (!start) return;
 			const countryCode = start.countryCode ?? EMPTY_ADDRESS.countryCode;
-			// An address without a phone code gets its country's, as a country picked here does.
-			const callingCode =
-				start.callingCode ??
-				this.countries().find((row) => row.code === countryCode)?.callingCode ??
-				EMPTY_ADDRESS.callingCode;
+			const callingCode = this.startCode();
 			this.draft.set({
 				...EMPTY_ADDRESS,
 				phoneCountry: countryCode,
@@ -214,7 +246,7 @@ export class ShopAddressForm {
 
 	/** The code picker beside a phone number: "The code follows the country; you can change it for the phone only." */
 	setPhoneCountry(which: 'mobile' | 'alt', code: string): void {
-		const row = this.countries().find((country) => country.code === code);
+		const row = this.phoneCountries().find((country) => country.code === code);
 		if (!row) return;
 		this.draft.update((d) =>
 			which === 'mobile'

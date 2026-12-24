@@ -276,6 +276,15 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 		},
 	);
 
+	it('a country we don’t offer (Settings): it is named above Pay, which is off until another address is chosen', async () => {
+		quoteError.set(failed(400, 'country_not_offered', { country: 'San Marino', countryCode: 'SM' }));
+		const { page, seen } = render(failed(400));
+		expect(seen()).toEqual({ pay: PAY, on: false, above: 'country_not_offered San Marino', marks: [] });
+		page.pickDelivery('adr_work');
+		quoteError.set(null);
+		expect(seen()).toEqual({ pay: PAY, on: true, above: null, marks: [] });
+	});
+
 	it('a typed address the server can’t use says what to check in it, for delivery or billing', () => {
 		quoteError.set(failed(400, 'pinState'));
 		const { page } = render(failed(400));

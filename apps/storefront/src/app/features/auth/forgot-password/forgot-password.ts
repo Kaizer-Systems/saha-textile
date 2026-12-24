@@ -1,17 +1,18 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { everyCountry, phoneCodesFor } from '@saha-textile/core-domain/countries';
 import { Select2 } from 'ng-select2-component';
 
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { Alert } from '@shared/ui/alert/alert';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-
-import * as data from '../../../shared/data/country-code';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 
 /** Which identifier the person is offering. */
 type Channel = 'email' | 'phone';
@@ -55,7 +56,15 @@ export class ForgotPassword {
 
 	public form: FormGroup;
 	public breadcrumb = translatedBreadcrumb('forgot_password');
-	public codes = data.countryCodes;
+
+	private readonly countries = injectCountryList();
+	/**
+	 * Every phone code, also of a country we don't offer: somebody whose country was put on that list after they signed
+	 * up must still get in. The list only keeps such a code from a new entry.
+	 */
+	public readonly codes = computed(() =>
+		phoneCodeOptions(phoneCodesFor({ countries: everyCountry(this.countries()), notOffered: [] }, ['91'])),
+	);
 
 	public readonly submitted = signal(false);
 	public readonly pending = this.authStore.pending;

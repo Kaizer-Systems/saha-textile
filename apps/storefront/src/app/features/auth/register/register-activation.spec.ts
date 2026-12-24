@@ -1,4 +1,4 @@
-import { PLATFORM_ID } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -12,6 +12,11 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Register } from './register';
+
+import type { CountryListResponse } from '@saha-textile/contracts';
+
+const lists = signal<CountryListResponse>({ version: '', countries: [], notOffered: [] });
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
 /**
  * The activation page: the sign-up form in activation mode (consent brief, approved by the owner on 23 Dec 2026,

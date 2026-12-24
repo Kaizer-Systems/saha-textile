@@ -36,6 +36,7 @@ import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview'
 import { NoData } from '@shared/ui/no-data/no-data';
 import { ShopAddressForm } from '@shared/ui/shop-address-form/shop-address-form';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { refusedCountry } from '@shared/util/country-rows';
 
 import { CheckoutGiftCards } from './checkout-gift-cards/checkout-gift-cards';
 import { PaymentCurrencyPopup, popupCurrencies } from './payment-currency-popup/payment-currency-popup';
@@ -102,6 +103,7 @@ const QUOTE_REFUSALS: Readonly<Record<string, string>> = {
 	saved_address_incomplete: 'chk_saved_address_incomplete',
 	address_missing: 'chk_saved_address_removed',
 	currency_unknown: 'chk_pay_off_noGateway',
+	country_not_offered: 'country_not_offered',
 };
 
 /** The server's answer to what was asked: asking the same again gets the same. Anything else may work a moment later. */
@@ -432,6 +434,9 @@ export class Checkout {
 		return typed && isRefused(error) ? 'chk_address_refused' : 'chk_quote_failed';
 	});
 
+	/** The country we don't offer that a saved or typed address names ("We don't offer …"). */
+	readonly quoteWords = computed(() => refusedCountry(this.quote.error(), this.transloco.getActiveLang()));
+
 	/** Pay was refused for too few pieces: from then on a line with fewer left than asked says so, and keeps Pay off. */
 	private readonly tooFewLeft = signal(false);
 	/** What Pay was refused for, said above it while the checkout is the one it refused; `off` keeps Pay off too. */
@@ -457,7 +462,7 @@ export class Checkout {
 	readonly payProblem = computed<string | null>(() => {
 		const refused = this.refusal()?.words;
 		if (refused) return refused;
-		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem());
+		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem(), this.quoteWords());
 		const failed = this.error();
 		// Pay takes a balance's share before the bank's page opens. It stays the shopper's until the rest is paid.
 		return failed && this.balancesUsed() ? `${failed} ${this.transloco.translate('chk_balance_yours')}` : failed;

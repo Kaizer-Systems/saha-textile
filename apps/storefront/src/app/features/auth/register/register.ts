@@ -5,7 +5,8 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
-import { Select2, type Select2Option } from 'ng-select2-component';
+import { phoneCodesFor, splitPhone as readPhone, type CountryLists } from '@saha-textile/core-domain/countries';
+import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { StorefrontAuthGateway, type PendingSignupView, type StartSignupInput } from '@core/auth/auth-gateway';
@@ -14,6 +15,7 @@ import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
 import { ACCOUNT_LINK_REFUSALS, accountLinkWords, consentLocale, newRequestKey } from '@core/consent/consent-words';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -21,10 +23,10 @@ import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { refusedCountry } from '@shared/util/country-rows';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 import { englishLetters } from '@shared/validators/english-letters';
 import { CustomValidators } from '@shared/validators/password-match';
-
-import * as data from '../../../shared/data/country-code';
 
 import type { ActivationReadResponse } from '@saha-textile/contracts';
 
@@ -35,38 +37,21 @@ const PASSWORD_MIN_LENGTH = 12;
 const SIGNUP_ENDED = 'signup_expired';
 
 /**
- * The dial codes the picker offers, longest first so `+1` never wins over `+91`.
- *
- * Read out of the same list the `select2` renders, so the two can never disagree about which
- * codes exist. Groups are filtered out — the list is flat today, and a hand-maintained parallel
- * array would be the thing that goes stale.
- */
-const DIAL_CODES: readonly string[] = [
-	...new Set(
-		data.countryCodes
-			.filter((option): option is Select2Option => 'value' in option)
-			.map((option) => String(option.value)),
-	),
-].sort((a, b) => b.length - a.length);
-
-/**
  * Splits an E.164 number back into the two controls that produced it.
  *
- * The API stores one string; the form holds a dial-code picker and a digits field. Resuming a
- * signup after a reload therefore has to undo the join, and it has to try the LONGEST codes
- * first — `+91` and `+1` both prefix an Indian number, and matching the short one leaves a
- * picker set to the United States and eight extra digits in the phone field.
+ * The API stores one string; the form holds a phone-code picker and a digits field. Resuming a
+ * signup after a reload therefore has to undo the join, by the codes of the list the picker shows
+ * (the calling codes themselves while that list has not come).
  *
  * An unrecognised prefix keeps the whole value in the digits field rather than guessing. Wrong
  * and visible beats wrong and plausible: the person can see what it is holding and correct it,
  * and the number is re-verified before it can mean anything.
  */
-function splitPhone(e164: string): { country_code: string; phone: string } {
-	const digits = e164.startsWith('+') ? e164.slice(1) : e164;
-	const dialCode = DIAL_CODES.find((code) => digits.startsWith(code) && digits.length > code.length);
-	return dialCode
-		? { country_code: dialCode, phone: digits.slice(dialCode.length) }
-		: { country_code: '91', phone: digits };
+function splitPhone(e164: string, lists: CountryLists): { country_code: string; phone: string } {
+	const split = readPhone(e164, lists);
+	return split
+		? { country_code: split.phoneCode, phone: split.number }
+		: { country_code: '91', phone: e164.replace('+', '') };
 }
 
 /** What a text control holds, or empty when it holds nothing (a reset control holds null). */
@@ -153,7 +138,13 @@ export class Register {
 
 	public form: FormGroup;
 	public breadcrumb = translatedBreadcrumb(this.activation ? 'activate_account' : 'sign_in');
-	public codes = data.countryCodes;
+
+	private readonly countries = injectCountryList();
+	/** The code of a number the server already holds (a signup being resumed, an activation link): always in the list. */
+	private readonly savedCode = signal('91');
+	/** The phone codes of the countries we offer (Settings, Countries we don't offer). */
+	public readonly codes = computed(() => phoneCodeOptions(phoneCodesFor(this.countries(), [this.savedCode()])));
+
 	public tnc = new FormControl(false, [Validators.requiredTrue]);
 	/** The one optional offers box: unticked, read when Sign Up (or Activate Account) is pressed. */
 	public offers = new FormControl(false);
@@ -169,6 +160,8 @@ export class Register {
 	public readonly busyField = signal<'email' | 'phone' | null>(null);
 	/** Stable refusal code from the API, rendered as a translated message. */
 	public readonly refusal = signal<string | null>(null);
+	/** The country a refusal names ("We don't offer …"). */
+	public readonly refusalWords = signal<{ country?: string }>({});
 	/** Set when a verified identifier turned out to already have an account. */
 	public readonly existingAccount = signal(false);
 	/**
@@ -321,7 +314,7 @@ export class Register {
 			const view = await firstValueFrom(this.gateway.readActivation(token));
 			this.activationView.set(view);
 			this.form.patchValue({ name: view.displayName ?? '', email: view.email ?? '' });
-			if (view.phone) this.form.patchValue(splitPhone(view.phone));
+			if (view.phone) this.showPhone(view.phone);
 		} catch (error) {
 			await this.leaveActivation(refusalCode(error, 'link_invalid'));
 		}
@@ -419,7 +412,7 @@ export class Register {
 		// The name may be left for last, with nothing pressed beside it: once both are proven, its box says when it is
 		// missing or can't be used, since Sign Up waits for it.
 		if (pending.complete) this.form.get('name')?.markAsTouched();
-		if (pending.phone.value) this.form.patchValue(splitPhone(pending.phone.value));
+		if (pending.phone.value) this.showPhone(pending.phone.value);
 
 		for (const field of ['email', 'phone'] as const) {
 			const availableAt = pending[field].resendAvailableAt;
@@ -615,6 +608,19 @@ export class Register {
 		if (field) this.changeField(field);
 	}
 
+	/** The server's reason beside the form; "We don't offer …" with the country in the page's language. */
+	private refuse(error: unknown): void {
+		this.refusalWords.set(refusedCountry(error, this.transloco.getActiveLang()));
+		this.showRefusal(refusalCode(error, 'registration_failed'));
+	}
+
+	/** A number the server holds, in the two boxes it was typed in. */
+	private showPhone(e164: string): void {
+		const split = splitPhone(e164, this.countries());
+		this.savedCode.set(split.country_code);
+		this.form.patchValue(split);
+	}
+
 	get passwordMatchError() {
 		return this.form.getError('mismatch') && this.form.get('password_confirmation')?.touched;
 	}
@@ -695,7 +701,7 @@ export class Register {
 			// Reopened for editing and now re-sent: the field is waiting on its code, not being edited.
 			this.editing[field].set(false);
 		} catch (error) {
-			this.showRefusal(refusalCode(error, 'registration_failed'));
+			this.refuse(error);
 		} finally {
 			this.busyField.set(null);
 		}
@@ -725,7 +731,7 @@ export class Register {
 				this.refusal.set(result.accountUsable ? 'signup_identifier_taken' : 'account_not_accessible');
 			}
 		} catch (error) {
-			this.showRefusal(refusalCode(error, 'registration_failed'));
+			this.refuse(error);
 		} finally {
 			this.busyField.set(null);
 		}

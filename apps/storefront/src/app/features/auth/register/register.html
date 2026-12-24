@@ -207,7 +207,7 @@
 									}
 									<select2
 										class="custom-select intl-tel-input"
-										[data]="codes"
+										[data]="codes()"
 										[templates]="template"
 										formControlName="country_code"
 									>
@@ -431,8 +431,8 @@
 									class="alert alert-danger flex-column align-items-start"
 									role="alert"
 								>
-									{{ refusal()! | transloco }} @if (existingAccount()) { @if (existingAccountField())
-									{
+									{{ refusal()! | transloco: refusalWords() }} @if (existingAccount()) { @if
+									(existingAccountField()) {
 									<!--
 										The code just proved this address is theirs, so sign-in is offered
 										directly — no second code. The theme's own small primary button, no new CSS.

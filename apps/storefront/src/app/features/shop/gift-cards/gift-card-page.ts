@@ -1,13 +1,12 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { plusDays } from '@saha-textile/core-domain/gift-cards';
-import { catchError, firstValueFrom, of } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
-import { GeoGateway } from '@core/geo/geo.gateway';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import {
 	amountChips,
 	amountProblemOf,
@@ -25,7 +24,7 @@ import { ICurrency } from '@data-access/interfaces/currency.interface';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-import { type CountryRow, countryRows } from '@shared/util/country-rows';
+import { type CountryRow, countryRows, refusedCountry } from '@shared/util/country-rows';
 import { toLatinDigits } from '@shared/validators/english-letters';
 
 import type {
@@ -57,7 +56,6 @@ const digitsOf = (text: string): string => toLatinDigits(text).replace(/\D/g, ''
 })
 export class GiftCardPage {
 	private readonly gateway = inject(GiftCardsGateway);
-	private readonly geo = inject(GeoGateway);
 	private readonly settings = inject(SettingStore);
 	private readonly cart = inject(CartFacade);
 	private readonly router = inject(Router);
@@ -114,11 +112,14 @@ export class GiftCardPage {
 	 * Their mobile number (owner, 23 Dec 2026, templates brief question h): the address form's country code picker, India
 	 * first, +91 chosen. The mobile gets the card's SMS in any country (owner, 24 Dec 2026), beside the email.
 	 */
-	readonly countries = toSignal(this.geo.countries().pipe(catchError(() => of([]))), { initialValue: [] });
-	readonly countryRows = computed(() => countryRows(this.countries(), this.locale === 'bn' ? 'bn' : 'en'));
+	private readonly countries = injectCountryList();
 	readonly mobileCountry = signal('IN');
+	/** The countries we offer; India's line until the list has come. */
+	readonly countryRows = computed(() =>
+		countryRows(this.countries().countries, this.locale === 'bn' ? 'bn' : 'en', { code: 'IN', callingCode: '91' }),
+	);
 	readonly mobile = signal('');
-	/** The picked country's row; India's code until the list has come. */
+	/** The picked country's row. */
 	private readonly mobileRow = computed(() => this.countryRows().find((row) => row.code === this.mobileCountry()));
 	readonly callingCode = computed(() => this.mobileRow()?.callingCode ?? '91');
 	/** Under the field: the SMS they get too, with India's ten digits named for +91. */
@@ -298,7 +299,10 @@ export class GiftCardPage {
 			const key = `gc_refusal_${code}`;
 			// The buttons show only once the page has loaded.
 			const page = this.page() as ShopGiftCardPage;
-			const words = this.transloco.translate(key, this.moneyParams(refusalParams(error), page));
+			const words = this.transloco.translate(key, {
+				...this.moneyParams(refusalParams(error), page),
+				...refusedCountry(error, this.locale),
+			});
 			this.error.set(words === key ? this.transloco.translate('gc_refusal_unknown') : words);
 		} finally {
 			this.busy.set(false);

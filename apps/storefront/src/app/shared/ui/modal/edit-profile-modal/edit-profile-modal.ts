@@ -3,19 +3,22 @@ import { Component, PLATFORM_ID, TemplateRef, computed, inject, signal, viewChil
 import { toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { phoneCodesFor, splitPhone } from '@saha-textile/core-domain/countries';
 import { Select2 } from 'ng-select2-component';
 import { Observable, firstValueFrom } from 'rxjs';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { IAccountUser } from '@data-access/interfaces/account.interface';
 import { ContactChangeService, type PendingContactChange } from '@data-access/services/contact-change.service';
-import * as data from '@shared/data/country-code';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { refusedCountry } from '@shared/util/country-rows';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 import { englishLetters } from '@shared/validators/english-letters';
 
 import { Button } from '../../button/button';
@@ -62,6 +65,8 @@ export class EditProfileModal {
 	private formBuilder = inject(FormBuilder);
 	private contactChange = inject(ContactChangeService);
 	private authGateway = inject(StorefrontAuthGateway);
+	private transloco = inject(TranslocoService);
+	private readonly countries = injectCountryList();
 
 	user$: Observable<IAccountUser> = toObservable(this.accountStore.user) as Observable<IAccountUser>;
 
@@ -70,7 +75,10 @@ export class EditProfileModal {
 
 	public modalOpen: boolean = false;
 	public flicker: boolean = false;
-	public codes = data.countryCodes;
+	/** The account's own phone code: always in the list, also of a country we don't offer. */
+	private readonly savedCode = signal('91');
+	/** The phone codes of the countries we offer (Settings, Countries we don't offer). */
+	public readonly codes = computed(() => phoneCodeOptions(phoneCodesFor(this.countries(), [this.savedCode()])));
 	public isBrowser: boolean;
 
 	readonly codeLength = OTP_CODE_LENGTH;
@@ -83,6 +91,8 @@ export class EditProfileModal {
 	/** How the account must prove itself, read from the server rather than guessed. */
 	readonly stepUpMethod = signal<'password' | 'otp'>('password');
 	readonly refusal = signal<string | null>(null);
+	/** The country a refusal names ("We don't offer …"). */
+	readonly refusalWords = signal<{ country?: string }>({});
 	readonly notice = signal<string | null>(null);
 	readonly busy = signal(false);
 
@@ -116,6 +126,7 @@ export class EditProfileModal {
 		if (!isPlatformBrowser(this.platformId)) return;
 
 		this.modalOpen = true;
+		this.showPhone();
 		// Opened FIRST, then filled in. Awaiting the two reads before opening would leave the
 		// click with nothing to show for it while they were in flight — and would leave the
 		// dialog unopenable altogether if either one hung. Neither is needed to edit the name,
@@ -135,6 +146,15 @@ export class EditProfileModal {
 					this.closeResult = `Dismissed ${this.getDismissReason(reason)}`;
 				},
 			);
+	}
+
+	/** The account's number in its two boxes, by the codes of the list the picker shows. */
+	private showPhone(): void {
+		const { country_code, phone } = this.form.value as { country_code?: string; phone?: string };
+		const split = splitPhone(`${country_code ?? ''}${phone ?? ''}`, this.countries());
+		if (!split) return;
+		this.savedCode.set(split.phoneCode);
+		this.form.patchValue({ country_code: split.phoneCode, phone: split.number });
 	}
 
 	/**
@@ -204,7 +224,10 @@ export class EditProfileModal {
 			: { password: String(this.form.value.currentPassword ?? '') };
 
 		await this.guard(async () => {
-			const value = String(this.form.value[field] ?? '').trim();
+			const typed = String(this.form.value[field] ?? '').trim();
+			// The number goes with the code picked beside it: without it, one from abroad was read as Indian.
+			const value =
+				field === 'email' || !typed ? typed : `+${String(this.form.value.country_code ?? '91')}${typed}`;
 			const pending = await firstValueFrom(
 				field === 'email'
 					? this.contactChange.startEmailChange(value, proof)
@@ -238,9 +261,11 @@ export class EditProfileModal {
 			this.resend.reset();
 			this.form.patchValue({
 				email: user.email,
+				country_code: user.country_code,
 				phone: user.phone,
 				confirmationCode: '',
 			});
+			this.showPhone();
 			this.notice.set('contact_change_done');
 		});
 	}
@@ -275,6 +300,7 @@ export class EditProfileModal {
 		try {
 			await work();
 		} catch (error) {
+			this.refusalWords.set(refusedCountry(error, this.transloco.getActiveLang()));
 			this.refusal.set(refusalCode(error));
 		} finally {
 			this.busy.set(false);

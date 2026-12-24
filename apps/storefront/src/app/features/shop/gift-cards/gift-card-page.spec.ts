@@ -3,10 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { type Observable, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { GeoGateway } from '@core/geo/geo.gateway';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { CartFacade } from '@core/state/cart/cart.facade';
@@ -21,6 +20,8 @@ vi.mock('@core/gift-cards/gift-cards.gateway', async (original) => ({
 	...(await original<typeof import('@core/gift-cards/gift-cards.gateway')>()),
 	injectGiftCardPageQuery: (locale: () => string) => (locale(), { data: pageData }),
 }));
+const lists = signal<unknown>(undefined);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 vi.mock('@shared/util/breadcrumb-i18n', () => ({ translatedBreadcrumb: () => signal(undefined) }));
 
 /** Transloco's translate: known words come back as "key(params)", unknown keys as themselves. */
@@ -68,15 +69,16 @@ const COUNTRIES = [
 	country('IN', 'India', '91', [10]),
 	country('XK', 'Kosovo', '383', []),
 ];
+const LISTS = { version: 'v1', countries: COUNTRIES, notOffered: [country('SM', 'San Marino', '378', [])] };
+lists.set(LISTS);
 
-const render = (addToBag = vi.fn(() => of({})), countries: Observable<unknown> = of(COUNTRIES), locale = 'en') => {
+const render = (addToBag = vi.fn(() => of({})), locale = 'en') => {
 	const cart = { getCartItems: vi.fn(), toggleSidebarCart: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			provideRouter([]),
 			{ provide: GiftCardsGateway, useValue: { addToBag } },
-			{ provide: GeoGateway, useValue: { countries: () => countries } },
 			{ provide: SettingStore, useValue: { selectedCurrency: currency } },
 			{ provide: CartFacade, useValue: cart },
 			{ provide: TranslocoService, useValue: { translate: t, selectTranslate: () => of('') } },
@@ -100,6 +102,7 @@ const fill = (page: GiftCardPage) => {
 afterEach(() => {
 	pageData.set(undefined);
 	currency.set(null);
+	lists.set(LISTS);
 	vi.useRealTimers();
 });
 
@@ -267,15 +270,18 @@ describe('the gift card page (brief S1)', () => {
 	});
 
 	it('keeps India’s code when the country list can’t be read, and names countries in Bengali on the Bengali page', () => {
-		const { page } = render(
-			undefined,
-			throwError(() => new Error('offline')),
-		);
-		expect(page.countryRows()).toEqual([]);
+		lists.set({ version: '', countries: [], notOffered: [] });
+		const { page } = render();
+		expect(page.countryRows()).toMatchObject([{ code: 'IN', callingCode: '91' }]);
+		// A country taken off the list while the page is open.
+		page.mobileCountry.set('GB');
+		expect(page.callingCode()).toBe('91');
+		page.mobileCountry.set('IN');
 		expect(page.callingCode()).toBe('91');
 		page.mobile.set('9830012345');
 		expect(page.problems()['mobile']).toBeUndefined();
-		const bengali = render(undefined, of(COUNTRIES), 'bn').page;
+		lists.set(LISTS);
+		const bengali = render(undefined, 'bn').page;
 		expect(bengali.countryRows()[0]?.code).toBe('IN');
 		expect(bengali.countryRows()[0]?.name).toBe(new Intl.DisplayNames(['bn'], { type: 'region' }).of('IN'));
 	});
@@ -328,6 +334,10 @@ describe('the gift card page (brief S1)', () => {
 		await page.add(false);
 		expect(page.error()).toBe('gc_refusal_gift_card_hundreds(₹500,₹50,000,₹2,500,₹2,600)');
 		expect(page.busy()).toBe(false);
+		// The country of their number is on Settings, Countries we don't offer: named in the page's language.
+		addToBag.mockImplementation(() => refuse('country_not_offered', { country: 'San Marino', countryCode: 'SM' }));
+		await page.add(false);
+		expect(page.error()).toBe('gc_refusal_country_not_offered(₹500,₹50,000,San Marino)');
 		addToBag.mockImplementation(() => refuse('gift_card_unheard_of'));
 		await page.add(false);
 		expect(page.error()).toBe('gc_refusal_unknown');

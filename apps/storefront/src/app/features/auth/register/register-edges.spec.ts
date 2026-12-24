@@ -1,10 +1,10 @@
-import { PLATFORM_ID } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
@@ -12,6 +12,30 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Register } from './register';
+
+import type { CountryListResponse, ListedCountry } from '@saha-textile/contracts';
+
+/** The server's one list: three countries we offer and two we don't. */
+const listed = (code: string, name: string, callingCode: string): ListedCountry => ({
+	code,
+	name,
+	callingCode,
+	phoneCode: callingCode,
+	mobileLengths: [],
+	subdivisionLabel: 'state',
+	postalCodeLabel: 'postal',
+	postalCodeRequired: false,
+	postalCodePattern: null,
+	hasSubdivisions: false,
+});
+const LISTS: CountryListResponse = {
+	version: 'v1',
+	countries: [listed('IN', 'India', '91'), listed('SG', 'Singapore', '65'), listed('US', 'United States', '1')],
+	notOffered: [listed('CW', 'Curaçao', '599'), listed('SM', 'San Marino', '378')],
+};
+const NO_LISTS: CountryListResponse = { version: '', countries: [], notOffered: [] };
+const lists = signal<CountryListResponse>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
 const fieldState = (value: string | null, overrides: Record<string, unknown> = {}) => ({
 	value,
@@ -77,6 +101,38 @@ const render = async (pending: unknown = null, platform = 'browser') => {
 	return { screen: fixture.componentInstance, gateway, store, router };
 };
 const email = (screen: Register, value: string) => screen.form.patchValue({ email: value });
+
+afterEach(() => lists.set(LISTS));
+
+describe('Register phone codes (Countries we don’t offer)', () => {
+	const codes = (screen: Register) => screen.codes().map((option) => option.value);
+
+	it('lists the codes of the countries we offer', async () => {
+		expect(codes((await render()).screen)).toEqual(['91', '65', '1']);
+	});
+
+	it('keeps India’s code while the list has not come, and the code of a number the server already holds', async () => {
+		lists.set(NO_LISTS);
+		const { screen } = await render(record({ phone: fieldState('+59991234567') }));
+		expect(codes(screen)).toEqual(['599']);
+		expect(screen.form.getRawValue()).toMatchObject({ country_code: '599', phone: '91234567' });
+		lists.set(LISTS);
+		expect(codes(screen)).toEqual(['599', '91', '65', '1']);
+	});
+
+	it('says which country we don’t offer, in the page’s language, and clears it with the next refusal', async () => {
+		const { screen, gateway } = await render();
+		screen.form.patchValue({ name: 'Asha', email: 'a@b.co', country_code: '378', phone: '66661212' });
+		const issue = { code: 'country_not_offered', params: { country: 'San Marino', countryCode: 'SM' } };
+		gateway.startSignup.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [issue] } } })));
+		await screen.verify('phone');
+		expect(screen.refusal()).toBe('country_not_offered');
+		expect(screen.refusalWords()).toEqual({ country: new Intl.DisplayNames(['de'], { type: 'region' }).of('SM') });
+		gateway.startSignup.mockReturnValueOnce(refused());
+		await screen.verify('phone');
+		expect(screen.refusalWords()).toEqual({});
+	});
+});
 
 describe('Register on the server', () => {
 	it('asks nothing, because only a browser holds the signup cookie', async () => {

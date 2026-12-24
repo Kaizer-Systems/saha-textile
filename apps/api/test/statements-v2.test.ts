@@ -156,6 +156,8 @@ function build(
 		shop?: unknown;
 		registrations?: unknown[];
 		locations?: unknown[];
+		record?: (year: string) => unknown;
+		evaluate?: unknown;
 	} = {},
 ) {
 	const ledger = {
@@ -171,7 +173,7 @@ function build(
 	const locations = {
 		list: vi.fn(async () => options.locations ?? [BARASAT]),
 	};
-	const years = { get: vi.fn(async () => null) };
+	const years = { get: vi.fn(async (year: string) => options.record?.(year) ?? null) };
 	const company = {
 		getProfile: async () => ('profile' in options ? options.profile : PROFILE),
 		listRegistrations: async () => options.registrations ?? REGISTRATIONS,
@@ -184,6 +186,9 @@ function build(
 		years as never,
 		company as never,
 		shop as never,
+		null,
+		null,
+		options.evaluate ? ({ evaluate: options.evaluate } as never) : null,
 	);
 	return { service, ledger };
 }
@@ -428,6 +433,103 @@ describe('profit and loss for a period, a balance sheet as at a day (U2)', () =>
 		expect(alone.compare?.blank).toBe(false);
 		const firm = await build({ profile: null }).service.statement('profitLoss', { to: '2026-03-31' }, owner);
 		expect(firm.lines.at(-1)?.words).toBe('profitYearCapital');
+	});
+
+	it('says in the notes what the year’s close settled by a person’s word (A-27, C-19)', async () => {
+		const mark = (reason: string) => ({
+			reason,
+			by: 'adm_owner',
+			byName: 'Ananya Sen',
+			at: '2026-04-20T05:00:00Z',
+		});
+		const row = (locationId: string, name: string, patch: object) => ({
+			locationId,
+			name,
+			how: 'counted_on_year_end',
+			countId: null,
+			countNumber: null,
+			countedOn: null,
+			daysFromYearEnd: null,
+			mark: null,
+			notCountedItems: null,
+			...patch,
+		});
+		const settled = [
+			row('loc_bar', 'Barasat warehouse', { how: 'not_counted', mark: mark('Shut for repairs') }),
+			row('loc_salt', 'Salt Lake store', {
+				how: 'worked_back',
+				countId: 'cnt_9',
+				countNumber: 'SC/9',
+				countedOn: '2026-05-20',
+				daysFromYearEnd: 50,
+				mark: mark('Counters on leave'),
+			}),
+			row('loc_godown', 'Godown', { countedOn: '2026-03-31', daysFromYearEnd: 0 }),
+		];
+		const payrollOutside = {
+			'2025-05': mark('Paid by the old software'),
+			'2025-04': mark('Paid by the old software'),
+			'2025-12': mark('Paid in cash'),
+		};
+		const locations = [
+			BARASAT,
+			{ ...BARASAT, id: 'loc_salt', name: 'Salt Lake store', warehouse: true },
+			{ ...BARASAT, id: 'loc_godown', name: 'Godown', warehouse: true },
+		];
+		const closed = build({
+			locations,
+			record: () => ({ closedAt: '2026-06-01T05:00:00Z', stockBasis: settled, payrollOutside }),
+		}).service;
+		const asAt = (service: typeof closed, day: string, locationId?: string) =>
+			service.statement('balanceSheet', { asAt: day, ...(locationId ? { locationId } : {}) }, owner);
+
+		const sheet = await asAt(closed, '2026-03-31');
+		const stock = sheet.notes.at(-1);
+		expect(stock).toMatchObject({ kind: 'stockCount', rows: [], paise: 0 });
+		expect(stock?.number).toBe((sheet.notes[0]?.number ?? 0) + sheet.notes.length - 1);
+		const document = statementDocument(sheet, true);
+		expect(document.notes.at(-1)).toEqual({
+			number: stock?.number,
+			title: 'Stock count at the year end',
+			rows: [
+				{
+					label: 'Stock at Barasat warehouse was not physically counted at the year end. Reason: Shut for repairs',
+					paise: null,
+				},
+				{
+					label: 'Stock at Salt Lake store was counted on 20 May 2026 (SC/9), 50 days after the year end, and worked back to it. Reason: Counters on leave',
+					paise: null,
+				},
+			],
+			totalLabel: null,
+			paise: 0,
+		});
+		expect(statementHtml(document, '')).toContain('<tr><td>Stock at Barasat warehouse was not physically');
+		// A location's own balance sheet has its own warehouse's line; a day inside the year has none.
+		expect((await asAt(closed, '2026-03-31', 'loc_salt')).notes.at(-1)?.texts).toHaveLength(1);
+		expect((await asAt(closed, '2025-12-31')).notes.some((n) => n.kind === 'stockCount')).toBe(false);
+
+		// The profit and loss account for the year, and for a part of it that holds only some of the months.
+		const year = await closed.statement('profitLoss', { from: '2025-04-01', to: '2026-03-31' }, owner);
+		expect(
+			statementDocument(year, true)
+				.notes.at(-1)
+				?.rows.map((r) => r.label),
+		).toEqual([
+			'Payroll for Apr 2025, May 2025 was paid outside the accounting software. Reason: Paid by the old software',
+			'Payroll for Dec 2025 was paid outside the accounting software. Reason: Paid in cash',
+		]);
+		const part = await closed.statement('profitLoss', { from: '2025-05-01', to: '2025-06-30' }, owner);
+		expect(part.notes.at(-1)?.texts?.map((t) => t.months)).toEqual([['2025-05']]);
+
+		// While the year is open the marks on its record are worked out now, and nothing is read without one.
+		const evaluate = vi.fn(async () => ({ stock: { locations: settled } }));
+		const open = (record: object) => build({ locations, evaluate, record: () => ({ closedAt: null, ...record }) });
+		await asAt(open({}).service, '2026-03-31');
+		expect(evaluate).not.toHaveBeenCalled();
+		const marked = await asAt(open({ stockNotCounted: { '*': mark('Shut for repairs') } }).service, '2026-03-31');
+		expect(marked.notes.at(-1)?.texts).toHaveLength(2);
+		expect(evaluate).toHaveBeenCalledTimes(1);
 	});
 
 	it('takes the year’s boundaries from Settings › Company, never 1 April in code (owner lock, 12 Dec 2026)', async () => {

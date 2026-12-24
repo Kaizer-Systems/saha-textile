@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ReportPreview } from './accounts-templates';
 import { Id, IsoDateTime } from './common';
 import { BusinessKind } from './company';
+import { YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -170,6 +171,22 @@ export const StatementNoteRow = z.object({
 export type StatementNoteRow = z.infer<typeof StatementNoteRow>;
 
 /**
+ * One line of a note in words, with no figure (audit A-27, C-19): a warehouse not physically counted at the year's
+ * end, a stock count further from it than the company's distance and accepted for the year, or months whose payroll
+ * was paid outside the app; each with the reason the person gave when they closed the year.
+ */
+export const StatementNoteText = z.object({
+	words: z.enum(['stockNotCounted', 'stockCountedAfter', 'stockCountedBefore', 'payrollOutside']),
+	/** The warehouse, by name; null for a line about the whole business. */
+	place: z.string().nullable(),
+	/** The count accepted: its number, its day, and how many days that is from the year's last day. */
+	count: z.object({ number: z.string(), on: IsoDate, days: z.number().int().positive() }).nullable(),
+	months: z.array(YearMonth),
+	reason: z.string(),
+});
+export type StatementNoteText = z.infer<typeof StatementNoteText>;
+
+/**
  * A note: a line's ledgers with their figures for the statement's own column (the profit and loss account for the
  * period, the balance sheet as at its day), or a proprietor's capital account from `openingOn` to the statement's day.
  * Numbered in the order the lines read; a balance sheet's follow the profit and loss account's.
@@ -178,9 +195,14 @@ export const StatementNote = z.object({
 	number: z.number().int().positive(),
 	key: z.string(),
 	title: z.string(),
-	/** `contingent` (E10): demands under appeal, not paid, as at the statement's day; it sits under no line. */
-	kind: z.enum(['ledgers', 'capital', 'contingent']),
+	/**
+	 * `contingent` (E10): demands under appeal, not paid, as at the statement's day; it sits under no line. So do
+	 * `stockCount` (a balance sheet at a year's end) and `payrollOutside` (a profit and loss account), which are in
+	 * words only: `texts` instead of rows, no title and nothing in `paise`.
+	 */
+	kind: z.enum(['ledgers', 'capital', 'contingent', 'stockCount', 'payrollOutside']),
 	rows: z.array(StatementNoteRow),
+	texts: z.array(StatementNoteText).optional(),
 	paise: z.number().int(),
 	openingOn: IsoDate.nullable(),
 });

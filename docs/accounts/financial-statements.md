@@ -118,6 +118,21 @@ under protest, from the day the appeal was filed until its decision, largest fir
 2023-24: assessment order of 12 Nov 2026, under appeal"), and their total. It sits under no line and changes no figure;
 it prints in the PDF and the Excel file like every note, and on screen below the statement when Show notes is on.
 
+**What the year's close settled by a person's word.** [Closing a year](./year-close.md) accepts three things on a
+reason instead of on the books, and the year's statements say each one in words, last of the notes, with the reason
+given:
+
+| Note                             | On                                                                           | Says                                                                                                                                                                                               |
+| -------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stock count at the year end**  | The balance sheet as at a financial year's last day                          | Each warehouse that was not physically counted; each settled by a full count further from the year's last day than the company's distance, with the count's number, its day and how many days away |
+| **Payroll paid outside the app** | The profit and loss account for any period that holds a month marked as such | The months, those with the same reason on one line                                                                                                                                                 |
+
+They have no amounts and sit under no line (`kind` `stockCount` or `payrollOutside`, the lines in `texts`). A closed
+year's stock note reads what its close kept (`stockBasis`); while the year is open it is worked out from the marks on
+the year's record. Both print in the PDF and the Excel file like every note, and show on screen below the statement
+when Show notes is on; the files, which are in English, say "the accounting software" where the screen says "the app".
+A location's own statement carries the stock note for its own warehouse.
+
 A proprietor's owner's funds note is the capital account: As on the first day of the year, Add: capital brought in,
 Add: profit or Less: loss for the year, Less: drawings, Other entries when something else touched the capital, and As
 on the statement's day.

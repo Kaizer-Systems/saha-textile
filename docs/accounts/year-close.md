@@ -171,8 +171,10 @@ year's end; the check counts the warehouses not settled and the counts around th
   (`POST …/stock-not-counted`, `stock_not_counted_super_admin_only` otherwise; null takes it back). It is kept on the
   year-close record with their name and the time.
 
-When the year closes, how each warehouse was settled is kept on the record (`stockBasis`) for the notes to the
-statements. `GET …/stock-counts/:countId` works a count's lines to the year's last day: the physical quantity there is
+When the year closes, how each warehouse was settled is kept on the record (`stockBasis`). The balance sheet as at the
+year's last day prints the not-counted notes and the far-off counts accepted, with their reasons, among its notes, and
+the profit and loss account prints the months marked as paid outside the app
+([Financial statements](./financial-statements.md#notes)). `GET …/stock-counts/:countId` works a count's lines to the year's last day: the physical quantity there is
 what was counted less what happened between the year end and the count (worked back), or plus what happened from the
 count to the year end (worked forward); the books' quantity there is what is on hand now less everything that
 happened after the year end. Movements count by the day they happened (a document's own day, the moment recorded for

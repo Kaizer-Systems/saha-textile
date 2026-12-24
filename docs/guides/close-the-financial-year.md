@@ -97,9 +97,9 @@ Four situations have no other screen that can finish them, so the check itself c
 
 The account counts as done when the confirmed balance agrees with the books and no statement line of the year is left unmatched; the line then reads "Statement balance confirmed" with the amount. If the two differ, the page shows both figures in red: enter what is missing in the books, or confirm the right balance. If the balance agrees and lines are still unmatched, finish them in **Accounts › Bank accounts**. **Take back** removes a confirmation.
 
-**A full count far from the year's end.** Under **Year-end stock count posted**, each full count further from the year's last day than the company's distance is listed with its number, its warehouse, its day and how many days before or after the year's end it was taken. Type why the count is accepted (at least 10 characters) and press **Accept for the year**. The count then settles its warehouse, worked back or forward to the year's last day. The line shows who accepted it and the reason; **Take back** withdraws the acceptance.
+**A full count far from the year's end.** Under **Year-end stock count posted**, each full count further from the year's last day than the company's distance is listed with its number, its warehouse, its day and how many days before or after the year's end it was taken. Type why the count is accepted (at least 10 characters) and press **Accept for the year**. The count then settles its warehouse, worked back or forward to the year's last day. The line shows who accepted it and the reason; **Take back** withdraws the acceptance. The notes of the year's balance sheet print the count, its day and the reason.
 
-**A warehouse that was not counted.** A warehouse no count settles is listed as "no count settles its year-end stock yet". Count it from **Stock › Stock counts** where that is possible. Where it was not physically counted, the Administrator types why (at least 10 characters) and presses **Record that it was not counted**. The note stands in place of a count, and the year keeps it with the name of the person who wrote it. Anyone else sees "Only the owner or a super admin can say a warehouse was not physically counted." **Take back** removes the note; a note that was recorded for every warehouse at once asks before it is taken back for all of them.
+**A warehouse that was not counted.** A warehouse no count settles is listed as "no count settles its year-end stock yet". Count it from **Stock › Stock counts** where that is possible. Where it was not physically counted, the Administrator types why (at least 10 characters) and presses **Record that it was not counted**. The note stands in place of a count, and the year keeps it with the name of the person who wrote it. The notes of the year's balance sheet print the warehouse and the reason, so write it for the auditor to read. Anyone else sees "Only the owner or a super admin can say a warehouse was not physically counted." **Take back** removes the note; a note that was recorded for every warehouse at once asks before it is taken back for all of them.
 
 **Months paid outside the app.** Under **Every month's payroll posted; gratuity provision**, the page says when months have no posted run. For months in which the staff were paid outside the software:
 
@@ -107,7 +107,7 @@ The account counts as done when the confirmed balance agrees with the books and 
 2. Type why (at least 10 characters).
 3. Press **Mark as paid outside the app**.
 
-Each marked month is listed with who marked it and the reason, and **Take back** removes the mark. A month with a posted run needs no mark.
+Each marked month is listed with who marked it and the reason, and **Take back** removes the mark. The notes of the profit and loss account print the months and the reason. A month with a posted run needs no mark.
 
 ## Step 3: choose where the year's profit goes
 

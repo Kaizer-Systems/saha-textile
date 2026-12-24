@@ -271,6 +271,28 @@
 			</tbody>
 		</table>
 	</div>
+	}
+	<!-- A-27, C-19: what the year's close settled by a person's word, in the same table with no amounts. -->
+	@for (note of notesInWords(s); track note.number) {
+	<div
+		class="table-responsive datatable-wrapper border-table mt-3"
+		[id]="'statement_note_' + note.kind"
+	>
+		<table class="all-package theme-table no-footer statement-table table">
+			<thead>
+				<tr>
+					<th class="text-start">{{ note.number }}. {{ 'stmt_note_' + note.kind | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (text of note.texts; track $index) {
+				<tr>
+					<td class="small text-start">{{ noteSentence(text) }}</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
 	} }
 	<!-- Revision 6, C3: a firm's or an LLP's partners' capital and current accounts, a column each. -->
 	@if (s.capitalAccount; as ca) { @if (ca.style === 'columns') {

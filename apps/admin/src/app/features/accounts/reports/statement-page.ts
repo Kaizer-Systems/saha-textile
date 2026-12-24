@@ -12,6 +12,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { openPdf, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -29,6 +30,7 @@ import type {
 	StatementKind,
 	StatementNote,
 	StatementNoteRow,
+	StatementNoteText,
 	StatementViewLine,
 	StatementWords,
 } from '@saha-textile/contracts';
@@ -331,6 +333,27 @@ export class StatementPage {
 	/** E10: the notes under no line (contingent liabilities), shown below the statement. */
 	notesUnderNoLine(s: FinancialStatement): StatementNote[] {
 		return s.notes.filter((note) => note.kind === 'contingent');
+	}
+
+	/**
+	 * A-27, C-19: the notes in words, from the year's close: warehouses not physically counted and far-off counts
+	 * accepted (a balance sheet at the year's end), and months whose payroll was paid outside the app (profit and loss).
+	 */
+	notesInWords(s: FinancialStatement): StatementNote[] {
+		return s.notes.filter((note) => !!note.texts?.length);
+	}
+
+	/** One line of a note in words, with the reason given at the year's close. */
+	noteSentence(text: StatementNoteText): string {
+		const lang = this.transloco.getActiveLang();
+		return this.transloco.translate(`stmt_say_${text.words}`, {
+			place: text.place ?? '',
+			day: shortDate(text.count?.on),
+			number: text.count?.number ?? '',
+			days: text.count?.days ?? 0,
+			months: text.months.map((month) => monthLabel(month, lang)).join(', '),
+			reason: text.reason,
+		});
 	}
 
 	toggle(key: string): void {

@@ -61,7 +61,10 @@ import {
 	type TemplateInstallRepository,
 	unlockedFor,
 	entriesOn,
+	financialYearOfDay,
 	istDay,
+	PARTNER_PAY_SET,
+	partnerPayOn,
 	whatOpens,
 	chartChanges,
 	ruleSetChanges,
@@ -291,8 +294,20 @@ export class AccountsTemplatesService {
 	/** AT1 "What opens" for a kind of company, and whether the books are already set up. */
 	async opens(kind: BusinessKind, now = new Date()): Promise<TemplatesOpen> {
 		await this.ensureLibrary();
-		const [templates, booksSetUp] = await Promise.all([this.templates.list(), this.booksSetUp()]);
-		return { ...whatOpens(templates, kind, istDay(now)), booksSetUp };
+		const [templates, booksSetUp, profile] = await Promise.all([
+			this.templates.list(),
+			this.booksSetUp(),
+			this.company.getProfile(),
+		]);
+		// The kind may be one only picked on the form, so its rule set is read from the library, not as installed.
+		const partners = published(unlockedFor(templates, kind)).find((t) => t.code === PARTNER_PAY_SET);
+		const rules = partners ? latestVersion(partners).content : null;
+		const year = financialYearOfDay(istDay(now), yearStartMonthOf(profile));
+		return {
+			...whatOpens(templates, kind, istDay(now)),
+			booksSetUp,
+			partnerPay: rules?.kind === 'taxRules' ? partnerPayOn(rules.entries, year.to, kind) : null,
+		};
 	}
 
 	/**

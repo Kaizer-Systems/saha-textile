@@ -8,8 +8,13 @@ import {
 	partnerRemunerationLimitINR,
 	switchRefusals,
 	termsOn,
+	type PartnerPayRules,
 } from '../src/company/company-rules';
 import { termsProblems, turnoverChecks } from '../src/company/registration-limits';
+import { PARTNER_PAY, partnerPayOn } from '../src/templates/partner-rules';
+
+/** What the law allows partners for the year 2026-27, as the rule set gives it. */
+const PAY = partnerPayOn(PARTNER_PAY.entries, '2027-03-31', 'partnership') as PartnerPayRules;
 
 const profile = (overrides: Partial<CompanyProfile>): CompanyProfile => ({
 	kind: 'private_limited',
@@ -148,9 +153,9 @@ describe('company setup rules (accounts brief CT, owner-approved 2026-11-23)', (
 	});
 
 	it('works out the s.40(b) remuneration limit and the year-end sharing (CT7 example)', () => {
-		expect(partnerRemunerationLimitINR(-50_000)).toBe(300_000);
-		expect(partnerRemunerationLimitINR(200_000)).toBe(300_000);
-		expect(partnerRemunerationLimitINR(1_620_000)).toBe(1_152_000);
+		expect(partnerRemunerationLimitINR(-50_000, PAY)).toBe(300_000);
+		expect(partnerRemunerationLimitINR(200_000, PAY)).toBe(300_000);
+		expect(partnerRemunerationLimitINR(1_620_000, PAY)).toBe(1_152_000);
 		const result = appropriate(
 			{
 				partners: [
@@ -169,6 +174,7 @@ describe('company setup rules (accounts brief CT, owner-approved 2026-11-23)', (
 				],
 			},
 			1_800_000,
+			PAY,
 		);
 		expect(
 			result.partners.map((row) => [row.interestINR, row.remunerationINR, row.shareINR, row.toCurrentINR]),
@@ -195,6 +201,7 @@ describe('company setup rules (accounts brief CT, owner-approved 2026-11-23)', (
 				],
 			},
 			5_000,
+			PAY,
 		);
 		expect(result.partners).toEqual([
 			{ id: 'first', interestINR: 15_000, remunerationINR: 0, shareINR: -10_000, toCurrentINR: 5_000 },
@@ -205,12 +212,12 @@ describe('company setup rules (accounts brief CT, owner-approved 2026-11-23)', (
 
 	it('rounds a share of a loss like a share of a profit, half away from zero (owner money rule, 19 Dec 2026)', () => {
 		// Half of a ₹10,000.01 loss is −₹5,000.005: −₹5,000.01 each (the old rounding gave −₹5,000.00).
-		const loss = appropriate({ partners: [partner('first'), partner('second')] }, -10_000.01);
+		const loss = appropriate({ partners: [partner('first'), partner('second')] }, -10_000.01, PAY);
 		expect(loss.partners.map((row) => [row.shareINR, row.toCurrentINR])).toEqual([
 			[-5_000.01, -5_000.01],
 			[-5_000.01, -5_000.01],
 		]);
-		const profit = appropriate({ partners: [partner('first'), partner('second')] }, 10_000.01);
+		const profit = appropriate({ partners: [partner('first'), partner('second')] }, 10_000.01, PAY);
 		expect(profit.partners.map((row) => row.shareINR)).toEqual([5_000.01, 5_000.01]);
 	});
 

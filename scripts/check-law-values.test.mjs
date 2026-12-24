@@ -70,6 +70,42 @@ test('money limits named like one, never a small count', () => {
 	assert.deepEqual(kinds('const PAGE_LIMIT = 50;'), []);
 });
 
+test('a percentage constant and a scale written into a function (a firm’s limits for its partners stood so)', () => {
+	assert.deepEqual(kinds('export const PARTNER_INTEREST_CAP_PERCENT = 12;'), ['1:rate']);
+	assert.deepEqual(kinds('const ESTIMATE_GST_PCT: number = 5;'), ['1:rate']);
+	assert.deepEqual(
+		kinds(
+			[
+				'export function limitINR(bookProfitINR: number): number {',
+				'	if (bookProfitINR <= 0) return 300_000;',
+				'	const first = Math.min(bookProfitINR, 600_000);',
+				'	const rest = Math.max(0, bookProfitINR - 600_000);',
+				'	return Math.round(bookProfitINR * 0.6);',
+				'}',
+			].join('\n'),
+		),
+		['2:limit', '3:limit', '4:limit', '5:rate'],
+	);
+	assert.deepEqual(kinds('const over = turnoverINR > 50_00_000;\nif (wagesPaise >= 21_000) stop();'), [
+		'1:limit',
+		'2:limit',
+	]);
+	assert.deepEqual(kinds('export const PT_YEAR_CAP_PAISE = 250_000;'), ['1:limit']);
+	// A percentage read from data, rounding to four places, a bound of a typed box and a drawing's share are not law.
+	assert.deepEqual(
+		kinds(
+			[
+				'const capPercent = rules.interestCapPercent;',
+				'return Math.round((rupeesDebitedINR / amount) * 10_000) / 10_000;',
+				'monthINR: z.number().max(10_000_000),',
+				'const top = box.height * 0.6;',
+				'if (rows > 50_000) stop();',
+			].join('\n'),
+		),
+		[],
+	);
+});
+
 test('one finding per kind and line, and a line marked as not law passes', () => {
 	assert.deepEqual(kinds("const a = { stateCode: '19', from: '2026-04-01' };"), ['1:state', '1:date']);
 	assert.deepEqual(kinds("const sample = '2026-03-14'; // law-values:allow a sample row of a template"), []);

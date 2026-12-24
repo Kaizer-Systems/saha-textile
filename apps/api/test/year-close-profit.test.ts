@@ -1,5 +1,5 @@
 import type { YearCloseRecord } from '@saha-textile/core-domain';
-import { shareProfit } from '@saha-textile/core-domain';
+import { PARTNER_PAY, PARTNER_PAY_SET, partnerPayOn, shareProfit } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { YearCloseService } from '../src/ledger/year-close';
@@ -288,7 +288,11 @@ function build(options: Options = {}) {
 			withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
 		} as never,
 		{ list: async () => [] } as never,
-		{ ruleSetEntries: vi.fn(async () => options.tdsRules ?? [TDS_194T]) } as never,
+		{
+			ruleSetEntries: vi.fn(async (code: string) =>
+				code === PARTNER_PAY_SET ? PARTNER_PAY.entries : (options.tdsRules ?? [TDS_194T]),
+			),
+		} as never,
 	);
 	return { service, store, books, ledger, vouchers, records, chart };
 }
@@ -444,6 +448,7 @@ describe('a firm’s sharing (YC3)', () => {
 			book: FIRM as never,
 			capital: TRAILS,
 			partnerTds: { ratePercent: 10, limitINR: 20_000 },
+			partnerPay: partnerPayOn(PARTNER_PAY.entries, '2027-03-31', 'partnership'),
 		});
 		expect(view.profitPlan).toMatchObject({
 			option: 'deed',

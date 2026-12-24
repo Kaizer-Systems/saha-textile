@@ -7,6 +7,8 @@ export * from './starter-packs';
 export * from './rule-lookup';
 export * from './tds-duty';
 export * from './law-values';
+export * from './partner-rules';
+export * from './blocked-credit';
 export * from './law-packs';
 export * from './install-plan';
 export * from './promotional-hours';

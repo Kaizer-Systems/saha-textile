@@ -62,6 +62,8 @@ import {
 	profitByLocation,
 	profitChoiceFor,
 	profitPlanLines,
+	PARTNER_PAY_SET,
+	partnerPayOn,
 	shareProfit,
 	resolveRole,
 	rolesOf,
@@ -342,6 +344,8 @@ export class YearCloseService {
 					partnerTds && partnerTds.limitINR !== null
 						? { ratePercent: partnerTds.ratePercent, limitINR: partnerTds.limitINR }
 						: null,
+				// What the law allows the partners, for the year it closes (its last day).
+				partnerPay: partnerPayOn(await this.templates.ruleSetEntries(PARTNER_PAY_SET), fy.to, profile.kind),
 			});
 			for (const problem of share.problems) problems.add(problem);
 		}

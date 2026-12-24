@@ -1,6 +1,6 @@
 import type { BusinessKind, DeedTerm, InterestBasis, ProfitChoice, ProfitChoiceOption } from '@saha-textile/contracts';
 
-import { PARTNER_INTEREST_CAP_PERCENT, partnerRemunerationLimitINR } from '../company/company-rules';
+import { partnerRemunerationLimitINR, type PartnerPayRules } from '../company/company-rules';
 
 /**
  * Where the year's profit goes at year close (brief 25 YC1–YC3, approved 2026-11-25). Pure: the choices each kind of
@@ -41,9 +41,9 @@ export interface PartnerTdsTerms {
 	ratePercent: number;
 	limitINR: number;
 }
-/** The s.40(b)(v) limit (2025 Act s.35(e)) in paise, from the rupee rule Settings › Company already shows. */
-export function remunerationLimitPaise(bookProfitPaise: number): number {
-	return Math.round(partnerRemunerationLimitINR(bookProfitPaise / 100) * 100);
+/** The most remuneration allowed on a year's book profit, in paise, by the year's own scale (RS-PARTNERS). */
+export function remunerationLimitPaise(bookProfitPaise: number, rules: PartnerPayRules): number {
+	return Math.round(partnerRemunerationLimitINR(bookProfitPaise / 100, rules) * 100);
 }
 
 /**
@@ -127,6 +127,12 @@ export interface ShareInput {
 	capital: Readonly<Record<string, CapitalTrail>>;
 	/** s.194T's terms in force for the year (RS-TDS), null where none is. */
 	partnerTds: PartnerTdsTerms | null;
+	/**
+	 * What the law allows the partners for the year (RS-PARTNERS `partnerPayOn`, by the year's last day). Null where no
+	 * rule is in force: a sharing by the deed then names it as a problem and waits, since book profit is worked out
+	 * after the interest allowed.
+	 */
+	partnerPay: PartnerPayRules | null;
 }
 
 export interface ShareRowResult {
@@ -173,6 +179,9 @@ export function shareProfit(input: ShareInput): ShareResult {
 	const days = daysOf(input.from, input.to);
 	const n = days.length;
 	const problems = new Set<string>();
+	const pay = input.partnerPay;
+	if (input.method === 'deed' && !pay) problems.add('partner_rules_missing');
+	const cap = pay ? pay.interestCapPercent : 0;
 	const people = new Map<string, Running>();
 	const person = (term: DeedTerm): Running => {
 		const found = people.get(term.id);
@@ -217,7 +226,7 @@ export function shareProfit(input: ShareInput): ShareResult {
 			const base = Math.max(deed.interestBasis === 'opening' ? trail(term.id).openingPaise : capital, 0);
 			running.weight += term.profitSharePercent / 100 / n;
 			running.interest += (base * term.interestOnCapitalPercent) / 100 / n;
-			running.allowed += (base * Math.min(term.interestOnCapitalPercent, PARTNER_INTEREST_CAP_PERCENT)) / 100 / n;
+			running.allowed += (base * Math.min(term.interestOnCapitalPercent, cap)) / 100 / n;
 			if (!term.working) continue;
 			if (term.remunerationBasis === 'percent_of_book_profit')
 				running.percent += term.remunerationPercent / 100 / n;
@@ -243,7 +252,7 @@ export function shareProfit(input: ShareInput): ShareResult {
 	);
 	const weightTotal = list.reduce((sum, p) => sum + p.weight, 0);
 	if (!list.length || weightTotal <= 0) problems.add('partners_missing');
-	const limit = deedMethod ? remunerationLimitPaise(bookProfit) : null;
+	const limit = deedMethod && pay ? remunerationLimitPaise(bookProfit, pay) : null;
 	const remunerationTotal = remuneration.reduce((sum, r) => sum + r, 0);
 	return {
 		rows: list.map((p, i) => {

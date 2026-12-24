@@ -34,6 +34,8 @@ import {
 	TDS_SECTIONS_V2,
 	TDS_SECTIONS_V3,
 } from './law-packs';
+import { PARTNER_PAY, PARTNER_PAY_SET } from './partner-rules';
+import { BLOCKED_CREDIT, BLOCKED_CREDIT_SET } from './blocked-credit';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
@@ -556,6 +558,36 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				PUBLISHED_ON,
 			),
 		]),
+		// What a firm may deduct for its partners, by the year it is for.
+		template(
+			PARTNER_PAY_SET,
+			'taxRules',
+			'Partners’ interest and remuneration',
+			{ all: false, kinds: ['partnership', 'llp'] },
+			[
+				version(
+					1,
+					PARTNER_PAY,
+					'Income-tax Act 1961 s.40(b) and its successor in the 2025 Act; to be confirmed by the CA.',
+					'2026-12-24',
+				),
+			],
+		),
+		// The expense heads whose input tax is usually blocked (audit A-71): petty cash asks before it claims.
+		template(
+			BLOCKED_CREDIT_SET,
+			'taxRules',
+			'Input tax credit usually blocked',
+			{ all: true, kinds: [] },
+			[
+				version(
+					1,
+					BLOCKED_CREDIT,
+					'CGST Act 2017 s.17(5): which expense heads carry the mark is to be confirmed by the CA.',
+					'2026-12-24',
+				),
+			],
+		),
 		template('RS-YEARS', 'taxRules', 'Law years and dates', { all: true, kinds: [] }, [
 			version(
 				1,

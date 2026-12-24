@@ -279,8 +279,8 @@ describe('written-down value by the year’s opening value (Schedule II)', () =>
 		const life = chargeMonths(printer, '2025-04', '2028-03', APRIL);
 		expect(life.accumulatedPaise).toBe(7_600_000);
 		// The last month carries no more than the rounding of the months before.
-		const [before, last] = life.charges.slice(-2) as [{ paise: number }, { paise: number }];
-		expect(Math.abs(last.paise - before.paise)).toBeLessThan(40);
+		const [before, last] = life.charges.slice(-2).map((charge) => charge.paise);
+		expect(Math.abs((last ?? 0) - (before ?? 0))).toBeLessThan(40);
 	});
 
 	it('follows the company’s own books year', () => {

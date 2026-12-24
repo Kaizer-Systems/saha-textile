@@ -670,11 +670,9 @@
 						</li>
 						}
 					</ul>
-					}
-					<p class="help-text mt-2 mb-0">
-						{{ 'co_remuneration_note' | transloco: { limit: remunerationExample.toLocaleString('en-IN') } }}
-					</p>
-					} @else {
+					} @if (partnerPay(); as pay) {
+					<p class="help-text mt-2 mb-0">{{ 'co_remuneration_note' | transloco: pay }}</p>
+					} } @else {
 					<h6>{{ 'co_directors' | transloco }}</h6>
 					@for (d of f.directors; track d.id) {
 					<div class="row g-2 align-items-end mb-2">

@@ -182,19 +182,32 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 }
 
 /**
- * The most a firm may deduct as working partners' remuneration (Income Tax s.40(b)(v), as amended
- * from 2024-25): on book profit up to ₹6,00,000 (or a loss) the higher of ₹3,00,000 or 90%; on
- * the rest 60%. Book profit is taken after interest to partners. Totals all working partners.
+ * What the income-tax law allows a firm for its partners in a year (s.40(b)): the most interest on their capital, and
+ * the scale of working partners' remuneration on book profit. The figures are dated rule data (RS-PARTNERS), read for
+ * the year they apply to by `partnerPayOn`; none is written here.
  */
-export function partnerRemunerationLimitINR(bookProfitINR: number): number {
-	if (bookProfitINR <= 0) return 300_000;
-	const first = Math.min(bookProfitINR, 600_000);
-	const rest = Math.max(0, bookProfitINR - 600_000);
-	return Math.round(Math.max(300_000, first * 0.9) + rest * 0.6);
+export interface PartnerPayRules {
+	/** Interest on capital allowed up to this rate a year, simple. */
+	interestCapPercent: number;
+	/** Remuneration allowed at least, in a loss too. */
+	leastINR: number;
+	/** Of book profit up to `firstPartINR`, this share; of the rest, `restPercent`. */
+	firstPartINR: number;
+	firstPercent: number;
+	restPercent: number;
 }
 
-/** Interest on a partner's capital that the tax rules allow (at most 12% simple). */
-export const PARTNER_INTEREST_CAP_PERCENT = 12;
+/**
+ * The most a firm may deduct as working partners' remuneration on a year's book profit, by the scale in force for that
+ * year: of the first part the higher of the least amount and its share, and a share of the rest. Book profit is taken
+ * after interest to partners. Totals all working partners.
+ */
+export function partnerRemunerationLimitINR(bookProfitINR: number, rules: PartnerPayRules): number {
+	if (bookProfitINR <= 0) return rules.leastINR;
+	const first = Math.min(bookProfitINR, rules.firstPartINR);
+	const rest = Math.max(0, bookProfitINR - rules.firstPartINR);
+	return Math.round(Math.max(rules.leastINR, (first * rules.firstPercent) / 100) + (rest * rules.restPercent) / 100);
+}
 
 /** The partnership's year-end appropriation (CT7): interest, remuneration as agreed, then the rest in the ratio. */
 export interface Appropriation {
@@ -204,7 +217,11 @@ export interface Appropriation {
 	interestDisallowedINR: number;
 }
 
-export function appropriate(profile: Pick<CompanyProfile, 'partners'>, profitBeforePartnersINR: number): Appropriation {
+export function appropriate(
+	profile: Pick<CompanyProfile, 'partners'>,
+	profitBeforePartnersINR: number,
+	rules: PartnerPayRules,
+): Appropriation {
 	const partners = profile.partners;
 	const interest = partners.map((partner) =>
 		twoDecimals((partner.capitalINR * partner.interestOnCapitalPercent) / 100),
@@ -212,12 +229,12 @@ export function appropriate(profile: Pick<CompanyProfile, 'partners'>, profitBef
 	const interestTotal = interest.reduce((sum, value) => sum + value, 0);
 	const allowedInterest = partners.reduce(
 		(sum, partner) =>
-			sum + (partner.capitalINR * Math.min(partner.interestOnCapitalPercent, PARTNER_INTEREST_CAP_PERCENT)) / 100,
+			sum + (partner.capitalINR * Math.min(partner.interestOnCapitalPercent, rules.interestCapPercent)) / 100,
 		0,
 	);
 	const remuneration = partners.map((partner) => (partner.working ? partner.monthlyRemunerationINR * 12 : 0));
 	const remunerationTotal = remuneration.reduce((sum, value) => sum + value, 0);
-	const limit = partnerRemunerationLimitINR(profitBeforePartnersINR - allowedInterest);
+	const limit = partnerRemunerationLimitINR(profitBeforePartnersINR - allowedInterest, rules);
 	const rest = twoDecimals(profitBeforePartnersINR - interestTotal - remunerationTotal);
 	return {
 		partners: partners.map((partner, index) => {

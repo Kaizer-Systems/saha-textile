@@ -7,9 +7,12 @@
  *
  *   state    a GST State code (01–38) as a string literal on a line about a State (`stateCode: '19'`, `?? '19'`)
  *   date     an ISO date as a string literal ('2026-11-30', '2026-04-01T00:00:00Z')
- *   rate     a GST/TDS rate in code: a `*_RATE` / `*_RATES` constant, `* 0.18` or `* 18 / 100` on a line about tax,
- *            money or a rate, or a `max(28)` cap on a rate
- *   limit    a money threshold named like a limit: `*_LIMIT*`, `*_ABOVE*`, `*_FROM_INR` given a number of 4+ digits
+ *   rate     a rate in code: a `*_RATE` / `*_RATES` constant, a percentage constant (`*_PERCENT`, `*_PCT`) given a
+ *            number, `* 0.18`, `* 18 / 100` or any share of an amount (`profit * 0.9`) on a line about tax, money or a
+ *            rate, or a `max(28)` cap on a rate
+ *   limit    a money threshold: one named like a limit (`*_LIMIT*`, `*_ABOVE*`, `*_CAP*`, `*_FROM_INR`) given a number of
+ *            4+ digits, or an amount written with its digits grouped (`600_000`) that a line about money compares with,
+ *            takes the higher or lower of, or returns
  *
  *   pnpm check:law-values            fails on findings the allowlist does not hold
  *   node scripts/check-law-values.mjs --list     every finding, as JSON
@@ -74,9 +77,19 @@ const DATE_VALUE = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(T[\d:.]+Z?)?$/
 const RATE_CONSTANT = /\b[A-Z][A-Z0-9_]*_RATES?\b\s*(:\s*[^=]+)?=(?!=)/;
 const RATE_ARITHMETIC = /\*\s*(0?\.(0[125]|075|1|12|18|28)(?!\d)|(5|12|18|28)\s*\/\s*100\b)/;
 const ABOUT_MONEY = /gst|tax|tds|tcs|cess|duty|rate|price|amount|paise|inr|rupee|total|value|fee|charge/i;
+/** A percentage held in a constant: `PARTNER_INTEREST_CAP_PERCENT = 12`. */
+const PERCENT_CONSTANT = /\b[A-Z][A-Z0-9_]*_(PERCENT|PCT)\b\s*(:\s*[^=]+)?=\s*\d/;
+/** An amount by its name in code: `bookProfitINR`, `taxablePaise`, `wages`. */
+const NAMES_AN_AMOUNT = /\b[\w.]*(INR|[Pp]aise|[Pp]rofit|[Tt]urnover|[Ii]ncome|[Ww]ages|[Ss]alary|[Rr]upees)\w*/;
+/** A share of an amount: `profitINR * 0.9`. */
+const SHARE = /[\w)\]]\s*\*\s*0?\.\d+\b/;
+/** An amount written out (`600_000`) that a line compares with, takes the higher or lower of, or answers. */
+const WRITTEN_AMOUNT =
+	/([<>]=?|\breturn)\s*\d{1,3}(_\d{2,3})+\b|\bMath\.(min|max)\((\s*[^()]*,)?\s*[^(),]*\d{1,3}(_\d{2,3})+\b/;
 const RATE_CAP = /\bmax\(\s*28\s*\)/;
 const ABOUT_A_RATE = /rate|gst|tax|percent|pct/i;
-const LIMIT_CONSTANT = /\b[A-Z][A-Z0-9_]*(_LIMIT[A-Z0-9_]*|_ABOVE[A-Z0-9_]*|_FROM_INR)\b\s*(:\s*[^=]+)?=\s*\d[\d_]{3,}/;
+const LIMIT_CONSTANT =
+	/\b[A-Z][A-Z0-9_]*(_LIMIT[A-Z0-9_]*|_ABOVE[A-Z0-9_]*|_CAP[A-Z0-9_]*|_FROM_INR)\b\s*(:\s*[^=]+)?=\s*\d[\d_]{3,}/;
 
 /** After these a `/` divides; after anything else it starts a regular expression. */
 const ENDS_AN_EXPRESSION = new Set([
@@ -166,10 +179,13 @@ export function findingsIn(path, source) {
 	codeLines.forEach((text, index) => {
 		const rate =
 			RATE_CONSTANT.test(text) ||
+			PERCENT_CONSTANT.test(text) ||
+			(SHARE.test(text) && NAMES_AN_AMOUNT.test(text)) ||
 			(RATE_ARITHMETIC.test(text) && ABOUT_MONEY.test(text)) ||
 			(RATE_CAP.test(text) && ABOUT_A_RATE.test(text));
 		if (rate) add(index + 1, 'rate');
-		if (LIMIT_CONSTANT.test(text)) add(index + 1, 'limit');
+		const limit = LIMIT_CONSTANT.test(text) || (WRITTEN_AMOUNT.test(text) && NAMES_AN_AMOUNT.test(text));
+		if (limit) add(index + 1, 'limit');
 	});
 	const found = [];
 	for (const [line, set] of [...kinds].sort((a, b) => a[0] - b[0])) {

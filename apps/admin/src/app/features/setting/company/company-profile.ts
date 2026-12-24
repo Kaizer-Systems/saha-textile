@@ -37,6 +37,9 @@ const BOOKS_START_REFUSALS: readonly string[] = [
 	'company_profile_changed',
 ];
 
+/** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */
+const EXAMPLE_BOOK_PROFIT_INR = 1_000_000;
+
 const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
 /**
@@ -102,8 +105,16 @@ export class CompanyProfileSettings {
 	readonly totalShares = computed(() =>
 		(this.form()?.shareholders ?? []).reduce((sum, holder) => sum + holder.shares, 0),
 	);
-	/** An example: the s.40(b) limit on ₹10 lakh of book profit, shown beside partner pay. */
-	readonly remunerationExample = partnerRemunerationLimitINR(1_000_000);
+	/** What the law allows the partners this year, with the most remuneration on an example book profit. */
+	readonly partnerPay = computed(() => {
+		const rules = this.opens.data()?.partnerPay;
+		return rules
+			? {
+					percent: rules.interestCapPercent,
+					limit: partnerRemunerationLimitINR(EXAMPLE_BOOK_PROFIT_INR, rules).toLocaleString('en-IN'),
+				}
+			: null;
+	});
 
 	constructor() {
 		effect(() => {

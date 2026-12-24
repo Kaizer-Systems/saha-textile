@@ -507,6 +507,16 @@ export type TemplatesOpenQuery = z.infer<typeof TemplatesOpenQuery>;
 
 const OpenTemplate = z.object({ code: TemplateCode, name: z.string(), version: z.number().int().positive() });
 
+/** What the income-tax law allows a firm for its partners this year (RS-PARTNERS), as Settings › Company says it. */
+export const PartnerPayAllowed = z.object({
+	interestCapPercent: z.number(),
+	leastINR: z.number(),
+	firstPartINR: z.number(),
+	firstPercent: z.number(),
+	restPercent: z.number(),
+});
+export type PartnerPayAllowed = z.infer<typeof PartnerPayAllowed>;
+
 export const TemplatesOpen = z.object({
 	charts: z.array(OpenTemplate),
 	taxRules: z.array(OpenTemplate.extend({ entries: z.number().int().nonnegative() })),
@@ -515,6 +525,8 @@ export const TemplatesOpen = z.object({
 	locked: z.number().int().nonnegative(),
 	/** The books are installed: the kind is changed only through Convert (AT-D3). */
 	booksSetUp: z.boolean(),
+	/** For a kind with partners, the rule in force for the year running today; null for any other kind. */
+	partnerPay: PartnerPayAllowed.nullable().default(null),
 });
 export type TemplatesOpen = z.infer<typeof TemplatesOpen>;
 

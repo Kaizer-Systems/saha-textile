@@ -264,6 +264,28 @@ describe('ShopAddressForm', () => {
 		});
 	});
 
+	it('gives an address without a phone code the code of its country once the countries are here', () => {
+		const countries = new Subject<unknown>();
+		const { form, fixture } = render({ countries: () => countries, pin: () => pins });
+		fixture.componentRef.setInput('initial', { countryCode: 'GB', fullName: 'Jo' });
+		fixture.detectChanges();
+		expect(form.draft()).toMatchObject({ callingCode: '91', altCallingCode: '91' });
+
+		countries.next(COUNTRIES);
+		fixture.detectChanges();
+		expect(form.draft()).toMatchObject({ callingCode: '44', altCallingCode: '44', phoneCountry: 'GB' });
+	});
+
+	it('sends a saved State by its code while the country’s list is still on its way', () => {
+		const { form } = render();
+		fill(form, { ...COMPLETE, subdivisionCode: 'WB' });
+		expect(form.value()).toMatchObject({ subdivisionCode: 'WB' });
+		expect(form.value()).not.toHaveProperty('state');
+
+		countryData.set({ subdivisions: [{ code: 'WB', name: 'West Bengal' }] });
+		expect(form.value()).toMatchObject({ subdivisionCode: 'WB', state: 'West Bengal' });
+	});
+
 	it('changes country: its code for both phones, no State, no PIN note; an unknown country keeps the codes', () => {
 		const { form } = render();
 		form.set('subdivisionCode', 'WB');
@@ -329,6 +351,48 @@ describe('ShopAddressForm', () => {
 			pins.next(lookup({ city: null, subdivisionCode: null }));
 			await typing;
 			expect(form.draft()).toMatchObject({ city: '', subdivisionCode: 'WB' });
+		});
+
+		const open = (initial: Partial<PostalAddressDraft>) => {
+			const { form, fixture } = render();
+			fixture.componentRef.setInput('initial', { postalCode: '400001', city: 'Chennai', ...initial });
+			fixture.detectChanges();
+			return { form, fixture };
+		};
+
+		it('says where a saved address’s PIN is, and leaves its State and city as they were saved', async () => {
+			const { form } = open({ subdivisionCode: 'TN' });
+			pins.next(lookup({ pin: '400001', city: 'Mumbai', subdivisionCode: 'MH', state: 'Maharashtra' }));
+			await vi.waitFor(() => expect(form.pinFound()?.state).toBe('Maharashtra'));
+			expect(form.draft()).toMatchObject({ postalCode: '400001', subdivisionCode: 'TN', city: 'Chennai' });
+
+			// Typed by the shopper, the right PIN brings its State as it does for a new address.
+			const typing = form.setPostalCode('600001');
+			pins.next(lookup({ pin: '600001', city: 'Chennai', subdivisionCode: 'TN', state: 'Tamil Nadu' }));
+			await typing;
+			expect(form.draft()).toMatchObject({ postalCode: '600001', subdivisionCode: 'TN', city: 'Chennai' });
+			expect(form.pinFound()?.state).toBe('Tamil Nadu');
+		});
+
+		it('fills the State a saved address lacks, and marks a saved PIN the directory does not have', async () => {
+			const { form } = open({ subdivisionCode: '' });
+			pins.next(lookup({ pin: '400001', subdivisionCode: 'MH' }));
+			await vi.waitFor(() => expect(form.draft().subdivisionCode).toBe('MH'));
+
+			const unknown = open({ subdivisionCode: 'TN' }).form;
+			pins.next(lookup({ pin: '400001', found: false }));
+			await vi.waitFor(() => expect(unknown.pinNote()).toBe('unknown'));
+			expect(unknown.draft().subdivisionCode).toBe('TN');
+		});
+
+		it('drops an answer that comes after the shopper has picked another country', async () => {
+			const { form } = render();
+			const typing = form.setPostalCode('700001');
+			form.setCountry('GB');
+			pins.next(lookup({}));
+			await typing;
+			expect(form.draft()).toMatchObject({ countryCode: 'GB', subdivisionCode: '', city: '' });
+			expect(form.pinNote()).toBeNull();
 		});
 
 		it('says a PIN is unknown when the directory does not have it', async () => {

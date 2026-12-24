@@ -7,13 +7,46 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
 import { AccountStore } from '@core/state/account.store';
+import { toAccountUser } from '@data-access/adapters/customer-to-account-user';
+import { ICustomer, ICustomerAddress } from '@data-access/interfaces/customer.interface';
 
 import { Adresses } from './adresses';
-import { ShopAddressPopup } from './shop-address-popup';
+import { draftOfSaved, ShopAddressPopup } from './shop-address-popup';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
 
 const ADDRESS = { fullName: 'Asha', line1: '12 Park Street', city: 'Kolkata' } as PostalAddressInput;
+
+/** One address as `GET /auth/storefront/me` answers it. */
+const SAVED: ICustomerAddress = {
+	id: 'adr_1',
+	label: 'Home',
+	fullName: 'Asha Roy',
+	line1: '12 Park Street',
+	line2: 'Park Circus',
+	landmark: 'Near the market',
+	city: 'Kolkata',
+	state: 'West Bengal',
+	subdivisionCode: 'WB',
+	postalCode: '700016',
+	country: 'IN',
+	countryCode: 'IN',
+	mobile: { countryCallingCode: '91', number: '9830012345' },
+	altMobile: { countryCallingCode: '44', number: '7700900123' },
+	phone: '+91 9830012345',
+	isDefault: true,
+};
+
+const customerWith = (address: ICustomerAddress): ICustomer => ({
+	id: 'cus_1',
+	email: 'asha@example.com',
+	emailVerified: true,
+	phone: null,
+	phoneVerified: false,
+	status: 'active',
+	identities: [],
+	addresses: [address],
+});
 
 const renderPopup = (saveAddress = vi.fn(() => of({}))) => {
 	const close = vi.fn();
@@ -45,6 +78,60 @@ describe('ShopAddressPopup', () => {
 		expect([popup.addressId(), popup.label(), popup.isDefault()]).toEqual(['adr_1', 'Home', true]);
 		popup.start({}, true);
 		expect([popup.addressId(), popup.label(), popup.isDefault()]).toEqual([null, '', false]);
+	});
+
+	it('opens Edit with every part of the saved address, from the row the account page holds', () => {
+		const { popup } = renderPopup();
+		const row = toAccountUser(customerWith(SAVED)).address?.[0] ?? null;
+		popup.start(row, false);
+		expect([popup.addressId(), popup.label(), popup.isDefault()]).toEqual(['adr_1', 'Home', true]);
+		expect(popup.initial()).toEqual({
+			fullName: 'Asha Roy',
+			countryCode: 'IN',
+			callingCode: '91',
+			mobile: '9830012345',
+			altCallingCode: '44',
+			altMobile: '7700900123',
+			// The form has one street line: a second one saved elsewhere is shown in it, never kept out of sight.
+			line1: '12 Park Street, Park Circus',
+			landmark: 'Near the market',
+			postalCode: '700016',
+			city: 'Kolkata',
+			subdivisionCode: 'WB',
+		});
+
+		popup.start(null, false);
+		expect(popup.initial()).toBeNull();
+	});
+
+	it('opens an address from before the country rules with what it has', () => {
+		const older: ICustomerAddress = {
+			id: 'adr_2',
+			fullName: 'Jo Bloggs',
+			line1: '1 High Street',
+			city: 'London',
+			postalCode: 'SW1A 1AA',
+			country: 'gb',
+			phone: '+44 7700900123',
+			isDefault: false,
+		};
+		expect(draftOfSaved(older)).toEqual({
+			fullName: 'Jo Bloggs',
+			countryCode: 'GB',
+			callingCode: '44',
+			mobile: '7700900123',
+			line1: '1 High Street',
+			landmark: '',
+			postalCode: 'SW1A 1AA',
+			city: 'London',
+			subdivisionCode: '',
+		});
+
+		// A number without its plus is a number within the country, so the form gives it the country's code.
+		const plain = draftOfSaved({ ...older, country: 'India', phone: '9830012345' });
+		expect(plain).toMatchObject({ countryCode: 'IN', mobile: '9830012345' });
+		expect(plain).not.toHaveProperty('callingCode');
+		expect(draftOfSaved({ ...older, phone: undefined }).mobile).toBe('');
 	});
 
 	it('saves only a complete address with a name, then reads the account again and closes', async () => {

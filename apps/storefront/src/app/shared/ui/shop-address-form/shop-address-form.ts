@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -139,7 +139,8 @@ export class ShopAddressForm {
 		const d = this.draft();
 		const mobile = digits(d.mobile);
 		if (!d.fullName.trim() || !d.line1.trim() || !d.city.trim() || !d.countryCode || mobile.length < 4) return null;
-		if (this.states().length && !d.subdivisionCode) return null;
+		const listed = this.states().length > 0;
+		if (listed && !d.subdivisionCode) return null;
 		const state = this.states().find((row) => row.code === d.subdivisionCode);
 		const alt = digits(d.altMobile);
 		return {
@@ -149,6 +150,8 @@ export class ShopAddressForm {
 			...(d.landmark.trim() ? { landmark: d.landmark.trim() } : {}),
 			city: d.city.trim(),
 			...(state ? { state: state.name, subdivisionCode: state.code } : {}),
+			// A saved State, before the country's list is here to name it: the server names it from the code.
+			...(!listed && d.subdivisionCode ? { subdivisionCode: d.subdivisionCode } : {}),
 			postalCode: d.postalCode.trim(),
 			countryCode: d.countryCode,
 			mobile: { countryCallingCode: digits(d.callingCode) || '91', number: mobile },
@@ -161,13 +164,21 @@ export class ShopAddressForm {
 			const start = this.initial();
 			if (!start) return;
 			const countryCode = start.countryCode ?? EMPTY_ADDRESS.countryCode;
+			// An address without a phone code gets its country's, as a country picked here does.
+			const callingCode =
+				start.callingCode ??
+				this.countries().find((row) => row.code === countryCode)?.callingCode ??
+				EMPTY_ADDRESS.callingCode;
 			this.draft.set({
 				...EMPTY_ADDRESS,
 				phoneCountry: countryCode,
 				altPhoneCountry: countryCode,
-				altCallingCode: start.callingCode ?? EMPTY_ADDRESS.callingCode,
+				callingCode,
+				altCallingCode: callingCode,
 				...start,
 			});
+			// Nothing the lookup reads may run this again: it would undo what the shopper has changed since.
+			untracked(() => void this.lookUpPin(false));
 		});
 		effect(() => this.changed.emit(this.value()));
 	}
@@ -215,20 +226,31 @@ export class ShopAddressForm {
 	/** In India a full PIN code fills the city and State from India Post's directory. */
 	async setPostalCode(text: string): Promise<void> {
 		this.set('postalCode', text);
+		await this.lookUpPin(true);
+	}
+
+	/**
+	 * What India Post's directory says of the PIN code. A PIN just typed brings its State with it. One that came with a
+	 * saved address (`typed` false) only fills a State the address lacks: where the two disagree the line under the PIN
+	 * says which place the PIN is, and the shopper decides which of them is wrong.
+	 */
+	private async lookUpPin(typed: boolean): Promise<void> {
 		this.pinNote.set(null);
 		this.pinFound.set(null);
-		const pin = text.trim();
-		if (this.draft().countryCode !== 'IN' || !/^\d{6}$/.test(pin)) return;
+		const { countryCode, postalCode } = this.draft();
+		const pin = postalCode.trim();
+		if (countryCode !== 'IN' || !/^\d{6}$/.test(pin)) return;
 		try {
 			const found = await firstValueFrom(this.geo.pin(pin));
-			if (pin !== this.draft().postalCode.trim() || !found) return;
+			const now = this.draft();
+			if (now.countryCode !== 'IN' || pin !== now.postalCode.trim() || !found) return;
 			if (!found.found) {
 				this.pinNote.set('unknown');
 				return;
 			}
 			this.draft.update((d) => ({
 				...d,
-				subdivisionCode: found.subdivisionCode ?? d.subdivisionCode,
+				subdivisionCode: (typed || !d.subdivisionCode ? found.subdivisionCode : null) ?? d.subdivisionCode,
 				city: d.city.trim() ? d.city : (found.city ?? d.city),
 			}));
 			this.pinNote.set('found');

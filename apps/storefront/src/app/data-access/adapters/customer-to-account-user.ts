@@ -116,6 +116,7 @@ function toViewAddress(address: ICustomerAddress): IUserAddress {
 		phone: Number(national),
 		country_id: 0,
 		is_default: address.isDefault,
+		saved: address,
 	};
 }
 

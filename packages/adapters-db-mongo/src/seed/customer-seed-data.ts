@@ -1,4 +1,4 @@
-import { Customer } from '@saha-textile/contracts';
+import { Customer, formatPhoneNumber } from '@saha-textile/contracts';
 
 /**
  * Local/dev seed customers for All Customers list QA (search + pagination).
@@ -73,15 +73,20 @@ const LAST = [
 	'Dutta',
 ];
 
-const CITIES: Array<{ city: string; state: string; postal: string }> = [
-	{ city: 'Kolkata', state: 'West Bengal', postal: '700016' },
-	{ city: 'Howrah', state: 'West Bengal', postal: '711101' },
-	{ city: 'Mumbai', state: 'Maharashtra', postal: '400001' },
-	{ city: 'Delhi', state: 'Delhi', postal: '110001' },
-	{ city: 'Bengaluru', state: 'Karnataka', postal: '560001' },
-	{ city: 'Chennai', state: 'Tamil Nadu', postal: '600001' },
-	{ city: 'Hyderabad', state: 'Telangana', postal: '500001' },
-	{ city: 'Pune', state: 'Maharashtra', postal: '411001' },
+/**
+ * Sample places, each with its State as the country data names it: the State's code (`subdivisionCode`) and, as
+ * India's rows carry, its GST State code. A saved address is checked again when it is used at checkout, so a sample
+ * address has the shape a checked address has; a row with only a State's name is refused there.
+ */
+const CITIES: Array<{ city: string; state: string; stateCode: string; gstStateCode: string; postal: string }> = [
+	{ city: 'Kolkata', state: 'West Bengal', stateCode: 'WB', gstStateCode: '19', postal: '700016' },
+	{ city: 'Howrah', state: 'West Bengal', stateCode: 'WB', gstStateCode: '19', postal: '711101' },
+	{ city: 'Mumbai', state: 'Maharashtra', stateCode: 'MH', gstStateCode: '27', postal: '400001' },
+	{ city: 'Delhi', state: 'Delhi', stateCode: 'DL', gstStateCode: '07', postal: '110001' },
+	{ city: 'Bengaluru', state: 'Karnataka', stateCode: 'KA', gstStateCode: '29', postal: '560001' },
+	{ city: 'Chennai', state: 'Tamil Nadu', stateCode: 'TN', gstStateCode: '33', postal: '600001' },
+	{ city: 'Hyderabad', state: 'Telangana', stateCode: 'TG', gstStateCode: '36', postal: '500001' },
+	{ city: 'Pune', state: 'Maharashtra', stateCode: 'MH', gstStateCode: '27', postal: '411001' },
 ];
 
 const STATUSES = ['active', 'active', 'active', 'pending', 'disabled', 'locked'] as const;
@@ -101,6 +106,7 @@ function buildOne(index: number): Customer {
 	const email = `${slug}@example.com`;
 	const phoneTail = String(9000000000 + n).slice(0, 10);
 	const phone = `+91${phoneTail}`;
+	const mobile = { countryCallingCode: '91', number: phoneTail };
 	const status = STATUSES[index % STATUSES.length]!;
 	const place = CITIES[index % CITIES.length]!;
 	const withAddress = index % 3 !== 2;
@@ -121,11 +127,17 @@ function buildOne(index: number): Customer {
 						fullName: displayName,
 						line1: `${10 + (index % 90)} Sample Street`,
 						line2: index % 4 === 0 ? 'Near Market' : undefined,
+						landmark: '',
 						city: place.city,
 						state: place.state,
+						subdivisionCode: place.stateCode,
+						gstStateCode: place.gstStateCode,
 						postalCode: place.postal,
 						country: 'IN',
-						phone,
+						countryCode: 'IN',
+						mobile,
+						altMobile: null,
+						phone: formatPhoneNumber(mobile),
 						isDefault: true,
 					},
 				]

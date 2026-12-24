@@ -1,6 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	DATA_MIGRATIONS,
+	IssuedNumberModel,
 	LedgerEntryModel,
 	MongoAdminOrderRepository,
 	MongoBusinessRepository,
@@ -297,6 +298,19 @@ describe.skipIf(!canRun())('a business’s account and its orders’ money', { t
 				}),
 				OWNER_ID,
 			);
+		// A-34: the app enters no set-off in the books, so it refuses one, agreement or not: neither account moves and no
+		// journal number is taken.
+		const numbers = await IssuedNumberModel.countDocuments({});
+		const refused = await raceAtOnce(2, () => setOff(key(), 400));
+		for (const result of refused)
+			expect(result).toMatchObject({
+				ok: false,
+				error: { response: { issues: [{ code: 'setoff_not_in_books' }] } },
+			});
+		expect([await account(biz), await ledger.balance(biz, 'payable')]).toEqual([1_000, 1_000]);
+		expect(await IssuedNumberModel.countDocuments({})).toBe(numbers);
+
+		Object.assign(businesses, { setOffBooks: { enter: async () => undefined } });
 		const one = key();
 		const same = await raceAtOnce(2, () => setOff(one, 400));
 		expect(same.every((result: { ok: boolean }) => result.ok)).toBe(true);

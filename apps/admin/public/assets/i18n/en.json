@@ -8174,6 +8174,7 @@
 	"biz_remove_address_body": "Remove the delivery address “{{label}}” from this business? Orders already placed keep their address.",
 	"biz_record_setoff": "Record a set-off",
 	"biz_record_setoff_button": "Record set-off",
+	"biz_setoff_closed": "A set-off can’t be recorded yet: the app does not enter it in the books. Settle each side by payment: a receipt for what they owe us, a payment for what we owe them.",
 	"biz_setoff_at_most": "At most {{amount}}: the smaller of the two balances.",
 	"biz_setoff_agreement": "Agreement",
 	"biz_setoff_agreement_line": "{{reference}} · valid until {{until}}",

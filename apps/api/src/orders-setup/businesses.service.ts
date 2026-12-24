@@ -56,6 +56,7 @@ import {
 	LEDGER_REPOSITORY,
 	PRICE_ZONE_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
+	SET_OFF_BOOKS,
 	SHOP_DETAILS_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
@@ -112,6 +113,16 @@ export function tdsDeductedEntry(
 	});
 }
 
+/**
+ * Enters a set-off in the books (Debtors against Creditors) in the set-off's own transaction (audit A-34). A set-off
+ * that changed only the business's two accounts would leave the books, its bills and its orders as they were, so one is
+ * recorded only where this is provided. How bills, orders and TDS follow a set-off waits for the CA: nothing provides
+ * it yet.
+ */
+export interface SetOffBooks {
+	enter(rows: readonly LedgerEntry[], context: TransactionContext): Promise<void>;
+}
+
 @Injectable()
 export class BusinessesService {
 	constructor(
@@ -146,7 +157,15 @@ export class BusinessesService {
 		@Optional()
 		@Inject(CASH_REPOSITORY)
 		private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
+		@Optional()
+		@Inject(SET_OFF_BOOKS)
+		private readonly setOffBooks: SetOffBooks | null = null,
 	) {}
+
+	/** Whether a set-off can be recorded at all (A-34): only together with its entry in the books. */
+	get setOffOpen(): boolean {
+		return this.setOffBooks !== null;
+	}
 
 	/**
 	 * The party's GST standing and, when it sells to us, its supplier side, built by the one rule the Suppliers form
@@ -637,6 +656,16 @@ export class BusinessesService {
 	/** One journal entry (JV) shown in both accounts, at most the smaller balance (so02, so03). */
 	async recordSetOff(id: string, input: SetOffWrite, actor: string | null): Promise<LedgerEntry[]> {
 		const business = await this.get(id);
+		// A-34: refused before a journal number is taken, whatever the business's agreement says.
+		const books = this.setOffBooks;
+		if (!books)
+			throw new ConflictException(
+				codedRefusal(
+					'setoff_not_in_books',
+					'A set-off can’t be recorded yet: the app does not enter it in the books. Settle each side by payment.',
+					'amountINR',
+				),
+			);
 		// N7: the day typed dates the journal and decides the year of its number, so it is never after today in India.
 		if (input.on && input.on > istDay(new Date()))
 			throw new BadRequestException(
@@ -726,6 +755,7 @@ export class BusinessesService {
 				}),
 				context,
 			);
+			await books.enter([receivable, payable], context);
 			return { entries: [receivable, payable], already: false };
 		});
 		if (already) return entries;

@@ -170,6 +170,8 @@ An active business whose next order would pass its limit is a different case: th
 
 A business that both buys and sells has two accounts, and nothing is set off between them by itself. A set-off settles one against the other as a single journal entry shown in both.
 
+**Record a set-off** is off while the app has no entry in the books for one, and the line under the button says so. Settle each side by payment: record a receipt for what the business owes, and a payment for what the shop owes it. The steps below apply when the button is on.
+
 1. On the business's page, press **Record a set-off** on the **Customer account** card.
 2. The pop-up shows **They owe us** and **We owe them**. Type the **Amount**, at most the smaller of the two, and the **Date**.
 3. Check the **Agreement**. A business whose form has **Set-off between its accounts** on **Allowed under a written agreement** shows its agreement and its last valid day. For any other business, fill **Written agreement for this entry**: this one entry needs its own signed copy.

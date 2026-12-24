@@ -502,13 +502,14 @@ export class AdminBusinessesController {
 	@RequirePermissions('business.index')
 	@ApiOperation({
 		operationId: 'getBusinessBalances',
-		summary: 'Where things stand: what they owe us and what we owe them (bills plus set-offs)',
+		summary: 'What they owe us, what we owe them (bills plus set-offs), and whether a set-off can be recorded',
 	})
 	async balances(@Param('id') id: string) {
 		const business = await this.businesses.get(id);
 		return {
 			theyOweUsINR: business.roles.customer ? await this.businesses.receivableINR(id) : 0,
 			weOweThemINR: business.roles.supplier ? await this.businesses.payableINR(id) : 0,
+			setOffOpen: this.businesses.setOffOpen,
 		};
 	}
 }

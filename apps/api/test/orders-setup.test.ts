@@ -6,7 +6,7 @@ import {
 	type DocumentNumberingSettings,
 } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesService, entryMoment } from '../src/orders-setup/businesses.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
@@ -432,7 +432,10 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			note: 'agreed in writing',
 			on: null,
 		};
-		await expect(service.recordSetOff('x', input, 'adm')).rejects.toThrow();
+		const refused = (code: string) => ({ response: { issues: [{ code }] } });
+		const enter = vi.fn(async () => undefined);
+		Object.assign(service, { setOffBooks: { enter } });
+		await expect(service.recordSetOff('x', input, 'adm')).rejects.toMatchObject(refused('setoff_notAllowed'));
 		const withAgreement = await setup({ receivable: 50000, payable: 20000 });
 		const business = await withAgreement.service.create(write, 'adm', true, true);
 		withAgreement.saved.push({
@@ -445,13 +448,23 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 				mediaId: 'med_1',
 			},
 		});
+		// A-34: with nothing that enters it in the books, the agreement does not open it and nothing is written.
+		expect(withAgreement.service.setOffOpen).toBe(false);
+		await expect(withAgreement.service.recordSetOff('x', input, 'adm')).rejects.toMatchObject(
+			refused('setoff_not_in_books'),
+		);
+		expect(withAgreement.entries).toEqual([]);
+		Object.assign(withAgreement.service, { setOffBooks: { enter } });
+		expect(withAgreement.service.setOffOpen).toBe(true);
 		const entries = await withAgreement.service.recordSetOff('x', input, 'adm');
+		expect(enter.mock.calls).toEqual([[entries, {}]]);
 		expect(entries.map((entry) => [entry.side, entry.amountINR, entry.documentNumber])).toEqual([
 			['receivable', -20000, 'JV/26-27/000001'],
 			['payable', -20000, 'JV/26-27/000001'],
 		]);
 		// R1-27: the same press sent again answers the entry it made; another amount under its key is refused.
 		expect(await withAgreement.service.recordSetOff('x', input, 'adm')).toEqual(entries);
+		expect(enter).toHaveBeenCalledTimes(1);
 		await expect(
 			withAgreement.service.recordSetOff('x', { ...input, amountINR: 100 }, 'adm'),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'setoff_already_recorded' }] } });

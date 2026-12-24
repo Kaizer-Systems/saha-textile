@@ -132,6 +132,7 @@ describe.skipIf(!hasMongoEnv())('one operation at a time on a transaction sessio
 				{ listForOrder: async () => [] },
 			),
 		);
+		Object.assign(service, { setOffBooks: { enter: async () => undefined } });
 		const row = (id: string, side: 'receivable' | 'payable', kind: string, amountINR: number) =>
 			LedgerEntry.parse({
 				id,

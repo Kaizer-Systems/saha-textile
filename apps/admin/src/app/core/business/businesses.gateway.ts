@@ -134,9 +134,11 @@ export class BusinessesGateway {
 		);
 	}
 
-	/** Where things stand: what they owe us and what we owe them (unpaid bills plus set-offs). */
-	balances(id: string): Observable<{ theyOweUsINR: number; weOweThemINR: number }> {
-		return this.http.get<{ theyOweUsINR: number; weOweThemINR: number }>(this.api(`/${this.id(id)}/balances`));
+	/** What they owe us, what we owe them (unpaid bills plus set-offs), and whether a set-off can be recorded (A-34). */
+	balances(id: string): Observable<{ theyOweUsINR: number; weOweThemINR: number; setOffOpen: boolean }> {
+		return this.http.get<{ theyOweUsINR: number; weOweThemINR: number; setOffOpen: boolean }>(
+			this.api(`/${this.id(id)}/balances`),
+		);
 	}
 
 	recordSetOff(id: string, body: SetOffWrite): Observable<unknown> {

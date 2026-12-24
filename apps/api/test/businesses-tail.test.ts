@@ -214,6 +214,7 @@ describe('businesses: the last cases', () => {
 	it('records a one-off agreed set-off on the day it was agreed, booked by "system" without a name', async () => {
 		const { service, appended } = setup({ stored: { id: 'biz_1', setOff: { mode: 'never' } } });
 		Object.assign(service, {
+			setOffBooks: { enter: async () => undefined },
 			ledger: {
 				balance: async () => 1_000,
 				forDocument: async () => [],

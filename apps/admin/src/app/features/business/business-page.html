@@ -417,13 +417,20 @@
 							*hasPermission="'business.settle'"
 							type="button"
 							class="btn btn-outline"
-							[disabled]="!balances.data()"
+							[disabled]="!balances.data()?.setOffOpen"
 							(click)="recordSetOff()"
 						>
 							<i class="ri-arrow-left-right-line me-1"></i>
 							{{ 'biz_record_setoff' | transloco }}
 						</button>
-						}
+						@if (balances.data()?.setOffOpen === false) {
+						<p
+							*hasPermission="'business.settle'"
+							class="small text-muted mb-0"
+						>
+							{{ 'biz_setoff_closed' | transloco }}
+						</p>
+						} }
 						<button
 							*hasPermission="'business.hold'"
 							type="button"

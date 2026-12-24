@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1336 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1333 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -966,7 +966,7 @@ Coupons, price zones, order settings and business accounts.
 | `POST`   | `/admin/businesses/:id/set-off-setting`                     | `business.settle`               | Set-off: never, or under a standing written agreement                                                                                                 |
 | `POST`   | `/admin/businesses/:id/set-offs`                            | `business.settle`               | Record a set-off (JV number) in both accounts                                                                                                         |
 | `POST`   | `/admin/businesses/:id/set-offs/:documentId/reverse`        | `business.settle`               | Reverse a set-off with its own reason (a reversing journal entry in both accounts)                                                                    |
-| `GET`    | `/admin/businesses/:id/balances`                            | `business.index`                | Where things stand: what they owe us and what we owe them (bills plus set-offs)                                                                       |
+| `GET`    | `/admin/businesses/:id/balances`                            | `business.index`                | What they owe us, what we owe them (bills plus set-offs), and whether a set-off can be recorded                                                       |
 
 ## Admin returns and refund routes
 
@@ -1378,50 +1378,48 @@ The books: accounts, journals, periods, imports, year close, account templates a
 
 ## Admin accounts: GST and TDS routes
 
-| Method | Route                                                | Access                                                         | Purpose                                                                                      |
-| ------ | ---------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET`  | `/admin/accounts/gov-corrections`                    | `accounts.index`                                               | Government corrections, with every chip counted                                              |
-| `POST` | `/admin/accounts/gov-corrections`                    | `accounts.post`                                                | Add a correction filed with or demanded by the government                                    |
-| `GET`  | `/admin/accounts/gov-corrections/:id`                | `accounts.index`                                               | One correction with its entries and history                                                  |
-| `PUT`  | `/admin/accounts/gov-corrections/:id`                | `accounts.post`                                                | Change a correction, its status or its appeal                                                |
-| `POST` | `/admin/accounts/gov-corrections/:id/payments`       | `accounts.post`                                                | Add a payment, a payment under protest or a refund                                           |
-| `POST` | `/admin/accounts/gov-corrections/:id/decision`       | `accounts.lock`                                                | Record the decision on an appeal                                                             |
-| `GET`  | `/admin/accounts/gst/annual`                         | `accounts.index`                                               | GSTR-9 and the monthly returns against the books                                             |
-| `GET`  | `/admin/accounts/gst/annual/years`                   | `accounts.index`                                               | GST’s financial year today falls in and the three before it, each with its days              |
-| `POST` | `/admin/accounts/gst/annual/notes`                   | `accounts.edit`                                                | Why a GSTR-9 table differs from the books                                                    |
-| `GET`  | `/admin/accounts/gst/bill-credit/purchase-entry/:id` | `purchase.index` or `accounts.index`                           | The credit a GST return claimed on a purchase entry                                          |
-| `GET`  | `/admin/accounts/gst/bill-credit/expense-bill/:id`   | `accounts.index`                                               | The credit a GST return claimed on an expense bill                                           |
-| `GET`  | `/admin/accounts/gst/by-month`                       | `accounts.index`                                               | Input and output tax by month for a GSTIN                                                    |
-| `GET`  | `/admin/accounts/gst/lapsed-credit`                  | `accounts.index`                                               | Credit lost under s.16(4) by GSTIN and GST year                                              |
-| `POST` | `/admin/accounts/gst/lapsed-credit`                  | `accounts.post`                                                | Write a bill’s lost GST credit off to an expense                                             |
-| `GET`  | `/admin/accounts/gst/opening`                        | `accounts.index`                                               | The credit a GSTIN’s first GSTR-3B here starts from                                          |
-| `POST` | `/admin/accounts/gst/opening`                        | `accounts.edit`                                                | Record the credit ledger after the last return filed elsewhere                               |
-| `GET`  | `/admin/accounts/gst/rates`                          | `purchase.index` or `accounts.index`                           | The GST rates in force on a day, from the RS-GST rule set                                    |
-| `GET`  | `/admin/accounts/gst/hsn-rates`                      | `purchase.index` or `purchase_order.index` or `accounts.index` | GST rates by HSN and price band on a day (RS-HSN-RATES)                                      |
-| `GET`  | `/admin/accounts/gst/returns/calendar`               | `accounts.index`                                               | A GSTIN’s returns with due dates and status                                                  |
-| `POST` | `/admin/accounts/gst/returns`                        | `accounts.edit`                                                | Prepare a return from the books                                                              |
-| `POST` | `/admin/accounts/gst/returns/filed-outside`          | `accounts.post`                                                | Record a return filed outside the app with the figures that were filed                       |
-| `GET`  | `/admin/accounts/gst/returns/reversal-grounds`       | `accounts.index`                                               | The grounds input credit can be taken back on                                                |
-| `GET`  | `/admin/accounts/gst/returns/:id`                    | `accounts.index`                                               | A prepared return with its tables and checks                                                 |
-| `GET`  | `/admin/accounts/gst/returns/:id/changes`            | `accounts.index`                                               | What changed in the books since a draft                                                      |
-| `POST` | `/admin/accounts/gst/returns/:id/step`               | `accounts.post`                                                | Accountant checked, or approved by the CA                                                    |
-| `POST` | `/admin/accounts/gst/returns/:id/set-off`            | `accounts.post`                                                | Post a GSTR-3B’s set-off and challan payment                                                 |
-| `POST` | `/admin/accounts/gst/returns/:id/distribute`         | `accounts.post`                                                | Post an approved GSTR-6’s distribution to each GSTIN                                         |
-| `POST` | `/admin/accounts/gst/returns/:id/postings/undo`      | `accounts.post`                                                | Undo a return’s set-off, challan or distribution while the return is not marked filed        |
-| `GET`  | `/admin/accounts/gst/2b`                             | `accounts.index`                                               | A month’s GSTR-2B against our purchases                                                      |
-| `POST` | `/admin/accounts/gst/2b`                             | `accounts.edit`                                                | Import the GSTR-2B file from the portal                                                      |
-| `POST` | `/admin/accounts/gst/2b/decisions`                   | `accounts.edit`                                                | Record what was done on the portal for a 2B line                                             |
-| `GET`  | `/admin/accounts/tds/choices`                        | `accounts.index` or `purchase.payment`                         | The TDS sections a payment on a day can deduct under                                         |
-| `GET`  | `/admin/accounts/tds/quote`                          | `accounts.index` or `purchase.payment`                         | Whether TDS applies to a payment, its rate and amount                                        |
-| `GET`  | `/admin/accounts/tds/payable`                        | `accounts.index`                                               | TDS payable by month and section, with challans                                              |
-| `POST` | `/admin/accounts/tds/challans`                       | `accounts.edit`                                                | Record a challan paying a month’s TDS                                                        |
-| `POST` | `/admin/accounts/tds/challans/:id/undo`              | `accounts.edit`                                                | Undo a challan recorded wrongly: its entry is turned round and its deductions are free again |
-| `GET`  | `/admin/accounts/tds/26q`                            | `accounts.index`                                               | A quarter’s deductions for the 26Q                                                           |
-| `GET`  | `/admin/accounts/tds/interest-rates`                 | `accounts.index`                                               | The interest rates on TDS deducted or paid late in force on a day                            |
-| `GET`  | `/admin/accounts/tds/quarters`                       | `accounts.index`                                               | The TDS return periods of this income-tax year and the one before, each with its days        |
-| `GET`  | `/admin/accounts/tds/receivable`                     | `accounts.index`                                               | TDS customers deducted from us                                                               |
-| `POST` | `/admin/accounts/tds/receivable/import`              | `accounts.edit`                                                | Tick "In 26AS" from a 26AS or AIS file                                                       |
-| `POST` | `/admin/accounts/tds/receivable/:id/26as`            | `accounts.edit`                                                | Tick that a deduction shows in our 26AS                                                      |
+| Method | Route                                           | Access                                                         | Purpose                                                                                      |
+| ------ | ----------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET`  | `/admin/accounts/gov-corrections`               | `accounts.index`                                               | Government corrections, with every chip counted                                              |
+| `POST` | `/admin/accounts/gov-corrections`               | `accounts.post`                                                | Add a correction filed with or demanded by the government                                    |
+| `GET`  | `/admin/accounts/gov-corrections/:id`           | `accounts.index`                                               | One correction with its entries and history                                                  |
+| `PUT`  | `/admin/accounts/gov-corrections/:id`           | `accounts.post`                                                | Change a correction, its status or its appeal                                                |
+| `POST` | `/admin/accounts/gov-corrections/:id/payments`  | `accounts.post`                                                | Add a payment, a payment under protest or a refund                                           |
+| `POST` | `/admin/accounts/gov-corrections/:id/decision`  | `accounts.lock`                                                | Record the decision on an appeal                                                             |
+| `GET`  | `/admin/accounts/gst/annual`                    | `accounts.index`                                               | GSTR-9 and the monthly returns against the books                                             |
+| `GET`  | `/admin/accounts/gst/annual/years`              | `accounts.index`                                               | GST’s financial year today falls in and the three before it, each with its days              |
+| `POST` | `/admin/accounts/gst/annual/notes`              | `accounts.edit`                                                | Why a GSTR-9 table differs from the books                                                    |
+| `GET`  | `/admin/accounts/gst/by-month`                  | `accounts.index`                                               | Input and output tax by month for a GSTIN                                                    |
+| `GET`  | `/admin/accounts/gst/lapsed-credit`             | `accounts.index`                                               | Credit lost under s.16(4) by GSTIN and GST year                                              |
+| `POST` | `/admin/accounts/gst/lapsed-credit`             | `accounts.post`                                                | Write a bill’s lost GST credit off to an expense                                             |
+| `GET`  | `/admin/accounts/gst/opening`                   | `accounts.index`                                               | The credit a GSTIN’s first GSTR-3B here starts from                                          |
+| `POST` | `/admin/accounts/gst/opening`                   | `accounts.edit`                                                | Record the credit ledger after the last return filed elsewhere                               |
+| `GET`  | `/admin/accounts/gst/rates`                     | `purchase.index` or `accounts.index`                           | The GST rates in force on a day, from the RS-GST rule set                                    |
+| `GET`  | `/admin/accounts/gst/hsn-rates`                 | `purchase.index` or `purchase_order.index` or `accounts.index` | GST rates by HSN and price band on a day (RS-HSN-RATES)                                      |
+| `GET`  | `/admin/accounts/gst/returns/calendar`          | `accounts.index`                                               | A GSTIN’s returns with due dates and status                                                  |
+| `POST` | `/admin/accounts/gst/returns`                   | `accounts.edit`                                                | Prepare a return from the books                                                              |
+| `POST` | `/admin/accounts/gst/returns/filed-outside`     | `accounts.post`                                                | Record a return filed outside the app with the figures that were filed                       |
+| `GET`  | `/admin/accounts/gst/returns/reversal-grounds`  | `accounts.index`                                               | The grounds input credit can be taken back on                                                |
+| `GET`  | `/admin/accounts/gst/returns/:id`               | `accounts.index`                                               | A prepared return with its tables and checks                                                 |
+| `GET`  | `/admin/accounts/gst/returns/:id/changes`       | `accounts.index`                                               | What changed in the books since a draft                                                      |
+| `POST` | `/admin/accounts/gst/returns/:id/step`          | `accounts.post`                                                | Accountant checked, or approved by the CA                                                    |
+| `POST` | `/admin/accounts/gst/returns/:id/set-off`       | `accounts.post`                                                | Post a GSTR-3B’s set-off and challan payment                                                 |
+| `POST` | `/admin/accounts/gst/returns/:id/distribute`    | `accounts.post`                                                | Post an approved GSTR-6’s distribution to each GSTIN                                         |
+| `POST` | `/admin/accounts/gst/returns/:id/postings/undo` | `accounts.post`                                                | Undo a return’s set-off, challan or distribution while the return is not marked filed        |
+| `GET`  | `/admin/accounts/gst/2b`                        | `accounts.index`                                               | A month’s GSTR-2B against our purchases                                                      |
+| `POST` | `/admin/accounts/gst/2b`                        | `accounts.edit`                                                | Import the GSTR-2B file from the portal                                                      |
+| `POST` | `/admin/accounts/gst/2b/decisions`              | `accounts.edit`                                                | Record what was done on the portal for a 2B line                                             |
+| `GET`  | `/admin/accounts/tds/choices`                   | `accounts.index` or `purchase.payment`                         | The TDS sections a payment on a day can deduct under                                         |
+| `GET`  | `/admin/accounts/tds/quote`                     | `accounts.index` or `purchase.payment`                         | Whether TDS applies to a payment, its rate and amount                                        |
+| `GET`  | `/admin/accounts/tds/payable`                   | `accounts.index`                                               | TDS payable by month and section, with challans                                              |
+| `POST` | `/admin/accounts/tds/challans`                  | `accounts.edit`                                                | Record a challan paying a month’s TDS                                                        |
+| `POST` | `/admin/accounts/tds/challans/:id/undo`         | `accounts.edit`                                                | Undo a challan recorded wrongly: its entry is turned round and its deductions are free again |
+| `GET`  | `/admin/accounts/tds/26q`                       | `accounts.index`                                               | A quarter’s deductions for the 26Q                                                           |
+| `GET`  | `/admin/accounts/tds/interest-rates`            | `accounts.index`                                               | The interest rates on TDS deducted or paid late in force on a day                            |
+| `GET`  | `/admin/accounts/tds/quarters`                  | `accounts.index`                                               | The TDS return periods of this income-tax year and the one before, each with its days        |
+| `GET`  | `/admin/accounts/tds/receivable`                | `accounts.index`                                               | TDS customers deducted from us                                                               |
+| `POST` | `/admin/accounts/tds/receivable/import`         | `accounts.edit`                                                | Tick "In 26AS" from a 26AS or AIS file                                                       |
+| `POST` | `/admin/accounts/tds/receivable/:id/26as`       | `accounts.edit`                                                | Tick that a deduction shows in our 26AS                                                      |
 
 ## Admin accounts: reports routes
 
@@ -1541,8 +1539,7 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 | `PUT`    | `/admin/payroll/employees/:id`                                         | `payroll.edit`                            | Change an employee                                                                                         |
 | `GET`    | `/admin/payroll/employees/:id/income-tax/:month`                       | `payroll.index`                           | An employee’s year of income tax worked both ways                                                          |
 | `GET`    | `/admin/payroll/bonus/:year`                                           | `payroll.index`                           | The year’s statutory bonus per person                                                                      |
-| `POST`   | `/admin/payroll/bonus/:year/pay`                                       | `payroll.post`                            | Pay what is left of a year’s statutory bonus                                                               |
-| `POST`   | `/admin/payroll/bonus/:year/undo`                                      | `payroll.post`                            | Undo one payment of a year’s bonus, with a reason                                                          |
+| `POST`   | `/admin/payroll/bonus/:year/pay`                                       | `payroll.post`                            | Pay the year’s statutory bonus                                                                             |
 | `GET`    | `/admin/payroll/attendance/:month`                                     | `payroll.index`                           | A month’s attendance                                                                                       |
 | `PUT`    | `/admin/payroll/attendance/:month`                                     | `payroll.edit`                            | Save or lock a month’s attendance                                                                          |
 | `GET`    | `/admin/payroll/runs`                                                  | `payroll.index`                           | Payroll runs                                                                                               |

@@ -32,6 +32,7 @@ import {
 	type StoragePort,
 	type TransactionContext,
 	type TransactionManagerPort,
+	formatQuantity,
 	istDay,
 	resolveImage,
 	termsOn,
@@ -74,14 +75,59 @@ const STEP_WORDS: Readonly<Record<PurchaseStep, string>> = {
 export const SHOP_GSTIN_NEEDED = 'shop_gstin_needed';
 
 /**
- * A refusal the admin can show next to the thing it is about. `code` is translated on the
- * screen; `detail` is the English sentence (also what tests and the audit trail read).
+ * The plain values a refusal's words need. The admin writes them the way its own figures read, by the ending of the
+ * name: `…Qty` is a stock quantity (pieces, or tenths of a metre when `soldBy` is `metre`), `…INR` is rupees and `…On`
+ * is a day. Any other value is put in as it is.
  */
-export function refuse(code: string, detail: string, target: string | null = null): BadRequestException {
+export type RefusalValues = Record<string, string | number>;
+
+/**
+ * A refusal the admin can show next to the thing it is about. `code` is translated on the
+ * screen, with `values` put into its words; `detail` is the English sentence (also what tests and the audit trail read).
+ */
+export function refuse(
+	code: string,
+	detail: string,
+	target: string | null = null,
+	values?: RefusalValues,
+): BadRequestException {
 	return new BadRequestException({
 		message: code,
-		issues: [{ path: target ? [code, target] : [code], message: detail, code }],
+		issues: [
+			{ path: target ? [code, target] : [code], message: detail, code, ...(values ? { params: values } : {}) },
+		],
 	});
+}
+
+/**
+ * A change that takes more pieces out of a place than are free there: how many are there now, in words. The same
+ * refusal whether it was seen before the change or by the place's own row as the pieces moved.
+ */
+export function stockShortHere(of: {
+	sku: string;
+	soldBy: 'piece' | 'metre';
+	/** The place's name; none kept, the shop's stock as a whole. */
+	place: string | null;
+	here: { onHand: number; held: number; reserved: number };
+}): BadRequestException {
+	const { sku, soldBy, here } = of;
+	const place = of.place ?? 'The shop';
+	const free = Math.max(0, here.onHand - here.held - here.reserved);
+	const say = (units: number) => formatQuantity(units, soldBy);
+	return refuse(
+		'stock_short_here',
+		`${place} has ${say(free)} of ${sku} free now: ${say(here.onHand)} on hand, ${say(here.held)} held and ${say(here.reserved)} kept for orders. Nothing was changed.`,
+		'quantity',
+		{
+			sku,
+			soldBy,
+			place,
+			freeQty: free,
+			onHandQty: here.onHand,
+			heldQty: here.held,
+			reservedQty: here.reserved,
+		},
+	);
 }
 
 /** Several refusals at once (a goods check with three lines wrong). */

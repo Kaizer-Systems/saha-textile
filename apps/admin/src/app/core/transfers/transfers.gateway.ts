@@ -4,10 +4,11 @@ import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, refusalValues } from '@core/purchasing/purchasing-format';
 
 import { QUIET } from '../purchasing/purchasing.gateway';
 
+import type { TranslocoService } from '@jsverse/transloco';
 import type {
 	LocationStockQuery,
 	LocationStockView,
@@ -153,13 +154,20 @@ const TRANSFER_CODES = new Set([
 	'transfer_back_nothing',
 ]);
 
-export function transferProblemKey(message: string): { key: string; params: Record<string, string> } {
+export function transferProblemKey(
+	message: string,
+	/** The figures the API sent with the refusal, as the screens write them (`refusalValues`). */
+	values: Readonly<Record<string, string>> = {},
+): { key: string; params: Record<string, string> } {
 	if (TRANSFER_CODES.has(message)) return { key: `tr_problem_${message}`, params: {} };
 	if (message === 'location_out_of_scope') return { key: 'cash_problem_location_out_of_scope', params: {} };
 	const [code, what = ''] = message.split(':');
 	if (code === 'transfer_cannot_dispatch') return { key: 'tr_problem_cannot_dispatch', params: { what } };
 	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_dates_wrong, eway_bill_ended).
 	if (code === 'transfer_eway_bill') return { key: `tr_check_eway_${what.replace('eway_bill_', '')}`, params: {} };
+	// How many are free at the sender now, where the API counted them.
+	if (code === 'transfer_not_enough_stock' && values['free'] !== undefined)
+		return { key: 'tr_problem_transfer_not_enough_here', params: { ...values, sku: what } };
 	if (
 		code === 'transfer_not_enough_stock' ||
 		code === 'cost_layers_missing' ||
@@ -173,4 +181,15 @@ export function transferProblemKey(message: string): { key: string; params: Reco
 	if (code === 'voucher_problem' && what === 'role_not_mapped')
 		return { key: 'cash_problem_role', params: { role: message.split(':')[2] ?? '' } };
 	return { key: 'cash_failed', params: { code: message } };
+}
+
+/** A failed call's refusal in the transfer screens' words, with the figures it carries. */
+export function transferProblem(
+	error: unknown,
+	transloco: Pick<TranslocoService, 'translate'>,
+): { key: string; params: Record<string, string> } {
+	return transferProblemKey(
+		apiProblem(error, 'cash_failed'),
+		refusalValues(apiIssueParams(error), (key, params) => transloco.translate(key, params)),
+	);
 }

@@ -1,15 +1,14 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { addDays } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
 import { istToday } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
-import { apiProblem } from '@core/purchasing/purchasing-format';
-import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { NEEDED_BY_DAYS } from './request-review-popup';
@@ -42,6 +41,7 @@ export type SendRoute = 'challan' | 'cgst_sgst' | 'igst' | 'sender_unregistered'
 export class RequestPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(TransfersGateway);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly view = signal<LocationStockView | null>(null);
 	readonly mode = signal<'request' | 'send'>('request');
@@ -154,7 +154,7 @@ export class RequestPopup {
 			);
 			this.modal.close(sent);
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

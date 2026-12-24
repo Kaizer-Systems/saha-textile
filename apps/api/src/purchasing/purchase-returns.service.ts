@@ -503,8 +503,10 @@ export class PurchaseReturnsService {
 									actorUserId: actor,
 									approverUserId: null,
 									at: now,
-									// §1: the pieces leave the location the return is sent from.
+									// §1: the pieces leave the location the return is sent from, whose own row covers them: it was
+									// read before this transaction, and another step may have taken them since.
 									locationId: fresh.locationId,
+									guardLocation: true,
 								},
 								context,
 							);
@@ -563,11 +565,16 @@ export class PurchaseReturnsService {
 					return { ...next, version };
 				}),
 			)
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					throw refuse(
-						'stock_moved_meanwhile',
-						'Those pieces are no longer free to return. Reload to see what can go back now.',
+					const line = fresh.lines.find((row) => row.variantId === error.variantId);
+					const short = await this.places.shortHere(error, line);
+					throw (
+						short ??
+						refuse(
+							'stock_moved_meanwhile',
+							'Those pieces are no longer free to return. Reload to see what can go back now.',
+						)
 					);
 				}
 				throw error;

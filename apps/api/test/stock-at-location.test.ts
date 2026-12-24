@@ -134,8 +134,7 @@ describe('a write-off’s place and its books', () => {
 		const writer = {
 			facts: vi.fn(async () => stockFact),
 			// §2 (part 2): the change is judged on the location's own share; here every place holds all 8.
-			at: vi.fn(async (locationId: string) => ({ locationId, orUnplaced: false })),
-			splitAt: vi.fn(async () => new Map([['var_1', { onHand: 8, held: 0, reserved: 0 }]])),
+			stockAt: vi.fn(async () => ({ onHand: 8, held: 0, reserved: 0 })),
 			valueOf: vi.fn(async (_f: unknown, quantity: number, locationId: string | null) => ({
 				parts: [],
 				valueINR: quantity * 100,
@@ -253,6 +252,8 @@ describe('a write-off’s place and its books', () => {
 				{
 					facts: async () => ({ ...stockFact, held: 0 }),
 					holdById: async () => null,
+					placeOf: async (id: string | null | undefined) => id ?? 'loc_main',
+					stockAt: async () => ({ onHand: 8, held: 0, reserved: 0 }),
 					apply,
 				} as never,
 				{} as never,
@@ -283,7 +284,7 @@ describe('a write-off’s place and its books', () => {
 		};
 		await approvals({ ...asked, locationId: 'loc_aga' }).approve('adj_9', owner);
 		await approvals(asked).approve('adj_9', owner);
-		expect(apply.mock.calls.map(([c]) => c.locationId)).toEqual(['loc_aga', null]);
+		expect(apply.mock.calls.map(([c]) => c.locationId)).toEqual(['loc_aga', 'loc_main']);
 		expect(posted.map((p) => (p as { locationId: string }).locationId)).toEqual(['loc_aga', 'loc_main']);
 	});
 

@@ -149,20 +149,6 @@ export class StockService {
 		throw refuse('location_needed', 'Choose the location this stock change is for.', 'locationId');
 	}
 
-	/**
-	 * §2: an item's on hand, held and kept for orders where a change happens: that location's share of it (the whole
-	 * item when no location is kept).
-	 */
-	private async stockWhere(
-		fact: StockItemFacts,
-		locationId: string | null,
-	): Promise<{ onHand: number; held: number; reserved: number }> {
-		if (!locationId) return { onHand: fact.onHand, held: fact.held, reserved: fact.reserved };
-		const split = await this.writer.splitAt([fact], await this.writer.at(locationId));
-		// One fact in, one split out.
-		return split.get(fact.variantId) as { onHand: number; held: number; reserved: number };
-	}
-
 	/** §2–3: the stock screens' Location choice: every active location that holds stock, marked where the reader works. */
 	async placesForStock(principal: AuthenticatedPrincipal | undefined): Promise<StockPlace[]> {
 		return this.places ? this.places.forStock(principal) : [];
@@ -399,7 +385,7 @@ export class StockService {
 		const hold = await this.holdFor(write, fact);
 		const locationId = await this.placeFor(write, principal, hold);
 		// §2: the change happens at one location, so it is judged on that location's stock.
-		const here = await this.stockWhere(fact, locationId);
+		const here = await this.writer.stockAt(fact, locationId);
 		const refusal = adjustmentRefusal({
 			action: write.action,
 			quantity: write.quantity,
@@ -487,7 +473,7 @@ export class StockService {
 		const refusal = adjustmentRefusal({
 			action: write.action,
 			quantity: write.quantity,
-			facts: await this.stockWhere(fact, locationId),
+			facts: await this.writer.stockAt(fact, locationId),
 			soldBy: fact.soldBy,
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
@@ -631,9 +617,10 @@ export class StockService {
 				);
 				return { record, done };
 			})
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					throw refuse('stock_moved_meanwhile', 'Stock changed while saving. Reload and try again.');
+					const short = await this.writer.shortHere(error, fact);
+					throw short ?? refuse('stock_moved_meanwhile', 'Stock changed while saving. Reload and try again.');
 				}
 				throw error;
 			});

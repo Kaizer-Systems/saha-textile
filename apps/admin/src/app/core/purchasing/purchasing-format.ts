@@ -226,6 +226,33 @@ export function apiIssueParams(error: unknown): Record<string, string | number> 
 	return out;
 }
 
+/**
+ * A refusal's plain values written the way the screens write their own figures, by the ending of each name, as the API
+ * names them (`refuse` in the purchases services): `…Qty` is a stock quantity (tenths of a metre when `soldBy` is
+ * `metre`), `…INR` is rupees and `…On` is a day; the ending is left out of the name the words use. Any other value is
+ * put in as it is.
+ */
+export function refusalValues(
+	values: Readonly<Record<string, string | number>>,
+	translate: (key: string, params: Record<string, string>) => string,
+): Record<string, string> {
+	const metres = values['soldBy'] === 'metre';
+	return Object.fromEntries(
+		Object.entries(values).map(([name, value]) => {
+			if (name.endsWith('Qty'))
+				return [
+					name.slice(0, -3),
+					metres
+						? translate('unit_metres', { value: (Number(value) / 10).toFixed(1) })
+						: quantity(Number(value)),
+				];
+			if (name.endsWith('INR')) return [name.slice(0, -3), rupees(Number(value))];
+			if (name.endsWith('On')) return [name.slice(0, -2), shortDate(String(value))];
+			return [name, String(value)];
+		}),
+	);
+}
+
 /** HTTP status of a failed call (409 is "someone else saved this first"). */
 export function apiStatus(error: unknown): number | null {
 	const status = (error as { status?: unknown } | null)?.status;

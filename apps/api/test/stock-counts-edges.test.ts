@@ -89,6 +89,7 @@ function build(parts: Parts = {}) {
 	};
 	const requests = { save: vi.fn(async () => undefined) };
 	const writer = {
+		shortHere: vi.fn(async () => null),
 		apply: vi.fn(
 			parts.apply ??
 				(async (_change: { action: string; quantity: number; note: string }) => ({

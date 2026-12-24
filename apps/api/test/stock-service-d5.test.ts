@@ -79,6 +79,12 @@ function setup(options: Options = {}) {
 	const records: { action: string; text: string }[] = [];
 	const writer = {
 		facts: vi.fn(async (id: string) => byId.get(id) ?? facts[0]),
+		stockAt: vi.fn(async (f: { onHand: number; held: number; reserved: number }) => ({
+			onHand: f.onHand,
+			held: f.held,
+			reserved: f.reserved,
+		})),
+		shortHere: vi.fn(async () => null),
 		valueOf: vi.fn(async (_f: unknown, quantity: number) => ({
 			parts: [],
 			valueINR: quantity * 310,

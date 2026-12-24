@@ -46,7 +46,14 @@ export class StaleVersionError extends Error {
  * layer no longer holds what was asked of it: someone else moved the stock meanwhile.
  */
 export class StockMovementRefusedError extends Error {
-	constructor(readonly variantId: string) {
+	constructor(
+		readonly variantId: string,
+		/**
+		 * What the place the pieces were to leave holds now, read as the move was refused: set when it was the place's own
+		 * row that did not cover the move (`guardLocation`), so the screen says how many are there.
+		 */
+		readonly here: { locationId: string; onHand: number; held: number; reserved: number } | null = null,
+	) {
 		super(`stock movement refused for ${variantId}`);
 		this.name = 'StockMovementRefusedError';
 	}

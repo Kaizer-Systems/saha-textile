@@ -48,6 +48,15 @@ function setup(
 	const writer = {
 		facts: vi.fn(async () => facts),
 		holdById: vi.fn(async () => options.hold ?? null),
+		// One place holds everything here; the places apart are in the real-database test (stock-own-place).
+		placeOf: vi.fn(async (id: string | null | undefined) => id ?? null),
+		stockAt: vi.fn(async (f: { onHand: number; held: number; reserved: number }) => ({
+			onHand: f.onHand,
+			held: f.held,
+			reserved: f.reserved,
+		})),
+		placeName: vi.fn(async () => 'Main store'),
+		shortHere: vi.fn(async () => null),
 		apply: vi.fn(async (change: { action: string; quantity: number }) => {
 			if (options.applyFails) throw options.applyFails;
 			return {
@@ -209,7 +218,7 @@ describe('approving (D5: numbered and posted)', () => {
 		);
 		await expect(setup({ found: request({ quantity: 99 }) }).service.approve('adj_1', owner)).rejects.toMatchObject(
 			{
-				response: { issues: [{ code: 'adjustment_refused' }] },
+				response: { issues: [{ code: 'stock_short_here', params: { place: 'Main store', freeQty: 12 } }] },
 			},
 		);
 		await expect(

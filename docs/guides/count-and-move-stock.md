@@ -106,7 +106,7 @@ Holding and releasing need no approval.
 
 ### Approve requests
 
-Open **Stock › Approvals**. Each request shows when it was asked and by whom, the item, the change, the reason, the value at cost, and the note and photos. Press **Approve**, or **Reject** with a reason. A count waiting for approval shows **Review**, which opens the count. Your own request says "Your own request: someone else approves it."
+Open **Stock › Approvals**. Each request shows when it was asked and by whom, the item, the change, the reason, the value at cost, and the note and photos. Press **Approve**, or **Reject** with a reason. A count waiting for approval shows **Review**, which opens the count. Your own request says "Your own request: someone else approves it." If the pieces have left the place since the request was made, Approve is refused and says how many are there now; reject the request, or approve it once the pieces are back.
 
 ### Work through held stock
 

@@ -1,13 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
-import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
-import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { quantityText } from './transfer-format';
@@ -31,6 +31,7 @@ const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOStrin
 export class TransferUndoPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(TransfersGateway);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly transfer = signal<TransferView | null>(null);
 	readonly how = signal<'never_left' | 'returned'>('never_left');
@@ -108,7 +109,7 @@ export class TransferUndoPopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

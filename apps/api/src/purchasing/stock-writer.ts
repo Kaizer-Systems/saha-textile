@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { type BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import type { AdjustmentLayer, InventoryReasonCode } from '@saha-textile/contracts';
 import {
 	type InventoryCostLayerRepository,
@@ -10,6 +10,7 @@ import {
 	type StockHoldRepository,
 	type StockItemFacts,
 	type StockMovementPort,
+	type StockMovementRefusedError,
 	type StockPlaceFilter,
 	type StockReadRepository,
 	type TransactionContext,
@@ -24,7 +25,7 @@ import {
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
-import { missing } from './purchasing-support';
+import { missing, stockShortHere } from './purchasing-support';
 
 export interface StockChange {
 	variantId: string;
@@ -175,6 +176,38 @@ export class StockWriter {
 		);
 	}
 
+	/**
+	 * §2: an item's on hand, held and kept for orders where a change happens: that location's share of it (the whole
+	 * item when no location is kept). Every change is judged on it, when it is asked for and when it is approved.
+	 */
+	async stockAt(
+		fact: StockItemFacts,
+		locationId: string | null,
+	): Promise<{ onHand: number; held: number; reserved: number }> {
+		if (!locationId) return { onHand: fact.onHand, held: fact.held, reserved: fact.reserved };
+		const split = await this.splitAt([fact], await this.at(locationId));
+		// One fact in, one split out.
+		return split.get(fact.variantId) as { onHand: number; held: number; reserved: number };
+	}
+
+	/** A location's name, for a refusal's words; null when it is not known. */
+	async placeName(locationId: string | null | undefined): Promise<string | null> {
+		if (!locationId || !this.locations) return null;
+		return (await this.locations.list()).find((location) => location.id === locationId)?.name ?? null;
+	}
+
+	/**
+	 * The refusal for a change its place could not cover, saying how many are there now; null when the error is not a
+	 * place's own refusal (the caller then says what it always said).
+	 */
+	async shortHere(
+		error: StockMovementRefusedError,
+		of: Pick<StockItemFacts, 'sku' | 'soldBy'>,
+	): Promise<BadRequestException | null> {
+		if (!error.here) return null;
+		return stockShortHere({ ...of, place: await this.placeName(error.here.locationId), here: error.here });
+	}
+
 	/** SC1: each variant's on-hand at one location (0 where it has none there). */
 	async onHandAt(variantIds: readonly string[], locationId: string): Promise<Map<string, number>> {
 		const rows = await this.movement.locationStock(variantIds);
@@ -253,7 +286,14 @@ export class StockWriter {
 				approverUserId: change.approver,
 				at,
 				on: change.on,
-				...(here ? { locationId: here } : {}),
+				// The place's own row covers what leaves it (or is held there), in this transaction: what was read before it
+				// may have changed since. Pieces put back or let go take nothing out, so nothing has to cover them.
+				...(here
+					? {
+							locationId: here,
+							...(change.action === 'remove' || change.action === 'hold' ? { guardLocation: true } : {}),
+						}
+					: {}),
 			},
 			context,
 		);

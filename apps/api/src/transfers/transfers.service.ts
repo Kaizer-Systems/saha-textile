@@ -38,6 +38,7 @@ import {
 	defaultStockLocation,
 	dispatchBlockers,
 	drawnValueINR,
+	StockMovementRefusedError,
 	eWayBillCancelOpenUntil,
 	fifoDraw,
 	gstinsInOneState,
@@ -379,32 +380,72 @@ export class TransfersService implements OnModuleInit {
 		});
 	}
 
-	/** Keeps the pieces for the transfer at the sender, refusing a line with too little free there. */
+	/**
+	 * Keeps the pieces for the transfer at the sender, refusing a line with too little free there and saying how many
+	 * are. Read in this transaction, and the sender's own row covers each line as it is kept: two transfers asking for
+	 * the last piece at one moment can't both keep it.
+	 */
 	private async keep(transfer: StockTransfer, by: string | null, at: string, context: TransactionContext) {
-		const here = await this.stock.locationStock(transfer.lines.map((l) => l.variantId));
+		const here = await this.stock.locationStock(
+			transfer.lines.map((l) => l.variantId),
+			context,
+		);
 		for (const line of transfer.lines) {
 			const row = here.find((r) => r.variantId === line.variantId && r.locationId === transfer.fromLocationId);
-			if (freeOf(row) < line.quantity) throw conflict(`transfer_not_enough_stock:${line.sku}`);
-			await this.stock.move(
-				{
-					variantId: line.variantId,
-					productId: line.productId,
-					quantityDelta: 0,
-					heldDelta: 0,
-					reservedDelta: line.quantity,
-					source: 'transfer',
-					reasonCode: 'transfer_kept',
-					note: null,
-					referenceType: 'stockTransfer',
-					referenceId: transfer.id,
-					referenceNumber: transfer.number,
-					actorUserId: by,
-					approverUserId: by,
-					at,
-					locationId: transfer.fromLocationId,
-				},
-				context,
+			if (freeOf(row) < line.quantity) throw await this.shortAt(transfer, line, row);
+			await this.takeAt(transfer, line, () =>
+				this.stock.move(
+					{
+						variantId: line.variantId,
+						productId: line.productId,
+						quantityDelta: 0,
+						heldDelta: 0,
+						reservedDelta: line.quantity,
+						source: 'transfer',
+						reasonCode: 'transfer_kept',
+						note: null,
+						referenceType: 'stockTransfer',
+						referenceId: transfer.id,
+						referenceNumber: transfer.number,
+						actorUserId: by,
+						approverUserId: by,
+						at,
+						locationId: transfer.fromLocationId,
+						guardLocation: true,
+					},
+					context,
+				),
 			);
+		}
+	}
+
+	/** The refusal for a line the sender can't cover: how many of it are free there now. */
+	private async shortAt(
+		transfer: Pick<StockTransfer, 'fromLocationId'>,
+		line: Pick<TransferLine, 'sku' | 'soldBy'>,
+		here: { onHand: number; held: number; reserved: number } | undefined,
+	): Promise<ConflictException> {
+		const place = (await this.locations.list()).find((l) => l.id === transfer.fromLocationId)?.name ?? '';
+		return new ConflictException(
+			accountsRefusal(`transfer_not_enough_stock:${line.sku}`, {
+				place,
+				soldBy: line.soldBy,
+				freeQty: Math.max(0, freeOf(here)),
+				onHandQty: here?.onHand ?? 0,
+				heldQty: here?.held ?? 0,
+				reservedQty: here?.reserved ?? 0,
+			}),
+		);
+	}
+
+	/** One line's move out of the sender's stock, its place's own refusal said as the check before it says it. */
+	private async takeAt<T>(transfer: StockTransfer, line: TransferLine, move: () => Promise<T>): Promise<T> {
+		try {
+			return await move();
+		} catch (error) {
+			if (error instanceof StockMovementRefusedError && error.here)
+				throw await this.shortAt(transfer, line, error.here);
+			throw error;
 		}
 	}
 
@@ -961,25 +1002,28 @@ export class TransfersService implements OnModuleInit {
 				...part,
 				receivedAt: (open.find((l) => l.id === part.layerId) as InventoryCostLayer).receivedAt,
 			}));
-			await this.stock.move(
-				{
-					variantId: line.variantId,
-					productId: line.productId,
-					quantityDelta: -line.quantity,
-					heldDelta: 0,
-					reservedDelta: -line.quantity,
-					source: 'transfer',
-					reasonCode: 'transfer_out',
-					note: null,
-					referenceType: 'stockTransfer',
-					referenceId: transfer.id,
-					referenceNumber: transfer.number,
-					actorUserId: by,
-					approverUserId: null,
-					at,
-					locationId: transfer.fromLocationId,
-				},
-				context,
+			await this.takeAt(transfer, line, () =>
+				this.stock.move(
+					{
+						variantId: line.variantId,
+						productId: line.productId,
+						quantityDelta: -line.quantity,
+						heldDelta: 0,
+						reservedDelta: -line.quantity,
+						source: 'transfer',
+						reasonCode: 'transfer_out',
+						note: null,
+						referenceType: 'stockTransfer',
+						referenceId: transfer.id,
+						referenceNumber: transfer.number,
+						actorUserId: by,
+						approverUserId: null,
+						at,
+						locationId: transfer.fromLocationId,
+						guardLocation: true,
+					},
+					context,
+				),
 			);
 			lines.push({ ...line, hsn: hsnNow(line), drawn, valueINR: drawnValueINR(drawn) });
 		}

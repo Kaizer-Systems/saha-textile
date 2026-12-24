@@ -1569,7 +1569,19 @@ export class MongoStockMovement implements StockMovementPort {
 			},
 			{ session },
 		).exec();
-		if (moved.matchedCount === 0) throw new StockMovementRefusedError(input.variantId);
+		if (moved.matchedCount === 0) {
+			// Read in the same transaction, so the refusal says what the guard saw: a place with no row holds none.
+			const row = await LocationStockModel.findById(`${input.variantId}:${input.locationId as string}`)
+				.session(session ?? null)
+				.lean<{ onHand?: number; held?: number; reserved?: number }>()
+				.exec();
+			throw new StockMovementRefusedError(input.variantId, {
+				locationId: input.locationId as string,
+				onHand: row?.onHand ?? 0,
+				held: row?.held ?? 0,
+				reserved: row?.reserved ?? 0,
+			});
+		}
 		return true;
 	}
 

@@ -83,6 +83,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { gstLaw } from '../gst/gst-law-entries';
 import { BillRegister } from './bill-register';
 import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
+import { PurchaseLocations } from './purchase-locations';
 import { SupplierBills } from './supplier-bills';
 
 /** Mongo's duplicate-key code: the unique index on supplier, bill number and financial year caught a race. */
@@ -162,6 +163,8 @@ export class PurchaseEntriesService {
 		 * API (a missing provider stops the start); a service built by hand without it refuses a payment in cash.
 		 */
 		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
+		/** The words of a void its place can't cover: how many are there now. A service built by hand says it without. */
+		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'shortHere'> | null = null,
 		/**
 		 * R5-07: the paper of a payment, cancelled with the payment. Not optional to the API (a missing provider stops
 		 * the start); a service built by hand without it refuses to reverse a payment.
@@ -977,8 +980,9 @@ export class PurchaseEntriesService {
 							actorUserId: actor,
 							approverUserId: null,
 							at: now,
-							// §1: the pieces leave where they sit (where the entry received them).
+							// §1: the pieces leave where they sit (where the entry received them), and are free there.
 							locationId: layer.locationId ?? entry.locationId,
+							guardLocation: true,
 						},
 						context,
 					);
@@ -1046,11 +1050,16 @@ export class PurchaseEntriesService {
 				);
 				return { ...next, version };
 			})
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					throw refuse(
-						'void_held',
-						'Some of these pieces are held or have moved since. Release them first, then void.',
+					const line = entry.lines.find((row) => row.variantId === error.variantId);
+					const short = await this.places?.shortHere(error, line);
+					throw (
+						short ??
+						refuse(
+							'void_held',
+							'Some of these pieces are held or have moved since. Release them first, then void.',
+						)
 					);
 				}
 				throw error;

@@ -9,8 +9,8 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
-import { apiProblem, openPdf, shortDate } from '@core/purchasing/purchasing-format';
-import { TRANSFER_KEYS, TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { openPdf, shortDate } from '@core/purchasing/purchasing-format';
+import { TRANSFER_KEYS, TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -220,7 +220,7 @@ export class TransferPage {
 			this.notifier.showSuccess(this.transloco.translate(done));
 			await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -376,7 +376,7 @@ export class TransferPage {
 			this.notifier.showSuccess(this.transloco.translate('tr_ewb_entered'));
 			await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
 		} catch (error) {
-			const problem = transferProblemKey(apiProblem(error, 'cash_failed'));
+			const problem = transferProblem(error, this.transloco);
 			this.entryProblem.set({
 				...problem,
 				params: { ...problem.params, until: ewbWhen(istInstant(entry.valid)) },
@@ -481,7 +481,7 @@ export class TransferPage {
 		try {
 			openPdf(await firstValueFrom(this.gateway.print(t.id)));
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		}
 	}
 }

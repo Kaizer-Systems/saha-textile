@@ -294,7 +294,10 @@ export class StockCountUndoService {
 				approverUserId: of.actor,
 				at: of.at,
 				on: of.on,
-				...(of.locationId ? { locationId: of.locationId } : {}),
+				// The pieces the count found leave the place it counted only while they are free there.
+				...(of.locationId
+					? { locationId: of.locationId, ...(line.quantityDelta < 0 ? { guardLocation: true } : {}) }
+					: {}),
 			},
 			context,
 		);

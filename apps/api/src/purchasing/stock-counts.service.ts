@@ -773,11 +773,16 @@ export class StockCountsService {
 				);
 				return { ...next, version };
 			})
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					throw refuse(
-						'count_below_held',
-						'A counted figure is below what is held for that item. Release the held pieces first.',
+					const line = fresh.lines.find((row) => row.variantId === error.variantId);
+					const short = line ? await this.writer.shortHere(error, line) : null;
+					throw (
+						short ??
+						refuse(
+							'count_below_held',
+							'A counted figure is below what is held for that item. Release the held pieces first.',
+						)
 					);
 				}
 				throw error;

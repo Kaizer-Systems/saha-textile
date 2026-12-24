@@ -28,6 +28,35 @@
 			"autoPort": false
 		},
 		{
+			"name": "api-clean",
+			"runtimeExecutable": "pnpm",
+			"runtimeArgs": [
+				"-C",
+				".claude/worktrees/local-api/apps/api",
+				"exec",
+				"node",
+				"--enable-source-maps",
+				"dist/main.js"
+			],
+			"port": 4000,
+			"autoPort": false,
+			"url": "https://localhost:4000"
+		},
+		{
+			"name": "worker-clean",
+			"runtimeExecutable": "pnpm",
+			"runtimeArgs": [
+				"-C",
+				".claude/worktrees/local-api/apps/api",
+				"exec",
+				"node",
+				"--enable-source-maps",
+				"dist/worker.js"
+			],
+			"port": 4001,
+			"autoPort": false
+		},
+		{
 			"name": "admin",
 			"runtimeExecutable": "pnpm",
 			"runtimeArgs": [

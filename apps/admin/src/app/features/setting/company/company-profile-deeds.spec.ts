@@ -14,7 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { CompanyProfileSettings } from './company-profile';
 
-import type { CompanyProfile, Partner, PartnerDeed } from '@saha-textile/contracts';
+import type { BooksStartState, CompanyProfile, Partner, PartnerDeed } from '@saha-textile/contracts';
 
 /** Settings › Company, the partners' deed (brief 25 YC2): its date, a new deed from a day, pay, interest, loss years. */
 
@@ -51,7 +51,7 @@ const firm = (patch: Partial<CompanyProfile> = {}): CompanyProfile => ({
 	llpin: null,
 	udyam: null,
 	financialYearStartMonth: 4,
-	booksStartOn: null,
+	booksStartOn: '2025-04-01',
 	homeCurrency: 'INR',
 	proprietor: null,
 	otherBusinesses: [],
@@ -102,7 +102,19 @@ const EARLIER: PartnerDeed = {
 };
 
 function setup(current: CompanyProfile | null, permissions = ['setting.index', 'company.edit']) {
-	const gateway = { profile: vi.fn(() => (current ? of(current) : NEVER)), saveProfile: vi.fn(() => of(current)) };
+	const start: BooksStartState = {
+		booksStartOn: '2025-04-01',
+		confirmedAt: '2026-11-25T10:00:00.000Z',
+		proposed: null,
+		basis: 'set',
+		earliestEntryOn: null,
+		openingBalancesOn: null,
+	};
+	const gateway = {
+		profile: vi.fn(() => (current ? of(current) : NEVER)),
+		booksStart: vi.fn(() => of(start)),
+		saveProfile: vi.fn(() => of(current)),
+	};
 	const templates = {
 		opens: vi.fn(() => of({ charts: [], taxRules: [], reports: [], locked: 0, booksSetUp: true })),
 		setUpBooks: vi.fn(() => of([])),

@@ -14,7 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { CompanyProfileSettings } from './company-profile';
 
-import type { CompanyProfile } from '@saha-textile/contracts';
+import type { BooksStartState, CompanyProfile } from '@saha-textile/contracts';
 
 const profile = (patch: Partial<CompanyProfile> = {}): CompanyProfile => ({
 	kind: 'proprietorship',
@@ -26,7 +26,7 @@ const profile = (patch: Partial<CompanyProfile> = {}): CompanyProfile => ({
 	llpin: null,
 	udyam: null,
 	financialYearStartMonth: 4,
-	booksStartOn: null,
+	booksStartOn: '2026-04-01',
 	homeCurrency: 'INR',
 	proprietor: null,
 	otherBusinesses: [],
@@ -48,13 +48,25 @@ const profile = (patch: Partial<CompanyProfile> = {}): CompanyProfile => ({
 	...patch,
 });
 
+/** The day the books start, set and confirmed. */
+const started: BooksStartState = {
+	booksStartOn: '2026-04-01',
+	confirmedAt: '2026-11-23T10:00:00.000Z',
+	proposed: null,
+	basis: 'set',
+	earliestEntryOn: '2026-04-05',
+	openingBalancesOn: '2026-03-31',
+};
+
 function setup(
 	current: CompanyProfile | null,
 	permissions = ['setting.index', 'company.edit'],
-	options: { booksSetUp?: boolean; failSave?: boolean } = {},
+	options: { booksSetUp?: boolean; failSave?: boolean; start?: BooksStartState; confirmError?: unknown } = {},
 ) {
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
+		booksStart: vi.fn(() => of(options.start ?? started)),
+		confirmBooksStart: vi.fn(() => (options.confirmError ? throwError(() => options.confirmError) : of(started))),
 		saveProfile: vi.fn(() => (options.failSave ? throwError(() => new Error('down')) : of(current))),
 	};
 	const opens = {
@@ -71,7 +83,14 @@ function setup(
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [CompanyProfileSettings, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			CompanyProfileSettings,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {} },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
@@ -219,6 +238,59 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 			page.isFirm('llp'),
 			page.isFirm('private_limited'),
 		]).toEqual([true, false, true, false]);
+	});
+
+	it('asks for the day the books start when none is set and the books give none (DT-03)', async () => {
+		const owner = { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 };
+		const noDay = { ...started, booksStartOn: null, confirmedAt: null, basis: 'none' as const };
+		const asked = setup(profile({ proprietor: owner, booksStartOn: null }), undefined, { start: noDay });
+		await settle(asked.fixture);
+		expect(asked.page.problems()).toEqual(['books_start_needed']);
+		await asked.page.save();
+		expect(asked.gateway.saveProfile).not.toHaveBeenCalled();
+		asked.page.set('booksStartOn', '2026-04-01');
+		expect(asked.page.problems()).toEqual([]);
+		// A day the books give is proposed under the box, and is enough to save.
+		const proposed = setup(profile({ proprietor: owner, booksStartOn: null }), undefined, {
+			start: { ...noDay, proposed: '2026-04-01', basis: 'opening_balances' },
+		});
+		await settle(proposed.fixture);
+		expect(proposed.fixture.nativeElement.querySelector('#co_books_start_proposed')).not.toBeNull();
+		expect(proposed.page.problems()).toEqual([]);
+	});
+
+	it('confirms a day nobody has confirmed, once nothing else is being changed, or says what stops it', async () => {
+		const start = { ...started, confirmedAt: null, fromBooks: '2026-05-01' };
+		const button = (fixture: ReturnType<typeof setup>['fixture']) =>
+			fixture.nativeElement.querySelector('#co_books_start_confirm') as HTMLButtonElement | null;
+		const open = setup(profile(), undefined, { start });
+		await settle(open.fixture);
+		button(open.fixture)!.click();
+		await settle(open.fixture);
+		expect(open.gateway.confirmBooksStart).toHaveBeenCalledExactlyOnceWith(
+			'2026-04-01',
+			'2026-11-23T10:00:00.000Z',
+		);
+		expect(open.notifier.showSuccess).toHaveBeenCalledWith('co_books_start_confirmed');
+		// A form with something not saved yet waits: confirming reads the page again and would lose it.
+		open.page.set('tradeName', 'Another name');
+		await settle(open.fixture);
+		expect(button(open.fixture)?.disabled).toBe(true);
+		await open.page.confirmStart();
+		expect(open.gateway.confirmBooksStart).toHaveBeenCalledTimes(1);
+		const refused = setup(profile(), undefined, {
+			start,
+			confirmError: {
+				error: { issues: [{ message: 'books_start_after_first_entry', params: { first: '2026-03-20' } }] },
+			},
+		});
+		await settle(refused.fixture);
+		await refused.page.confirmStart();
+		expect(refused.notifier.showError).toHaveBeenCalledWith('co_problem_books_start_after_first_entry');
+		const reader = setup(profile(), ['setting.index'], { start });
+		await settle(reader.fixture);
+		expect(reader.fixture.nativeElement.querySelector('#co_books_start_unconfirmed')).not.toBeNull();
+		expect(button(reader.fixture)).toBeNull();
 	});
 
 	it('does not change the kind without company.edit', async () => {

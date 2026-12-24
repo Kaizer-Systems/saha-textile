@@ -23,6 +23,7 @@ import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
 	GST_LAW,
+	GST_RETURN_RULES,
 	GSTR1_DOCUMENT_ROWS,
 	HSN_RATES,
 	LABOUR_LAW,
@@ -595,6 +596,15 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				),
 			],
 		),
+		// Audit C-16, C-15, C4-1.11: what the GST returns read of the form and the portal, each entry by return period.
+		template('RS-GST-RETURNS', 'taxRules', 'GST return rules', { all: true, kinds: [] }, [
+			version(
+				1,
+				GST_RETURN_RULES,
+				'FORM GSTR-3B, CGST Rules 2017 and the portal advisories named on each entry; to be confirmed by the CA.',
+				'2026-12-24',
+			),
+		]),
 		...STARTER_REPORTS.map((starter) =>
 			template(starter.code, 'report', starter.name, { all: false, kinds: starter.kinds }, [
 				version(1, starter.content, starter.source),

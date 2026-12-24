@@ -85,6 +85,8 @@ describe('accounts templates (T2)', () => {
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
+			'RS-GSTR1-DOCS',
+			'RS-GST-RETURNS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -163,6 +165,8 @@ describe('accounts templates (T2)', () => {
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
+			'RS-GSTR1-DOCS',
+			'RS-GST-RETURNS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -224,7 +228,7 @@ describe('what a kind opens (AT1)', () => {
 		expect(opens.taxRules).toEqual([
 			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 4 },
 			// A proprietor deducts as an individual: each section's individual entry, no 194T (MC-01).
-			{ code: 'RS-TDS', name: 'TDS sections', version: 2, entries: 15 },
+			{ code: 'RS-TDS', name: 'TDS sections', version: 3, entries: 18 },
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
 			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
@@ -232,10 +236,17 @@ describe('what a kind opens (AT1)', () => {
 			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 19 },
 			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
 			// A proprietor's books year is its own: the company row is not for it.
-			{ code: 'RS-YEARS', name: 'Law years and dates', version: 1, entries: 3 },
+			{ code: 'RS-YEARS', name: 'Law years and dates', version: 2, entries: 3 },
 			// The Code on Wages' values begin on 21 Nov 2025: on 24 Nov 2026 all five labour values are in force.
 			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },
 			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
+			{
+				code: 'RS-GSTR1-DOCS',
+				name: 'GSTR-1 documents issued: the row of each paper',
+				version: 1,
+				entries: 9,
+			},
+			{ code: 'RS-GST-RETURNS', name: 'GST return rules', version: 1, entries: 10 },
 		]);
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-NCE-PL', 'RP-NCE-BS-PROP', 'RP-NCE-BS']);
 		// RS-CARO is for companies only.

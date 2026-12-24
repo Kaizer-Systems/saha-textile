@@ -26,6 +26,11 @@ export const GST_YEAR_SET = 'RS-YEARS';
  * `documentsIssued`).
  */
 export const DOCUMENTS_ISSUED_SET = 'RS-GSTR1-DOCS';
+/**
+ * The rule set of what the GST returns read of the form and the portal: table 4(B)'s row for each reason credit is taken
+ * back, what the portal allows for a supplier's note, and which day puts reverse-charge tax in a return.
+ */
+export const GST_RETURNS_SET = 'RS-GST-RETURNS';
 /** The rule set of GST rates by HSN (or SAC) and price band (`gst_rate_by_hsn`, read with `hsnRateOn`). */
 export const HSN_RATE_SET = 'RS-HSN-RATES';
 

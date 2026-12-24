@@ -1352,6 +1352,107 @@ export const GSTR1_DOCUMENT_ROWS: TaxRuleSetContent = {
 };
 
 /* ---------------------------------------------------------------------------------------------- */
+/* RS-GST-RETURNS v1: rows of GSTR-3B 4(B), supplier notes on the portal, reverse charge's return     */
+/* ---------------------------------------------------------------------------------------------- */
+
+const TABLE_4B =
+	'Circular 170/02/2022-GST and FORM GSTR-3B table 4 as substituted by Notification 14/2022-Central Tax, from 5 July 2022';
+const FORM_3B_FROM = '2022-07-05';
+const IMS_FROM = '2024-10-01';
+const IMS_2025 = 'GSTN advisory on the Invoice Management System, from the October 2025 return period';
+
+/** Which row of table 4(B) credit taken back for a reason (`code`) is reported in: 1 for good, 2 may come back. */
+const reversalRow = (code: string, tableRow: 1 | 2, name: string, source: string, from = FORM_3B_FROM): TaxRuleEntry =>
+	entry({
+		key: 'itc_reversal_row',
+		code,
+		tableRow,
+		name,
+		from,
+		testedOn: 'return_period',
+		source: `${TABLE_4B}; ${source}; ${CA}`,
+	});
+
+/**
+ * What the GST returns read that is neither a rate nor a time limit (audit C-16, C-15, C4-1.04, C4-1.11). Each return
+ * reads the entries of its own period, so a change of the form or of the portal is a new entry here.
+ *
+ * - `itc_reversal_row`: the reasons credit is taken back for, and the row of GSTR-3B table 4(B) each goes to. Credit in
+ *   row 2 may be claimed again (4(A)(5), shown in 4(D)(1)); credit in row 1 never.
+ * - `ims_give_back`: from which period the portal lets a recipient say how much credit a supplier's credit note, or an
+ *   amendment that lowers a claimed bill, really takes back.
+ * - `ims_pending_periods`: for how many return periods such a document can be kept pending there.
+ * - `ims_unclaimed_note`: what a credit note starts as when the credit on its bill was never claimed (`code`: accept,
+ *   with nothing given back; reject; or pending).
+ * - `rcm_tax_period`: which day puts a self-invoice's tax in a return: `self_invoice`, its own day; `earliest`, the
+ *   earlier of its own day and the first payment's.
+ */
+export const GST_RETURN_RULES: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		reversalRow('s17_5', 1, 'Goods lost, stolen, destroyed or given away; blocked credit', 'CGST Act s.17(5)'),
+		reversalRow(
+			'rule_38_42_43',
+			1,
+			'Used for exempt supplies or for personal use',
+			'CGST Rules rules 38, 42 and 43',
+		),
+		reversalRow('rule_37', 2, 'Supplier’s bill not paid in time', 'CGST Rules rule 37'),
+		reversalRow(
+			'rule_37a',
+			2,
+			'Supplier has not filed its GSTR-3B',
+			'CGST Rules rule 37A (Notification 26/2022-Central Tax)',
+			'2022-12-26',
+		),
+		reversalRow(
+			's16_2',
+			2,
+			'Goods not received yet, or tax not paid by the supplier',
+			'CGST Act s.16(2)(b) and (c)',
+		),
+		reversalRow(
+			'mistake',
+			2,
+			'Credit taken by mistake in an earlier return',
+			'Circular 170/02/2022-GST para 4.3(B)',
+		),
+		entry({
+			key: 'ims_give_back',
+			name: 'Portal: a recipient may state how much credit a supplier’s credit note takes back',
+			from: '2025-10-01',
+			testedOn: 'return_period',
+			source: `${IMS_2025}; ${CA}`,
+		}),
+		entry({
+			key: 'ims_pending_periods',
+			name: 'Portal: a supplier’s credit note can be kept pending for this many return periods',
+			count: { value: 1, unit: 'return_periods' },
+			from: '2025-10-01',
+			testedOn: 'return_period',
+			source: `${IMS_2025}; ${CA}`,
+		}),
+		entry({
+			key: 'ims_unclaimed_note',
+			code: 'reject',
+			name: 'A supplier’s credit note on a bill whose credit was never claimed starts as rejected',
+			from: IMS_FROM,
+			testedOn: 'return_period',
+			source: `Our working until the CA answers (round 4, Z1.2); ${CA}`,
+		}),
+		entry({
+			key: 'rcm_tax_period',
+			code: 'self_invoice',
+			name: 'Reverse charge: the tax goes in the return of the self-invoice’s month',
+			from: GST_START,
+			testedOn: 'document_date',
+			source: `CGST Act s.13(3); our working until the CA answers (round 4, Z1.6); ${CA}`,
+		}),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
 /* RS-LABOUR v1: labour law values with dates (payroll's own rule versions keep the slabs and rates)  */
 /* ---------------------------------------------------------------------------------------------- */
 

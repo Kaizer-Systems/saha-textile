@@ -48,6 +48,11 @@ export interface SetOff {
 	negativeCarried?: TaxHeads | null;
 	/** Audit V-04 (GSTR-3B only): interest of table 5.1, by head, paid in cash with the challan (never from credit). */
 	interest?: TaxHeads | null;
+	/**
+	 * Audit C-16 (GSTR-3B only): the part of `liability` that is credit taken back beyond the credit claimed, by head.
+	 * It is paid like tax, but it is not output tax: `setOffPostings` books its payment to the input ledger.
+	 */
+	takenBack?: TaxHeads | null;
 }
 
 /**
@@ -146,10 +151,55 @@ export function outwardFromGstr1(portal: Readonly<Record<string, unknown>>): Out
 	};
 }
 
-/** A change the accountant makes to a 3B table (5.1: the interest suggested), with the reason it is kept with. */
+/**
+ * A change the accountant makes to a 3B table (5.1: the interest suggested), with the reason it is kept with. `4B` is
+ * credit taken back and `4D1` credit claimed again that an earlier return took back; each names its ground (`reversal`).
+ */
 export interface Gstr3bAdjustment extends TaxHeads {
-	table: '3.1d' | '4A' | '4B' | '5.1';
+	table: '3.1d' | '4A' | '4B' | '4D1' | '5.1';
 	reason: string;
+	reversal?: string | null;
+}
+
+/** The grounds of the reversals the books work out by themselves (codes of `itc_reversal_row`). */
+export const REVERSAL_IN_BOOKS = 's17_5';
+export const REVERSAL_RULE_37 = 'rule_37';
+/** Table 4(B)'s row of credit that may be claimed again. */
+const MAY_COME_BACK = 2;
+
+/**
+ * Audit C-16: the grounds credit can be taken back on in a return period, each with its row of table 4(B): dated rule
+ * data (RS-GST-RETURNS `itc_reversal_row`), read on the period's first day.
+ */
+export function reversalGrounds(
+	month: string,
+	rules: readonly TaxRuleEntry[],
+): { code: string; name: string; row: number }[] {
+	return entriesInForce(rules, `${month}-01`).flatMap((entry) =>
+		entry.key === 'itc_reversal_row' && entry.tableRow
+			? [{ code: entry.code, name: entry.name, row: entry.tableRow }]
+			: [],
+	);
+}
+
+/**
+ * Audit C-16: the credit a GSTIN took back in table 4(B)(2) and has not claimed again, by head, as the portal's own
+ * reversal statement counts it: what it stood at when its returns moved here, plus each earlier return's 4(B)(2), less its
+ * 4(D)(1), read from the return files as approved.
+ */
+export function reclaimBalance(
+	portals: readonly Readonly<Record<string, unknown>>[],
+	opening: TaxHeads | null = null,
+): TaxHeads {
+	let balance = opening ?? zero();
+	const row = (portal: Readonly<Record<string, unknown>>, part: string, ty: string): TaxHeads => {
+		const credit = isRecord(portal['itc_elg']) ? portal['itc_elg'] : {};
+		const found = list(credit[part]).find((one) => one['ty'] === ty) ?? {};
+		return { igst: paise(found['iamt']), cgst: paise(found['camt']), sgst: paise(found['samt']) };
+	};
+	for (const portal of portals)
+		balance = add(add(balance, row(portal, 'itc_rev', 'OTH')), row(portal, 'itc_inelg', 'RUL'), -1);
+	return balance;
 }
 
 /** A bill's credit rule 37 takes back in the month, and the day its unpaid limit ended (paise). */
@@ -196,6 +246,20 @@ export interface Gstr3bInput {
 	 */
 	interest?: { returnDueOn: string | null; law: readonly TaxRuleEntry[] };
 	adjustments: readonly Gstr3bAdjustment[];
+	/**
+	 * Audit C-16: the GST return rules (RS-GST-RETURNS), which say the row of table 4(B) of each ground. Left out (a
+	 * deposit worked out on a month's figures), goods lost go to row 1 and unpaid bills to row 2.
+	 */
+	returnRules?: readonly TaxRuleEntry[];
+	/** Credit taken back in 4(B)(2) by earlier returns and still to claim again (`reclaimBalance`); none given, unchecked. */
+	toReclaim?: TaxHeads;
+	/** Audit C-16 (NB-17), 4(D)(2): credit the period's 2B marks as not available (core `restrictedIn2b`). */
+	restricted?: TaxHeads;
+	/**
+	 * Audit V-01: the first GSTR-3B worked out here with nothing recorded of the credit ledger it starts from
+	 * (`unanswered`), or for a period recorded as filed elsewhere (`filed_elsewhere`): it can't be approved.
+	 */
+	opening?: 'unanswered' | 'filed_elsewhere' | null;
 	/** Credit an input service distributor passed to this GSTIN in the period (4A(4)). */
 	isdCredit?: TaxHeads;
 	/**
@@ -237,7 +301,8 @@ export function inwardSupplies(lines: readonly InwardLine[]): InwardSupplies {
 	return out;
 }
 
-export type Gstr3bTable = '3.1a' | '3.1b' | '3.1d' | '4A' | '4B' | '4C' | '5.1' | '6';
+export type Gstr3bTable =
+	'3.1a' | '3.1b' | '3.1d' | '4A' | '4B' | '4B1' | '4B2' | '4C' | '4D1' | '4D2' | '5' | '5.1' | '6';
 
 export interface Gstr3bResult {
 	summary: { table: Gstr3bTable; records: number; taxable: number; tax: number }[];
@@ -304,18 +369,41 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	);
 	const imported = input.selfInvoices.filter((s) => s.importOfServices).reduce((sum, s) => add(sum, s), zero());
 	const adjusted4A = adjusted(input.adjustments, '4A');
+	// Audit C-16: credit claimed again, by the books (rule 37) and by hand: in 4(A)(5), and shown in 4(D)(1).
+	const reclaimedByHand = adjusted(input.adjustments, '4D1');
+	const reclaimed = add(input.reclaimed, reclaimedByHand);
 	// Audit V-04: 4(A)(5) is never below nil; a head where 2B's credit notes beat its invoices goes to 4(B)(2).
-	const otherIn = add(add(add(input.itc2b, input.lateClaims ?? zero()), input.reclaimed), adjusted4A);
+	const otherIn = add(add(add(input.itc2b, input.lateClaims ?? zero()), reclaimed), adjusted4A);
 	const itcOther = nilFloor(otherIn);
 	const isd = input.isdCredit ?? zero();
 	const available = add(add(itcOther, rcm), isd);
-	const reversedRules = add(
-		add(input.reversedInBooks, input.blockedReverseCharge ?? zero()),
-		adjusted(input.adjustments, '4B'),
-	);
-	const reversedOther = add(input.rule37, add(itcOther, otherIn, -1));
+	// Audit C-16: each reversal goes to its ground's row of table 4(B), by the return period's own rules.
+	const problems: Gstr3bResult['problems'] = [];
+	const rows = new Map(reversalGrounds(input.month, input.returnRules ?? []).map((g) => [g.code, g.row]));
+	const reversals4B = [
+		{ ground: REVERSAL_IN_BOOKS, tax: add(input.reversedInBooks, input.blockedReverseCharge ?? zero()), row: 1 },
+		{ ground: REVERSAL_RULE_37, tax: input.rule37, row: MAY_COME_BACK },
+		...input.adjustments
+			.filter((a) => a.table === '4B')
+			.map((a) => ({ ground: a.reversal ?? null, tax: a as TaxHeads, row: 1 })),
+	];
+	let reversedRules = zero();
+	let reversedOther = add(itcOther, otherIn, -1);
+	for (const { ground, tax, row } of reversals4B) {
+		if (HEADS.every((head) => !tax[head])) continue;
+		const at = ground === null ? undefined : rows.get(ground);
+		if (input.returnRules && at === undefined)
+			problems.push({
+				table: '4B',
+				problem: ground === null ? 'reversal_ground_missing' : 'reversal_row_missing',
+				document: ground ?? '',
+			});
+		if ((at ?? row) === MAY_COME_BACK) reversedOther = add(reversedOther, tax);
+		else reversedRules = add(reversedRules, tax);
+	}
 	const reversed = add(reversedRules, reversedOther);
 	const net = add(available, reversed, -1);
+	const restricted = input.restricted ?? zero();
 	const inward = input.inward ?? { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } };
 	// Audit V-04, table 5.1: interest suggested on rule 37's reversals, with the accountant's change; paid in cash.
 	const reversals = input.rule37Reversals ?? [];
@@ -336,25 +424,32 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const outputTax = nilFloor(owed);
 	const negativeCarried = add(add(add(shownA, ownA, -1), add(shownB, ownB, -1)), add(outputTax, owed, -1));
 	// Credit that went below nothing (more taken back than claimed) is paid like tax.
-	const liability = add(outputTax, {
-		igst: Math.max(0, -net.igst),
-		cgst: Math.max(0, -net.cgst),
-		sgst: Math.max(0, -net.sgst),
-	});
+	const takenBack = nilFloor(add(zero(), net, -1));
+	const liability = add(outputTax, takenBack);
 	const credit = add(
 		{ igst: Math.max(0, net.igst), cgst: Math.max(0, net.cgst), sgst: Math.max(0, net.sgst) },
 		input.carriedIn ?? zero(),
 	);
 	const result = setOff(liability, credit);
 
-	const problems: Gstr3bResult['problems'] = [];
+	if (input.opening === 'unanswered')
+		problems.push({ table: '4A', problem: 'opening_credit_unanswered', document: input.month });
+	if (input.opening === 'filed_elsewhere')
+		problems.push({ table: '4A', problem: 'opening_filed_elsewhere', document: input.month });
 	if (!input.twoBImported) problems.push({ table: '4A', problem: 'gstr2b_missing', document: input.month });
 	if (input.acceptedNotInBooks > 0)
 		problems.push({ table: '4A', problem: 'accepted_not_in_books', document: String(input.acceptedNotInBooks) });
 	if (HEADS.some((head) => adjusted4A[head] > 0))
 		problems.push({ table: '4A', problem: 'credit_over_2b', document: '' });
-	for (const a of input.adjustments)
+	for (const a of input.adjustments) {
 		if (!a.reason.trim()) problems.push({ table: a.table, problem: 'adjustment_reason', document: '' });
+		// Only what went to 4(B)(2) can be claimed again.
+		if (a.table === '4D1' && input.returnRules && rows.get(a.reversal ?? '') !== MAY_COME_BACK)
+			problems.push({ table: '4D1', problem: 'reclaim_ground', document: '' });
+	}
+	const stillToReclaim = input.toReclaim && add(add(input.toReclaim, reversedOther), input.reclaimed, -1);
+	if (stillToReclaim && HEADS.some((head) => reclaimedByHand[head] > Math.max(0, stillToReclaim[head])))
+		problems.push({ table: '4D1', problem: 'reclaim_over_reversed', document: '' });
 	if (input.interest && reversals.length && !dueOn)
 		problems.push({ table: '5.1', problem: 'interest_due_date_missing', document: input.month });
 	if (suggested.uncovered)
@@ -376,9 +471,19 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		{ table: '3.1d', records: input.selfInvoices.length, taxable: rupees(rcmTaxable), tax: rupees(total(rcm)) },
 		{ table: '4A', records: 0, taxable: 0, tax: rupees(total(available)) },
 		{ table: '4B', records: 0, taxable: 0, tax: rupees(total(reversed)) },
+		{ table: '4B1', records: 0, taxable: 0, tax: rupees(total(reversedRules)) },
+		{ table: '4B2', records: 0, taxable: 0, tax: rupees(total(reversedOther)) },
 		{ table: '4C', records: 0, taxable: 0, tax: rupees(total(net)) },
+		{ table: '4D1', records: 0, taxable: 0, tax: rupees(total(reclaimed)) },
+		{ table: '4D2', records: 0, taxable: 0, tax: rupees(total(restricted)) },
+		{
+			table: '5',
+			records: 0,
+			taxable: rupees(inward.gst.inter + inward.gst.intra + inward.nonGst.inter + inward.nonGst.intra),
+			tax: 0,
+		},
 		{ table: '5.1', records: suggested.bills, taxable: 0, tax: rupees(total(interest)) },
-		{ table: '6', records: 0, taxable: 0, tax: rupees(total(result.cash) + total(rcm)) },
+		{ table: '6', records: 0, taxable: 0, tax: rupees(total(result.cash) + total(rcm) + total(interest)) },
 	];
 
 	const [year, month] = input.month.split('-');
@@ -417,8 +522,9 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 			],
 			itc_net: amt(net),
 			itc_inelg: [
-				{ ty: 'RUL', ...amt(zero()) },
-				{ ty: 'OTH', ...amt(zero()) },
+				// 4(D)(1): what 4(A)(5) claims again; 4(D)(2): what the period's 2B marks as not available.
+				{ ty: 'RUL', ...amt(reclaimed) },
+				{ ty: 'OTH', ...amt(restricted) },
 			],
 		},
 		inward_sup: {
@@ -429,7 +535,13 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		},
 		intr_ltfee: { intr_details: amt(interest) },
 	};
-	return { summary, problems, setOff: { ...result, negativeCarried, interest }, reverseChargeCash: rcm, portal };
+	return {
+		summary,
+		problems,
+		setOff: { ...result, negativeCarried, interest, takenBack },
+		reverseChargeCash: rcm,
+		portal,
+	};
 }
 
 /**
@@ -564,6 +676,9 @@ const INPUT_ROLE: Record<keyof TaxHeads, string> = { igst: 'input_igst', cgst: '
  *
  * - Journal: output tax debited by the credit used against each head; input credit credited by the credit each head
  *   gave, reverse-charge credit first from Input GST (reverse charge), where self-invoices put it.
+ * - Audit C-16: a head's liability beyond its output tax is credit taken back (`takenBack`): credit and cash pay the
+ *   output tax first, and what they pay beyond it is debited to that head's input ledger, never to output tax, so the
+ *   output ledgers come to nothing for the month and the input ledger is left holding just the credit taken back.
  * - Challan: output tax debited by the cash for each head, GST payable on reverse charge by its cash and table 5.1's
  *   interest (audit V-04) to the GST interest ledger; the bank is credited with `cashPaise` by the caller.
  */
@@ -583,7 +698,18 @@ export function setOffPostings(
 		sgst: s.sgstUsed.sgst + s.sgstUsed.igst,
 	};
 	let rcmCredit = 0;
-	const journal: GstPostingRow[] = HEADS.map((head) => ({ role: OUTPUT_ROLE[head], debitPaise: against[head] }));
+	// What is still to pay of each head's output tax; past it, a payment settles credit taken back.
+	const output = add(s.liability, s.takenBack ?? zero(), -1);
+	const debits = (paid: TaxHeads): GstPostingRow[] =>
+		HEADS.flatMap((head) => {
+			const tax = Math.min(paid[head], output[head]);
+			output[head] -= tax;
+			return [
+				{ role: OUTPUT_ROLE[head], debitPaise: tax },
+				{ role: INPUT_ROLE[head], debitPaise: paid[head] - tax },
+			];
+		});
+	const journal: GstPostingRow[] = debits(against);
 	for (const head of HEADS) {
 		const fromRcm = Math.min(from[head], Math.max(0, reverseChargeCash[head]));
 		rcmCredit += fromRcm;
@@ -598,13 +724,13 @@ export function setOffPostings(
 				sgst: Math.min(s.cash.sgst, deposited.sgst),
 			}
 		: zero();
-	for (const head of HEADS) journal.push({ role: OUTPUT_ROLE[head], debitPaise: fromDeposits[head] });
+	journal.push(...debits(fromDeposits));
 	journal.push({ role: 'gst_cash_ledger', creditPaise: total(fromDeposits) });
 	const rcmCash = total(reverseChargeCash);
 	// Audit V-04: table 5.1's interest is paid with the challan, into the interest ledger.
 	const interestCash = total(s.interest ?? zero());
 	const challan: GstPostingRow[] = [
-		...HEADS.map((head) => ({ role: OUTPUT_ROLE[head], debitPaise: s.cash[head] - fromDeposits[head] })),
+		...debits(add(s.cash, fromDeposits, -1)),
 		{ role: 'rcm_payable', debitPaise: rcmCash },
 		{ role: GST_INTEREST_LEDGER.role, debitPaise: interestCash },
 	];

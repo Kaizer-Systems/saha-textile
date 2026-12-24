@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { GstCalendarQuery, GstReturnPrepare, GstReturnStep } from '@saha-textile/contracts';
+import { GstCalendarQuery, GstReturnPrepare, GstReturnStep, GstReversalGroundsQuery } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
@@ -34,6 +34,14 @@ export class GstReturnsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.returns.prepare(body, principal);
+	}
+
+	@Get('reversal-grounds')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'gstReversalGrounds', summary: 'The grounds input credit can be taken back on' })
+	reversalGrounds(@Query(new ZodValidationPipe(GstReversalGroundsQuery)) query: GstReversalGroundsQuery) {
+		return this.returns.reversalGrounds(query);
 	}
 
 	@Get(':id')

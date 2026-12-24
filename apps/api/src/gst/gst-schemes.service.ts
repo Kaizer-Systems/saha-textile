@@ -155,7 +155,9 @@ export class GstSchemesService {
 		registration: GstRegistration,
 		write: GstReturnPrepare,
 		gstr1Portal: Record<string, unknown>,
-		carry: { carriedIn?: TaxHeads; negativeIn?: TaxHeads; interest?: Gstr3bInput['interest'] } = {},
+		carry: Partial<
+			Pick<Gstr3bInput, 'carriedIn' | 'negativeIn' | 'interest' | 'opening' | 'returnRules' | 'toReclaim'>
+		> = {},
 	) {
 		if (!isQuarterEnd(write.month)) throw refuse('gst_return_quarter_end_only');
 		const quarter = quarterOf(write.month);

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { TaxRuleEntry } from './accounts-templates';
 import { Id, IsoDateTime } from './common';
+import { GstOpeningCredit } from './company';
 import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
@@ -76,15 +77,35 @@ export const GstSetOff = z.object({
 	deposited: GstTaxHeads.nullish(),
 	/** Audit V-04: table 5.1's interest (suggested on rule 37's reversals, as changed), paid in cash with the challan. */
 	interest: GstTaxHeads.nullish(),
+	/**
+	 * Audit C-16: the part of `liability` that is credit taken back beyond the credit the return claims, by head. It is
+	 * paid like tax and is no output tax, so its payment is booked against the input ledger it came from. Missing on a
+	 * return prepared before it was kept: read as nil.
+	 */
+	takenBack: GstTaxHeads.nullish(),
 });
 export type GstSetOff = z.infer<typeof GstSetOff>;
 
-/** A change the accountant makes to a GSTR-3B table (G6 "Can change here"), kept with its reason; 5.1 is interest. */
+/**
+ * A change the accountant makes to a GSTR-3B table (G6 "Can change here"), kept with its reason; 5.1 is interest. Audit
+ * C-16: credit taken back (4B) and credit claimed again (4D1: added in 4(A)(5), shown in 4(D)(1)) name the ground it
+ * was taken back on (`reversal`, a code of the GST return rules), which decides its row of table 4(B).
+ */
 export const Gstr3bAdjustment = GstTaxHeads.extend({
-	table: z.enum(['3.1d', '4A', '4B', '5.1']),
+	table: z.enum(['3.1d', '4A', '4B', '4D1', '5.1']),
 	reason: z.string().trim().min(1).max(200),
+	reversal: z.string().trim().max(20).nullish(),
 });
 export type Gstr3bAdjustment = z.infer<typeof Gstr3bAdjustment>;
+
+/** Audit C-16: a ground credit can be taken back on in a return period, and its row of GSTR-3B table 4(B). */
+export const GstReversalGround = z.object({ code: z.string(), name: z.string(), row: z.number().int().positive() });
+export type GstReversalGround = z.infer<typeof GstReversalGround>;
+
+export const GstReversalGroundsQuery = z.object({ month: YearMonth });
+export type GstReversalGroundsQuery = z.infer<typeof GstReversalGroundsQuery>;
+export const GstReversalGrounds = z.object({ grounds: z.array(GstReversalGround) });
+export type GstReversalGrounds = z.infer<typeof GstReversalGrounds>;
 
 /** The challan a GSTR-3B's cash was paid with. */
 export const GstChallan = z.object({
@@ -331,6 +352,45 @@ export type GstLapsedCredit = z.infer<typeof GstLapsedCredit>;
 export const GstLapsedCreditPost = z.object({ gstRegistrationId: Id, kind: GstLapsedBillKind, billId: Id });
 export type GstLapsedCreditPost = z.infer<typeof GstLapsedCreditPost>;
 
+/* The credit a GSTIN's first GSTR-3B here starts from (audit V-01). */
+
+/** What was recorded for a GSTIN: `GstRegistration.openingCredit` (kept with the registration, in company.ts). */
+export const GstOpeningQuery = z.object({ gstRegistrationId: Id, month: YearMonth });
+export type GstOpeningQuery = z.infer<typeof GstOpeningQuery>;
+
+export const GstOpeningView = z.object({
+	/** The return of this month is the GSTIN's first here: no earlier GSTR-3B was approved or filed from the app. */
+	first: z.boolean(),
+	/** The Input ledgers on the eve of the books, by head (paise), and that day; null when the books start another month. */
+	books: GstTaxHeads.nullable(),
+	booksOn: IsoDate.nullable(),
+	record: GstOpeningCredit.nullable(),
+	/** An approved or filed GSTR-3B has used it: it can't change. */
+	used: z.boolean(),
+});
+export type GstOpeningView = z.infer<typeof GstOpeningView>;
+
+export const GstOpeningWrite = GstOpeningCredit.pick({
+	basis: true,
+	lastPeriod: true,
+	credit: true,
+	toReclaim: true,
+})
+	.extend({ gstRegistrationId: Id, month: YearMonth })
+	.refine((write) => write.basis === 'none' || (!!write.lastPeriod && write.lastPeriod < write.month), {
+		message: 'opening_last_period',
+		path: ['lastPeriod'],
+	})
+	// No return was filed before: the credit ledger starts empty.
+	.refine(
+		(write) => write.basis === 'last_return' || (!write.credit.igst && !write.credit.cgst && !write.credit.sgst),
+		{
+			message: 'opening_none_has_credit',
+			path: ['credit'],
+		},
+	);
+export type GstOpeningWrite = z.infer<typeof GstOpeningWrite>;
+
 /* GSTR-2B against our purchases (G5). */
 
 export const ImsAction = z.enum(['accept', 'reject', 'pending', 'held']);
@@ -358,8 +418,12 @@ export const Gstr2bLine = Gstr2bMoney.extend({
 	reverseCharge: z.boolean(),
 	itcAvailable: z.boolean(),
 	reason: z.string().nullable(),
-	/** Audit 2 C-15: an amended invoice (2B's B2BA) names the number it amends; null or missing on every other line. */
+	/**
+	 * Audit 2 C-15, C4-1.04: an amended invoice (2B's B2BA) or note (CDNRA) names the number it amends; null or missing on
+	 * every other line. `amendsDate`: the amended document's own day, when the file gives it.
+	 */
 	amends: z.string().nullish(),
+	amendsDate: IsoDate.nullish(),
 });
 export type Gstr2bLine = z.infer<typeof Gstr2bLine>;
 
@@ -373,6 +437,11 @@ export const Gstr2bImport = z.object({
 	lines: z.array(Gstr2bLine),
 	notRead: z.array(z.object({ section: z.string(), count: z.number().int().nonnegative() })),
 	decisions: z.record(z.string(), z.enum(['accept', 'reject', 'pending'])),
+	/**
+	 * Audit C-15: how much credit an accepted supplier's credit note (or an amendment that lowers a claimed bill) takes
+	 * back, by line key, as stated on the portal; a line with none here takes back its whole tax.
+	 */
+	giveBacks: z.record(z.string(), GstTaxHeads).optional(),
 	importedBy: Id.nullable(),
 	importedByName: z.string(),
 	importedAt: IsoDateTime,
@@ -402,6 +471,34 @@ export const Gstr2bRow = z.object({
 	entryId: Id.nullable(),
 	entryNumber: z.string().nullable(),
 	action: ImsAction,
+	/** Audit C4-1.04: the number of the document this line amends; missing on every other line. */
+	amends: z.string().nullish(),
+	/** The earlier month whose 2B the line came in, when nothing was recorded for it there. */
+	fromMonth: YearMonth.nullish(),
+	/** What earlier returns already took for the bill or note this line amends (paise). */
+	before: GstTaxHeads.nullish(),
+	/** What the line does to the month's credit when accepted: more, or less with a minus (paise). */
+	effect: GstTaxHeads.nullish(),
+	/**
+	 * The most credit the line takes back, by head, when the portal lets us say how much (null when it doesn't), and what
+	 * was stated (null: the whole of it).
+	 */
+	mostBack: GstTaxHeads.nullish(),
+	giveBack: GstTaxHeads.nullish(),
+	/**
+	 * Audit C-15: a supplier's credit note beside the bill it is on and our own note to the supplier it settled, with the
+	 * credit claimed on that bill so far; null when nothing in our books names it.
+	 */
+	pair: z
+		.object({
+			billNumber: z.string(),
+			entryId: Id,
+			entryNumber: z.string(),
+			/** Our purchase return note (PR/…) or debit note it settled; null for a note entered on an expense bill. */
+			ourNote: z.string().nullable(),
+			claimed: GstTaxHeads.nullable(),
+		})
+		.nullish(),
 });
 export type Gstr2bRow = z.infer<typeof Gstr2bRow>;
 
@@ -430,6 +527,14 @@ export const Gstr2bDecision = z.object({
 	month: YearMonth,
 	key: z.string().min(1).max(120),
 	action: z.enum(['accept', 'reject', 'pending']),
+	/** With accept, on a line that takes credit back: how much, as stated on the portal; left out, the whole of it. */
+	giveBack: z
+		.object({
+			igst: z.number().int().nonnegative(),
+			cgst: z.number().int().nonnegative(),
+			sgst: z.number().int().nonnegative(),
+		})
+		.optional(),
 	version: z.number().int().nonnegative(),
 });
 export type Gstr2bDecision = z.infer<typeof Gstr2bDecision>;

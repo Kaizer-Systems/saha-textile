@@ -194,7 +194,13 @@ describe('a month’s GSTR-3B', () => {
 			{ table: '3.1d', records: 1, taxable: 1_000, tax: 180 },
 			{ table: '4A', records: 0, taxable: 0, tax: 21_230 },
 			{ table: '4B', records: 0, taxable: 0, tax: 400 },
+			{ table: '4B1', records: 0, taxable: 0, tax: 200 },
+			{ table: '4B2', records: 0, taxable: 0, tax: 200 },
 			{ table: '4C', records: 0, taxable: 0, tax: 20_830 },
+			// The rule 37 credit 4A claims again is shown in 4(D)(1).
+			{ table: '4D1', records: 0, taxable: 0, tax: 50 },
+			{ table: '4D2', records: 0, taxable: 0, tax: 0 },
+			{ table: '5', records: 0, taxable: 0, tax: 0 },
 			{ table: '5.1', records: 0, taxable: 0, tax: 0 },
 			{ table: '6', records: 0, taxable: 0, tax: 180 },
 		]);
@@ -212,6 +218,7 @@ describe('a month’s GSTR-3B', () => {
 			carried: heads(0, 0, 43_208),
 			negativeCarried: ZERO,
 			interest: ZERO,
+			takenBack: ZERO,
 		});
 		expect(result.reverseChargeCash).toEqual(heads(0, p(90), p(90)));
 	});
@@ -251,7 +258,7 @@ describe('a month’s GSTR-3B', () => {
 				],
 				itc_net: amt(14_850, 2_990, 2_990),
 				itc_inelg: [
-					{ ty: 'RUL', ...amt(0, 0, 0) },
+					{ ty: 'RUL', ...amt(50, 0, 0) },
 					{ ty: 'OTH', ...amt(0, 0, 0) },
 				],
 			},

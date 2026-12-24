@@ -4,14 +4,7 @@ import { firstOpenGstMonth } from '../ledger/year-end-stock';
 
 import { financialYear } from './gst-calendar';
 import { billClaimEndsOn, claimPeriodOf, type ReturnScheme } from './gst-law';
-import {
-	billMatchKey,
-	claimedBillKeys,
-	type BooksBill,
-	type Gstr2bLine,
-	type ImsAction,
-	type TaxHeads,
-} from './gstr2b-rules';
+import { billMatchKey, match2b, type BooksBill, type Gstr2bMonth, type TaxHeads } from './gstr2b-rules';
 import type { GstPostingRow } from './gstr3b-rules';
 
 /**
@@ -60,21 +53,25 @@ const dayAfter = (day: string): string => {
 
 /**
  * The first 2B month whose accepted line claimed each bill (keys as bills are matched: supplier, number and GST year),
- * from a GSTIN's imported 2Bs (core `claimedBillKeys`, one month at a time, earliest first).
+ * from a GSTIN's imported 2Bs, worked out month by month as GSTR-3B's own claim is (core `match2b`).
  */
 export function claimMonths(
-	imports: readonly {
-		month: string;
-		lines: readonly Gstr2bLine[];
-		decisions: Readonly<Record<string, ImsAction>>;
-	}[],
+	imports: readonly Gstr2bMonth[],
 	bills: readonly BooksBill[],
 	law: readonly TaxRuleEntry[],
 ): Map<string, string> {
-	const out = new Map<string, string>();
-	for (const doc of [...imports].sort((a, b) => a.month.localeCompare(b.month)))
-		for (const key of claimedBillKeys([doc], bills, law)) if (!out.has(key)) out.set(key, doc.month);
-	return out;
+	const last = imports
+		.map((doc) => doc.month)
+		.sort()
+		.at(-1);
+	if (!last) return new Map();
+	const { claimedIn } = match2b({ month: last, imports, bills, law });
+	return new Map(
+		bills.flatMap((bill) => {
+			const month = claimedIn.get(bill.entryId);
+			return month ? [[billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate, law), month]] : [];
+		}),
+	);
 }
 
 /**

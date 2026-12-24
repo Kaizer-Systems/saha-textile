@@ -194,6 +194,8 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			// The matched row and the accepted bill only in 2B; the pending one claims nothing.
 			itc2b: { igst: 500, cgst: 0, sgst: 0 },
 			acceptedNotInBooks: 1,
+			lateClaims: { igst: 0, cgst: 0, sgst: 0 },
+			restricted: { igst: 0, cgst: 0, sgst: 0 },
 			reversedInBooks: { igst: 300, cgst: 0, sgst: 50 },
 			// 680 of 1,180 unpaid: 18,000 × 68,000 / 118,000 paise of IGST.
 			rule37: { igst: 10_373, cgst: 0, sgst: 0 },

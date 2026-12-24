@@ -18,10 +18,13 @@ import type {
 	GstReturnDraft,
 	GstReturnPrepare,
 	GstReturnStep,
+	GstReversalGrounds,
+	GstReversalGroundsQuery,
 	GstHsnRates,
 	GstHsnRatesQuery,
 	GstRates,
 	GstRatesQuery,
+	GstTaxHeads,
 	ShipmentExport,
 	TaxInvoice,
 } from '@saha-textile/contracts';
@@ -36,6 +39,8 @@ import {
 	gstr3b,
 	istDay,
 	quarterOf,
+	reclaimBalance,
+	reversalGrounds,
 	setOffPostsNothing,
 	termsOn,
 	type AdminUserRepository,
@@ -63,7 +68,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { gstLaw, hsnRates } from './gst-law-entries';
+import { gstLaw, gstReturnRules, hsnRates } from './gst-law-entries';
 import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
@@ -91,6 +96,8 @@ const PORTAL_TABLES: ReadonlyArray<readonly [string, string]> = [
 	['cdnr', '9B'],
 	['cdnur', '9B'],
 ];
+
+const heads = ({ igst, cgst, sgst }: GstTaxHeads): GstTaxHeads => ({ igst, cgst, sgst });
 
 /** How many months back the calendar lists. */
 const CALENDAR_MONTHS = 12;
@@ -120,8 +127,8 @@ export class GstReturnsService {
 		private readonly schemes: Pick<GstSchemesService, 'work' | 'quarterGstr1' | 'quarterGstr3b'>,
 		/** REQUEST-37: branch invoices of stock sent to another GSTIN of the company, B2B supplies in GSTR-1. */
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesFrom'>,
-		/** Audit V-01: the credit brought into the books, for the first 3B worked out here. */
-		@Inject(OpeningGstCredit) private readonly opening: Pick<OpeningGstCredit, 'forMonth'>,
+		/** Audit V-01: the credit the first 3B worked out here starts from. */
+		@Inject(OpeningGstCredit) private readonly opening: Pick<OpeningGstCredit, 'forFirst'>,
 		/** Decision 7: the parcels export invoices went with, for 6A's shipping bill and port; last, as it is optional. */
 		@Optional()
 		@Inject(SHIPMENT_REPOSITORY)
@@ -258,7 +265,12 @@ export class GstReturnsService {
 			unknown
 		>;
 		const quarterly = termsOn(registration, `${write.month}-01`)?.scheme === 'qrmp';
-		const earlier = await this.lastGstr3b(registration.id, write.month);
+		const before = await this.gstr3bsBefore(registration.id, write.month);
+		const earlier = before[0];
+		// Audit V-01: the GSTIN's first 3B here starts from the credit ledger recorded from the portal.
+		const first = earlier
+			? null
+			: await this.opening.forFirst(registration.id, quarterly ? quarterOf(write.month).months : [write.month]);
 		const dueRules = await this.templates.ruleSetEntries('RS-DUE');
 		const law = await gstLaw(this.templates);
 		const carry = {
@@ -274,10 +286,14 @@ export class GstReturnsService {
 				),
 				law,
 			},
-			carriedIn: await this.carriedInto(
-				registration.id,
-				quarterly ? quarterOf(write.month).months : [write.month],
-				earlier,
+			// Brief 26 B13: the credit the last approved or filed 3B carried forward is used before cash.
+			carriedIn: earlier ? heads(earlier.setOff.carried) : first?.carriedIn,
+			opening: first?.opening ?? null,
+			// Audit C-16: each reversal's row of table 4(B), and what earlier returns took back that may be claimed again.
+			returnRules: await gstReturnRules(this.templates),
+			toReclaim: reclaimBalance(
+				before.map((d) => d.portal),
+				registration.openingCredit?.toReclaim ?? null,
 			),
 			// Audit 2 C-14: output tax the last 3B carried below nil lowers this month's (or quarter's).
 			negativeIn: earlier?.setOff.negativeCarried ?? undefined,
@@ -297,8 +313,8 @@ export class GstReturnsService {
 		};
 	}
 
-	/** The last approved or filed GSTR-3B before a month, with its set-off. */
-	private async lastGstr3b(gstRegistrationId: string, month: string) {
+	/** The approved or filed GSTR-3Bs before a month, with their set-offs, latest first. */
+	private async gstr3bsBefore(gstRegistrationId: string, month: string) {
 		return (await this.drafts.listForRegistration(gstRegistrationId))
 			.filter(
 				(d): d is GstReturnDraft & { setOff: NonNullable<GstReturnDraft['setOff']> } =>
@@ -307,28 +323,12 @@ export class GstReturnsService {
 					d.setOff !== null &&
 					(d.status === 'approved' || d.status === 'filed'),
 			)
-			.sort((a, b) => b.month.localeCompare(a.month))[0];
+			.sort((a, b) => b.month.localeCompare(a.month));
 	}
 
-	/**
-	 * Brief 26 B13: the credit the last approved or filed 3B before this month carried forward, which this month's
-	 * set-off uses before cash. With no earlier 3B here: the credit the books brought in, when they started in one of the
-	 * return's months (its month, or a QRMP quarter's three; audit V-01); none otherwise.
-	 */
-	private async carriedInto(
-		gstRegistrationId: string,
-		months: readonly string[],
-		earlier: Awaited<ReturnType<GstReturnsService['lastGstr3b']>>,
-	) {
-		if (earlier) {
-			const { igst, cgst, sgst } = earlier.setOff.carried;
-			return { igst, cgst, sgst };
-		}
-		for (const month of months) {
-			const opening = await this.opening.forMonth(gstRegistrationId, month);
-			if (opening) return opening;
-		}
-		return undefined;
+	/** Audit C-16: the grounds credit can be taken back on in a return of a month, for the change pop-up's list. */
+	async reversalGrounds(query: GstReversalGroundsQuery): Promise<GstReversalGrounds> {
+		return { grounds: reversalGrounds(query.month, await gstReturnRules(this.templates)) };
 	}
 
 	/** What a return holds once worked out: GSTR-1, GSTR-3B, or one of the other taxpayers' returns. */

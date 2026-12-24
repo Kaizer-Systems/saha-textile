@@ -301,6 +301,35 @@ export const GstLut = z.object({
 });
 export type GstLut = z.infer<typeof GstLut>;
 
+/**
+ * Audit V-01: where the electronic credit ledger of a GSTIN stood when its returns moved into this app, so its first
+ * GSTR-3B here starts from the portal's own figure and the last month filed elsewhere is never counted twice. Typed from
+ * the portal by a person and kept as typed on purpose (nothing here follows the portal later); it stands until the first
+ * GSTR-3B that used it is approved.
+ */
+const CreditHeads = z.object({
+	igst: z.number().int().nonnegative(),
+	cgst: z.number().int().nonnegative(),
+	sgst: z.number().int().nonnegative(),
+});
+export const GstOpeningCredit = z.object({
+	/** `last_return`: GSTR-3Bs were filed elsewhere up to `lastPeriod`; `none`: no GSTR-3B was filed before. */
+	basis: z.enum(['last_return', 'none']),
+	/** The last return period filed elsewhere, `YYYY-MM` (a quarter's last month for a quarterly return). */
+	lastPeriod: z
+		.string()
+		.regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month_shape' })
+		.nullable(),
+	/** The credit ledger's balance after that return, by head, in paise. */
+	credit: CreditHeads,
+	/** Credit taken back in table 4(B)(2) of earlier returns and not claimed again yet, by head, in paise. */
+	toReclaim: CreditHeads,
+	by: Id.nullable(),
+	byName: z.string(),
+	at: IsoDateTime,
+});
+export type GstOpeningCredit = z.infer<typeof GstOpeningCredit>;
+
 export const GstRegistration = z.object({
 	id: Id,
 	gstin: Gstin,
@@ -312,6 +341,8 @@ export const GstRegistration = z.object({
 	active: z.boolean().default(true),
 	/** Decision 7: the LUT for exports, kept while export is on; absent on registrations that never had one. */
 	lut: GstLut.nullable().optional(),
+	/** Audit V-01: the credit its first GSTR-3B here starts from; absent until someone records it. */
+	openingCredit: GstOpeningCredit.optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 });

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { GstReturnDraft, TaxInvoice, TaxRuleEntry } from '@saha-textile/contracts';
-import { DUE_DATES, GST_LAW, HSN_RATES, LAW_YEARS } from '@saha-textile/core-domain';
+import { DUE_DATES, GST_LAW, GST_RETURN_RULES, HSN_RATES, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
@@ -190,7 +190,9 @@ function build(
 					? [...GST_LAW.entries]
 					: code === 'RS-HSN-RATES'
 						? [...HSN_RATES.entries]
-						: [...(options.rules ?? DUE_DATES.entries)],
+						: code === 'RS-GST-RETURNS'
+							? [...GST_RETURN_RULES.entries]
+							: [...(options.rules ?? DUE_DATES.entries)],
 		),
 	};
 	const inputs = { collect: vi.fn(async (_registration: string, _month: string) => options.books ?? NO_BOOKS) };
@@ -236,7 +238,8 @@ function build(
 		inputs,
 		schemes,
 		branches as never,
-		{ forMonth: async () => undefined } as never,
+		// The credit the GSTIN's first 3B starts from, recorded as none before.
+		{ forFirst: async () => ({ carriedIn: undefined, toReclaim: undefined, opening: null }) } as never,
 	);
 	return { service, drafts, store, invoices, credit, debit, templates, inputs, schemes, branches };
 }
@@ -437,7 +440,14 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 		arn: 'AA1912261234567',
 		filedOn: `${month}-11`,
 	});
-	const sample = { table: '4B' as const, igst: 0, cgst: 100, sgst: 100, reason: 'Saree given away as a sample' };
+	const sample = {
+		table: '4B' as const,
+		igst: 0,
+		cgst: 100,
+		sgst: 100,
+		reason: 'Saree given away as a sample',
+		reversal: 's17_5',
+	};
 
 	it('hands a quarterly filer’s GSTR-1 and GSTR-3B to the quarter’s own working', async () => {
 		const { service, schemes } = build({ filings: [filedGstr1('reg_qrmp', '2026-09')] });

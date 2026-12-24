@@ -14,6 +14,7 @@ import {
 	nonGstOn,
 	oldestOpenYearStart,
 	resolveRole,
+	restrictedIn2b,
 	isdCreditInBooks,
 	reversedInBooks,
 	rule37,
@@ -111,7 +112,10 @@ export class Gstr3bInputs {
 			})),
 			blockedReverseCharge: await this.blockedReverseCharge(invoices),
 			twoBImported: twoB.doc !== null,
+			// A late bill's own 2B line adds nothing: core `match2b` counts its claim voucher instead (A-21).
 			itc2b: claimFrom2b(twoB.rows, new Set(late.map((claim) => claim.billId))),
+			// Audit C-16 (NB-17), 4(D)(2): credit the month's 2B marks as not available.
+			restricted: restrictedIn2b(twoB.rows),
 			lateClaims,
 			acceptedNotInBooks: twoB.rows.filter((r) => r.result === 'only_2b' && r.action === 'accept').length,
 			reversedInBooks: books.reversed,

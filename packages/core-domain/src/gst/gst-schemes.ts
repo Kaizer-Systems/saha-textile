@@ -157,6 +157,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			blockedReverseCharge: TaxHeads;
 			inward: InwardSupplies;
 			rule37Reversals: readonly Rule37Reversal[];
+			restricted: TaxHeads;
 		}
 	>(
 		(sum, m) => ({
@@ -172,6 +173,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			rule37Reversals: [...sum.rule37Reversals, ...(m.rule37Reversals ?? [])],
 			isdCredit: addHeads(sum.isdCredit, m.isdCredit ?? zero()),
 			inward: addInward(sum.inward, m.inward ?? noInward()),
+			restricted: addHeads(sum.restricted, m.restricted ?? zero()),
 		}),
 		{
 			selfInvoices: [],
@@ -186,6 +188,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			rule37Reversals: [],
 			isdCredit: zero(),
 			inward: noInward(),
+			restricted: zero(),
 		},
 	);
 }

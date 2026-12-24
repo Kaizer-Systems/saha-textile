@@ -1,6 +1,7 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
+import { entryInForce } from '../templates/rule-lookup';
 import { financialYear } from './gst-calendar';
 
 /**
@@ -13,7 +14,13 @@ import { financialYear } from './gst-calendar';
  * - Different: same GSTIN and bill number, amounts apart; credit is the lower of the two per tax.
  * - Only in 2B: the supplier reported a bill we have not entered; enter it, then accept.
  * - Only in our books: posted with credit, not yet in any 2B; the credit is held until the supplier files.
- * - A credit or debit note from a supplier changes credit by its own amount.
+ * - A credit or debit note from a supplier changes credit by its own amount, or by the amount stated on the portal.
+ * - An amended bill or note (2B's B2BA, CDNRA) takes the place of the one it amends: only the difference from what
+ *   earlier returns already took counts, whichever way it goes.
+ *
+ * `match2b` works a month out from every 2B imported up to it, so a bill's credit counts once: in the month a line of it
+ * was accepted. A line nobody recorded anything for, and that was not accepted by itself, is looked at again each month
+ * until it is decided or its time to claim is over.
  */
 
 /** Taxes in paise. */
@@ -47,10 +54,12 @@ export interface Gstr2bLine {
 	itcAvailable: boolean;
 	reason: string | null;
 	/**
-	 * Audit 2 C-15: an amended invoice (2B's B2BA) names the number it amends; null for every other line. It is matched
-	 * to our bill by its own number or by the one it amends.
+	 * Audit 2 C-15, C4-1.04: an amended invoice (2B's B2BA) or note (CDNRA) names the number it amends; null for every
+	 * other line. An invoice is matched to our bill by its own number or by the one it amends; `amendsDate` is the
+	 * amended document's own day, which says whose financial year its number is of.
 	 */
 	amends?: string | null;
+	amendsDate?: string | null;
 }
 
 export interface Gstr2bFile {
@@ -59,7 +68,7 @@ export interface Gstr2bFile {
 	month: string;
 	generatedOn: string | null;
 	lines: Gstr2bLine[];
-	/** Sections read but not matched here (amendments, ISD, imports), with how many documents each held. */
+	/** Sections read but not matched here (ISD, imports, e-commerce), with how many documents each held. */
 	notRead: { section: string; count: number }[];
 }
 
@@ -96,9 +105,23 @@ export interface Gstr2bRow {
 	entryId: string | null;
 	entryNumber: string | null;
 	action: ImsAction;
+	/** The number of the document this line amends. */
+	amends?: string | null;
+	/** The earlier month whose 2B the line came in, when nothing was recorded for it there. */
+	fromMonth?: string | null;
+	/** What earlier returns (or an earlier line of the same 2B) already took for the bill or note this line amends. */
+	before?: TaxHeads | null;
+	/** What accepting the line does to the month's credit: more, or less with a minus. */
+	effect?: TaxHeads | null;
+	/**
+	 * The most credit the line takes back, by head, when the portal lets us say how much (null when it doesn't), and
+	 * what was stated (null: the whole of it).
+	 */
+	mostBack?: TaxHeads | null;
+	giveBack?: TaxHeads | null;
 }
 
-const SECTIONS_NOT_READ = ['cdnra', 'isd', 'isda', 'impg', 'impgsez', 'ecom', 'ecoma'] as const;
+const SECTIONS_NOT_READ = ['isd', 'isda', 'impg', 'impgsez', 'ecom', 'ecoma'] as const;
 const TOLERANCE_PAISE = 100;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -148,13 +171,13 @@ function lineOf(
 	doc: Record<string, unknown>,
 	kind: Gstr2bKind,
 	number: string,
-	amends: string | null = null,
+	amends: { number: string; date: string | null } | null = null,
 ): Gstr2bLine | null {
 	const date = isoDay(doc['dt']);
 	const supplierGstin = text(supplier['ctin']).toUpperCase();
 	if (!number || !date || !supplierGstin) return null;
 	return {
-		key: `${supplierGstin}|${amends === null ? kind : 'amended'}|${normalizeBillNumber(number)}`,
+		key: `${supplierGstin}|${amends === null ? kind : kind === 'invoice' ? 'amended' : 'amended_note'}|${normalizeBillNumber(number)}`,
 		kind,
 		supplierGstin,
 		supplierName: text(supplier['trdnm']),
@@ -166,7 +189,8 @@ function lineOf(
 		reverseCharge: text(doc['rev']).toUpperCase() === 'Y',
 		itcAvailable: text(doc['itcavl']).toUpperCase() !== 'N',
 		reason: text(doc['rsn']) || null,
-		amends,
+		amends: amends?.number ?? null,
+		...(amends ? { amendsDate: amends.date } : {}),
 	};
 }
 
@@ -189,21 +213,23 @@ export function parseGstr2b(file: unknown): Gstr2bFile {
 	};
 	for (const supplier of list(docs['b2b']))
 		for (const invoice of list(supplier['inv'])) add(lineOf(supplier, invoice, 'invoice', text(invoice['inum'])));
+	const kindOf = (note: Record<string, unknown>): Gstr2bKind =>
+		text(note['typ']).toUpperCase() === 'D' ? 'debit' : 'credit';
 	for (const supplier of list(docs['cdnr']))
-		for (const note of list(supplier['nt']))
-			add(
-				lineOf(
-					supplier,
-					note,
-					text(note['typ']).toUpperCase() === 'D' ? 'debit' : 'credit',
-					text(note['ntnum']),
-				),
-			);
+		for (const note of list(supplier['nt'])) add(lineOf(supplier, note, kindOf(note), text(note['ntnum'])));
 	// Audit 2 C-15: an invoice the supplier amended (B2BA), with the number it amends (the original's when unchanged).
 	for (const supplier of list(docs['b2ba']))
 		for (const invoice of list(supplier['inv'])) {
 			const number = text(invoice['inum']);
-			add(lineOf(supplier, invoice, 'invoice', number, text(invoice['oinum']) || number));
+			const amends = { number: text(invoice['oinum']) || number, date: isoDay(invoice['oidt']) };
+			add(lineOf(supplier, invoice, 'invoice', number, amends));
+		}
+	// Audit C4-1.04: a credit or debit note the supplier amended (CDNRA), in the same way.
+	for (const supplier of list(docs['cdnra']))
+		for (const note of list(supplier['nt'])) {
+			const number = text(note['ntnum']);
+			const amends = { number: text(note['ontnum']) || number, date: isoDay(note['ontdt']) };
+			add(lineOf(supplier, note, kindOf(note), number, amends));
 		}
 	const notRead = SECTIONS_NOT_READ.map((section) => ({
 		section,
@@ -227,35 +253,170 @@ export function defaultAction(result: Gstr2bResult, itcAvailable: boolean): ImsA
 	return result === 'matched' || result === 'note' ? 'accept' : 'pending';
 }
 
+const HEADS = ['igst', 'cgst', 'sgst'] as const;
+const NONE: TaxHeads = { igst: 0, cgst: 0, sgst: 0 };
+const each = (of: (head: keyof TaxHeads) => number): TaxHeads => ({
+	igst: of('igst'),
+	cgst: of('cgst'),
+	sgst: of('sgst'),
+});
+const sumOf = (tax: TaxHeads): number => tax.igst + tax.cgst + tax.sgst;
+
+/** What the months before (and earlier lines of the same 2B) already settled, as `reconcile2b` reads and adds to it. */
+export interface Gstr2bSoFar {
+	/** The return period the lines are matched for (`YYYY-MM`): which portal rules are in force. */
+	month: string;
+	/** Bill id → the credit taken on it so far. A bill in here is not looked for again, except by an amendment. */
+	claimed: Map<string, TaxHeads>;
+	/** Supplier's note (`noteKey`) → what it did to the credit so far; nil for one not accepted. */
+	notes: Map<string, TaxHeads>;
+	/** Bill id → credit claimed by its own late-claim voucher (audit A-21): never through a 2B line. */
+	late: ReadonlyMap<string, TaxHeads>;
+	/** Whether a bill of a day may still be claimed in this month's return (s.16(4)). */
+	claimable: (billDate: string) => boolean;
+	/** A supplier's note (`noteNumberKey`) → the bill our books tie it to. */
+	noteBill: ReadonlyMap<string, string>;
+	/** The GST return rules (RS-GST-RETURNS). */
+	rules: readonly TaxRuleEntry[];
+	/** The credit each line takes back as stated on the portal, by line key. */
+	giveBacks: Readonly<Record<string, TaxHeads>>;
+	/** Line key → the earlier month whose 2B it came in. */
+	fromMonth: ReadonlyMap<string, string>;
+}
+
+/** Nothing settled before, no portal rule and no limit: a 2B matched by itself. */
+const FROM_NOTHING = (): Gstr2bSoFar => ({
+	month: '',
+	claimed: new Map(),
+	notes: new Map(),
+	late: new Map(),
+	claimable: () => true,
+	noteBill: new Map(),
+	rules: [],
+	giveBacks: {},
+	fromMonth: new Map(),
+});
+
+/** A supplier's note as it is found again: its GSTIN, its number and the GST financial year of its day. */
+export const noteKey = (supplierGstin: string, number: string, day: string, law: readonly TaxRuleEntry[]): string =>
+	`${supplierGstin.toUpperCase()}|note|${normalizeBillNumber(number)}|${financialYear(day.slice(0, 7), law)?.label ?? ''}`;
+
+/**
+ * A supplier's note as our books name it: its GSTIN and number alone, since our books keep the day the note was settled
+ * or entered, not always its own.
+ */
+export const noteNumberKey = (supplierGstin: string, number: string): string =>
+	`${supplierGstin.toUpperCase()}|${normalizeBillNumber(number)}`;
+
+/** What a supplier's credit note on a bill never claimed starts as (`ims_unclaimed_note`; rejected with no rule). */
+function unclaimedNoteAction(rules: readonly TaxRuleEntry[], day: string): 'accept' | 'reject' | 'pending' {
+	const code = entryInForce(rules, 'ims_unclaimed_note', day)?.code;
+	return code === 'accept' || code === 'pending' ? code : 'reject';
+}
+
 /**
  * 2B's lines against our bills. Each 2B invoice finds the bill with the same supplier GSTIN and normalized number (an
  * amended invoice its own number's, else the one it amends; audit 2 C-15), each bill once; bills left over are only in
  * our books. Recorded actions (`decisions`, by row key) replace the defaults; a bill only in our books stays held
  * whatever was recorded.
+ *
+ * Audit C4-1.04: an amendment finds its bill or note also when an earlier return, or an earlier line of this 2B, already
+ * took its credit. It then counts for the difference alone (`before`, `effect`): the lower of 2B and our bill, less what
+ * was taken; all of it given back when 2B now marks the credit not available; never more once the bill's time to claim is
+ * over. `soFar` is added to as lines are accepted, in the order they come.
  */
 export function reconcile2b(
 	lines: readonly Gstr2bLine[],
 	bills: readonly BooksBill[],
 	decisions: Readonly<Record<string, ImsAction>>,
 	law: readonly TaxRuleEntry[],
+	soFar: Gstr2bSoFar = FROM_NOTHING(),
 ): Gstr2bRow[] {
+	const day = `${soFar.month}-01`;
+	const mayStateBack = entryInForce(soFar.rules, 'ims_give_back', day) !== null;
 	const byKey = new Map(
 		bills.map((bill) => [billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate, law), bill]),
 	);
 	const used = new Set<string>();
-	const open = (number: string | null | undefined, line: Gstr2bLine) => {
-		const bill = number ? byKey.get(billMatchKey(line.supplierGstin, number, line.date, law)) : undefined;
-		return bill && !used.has(bill.entryId) ? bill : undefined;
+	const takenOn = (id: string) => soFar.claimed.get(id) ?? soFar.late.get(id) ?? null;
+	/** The bill of a number: free (not claimed or matched yet, still claimable), or for an amendment also a claimed one. */
+	const billOf = (line: Gstr2bLine, number: string, on: string, amendment: boolean) => {
+		const bill = byKey.get(billMatchKey(line.supplierGstin, number, on, law));
+		if (!bill) return undefined;
+		if (amendment && (used.has(bill.entryId) || takenOn(bill.entryId))) return bill;
+		return used.has(bill.entryId) || soFar.claimed.has(bill.entryId) || !soFar.claimable(bill.billDate)
+			? undefined
+			: bill;
 	};
-	const rows: Gstr2bRow[] = lines.map((line) => {
-		const bill = line.kind === 'invoice' ? (open(line.number, line) ?? open(line.amends, line)) : undefined;
+	const rows: Gstr2bRow[] = [];
+	for (const line of lines) {
+		const amends = line.amends ?? null;
+		const amendsOn = line.amendsDate ?? line.date;
+		const bill =
+			line.kind !== 'invoice'
+				? undefined
+				: (billOf(line, line.number, line.date, amends !== null) ??
+					(amends === null ? undefined : billOf(line, amends, amendsOn, true)));
 		if (bill) used.add(bill.entryId);
 		const twoB = { taxable: line.taxable, igst: line.igst, cgst: line.cgst, sgst: line.sgst };
 		const books = bill ? { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst } : null;
 		const result: Gstr2bResult =
 			line.kind !== 'invoice' ? 'note' : !books ? 'only_2b' : within(books, twoB) ? 'matched' : 'different';
+		const counts = line.itcAvailable && !line.reverseCharge;
+		const ownNote = noteKey(line.supplierGstin, line.number, line.date, law);
+		const amendedNote = amends === null ? ownNote : noteKey(line.supplierGstin, amends, amendsOn, law);
+		const onBill =
+			line.kind === 'invoice'
+				? null
+				: (soFar.noteBill.get(noteNumberKey(line.supplierGstin, line.number)) ?? null);
+		const noteOnUnclaimed = line.kind === 'credit' && amends === null && onBill !== null && !takenOn(onBill);
+
+		// What was taken before for the document an amendment amends, and what the line comes to by itself.
+		let before: TaxHeads | null = null;
+		let own: TaxHeads | null = null;
+		if (line.kind !== 'invoice') {
+			if (amends !== null) before = soFar.notes.get(amendedNote) ?? null;
+			own = counts ? each((head) => (line.kind === 'credit' ? -line[head] : line[head])) : NONE;
+		} else if (bill) {
+			before = amends === null ? null : takenOn(bill.entryId);
+			own = counts ? each((head) => Math.min(bill[head], line[head])) : NONE;
+			// A bill booked late is claimed by its own voucher, in the month that voucher is dated.
+			if (amends === null && soFar.late.has(bill.entryId)) own = NONE;
+		}
+		let effect = own && each((head) => own[head] - (before?.[head] ?? 0));
+		if (effect && bill && before && !soFar.claimable(bill.billDate))
+			effect = each((head) => Math.min(0, (effect as TaxHeads)[head]));
+
+		const mostBack =
+			mayStateBack && effect && sumOf(effect) < 0
+				? each((head) => Math.max(0, -(effect as TaxHeads)[head]))
+				: null;
 		const recorded = decisions[line.key];
-		return {
+		const decided = recorded && recorded !== 'held' ? recorded : null;
+		const byDefault =
+			before && result !== 'only_2b'
+				? 'accept'
+				: noteOnUnclaimed
+					? unclaimedNoteAction(soFar.rules, day)
+					: // An amended note whose original is in no 2B here: only a person knows what was taken for it.
+						line.kind !== 'invoice' && amends !== null
+						? 'pending'
+						: defaultAction(result, line.itcAvailable);
+		const action = decided ?? byDefault;
+		const stated = soFar.giveBacks[line.key] ?? (noteOnUnclaimed && !decided ? NONE : null);
+		const giveBack = mostBack && action === 'accept' ? stated : null;
+		if (effect && giveBack) effect = each((head) => 0 - giveBack[head]);
+
+		// Accepted: what the bill or note stands at from here on.
+		const after = (from: TaxHeads | null) => each((head) => (from?.[head] ?? 0) + (effect?.[head] ?? 0));
+		if (line.kind !== 'invoice') {
+			// A note not accepted did nothing; one amending a note no 2B here holds stays unknown until a person decides.
+			const standing = action === 'accept' ? after(before) : amends === null ? NONE : before;
+			if (standing) soFar.notes.set(ownNote, standing).set(amendedNote, standing);
+		} else if (bill && action === 'accept' && (line.itcAvailable || before))
+			// A late bill's own line adds nothing, and what its claim voucher took stands.
+			soFar.claimed.set(bill.entryId, after(before ?? soFar.late.get(bill.entryId) ?? null));
+		rows.push({
 			key: line.key,
 			result,
 			kind: line.kind,
@@ -269,34 +430,184 @@ export function reconcile2b(
 			twoB,
 			entryId: bill?.entryId ?? null,
 			entryNumber: bill?.entryNumber ?? null,
-			action: recorded && recorded !== 'held' ? recorded : defaultAction(result, line.itcAvailable),
-		};
-	});
-	for (const bill of bills.filter((b) => !used.has(b.entryId)))
-		rows.push({
-			key: `books|${bill.entryId}`,
-			result: 'only_books',
-			kind: 'invoice',
-			supplierGstin: bill.supplierGstin,
-			supplierName: bill.supplierName,
-			number: bill.billNumber,
-			date: bill.billDate,
-			reverseCharge: false,
-			itcAvailable: true,
-			books: { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst },
-			twoB: null,
-			entryId: bill.entryId,
-			entryNumber: bill.entryNumber,
-			action: 'held',
+			action,
+			amends,
+			fromMonth: soFar.fromMonth.get(line.key) ?? null,
+			before,
+			effect,
+			mostBack,
+			giveBack,
 		});
+	}
+	for (const bill of bills)
+		if (!used.has(bill.entryId) && !soFar.claimed.has(bill.entryId) && soFar.claimable(bill.billDate))
+			rows.push({
+				key: `books|${bill.entryId}`,
+				result: 'only_books',
+				kind: 'invoice',
+				supplierGstin: bill.supplierGstin,
+				supplierName: bill.supplierName,
+				number: bill.billNumber,
+				date: bill.billDate,
+				reverseCharge: false,
+				itcAvailable: true,
+				books: { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst },
+				twoB: null,
+				entryId: bill.entryId,
+				entryNumber: bill.entryNumber,
+				action: 'held',
+			});
 	return rows;
+}
+
+/** An imported 2B as the month's match reads it. */
+export interface Gstr2bMonth {
+	/** `YYYY-MM`. */
+	month: string;
+	lines: readonly Gstr2bLine[];
+	decisions: Readonly<Record<string, ImsAction>>;
+	giveBacks?: Readonly<Record<string, TaxHeads>>;
+}
+
+export interface Match2bInput {
+	/** The month to work out; imports of later months are not read. */
+	month: string;
+	imports: readonly Gstr2bMonth[];
+	/** Every posted bill with credit that may show in a 2B up to the month, claimed already or not. */
+	bills: readonly BooksBill[];
+	/** Whether a bill of a day may still be claimed in a month's return (s.16(4)); left out, always. */
+	claimable?: (billDate: string, month: string) => boolean;
+	late?: ReadonlyMap<string, TaxHeads>;
+	noteBill?: ReadonlyMap<string, string>;
+	/** RS-GST with RS-YEARS. */
+	law: readonly TaxRuleEntry[];
+	/** RS-GST-RETURNS. */
+	rules?: readonly TaxRuleEntry[];
+}
+
+export interface Match2b {
+	rows: Gstr2bRow[];
+	/** Bill id → the credit taken on it by the months before. */
+	claimedBefore: Map<string, TaxHeads>;
+	/** Bill id → the first month whose 2B claimed it, the month itself included. */
+	claimedIn: Map<string, string>;
+	/** Supplier notes recorded as kept pending in an earlier month (line key → the first such month). */
+	pendingSince: Map<string, string>;
+}
+
+/**
+ * A month's 2B against our bills, worked out from every 2B imported up to it, in order (audits C-15, C4-1.04).
+ *
+ * - A bill's credit counts once, in the month a line of it was accepted; a line recorded as kept pending comes again in
+ *   a later 2B, and a rejected one when the supplier amends it, and is matched to the bill then.
+ * - A line nobody recorded anything for and that was not accepted by itself (its amounts differ, or its bill was not
+ *   entered yet) is taken by the portal as accepted and never comes again, so it is carried here from month to month,
+ *   until it is decided, its bill is entered, the supplier amends it, or its time to claim is over.
+ */
+export function match2b(input: Match2bInput): Match2b {
+	const claimable = input.claimable ?? (() => true);
+	const claimed = new Map<string, TaxHeads>();
+	const notes = new Map<string, TaxHeads>();
+	const claimedIn = new Map<string, string>();
+	const pendingSince = new Map<string, string>();
+	const waiting = new Map<string, { line: Gstr2bLine; month: string }>();
+	const matched = (doc: Gstr2bMonth): Gstr2bRow[] => {
+		const here = new Set(doc.lines.map((line) => line.key));
+		const amended = new Set(
+			doc.lines.flatMap((line) =>
+				line.amends ? [`${line.supplierGstin}|${line.kind}|${normalizeBillNumber(line.amends)}`] : [],
+			),
+		);
+		// What a later 2B amends, or what can no longer be claimed, waits no longer.
+		for (const [key, { line }] of [...waiting])
+			if (
+				amended.has(`${line.supplierGstin}|${line.kind}|${normalizeBillNumber(line.number)}`) ||
+				!claimable(line.date, doc.month)
+			)
+				waiting.delete(key);
+		const carried = [...waiting.values()].filter(({ line }) => !here.has(line.key));
+		const lines = [...doc.lines, ...carried.map(({ line }) => line)];
+		const rows = reconcile2b(
+			lines,
+			input.bills.filter((bill) => bill.billDate.slice(0, 7) <= doc.month),
+			doc.decisions,
+			input.law,
+			{
+				month: doc.month,
+				claimed,
+				notes,
+				late: input.late ?? new Map(),
+				claimable: (day) => claimable(day, doc.month),
+				noteBill: input.noteBill ?? new Map(),
+				rules: input.rules ?? [],
+				giveBacks: doc.giveBacks ?? {},
+				fromMonth: new Map(carried.map(({ line, month }) => [line.key, month])),
+			},
+		);
+		const byKey = new Map(rows.map((row) => [row.key, row]));
+		const read = [
+			...carried.map((one) => ({ ...one, again: true })),
+			...doc.lines.map((line) => ({ line, month: doc.month, again: false })),
+		];
+		for (const { line, month, again } of read) {
+			const row = byKey.get(line.key) as Gstr2bRow;
+			const counts = line.itcAvailable && !line.reverseCharge;
+			if (row.entryId && row.action === 'accept' && counts && !claimedIn.has(row.entryId))
+				claimedIn.set(row.entryId, doc.month);
+			// A line of this 2B recorded as pending comes again from the portal; one carried here does not.
+			if (row.action === 'pending' && counts && (again || !doc.decisions[line.key]))
+				waiting.set(line.key, { line, month });
+			else waiting.delete(line.key);
+			if (line.kind !== 'invoice' && doc.decisions[line.key] === 'pending' && !pendingSince.has(line.key))
+				pendingSince.set(line.key, doc.month);
+		}
+		return rows;
+	};
+	for (const doc of [...input.imports]
+		.filter((one) => one.month < input.month)
+		.sort((a, b) => a.month.localeCompare(b.month)))
+		matched(doc);
+	const claimedBefore = new Map(claimed);
+	const pendingBefore = new Map(pendingSince);
+	const doc = input.imports.find((one) => one.month === input.month);
+	const rows = matched(doc ?? { month: input.month, lines: [], decisions: {} });
+	return { rows, claimedBefore, claimedIn, pendingSince: pendingBefore };
+}
+
+/**
+ * Whether a supplier's note recorded as kept pending since a month can still be kept so in another
+ * (`ims_pending_periods`, counted in the GSTIN's own return periods: `periodsApart`); always, with no rule in force.
+ */
+export function mayStayPending(
+	since: string | null,
+	month: string,
+	rules: readonly TaxRuleEntry[],
+	periodsApart: (from: string, to: string) => number,
+): boolean {
+	const limit = entryInForce(rules, 'ims_pending_periods', `${month}-01`)?.count;
+	return since === null || !limit || periodsApart(since, month) < limit.value;
+}
+
+/**
+ * Audit C-16 (NB-17), GSTR-3B 4(D)(2): the credit the month's own 2B marks as not available (the supplier filed after
+ * the time limit, or the place of supply is another State), by head, a credit note taking its part off; never below nil.
+ * Reverse charge is not in it: its credit comes from the self-invoice.
+ */
+export function restrictedIn2b(rows: readonly Gstr2bRow[]): TaxHeads {
+	const out = { ...NONE };
+	for (const row of rows) {
+		if (row.itcAvailable || row.reverseCharge || row.fromMonth || !row.twoB) continue;
+		for (const head of HEADS) out[head] += row.kind === 'credit' ? -row.twoB[head] : row.twoB[head];
+	}
+	return each((head) => Math.max(0, out[head]));
 }
 
 /**
  * The credit GSTR-3B table 4A(5) may claim from 2B: accepted rows only, never on reverse charge (claimed through the
  * self-invoice) or a line 2B marks not available. A matched or different bill claims the lower of 2B and our bill per
  * tax; a supplier's credit note takes its credit back, a debit note adds to it. A bill only in 2B claims nothing until it
- * is entered.
+ * is entered. A row matched by `reconcile2b` carries its own `effect`, an amendment's difference and a stated give-back
+ * worked in; that is what counts.
  *
  * Audit A-21: a bill booked late (`claimedLate`: the ids of bills whose input tax waited on "GST input awaiting claim"
  * and is claimed by its own voucher) claims nothing here, in any month's 2B: its credit counts once, in the return of
@@ -305,8 +616,13 @@ export function reconcile2b(
 export function claimFrom2b(rows: readonly Gstr2bRow[], claimedLate: ReadonlySet<string> = new Set()): TaxHeads {
 	const claim: TaxHeads = { igst: 0, cgst: 0, sgst: 0 };
 	for (const row of rows) {
-		if (row.action !== 'accept' || row.reverseCharge || !row.itcAvailable || !row.twoB) continue;
-		if (row.entryId && claimedLate.has(row.entryId)) continue;
+		if (row.action !== 'accept') continue;
+		if (row.entryId && !row.before && claimedLate.has(row.entryId)) continue;
+		if (row.effect !== undefined) {
+			for (const head of HEADS) claim[head] += row.effect?.[head] ?? 0;
+			continue;
+		}
+		if (row.reverseCharge || !row.itcAvailable || !row.twoB) continue;
 		for (const head of ['igst', 'cgst', 'sgst'] as const) {
 			if (row.result === 'note') claim[head] += row.kind === 'credit' ? -row.twoB[head] : row.twoB[head];
 			else if (row.books) claim[head] += Math.min(row.books[head], row.twoB[head]);

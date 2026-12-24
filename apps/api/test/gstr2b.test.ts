@@ -86,7 +86,12 @@ const ENTRIES = [
 		totals: { taxableINR: 100, igstINR: 0, cgstINR: 0, sgstINR: 0, totalINR: 100 },
 	}),
 	// Found in October's 2B already.
-	entry('pe_seen', { supplierGstin: NADIA, supplierName: 'Nadia Weavers', billNumber: 'NW/4' }),
+	entry('pe_seen', {
+		supplierGstin: NADIA,
+		supplierName: 'Nadia Weavers',
+		billNumber: 'NW/4',
+		billDate: '2026-10-05',
+	}),
 ];
 
 /** The 2B file as the portal gives it, rupees, `dd-mm-yyyy` days. */
@@ -681,13 +686,14 @@ describe('a supplier’s credit note on a bill whose credit was never claimed (a
 	};
 	const expenseBills = [
 		{
+			id: 'eb_7',
 			supplierGstin: RANG.toLowerCase(),
 			billNumber: 'RM/7',
 			billDate: '2026-10-05',
 			creditNotes: [{ number: 'CN-9' }],
 		},
-		{ supplierGstin: RANG, billNumber: 'RM/8', billDate: '2026-10-06' },
-		{ supplierGstin: null, billNumber: 'X', billDate: '2026-10-07', creditNotes: [{ number: 'CN-9' }] },
+		{ id: 'eb_8', supplierGstin: RANG, billNumber: 'RM/8', billDate: '2026-10-06' },
+		{ id: 'eb_x', supplierGstin: null, billNumber: 'X', billDate: '2026-10-07', creditNotes: [{ number: 'CN-9' }] },
 	];
 
 	it('starts it as rejected, so it never takes back credit that was not claimed', async () => {

@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1313 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1316 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1378,10 +1378,13 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`  | `/admin/accounts/gst/by-month`                  | `accounts.index`                       | Input and output tax by month for a GSTIN                                                    |
 | `GET`  | `/admin/accounts/gst/lapsed-credit`             | `accounts.index`                       | Credit lost under s.16(4) by GSTIN and GST year                                              |
 | `POST` | `/admin/accounts/gst/lapsed-credit`             | `accounts.post`                        | Write a bill’s lost GST credit off to an expense                                             |
+| `GET`  | `/admin/accounts/gst/opening`                   | `accounts.index`                       | The credit a GSTIN’s first GSTR-3B here starts from                                          |
+| `POST` | `/admin/accounts/gst/opening`                   | `accounts.edit`                        | Record the credit ledger after the last return filed elsewhere                               |
 | `GET`  | `/admin/accounts/gst/rates`                     | `purchase.index` or `accounts.index`   | The GST rates in force on a day, from the RS-GST rule set                                    |
 | `GET`  | `/admin/accounts/gst/hsn-rates`                 | `purchase.index` or `accounts.index`   | GST rates by HSN and price band on a day (RS-HSN-RATES)                                      |
 | `GET`  | `/admin/accounts/gst/returns/calendar`          | `accounts.index`                       | A GSTIN’s returns with due dates and status                                                  |
 | `POST` | `/admin/accounts/gst/returns`                   | `accounts.edit`                        | Prepare a return from the books                                                              |
+| `GET`  | `/admin/accounts/gst/returns/reversal-grounds`  | `accounts.index`                       | The grounds input credit can be taken back on                                                |
 | `GET`  | `/admin/accounts/gst/returns/:id`               | `accounts.index`                       | A prepared return with its tables and checks                                                 |
 | `GET`  | `/admin/accounts/gst/returns/:id/changes`       | `accounts.index`                       | What changed in the books since a draft                                                      |
 | `POST` | `/admin/accounts/gst/returns/:id/step`          | `accounts.post`                        | Accountant checked, or approved by the CA                                                    |

@@ -107,7 +107,7 @@ const portalFile = () => ({
 					],
 				},
 			],
-			cdnra: [{ ctin: RANG, nt: [{ ntnum: 'A3' }] }],
+			isd: [{ ctin: RANG, inv: [{ docnum: 'ISD/3' }] }],
 			impg: [{ boenum: '1001' }, { boenum: '1002' }],
 			impgsez: [{ ctin: KANCHI, boe: [{ boenum: '1' }, { boenum: '2' }, { boenum: '3' }] }],
 			ecom: [],
@@ -176,9 +176,9 @@ describe('reading the 2B file', () => {
 		]);
 	});
 
-	it('counts the sections it does not match: amended notes, ISD and imports, each document once', () => {
+	it('counts the sections it does not match: ISD and imports, each document once', () => {
 		expect(read.notRead).toEqual([
-			{ section: 'cdnra', count: 1 },
+			{ section: 'isd', count: 1 },
 			{ section: 'impg', count: 2 },
 			{ section: 'impgsez', count: 3 },
 		]);

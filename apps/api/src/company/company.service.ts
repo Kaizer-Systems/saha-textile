@@ -394,6 +394,8 @@ export class CompanyService implements OnModuleInit {
 				: existing?.lut !== undefined
 					? { lut: existing.lut }
 					: {}),
+			// Audit V-01: recorded from the GST returns, never from this form; the registration keeps it.
+			...(existing?.openingCredit ? { openingCredit: existing.openingCredit } : {}),
 			createdAt: existing?.createdAt ?? now,
 			updatedAt: now,
 		};

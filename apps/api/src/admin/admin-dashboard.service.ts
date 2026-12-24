@@ -185,6 +185,7 @@ export class AdminDashboardService {
 				sku: row.sku,
 				title: row.title,
 				thumbnailUrl: thumbnails.get(row.galleryAssetId ?? '') ?? null,
+				soldBy: row.soldBy,
 				quantity: row.quantity,
 				state: dashboardStockState(row),
 			})),

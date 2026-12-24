@@ -150,9 +150,11 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 			productId: `${P}a`,
 			title: title(`${P}a`),
 			lastSoldAt: at('2090-03-20').toISOString(),
+			soldBy: 'piece',
 			averagePriceINR: 325,
 			orders: 2,
 			quantitySold: 4,
+			metresSold: null,
 			revenueINR: 1300,
 		});
 		expect(second).toMatchObject({
@@ -162,6 +164,49 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 			revenueINR: 500,
 			averagePriceINR: 250,
 		});
+	});
+
+	it('counts a cut of fabric as one piece at its price per metre, and no set line (R4-13)', async () => {
+		const year = { from: '2095-01-01T00:00:00.000Z', to: '2096-01-01T00:00:00.000Z' };
+		await insertRaw(ProductModel, {
+			_id: `${P}mulmul`,
+			slug: `${P}mulmul`,
+			sku: `${P}mulmul`,
+			status: 'live',
+			soldBy: 'metre',
+		});
+		await insertRaw(
+			OrderModel,
+			order('fabric', 'paid', at('2095-02-01'), 0, [
+				// 5.5 m at ₹400 a metre, with a ₹200 coupon: ₹2,000.
+				{ ...line(`${P}mulmul`, 55, 40), couponINR: 200 },
+				// 4.5 m at ₹400: ₹1,800.
+				line(`${P}mulmul`, 45, 40),
+				// A set at ₹0 and its two pieces.
+				{ ...line(`${P}set`, 1, 0), role: 'bundle' },
+				{ ...line(`${P}saree`, 2, 1500), role: 'piece' },
+				// Three ordered, one left out on the stock-out note: two at ₹1,000.
+				{ ...line(`${P}stole`, 3, 1000), leftOut: [{ quantity: 1 }] },
+				// Left out whole.
+				{ ...line(`${P}none`, 1, 900), leftOut: [{ quantity: 1 }] },
+			]),
+		);
+		const rows = await repo.topProducts(year, 9);
+		// Two pieces each; the dearest first. 10 m of fabric came to ₹3,800: ₹380 a metre.
+		expect(
+			rows.map((row) => [
+				row.productId.slice(P.length),
+				row.soldBy,
+				row.quantitySold,
+				row.metresSold,
+				row.revenueINR,
+				row.averagePriceINR,
+			]),
+		).toEqual([
+			['mulmul', 'metre', 2, 10, 3800, 380],
+			['saree', 'piece', 2, null, 3000, 1500],
+			['stole', 'piece', 2, null, 2000, 1000],
+		]);
 	});
 
 	it('stops at the limit', async () => {
@@ -232,6 +277,7 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 					sku: `${P}v1_sku`,
 					title: title('p1'),
 					galleryAssetId: 'asset_1',
+					soldBy: 'piece',
 					quantity: -5000,
 					variantThreshold: null,
 					productThreshold: 4,
@@ -242,6 +288,18 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 					galleryAssetId: null,
 					productThreshold: null,
 				}),
+			]);
+		});
+
+		it('puts 4 m of fabric before 5 pieces (R4-13)', async () => {
+			await insertRaw(ProductModel, product('f1', 'live', { categoryIds: [`${P}mix`], soldBy: 'metre' }));
+			await insertRaw(ProductModel, product('s1', 'live', { categoryIds: [`${P}mix`] }));
+			await insertRaw(ProductVariantModel, variant('s5', 's1', 5));
+			await insertRaw(ProductVariantModel, variant('f40', 'f1', 40));
+			const rows = await repo.lowestStock({ limit: 8, categoryId: `${P}mix` });
+			expect(rows.map((row) => [row.sku, row.soldBy, row.quantity])).toEqual([
+				[`${P}f40_sku`, 'metre', 40],
+				[`${P}s5_sku`, 'piece', 5],
 			]);
 		});
 

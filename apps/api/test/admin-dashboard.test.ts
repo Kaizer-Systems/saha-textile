@@ -183,7 +183,7 @@ describe('AdminDashboardService', () => {
 		]);
 		customers.findById.mockResolvedValueOnce({ email: 'a@example.test' });
 		const { items } = await service.recentOrders();
-		expect(dashboard.recentOrders).toHaveBeenCalledWith(5);
+		expect(dashboard.recentOrders).toHaveBeenCalledWith(5, null);
 		expect(items[0]).toMatchObject({ customerName: 'a@example.test', placedAt: '2026-11-01T00:00:00.000Z' });
 		expect(items[1]).toMatchObject({ customerName: null, placedAt: null });
 	});
@@ -207,9 +207,11 @@ describe('AdminDashboardService', () => {
 		const sales = {
 			title,
 			lastSoldAt: '2026-11-01T00:00:00.000Z',
+			soldBy: 'piece',
 			averagePriceINR: 100,
 			orders: 2,
 			quantitySold: 3,
+			metresSold: null,
 			revenueINR: 300,
 		};
 		dashboard.topProducts.mockResolvedValue([
@@ -263,7 +265,14 @@ describe('AdminDashboardService', () => {
 
 	it('works out each stock row and passes the category on', async () => {
 		const { service, dashboard, media } = setup();
-		const row = { productId: 'p1', title, galleryAssetId: null, variantThreshold: null, productThreshold: null };
+		const row = {
+			productId: 'p1',
+			title,
+			soldBy: 'metre',
+			galleryAssetId: null,
+			variantThreshold: null,
+			productThreshold: null,
+		};
 		dashboard.lowestStock.mockResolvedValue([
 			{ ...row, variantId: 'v1', sku: 'S1', quantity: 0, galleryAssetId: 'asset_1' },
 			{ ...row, variantId: 'v2', sku: 'S2', quantity: 1 },
@@ -274,7 +283,7 @@ describe('AdminDashboardService', () => {
 		expect(dashboard.lowestStock).toHaveBeenCalledWith({ limit: 8, categoryId: 'cat' });
 		expect(media.findManyByIds).toHaveBeenCalledWith(['asset_1']);
 		expect(items.map((item) => item.state)).toEqual(['out_of_stock', 'low_stock', 'in_stock']);
-		expect(items[0]?.thumbnailUrl).toBe('https://cdn.test/k');
+		expect(items[0]).toMatchObject({ thumbnailUrl: 'https://cdn.test/k', soldBy: 'metre' });
 		expect(items[1]?.thumbnailUrl).toBeNull();
 	});
 
@@ -287,6 +296,7 @@ describe('AdminDashboardService', () => {
 				sku: 'S1',
 				title,
 				galleryAssetId: 'asset_1',
+				soldBy: 'piece',
 				quantity: 1,
 				variantThreshold: null,
 				productThreshold: null,
@@ -395,7 +405,7 @@ describe('admin dashboard routes', () => {
 				new AccessService(
 					{ findById: vi.fn() } as never,
 					{ listActiveForUser: vi.fn(async () => []) } as never,
-					{ listLiveForUser: async () => [] } as never,
+					{ listLiveForUser: async () => permissions.map((code) => ({ code, takenAwayAt: null })) } as never,
 					{
 						findAuthStateById: vi.fn(async () => ({
 							id: 'adm_1',

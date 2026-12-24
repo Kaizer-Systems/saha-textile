@@ -37,7 +37,7 @@ import { Observable } from 'rxjs';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { intlLocale } from '@core/i18n/localized-fields';
 import { ORDER_STATUS_PILL } from '@core/orders/order-format';
-import { pill, rupees } from '@core/purchasing/purchasing-format';
+import { pill, rupees, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { injectStoreLocationsQuery } from '@core/stores/store-location.gateway';
 import { IBaseRow, ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -156,6 +156,7 @@ export interface ChartOptions {
 		AdminDatePipe,
 		TranslocoModule,
 		CurrencySymbolPipe_1,
+		StockQuantityPipe,
 		AsyncPipe,
 	],
 })
@@ -518,7 +519,10 @@ export class Dashboard {
 				id: row.productId,
 				product_thumbnail: row.thumbnailUrl ? { original_url: row.thumbnailUrl } : null,
 				name: `${this.localized(row.title)} (${row.sku})`,
-				quantity: row.quantity,
+				quantity:
+					row.soldBy === 'metre'
+						? this.transloco.translate('unit_metres', { value: (row.quantity / 10).toFixed(1) })
+						: row.quantity,
 				stock: this.stockBadge(row.state),
 			}));
 			this.productStockTableConfig.update((config) => ({ ...config, data, total: items.length }));

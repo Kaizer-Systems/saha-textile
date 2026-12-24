@@ -230,11 +230,11 @@ describe('Dashboard data', () => {
 
 	it('lays out the stock report in the admin language', () => {
 		const { page } = render();
-		const row = { productId: 'p', sku: 'S', quantity: 0, state: 'out_of_stock' };
+		const row = { productId: 'p', sku: 'S', soldBy: 'piece', quantity: 0, state: 'out_of_stock' };
 		stock.set({
 			items: [
 				{ ...row, title: { en: 'Silk', bn: 'সিল্ক' }, thumbnailUrl: 'i.png' },
-				{ ...row, title: { en: 'Silk' }, thumbnailUrl: null },
+				{ ...row, title: { en: 'Silk' }, thumbnailUrl: null, soldBy: 'metre', quantity: 425 },
 			],
 		});
 		TestBed.tick();
@@ -245,7 +245,13 @@ describe('Dashboard data', () => {
 			product_thumbnail: { original_url: 'i.png' },
 			stock: '<div class="status-out_of_stock"><span>t:out_of_stock</span></div>',
 		});
-		expect(page.productStockTableConfig().data[1]).toMatchObject({ name: 'Silk (S)', product_thumbnail: null });
+		expect(page.productStockTableConfig().data[0]).toMatchObject({ quantity: 0 });
+		// 425 tenths of a metre.
+		expect(page.productStockTableConfig().data[1]).toMatchObject({
+			name: 'Silk (S)',
+			product_thumbnail: null,
+			quantity: 't:unit_metres',
+		});
 	});
 
 	// A mutated object never reached the table when no other widget redrew the page.

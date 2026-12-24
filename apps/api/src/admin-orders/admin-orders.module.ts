@@ -29,6 +29,8 @@ import {
 	AdminOrdersController,
 } from './admin-orders.controller';
 import { AdminOrdersService } from './admin-orders.service';
+import { ParcelEndStatesController } from './parcel-end-states.controller';
+import { ParcelEndStatesService } from './parcel-end-states.service';
 import { BusinessAddressesService } from './business-addresses.service';
 import { BusinessReceiptsService } from './business-receipts.service';
 import { BusinessReceiptUndoController, OrderPaymentUndoController } from './receipt-undo.controller';
@@ -82,6 +84,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		// A-31: "Cheque bounced" and "Receipt entered wrongly", on an order payment and on a business receipt.
 		OrderPaymentUndoController,
 		BusinessReceiptUndoController,
+		// A parcel marked delivered, come back or lost by mistake goes back to "on the way".
+		ParcelEndStatesController,
 	],
 	providers: [
 		AdminCartService,
@@ -95,6 +99,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		PieceHolds,
 		// Order to Invoice brief, picture 17: a parcel's delivery challans.
 		ParcelChallansService,
+		// How a parcel ends without reaching the buyer (come back, lost), and the order's status worked out from it.
+		ParcelEndStatesService,
 		PaymentRequestsService,
 		PaymentRequestSweep,
 		// Order to Invoice brief, picture 18: payment reminders for a tax invoice on credit, and their timed round.
@@ -113,6 +119,7 @@ import { PaymentRequestsService } from './payment-requests.service';
 		AdminOrdersService,
 		OrderStock,
 		PieceHolds,
+		ParcelEndStatesService,
 		OrderNoticesService,
 		PaymentRequestsService,
 		PAYMENT_REQUEST_PORTS,

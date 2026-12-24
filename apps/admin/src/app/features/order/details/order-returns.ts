@@ -124,13 +124,18 @@ export class OrderReturnsCard {
 		queryFn: () => firstValueFrom(this.gateway.view(this.orderId())),
 		enabled: !!this.orderId(),
 	}));
-	/** Parcels sent but not delivered, without a credit note yet: the courier may bring one back (B11). */
+	/**
+	 * Parcels sent but not delivered, without a credit note yet: the courier may bring one back (B11). A parcel the
+	 * courier lost is not coming back.
+	 */
 	readonly openParcels = computed(() => {
 		const v = this.view.data();
 		if (!v) return [];
 		return v.parcels.filter(
 			(p) =>
-				!p.delivered && !v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled'),
+				!p.delivered &&
+				p.status !== 'lost' &&
+				!v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled'),
 		);
 	});
 	/** OD11: a split order lists each parcel; one parcel keeps the card as it was. */

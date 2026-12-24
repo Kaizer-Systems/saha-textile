@@ -45,7 +45,7 @@ import { LocationsService } from '../locations/locations.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { OrderRoutingService } from './order-routing.service';
 
-const CLOSED: readonly Order['status'][] = ['shipped', 'out_for_delivery', 'delivered', 'cancelled'];
+const CLOSED: readonly Order['status'][] = ['shipped', 'out_for_delivery', 'delivered', 'not_delivered', 'cancelled'];
 
 type ViewLine = { lineId: string; sku: string; title: string; quantity: number; variantId: string; at: string | null };
 

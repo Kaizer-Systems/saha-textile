@@ -42,6 +42,7 @@ import {
 	type RefundTo,
 	type ReturnCheck,
 	type ReturnOutcome,
+	type Shipment,
 	ReturnSettings,
 	type ReturnStart,
 	type ReturnStatus,
@@ -87,6 +88,8 @@ import {
 	type OrderReturnRepository,
 	type PeriodLockRepository,
 	periodStateOf,
+	parcelEnded,
+	type ParcelEndState,
 	piecesOf,
 	priceAdjustmentLines,
 	type ProductVariantRepository,
@@ -111,6 +114,7 @@ import {
 	returnWindow,
 	rolesOf,
 	type ShipmentRepository,
+	shipmentStatusOf,
 	type SiteSettingsRepository,
 	type StockHoldRepository,
 	type StockMovementPort,
@@ -126,6 +130,7 @@ import {
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { AdminOrdersService, metaOf } from '../admin-orders/admin-orders.service';
+import { ParcelEndStatesService } from '../admin-orders/parcel-end-states.service';
 import { CommissionEntriesService } from '../commission/commission-entries.service';
 
 /** A credit note refund's claim on one payment (contracts `CreditNoteRefundClaim`). */
@@ -309,6 +314,12 @@ export class ReturnsService {
 		 */
 		@Inject(CommissionEntriesService)
 		private readonly commission: Pick<CommissionEntriesService, 'takeBack' | 'restore'> | null = null,
+		/**
+		 * A-37, C4-3.12: a parcel that came back or was lost is marked so, and its order's status worked out from its
+		 * parcels, in the transaction that drafts its credit note; last. Not optional where the app wires it.
+		 */
+		@Inject(ParcelEndStatesService)
+		private readonly parcelEnds: Pick<ParcelEndStatesService, 'end'> | null = null,
 	) {}
 
 	/**
@@ -400,6 +411,7 @@ export class ReturnsService {
 					number: s.number,
 					courier: [s.courierName, s.trackingNumber].filter(Boolean).join(' · '),
 					delivered: !!s.deliveredOn,
+					status: shipmentStatusOf(s),
 					deliveredOn: s.deliveredOn,
 					windowEnds: own.ends,
 					windowOpen: own.open,
@@ -882,7 +894,7 @@ export class ReturnsService {
 		return this.parcelNote(
 			orderId,
 			shipmentId,
-			{ kind: 'undelivered', reason: 'Parcel came back undelivered', outcome: 'restock' },
+			{ kind: 'undelivered', reason: 'Parcel came back undelivered', outcome: 'restock', lost: false },
 			actorId,
 			now,
 		);
@@ -908,6 +920,7 @@ export class ReturnsService {
 				kind: 'lost_in_transit',
 				reason: write.note ? `${reason} · ${write.note}` : reason,
 				outcome: write.outcome,
+				lost: write.cause === 'lost',
 			},
 			actorId,
 			now,
@@ -915,23 +928,72 @@ export class ReturnsService {
 	}
 
 	/**
+	 * What a parcel note makes of its parcel: come back undelivered, it is `returned`; lost or damaged by the courier
+	 * before it reached the buyer, it is `lost`. A parcel the buyer received damaged stays delivered (null). Refused
+	 * for a parcel that already ended another way: a delivered parcel never "came back" (its pieces come back as a
+	 * return) and was never lost (a courier's wrong "delivered" is set back to on the way first).
+	 */
+	private parcelEndFor(
+		shipment: Pick<Shipment, 'status' | 'deliveredOn'>,
+		input: { kind: 'undelivered' | 'lost_in_transit'; lost: boolean },
+	): ParcelEndState | null {
+		const at = shipmentStatusOf(shipment);
+		const to: ParcelEndState = input.kind === 'undelivered' ? 'returned' : 'lost';
+		if (at === 'delivered') {
+			// A-37 (audit 2): a parcel the buyer received never "came back undelivered"; its pieces come back as a return.
+			if (input.kind === 'undelivered')
+				throw new ConflictException(accountsRefusal('credit_note_parcel_delivered'));
+			if (input.lost) throw new ConflictException(accountsRefusal('credit_note_parcel_delivered_not_lost'));
+			return null;
+		}
+		// Marked the other way: that mark (and its credit note) is put right first.
+		if (parcelEnded(at) && at !== to)
+			throw new ConflictException(accountsRefusal('credit_note_parcel_ended_otherwise'));
+		return to;
+	}
+
+	/**
 	 * One parcel's pieces, not yet credited, on a draft credit note (B11, D14): exactly the pieces that travelled in it,
 	 * found on the invoice that holds each line (a line is invoiced once, with its first parcel), so a later parcel with
 	 * no invoice of its own is credited on the first one's (review A3, 30 Nov). Pieces on two invoices make one note
 	 * each; the first is returned, the others are on the order's documents.
+	 *
+	 * The parcel's own end (come back, lost) is marked in this same transaction, before any note is drafted, by a save
+	 * that lands only while the parcel is still on its way; the order's status follows from its parcels there. So of
+	 * two presses, or two API copies, one ends the parcel and drafts its notes, and the other is run again by the
+	 * database, finds the parcel ended and returns the same notes. A note's id is the parcel's, so even an insert that
+	 * meets another's is answered with the note already there.
 	 */
 	private async parcelNote(
 		orderId: string,
 		shipmentId: string,
-		input: { kind: 'undelivered' | 'lost_in_transit'; reason: string; outcome: ReturnOutcome },
+		input: { kind: 'undelivered' | 'lost_in_transit'; reason: string; outcome: ReturnOutcome; lost: boolean },
 		actorId: string | null,
 		now: Date,
 	): Promise<CreditNote> {
-		const [order, shipments, issued] = await Promise.all([
-			this.order(orderId),
-			this.shipments.listByOrder(orderId),
-			this.invoices.listForOrder(orderId).then((rows) => rows.filter((i) => i.status === 'issued')),
-		]);
+		const run = () =>
+			this.tx.withTransaction((context) => this.parcelNoteIn(orderId, shipmentId, input, actorId, now, context));
+		try {
+			return await run();
+		} catch (error) {
+			// Another request's note for this parcel and invoice landed first (its id is the same): read as it stands now.
+			if ((error as Error).message !== 'duplicate_credit_note') throw error;
+			return run();
+		}
+	}
+
+	private async parcelNoteIn(
+		orderId: string,
+		shipmentId: string,
+		input: { kind: 'undelivered' | 'lost_in_transit'; reason: string; outcome: ReturnOutcome; lost: boolean },
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<CreditNote> {
+		// One read after the other: a session takes one operation at a time.
+		const order = await this.order(orderId);
+		const shipments = await this.shipments.listByOrder(orderId);
+		const issued = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
 		const shipment = shipments.find((row) => row.id === shipmentId);
 		if (!shipment) throw new NotFoundException('invoice_not_found');
 		const byInvoice = new Map<string, { invoice: TaxInvoice; pieces: Map<string, number> }>();
@@ -943,12 +1005,21 @@ export class ReturnsService {
 			byInvoice.set(invoice.id, group);
 		}
 		if (!byInvoice.size) throw new NotFoundException('invoice_not_found');
-		// A-37 (audit 2): a parcel the buyer received never "came back undelivered"; its pieces come back as a return.
-		if (input.kind === 'undelivered' && (shipment.status === 'delivered' || shipment.deliveredOn))
-			throw new ConflictException(accountsRefusal('credit_note_parcel_delivered'));
+		const ends = this.parcelEndFor(shipment, input);
+		// A-37, C4-3.12: the parcel is marked come back or lost here, once, and the order's status follows its parcels.
+		if (ends)
+			await this.parcelEnds?.end(
+				orderId,
+				shipmentId,
+				ends,
+				{ note: input.reason },
+				{ id: actorId, name: null },
+				now,
+				context,
+			);
 		const notes: CreditNote[] = [];
 		for (const { invoice, pieces } of byInvoice.values()) {
-			const parcelNotes = (await this.notes.listForInvoice(invoice.id)).filter(
+			const parcelNotes = (await this.notes.listForInvoice(invoice.id, context)).filter(
 				(n) => n.shipmentId === shipmentId,
 			);
 			const existing = parcelNotes.find((n) => n.status !== 'cancelled');
@@ -958,7 +1029,7 @@ export class ReturnsService {
 				notes.push(existing);
 				continue;
 			}
-			const credited = await this.credited(invoice.id, null);
+			const credited = await this.credited(invoice.id, null, context);
 			const lines = creditLinesFor(
 				invoice.lines,
 				invoice.lines.map((l) => ({
@@ -985,22 +1056,19 @@ export class ReturnsService {
 					now,
 				)),
 				// A-37 (audit 2): one draft per parcel and invoice, even for two presses at once: the id is the parcel's
-				// (a cancelled note's parcel gets the next one), so the second insert finds the first and returns it.
+				// (a cancelled note's parcel gets the next one), so a second insert meets the first and is answered with it.
 				id: `cn_parcel_${shipmentId}_${invoice.id}_${parcelNotes.length}`,
 			};
 			this.refuseIfProblems(note, invoice, credited, istDay(now));
-			const inserted = await this.notes.insert(note).then(
-				() => true,
-				(error: Error) => {
-					if (error.message !== 'duplicate_credit_note') throw error;
-					return false;
-				},
+			await this.notes.insert(note, context);
+			await this.log(
+				actorId,
+				'creditNote.draft',
+				'creditNote',
+				note.id,
+				{ kind: input.kind, shipmentId },
+				context,
 			);
-			if (!inserted) {
-				notes.push(await this.creditNote(note.id));
-				continue;
-			}
-			await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: input.kind, shipmentId });
 			notes.push(note);
 		}
 		return notes[0] as CreditNote;

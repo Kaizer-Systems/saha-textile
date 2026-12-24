@@ -45,6 +45,7 @@ import type {
 	OrderListResponse,
 	OrderWalletEntry,
 	PackTickWrite,
+	ParcelBackOnWayWrite,
 	ParcelStatusWrite,
 	ParcelWrite,
 	PaymentDispute,
@@ -179,6 +180,15 @@ export class OrdersGateway {
 	moveParcel(id: string, shipmentId: string, body: ParcelStatusWrite): Observable<Order> {
 		return this.http.post<Order>(
 			this.api(`/${this.id(id)}/parcels/${this.id(shipmentId)}/status`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** A parcel marked delivered, come back or lost by mistake goes back to "on the way", with the reason. */
+	parcelBackOnWay(id: string, shipmentId: string, body: ParcelBackOnWayWrite): Observable<Order> {
+		return this.http.post<Order>(
+			this.api(`/${this.id(id)}/parcels/${this.id(shipmentId)}/back-on-way`),
 			body,
 			PAGE_EXPLAINS_ERRORS,
 		);

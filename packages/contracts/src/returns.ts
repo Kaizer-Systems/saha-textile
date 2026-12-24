@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { EnteredINR, Id, IsoDateTime } from './common';
 import { PaymentGateway } from './order';
-import { ParcelPiece, PaymentMethod } from './order-payment';
+import { ParcelPiece, PaymentMethod, ShipmentStatus } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
 import { RefundPaymentWays, RefundWayPlan } from './refund-ways';
@@ -734,6 +734,8 @@ export const OrderReturnsView = z.object({
 			number: z.string(),
 			courier: z.string(),
 			delivered: z.boolean(),
+			/** The parcel's own status; a parcel that came back or was lost is neither delivered nor on its way. */
+			status: ShipmentStatus.default('shipped'),
 			deliveredOn: IsoDate.nullable().default(null),
 			windowEnds: IsoDate.nullable().default(null),
 			windowOpen: z.boolean().default(false),

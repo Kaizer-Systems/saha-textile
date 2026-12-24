@@ -86,7 +86,10 @@ import {
 	type OrderSettingsRepository,
 	packLines,
 	packListIncomplete,
+	orderMovedByParcels,
 	parcelCanMove,
+	parcelEnded,
+	parcelOnTheWay,
 	parcelPieces,
 	parcelProblem,
 	parcelStateOf,
@@ -803,6 +806,7 @@ export class AdminOrdersService implements OnModuleInit {
 					'partShipped',
 					'partDelivered',
 					'delivered',
+					'notDelivered',
 					'cancelled',
 				].map((key) => [key, count(key)]),
 			) as OrderListResponse['counts'],
@@ -821,7 +825,7 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	private async row(order: Order, settings: OrderSettings, now: Date): Promise<OrderListRow> {
-		const shipped = ['shipped', 'out_for_delivery', 'delivered'].includes(order.status);
+		const shipped = ['shipped', 'out_for_delivery', 'delivered', 'not_delivered'].includes(order.status);
 		const [payments, requests, shipments] = await Promise.all([
 			this.payments.listByOrder(order.id),
 			this.requests.listByOrder(order.id),
@@ -1337,8 +1341,9 @@ export class AdminOrdersService implements OnModuleInit {
 				parcelsAfter = [...parcelsAfter, leaving.parcel.shipment];
 			}
 			if (input.delivered) {
-				// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too.
-				for (const open of parcelsBefore.filter((shipment) => shipmentStatusOf(shipment) !== 'delivered')) {
+				// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too. A
+				// parcel that came back or was lost is not on its way and keeps its own end (A-37).
+				for (const open of parcelsBefore.filter((shipment) => parcelOnTheWay(shipmentStatusOf(shipment)))) {
 					const done = this.delivered(open, input.delivered, 'staff', input.comment, at);
 					await this.shipments.save(done, context);
 					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
@@ -2167,6 +2172,8 @@ export class AdminOrdersService implements OnModuleInit {
 			pod: null,
 			events: [{ at, status: 'shipped', note: comment }],
 			status: 'shipped',
+			endedOn: null,
+			corrections: [],
 			extraDeliveryINR: shipped.extraDeliveryINR,
 			extraBilledBy: null,
 			...(exporting ? { export: shipped.export } : {}),
@@ -2405,8 +2412,8 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/**
 	 * OD11: one parcel moves on, by staff or by a connected courier: both come through here, so the manual and the
-	 * courier paths converge. The order becomes Delivered by itself once every piece has shipped and every parcel is
-	 * delivered.
+	 * courier paths converge. The order's status follows its parcels (`orderStatusFromParcels`): Delivered by itself once
+	 * every piece has shipped, no parcel is still on its way and at least one reached the buyer.
 	 */
 	async moveParcel(
 		id: string,
@@ -2434,7 +2441,15 @@ export class AdminOrdersService implements OnModuleInit {
 				sent.trackingUrl !== shipment.trackingUrl)
 				? sent
 				: null;
-		// The courier, number and link can be corrected on any parcel not yet delivered.
+		// A parcel that came back or was lost takes no step and no correction: a wrong mark is set back first (A-37).
+		if (parcelEnded(status)) {
+			throw new ConflictException(
+				codedRefusal('parcel_ended', 'That parcel came back or was lost', input.to ? 'to' : 'courier', {
+					status,
+				}),
+			);
+		}
+		// The courier, number and link can be corrected on any parcel still on its way.
 		if (courier && status === 'delivered') {
 			throw new ConflictException(codedRefusal('parcel_delivered', 'That parcel has been delivered', 'courier'));
 		}
@@ -2473,7 +2488,8 @@ export class AdminOrdersService implements OnModuleInit {
 						}
 					: corrected;
 		const after = shipments.map((row) => (row.id === shipmentId ? moved : row));
-		const allDelivered = shipmentProgress(order.lines, after).allDelivered && order.status !== 'delivered';
+		// The order's status is what its parcels make it, by the one rule every parcel step uses.
+		const reached = orderMovedByParcels(order, after, at);
 		const tells = input.to === 'delivered' ? ['order_delivered'] : [];
 		const saved = await this.transactions.withTransaction(async (context) => {
 			// The same check on the parcel read inside the step's own transaction: of two copies moving one parcel at
@@ -2498,21 +2514,16 @@ export class AdminOrdersService implements OnModuleInit {
 						: {}),
 				},
 			});
-			const parcelState = parcelStateOf(order.lines, after);
-			const next: Order = allDelivered
-				? {
-						...order,
-						parcelState,
-						status: 'delivered',
-						closedAt: at,
-						statusTimeline: [...order.statusTimeline, { status: 'delivered', at }],
-						history: [
-							...order.history,
-							entry,
-							historyEntry(actor, at, 'status', { from: order.status, to: 'delivered' }),
-						],
-					}
-				: { ...order, parcelState, history: [...order.history, entry] };
+			const next: Order = {
+				...order,
+				...reached,
+				parcelState: parcelStateOf(order.lines, after),
+				history: [
+					...order.history,
+					entry,
+					...(reached ? [historyEntry(actor, at, 'status', { from: order.status, to: reached.status })] : []),
+				],
+			};
 			return refuseStale(
 				() => this.orders.update(next, input.revision, context, metaOf(next)),
 				'Someone else changed this order first',
@@ -2659,20 +2670,23 @@ export class AdminOrdersService implements OnModuleInit {
 						: {}),
 				},
 			});
-			// The last waiting pieces gone and every parcel delivered: the order is delivered now (review A5), as a
-			// parcel's own Delivered would have made it.
-			if (!shipmentProgress(settled.lines, shipments).allDelivered) return { order: settled, delivered: false };
+			// The last waiting pieces gone and no parcel still on its way: the order's status is what its parcels make it
+			// (review A5), as a parcel's own end would have made it: Delivered, or Not delivered when each parcel came
+			// back or was lost.
+			const reached = orderMovedByParcels(settled, shipments, at);
+			if (!reached) return { order: settled, delivered: false };
 			const done: Order = {
 				...settled,
-				status: 'delivered',
-				closedAt: at,
-				statusTimeline: [...settled.statusTimeline, { status: 'delivered', at }],
+				...reached,
 				history: [
 					...settled.history,
-					historyEntry(actor, at, 'status', { from: settled.status, to: 'delivered' }),
+					historyEntry(actor, at, 'status', { from: settled.status, to: reached.status }),
 				],
 			};
-			return { order: await this.orders.update(done, settled.revision, context, metaOf(done)), delivered: true };
+			return {
+				order: await this.orders.update(done, settled.revision, context, metaOf(done)),
+				delivered: reached.status === 'delivered',
+			};
 		});
 		if (saved.delivered) {
 			await this.notices?.send(

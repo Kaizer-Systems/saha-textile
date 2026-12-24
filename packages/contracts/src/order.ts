@@ -23,7 +23,11 @@ import { StockOutReason } from './stock-out-notes';
  * read as `awaiting_payment`, `placed` and `cancelled` and are never rewritten.
  */
 
-/** Open → Awaiting payment → Placed → Processing → Packed → Shipped → (Out for delivery) → Delivered; or Cancelled. */
+/**
+ * Open → Awaiting payment → Placed → Processing → Packed → Shipped → (Out for delivery) → Delivered; or Cancelled.
+ * `not_delivered`: every piece left in a parcel and no parcel reached the buyer (each came back or was lost). It is
+ * never chosen: the order's parcels make it, as they make Delivered (`orderStatusFromParcels`).
+ */
 export const OrderStatus = z.enum([
 	'open',
 	'awaiting_payment',
@@ -33,6 +37,7 @@ export const OrderStatus = z.enum([
 	'shipped',
 	'out_for_delivery',
 	'delivered',
+	'not_delivered',
 	'cancelled',
 ]);
 export type OrderStatus = z.infer<typeof OrderStatus>;
@@ -50,7 +55,10 @@ export const StoredOrderStatus = z.preprocess(
 	OrderStatus,
 );
 
-/** Orders the shop was actually paid for (or placed on trust: cash on delivery, on account). */
+/**
+ * Orders the shop was actually paid for (or placed on trust: cash on delivery, on account). An order whose parcels all
+ * came back or were lost was bought all the same: its money goes back on its credit notes, not by leaving this list.
+ */
 export const PURCHASED_ORDER_STATUSES = [
 	'placed',
 	'processing',
@@ -58,6 +66,7 @@ export const PURCHASED_ORDER_STATUSES = [
 	'shipped',
 	'out_for_delivery',
 	'delivered',
+	'not_delivered',
 ] as const satisfies readonly OrderStatus[];
 
 /** The same set as stored values, older rows included: for database filters only. */

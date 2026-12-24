@@ -320,6 +320,7 @@ export function shopOrderView(
 			trackingUrl: shipment.trackingUrl,
 			shippedOn: shipment.shippedOn,
 			deliveredOn: shipment.deliveredOn,
+			endedOn: shipment.endedOn,
 			items: itemsIn(order.lines, shipment),
 			pieces: piecesOf(order.lines, shipment),
 		})),

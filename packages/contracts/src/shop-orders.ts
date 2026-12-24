@@ -83,6 +83,8 @@ export const ShopOrderParcel = z.object({
 	trackingUrl: z.string().nullable(),
 	shippedOn: z.string(),
 	deliveredOn: z.string().nullable(),
+	/** The day a parcel came back to us or was lost by the courier; null on every other parcel. */
+	endedOn: z.string().nullable().default(null),
 	/** Items in this parcel. */
 	items: z.number().int().nonnegative(),
 	/** How many of each line's pieces it holds ("1 in parcel 1 · 1 waiting to ship"). */

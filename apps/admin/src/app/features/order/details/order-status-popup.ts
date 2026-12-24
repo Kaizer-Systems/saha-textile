@@ -71,6 +71,18 @@ export const parcelShort = (number: string): string => number.slice(number.lastI
 export const parcelStatusOf = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): NonNullable<Shipment['status']> =>
 	parcel.status ?? (parcel.deliveredOn ? 'delivered' : 'shipped');
 
+/** Still with the courier: neither delivered, nor come back, nor lost. */
+export const parcelOnWay = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): boolean => {
+	const at = parcelStatusOf(parcel);
+	return at === 'shipped' || at === 'out_for_delivery';
+};
+
+/** The theme's pill for a parcel's status: Delivered its own, come back or lost as Cancelled, on its way as Shipped. */
+export const parcelPill = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): string => {
+	const at = parcelStatusOf(parcel);
+	return at === 'delivered' ? 'delivered' : at === 'returned' || at === 'lost' ? 'cancelled' : 'completed';
+};
+
 /** Today in India, as the date fields take it. */
 export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
@@ -402,12 +414,12 @@ export class OrderStatusPopup {
 		const at = parcelStatusOf(parcel);
 		return [
 			...(at === 'shipped' ? [{ to: 'out_for_delivery' as const, allowed: !this.outForDeliveryBlocked() }] : []),
-			...(at !== 'delivered' ? [{ to: 'delivered' as const, allowed: true }] : []),
+			...(parcelOnWay(parcel) ? [{ to: 'delivered' as const, allowed: true }] : []),
 		];
 	});
 	/** A7: Delivered for the whole order with one parcel still out marks that parcel delivered too. */
 	readonly deliversParcel = computed(() => {
-		const open = (this.detail()?.shipments ?? []).filter((s) => parcelStatusOf(s) !== 'delivered');
+		const open = (this.detail()?.shipments ?? []).filter((s) => parcelOnWay(s));
 		const [only, ...more] = open;
 		return only && !more.length ? parcelShort(only.number) : null;
 	});

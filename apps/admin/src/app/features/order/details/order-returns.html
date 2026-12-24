@@ -52,7 +52,8 @@
 				<small class="text-muted ms-1">
 					{{ parcel.courier.split(' · ')[0] }} · {{ (parcelItems(parcel) === 1 ? 'ret_parcel_items_one' :
 					'ret_parcel_items') | transloco: { count: parcelItems(parcel) } }} · {{ (parcel.delivered ?
-					'ret_parcel_delivered' : 'ret_parcel_shipped') | transloco }}
+					'ret_parcel_delivered' : parcel.status === 'returned' ? 'ret_parcel_returned' : parcel.status ===
+					'lost' ? 'ret_parcel_lost' : 'ret_parcel_shipped') | transloco }}
 				</small>
 			</span>
 			@if (v.invoiceId) { @if (parcel.delivered) { @if (canReturn()) {

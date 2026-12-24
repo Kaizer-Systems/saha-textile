@@ -36,6 +36,7 @@ source_of_truth:
     - apps/api/src/critical-css
     - apps/api/src/currency
     - apps/api/src/delivery-bills
+    - apps/api/src/delivery-reports
     - apps/api/src/disputes
     - apps/api/src/documents
     - apps/api/src/edocs
@@ -84,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1306 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1307 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -887,6 +888,7 @@ invoices and order documents.
 | `PUT`  | `/admin/orders/:id/e-invoice`                           | `edocs.generate`                                 | Type the e-invoice IRN, Ack No and date by hand                                                               |
 | `POST` | `/admin/orders/:id/e-way-bill/raise`                    | `edocs.generate`                                 | Raise the e-way bill (not connected: type it by hand)                                                         |
 | `PUT`  | `/admin/orders/:id/e-way-bill`                          | `edocs.generate`                                 | Type the e-way bill details by hand                                                                           |
+| `POST` | `/admin/orders/:id/parcels/:shipmentId/back-on-way`     | `order.ship`                                     | Set a parcel marked delivered, come back or lost by mistake back to on the way, with the reason               |
 | `POST` | `/admin/orders/:id/payments/:paymentId/bounced`         | `order.payment`                                  | Cheque bounced: a payment typed in by hand that came and failed is turned round on the return day             |
 | `POST` | `/admin/orders/:id/payments/:paymentId/entered-wrongly` | `order.payment`                                  | Receipt entered wrongly: a payment typed in by hand that never happened is taken back                         |
 | `GET`  | `/admin/orders/:id/delivery-challans/:challanId`        | `order.index`                                    | A parcel’s delivery challan: its share of the tax invoice it is part of, parcel n of N (PDF)                  |

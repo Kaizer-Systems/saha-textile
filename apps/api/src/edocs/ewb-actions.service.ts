@@ -49,8 +49,11 @@ interface Link {
 }
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 const HOUR = 3_600_000;
-/** Goods still on their way: an order not yet delivered (nor cancelled), a transfer not yet received. */
-const ORDER_DONE = new Set(['delivered', 'cancelled']);
+/**
+ * Goods still on their way: an order not yet delivered (nor cancelled, nor ended with every parcel come back or lost),
+ * a transfer not yet received.
+ */
+const ORDER_DONE = new Set(['delivered', 'not_delivered', 'cancelled']);
 /** Who made the change; a call with nobody signed in is the system's. */
 const byOf = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? 'system';
 /** The connection's own codes keep the adapter's spelling ("others"). */

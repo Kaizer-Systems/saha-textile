@@ -149,7 +149,8 @@
 										<div class="status">{{ 'ord_status_' + step.status | transloco }}</div>
 									</div>
 								</li>
-								} @if (o.status === 'cancelled') {
+								} @if (o.status === 'cancelled' || o.status === 'not_delivered') {
+								<!-- How it ended: cancelled, or every parcel came back or was lost. -->
 								<li class="active cancelled-box">
 									<div class="panel-content">
 										<div class="icon">
@@ -159,7 +160,7 @@
 												alt=""
 											/>
 										</div>
-										<div class="status">{{ 'ord_status_cancelled' | transloco }}</div>
+										<div class="status">{{ 'ord_status_' + o.status | transloco }}</div>
 									</div>
 								</li>
 								}
@@ -1248,7 +1249,7 @@
 										<div class="small text-muted">{{ parcelPieces(shipment) }}</div>
 									</td>
 									<td>
-										<div [class]="at === 'delivered' ? 'status-delivered' : 'status-completed'">
+										<div [class]="'status-' + parcelPill(shipment)">
 											<span>{{ 'ord_status_' + at | transloco }}</span>
 										</div>
 									</td>
@@ -1273,6 +1274,11 @@
 										<div class="small text-muted">
 											{{ shipment.pod?.receivedBy ?? shipment.pod?.reference ?? '' }}
 										</div>
+										} @else if (shipment.endedOn) {
+										<!-- A parcel that came back or was lost: the day it was marked so. -->
+										<div class="small text-muted">
+											{{ 'ord_parcel_card_' + at | transloco: { date: day(shipment.endedOn) } }}
+										</div>
 										} @else { — }
 									</td>
 									@if (challanColumn()) {
@@ -1285,7 +1291,7 @@
 									</td>
 									}
 									<td>
-										@if (at !== 'delivered') {
+										@if (parcelOnWay(shipment)) {
 										<button
 											*hasPermission="'order.ship'"
 											appActsAt
@@ -1296,6 +1302,19 @@
 											(click)="parcelPopup(shipment)"
 										>
 											<i class="ri-truck-line"></i>
+										</button>
+										} @else {
+										<!-- Marked delivered, come back or lost by mistake: back to on the way, with a reason. -->
+										<button
+											*hasPermission="'order.ship'"
+											appActsAt
+											type="button"
+											class="btn btn-link p-0"
+											[title]="'ord_parcel_back_on_way' | transloco"
+											[attr.aria-label]="'ord_parcel_back_on_way' | transloco"
+											(click)="parcelBackOnWay(shipment)"
+										>
+											<i class="ri-arrow-go-back-line"></i>
 										</button>
 										}
 									</td>
@@ -1311,10 +1330,10 @@
 							<div class="d-flex justify-content-between align-items-start gap-2">
 								<b>{{ shipment.number }}</b>
 								<div class="d-flex align-items-center gap-2">
-									<div [class]="at === 'delivered' ? 'status-delivered' : 'status-completed'">
+									<div [class]="'status-' + parcelPill(shipment)">
 										<span>{{ 'ord_status_' + at | transloco }}</span>
 									</div>
-									@if (at !== 'delivered') {
+									@if (parcelOnWay(shipment)) {
 									<button
 										*hasPermission="'order.ship'"
 										appActsAt
@@ -1325,6 +1344,18 @@
 										(click)="parcelPopup(shipment)"
 									>
 										<i class="ri-truck-line"></i>
+									</button>
+									} @else {
+									<button
+										*hasPermission="'order.ship'"
+										appActsAt
+										type="button"
+										class="btn btn-link p-0"
+										[title]="'ord_parcel_back_on_way' | transloco"
+										[attr.aria-label]="'ord_parcel_back_on_way' | transloco"
+										(click)="parcelBackOnWay(shipment)"
+									>
+										<i class="ri-arrow-go-back-line"></i>
 									</button>
 									}
 								</div>
@@ -1338,6 +1369,8 @@
 							<div>
 								{{ 'ord_parcel_card_delivered' | transloco: { date: day(shipment.deliveredOn) } }}
 							</div>
+							} @else if (shipment.endedOn) {
+							<div>{{ 'ord_parcel_card_' + at | transloco: { date: day(shipment.endedOn) } }}</div>
 							}
 							<app-order-parcel-challans
 								[orderId]="d.order.id"

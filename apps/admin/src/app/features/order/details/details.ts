@@ -13,6 +13,7 @@ import { INVOICE_KEYS, invoiceProblemKey } from '@core/accounts/invoices.gateway
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { refundToast } from '@core/accounts/refund-result';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
+import { orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
 import { roundOffWords } from '@core/orders/round-off';
@@ -49,7 +50,14 @@ import { OrderReturnsCard } from './order-returns';
 import { OrderSalesmanCard } from './order-salesman';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
 import { OrderShipsFromCard } from './order-ships-from';
-import { OrderStatusPopup, indiaToday, parcelShort, parcelStatusOf } from './order-status-popup';
+import {
+	OrderStatusPopup,
+	indiaToday,
+	parcelOnWay,
+	parcelPill,
+	parcelShort,
+	parcelStatusOf,
+} from './order-status-popup';
 import { OrderStockOutNotes } from './order-stock-out-notes';
 
 import type {
@@ -85,6 +93,8 @@ const STEP_AT: Partial<Record<Order['status'], number>> = {
 	shipped: 4,
 	out_for_delivery: 4,
 	delivered: 5,
+	// Every parcel came back or was lost: the order went as far as Shipped.
+	not_delivered: 4,
 };
 
 /** The order was paid, then gave some or all of it back: its total still reads as paid (B7-RF3). */
@@ -616,8 +626,11 @@ export class Details {
 			const items = num('items');
 			const corrected = entry.detail['corrected'] === true;
 			const to = str('to');
+			// A parcel marked by mistake, set back to on the way: what it had been marked as.
+			const was = entry.detail['backOnWay'] === true ? str('was') : null;
 			text = [
 				corrected && !to ? '' : t(`ord_status_${to ?? 'shipped'}`),
+				was ? t('ord_hist_parcel_back_on_way', { was: t(`ord_status_${was}`) }) : '',
 				corrected ? t('ord_hist_parcel_corrected') : '',
 				[str('courier'), str('tracking')].filter(Boolean).join(' '),
 				items !== null
@@ -984,7 +997,7 @@ export class Details {
 			({ shipment, count }) => {
 				const at = this.parcelStatus(shipment);
 				return {
-					pill: at === 'delivered' ? 'delivered' : 'completed',
+					pill: parcelPill(shipment),
 					key: split ? 'ord_line_in_parcel_count' : 'ord_line_in_parcel',
 					params: { count, status: this.t(`ord_status_${at}`), parcel: parcelShort(shipment.number) },
 				};
@@ -1095,8 +1108,55 @@ export class Details {
 	}
 
 	/** OD11: a parcel's own status ("Delivered"), read the same way for parcels saved before it had one. */
-	parcelStatus(parcel: Shipment): 'shipped' | 'out_for_delivery' | 'delivered' {
+	parcelStatus(parcel: Shipment): NonNullable<Shipment['status']> {
 		return parcelStatusOf(parcel);
+	}
+	/** Still with the courier: its row offers Update; a parcel that has ended offers "Set back to on the way". */
+	readonly parcelOnWay = parcelOnWay;
+	/** The theme's pill for a parcel's status. */
+	readonly parcelPill = parcelPill;
+
+	/**
+	 * A parcel marked delivered, come back or lost by mistake (a courier's wrong scan): set back to "on the way", with
+	 * the reason. A refusal the server names (a credit note or a return still stands) is said in the page's language.
+	 */
+	async parcelBackOnWay(parcel: Shipment): Promise<void> {
+		const order = this.order();
+		if (!order) return;
+		const done = await askReason(this.modals, {
+			title: 'ord_parcel_back_on_way',
+			body: 'ord_parcel_back_help',
+			params: { parcel: parcel.number, status: this.t(`ord_status_${this.parcelStatus(parcel)}`) },
+			label: 'ord_parcel_back_reason',
+			confirm: 'ord_parcel_back_on_way',
+			act: async (reason) => {
+				try {
+					return await firstValueFrom(
+						this.gateway.parcelBackOnWay(order.id, parcel.id, {
+							reason,
+							from: this.parcelStatus(parcel),
+							revision: order.revision,
+						}),
+					);
+				} catch (error) {
+					const { code, params } = orderRefusal(error);
+					if (!code.startsWith('parcel_') && code !== 'stale_revision') throw error;
+					const words =
+						code === 'stale_revision'
+							? this.t('ships_from_changed')
+							: this.t(`ord_problem_${code}`, {
+									...params,
+									status: this.t(
+										`ord_status_${String(params['status'] ?? this.parcelStatus(parcel))}`,
+									),
+								});
+					// The reason pop-up shows a refusal's first issue: the same words, in the page's language.
+					throw Object.assign(new Error(words), { error: { issues: [{ code, message: words }] } });
+				}
+			},
+		});
+		if (done) await this.refresh('ord_status_saved');
+		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
 	async addComment(): Promise<void> {

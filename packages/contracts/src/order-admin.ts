@@ -46,6 +46,8 @@ export const OrderListFilter = z.enum([
 	'partShipped',
 	'partDelivered',
 	'delivered',
+	/** Every parcel came back or was lost: the order's `not_delivered` status. */
+	'notDelivered',
 	'cancelled',
 ]);
 export type OrderListFilter = z.infer<typeof OrderListFilter>;
@@ -734,6 +736,18 @@ export const ParcelStatusWrite = z
 		path: ['to'],
 	});
 export type ParcelStatusWrite = z.infer<typeof ParcelStatusWrite>;
+
+/**
+ * A parcel set back to "on the way": it was marked delivered, come back or lost by mistake (a courier's wrong scan).
+ * The reason is kept on the parcel with what it was marked as. `from` is the parcel's status when the pop-up was
+ * opened, refused as `parcel_status_changed` once it has changed.
+ */
+export const ParcelBackOnWayWrite = z.object({
+	reason: z.string().trim().min(3).max(500),
+	from: ShipmentStatus.optional(),
+	revision: z.number().int().nonnegative(),
+});
+export type ParcelBackOnWayWrite = z.infer<typeof ParcelBackOnWayWrite>;
 
 /** OD11: how far the parcels have gone ("2 of 5 items shipped"), worked out on the server. */
 export const ParcelProgress = z.object({

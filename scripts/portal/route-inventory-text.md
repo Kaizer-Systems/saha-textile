@@ -268,7 +268,7 @@ The bell's two routes need only an admin session: each operator reads and clears
 ## Admin order routes
 
 <!-- routes
-file ^(admin-orders/admin-orders|admin-orders/receipt-undo|documents/order-documents|routing/order-ships|invoicing/|stock-out-notes/)
+file ^(admin-orders/admin-orders|admin-orders/parcel-end-states|admin-orders/receipt-undo|documents/order-documents|routing/order-ships|invoicing/|stock-out-notes/)
 not path ^/admin/(coupons|businesses)
 -->
 

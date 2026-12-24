@@ -65,7 +65,7 @@ export class OrdersService {
 				page.items.map(async (order) =>
 					shopOrderSummary(
 						order,
-						['shipped', 'out_for_delivery', 'delivered'].includes(order.status)
+						['shipped', 'out_for_delivery', 'delivered', 'not_delivered'].includes(order.status)
 							? ((await this.shipments?.listByOrder(order.id)) ?? [])
 							: [],
 					),

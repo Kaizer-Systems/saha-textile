@@ -147,6 +147,8 @@ export class Order {
 		{ key: 'partShipped', label: 'ord_filter_partShipped' },
 		{ key: 'partDelivered', label: 'ord_filter_partDelivered' },
 		{ key: 'delivered', label: 'ord_filter_delivered' },
+		// Every parcel of the order came back or was lost.
+		{ key: 'notDelivered', label: 'ord_filter_notDelivered' },
 		{ key: 'cancelled', label: 'ord_filter_cancelled' },
 	];
 	readonly paymentChoices: readonly OrderPaymentStatus[] = [

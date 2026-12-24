@@ -8,7 +8,7 @@
 	<div class="mb-4">
 		<div class="tracking-panel">
 			<ul>
-				@for (step of steps; track step.status) { @if (o.status !== 'cancelled' || reached(step.status)) {
+				@for (step of steps; track step.status) { @if (!endedUndelivered(o.status) || reached(step.status)) {
 				<li [class.active]="reached(step.status)">
 					<div class="panel-content">
 						<div class="icon">
@@ -21,7 +21,8 @@
 						<div class="status">{{ 'shop_order_status_' + step.status | transloco }}</div>
 					</div>
 				</li>
-				} } @if (o.status === 'cancelled') {
+				} } @if (endedUndelivered(o.status)) {
+				<!-- Cancelled, or every parcel came back or was lost: the last box says which. -->
 				<li class="active cancelled-box">
 					<div class="panel-content">
 						<div class="icon">
@@ -31,7 +32,7 @@
 								alt=""
 							/>
 						</div>
-						<div class="status">{{ 'shop_order_status_cancelled' | transloco }}</div>
+						<div class="status">{{ 'shop_order_status_' + o.status | transloco }}</div>
 					</div>
 				</li>
 				}
@@ -130,7 +131,8 @@
 					<div class="d-none d-md-block">
 						<div class="tracking-panel">
 							<ul>
-								@for (step of parcelSteps; track step.status) {
+								@for (step of parcelSteps; track step.status) { @if (!block.ended || $index <= block.at)
+								{
 								<li [class.active]="$index <= block.at">
 									<div class="panel-content">
 										<div class="icon">
@@ -143,12 +145,26 @@
 										<div class="status">{{ 'shop_order_status_' + step.status | transloco }}</div>
 									</div>
 								</li>
+								} } @if (block.ended) {
+								<!-- The parcel came back to us or the courier lost it: its last box says which. -->
+								<li class="active cancelled-box">
+									<div class="panel-content">
+										<div class="icon">
+											<img
+												src="assets/svg/tracking/cancelled.svg"
+												class="img-fluid"
+												alt=""
+											/>
+										</div>
+										<div class="status">{{ 'shop_order_status_' + status | transloco }}</div>
+									</div>
+								</li>
 								}
 							</ul>
 						</div>
 					</div>
 					<div class="d-md-none">
-						<span [class]="'status-' + pill(status)">
+						<span [class]="'status-' + parcelPill(status)">
 							<span>{{ 'shop_order_status_' + status | transloco }}</span>
 						</span>
 					</div>

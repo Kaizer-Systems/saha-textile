@@ -9,8 +9,10 @@ import {
 	PaymentAttempt,
 	PaymentRequest,
 	PURCHASED_ORDER_STATUSES,
+	PURCHASED_STORED_ORDER_STATUSES,
 	PriceZone,
 	Shipment,
+	type ShipmentStatus,
 	type BusinessListQuery,
 	type CouponListQuery,
 	type CouponListResponse,
@@ -153,6 +155,7 @@ const STATUS_BY_FILTER: Readonly<Record<string, readonly string[]>> = {
 	packed: ['packed'],
 	shipped: ['shipped', 'out_for_delivery'],
 	delivered: ['delivered'],
+	notDelivered: ['not_delivered'],
 	cancelled: ['cancelled', 'refunded'],
 };
 
@@ -590,7 +593,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	async countPlacedByCustomer(customerId: string): Promise<number> {
 		return OrderModel.countDocuments({
 			$or: [{ 'buyer.customerId': customerId }, { userId: customerId }],
-			status: { $in: ['placed', 'paid', 'processing', 'packed', 'shipped', 'out_for_delivery', 'delivered'] },
+			status: { $in: [...PURCHASED_STORED_ORDER_STATUSES] },
 		}).exec();
 	}
 }
@@ -946,6 +949,29 @@ export class MongoShipmentRepository implements ShipmentRepository {
 			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 		return parsed;
+	}
+
+	/**
+	 * The guarded save a parcel's end and its correction go through: the filter names the status the caller read, so the
+	 * write lands only while the parcel is still there. A parcel saved before statuses has none: it reads Delivered
+	 * with a delivery day and Shipped without, as `shipmentStatusOf` reads it. `status` and `deliveredOn` are declared
+	 * on the schema, so the filter is never dropped.
+	 */
+	async saveIfStatus(shipment: Shipment, was: ShipmentStatus, context?: TransactionContext): Promise<boolean> {
+		const parsed = Shipment.parse(shipment);
+		const { _id, ...rest } = toDoc(parsed);
+		const still: QueryFilter<OrdersBuildDoc> =
+			was === 'shipped'
+				? { $or: [{ status: 'shipped' }, { status: null, deliveredOn: null }] }
+				: was === 'delivered'
+					? { $or: [{ status: 'delivered' }, { status: null, deliveredOn: { $ne: null } }] }
+					: { status: was };
+		const result = await ShipmentModel.updateOne(
+			{ _id, ...still },
+			{ $set: { ...rest, trackingKey: normalizeForSearch(parsed.trackingNumber) } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.matchedCount === 1;
 	}
 
 	async courierNames(limit: number): Promise<string[]> {

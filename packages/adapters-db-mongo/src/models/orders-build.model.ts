@@ -124,6 +124,11 @@ const ShipmentSchema = new Schema<OrdersBuildDoc>(
 		 * shipped parcel came back, a not-yet-delivered one (null) breaking the Deep dive's delivery card.
 		 */
 		deliveredOn: { type: String },
+		/**
+		 * Declared so a parcel's end (come back, lost) and its correction can save only while the parcel is still at the
+		 * status that was read: an undeclared filter field is dropped, and the guard with it.
+		 */
+		status: { type: String },
 		createdAt: { type: String, required: true },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Shipment },

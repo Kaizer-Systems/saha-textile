@@ -391,6 +391,7 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 				number: 'P1',
 				courier: 'DTDC · D475',
 				delivered: true,
+				status: 'delivered',
 				deliveredOn: '2026-11-21',
 				windowEnds: '2026-11-28',
 				windowOpen: true,
@@ -405,6 +406,7 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 				number: 'P2',
 				courier: '',
 				delivered: false,
+				status: 'shipped',
 				deliveredOn: null,
 				windowEnds: null,
 				windowOpen: false,
@@ -2086,7 +2088,7 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 	const claim = { amountINR: 2_500, receivedOn: '2026-11-28', ledgerId: 'led_cash', reference: 'DTDC-CLM-91' };
 
 	it('credits every piece of a lost parcel in full, written off with its input tax taken back', async () => {
-		const made = setup();
+		const made = setup({ delivered: null });
 		const note = await made.service.lostInTransit(
 			'ord_1',
 			'shp_1',
@@ -2141,7 +2143,7 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 	});
 
 	it('records the courier’s compensation once, as Other income into a cash or bank ledger', async () => {
-		const made = setup();
+		const made = setup({ delivered: null });
 		const draft = await made.service.lostInTransit(
 			'ord_1',
 			'shp_1',
@@ -2159,7 +2161,7 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 		await expect(
 			made.service.courierClaim(issued.id, { ...claim, ledgerId: 'led_none' }, null, NOW),
 		).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
-		const netted = setup();
+		const netted = setup({ delivered: null });
 		const nettedNote = await netted.service.lostInTransit(
 			'ord_1',
 			'shp_1',

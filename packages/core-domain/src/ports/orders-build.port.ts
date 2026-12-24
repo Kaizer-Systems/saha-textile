@@ -20,6 +20,7 @@ import type {
 	PinLookup,
 	PriceZone,
 	Shipment,
+	ShipmentStatus,
 } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
@@ -272,6 +273,12 @@ export interface PaymentRequestRepository {
 export interface ShipmentRepository {
 	listByOrder(orderId: string): Promise<Shipment[]>;
 	save(shipment: Shipment, context?: TransactionContext): Promise<Shipment>;
+	/**
+	 * Saves the parcel only while its stored status is still `was` (a parcel saved before statuses reads Delivered with
+	 * a delivery day, Shipped without). False when it has moved on, and nothing is written: of two requests or two API
+	 * copies ending one parcel at once, one saves and the other is told.
+	 */
+	saveIfStatus(shipment: Shipment, was: ShipmentStatus, context?: TransactionContext): Promise<boolean>;
 	/** Courier names used before, for the Shipped popup's suggestions. */
 	courierNames(limit: number): Promise<string[]>;
 	/** Split-charge brief DB1: the parcels with these tracking numbers, as typed or in capitals. */

@@ -13,6 +13,9 @@ import type { AllowedNextStatus, OrderStatus, StatusBlockReason, StatusNeed } fr
  * - Placed → Processing → Packed → Shipped → (Out for delivery, from a connected courier only) → Delivered.
  * - Split shipments (OD11): Shipped once the first parcel leaves; Delivered only when every piece is in a parcel and,
  *   marked as a whole, at most one parcel is still on its way (the rest are marked parcel by parcel).
+ * - Not delivered is never chosen from the menu: the parcels make it, when every piece has left and each parcel came
+ *   back or was lost (`orderStatusFromParcels`). A parcel that came back or was lost beside a delivered one leaves the
+ *   order Delivered. A parcel set back to "on the way" makes a Delivered or Not delivered order Shipped again.
  * - Packed needs a complete invoice address when the order needs one. While tax invoices are on, an order becomes Packed
  *   only through its stock-out notes (every piece on a tax invoice or left out), never by the menu's own step (OS-05).
  * - Cancelled: never after Shipped; made-to-order pieces not after Processing; ready pieces not after
@@ -50,7 +53,10 @@ export interface StatusMachineOrder {
 	packListIncomplete?: boolean;
 	/** OD11: items in no parcel yet (Delivered waits for them). */
 	unshippedItems?: number;
-	/** OD11: parcels not delivered yet (Delivered as a whole delivers at most the one left; more are marked one by one). */
+	/**
+	 * OD11: parcels still on their way (Delivered as a whole delivers at most the one left; more are marked one by one).
+	 * A parcel that came back or was lost is not on its way.
+	 */
 	undeliveredParcels?: number;
 }
 
@@ -77,6 +83,7 @@ const RANK: Readonly<Record<OrderStatus, number>> = {
 	shipped: 5,
 	out_for_delivery: 6,
 	delivered: 7,
+	not_delivered: 8,
 	cancelled: 99,
 };
 
@@ -90,6 +97,7 @@ const NEXT: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
 	shipped: ['out_for_delivery', 'delivered'],
 	out_for_delivery: ['delivered'],
 	delivered: [],
+	not_delivered: [],
 	cancelled: [],
 };
 
@@ -103,6 +111,7 @@ const SHOWN: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
 	shipped: ['out_for_delivery', 'delivered', 'cancelled'],
 	out_for_delivery: ['delivered'],
 	delivered: [],
+	not_delivered: [],
 	cancelled: [],
 };
 
@@ -116,6 +125,8 @@ export const STATUS_MESSAGES: Readonly<Record<OrderStatus, readonly string[]>> =
 	shipped: ['order_shipped'],
 	out_for_delivery: [],
 	delivered: ['order_delivered'],
+	// No message of its own: the buyer hears of a parcel that came back or was lost with its credit note and refund.
+	not_delivered: [],
 	cancelled: ['order_cancelled'],
 };
 

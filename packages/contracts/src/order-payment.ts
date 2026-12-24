@@ -601,9 +601,29 @@ export const ProofOfDelivery = z.object({
 });
 export type ProofOfDelivery = z.infer<typeof ProofOfDelivery>;
 
-/** A parcel's own status (OD11): the order keeps one status as a whole beside it. */
-export const ShipmentStatus = z.enum(['shipped', 'out_for_delivery', 'delivered']);
+/**
+ * A parcel's own status (OD11): the order keeps one status as a whole beside it. A parcel ends `delivered` (with the
+ * buyer), `returned` (it came back to us undelivered) or `lost` (the courier lost it, or damaged it on the way); the
+ * order's status is worked out from its parcels (`orderStatusFromParcels`).
+ */
+export const ShipmentStatus = z.enum(['shipped', 'out_for_delivery', 'delivered', 'returned', 'lost']);
 export type ShipmentStatus = z.infer<typeof ShipmentStatus>;
+
+/**
+ * A parcel set back to "on the way" after it was marked delivered, come back or lost by mistake (a courier's wrong
+ * scan, a wrong press). Kept on the parcel for good: what it was marked as, by whom, why, and the delivery day and
+ * proof it carried.
+ */
+export const ParcelCorrection = z.object({
+	at: IsoDateTime,
+	by: z.string().nullable(),
+	from: ShipmentStatus,
+	reason: z.string(),
+	deliveredOn: IsoDate.nullable().default(null),
+	endedOn: IsoDate.nullable().default(null),
+	pod: ProofOfDelivery.nullable().default(null),
+});
+export type ParcelCorrection = z.infer<typeof ParcelCorrection>;
 
 /** OD11: how many of one line's pieces a parcel holds. */
 export const ParcelPiece = z.object({ lineId: Id, quantity: z.number().int().positive() });
@@ -707,6 +727,10 @@ export const Shipment = z.object({
 	events: z.array(z.object({ at: IsoDateTime, status: z.string(), note: z.string().nullable() })).default([]),
 	/** Null on parcels saved before OD11: they read Delivered once they have a delivery day, Shipped before. */
 	status: ShipmentStatus.nullable().default(null),
+	/** The day (India) a parcel was marked come back or lost; null on every other parcel. */
+	endedOn: IsoDate.nullable().default(null),
+	/** Each time the parcel was set back to "on the way", oldest first; empty on a parcel never corrected. */
+	corrections: z.array(ParcelCorrection).default([]),
 	/** OD11: the extra delivery charge staff added when splitting the order into this parcel (₹0 when none). */
 	extraDeliveryINR: z.number().nonnegative().default(0),
 	/**

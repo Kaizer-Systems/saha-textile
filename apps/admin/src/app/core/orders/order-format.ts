@@ -23,6 +23,7 @@ export const ORDER_STATUS_PILL: Readonly<Record<OrderStatus, string>> = {
 	shipped: 'completed',
 	out_for_delivery: 'completed',
 	delivered: 'delivered',
+	not_delivered: 'cancelled',
 	cancelled: 'cancelled',
 };
 

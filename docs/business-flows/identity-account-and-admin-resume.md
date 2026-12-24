@@ -35,7 +35,7 @@ Signup creates no customer until both email and phone are verified. The finalisa
 
 - `GET /auth/storefront/signup` restores the safe projection after a reload.
 - `DELETE /auth/storefront/signup` abandons the signup.
-- Each field shows where its code went and waits out the server's backoff before offering another.
+- Each field shows where its code went and waits out the server's backoff before offering another. A code proves only the value it was sent to, and the codes are limited for each address, each network and the whole shop, whatever the browser's cookie says.
 - **Change** on a verified field reopens it without spending a send.
 - Sign Up (`POST /auth/storefront/signup/finalise`) needs the terms box ticked (`termsAccepted`) and sends the one optional offers box as it stands (`offers`, unticked at first); see [Marketing consent](/business-flows/marketing-consent).
 
@@ -83,7 +83,7 @@ Angular stores sanitized user and session status, never access or refresh secret
 
 - Login failure does not reveal whether an account exists.
 - OTP and reset requests respond the same way for known and unknown accounts, and do the same work: the account is looked up and the code or link sent after the answer.
-- OTPs are short-lived, rate-limited, single-purpose and single-use. Sign-in attempts are counted per account (password) or per address typed (code), each reserved before the check in one atomic step, so tries sent together get exactly the limit.
+- OTPs are short-lived, rate-limited, single-purpose and single-use. Sign-in attempts are counted per account (password) or per address typed (code), each reserved before the check in one atomic step, so tries sent together get exactly the limit. A step-up proof and an operator's current password are counted the same way.
 - OAuth validates state, provider, nonce and verified identity facts.
 - Connect mode never becomes a sign-in.
 - Disabled, locked or deleted users receive no new session.
@@ -94,7 +94,7 @@ Angular stores sanitized user and session status, never access or refresh secret
 
 The account API owns the customer's profile name, addresses, sign-in methods, sessions and pending email or phone changes.
 
-Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation consumes the proof, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`. A mobile number change is announced (`contact_change_requested`) by SMS to the old number and by email to the account's address, each showing only the new number's last four digits. Staff may change a customer's sign-in email or mobile from the admin customer page; that change is audited, signs the customer out everywhere, marks the new value unverified and sends the same announcement to the old details (see [Security, sessions, and authorization](/backend/security-and-identity#sign-in-and-account-changes)).
+Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation spends the change only while it still holds the value the code proved, ends the links and codes sent before it, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`. A mobile number change is announced (`contact_change_requested`) by SMS to the old number and by email to the account's address, each showing only the new number's last four digits. Staff may change a customer's sign-in email or mobile from the admin customer page; that change is audited, signs the customer out everywhere, marks the new value unverified and sends the same announcement to the old details (see [Security, sessions, and authorization](/backend/security-and-identity#sign-in-and-account-changes)).
 
 Personal records are never public offline cache, and object lookups enforce ownership.
 
@@ -114,11 +114,11 @@ A restore brings back the original account with its previous status, email, phon
 
 ## Admin authentication
 
-Operators sign in with a password or PIN, using their email, staff ID or username. The staff ID (for example `pamo4004`) is made when the person is invited, never changes and is never reused; with a PIN it is accepted only in a browser that has signed in as that person before, and with a password anywhere. Every refused sign-in gets the same answer, whatever the reason. There is no self-registration or social sign-in.
+Operators sign in with a password or PIN, using their email, staff ID or username. The staff ID (for example `pamo4004`) is made when the person is invited, never changes and is never reused; with a PIN it is accepted only in a browser that has signed in as that person before, and with a password anywhere. That browser also has a count of its own for the person's wrong tries, so guesses made elsewhere do not keep them out. Every refused sign-in gets the same answer, whatever the reason. There is no self-registration or social sign-in.
 
 A person's permissions are their one role plus their extras, worked out by one core function (`resolveEffectivePermissions`) through `AccessService` on every admin request. The guard enforces audience, those permissions and the session's versions; `GET /auth/admin/me` says whether the person is an Administrator (the Administrator role on an active account). The grant rules are in [Users, roles and audit](/admin/users-roles-and-audit).
 
-Accounts come from an invite, or from the first-administrator command. Accepting an invite (`POST /auth/admin/invites/accept`) sets the password and an optional PIN; the name, role and staff ID come from the invitation. It creates the account but no session: the page shows the person their staff ID, and they sign in afterwards.
+Accounts come from an invite, or from the first-administrator command. Accepting an invite (`POST /auth/admin/invites/accept`) sets the password and an optional PIN; the name, role and staff ID come from the invitation. It creates the account but no session: the page shows the person their staff ID, and they sign in afterwards. When the address got an account after the invitation was sent, the page says so.
 
 Recovery uses a single-use emailed token, never an OTP. The route `/auth/otp` is a step for pasting that token. It verifies nothing and cannot sign anyone in. The PIN is entered on an on-screen keypad with no text field, and digit keys on a physical keyboard work too. Where a screen shows two keypads (Set a PIN and Confirm PIN), typed digits fill the first, then the second; Backspace and Escape act on the keypad last used; a keypad in a pop-up, such as the lock's, takes the keys ahead of the page behind it.
 
@@ -139,7 +139,7 @@ stateDiagram-v2
     Restoring --> Blocked: stale draft, changed permission, or changed entity
 ```
 
-After 15 minutes of inactivity the session locks on the server, and every admin tab shows the lock. A reload or a new tab comes back to the lock on the same page. Resume uses the preferred method, PIN when configured and otherwise password, through `POST /auth/admin/resume`; the page and any form behind the lock stay as they were. A mistyped PIN or password keeps the lock screen up. The server holds the lock (`POST /auth/admin/lock`), and the admin tab reports presence at most once a minute (`POST /auth/admin/activity`), which is refused with `session_locked` behind the lock. The soft lock comes after 15 minutes (`ADMIN_LOCK_AFTER_SECONDS`); the session itself idles out after one hour (`ADMIN_IDLE_TTL_SECONDS`), so a PIN resume still finds a live session. The API also enforces PIN lockout (five wrong PINs stop PIN use for 15 minutes). A reload or tab close with unsaved form work asks the browser's "Leave site?" question first. See [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
+After 15 minutes of inactivity the session locks on the server, and every admin tab shows the lock. A reload or a new tab comes back to the lock on the same page. Resume uses the preferred method, PIN when configured and otherwise password, through `POST /auth/admin/resume`; the page and any form behind the lock stay as they were. A mistyped PIN or password keeps the lock screen up and is written to the audit log. The server holds the lock (`POST /auth/admin/lock`), and the admin tab reports presence at most once a minute (`POST /auth/admin/activity`), which is refused with `session_locked` behind the lock. The soft lock comes after 15 minutes (`ADMIN_LOCK_AFTER_SECONDS`); the session itself idles out after one hour (`ADMIN_IDLE_TTL_SECONDS`), so a PIN resume still finds a live session. The API also enforces PIN lockout (five wrong PINs stop PIN use for 15 minutes, in that browser alone when the person has signed in on it before). A reload or tab close with unsaved form work asks the browser's "Leave site?" question first. See [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
 
 ## Safe admin resume order
 

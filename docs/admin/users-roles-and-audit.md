@@ -158,13 +158,13 @@ Each person has a staff ID: the first two letters of the surname, the first two 
 - An ID is claimed through one reservation (`staffIdReservations`, keyed by the ID) shared by invitations and accounts. It is never changed and never reused.
 - An ID is never made equal to an existing username or to the part of an email before the `@`.
 - The ID is made when an invitation is sent. An account without one gets it when someone with `admin_user.update` saves its first name and surname.
-- The staff ID is a sign-in name beside the email. With a PIN it works only in a browser that has signed in as that person before; in any other browser the password is asked for.
+- The staff ID is a sign-in name beside the email. With a PIN it works only in a browser that has signed in as that person before; in any other browser the password is asked for. That browser also counts the person's wrong tries by itself, so guesses made anywhere else never lock them out of it; see [Admin identity](../backend/security-and-identity.md#admin-identity).
 
 ### Invitations
 
 `POST /auth/admin/invites` needs `admin_user.create` and `admin_user_role.assign`. The body is `{ email, firstName, surname, roleId, extras?, places? }`; the surname may be empty for a one-word name. Add User and Edit User read the roles and extras the signed-in person may give from `GET /admin/users/givable` (`admin_user_role.assign`), so an inviter needs no right to see the Roles pages. Places on an invitation also need `location.edit`. The grant rules are checked when the invitation is sent and again when it is accepted. An invitation carries each extra with its module's See where the chosen role does not give it, and at acceptance the See is worked out again from the role as it is then; the inviter must hold every code given. An invitation whose sender has been switched off, or has lost the right to give a part of it, answers `invitation_void`.
 
-- Accepting is one transaction: the link is used up and the account, password, role, extras, places and staff ID are written together.
+- Accepting is one transaction: the link is used up and the account, password, role, extras, places and staff ID are written together. When the address got an account after the invitation was sent, nothing is written and the page says "Someone with that email already has an account." (`account_exists`); withdraw the invitation.
 - `GET /auth/admin/invites` lists waiting invitations with the names, staff ID, role and places.
 - `POST /auth/admin/invites/:id/resend` ends the old link and starts a new one in one step. Pressing it twice sends one email.
 - `DELETE /auth/admin/invites/:id` withdraws an invitation.

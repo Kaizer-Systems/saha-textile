@@ -63,7 +63,7 @@ The form is one page for a new customer. A saved customer's page has tabs: **Det
 | **Status**     | **Pending**, **Active**, **Disabled** or **Locked**. New customers start on **Pending**.                                       |
 | **Activation** | On a new customer only: email, SMS and WhatsApp switches. At least one must be on, and each needs the matching email or phone. |
 
-A customer made here has no password. The API creates the account and sends a one-time activation link on the chosen channels through the notification port (`customer_activation` template). The customer activates the account from that link.
+A customer made here has no password. The API creates the account and sends a one-time activation link on the chosen channels through the notification port (`customer_activation` template). The customer activates the account from that link. The link works only while the account still holds the email or phone it was sent to, and never on an account that is switched off or locked.
 
 The email and the phone are the customer's sign-in names, so changing either on a saved customer is its own audited step. When **Save** carries a new email or phone, the API moves it before anything else on the form: the new value is marked unverified, the customer is signed out everywhere, unused links and open codes stop working, and an audit record names the staff member, the old value and the new one. The old email and phone get the "a change was requested on your account" message, which shows only part of the new value, and offers to the changed channel stop. A phone typed with other spacing but the same digits is no change. Another customer already holding the value is refused, and the rest of the form is not saved.
 

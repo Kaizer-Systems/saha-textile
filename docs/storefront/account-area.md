@@ -87,7 +87,7 @@ Signing in also triggers three follow-ups elsewhere in the app:
 1. The shopper types **Full Name**, **Email Address** and **Phone Number** (a country code picker and digits; the API receives one number in E.164 form). Names take English letters only.
 2. **Verify** beside a field starts the sign-up on the server (`POST /auth/storefront/signup/start`, or `…/signup/field` when one is in progress) and sends a six-digit code to that field (`…/signup/otp/request`).
 3. The code box appears once the server says a code went out: "Enter the code we sent to …". **Submit** checks it (`…/signup/otp/verify`). A proven field reads **Verified** with a **Change** link. Change reopens the field without sending anything; the proof stands until the shopper presses Verify with a different value.
-4. Each field has five sends, with a growing wait before the next. The button shows the seconds left; when none remain the page says "No codes left for this. Try again later or use a different address."
+4. Each field has five sends, with a growing wait before the next. The button shows the seconds left; when none remain the page says "No codes left for this. Try again later or use a different address." The server also limits codes for each address, each network and the whole shop, and answers with the same line. When Verify is pressed twice, one code goes out and the second press reads "A code was just sent. Please wait a moment before asking for another." When the message could not be sent, the page says so and the send is not counted.
 5. The shopper types a **Password** of at least 12 characters and its confirmation, ticks **I agree with Terms and Privacy**, and may tick the one optional box, **Send me offers by email and SMS.** A plain line above it says account and order messages come either way.
 6. **Sign Up** is enabled once both fields are verified. It sends the password, the two boxes, the page language and a request key, and no identifier: the API creates the account from the values it verified (`…/signup/finalise`). The shopper lands on `/account/dashboard`, signed in.
 
@@ -97,13 +97,14 @@ Signing in also triggers three follow-ups elsewhere in the app:
 | The shopper leaves the page inside the shop          | `abandonSignupGuard` discards the sign-up (`DELETE /auth/storefront/signup`) without holding up the navigation. A record left alone expires on the server.                    |
 | A proven email or phone already has a usable account | The alert reads "An account already exists with these details." with **Sign in to that account** (no second code: `…/signup/sign-in-existing`) and **Use different details**. |
 | A proven email or phone belongs to a blocked account | The support message (`account_not_accessible`), which names the shop's help address, with nothing to press.                                                                   |
+| Too many tries or new sign-ups from one network      | "Too many tries. Please wait a few minutes and try again."                                                                                                                    |
 | The sign-up took too long                            | "That took too long. Please start again."                                                                                                                                     |
 
 ### Sign-up through Google or Facebook
 
 The provider buttons (`shared/ui/social-sign-in`) show only on an empty sign-up page and on the sign-in page. Their scripts load on those pages alone.
 
-- A provider account the shop knows signs the shopper in.
+- A provider account the shop knows signs the shopper in. When that account is blocked, the page shows the support message (`account_not_accessible`) instead.
 - An unknown one starts a sign-up on the server and opens `/auth/register`, which reads it back: the name and email are filled in, a Google address is locked and already verified, the password fields and the provider buttons are hidden, and a banner says what is left ("Continuing with Google. Your email is already verified — confirm your phone number to finish."). A Facebook address arrives unproven and takes a code like any other.
 - A Google address that already has an account starts nothing. The sign-in page opens in its one-time-code mode with the address filled in and the line "This email already has an account. Send yourself a code to sign in, then connect Google from Sign-in methods." The address travels in the navigation state, never in the URL.
 - Leaving a Google sign-up unfinished also hands Google's consent for this site back, so Google's button does not greet a returning customer who has no account here.
@@ -117,7 +118,7 @@ Both pages are opened from a link in a message, send their token only from the b
 | `/auth/activate?token=…`     | The sign-up form in its activation mode, headed **Activate Your Account**: every field filled from the link and disabled, the address the link came to marked **Verified**, the terms box, the offers box, and an optional password typed twice. **Activate Account** signs the shopper in and shows "Your account is ready. Welcome to Saha Textile." on Home. |
 | `/auth/verify-email?token=…` | No screen. The address is marked proven, an active account is signed in, and Home shows "Your email address is confirmed."                                                                                                                                                                                                                                      |
 
-A link that did nothing lands on Home with the reason: "This link has already been used.", "This link has expired." or "This link isn't valid." The offer and consent side of these pages is described in [Marketing consent](../business-flows/marketing-consent.md#the-shop-screens).
+A link that did nothing lands on Home with the reason: "This link has already been used.", "This link has expired." or "This link isn't valid." A link works only while the account still holds the address it was sent to; after a change of email or mobile the older link isn't valid. The offer and consent side of these pages is described in [Marketing consent](../business-flows/marketing-consent.md#the-shop-screens).
 
 ## Sign-in
 
@@ -172,7 +173,7 @@ The dashboard greets the shopper by name and shows **Profile Information** (name
 **Edit** opens **Edit Profile** (`shared/ui/modal/edit-profile-modal`):
 
 - **Full Name** is saved at once (`PATCH /storefront/account/profile`, the name alone).
-- **Change email address** and **Change phone number** are sign-in credentials, so they move in two steps (`ContactChangeService`, `/storefront/account/contact`). The shopper first proves who they are, with the current password where the account has one and otherwise a code sent by email or SMS. The API then sends a code to the new value, and the account keeps the old one, still signing in and still receiving mail, until that code comes back. Only then does the value change: "That is updated. Other devices have been signed out."
+- **Change email address** and **Change phone number** are sign-in credentials, so they move in two steps (`ContactChangeService`, `/storefront/account/contact`). The shopper first proves who they are, with the current password where the account has one and otherwise a code sent by email or SMS. The API then sends a code to the new value, and the account keeps the old one, still signing in and still receiving mail, until that code comes back. Only then does the value change: "That is updated. Other devices have been signed out." Links and codes sent before the change stop working.
 - A change in progress lives on the server, so reopening the popup, on this device or another, shows the code step again with **Send a new code** and **Cancel**. A value that belongs to another account is refused with "That already belongs to another account."
 
 ### Sign-in methods
@@ -185,7 +186,7 @@ The page lists every way into the account and renders the server's answer after 
 | Password         | "A password is set on this account." or "No password yet. Set one so you always have a way in…" | **Change Password** or **Set password**          |
 | Google, Facebook | **Connected** with the provider's email, or **Not connected**                                   | **Disconnect**, or the provider's own button     |
 
-Every action opens **Confirm it is you** first. The API decides the proof (`stepUpMethod`): the current password where one exists, else a six-digit code sent with **Send a code by email** or **Send a code by SMS** (`POST /auth/storefront/step-up/request`). For connecting a provider the proof is asked after the provider's own dialog, and the credential is held in memory only until then. The page never hides an action because it "would fail": removing the last way in is refused by the API with "That is the only way left to sign in."
+Every action opens **Confirm it is you** first. The API decides the proof (`stepUpMethod`): the current password where one exists, else a six-digit code sent with **Send a code by email** or **Send a code by SMS** (`POST /auth/storefront/step-up/request`). For connecting a provider the proof is asked after the provider's own dialog, and the credential is held in memory only until then. The page never hides an action because it "would fail": removing the last way in is refused by the API with "That is the only way left to sign in." Ten wrong proofs in 15 minutes pause further ones: "Too many tries. Please wait a few minutes and try again."
 
 ### Notifications
 

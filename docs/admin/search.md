@@ -4,7 +4,7 @@ wide: true
 description: How the header search finds admin pages, tabs and Brand Kit sections, how results are matched and ranked, and how to add a new page to it.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/core/admin-search/admin-search.ts
     - apps/admin/src/app/layout/header/widgets/search

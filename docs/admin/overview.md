@@ -96,6 +96,7 @@ This section is for the people who use the admin and for the developers who chan
 | [Shipping screens](./shipping.md)                              | How staff set up shipping charges: rule sets, where rules apply, couriers and orders sent abroad    |
 | [Currencies and payment method](./currencies-and-payments.md)  | How exchange rates and the PayPal markup are set, and which gateway takes each currency             |
 | [Language settings](./languages.md)                            | How a language is added, switched or removed for the admin and the shop                             |
+| [Countries we don't offer](./countries-not-offered.md)         | Which countries every country and phone-code list leaves out, and what the API refuses              |
 | [Document formats](./document-formats.md)                      | How every printable document is laid out, built and drawn as HTML and PDF                           |
 | [Document numbering](./document-numbering.md)                  | How each number series counts, what its format is, and how opening numbers are set                  |
 | [Image profiles](./image-profiles.md)                          | What a profile tells the image worker to make, and why an edit never changes a picture already made |
@@ -275,6 +276,7 @@ How a paid order becomes a delivered parcel is on [Order fulfilment](../business
 | **Stores**                   | The physical stores shown on Contact Us                                       | [Stores](./stores.md)                                                                                  |
 | **Mailboxes**                | The Gmail mailboxes the Inbox reads                                           | [Inbox and mailboxes](./inbox-and-mailboxes.md)                                                        |
 | **Languages**                | The languages of the admin and the shop                                       | [Languages](./languages.md)                                                                            |
+| **Countries we don't offer** | The countries left out of every country and phone-code list                   | [Countries we don't offer](./countries-not-offered.md)                                                 |
 | **Image profiles**           | The shapes and sizes the image worker makes                                   | [Image profiles](./image-profiles.md)                                                                  |
 | **Communications**           | Which channels carry each message                                             | [Communications](./communications.md)                                                                  |
 | **Gift cards**               | Gift card amounts and rules                                                   | [Gift cards](../business-flows/gift-cards.md)                                                          |

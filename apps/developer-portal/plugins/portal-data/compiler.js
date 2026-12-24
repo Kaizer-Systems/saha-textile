@@ -64,6 +64,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['analyticsDailyAggregates', 'search-analytics.model.ts'],
 	['storeLocations', 'store-location.model.ts'],
 	['communicationSwitches', 'communication-switch.model.ts'],
+	['countriesNotOffered', 'country-not-offered.model.ts'],
 	['mediaFolders', 'media-library.model.ts'],
 	['mediaFavourites', 'media-library.model.ts'],
 	['mediaShareLinks', 'media-library.model.ts'],

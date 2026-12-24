@@ -84,7 +84,7 @@ Signing in also triggers three follow-ups elsewhere in the app:
 
 `/auth/register` creates no account until the email address and the mobile number are both proven. The form renders the server's view of the sign-up and never claims a verified state of its own.
 
-1. The shopper types **Full Name**, **Email Address** and **Phone Number** (a country code picker and digits; the API receives one number in E.164 form). Names take English letters only.
+1. The shopper types **Full Name**, **Email Address** and **Phone Number** (a country code picker and digits; the API receives one number in E.164 form). The picker leaves out the [countries we don't offer](../admin/countries-not-offered.md). Names take English letters only.
 2. **Verify** beside a field starts the sign-up on the server (`POST /auth/storefront/signup/start`, or `…/signup/field` when one is in progress) and sends a six-digit code to that field (`…/signup/otp/request`). The other field goes along only when it is filled in, so either one can be verified first.
 3. The code box appears once the server says a code went out: "Enter the code we sent to …". **Submit** checks it (`…/signup/otp/verify`). A proven field reads **Verified** with a **Change** link. Change reopens the field without sending anything; the proof stands until the shopper presses Verify with a different value.
 4. Each field has five sends, with a growing wait before the next. The button shows the seconds left; when none remain the page says "No codes left for this. Try again later or use a different address." The server also limits codes for each address, each network and the whole shop, and answers with the same line. When Verify is pressed twice, one code goes out and the second press reads "A code was just sent. Please wait a moment before asking for another." When the message could not be sent, the page says so and the send is not counted.
@@ -127,7 +127,7 @@ A link that did nothing lands on Home with the reason: "This link has already be
 
 `/auth/login` has two choices that combine freely:
 
-- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists.
+- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists. The country code picker here and on `/auth/forgot-password` lists every code, a country we don't offer included: a code left out would lock that customer out.
 - **Password** or **Use a one-time code**: which proof they offer. **Use my password** switches back.
 
 **Remember me** applies to both proofs. The API turns it into a dated cookie with the long idle time, or a session cookie with a short one.
@@ -177,7 +177,7 @@ The dashboard greets the shopper by name and shows **Profile Information** (name
 
 - **Full Name** is saved at once (`PATCH /storefront/account/profile`, the name alone).
 - **Change email address** and **Change phone number** are sign-in credentials, so they move in two steps (`ContactChangeService`, `/storefront/account/contact`). The shopper first proves who they are, with the current password where the account has one and otherwise a code sent by email or SMS. The API then sends a code to the new value, and the account keeps the old one, still signing in and still receiving mail, until that code comes back. Only then does the value change: "That is updated. Other devices have been signed out." Links and codes sent before the change stop working.
-- A change in progress lives on the server, so reopening the popup, on this device or another, shows the code step again with **Send a new code** and **Cancel**. A value that belongs to another account is refused with "That already belongs to another account."
+- A change in progress lives on the server, so reopening the popup, on this device or another, shows the code step again with **Send a new code** and **Cancel**. A value that belongs to another account is refused with "That already belongs to another account." A new number of a [country we don't offer](../admin/countries-not-offered.md) is refused with "We don't offer San Marino.", because no code could reach it; the popup still shows the code of the number the account has.
 
 ### Sign-in methods
 

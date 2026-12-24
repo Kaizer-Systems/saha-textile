@@ -44,7 +44,7 @@ The adapter defines a model for every collection below. [Mongo adapter map](./cu
 - Authentication runtime: sessions, challenges, tokens, invites, rate limits, and pending signup and contact-change records.
 - Authorization: roles, role assignments, extra permissions and staff ID reservations.
 - Governance: audit logs, consent events, consent to offers with its history, terms acceptances, notification settings, communication switches, templates, the message outbox and offer SMS held for the promotional hours.
-- Content and media: media assets, roles, profiles, folders and share links, content blocks, site settings, languages, FAQ, questions, reviews and rating aggregates.
+- Content and media: media assets, roles, profiles, folders and share links, content blocks, site settings, languages, countries we don't offer, FAQ, questions, reviews and rating aggregates.
 - Legal pages and the Page Builder: pages, revisions, layouts and saved blocks.
 - Inventory and purchasing: the stock ledger, FIFO cost layers, stock by location, transfers, holds, adjustments, counts, suppliers, purchase orders, invoices, returns and document number counters.
 - Merchandising: waiting stock alerts, the sent ones kept for the demand count, and weekly insight sets.

@@ -40,18 +40,19 @@ Both screens are read with `setting.index` (See Settings pages) and changed with
 
 Every send passes the same checks, in this order. The first one that stops it is recorded on the message's row in the outbox, and the provider is not called. The table says where each stop is set; the sender's own steps, its statuses and how a message is sent only once are on [Notifications](../backend/notifications.md#what-a-send-checks-in-order).
 
-| Check                                                                                     | Stops the send as             | Set in                                                                        |
-| ----------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------- |
-| Files that cannot go: a file on a channel other than email, too many files, or too large  | `failed`                      | The code that sends                                                           |
-| The channel switch for the message's category is off                                      | `suppressed_channel_disabled` | Notification settings                                                         |
-| The message switch for this channel is off                                                | `suppressed_use_disabled`     | Communications                                                                |
-| The plan limit for the channel and category has no room, except for a security message    | `suppressed_plan_limit`       | The plan limit                                                                |
-| Marketing only: the person's own offer switch for this channel is not on for this address | `suppressed_no_consent`       | The customer, see [Marketing consent](../business-flows/marketing-consent.md) |
-| Marketing by SMS only: the time is outside the hours promotional SMS may be delivered     | `suppressed_no_consent`       | Dated rule data                                                               |
-| No template row exists for the message on this channel                                    | `failed`                      | Notification settings                                                         |
-| Marketing only: the template's status is not Approved                                     | `suppressed_no_consent`       | Notification settings                                                         |
-| The template's status is Disabled                                                         | `failed`                      | Notification settings                                                         |
-| The template has no provider ID for the channel                                           | `failed`                      | Notification settings                                                         |
+| Check                                                                                     | Stops the send as                | Set in                                                                        |
+| ----------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
+| Files that cannot go: a file on a channel other than email, too many files, or too large  | `failed`                         | The code that sends                                                           |
+| The channel switch for the message's category is off                                      | `suppressed_channel_disabled`    | Notification settings                                                         |
+| The message switch for this channel is off                                                | `suppressed_use_disabled`        | Communications                                                                |
+| By SMS only: the number is of a country we don't offer                                    | `suppressed_country_not_offered` | [Countries we don't offer](./countries-not-offered.md)                        |
+| The plan limit for the channel and category has no room, except for a security message    | `suppressed_plan_limit`          | The plan limit                                                                |
+| Marketing only: the person's own offer switch for this channel is not on for this address | `suppressed_no_consent`          | The customer, see [Marketing consent](../business-flows/marketing-consent.md) |
+| Marketing by SMS only: the time is outside the hours promotional SMS may be delivered     | `suppressed_no_consent`          | Dated rule data                                                               |
+| No template row exists for the message on this channel                                    | `failed`                         | Notification settings                                                         |
+| Marketing only: the template's status is not Approved                                     | `suppressed_no_consent`          | Notification settings                                                         |
+| The template's status is Disabled                                                         | `failed`                         | Notification settings                                                         |
+| The template has no provider ID for the channel                                           | `failed`                         | Notification settings                                                         |
 
 A message that passes all of them is handed to the provider and recorded as `sent`, or `failed` with the provider's reason.
 

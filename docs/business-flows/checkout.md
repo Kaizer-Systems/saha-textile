@@ -37,7 +37,7 @@ Checkout is the server-owned step between a cart and a payment attempt. The API 
 
 The page is built from the theme's checkout markup (`checkout-section-2`, `checkout-detail-box`, `delivery-address-box`, `pos-detail-card`, `summary-total`, the coupon box):
 
-1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. **Save to my addresses** starts ticked, with **Name this address**.
+1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. The [countries we don't offer](../admin/countries-not-offered.md) are in neither list. **Save to my addresses** starts ticked, with **Name this address**.
 2. **Billing address**: **Same as delivery address**, or a saved or new one.
 3. **Address in India (optional)**: only when both addresses are abroad and the shop sends orders abroad with an Indian invoice address. Every field is optional; only a complete address is used. The shop's words never mention invoices or GST.
 4. **Your gift cards and wallet**: the gift card balance first, then the wallet when it holds a balance, and a field to add a gift card code; see [Paying with the wallet](#paying-with-the-wallet).
@@ -231,7 +231,7 @@ Every Pay sends `seen` back unchanged, with `expected` (the total and what the w
 
 So a price that rose, a coupon switched off, a delivery charge that changed, a line added in another tab, a saved address edited elsewhere or our rate moving while the page was open never charges an amount the shopper did not see. The value is worked out from the live bag each time and is never stored for comparison.
 
-A saved address is checked again each time it is used, by the same check a typed address gets (`AddressBookService.check`): the order keeps the State's name and, in India, its GST State code from the country data, never from what was once typed. A saved address the check cannot take (no country code, no mobile, a PIN code that is not in its State) is refused with `saved_address_incomplete`, and the shopper corrects it under My Addresses or types a new one.
+A saved address is checked again each time it is used, by the same check a typed address gets (`AddressBookService.check`): the order keeps the State's name and, in India, its GST State code from the country data, never from what was once typed. A saved address the check cannot take (no country code, no mobile, a PIN code that is not in its State) is refused with `saved_address_incomplete`, and the shopper corrects it under My Addresses or types a new one. A saved address in a country the shop doesn't offer, or with a phone number of one, is refused by that country's name (`country_not_offered`, "We don't offer San Marino."), and the shopper picks another address.
 
 ## One checkout, one order
 

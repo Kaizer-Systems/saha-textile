@@ -277,4 +277,4 @@ In an address form, the calling-code select beside a phone number keeps Bootstra
 
 ## Phone dial selects
 
-Phone dial selects use HTML labels from `shared/data/country-code.ts` and the local sprite `/assets/images/flags/flags.png`, with `flags@2x.png`. Use the shared `.country` and `.iti-flag` markup.
+Phone dial selects take their lines from the server's one country list (`GeoGateway.countries()`), without the countries on [Settings › Countries we don't offer](./countries-not-offered.md). `phoneCodeOptions` (`shared/util/phone-code-options.ts`) turns `phoneCodesFor(lists, [saved code])` into select2 lines with the HTML labels and the local sprite `/assets/images/flags/flags.png`, with `flags@2x.png`. Use the shared `.country` and `.iti-flag` markup.

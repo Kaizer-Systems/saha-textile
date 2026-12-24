@@ -260,6 +260,7 @@ const sidebars: SidebarsConfig = {
 						'admin/shipping',
 						'admin/currencies-and-payments',
 						'admin/languages',
+						'admin/countries-not-offered',
 						'admin/document-formats',
 						'admin/document-numbering',
 						'admin/image-profiles',

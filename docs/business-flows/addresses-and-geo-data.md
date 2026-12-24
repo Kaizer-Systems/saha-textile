@@ -8,6 +8,7 @@ source_of_truth:
     - packages/contracts/src/address-book.ts
     - packages/core-domain/src/orders/address-rules.ts
     - packages/core-domain/src/catalog/title-case.ts
+    - packages/core-domain/src/countries
     - apps/api/src/addresses/address-book.controller.ts
     - apps/api/src/addresses/address-book.service.ts
     - apps/api/src/storefront/storefront-addresses.controller.ts
@@ -15,6 +16,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/mappers.ts
     - packages/adapters-db-mongo/src/repositories/customer.repository.ts
     - apps/api/src/geo/geo.controller.ts
+    - apps/api/src/countries/country-list.service.ts
     - packages/adapters-geo/src/geo-data.adapter.ts
     - scripts/geo/build.mjs
     - scripts/geo/pin-state.mjs
@@ -27,6 +29,18 @@ source_of_truth:
 # Addresses and country data
 
 Every address form (the shop account, the admin customer page and both checkouts) checks an address against its country: the chosen country limits the State list and sets the phone code, which can still be changed for the phone only. A mobile number is required, 10 digits in India and the country's own lengths abroad. In India the PIN code fills the city and State and the State must match it when the PIN directory is loaded. Names and address lines start each word with a capital when the field is left (see [Capitals in names and addresses](#capitals-in-names-and-addresses)).
+
+## The one country list
+
+Every country and phone-code dropdown of the shop and the admin reads `GET /geo/countries`: the shop's country data minus the countries on Settings › Countries we don't offer, with the list's version. [Countries we don't offer](../admin/countries-not-offered.md) has the rules and what the API refuses.
+
+| Where                                                                                                                            | What it lists                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Shop: sign-up, profile, address popup, checkout address, gift card recipient                                                     | The offered countries, or one line for each of their phone codes |
+| Shop: sign-in and forgot password                                                                                                | Every phone code, so that no customer is locked out              |
+| Admin: customer form, Add customer and Add address in an order, postal address form, supplier's country, shipping rule countries | The offered countries, or one line for each of their phone codes |
+
+A form that opens a saved record shows the record's own country and code, offered or not. A dropdown that has no answer yet shows the line of the value it holds and fills in when the answer comes.
 
 ## Capitals in names and addresses
 
@@ -69,11 +83,11 @@ A part an address doesn't have (a second line, a landmark, a State's name) is le
 
 ## Where the data comes from
 
-The data is stored in each environment's Spaces bucket and served by the API's `/geo` routes. A form never downloads it all: it asks for the country list once, then only the chosen country's States (`/geo/countries/IN`, a few kilobytes), then one PIN at a time (`/geo/pin/700029`, which answers the PIN's city, district and State with its GST code).
+The data is stored in each environment's Spaces bucket and served by the API's `/geo` routes. A form never downloads it all: it asks for the country list once per page load (a 304 while nothing changed), then only the chosen country's States (`/geo/countries/IN`, a few kilobytes), then one PIN at a time (`/geo/pin/700029`, which answers the PIN's city, district and State with its GST code).
 
 The API keeps the data as small files, one per question:
 
-- `countries.json`: every country with its phone code and address labels (about 60 KB);
+- `countries.json`: every country with its phone code and address labels (about 60 KB); the API leaves out the countries we don't offer when it answers;
 - `subdivisions/<country code>.json`: one country's States or regions (India's is about 2.5 KB);
 - `pins/<first 3 digits>.json`: one slice of the PIN directory (about 4 KB, at most 17 KB).
 

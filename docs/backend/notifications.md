@@ -101,25 +101,27 @@ The MSG91 adapter runs these steps for every message. The first that stops the m
 2. **Files.** A message whose files cannot go (a file on SMS or WhatsApp, more than 10 files, more than 10 MB together, a file without a plain name or a content type) is `failed` with the reason. This is the caller's mistake, so it is checked before any switch.
 3. **The channel switch.** The channel is off for this category (Settings › Notifications): `suppressed_channel_disabled`. A channel its own limit turned off (`stoppedAtLimitAt` is set) still carries security messages; one a person turned off carries nothing.
 4. **The message switch.** The message is off on this channel (Settings › Communications): `suppressed_use_disabled`.
-5. **The plan.** One conditional write takes a place in the period's plan (`reserveUsage`). When the plan is used up: `suppressed_plan_limit`. A security message (`purpose: 'security'` in `COMMUNICATION_USES`) is counted (`incrementUsage`) and goes whatever the limit says.
-6. **Consent, for a marketing message.** The person's own switch for this channel must be on for exactly this address; otherwise `suppressed_no_consent`. A marketing SMS outside the promotional hours is stopped with the same status and the note "Outside promotional SMS hours". A marketing WhatsApp message never goes.
-7. **The template row** of this message on this channel. No row: `failed`. A marketing template that is not `approved`: `suppressed_no_consent`. A row set to `disabled`: `failed`. A row without the provider's template id: `failed`, "Provider template id missing".
-8. **MSG91.** The channel's API is called with a 15-second limit. MSG91's answer decides `sent` or `failed`; an answer with HTTP 200 that says no (`hasError`, a `status` other than `success`, `type: "error"`) is a failure.
-9. **Give the place back.** Any outcome other than `sent` returns the place taken in step 5 (`releaseUsage`), so only messages MSG91 took count against the plan.
+5. **The number's country, for an SMS.** The number belongs to a country on Settings › Countries we don't offer: `suppressed_country_not_offered`, with the note "country not offered". It holds for every SMS, a security code included, because MSG91 has no route there. The message's email is its own send and still goes. The rule is one small module, `smsCountryNotOffered` (`packages/core-domain/src/countries/sms-country.ts`), which the MSG91 adapter, the console adapter and the sandbox's outbox all call.
+6. **The plan.** One conditional write takes a place in the period's plan (`reserveUsage`). When the plan is used up: `suppressed_plan_limit`. A security message (`purpose: 'security'` in `COMMUNICATION_USES`) is counted (`incrementUsage`) and goes whatever the limit says.
+7. **Consent, for a marketing message.** The person's own switch for this channel must be on for exactly this address; otherwise `suppressed_no_consent`. A marketing SMS outside the promotional hours is stopped with the same status and the note "Outside promotional SMS hours". A marketing WhatsApp message never goes.
+8. **The template row** of this message on this channel. No row: `failed`. A marketing template that is not `approved`: `suppressed_no_consent`. A row set to `disabled`: `failed`. A row without the provider's template id: `failed`, "Provider template id missing".
+9. **MSG91.** The channel's API is called with a 15-second limit. MSG91's answer decides `sent` or `failed`; an answer with HTTP 200 that says no (`hasError`, a `status` other than `success`, `type: "error"`) is a failure.
+10. **Give the place back.** Any outcome other than `sent` returns the place taken in step 6 (`releaseUsage`), so only messages MSG91 took count against the plan.
 
 ### Statuses
 
-| Status                        | Meaning                                                                                  | Counts against the plan |
-| ----------------------------- | ---------------------------------------------------------------------------------------- | ----------------------- |
-| `queued`                      | The row is claimed and the send is under way                                             | —                       |
-| `sent`                        | MSG91 accepted the message; `providerMessageId` holds its id                             | Yes                     |
-| `failed`                      | Refused before or by MSG91; `errorMessage` says why                                      | No                      |
-| `suppressed_channel_disabled` | The channel is off for the category                                                      | No                      |
-| `suppressed_use_disabled`     | The message is off on the channel                                                        | No                      |
-| `suppressed_plan_limit`       | The period's plan is used up                                                             | No                      |
-| `suppressed_no_consent`       | A marketing message without consent, outside the hours or without an approved template   | No                      |
-| `delivered`                   | MSG91's delivery report says the message reached the phone or mailbox                    | Yes                     |
-| `undelivered`                 | Accepted by MSG91, then not taken by the carrier or mail server; `errorMessage` says why | Yes                     |
+| Status                           | Meaning                                                                                  | Counts against the plan |
+| -------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------- |
+| `queued`                         | The row is claimed and the send is under way                                             | —                       |
+| `sent`                           | MSG91 accepted the message; `providerMessageId` holds its id                             | Yes                     |
+| `failed`                         | Refused before or by MSG91; `errorMessage` says why                                      | No                      |
+| `suppressed_channel_disabled`    | The channel is off for the category                                                      | No                      |
+| `suppressed_use_disabled`        | The message is off on the channel                                                        | No                      |
+| `suppressed_country_not_offered` | An SMS to a number of a country we don't offer                                           | No                      |
+| `suppressed_plan_limit`          | The period's plan is used up                                                             | No                      |
+| `suppressed_no_consent`          | A marketing message without consent, outside the hours or without an approved template   | No                      |
+| `delivered`                      | MSG91's delivery report says the message reached the phone or mailbox                    | Yes                     |
+| `undelivered`                    | Accepted by MSG91, then not taken by the carrier or mail server; `errorMessage` says why | Yes                     |
 
 ## The two levels of switch
 
@@ -163,7 +165,7 @@ Settings › Notifications edits one message with all its channels in one transa
 
 - **The call.** `POST https://control.msg91.com/api/v5/flow` with the MSG91 SMS template id, the sender and one recipient with the variables. DLT allows text and numbers only.
 - **The sender** belongs to the MSG91 template: each template version holds its own `sender_id`, `SAHAT` for ours. The call also carries `sender` from `MSG91_SENDER_ID` (blank means `SAHAT`), for every number alike; MSG91's current Send SMS reference (updated 29 Oct 2026) does not list that field.
-- **Which numbers.** Order, payment-link, gift card and activation SMS go to a mobile in any country (owner, 24 Dec 2026). Core's `smsDestination` takes `+` and 8 to 15 digits, holds an Indian number to +91 and 10 digits starting 6 to 9, and reads a bare Indian mobile as +91.
+- **Which numbers.** Order, payment-link, gift card and activation SMS go to a mobile in any country (owner, 24 Dec 2026) except the [countries we don't offer](../admin/countries-not-offered.md). Core's `smsDestination` takes `+` and 8 to 15 digits, holds an Indian number to +91 and 10 digits starting 6 to 9, and reads a bare Indian mobile as +91.
 - **Numbers abroad** go with the same call and the same template id: MSG91 finds the country from the number, so no route or country is sent. MSG91's documents do not say which sender a number abroad sees on a template that holds `SAHAT`; the intended result is `SAHAT` on Indian numbers only and MSG91's default sender elsewhere.
 - **The number** is sent as digits only, country code first.
 - **Short links.** A DLT variable holds about 30 characters, and a page address is longer. When any variable of the SMS is a whole web address (`https://…`), the send carries `short_url: "1"` and MSG91 puts its short link in place of the address; the customer lands on the shop's page. Every other SMS carries `short_url: "0"`, so a code is never rewritten. The choice is made for each send. Emails keep the full address.

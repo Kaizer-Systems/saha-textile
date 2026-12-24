@@ -55,13 +55,13 @@ The form is one page for a new customer. A saved customer's page has tabs: **Det
 
 **Details** holds:
 
-| Field          | Rule                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Name**       | Required. Typed text is title-cased.                                                                                           |
-| **Email**      | Required, a valid email.                                                                                                       |
-| **Phone**      | Required. A country code picker (default 91) and digits only.                                                                  |
-| **Status**     | **Pending**, **Active**, **Disabled** or **Locked**. New customers start on **Pending**.                                       |
-| **Activation** | On a new customer only: email, SMS and WhatsApp switches. At least one must be on, and each needs the matching email or phone. |
+| Field          | Rule                                                                                                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**       | Required. Typed text is title-cased.                                                                                                                                                   |
+| **Email**      | Required, a valid email.                                                                                                                                                               |
+| **Phone**      | Required. A country code picker (default 91) and digits only. The picker leaves out the [countries we don't offer](./countries-not-offered.md); a saved customer keeps their own code. |
+| **Status**     | **Pending**, **Active**, **Disabled** or **Locked**. New customers start on **Pending**.                                                                                               |
+| **Activation** | On a new customer only: email, SMS and WhatsApp switches. At least one must be on, and each needs the matching email or phone.                                                         |
 
 A customer made here has no password. The API creates the account and sends a one-time activation link on the chosen channels through the notification port (`customer_activation` template). The customer activates the account from that link. The link works only while the account still holds the email or phone it was sent to, and never on an account that is switched off or locked.
 

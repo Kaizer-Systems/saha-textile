@@ -55,6 +55,7 @@ const item = (over: Partial<ResolvedItem> = {}): ResolvedItem => ({
 	sku: 'S',
 	variantId: null,
 	variantLabel: null,
+	variantHsn: null,
 	variants: [{ id: 'var_1', label: 'Red', inStock: true, available: 2 }],
 	mrpINR: null,
 	sellingINR: 1000,

@@ -11,9 +11,21 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { LocationChipComponent } from './location-chip';
 
-const chosen = { current: { id: 'b', name: 'Barasat store', shortCode: 'BAR' }, allLocations: false };
+import type { LocationChip } from '@saha-textile/contracts';
 
-function pill(switchTo: () => ReturnType<typeof of> | ReturnType<typeof throwError>) {
+const chosen: LocationChip = {
+	current: { id: 'b', name: 'Barasat store', shortCode: 'BAR' },
+	allLocations: false,
+	choices: [
+		{ id: 'a', name: 'Gariahat store', shortCode: 'GAR' },
+		{ id: 'b', name: 'Barasat store', shortCode: 'BAR' },
+	],
+	elsewhere: [],
+	maySwitch: true,
+	maySeeAll: false,
+};
+
+function pill(switchTo: LocationsGateway['switchTo']) {
 	const gateway = { chip: vi.fn(() => of(chosen)), switchTo: vi.fn(switchTo) };
 	const notifier = { showError: vi.fn() };
 	const queries = new QueryClient();

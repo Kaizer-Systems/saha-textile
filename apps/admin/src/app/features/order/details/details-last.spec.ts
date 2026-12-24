@@ -14,7 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { Details } from './details';
 
-import type { AdminOrderDetail, OrderLine, PaymentRequest } from '@saha-textile/contracts';
+import type { AdminOrderDetail, OrderLine, PaymentRequest, RaiseEDocumentResult } from '@saha-textile/contracts';
 
 const h = vi.hoisted(() => ({
 	reason: 'Called the buyer' as unknown,
@@ -43,11 +43,9 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQueryClient: () => ({ invalidateQueries: h.invalidate }),
 }));
-/** The order's tax invoices, as the Summary's "On the invoice" reads them. */
-const invoiceRows = signal<{ status: string; totalINR: number }[] | undefined>(undefined);
 vi.mock('@core/accounts/invoices.gateway', async (original) => ({
 	...(await original<typeof import('@core/accounts/invoices.gateway')>()),
-	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: invoiceRows }),
+	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: () => undefined }),
 }));
 vi.mock('@features/purchasing/shared/popups', () => ({
 	askReason: async (_modals: unknown, options: { act: (reason: string) => Promise<unknown> }) =>
@@ -151,7 +149,7 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 		markReceived: vi.fn(() => of({})),
 		cancelRequest: vi.fn(() => of({})),
 		raiseEInvoice: vi.fn(() => of({ outcome: 'raised' })),
-		raiseEWayBill: vi.fn(() => of({ outcome: 'manual' })),
+		raiseEWayBill: vi.fn(() => of<RaiseEDocumentResult>({ outcome: 'notConnected', invoice: null })),
 	};
 	const invoices = { forOrder: vi.fn(() => of([])) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() };
@@ -994,7 +992,11 @@ describe('the order page: actions', () => {
 			state: disputeId === 'd1' ? ('open' as const) : ('lost' as const),
 			since: '2026-12-24T05:00:00.000Z',
 		}));
-		moneyRows.set({ walletEntries: [], paypalRefunds: [], disputes: { disputes: [draft, lost] } });
+		moneyRows.set({
+			walletEntries: [],
+			paypalRefunds: [],
+			disputes: { disputes: [draft, lost], canApproveWriteOff: false },
+		});
 		data.set(detail({ disputeHolds: holds }, { disputeHold: 'disputeOpen' }));
 		const { page, notifier, gateway } = render();
 		expect(page.heldByDisputes()).toEqual(['d1', 'd2']);
@@ -1052,18 +1054,12 @@ describe('the order page: actions', () => {
 	});
 
 	it('reads what left-out pieces were worth and what is on the invoice from the server (picture 3, OA-06)', () => {
-		data.set(detail({ balance: { leftOutINR: 2_100 } } as never));
-		invoiceRows.set([
-			{ status: 'issued', totalINR: 4_200 },
-			{ status: 'cancelled', totalINR: 900 },
-		]);
+		data.set(detail({ balance: { leftOutINR: 2_100, invoicedINR: 4_200 } } as never));
 		const { page } = render();
 		expect([page.leftOutINR(), page.invoicedINR()]).toEqual([2_100, 4_200]);
 		// Before the first invoice there is no "On the invoice" figure, and most orders leave nothing out.
 		data.set(detail());
-		invoiceRows.set([]);
 		expect([page.leftOutINR(), page.invoicedINR()]).toEqual([0, null]);
-		invoiceRows.set(undefined);
 	});
 
 	it('after the invoice, the way chosen for the money left opens at once (pictures 2 to 4)', async () => {
@@ -1339,23 +1335,19 @@ describe('the order page: actions', () => {
 
 	it('raises an e-invoice at once, or opens the by-hand popup naming the right tax invoice', async () => {
 		data.set(detail());
-		const { page, invoices, instance, notifier } = render({ popups: [true, new Error('closed'), true] });
+		const { page, gateway, instance, notifier } = render({ popups: [true, new Error('closed'), true] });
 		await page.eDocument('eInvoice');
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_edoc_saved');
-		invoices.forOrder.mockReturnValueOnce(
-			of([
-				{ status: 'issued', shipmentId: 's1', number: 'TI/1' },
-				{ status: 'draft', shipmentId: null, number: 'TI/0' },
-			]) as never,
-		);
-		await page.eDocument('eWayBill');
-		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', 'TI/1');
-		invoices.forOrder.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		await page.eDocument('eWayBill');
-		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', null);
-		invoices.forOrder.mockReturnValueOnce(of([{ status: 'issued', shipmentId: null, number: 'TI/2' }]) as never);
-		await page.eDocument('eWayBill');
-		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', 'TI/2');
+		// The server names the invoice the details are recorded against; the page picks none itself.
+		for (const [invoice, number] of [
+			[{ id: 'inv_1', number: 'TI/1' }, 'TI/1'],
+			[null, null],
+			[{ id: 'inv_2', number: 'TI/2' }, 'TI/2'],
+		] as const) {
+			gateway.raiseEWayBill.mockReturnValueOnce(of({ outcome: 'notConnected', invoice }));
+			await page.eDocument('eWayBill');
+			expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', number);
+		}
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_edoc_saved');
 	});
 });

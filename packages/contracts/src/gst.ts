@@ -48,6 +48,9 @@ export const GST_STATES: ReadonlyArray<{ code: string; name: string; retired?: t
 	{ code: '97', name: 'Other Territory' },
 ];
 
+/** GST's one code for every place outside India ("Other Countries"); never offered among the States. */
+export const OUTSIDE_INDIA_STATE = '96';
+
 const KNOWN_STATE_CODES = new Set(GST_STATES.map((state) => state.code));
 
 export const GstStateCode = z

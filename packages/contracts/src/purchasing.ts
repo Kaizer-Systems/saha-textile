@@ -11,7 +11,7 @@ import {
 	PriceINR,
 	UNIT_PRICE_INR_MAX,
 } from './common';
-import { Gstin, GstStateCode, HsnCode, Pan } from './gst';
+import { Gstin, GstStateCode, HsnCode, OUTSIDE_INDIA_STATE, Pan } from './gst';
 import { ShopOnDocument } from './shop-details';
 
 /**
@@ -70,9 +70,6 @@ export const SupplierAddress = z.object({
 		.regex(/^[A-Za-z0-9 -]{0,12}$/, { message: 'pin_shape' }),
 });
 export type SupplierAddress = z.infer<typeof SupplierAddress>;
-
-/** GST's code for a place outside India ("Other Countries"); never offered among the States. */
-export const OUTSIDE_INDIA_STATE = '96';
 
 /**
  * Brief 26 revision 10, H1: a supplier outside India. It has no GSTIN or State; its bills are an import of services, so

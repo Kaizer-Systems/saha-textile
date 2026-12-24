@@ -87,6 +87,8 @@ Each script documents its allow marker or allowlist file for deliberate exceptio
 
 `pnpm typecheck` compiles each app's code with `ngc` and then its test files with `tsconfig.spec.json`, so a test whose types disagree with the code fails the check even though Vitest, which strips types, still runs it.
 
+The admin's development server bundles `@saha-textile/contracts` and `@saha-textile/core-domain` when it starts, so a page can load their values. After rebuilding one of them, restart the server; until then, a name just added to the package leaves the pages that import it blank.
+
 ## Other commands
 
 | Command                                                                                                      | What it does                                            |

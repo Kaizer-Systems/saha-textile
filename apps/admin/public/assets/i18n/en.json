@@ -16561,6 +16561,8 @@
 	"ins_step_running": "Running\ncosts",
 	"ins_step_running_note": "Salaries, rent and other expenses from Accounts",
 	"ins_step_profit": "Profit",
+	"ins_step_left": "Left before\ncouriers and\nrunning costs",
+	"ins_e14_filtered": "Filtered: the books keep couriers and running costs for the whole shop only, so both are left out here.",
 	"ins_d1_last_year": "Last\nyear",
 	"ins_d1_this_year": "This\nyear",
 	"ins_d1_more_pieces": "More pieces\nsold",

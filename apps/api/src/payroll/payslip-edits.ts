@@ -26,7 +26,6 @@ import {
 import {
 	keptLinesOf,
 	minimumWageShortfall,
-	NO_EDITS,
 	payslipChecks,
 	payslipFromLines,
 	pfEstablishmentCharges,
@@ -173,10 +172,8 @@ export function applyEdits(
 		kept: keptLinesOf(row, base.pfWagesPaise),
 	};
 	const lines = payslipFromLines({ ...common, edits });
-	const byRules = payslipFromLines({ ...common, edits: NO_EDITS });
 	const checks = payslipChecks({
 		edited: lines,
-		byRules,
 		edits,
 		ptFor,
 		minimumWageShortfallPaise: minimumWageShortfall(

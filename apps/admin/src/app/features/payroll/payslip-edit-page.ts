@@ -302,11 +302,9 @@ export class PayslipEditPage {
 
 	readonly checks = computed(() => {
 		const lines = this.lines();
-		const byRules = this.byRules();
-		if (!lines || !byRules) return [];
+		if (!lines) return [];
 		return payslipChecks({
 			edited: lines,
-			byRules,
 			edits: this.edits(),
 			ptFor: this.ptFor,
 			minimumWageShortfallPaise: minimumWageShortfall(

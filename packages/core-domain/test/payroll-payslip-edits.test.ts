@@ -106,9 +106,11 @@ describe('a payslip from its lines (PE2)', () => {
 
 describe('the checks before publishing (PE-D2)', () => {
 	const check = (e: PayslipEdits, shortfall = 0) =>
-		payslipChecks({ edited: base(e), byRules: base(), edits: e, ptFor, minimumWageShortfallPaise: shortfall }).map(
-			(c) => [c.code, c.blocking, c.line ?? null],
-		);
+		payslipChecks({ edited: base(e), edits: e, ptFor, minimumWageShortfallPaise: shortfall }).map((c) => [
+			c.code,
+			c.blocking,
+			c.line ?? null,
+		]);
 
 	it('passes the rules’ payslip with nothing to say', () => {
 		expect(check(NO_EDITS)).toEqual([]);
@@ -232,7 +234,6 @@ describe('an edited payslip keeps the lines the run worked out beside the heads 
 		const checks = (k: typeof kept) =>
 			payslipChecks({
 				edited: base(heavy, { kept: k }),
-				byRules: base(NO_EDITS, { kept: k }),
 				edits: heavy,
 				ptFor,
 				minimumWageShortfallPaise: 0,

@@ -369,12 +369,11 @@ export interface PayslipCheck {
  */
 export function payslipChecks(input: {
 	edited: PayslipLines;
-	byRules: PayslipLines;
 	edits: PayslipEdits;
 	ptFor: (grossPaise: number) => number;
 	minimumWageShortfallPaise: number;
 }): PayslipCheck[] {
-	const { edited, byRules, edits } = input;
+	const { edited, edits } = input;
 	const out: PayslipCheck[] = [];
 	// A claim paid back is the person's own money: it never makes up for pay taken below nothing.
 	const pay = edited.netPaise - edited.claimsPaise;

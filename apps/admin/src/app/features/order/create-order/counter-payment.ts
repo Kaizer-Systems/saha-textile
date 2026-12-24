@@ -6,7 +6,8 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
-import { CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
+import { counterProblemKey } from '@core/counter/counter-refusal';
+import { CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';

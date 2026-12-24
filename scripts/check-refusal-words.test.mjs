@@ -61,7 +61,7 @@ for (const [file, text] of Object.entries(FILES)) {
 	mkdirSync(dirname(join(root, file)), { recursive: true });
 	writeFileSync(join(root, file), text);
 }
-for (const folder of ['gst']) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
+for (const folder of ['cash', 'gst']) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
 
 const files = serviceFiles(root);
 const thrown = refusalsThrown(files, root);

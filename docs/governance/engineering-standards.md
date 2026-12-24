@@ -147,8 +147,9 @@ When the API refuses a step it sends a code, never a sentence: `accountsRefusal(
 - A code travels in the refusal's `issues`. `new ConflictException('bank_account_off')` sends the browser only a general sentence, because `HttpExceptionFilter` never passes an exception's own text on; the screen can then say no more than that it failed.
 - On an accounts screen the words come from `refusalWords` or `ledgerRefusal` (`apps/admin/src/app/core/accounts/books-refusal.ts`): the screen's own words first, then those of the books (a locked month, no ledger for a role, cash that is not there), then a general sentence. A code is never printed.
 - A new code gets its words in `en.json` and `bn.json` in the same change.
+- The cash pages use `cashProblem` (`core/cash/cash-refusal.ts`) and the counter `counterProblemKey` (`core/counter/counter-refusal.ts`). The admin's error notice, which also speaks for a page that could not be read, uses the same words.
 
-`pnpm check:refusal-words` holds this for the accounts, banks, GST and TDS services. `node scripts/check-refusal-words.mjs --list` prints every refusal it reads: file, function, code and word key.
+`pnpm check:refusal-words` holds this for the accounts, banks, cash, GST and TDS services. `node scripts/check-refusal-words.mjs --list` prints every refusal it reads: file, function, code and word key.
 
 ## Names
 

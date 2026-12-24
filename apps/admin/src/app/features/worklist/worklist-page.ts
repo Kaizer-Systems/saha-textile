@@ -6,8 +6,9 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { cashProblemKey } from '@core/cash/cash.gateway';
-import { apiIssueParams, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { refusalWords } from '@core/accounts/books-refusal';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WORKLIST_KEYS, WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
@@ -226,6 +227,14 @@ export class WorklistPage {
 		return r.kind === 'cash_deposit' || r.kind === 'cash_move';
 	}
 
+	/** Why a ✓ or a ✕ was refused, in the words of the screen the row comes from. */
+	private refusal(r: WorklistRow, error: unknown): string {
+		const { key, params } = this.isCashOut(r)
+			? cashProblem(error)
+			: refusalWords(error, 'payroll_problem_', (word, values) => this.transloco.translate(word, values));
+		return this.transloco.translate(key, params);
+	}
+
 	/** ✓ approves at once. */
 	async approve(r: WorklistRow): Promise<void> {
 		this.busy.set(r.id);
@@ -234,11 +243,7 @@ export class WorklistPage {
 			this.notifier.showSuccess(this.transloco.translate('wl_approved'));
 			await this.queries.invalidateQueries({ queryKey: WORKLIST_KEYS.all });
 		} catch (error) {
-			const code = apiProblem(error, 'failed');
-			const problem = this.isCashOut(r)
-				? cashProblemKey(code, apiIssueParams(error))
-				: { key: `payroll_problem_${code}`, params: {} };
-			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
+			this.notifier.showError(this.refusal(r, error));
 		} finally {
 			this.busy.set('');
 		}
@@ -256,7 +261,10 @@ export class WorklistPage {
 			label: 'wl_reject_reason',
 			confirm: 'wl_reject',
 			confirmClass: 'btn-danger',
-			act: (reason: string) => firstValueFrom(this.gateway.reject(r.id, reason)),
+			act: (reason: string) =>
+				firstValueFrom(this.gateway.reject(r.id, reason)).catch((error: unknown) => {
+					throw { error: { message: this.refusal(r, error) } };
+				}),
 		});
 		if (done === null) return;
 		this.notifier.showSuccess(this.transloco.translate('wl_rejected'));

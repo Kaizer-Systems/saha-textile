@@ -357,7 +357,7 @@ describe('an expense claim (O12)', () => {
 		refused.fixture.detectChanges();
 		await vi.waitFor(() => expect(refused.page.claim.data()).toBeTruthy());
 		await refused.page.approve();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('cash_failed');
+		expect(refused.notifier.showError).toHaveBeenCalledWith('something_went_wrong_please_try_again');
 		const none = setup(CashClaimPage, gateway());
 		expect(none.page.canDecide()).toBe(false);
 		expect(none.page.boxes()).toEqual([]);

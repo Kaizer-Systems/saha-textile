@@ -10,7 +10,10 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { CounterGateway, counterProblemKey, istToday } from '@core/counter/counter.gateway';
+import { counterProblemKey } from '@core/counter/counter-refusal';
+import { CounterGateway, istToday } from '@core/counter/counter.gateway';
+import { LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CounterExchangePage, EXCHANGE_REASONS } from './counter-exchange';
@@ -36,6 +39,7 @@ const BILL = {
 	invoiceNumber: 'TI/26-27/000153',
 	deliveredOn: '2026-11-23',
 	windowOpen: true,
+	salesman: { employeeId: 'emp_mitali', name: 'Mitali Roy', code: 'ST007' },
 	lines: [
 		{ lineId: 'a', sku: 'TNT', title: 'Tant', bought: 2, returnedBefore: 0, returnable: true, unitPriceINR: 1250 },
 		{ lineId: 'b', sku: 'BLS', title: 'Blouse', bought: 1, returnedBefore: 1, returnable: true, unitPriceINR: 900 },
@@ -58,6 +62,13 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, orderId:
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CounterGateway, useValue: gateway },
+			{
+				provide: LocationsGateway,
+				useValue: {
+					chip: vi.fn(() => of({ current: null, choices: [{ id: 'loc_gar', name: 'Gariahat store' }] })),
+				},
+			},
+			{ provide: AuthStore, useValue: { permissions: () => ['order.return', 'refund.action'] } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
 			{
@@ -86,6 +97,8 @@ const exchangeGateway = (patch: Record<string, unknown> = {}) => ({
 			: throwError(() => ({ error: { message: 'counter_sale_not_found' } })),
 	),
 	bill: vi.fn(() => of(BILL)),
+	salesmen: vi.fn(() => of([])),
+	commission: vi.fn(() => of({ businessOn: false, shopOn: false, ruleSet: null })),
 	scan: vi.fn((code: string) =>
 		code === 'PTC'
 			? of({ productId: 'p_ptc', variationId: null, sku: 'PTC', title: 'Petticoat', soldBy: 'piece' })
@@ -184,6 +197,7 @@ describe('an exchange at the counter (P3)', () => {
 			expectedBackINR: 1250,
 			expectedOutINR: 650,
 			requestKey: expect.stringMatching(/^counter-exchange-/),
+			salesmanEmployeeId: 'emp_mitali',
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('counter_exchanged');
 		expect(opened).toHaveLength(1);

@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
+import { counterProblemKey } from '@core/counter/counter-refusal';
+import { CounterGateway } from '@core/counter/counter.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -741,9 +742,13 @@ describe('the counter gateway', () => {
 			key: 'cash_problem_role',
 			params: { role: 'upi_card_clearing' },
 		});
-		expect(counterProblemKey('voucher_problem:other')).toEqual({
+		expect(counterProblemKey('voucher_problem:period_locked')).toEqual({
+			key: 'accounts_problem_period_locked',
+			params: {},
+		});
+		expect(counterProblemKey('a_code_with_no_words')).toEqual({
 			key: 'cash_failed',
-			params: { code: 'voucher_problem:other' },
+			params: { code: 'a_code_with_no_words' },
 		});
 	});
 });

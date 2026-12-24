@@ -6,6 +6,9 @@ import { TranslocoService } from '@jsverse/transloco';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { booksWords } from '@core/accounts/books-refusal';
+import { cashRefusalKey } from '@core/cash/cash-refusal';
+import { counterRefusalKey } from '@core/counter/counter-refusal';
+import { billSeenKey } from '@core/purchasing/bill-seen';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { placeRefusalKey } from '@shared/util/place-refusal';
 
@@ -63,10 +66,13 @@ export class ErrorService {
 				transloco?.translate('something_went_wrong_please_try_again') ??
 				'Something went wrong. Please try again.'
 			);
+		if (!transloco) return message;
+		const values = apiIssueParams(error);
+		// The cash pages, the counter and a supplier's bill that is already in the books send codes with words of their own.
+		const own = cashRefusalKey(message, values) ?? counterRefusalKey(message, values) ?? billSeenKey(message);
+		if (own) return transloco.translate(own.key, own.params);
 		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2).
-		return transloco
-			? booksWords(message, (key, params) => transloco.translate(key, params), apiIssueParams(error))
-			: message;
+		return booksWords(message, (key, params) => transloco.translate(key, params), values);
 	}
 
 	getServerErrorMessage(error: HttpErrorResponse): string {

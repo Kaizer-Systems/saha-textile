@@ -8,7 +8,8 @@ import { returnTaken } from '@saha-textile/core-domain';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { COUNTER_KEYS, CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
+import { counterProblemKey } from '@core/counter/counter-refusal';
+import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import {
 	apiIssueParams,

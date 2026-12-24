@@ -1,10 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
-import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { billSeenKey } from '@core/purchasing/bill-seen';
-import { rupees } from '@core/purchasing/purchasing-format';
 
 import type {
 	CashChoices,
@@ -154,91 +151,4 @@ export class CashGateway {
 	decide(id: string, write: ClaimDecisionWrite): Observable<ExpenseClaim> {
 		return this.http.post<ExpenseClaim>(this.api(`claims/${this.id(id)}/decide`), write);
 	}
-}
-
-/** The cash refusals the admin puts in words (accounts brief O); anything else says it failed, with its code. */
-const CASH_CODES = new Set([
-	'bank_required',
-	'bill_not_found',
-	'bill_photo_required',
-	'cash_box_has_open_sheet',
-	'cash_box_none_here',
-	'cash_box_short',
-	'cash_box_not_found',
-	'cash_box_switched_off',
-	'cash_close_another',
-	'cash_count_matches',
-	'cash_count_twice_first',
-	'cash_difference_unsettled',
-	'cash_limit_exceeded',
-	'cash_move_needs_bank',
-	'cash_no_bank_linked',
-	'cash_bank_not_linked_here',
-	'cash_move_needs_approval',
-	'cash_move_not_on_its_way',
-	'cash_move_changed',
-	'cash_move_more_than_sent',
-	'cash_move_not_found',
-	'cash_move_same_box',
-	'cash_no_denomination_on',
-	'cash_nothing_to_settle',
-	'cash_owner_settles',
-	'cash_sheet_changed',
-	'cash_sheet_exists',
-	'cash_sheet_not_found',
-	'cash_sheet_not_open',
-	'cash_sheet_still_open',
-	'claim_for_another',
-	'claim_needs_a_box',
-	'claim_own_approval',
-	'consent_required',
-	'count_repeats_a_denomination',
-	'count_unknown_denomination',
-	'deposit_date_required',
-	'expense_claim_changed',
-	'expense_claim_decided',
-	'expense_claim_not_found',
-	'ledger_required',
-	'location_out_of_scope',
-	'location_unknown',
-	'not_a_fixed_float',
-	'not_a_petty_head',
-	'nothing_to_settle',
-	'petty_claim_needs_our_gstin_on_bill',
-	'petty_claim_needs_reason',
-	'petty_gst_needs_our_gstin',
-	'petty_reverse_charge_needs_bill',
-	'police_report_required',
-	'recount_doesnt_match',
-	'recount_required',
-	'repay_by_required',
-	'settlement_wrong_direction',
-	'staff_required',
-	'staff_unknown',
-]);
-
-/**
- * The words for a cash refusal. `values`: the plain figures the API sent with it (`apiIssueParams`): what the box should
- * hold, for a manager only, or the cash, the day it would end below zero and by how much.
- */
-export function cashProblemKey(
-	message: string,
-	values: Readonly<Record<string, string | number>> = {},
-): { key: string; params: Record<string, string> } {
-	if (CASH_CODES.has(message)) return { key: `cash_problem_${message}`, params: {} };
-	if (message === 'cash_box_short_by') {
-		const asked = Number(values['askedINR'] ?? 0);
-		return {
-			key: asked ? 'cash_problem_cash_box_short_asked' : 'cash_problem_cash_box_short_by',
-			params: { holds: rupees(Number(values['holdsINR'] ?? 0)), asked: rupees(asked) },
-		};
-	}
-	if (['cash_box_below_zero', 'cash_payment_over_limit', 'cash_exception_not_offered'].includes(message))
-		return booksRefusalKey(message, values) as ReturnType<typeof cashProblemKey>;
-	// The supplier bill or the bill photo is already in the books as another document, named in the words.
-	const seen = billSeenKey(message);
-	if (seen) return seen;
-	if (message.startsWith('voucher_problem:role_not_mapped:'))
-		return { key: 'cash_problem_role', params: { role: message.slice('voucher_problem:role_not_mapped:'.length) } };
-	return { key: 'cash_failed', params: { code: message } };
 }

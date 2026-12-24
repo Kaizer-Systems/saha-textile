@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ARRIVES, CashTodayPage } from './today-sheet';
@@ -125,6 +126,7 @@ function setup(data: TodaysSheet, answers: unknown[] = [], gatewayPatch: Record<
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CashGateway, useValue: gateway },
+			{ provide: AuthStore, useValue: { permissions: () => ['cash.count'] } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: new Map([['box', 'box_till']]) } } },

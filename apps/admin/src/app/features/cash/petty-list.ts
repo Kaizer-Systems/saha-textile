@@ -8,8 +8,9 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiIssueParams, apiProblem, escapeHtml } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { escapeHtml } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -164,7 +165,7 @@ export class CashPettyListPage {
 	}
 
 	private fail(error: unknown): void {
-		const problem = cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error));
+		const problem = cashProblem(error);
 		this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 	}
 }

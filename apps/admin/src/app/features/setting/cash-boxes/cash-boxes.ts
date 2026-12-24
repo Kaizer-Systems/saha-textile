@@ -6,9 +6,9 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -135,7 +135,7 @@ export class CashBoxesSettings {
 			this.notifier.showSuccess(this.transloco.translate('cash_settings_saved'));
 			await this.queryClient.invalidateQueries({ queryKey: CASH_KEYS.all });
 		} catch (error) {
-			const problem = cashProblemKey(apiProblem(error, 'cash_failed'));
+			const problem = cashProblem(error);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 		} finally {
 			this.busy.set(false);

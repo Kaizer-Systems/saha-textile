@@ -8,7 +8,8 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
+import { cashProblemKey } from '@core/cash/cash-refusal';
+import { CashGateway } from '@core/cash/cash.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 
 import {
@@ -26,6 +27,7 @@ import { CashCountPopup } from './count-popup';
 import { CashMovePopup } from './move-popup';
 import { CashPettyPopup } from './petty-popup';
 
+import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 import type { CashBox, Denomination } from '@saha-textile/contracts';
 
 /** Cash's gateway, helpers and pop-ups (accounts brief O2, O4, O5, O6). */
@@ -273,6 +275,28 @@ describe('the petty expense pop-up (O4)', () => {
 		expect(popup.busy()).toBe(false);
 	});
 
+	it('asks why the same payment is made again, and says in words why that was refused', async () => {
+		const refused = (code: string) => throwError(() => ({ error: { issues: [{ code, message: code }] } }));
+		const { fixture, popup, gateway, modals, active } = petty(undefined, refused('petty_same_payment') as never);
+		await fixture.whenStable();
+		fill(popup);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(popup.ready()).toBe(true));
+		let asked: ReasonAsk | undefined;
+		modals.open.mockReturnValueOnce({
+			result: new Promise(() => undefined),
+			componentInstance: { start: (ask: ReasonAsk) => (asked = ask) },
+		} as never);
+		void popup.pay();
+		await vi.waitFor(() => expect(asked?.title).toBe('petty_same_title'));
+		gateway.pay.mockReturnValueOnce(refused('cash_sheet_not_open') as never);
+		await expect(asked?.act('A second parcel')).rejects.toEqual({
+			error: { message: 'cash_problem_cash_sheet_not_open' },
+		});
+		expect(gateway.pay).toHaveBeenLastCalledWith(expect.objectContaining({ sameAgainReason: 'A second parcel' }));
+		expect(active.close).not.toHaveBeenCalled();
+	});
+
 	it('keeps no bill when the picker is closed, and checks nothing without a box', async () => {
 		const { popup, modals } = petty();
 		modals.open.mockReturnValueOnce({
@@ -342,6 +366,6 @@ describe('the move pop-up', () => {
 		refused.popup.to.set('led_hdfc');
 		refused.popup.amount.set('1');
 		await refused.popup.save();
-		expect(refused.popup.problem()?.key).toBe('cash_failed');
+		expect(refused.popup.problem()?.key).toBe('something_went_wrong_please_try_again');
 	});
 });

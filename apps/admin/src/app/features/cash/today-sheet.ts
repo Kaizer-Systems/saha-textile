@@ -7,8 +7,9 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -242,7 +243,7 @@ export class CashTodayPage {
 			await this.refresh(null);
 			return result;
 		} catch (error) {
-			const problem = cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error));
+			const problem = cashProblem(error);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 			return null;
 		} finally {

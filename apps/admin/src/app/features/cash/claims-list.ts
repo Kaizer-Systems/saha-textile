@@ -9,8 +9,9 @@ import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiIssueParams, apiProblem, escapeHtml } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { escapeHtml } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
@@ -196,7 +197,7 @@ export class CashClaimsListPage {
 			await this.queryClient.invalidateQueries({ queryKey: CASH_KEYS.all });
 			void this.router.navigate(['/cash/claims', claim.id]);
 		} catch (error) {
-			const problem = cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error));
+			const problem = cashProblem(error);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 		} finally {
 			this.busy.set(false);

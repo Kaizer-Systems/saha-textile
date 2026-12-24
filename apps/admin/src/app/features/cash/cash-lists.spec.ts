@@ -237,7 +237,7 @@ describe('petty expenses and refills (O13)', () => {
 		await failing.page.openRefill('box_petty', {} as never);
 		failing.page.from.set('led_hdfc');
 		await failing.page.refill();
-		expect(failing.notifier.showError).toHaveBeenCalledWith('cash_failed');
+		expect(failing.notifier.showError).toHaveBeenCalledWith('something_went_wrong_please_try_again');
 	});
 });
 
@@ -298,7 +298,7 @@ describe('expense claims (O12)', () => {
 		);
 		const refused = setup(CashClaimsListPage, { createClaim: vi.fn(() => throwError(() => new Error('x'))) });
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('cash_failed');
+		expect(refused.notifier.showError).toHaveBeenCalledWith('something_went_wrong_please_try_again');
 		// With no locations yet, a new claim starts with none chosen.
 		refused.gateway.choices.mockReturnValue(of({ ...choices, locations: [] }));
 		refused.page.newClaim({} as never);

@@ -103,6 +103,10 @@ async function worklist(options: Options = {}) {
 			TranslocoTestingModule.forRoot({
 				langs: {
 					en: {
+						payroll_problem_leave_not_enough: 'Not enough leave is left.',
+						payroll_problem_failed: 'That didn’t go through. Try again.',
+						accounts_problem_period_locked: 'That month is locked.',
+						cash_problem_cash_move_self_approval: 'Someone else has to approve it.',
 						wl_what_leave_asked: '{{ name }}, {{ leave }} on {{ day }}',
 						wl_what_leave_asked_days: '{{ name }} asks for {{ days }} days: {{ day }}',
 						wl_what_leave_asked_half: '{{ name }}, half a day of {{ leave }} on {{ day }}',
@@ -365,7 +369,7 @@ describe('the worklist (WL1)', () => {
 		expect([notifier.showSuccess.mock.calls, page.busy()]).toEqual([[['wl_approved']], '']);
 		gateway.approve.mockReturnValueOnce(throwError(() => ({ error: { message: 'leave_not_enough' } })));
 		await page.approve(ROWS[0] as WorklistRow);
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_leave_not_enough');
+		expect(notifier.showError).toHaveBeenCalledWith('Not enough leave is left.');
 		expect(page.busy()).toBe('');
 	});
 
@@ -397,6 +401,28 @@ describe('the worklist (WL1)', () => {
 		expect([closed.gateway.reject.mock.calls.length, closed.notifier.showSuccess.mock.calls.length]).toEqual([
 			0, 0,
 		]);
+	});
+
+	it('says why a ✓ or a ✕ was refused in words, never as a code', async () => {
+		const refused = (code: string) => throwError(() => ({ error: { issues: [{ code, message: code }] } }));
+		const move = { ...(ROWS[0] as WorklistRow), id: 'cash_deposit:cm1', kind: 'cash_deposit' as const };
+		const { page, gateway, notifier, asked } = await worklist({ rows: [move] });
+		gateway.approve.mockReturnValueOnce(refused('cash_move_self_approval'));
+		await page.approve(move);
+		gateway.approve.mockReturnValueOnce(refused('voucher_problem:period_locked'));
+		await page.approve(ROWS[0] as WorklistRow);
+		gateway.approve.mockReturnValueOnce(refused('a_code_with_no_words'));
+		await page.approve(ROWS[0] as WorklistRow);
+		expect(notifier.showError.mock.calls.flat()).toEqual([
+			'Someone else has to approve it.',
+			'That month is locked.',
+			'That didn’t go through. Try again.',
+		]);
+		// The ✕ pop-up stays open with the same sentence.
+		await page.reject(move);
+		const { act } = asked[0] as { act: (reason: string) => Promise<unknown> };
+		gateway.reject.mockReturnValueOnce(refused('cash_move_self_approval'));
+		await expect(act('Wrong box')).rejects.toEqual({ error: { message: 'Someone else has to approve it.' } });
 	});
 
 	it('writes the rows shown for the Export menu', async () => {

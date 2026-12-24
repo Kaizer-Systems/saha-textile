@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, GST and TDS services can send has words in the admin, in both languages.
+ * Every refusal the accounts, banks, cash, GST and TDS services can send has words in the admin, in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -40,7 +40,7 @@ const CONTRACTS = 'packages/contracts/src';
 const ADMIN = 'apps/admin/src/app';
 export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/public/assets/i18n/bn.json'];
 /** The folders whose refusals are read. */
-export const FOLDERS = ['banks', 'gst', 'ledger'];
+export const FOLDERS = ['banks', 'cash', 'gst', 'ledger'];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal']);
 
 /**
@@ -63,6 +63,12 @@ export const SCREENS = [
 		named: [`${ADMIN}/features/accounts/banks/bank-form.ts`, 'BANK_WORDS'],
 		listed: [`${ADMIN}/features/accounts/banks/bank-form.ts`, 'BANK_CODES'],
 		contracts: { files: ['bank.ts', 'bank-reconcile.ts', 'bank-statement.ts'], start: /^bank_/ },
+	},
+	{
+		file: 'cash/',
+		prefix: 'cash_problem_',
+		named: [`${ADMIN}/core/cash/cash-refusal.ts`, 'CASH_NAMED'],
+		listed: [`${ADMIN}/core/cash/cash-refusal.ts`, 'CASH_CODES'],
 	},
 	{ file: 'gst/gst-set-off.service.ts', by: ['undo'], prefix: 'undo_problem_' },
 	{
@@ -120,6 +126,9 @@ export const SCREENS = [
  */
 export const ELSEWHERE = {
 	'banks/reconcile.service.ts#saveRule': { from: [`${CORE}/bank/reconcile-rules.ts#ruleProblem`] },
+	'cash/cash-moves.service.ts#decide': { from: [`${CORE}/cash/cash-moves.ts#moveApprovalProblem`] },
+	'cash/cash.service.ts#counted': { from: [`${CORE}/cash/cash-rules.ts#countOf`] },
+	'cash/cash.service.ts#settle': { from: [`${CORE}/cash/cash-rules.ts#settlementProblem`] },
 	'gst/gst-returns.service.ts#filedOutside': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'gst/gst-returns.service.ts#step': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'ledger/ledger.service.ts#byRole': { prefix: 'voucher_problem:', from: [`${CORE}/ledger/roles.ts#resolveRole`] },
@@ -344,6 +353,15 @@ export function resolved(refusal, root = ROOT, elsewhere = ELSEWHERE) {
 	return codes.map((code) => ({ ...refusal, code: (entry.prefix ?? '') + code }));
 }
 
+/** The cash limits and an empty cash box: refusals of the books whose words name the figures sent with them. */
+const BOOKS_NAMED = {
+	cash_receipt_over_limit: 'books_cash_over_limit',
+	cash_payment_over_limit: 'books_cash_payment_over_limit',
+	cash_exception_not_offered: 'books_cash_exception_not_offered',
+	payment_needs_a_cash_ledger: 'books_payment_needs_a_cash_ledger',
+	cash_box_below_zero: 'cash_problem_cash_box_below_zero',
+};
+
 /** The words the books' own refusals have on every screen (`booksRefusalKey` in the admin's `books-refusal.ts`). */
 function booksKey(code) {
 	const role = /^voucher_problem:role_(not_mapped|ambiguous)(:|$)/.exec(code);
@@ -353,7 +371,7 @@ function booksKey(code) {
 	const landing = /^money_lands_not_set:([a-z_]+)$/.exec(code);
 	if (landing) return `books_no_bank_${landing[1]}`;
 	if (code === 'books_need_a_location') return code;
-	return null;
+	return BOOKS_NAMED[code] ?? null;
 }
 
 /** The entry of `SCREENS` a refusal is shown by. */
@@ -427,7 +445,8 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		const own = named ?? `${screen.prefix}${screen.strip ? code.replace(screen.strip, '') : code}`;
 		// An undo has words of its own for a refusal of the books (`undo_problem_voucher_problem_period_locked`).
 		const whole = `${screen.prefix}${refusal.code.replace(/:/g, '_')}`;
-		const books = inWords(own) || inWords(whole) ? null : booksKey(refusal.code);
+		const general = booksKey(refusal.code);
+		const books = general !== own && (inWords(own) || inWords(whole)) ? null : general;
 		const key = books ?? (inWords(own) ? own : inWords(whole) ? whole : own);
 		if (!inWords(key)) return { ...at, key, problem: 'no-words' };
 		if (lists.has(screen) && !books && !named && !lists.get(screen).has(code))
@@ -453,7 +472,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, GST and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, GST and TDS, each in words)`,
 		);
 		return;
 	}

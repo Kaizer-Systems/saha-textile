@@ -6,8 +6,9 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CashGateway } from '@core/cash/cash.gateway';
+import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -177,7 +178,7 @@ export class CashPettyPopup {
 			const paid = await this.payOrSayWhy(write);
 			if (paid) this.modal.close(paid);
 		} catch (error) {
-			this.problem.set(cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
+			this.problem.set(cashProblem(error));
 		} finally {
 			this.busy.set(false);
 		}
@@ -209,7 +210,7 @@ export class CashPettyPopup {
 				confirm: 'petty_same_confirm',
 				act: (reason) =>
 					send({ sameAgainReason: reason }).catch((again: unknown) => {
-						const known = cashProblemKey(apiProblem(again, 'cash_failed'), apiIssueParams(again));
+						const known = cashProblem(again);
 						throw { error: { message: this.transloco.translate(known.key, known.params) } };
 					}),
 			})) as PettyExpense | null;

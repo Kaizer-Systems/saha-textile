@@ -275,23 +275,21 @@ export class CustomerLifecycleService {
 	/**
 	 * Everything that could still let the departed customer in, or reach them.
 	 *
-	 * The identifiers include a contact change in flight, whose code went to the NEW address —
-	 * an address this customer had not proven and that somebody else may now register.
+	 * Codes are ended by the customer's id, as the customer's own change of address does: each one sent for the account
+	 * carries it, whichever address it went to, including the NEW address of a contact change in flight, which this
+	 * customer had not proved and somebody else may now register. The addresses themselves would end nothing: a code
+	 * is stored under a hash of its address.
 	 */
 	private async revokeAccess(
 		customer: Customer,
 		at: string,
 	): Promise<{ sessions: number; links: number; codes: number }> {
 		const pending = await this.contactChanges.findByCustomerId(customer.id);
-		const identifiers = [customer.email, customer.phone, pending?.newValue].filter(
-			(value): value is string => typeof value === 'string' && value.length > 0,
-		);
-
 		const sessions = await this.sessions.revokeAllForUser(customer.id, 'admin_action', at);
 		const links =
 			(await this.resets.revokeAllForUser(customer.id, at)) +
 			(await this.verifications.revokeAllForUser(customer.id, at));
-		const codes = await this.otps.revokeOpenFor({ userId: customer.id, identifiers }, at);
+		const codes = await this.otps.revokeOpenFor({ userId: customer.id, identifiers: [] }, at);
 		if (pending) await this.contactChanges.deleteByCustomerId(customer.id);
 
 		return { sessions, links, codes };

@@ -56,6 +56,13 @@ export function attachRequestLimitStore(server: FastifyInstance, store: RequestL
 }
 
 /**
+ * The delivery-report addresses count their own calls (`DeliveryReportTokenGuard`): as tight as this limit without the
+ * right key, with a budget of their own when they carry it. Only their exact addresses are left to them; any other
+ * spelling is counted here as well.
+ */
+const COUNTS_ITSELF = /^\/notifications\/delivery-reports\/(email|sms)(\?|$)/;
+
+/**
  * `@fastify/rate-limit` options for the general limit. The caller adds `redis: requestLimitStore(config)` beside them,
  * where the registration shows it (`pnpm check:single-copy` looks for the shared store there).
  */
@@ -71,7 +78,8 @@ export function requestLimitOptions(config: AppConfig): Omit<RateLimitPluginOpti
 		// Public reads answer from the CDN in production and server-rendered pages all arrive
 		// from one address, so counting them would take the shop down for everyone. Search and
 		// every write keep their limits.
-		allowList: (request) => isPublicRead(request.method, request.url),
+		allowList: (request) =>
+			isPublicRead(request.method, request.url) || (request.method === 'POST' && COUNTS_ITSELF.test(request.url)),
 		// The plugin's own error is not an HttpException, so it would be reported as a 500.
 		errorResponseBuilder: () => new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS),
 	};

@@ -16,6 +16,8 @@ export interface SharedLimitResult {
 export interface SharedCounterStore {
 	/** Adds 1 to `key` in a window of `windowMs` and answers the count and the window's time left. */
 	hit(key: string, windowMs: number): Promise<{ count: number; resetInMs: number }>;
+	/** Takes 1 off `key` in its running window, never below 0. */
+	back?(key: string): Promise<void>;
 	/** Opens the connection (the long-running API, once it starts). */
 	open?(): void;
 	close?(): Promise<void>;
@@ -63,6 +65,14 @@ export class SharedLimit implements OnApplicationBootstrap, OnApplicationShutdow
 		}
 	}
 
+	/**
+	 * Takes back one use counted by `take`, for a use that turned out not to belong to this limit. While Redis is away
+	 * nothing was counted, so nothing is taken back.
+	 */
+	async giveBack(key: string): Promise<void> {
+		await this.store.back?.(`${SHARED_LIMIT_PREFIX}${key}`).catch(() => undefined);
+	}
+
 	async onApplicationShutdown(): Promise<void> {
 		await this.store.close?.();
 	}
@@ -72,6 +82,10 @@ export class SharedLimit implements OnApplicationBootstrap, OnApplicationShutdow
 const HIT = `local n = redis.call('INCR', KEYS[1])
 if n == 1 or redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return {n, redis.call('PTTL', KEYS[1])}`;
+
+/** One round trip: take 1 off a count that is above 0; its window goes on as it was. */
+const BACK = `if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then redis.call('DECR', KEYS[1]) end
+return 0`;
 
 const HitReply = z.tuple([z.number().int(), z.number().int()]);
 
@@ -112,6 +126,10 @@ export class RedisCounterStore implements SharedCounterStore {
 	async hit(key: string, windowMs: number): Promise<{ count: number; resetInMs: number }> {
 		const [count, ttl] = HitReply.parse(await this.client.eval(HIT, 1, key, windowMs));
 		return { count, resetInMs: ttl < 0 ? windowMs : ttl };
+	}
+
+	async back(key: string): Promise<void> {
+		await this.client.eval(BACK, 1, key);
 	}
 
 	/**

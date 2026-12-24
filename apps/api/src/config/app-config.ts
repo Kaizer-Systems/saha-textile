@@ -159,6 +159,12 @@ const ConfigSchema = z.object({
 	logFormat: z.enum(['json', 'pretty']).optional(),
 	rateLimitMax: z.coerce.number().int().positive().default(100),
 	rateLimitWindow: z.string().default('1 minute'),
+	/**
+	 * Delivery-report calls a minute that carry the right key (DELIVERY_REPORT_RATE_LIMIT_MAX), all callers together: the
+	 * message provider calls once per message, so one campaign is thousands. A call without the key never counts here: it
+	 * is held to `rateLimitMax` a minute (`DeliveryReportTokenGuard`).
+	 */
+	deliveryReportRateLimitMax: z.coerce.number().int().positive().default(6000),
 	// Transitional bearer JWT until Chunk D moves auth to httpOnly cookie sessions.
 	jwt: z.object({
 		accessSecret: z.string().min(1),
@@ -686,6 +692,7 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 		logFormat: env.LOG_FORMAT || undefined,
 		rateLimitMax: env.RATE_LIMIT_MAX,
 		rateLimitWindow: env.RATE_LIMIT_WINDOW,
+		deliveryReportRateLimitMax: env.DELIVERY_REPORT_RATE_LIMIT_MAX,
 		jwt: {
 			// Development fallbacks only. A strict deployment refuses to start without real values
 			// (`deployment-hardening.ts` reads the raw env, so these never satisfy it).

@@ -218,7 +218,7 @@ MSG91 says what became of each message it accepted by calling the API, once per 
 | `POST` | `/notifications/delivery-reports/email` | Email messages |
 
 - **The key.** `MSG91_RECEIPT_TOKEN`, in the `x-delivery-report-token` header, or as the address's `token` value for a webhook that cannot add a header (every log writes it as `{{token}}`). It is compared as a SHA-256 digest in constant time. A missing or wrong key answers 401, the same for both. While the setting is blank both addresses answer 404. A server refuses a weak key at start.
-- **The limit.** These calls are counted by the general request limit, per client address in Redis, shared by every API copy (`RATE_LIMIT_MAX` in each `RATE_LIMIT_WINDOW`). A call past it answers 429.
+- **The limits.** Both are counted in Redis, shared by every API copy, and a call past either answers 429. Calls with the right key have a budget of their own, `DELIVERY_REPORT_RATE_LIMIT_MAX` a minute (6000 by default), because MSG91 calls once per message and a campaign is thousands. A call with a missing or wrong key stays on the tight limit, `RATE_LIMIT_MAX` a minute for each client address. That place is taken before the key is compared, and only the right key gives it back, so a caller past the limit is refused even with the right key and guessing gains nothing.
 - **The body.** JSON: one object, or a list of 1 to 100. Two shapes are read, in order. First the shop's own (`DeliveryReportCall`): `providerMessageId`, `outcome` (`delivered` or `undelivered`) and an optional `reason`, for a webhook whose body is written that way. Then MSG91's fields as `MSG91_DELIVERY_REPORT_FORMAT` in the MSG91 adapter names them: SMS `requestId`, `status` and `failureReason`; email `requestId`, `eventId` and `reason`. A state code may come as a number or as text. A state that is not final (sent on, queued, accepted, opened) is left out. A body in neither shape answers 400 "Not a delivery report", and nothing is written.
 - **What is written.** Each report changes only the outbox row of the message it names, found by channel and `providerMessageId`, in one conditional write: `sent` becomes `delivered` or `undelivered`, and `undelivered` becomes `delivered`. `deliveryReportedAt` takes the time the report arrived, on the database's clock. An undelivered message keeps MSG91's reason in `errorMessage`, emails and phone numbers masked. A `failed`, `queued` or suppressed row never moves, and neither the attempts nor the plan's count change.
 - **Once.** The same report twice, or two copies with it at once, change the row once. Whatever order a delivery and a failure for one message arrive in, the row ends `delivered`. An undelivered message is never sent again under its key: only a `failed` row is tried again.
@@ -263,6 +263,7 @@ These settings belong to the whole company and are not tied to a location. The o
 | `MSG91_EMAIL_DOMAIN`                                            | The sending domain verified at MSG91                                                                      |
 | `MSG91_WHATSAPP_NUMBER`                                         | The WhatsApp number integrated at MSG91                                                                   |
 | `MSG91_RECEIPT_TOKEN`                                           | The key of the delivery-report addresses; blank, they answer 404                                          |
+| `DELIVERY_REPORT_RATE_LIMIT_MAX`                                | Delivery reports a minute taken with the right key; 6000 when unset                                       |
 | `OTP_LOCAL_FIXED_CODE`                                          | A fixed six-digit code for local and test runs; refused in production and with any provider but `console` |
 
 ## Collections
@@ -289,7 +290,7 @@ Another provider is a new adapter package that implements `NotificationPort` and
 ## Limitations
 
 - A delivery report finds its message only by the id MSG91's send answer gave it. A report whose id field names another id, a webhook body edited to other field names (unless it is the shop's own shape), and a report that arrives before the send has written `sent`, all leave the row `sent`.
-- A burst of reports past the request limit is answered 429, and those messages stay `sent` unless MSG91 sends the report again.
+- Reports past `DELIVERY_REPORT_RATE_LIMIT_MAX` in a minute, or more than `RATE_LIMIT_MAX` from one address being checked at the same instant, are answered 429, and those messages stay `sent` unless MSG91 sends the report again.
 - A period's count is not reset by any job, and `autoDisableAtLimit` and `periodResetAt` are stored without being acted on. The limit itself is enforced on every send.
 - `newsletter_issue` has a switch and a template and no sender.
 - `EMAIL_FALLBACK_PROVIDER` and `RESEND_API_KEY` are read into the configuration and no fallback adapter exists: MSG91 is the only provider that sends.

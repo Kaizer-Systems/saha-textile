@@ -130,7 +130,8 @@ counted for the whole company) for a bill from India, and a **Payment voucher** 
 location's GST registration) for a bill under reverse charge (`MONEY_PAPERS` in
 `packages/core-domain/src/orders/numbering.ts`); both are kept as payment vouchers (`paper` says which). The bill keeps `paidINR` and its vouchers
 (`GET /admin/expense-bills/:id/payment-vouchers`). Cancelling such a voucher in Accounts › Payment vouchers reverses its
-posting and the bill is owed that much again. Those vouchers sit under the "Supplier bills" chip.
+posting and the bill is owed all it settled again: the money that left, the TDS kept, and for a bill abroad the exchange
+difference (`voucherSettledINR`). Those vouchers sit under the "Supplier bills" chip.
 
 ## Paying before the bill
 

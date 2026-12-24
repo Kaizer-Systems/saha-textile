@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { expenseBillPosting, expenseBillTotals, foreignPaymentPosting, inRupees } from '../src/ledger/expense-bills';
+import {
+	expenseBillPosting,
+	expenseBillTotals,
+	foreignPaymentPosting,
+	inRupees,
+	voucherSettledINR,
+} from '../src/ledger/expense-bills';
 
 /**
  * Brief 26 revision 10, H2: DigitalOcean's US$ 48.00 bill at ₹ 84.20, an import of services: IGST 18% under reverse
@@ -99,5 +105,16 @@ describe('paying a bill from abroad in its currency', () => {
 		expect(dearer.at(-1)).toEqual({ ledger: { role: 'exchange_difference' }, debitPaise: 840 });
 		expect(net(dearer)).toBe(0);
 		expect(foreignPaymentPosting(4_041.6, 4_041.6, bank)).toHaveLength(2);
+	});
+
+	// R5-09: what paying took off the bill is what cancelling gives back, whatever the bank took. Settled at ₹8,000.
+	it.each([
+		['the bank took more', { amountINR: 8_300, exchangeINR: -300, tdsINR: 0 }, 8_000],
+		['the bank took less', { amountINR: 7_900, exchangeINR: 100, tdsINR: 0 }, 8_000],
+		['the bank took the same', { amountINR: 8_000, exchangeINR: 0, tdsINR: 0 }, 8_000],
+		['a bill in rupees, with TDS', { amountINR: 13_600, exchangeINR: 0, tdsINR: 1_000 }, 14_600],
+		['a voucher that keeps no difference', { amountINR: 0.1, exchangeINR: undefined, tdsINR: 0.2 }, 0.3],
+	])('settles the bill by the money that left, the difference and the TDS: %s', (_how, voucher, settled) => {
+		expect(voucherSettledINR(voucher)).toBe(settled);
 	});
 });

@@ -57,6 +57,7 @@ import {
 	type TransactionContext,
 	VOUCHER_TITLES,
 	type TransactionManagerPort,
+	voucherSettledINR,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -921,7 +922,7 @@ export class SelfInvoicesService {
 		return held + 0.005 < voucher.amountINR ? ['payment_voucher_advance_used'] : [];
 	}
 
-	/** Brief 25 EB: an expense bill's payment voucher cancelled, so the bill is owed that much again. */
+	/** Brief 25 EB: an expense bill's payment voucher cancelled, so the bill is owed all it settled again. */
 	private async unpayExpenseBill(
 		voucher: PaymentVoucher,
 		at: string,
@@ -935,7 +936,7 @@ export class SelfInvoicesService {
 			saved = await this.expenseBills.save(
 				{
 					...bill,
-					paidINR: roundMoney(bill.paidINR - voucher.amountINR - voucher.tdsINR),
+					paidINR: roundMoney(bill.paidINR - voucherSettledINR(voucher)),
 					paymentVouchers: bill.paymentVouchers.filter((pv) => pv.id !== voucher.id),
 					updatedAt: at,
 				},

@@ -10,6 +10,7 @@ import type {
 	SupplierPayment,
 } from '@saha-textile/contracts';
 
+import { voucherSettledINR } from '../ledger/expense-bills';
 import { istDay } from '../purchasing/fiscal-year';
 
 export interface AgeingBuckets {
@@ -146,7 +147,7 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 			.map((v) => ({
 				on: v.date,
 				undoneOn: dayOf(v.cancelledAt),
-				amountPaise: toPaise(v.amountINR) + toPaise(v.exchangeINR ?? 0) + toPaise(v.tdsINR),
+				amountPaise: toPaise(voucherSettledINR(v)),
 			}));
 	for (const entry of books.entries) {
 		if (entry.status !== 'posted' && entry.status !== 'void') continue;

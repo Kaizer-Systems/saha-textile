@@ -1,4 +1,4 @@
-import type { ExpenseBillLine } from '@saha-textile/contracts';
+import type { ExpenseBillLine, PaymentVoucher } from '@saha-textile/contracts';
 
 import { roundMoney } from '../pricing/money';
 
@@ -278,6 +278,14 @@ export function foreignPaymentPosting(
 		...(gap < 0 ? [{ ledger: { role: 'exchange_difference' }, debitPaise: -gap }] : []),
 	];
 }
+
+/**
+ * What a payment voucher takes off its bill, and gives back when it is cancelled (R5-09): the rupees that left, the
+ * exchange difference (a bill abroad is settled at its own rate, whatever the bank or card took) and the TDS kept.
+ */
+export const voucherSettledINR = (
+	voucher: Pick<PaymentVoucher, 'amountINR' | 'tdsINR'> & Partial<Pick<PaymentVoucher, 'exchangeINR'>>,
+): number => roundMoney(voucher.amountINR + (voucher.exchangeINR ?? 0) + voucher.tdsINR);
 
 type PostingLine = { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number };
 

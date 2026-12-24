@@ -55,6 +55,7 @@ import {
 	PaymentModel,
 	PaymentRequestModel,
 	PriceZoneModel,
+	STANDING_ORDER_STATUSES,
 	ShipmentModel,
 	SiteSettingModel,
 	SupplierModel,
@@ -300,9 +301,12 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return doc ? toOrder(doc) : null;
 	}
 
-	/** Only an order still awaiting payment: once it is paid or cancelled the same checkout may make a new one. */
-	async findOpenByCheckoutKey(key: string): Promise<Order | null> {
-		const doc = await OrderModel.findOne({ checkoutKey: key, status: 'awaiting_payment' })
+	/**
+	 * Any order of the checkout but a cancelled one, the orders its key holds (`CHECKOUT_ORDER_KEY`): once that order
+	 * is cancelled the same checkout may make a new one. `checkoutKey` and `status` are declared on the schema.
+	 */
+	async findByCheckoutKey(key: string): Promise<Order | null> {
+		const doc = await OrderModel.findOne({ checkoutKey: key, status: { $in: [...STANDING_ORDER_STATUSES] } })
 			.session(joined())
 			.lean<OrderDoc>()
 			.exec();

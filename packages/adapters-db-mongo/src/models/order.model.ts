@@ -47,16 +47,6 @@ export interface OrderDoc {
 	updatedAt?: Date;
 }
 
-/**
- * One shop order per checkout waits for payment at a time (audit B-09): Pay pressed in two tabs, pressed again after
- * Back, or taken by two API copies ends with one order, because the second insert meets this index. Only orders
- * awaiting payment are in it, so the same bag can be bought again once the first order is paid or cancelled.
- */
-export const OPEN_CHECKOUT_KEY = {
-	key: { checkoutKey: 1 },
-	partialFilterExpression: { status: 'awaiting_payment', checkoutKey: { $type: 'string' } },
-} as const;
-
 const OrderSchema = new Schema<OrderDoc>(
 	{
 		_id: { type: String, required: true },
@@ -89,7 +79,7 @@ const OrderSchema = new Schema<OrderDoc>(
 		/**
 		 * Shop checkout: the key of what the order was made from (bag, addresses, currency, figures, buyer). Kept beside
 		 * the record and written once, when the order is created; declared so the lookup's filter stays under
-		 * strictQuery. One order per key waits for payment at a time (`OPEN_CHECKOUT_KEY`).
+		 * strictQuery. One order per key until that order is cancelled (`CHECKOUT_ORDER_KEY`, a guarded key).
 		 */
 		checkoutKey: { type: String },
 		/** Staff attention reasons (invoice address needed, a request expired unpaid…), kept in step with the order. */
@@ -149,10 +139,6 @@ OrderSchema.index(
 	{ idempotencyKey: 1 },
 	{ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
 );
-OrderSchema.index(OPEN_CHECKOUT_KEY.key, {
-	unique: true,
-	partialFilterExpression: OPEN_CHECKOUT_KEY.partialFilterExpression,
-});
 OrderSchema.index({ searchKeys: 1, createdAt: -1 });
 OrderSchema.index({ channel: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });

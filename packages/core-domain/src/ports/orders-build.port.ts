@@ -44,8 +44,8 @@ export class StaleRevisionError extends Error {
 }
 
 /**
- * Thrown when an order number (or its stripped form) or an idempotency key already exists, or when an order made from
- * the same checkout (`checkoutKey`) is already waiting for payment.
+ * Thrown when an order number (or its stripped form) or an idempotency key already exists, or when the same checkout
+ * (`checkoutKey`) already made an order that is not cancelled.
  */
 export class DuplicateOrderKeyError extends Error {
 	constructor(readonly key: 'orderNumber' | 'idempotencyKey' | 'checkoutKey') {
@@ -88,9 +88,9 @@ export interface OrderWriteMeta {
 	attention?: readonly string[];
 	/**
 	 * Shop checkout only, read when the order is created: the key of what the order was made from (core
-	 * `checkoutOrderKeyText`, hashed). One order per key waits for payment at a time, so Pay pressed in two tabs or
-	 * taken by two servers makes one order. Kept as issued on purpose: it names the checkout the order came from and
-	 * never follows the bag afterwards.
+	 * `checkoutOrderKeyText`, hashed). One order per key until that order is cancelled, whatever its amount, so Pay
+	 * pressed in two tabs or taken by two servers makes one order. Kept as issued on purpose: it names the checkout the
+	 * order came from and never follows the bag afterwards.
 	 */
 	checkoutKey?: string;
 }
@@ -101,8 +101,11 @@ export interface AdminOrderRepository {
 	/** Exact or message form (`ST-48213-90761` or `ST4821390761`). */
 	findByNumber(number: string): Promise<Order | null>;
 	findByIdempotencyKey(key: string): Promise<Order | null>;
-	/** The shop order made from this checkout that still waits for payment, if there is one (`OrderWriteMeta.checkoutKey`). */
-	findOpenByCheckoutKey(key: string): Promise<Order | null>;
+	/**
+	 * The shop order this checkout made that is not cancelled, if there is one (`OrderWriteMeta.checkoutKey`): waiting
+	 * for payment, or placed already while its lines are still leaving the bag.
+	 */
+	findByCheckoutKey(key: string): Promise<Order | null>;
 	/** Saves a new order; refuses a number that already exists (stripped form included). */
 	create(
 		order: Order,

@@ -145,7 +145,7 @@ A failed quote shows "We couldn't work out the total just now. Please try again.
 ## What Pay does
 
 1. The page sends `POST /storefront/checkout/place` with the same request, the buyer (a business only once its details pass), a fresh idempotency key and, on every Pay, what the screen showed: `seen`, the value the quote on screen carried, and `expected`, the total and what the wallet and the gift cards take.
-2. The API prices the live bag again. When it comes to the same `seen`, it saves the order from those figures, holds its pieces, and answers with a hand-off. One checkout makes one order: a second Pay for the same checkout, from another tab or after Back, is answered with the order already waiting for payment (see [One checkout, one order](/business-flows/checkout#one-checkout-one-order)).
+2. The API prices the live bag again. When it comes to the same `seen`, it saves the order from those figures, holds its pieces, and answers with a hand-off. One checkout makes one order, whatever its amount: a second Pay for the same checkout, from another tab or after Back, is answered with the order it made, still waiting for payment or placed already (see [One checkout, one order](/business-flows/checkout#one-checkout-one-order)).
 
 The hand-off:
 

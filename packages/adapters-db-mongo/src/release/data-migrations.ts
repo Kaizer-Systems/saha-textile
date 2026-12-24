@@ -53,6 +53,7 @@ import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-c
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
 import { followFirstSendForPaymentReminders } from '../migrations/payment-reminder-schedule';
 import { keepPayPalFeeAndExchangeApart } from '../migrations/paypal-fee-and-exchange';
+import { keepOneOrderPerCheckout } from '../migrations/checkout-order-key';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
@@ -532,6 +533,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'PayPal payments (24 Dec 2026): a PayPal payment keeps what it should bring into a payout. PayPal takes the buyer’s currency, keeps its fee and credits the rest in rupees at its own rate, so its fee and what its rate made of the money are two different figures. Payments recorded before kept them as one "charges" figure, which read as nothing whenever PayPal credited more rupees than the order was worth. This step works the expected figures out again for every PayPal payment from the capture figures the payment itself keeps (PayPal’s fee, the net it converted, the rupees it credited): the fee in rupees at PayPal’s own rate, and the rest as an exchange gain or loss. Only those expected figures are written: no amount, state, receipt, refund, voucher or month changes, and a payout already imported keeps the charges it was checked against. Safe to run twice: a payment already right is left alone, and the figures depend only on what the payment keeps',
 		half: 'expand',
 		up: () => keepPayPalFeeAndExchangeApart(),
+	},
+	{
+		id: '0076-one-order-per-checkout',
+		description:
+			'Shop checkout (24 Dec 2026): one checkout makes one order, whatever its amount, until that order is cancelled. The key that kept it held only orders awaiting payment, so an order placed at once with nothing to pay (a coupon for the whole price, or the wallet or a gift card paying it all) left it in the same moment, and a second Pay of the same bag from another tab could make a second order before the bag was cleared. This step reads the shop orders that are not cancelled first: where one checkout holds more than one, those orders are named for a person, who cancels the one that should not stand on its order page, and the key waits (no order is changed). Otherwise it drops the old key and builds the new one by name. Safe to run twice: a key in place is left alone, a key that waited is tried again, and a key built under another list of statuses is built again',
+		half: 'expand',
+		up: () => keepOneOrderPerCheckout(),
 	},
 	{
 		id: '0077-suppliers-to-complete',

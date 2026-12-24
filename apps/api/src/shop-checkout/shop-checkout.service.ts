@@ -192,12 +192,14 @@ export class ShopCheckoutService {
 	 *
 	 * - the same request sent again (its `idempotencyKey`) answers with its order;
 	 * - another request for the same checkout (Pay in a second tab, Back and Pay again, a second API copy) finds the
-	 *   order that already waits for payment by the checkout's key, which is what the shopper saw plus the business
-	 *   details typed at Pay. The database allows one such order at a time (`once-per.ts`), so two requests arriving
-	 *   together still end with one order and one hold on the pieces;
+	 *   order this checkout already made by the checkout's key, which is what the shopper saw plus the business
+	 *   details typed at Pay. The database allows one order per checkout until that order is cancelled, whatever its
+	 *   amount (`once-per.ts`), so two requests arriving together still end with one order and one hold on the pieces;
 	 * - only when neither exists is an order made, and then only if the live bag still gives what the shopper saw.
 	 *
-	 * A reused order has its pieces held again when the hold has ended, and a new attempt starts. Each press is its
+	 * An order found placed already (placed with nothing to pay, or paid from another tab, while its lines are still
+	 * leaving the bag) is the answer as it stands, with no gateway step. A reused order still waiting for payment has
+	 * its pieces held again when the hold has ended, and a new attempt starts. Each press is its
 	 * own attempt at the gateway; when two gateway pages of the one order are both paid, the second payment is kept
 	 * on the order as money paid ahead and the order is flagged `paidTwice` for staff to refund
 	 * (`ShopPaymentsService.record`).
@@ -223,7 +225,7 @@ export class ShopCheckoutService {
 			),
 		);
 		const existing =
-			(await this.orders.findByIdempotencyKey(key)) ?? (await this.orders.findOpenByCheckoutKey(checkoutKey));
+			(await this.orders.findByIdempotencyKey(key)) ?? (await this.orders.findByCheckoutKey(checkoutKey));
 		// The same request again for an order that is placed already (a second press after the first placed it with
 		// nothing to pay, or a request sent again after its payment landed): the same answer, and nothing is done twice.
 		if (existing && placedAlready(existing)) return noGatewayStep(existing);
@@ -515,12 +517,15 @@ export class ShopCheckoutService {
 				}
 				// Another request made the order first (the same request again, or the same checkout from another tab
 				// or API copy): this one's work was undone with its transaction, and it carries on with that order.
+				// One already placed (with nothing to pay, a moment ago) is answered as it stands.
 				if (error instanceof DuplicateOrderKeyError && error.key !== 'orderNumber') {
 					const first =
 						error.key === 'idempotencyKey'
 							? await this.orders.findByIdempotencyKey(keys.request)
-							: await this.orders.findOpenByCheckoutKey(keys.checkout);
-					if (first) return this.reuse(first, now);
+							: await this.orders.findByCheckoutKey(keys.checkout);
+					if (first) return placedAlready(first) ? first : this.reuse(first, now);
+					// The order that held the checkout was cancelled since, so the checkout is free again: try again.
+					if (retry < 4) continue;
 				}
 				throw error;
 			}

@@ -1,4 +1,5 @@
 import {
+	DATA_MIGRATIONS,
 	IssuedNumberModel,
 	MongoAdminOrderRepository,
 	MongoDocumentNumberingRepository,
@@ -20,7 +21,12 @@ import {
 	OrderSettings,
 	type CartViewLine,
 } from '@saha-textile/contracts';
-import { DuplicateOrderKeyError, LAW_YEARS, type TransactionContext } from '@saha-textile/core-domain';
+import {
+	DuplicateOrderKeyError,
+	LAW_YEARS,
+	StaleRevisionError,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -44,8 +50,12 @@ import { giftOrder } from './gift-card-store';
  * - a price that rose, a quantity changed in another tab, a coupon that no longer applies or another delivery address
  *   since the page was priced: Pay is refused with `checkout_amount_changed`, and no order or hold is made;
  * - a Pay with no `seen` value is not a Pay the server reads at all;
- * - the database itself refuses a second order waiting for payment with the same checkout key, whoever asks;
- * - once the first order is no longer waiting for payment, the same checkout makes a new order;
+ * - an order with nothing to pay (a coupon for the whole price, free delivery): two Pay requests at once make one
+ *   order, placed with no gateway step, and a Pay of the same bag after it is placed, before its lines have left the
+ *   bag, is answered with that order;
+ * - the database itself refuses a second order with the same checkout key while the first stands, waiting for
+ *   payment or placed, whoever asks (the key release step 0076 builds);
+ * - once the first order is cancelled, the same checkout makes a new order;
  * - business details typed at Pay make another order than the personal one.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/checkout-one-order-replica-set.test.ts
@@ -197,6 +207,20 @@ describe.skipIf(!hasMongoEnv())('one checkout makes one order, raced on the repl
 				},
 			} as never,
 			{
+				// Nothing left to pay places the order at once, by a write guarded by its revision, as the real service
+				// does (`ShopPaymentsService.placeWhenNothingDue`). The bag here keeps its lines, as a real bag does
+				// until the steps after placing take them out.
+				placeWhenNothingDue: async (order: Order) => {
+					if ((order.balance?.dueINR ?? 0) > 0) return order;
+					const store = new MongoAdminOrderRepository();
+					await store
+						.update({ ...order, status: 'placed', paymentStatus: 'paid', holdUntil: null }, order.revision)
+						.catch((error: unknown) => {
+							// Another press placed it at this moment: its answer is this one's too.
+							if (!(error instanceof StaleRevisionError)) throw error;
+						});
+					return (await store.findById(order.id)) as Order;
+				},
 				start: async () => {
 					starts += 1;
 					return { handoff: { kind: 'redirect', url: 'https://gateway.test/pay' } };
@@ -252,6 +276,9 @@ describe.skipIf(!hasMongoEnv())('one checkout makes one order, raced on the repl
 		await connectMongo();
 		await getMongoose().connection.db?.dropDatabase();
 		await Promise.all([OrderModel.syncIndexes(), IssuedNumberModel.syncIndexes()]);
+		// One order per checkout is a guarded key: its release step builds it, as a release does.
+		const oneOrderPerCheckout = DATA_MIGRATIONS.find((step) => step.id.startsWith('0076-'));
+		expect(await oneOrderPerCheckout?.up()).toBe('one order per checkout: the key was built');
 		// The collection exists before any transaction writes to it.
 		await getMongoose().connection.createCollection(HOLDS);
 	}, 180_000);
@@ -383,21 +410,76 @@ describe.skipIf(!hasMongoEnv())('one checkout makes one order, raced on the repl
 		).toBe(true);
 	});
 
-	it('is refused by the database: a second order waiting for payment with the same checkout key', async () => {
+	/** A bag of one ₹10,000 saree, a coupon for its whole price and free delivery: nothing is left to pay. */
+	const nothingToPay = () => {
+		world = { unitPriceINR: 10_000, quantity: 1, deliveryINR: 0, coupon: { code: 'WHOLE', amountINR: 10_000 } };
+		return { couponCodes: ['WHOLE'] };
+	};
+
+	it(
+		'makes one order, placed with no gateway step, when Pay of an order with nothing to pay is pressed in two tabs at once',
+		{ timeout: 60_000 },
+		async () => {
+			const free = nothingToPay();
+			const shown = await copy().quote(request(free), principal, NOW);
+			expect(shown.totals.total).toBe(0);
+
+			const two = await raceAtOnce(2, (index: number) => pressPay(shown, `free-${index}`, free));
+
+			expect(two.map((result) => (result.ok ? result.value.handoff.kind : refusalOf(result.error)))).toEqual([
+				'none',
+				'none',
+			]);
+			expect(new Set(two.map((result) => (result.ok ? result.value.orderId : ''))).size).toBe(1);
+			const saved = await orders();
+			expect(saved).toHaveLength(1);
+			expect(saved[0]?.status).toBe('placed');
+			expect(await holds()).toBe(1);
+			expect(starts).toBe(0);
+		},
+	);
+
+	it(
+		'answers a Pay of the same bag with the order already placed with nothing to pay, before its lines leave the bag',
+		{ timeout: 60_000 },
+		async () => {
+			const free = nothingToPay();
+			const shown = await copy().quote(request(free), principal, NOW);
+			const first = await pressPay(shown, 'first', free);
+			expect(first.handoff.kind).toBe('none');
+			expect((await orders())[0]?.status).toBe('placed');
+
+			// Another tab, still showing the bag: its lines have not left it yet.
+			const second = await pressPay(shown, 'second-tab', free);
+
+			expect(second).toEqual(first);
+			expect(await orders()).toHaveLength(1);
+			expect(await holds()).toBe(1);
+			expect(starts).toBe(0);
+		},
+	);
+
+	it('is refused by the database: a second order with the same checkout key while the first stands', async () => {
 		const store = new MongoAdminOrderRepository();
 		const waiting = (id: string, orderNumber: string): Order =>
 			Order.parse({ ...giftOrder({ id }), orderNumber, giftCards: [], status: 'awaiting_payment' });
 		await store.create(waiting('ord_key_1', 'ST-2612-000001'), 'request-1', undefined, {
 			checkoutKey: 'checkout-a',
 		});
+		const secondOf = () =>
+			store
+				.create(waiting('ord_key_2', 'ST-2612-000002'), 'request-2', undefined, { checkoutKey: 'checkout-a' })
+				.catch((error: unknown) => error);
 
-		const second = await store
-			.create(waiting('ord_key_2', 'ST-2612-000002'), 'request-2', undefined, { checkoutKey: 'checkout-a' })
-			.catch((error: unknown) => error);
+		const second = await secondOf();
 
 		expect(second).toBeInstanceOf(DuplicateOrderKeyError);
 		expect((second as DuplicateOrderKeyError).key).toBe('checkoutKey');
-		expect((await store.findOpenByCheckoutKey('checkout-a'))?.id).toBe('ord_key_1');
+		expect((await store.findByCheckoutKey('checkout-a'))?.id).toBe('ord_key_1');
+		// Placed (with nothing to pay, or paid): it still holds its checkout.
+		await OrderModel.updateOne({ _id: 'ord_key_1' }, { $set: { status: 'placed' } });
+		expect(await secondOf()).toBeInstanceOf(DuplicateOrderKeyError);
+		expect((await store.findByCheckoutKey('checkout-a'))?.id).toBe('ord_key_1');
 		// Another checkout, and orders with no checkout key at all (staff made them), are not held back.
 		await store.create(waiting('ord_key_3', 'ST-2612-000003'), 'request-3', undefined, {
 			checkoutKey: 'checkout-b',
@@ -405,19 +487,35 @@ describe.skipIf(!hasMongoEnv())('one checkout makes one order, raced on the repl
 		await store.create(waiting('ord_key_4', 'ST-2612-000004'), null);
 		await store.create(waiting('ord_key_5', 'ST-2612-000005'), null);
 		expect(await orders()).toHaveLength(4);
+		// Cancelled: the checkout is free again.
+		await OrderModel.updateOne({ _id: 'ord_key_1' }, { $set: { status: 'cancelled' } });
+		expect(await store.findByCheckoutKey('checkout-a')).toBeNull();
+		expect(await secondOf()).toMatchObject({ id: 'ord_key_2' });
+		expect((await store.findByCheckoutKey('checkout-a'))?.id).toBe('ord_key_2');
 	});
 
 	it(
-		'makes a new order for the same checkout once the first no longer waits for payment',
+		'answers with the placed order while it stands, and makes a new order for the same checkout once it is cancelled',
 		{ timeout: 60_000 },
 		async () => {
 			const shown = await copy().quote(request(), principal, NOW);
 			const first = await pressPay(shown, 'first');
 			await OrderModel.updateOne({ _id: first.orderId }, { $set: { status: 'placed' } });
 
-			const second = await pressPay(shown, 'second');
+			const placed = await pressPay(shown, 'second');
 
-			expect(second.orderId).not.toBe(first.orderId);
+			expect(placed).toEqual({
+				orderId: first.orderId,
+				orderNumber: first.orderNumber,
+				handoff: { kind: 'none' },
+			});
+			expect(await orders()).toHaveLength(1);
+
+			await OrderModel.updateOne({ _id: first.orderId }, { $set: { status: 'cancelled' } });
+
+			const third = await pressPay(shown, 'third');
+
+			expect(third.orderId).not.toBe(first.orderId);
 			expect(await orders()).toHaveLength(2);
 		},
 	);

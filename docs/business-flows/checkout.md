@@ -194,12 +194,12 @@ A saved address is checked again each time it is used, by the same check a typed
 
 ## One checkout, one order
 
-`seen`, with the business details typed at Pay, is also the order's own key while it waits for payment (`checkoutKey`, beside the order record, written once when the order is made).
+`seen`, with the business details typed at Pay, is also the order's own key (`checkoutKey`, beside the order record, written once when the order is made). It names the bag's own lines, so one checkout makes one order, whatever its amount, until that order is cancelled.
 
 - The same request sent twice (its `idempotencyKey`) answers with the same order.
-- Another request for the same checkout (Pay in a second tab, Back and Pay again, a second copy of the API) finds the order already waiting and uses it: its pieces are held again when the hold has ended, and a new payment attempt starts.
-- Two such requests arriving together still end with one order. MongoDB keeps one order per `checkoutKey` among orders awaiting payment (a unique index, listed in `once-per.ts`); the request that loses has its whole transaction undone (its order number, its hold on the pieces, anything the wallet or a gift card paid) and carries on with the order that won.
-- Once that order is paid or cancelled, the same checkout makes a new order: a shopper may buy the same bag again.
+- Another request for the same checkout (Pay in a second tab, Back and Pay again, a second copy of the API) finds the order this checkout made. One still waiting for payment is used: its pieces are held again when the hold has ended, and a new payment attempt starts. One placed already (with nothing to pay, or paid from another tab, while its lines are still leaving the bag) is the answer as it stands, with no gateway step, so the shop opens its paid view.
+- Two such requests arriving together still end with one order. MongoDB keeps one order per `checkoutKey` among orders that are not cancelled (the unique key `shop_order_per_checkout`, listed in `once-per.ts` and built by release step 0076); the request that loses has its whole transaction undone (its order number, its hold on the pieces, anything the wallet or a gift card paid) and carries on with the order that won.
+- Once that order is cancelled, the same checkout makes a new order. A placed order's lines leave the bag, so goods put in the bag again are new lines with a new key: a shopper may buy the same goods again.
 - A checkout changed in any way (an address corrected, a line added, another currency, business details) has another key and makes its own order. The earlier order stays open until it is paid or the unpaid sweep cancels it.
 
 Each press of Pay is its own attempt at the gateway. When two gateway pages of the one order are both paid, the second payment is kept on the order as money paid ahead and the order is marked for review with the reason `paidTwice`, for staff to refund.

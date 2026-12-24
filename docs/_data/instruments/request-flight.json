@@ -59,7 +59,7 @@
 			"sublabel": "Dedupe by key",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "The request's key `shop:<userId>:<idempotencyKey>` is looked up first, then the checkout's key: a hash of the customer, the `seen` value and the buyer's business details. Either way a repeat press, in the same tab or another, reuses the existing `awaiting_payment` order and renews its stock hold. Two requests that race are caught by a unique index on `idempotencyKey` and by a unique index on `checkoutKey` among orders awaiting payment.",
+			"current": "The request's key `shop:<userId>:<idempotencyKey>` is looked up first, then the checkout's key: a hash of the customer, the `seen` value and the buyer's business details. Either way a repeat press, in the same tab or another, reuses an order still `awaiting_payment` and renews its stock hold, or is answered with an order placed already. Two requests that race are caught by a unique index on `idempotencyKey` and by the unique key `shop_order_per_checkout` on `checkoutKey` among orders that are not cancelled.",
 			"target": "Both keys are looked up before any write."
 		},
 		{

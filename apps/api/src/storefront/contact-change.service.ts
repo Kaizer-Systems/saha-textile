@@ -90,7 +90,7 @@ export class ContactChangeService {
 			throw domainRefusal('contact_change_unchanged', 'That is already the value on this account');
 		}
 
-		const budget = await this.reserveSend(input.customerId, newValue, input.ip);
+		const budget = await this.reserveSend(input.customerId, input.field, newValue, input.ip);
 		const now = Date.now();
 		const record = await this.pending.start({
 			id: `pcc_${randomUUID()}`,
@@ -129,15 +129,27 @@ export class ContactChangeService {
 		if (record.lastSentAt && Date.now() - Date.parse(record.lastSentAt) < waitSeconds * 1000) {
 			throw domainRefusal('otp_just_sent', 'A code was just sent — wait before asking for another');
 		}
-		return this.toState(await this.send(record, await this.reserveSend(customerId, record.newValue, ip)));
+		const budget = await this.reserveSend(customerId, record.field, record.newValue, ip);
+		return this.toState(await this.send(record, budget));
 	}
 
 	/**
 	 * The limits of one code: the address or number it goes to, however often and by whoever it is
 	 * asked for, the account asking, and the caller. A plain refusal in words: the caller is signed in,
 	 * and the counts are the same whether or not the value belongs to somebody.
+	 *
+	 * A code that cannot go to anybody (switched off, or no template yet) is refused first, for every value alike. One
+	 * that fails later is not told apart from one withheld (`send`), so the page says a code is on its way, never that
+	 * it was sent.
 	 */
-	private async reserveSend(customerId: string, newValue: string, ip: string): Promise<CodeSendReservation> {
+	private async reserveSend(
+		customerId: string,
+		field: ContactField,
+		newValue: string,
+		ip: string,
+	): Promise<CodeSendReservation> {
+		if (!(await this.auth.canSend('otp_change_contact', field === 'email' ? 'email' : 'sms')))
+			throw domainRefusal('otp_not_sent', 'The code could not be sent');
 		const budget = await this.auth.reserveCodeSend({ destination: newValue, accountId: customerId, ip });
 		if (!budget.decision.allowed) throw domainRefusal('otp_send_limit_reached', 'Too many codes were asked for');
 		return budget;

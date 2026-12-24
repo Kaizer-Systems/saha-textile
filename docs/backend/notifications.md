@@ -140,7 +140,13 @@ The MSG91 adapter runs these steps for every message. The first that stops the m
 | `dltHeaderId`, `dltTemplateId`       | SMS      | The DLT sender and template id, kept for staff; never sent                        |
 | `whatsappTemplateId`                 | WhatsApp | The approved WhatsApp template name                                               |
 
-The provider's id is always read from the row (`resolveProviderTemplateId`) and never worked out from the key, so a message that is not registered fails before MSG91 is called instead of reaching it under a guessed name. A transactional message sends from a row in any status except `disabled`; a marketing message needs `approved`.
+The provider's id is always read from the row (`templateProviderId` in core) and never worked out from the key, so a message that is not registered fails before MSG91 is called instead of reaching it under a guessed name. A transactional message sends from a row in any status except `disabled`; a marketing message needs `approved`.
+
+### Messages that cannot go yet
+
+`SENT_MESSAGES` in `packages/core-domain/src/communications/message-readiness.ts` lists every template key the code sends, with the channels it goes by. `messagesNotReady` compares it with the template rows and the message switches: a message that is on for a channel, and has no `approved` row with the provider's id there, cannot go. The setup check `message_templates_missing` puts one row for each such channel on the worklist's [Setup to finish](../admin/worklist.md) tab and names the messages; WhatsApp is left out because no message is sent there.
+
+Before a page promises a code or a link, the sender's `canGo` (`NotificationReadiness`) says whether that message can leave at all. The result of a send carries `providerAsked` with `failed` when MSG91 was asked, so a caller can tell a refusal that may have cost something from a message that never left.
 
 Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, and a row is stopped by setting it to `disabled`, never deleted. Every save writes an audit line per row (`notification.template.upsert`).
 
@@ -280,7 +286,7 @@ These settings belong to the whole company and are not tied to a location. The o
 
 ## Adding a message
 
-1. Choose a template key and add it to `TEMPLATE_USE` in `communication-rules.ts`. Map it to an existing message, or add a new one to `COMMUNICATION_USES` with its group and its cell per channel; a new message also needs its label in both language files of the admin.
+1. Choose a template key and add it to `TEMPLATE_USE` in `communication-rules.ts` and, with its channels, to `SENT_MESSAGES` in `message-readiness.ts`. Map it to an existing message, or add a new one to `COMMUNICATION_USES` with its group and its cell per channel; a new message also needs its label in both language files of the admin.
 2. For an email, add the template to `packages/email-templates` and register it with MSG91 under `saha_textile_email_<key>`. For an SMS, register the words on DLT, add the approved template at MSG91, and note its id.
 3. Add the template rows through a data migration or first-run setup, so every environment has them, with the email row's `emailTemplateId`. Staff enter an SMS row's MSG91 id in Settings › Notifications.
 4. Send through the port with a send key built from the record the message is about, so a retry or a second copy sends nothing more.

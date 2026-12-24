@@ -38,9 +38,10 @@ type Channel = 'email' | 'phone';
  * — signing in with a one-time code and setting a new password from the account security
  * screen. That alternative is offered on this page rather than left to be discovered.
  *
- * The acknowledgement is unconditional on purpose. The API answers identically for known and
- * unknown identifiers; routing or wording differently here would rebuild the account
- * enumeration oracle that the generic response exists to remove.
+ * The acknowledgement says nothing about the account on purpose. The API answers identically for
+ * known and unknown identifiers; routing or wording differently here would rebuild the account
+ * enumeration oracle that the generic response exists to remove. Only when no reset email can go
+ * to anybody does it refuse, for every identifier alike, and the page says so.
  */
 @Component({
 	selector: 'app-forgot-password',
@@ -58,6 +59,7 @@ export class ForgotPassword {
 
 	public readonly submitted = signal(false);
 	public readonly pending = this.authStore.pending;
+	public readonly error = this.authStore.error;
 	public readonly channel = signal<Channel>('email');
 
 	/**
@@ -111,7 +113,6 @@ export class ForgotPassword {
 		this.identifierControl.markAsTouched();
 		if (this.identifierControl.invalid || this.pending()) return;
 
-		await this.authStore.requestPasswordReset(this.identifier());
-		this.submitted.set(true);
+		this.submitted.set(await this.authStore.requestPasswordReset(this.identifier()));
 	}
 }

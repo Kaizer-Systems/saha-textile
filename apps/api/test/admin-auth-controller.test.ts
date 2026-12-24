@@ -44,6 +44,7 @@ const harness = () => {
 		},
 		publicAdminUser: vi.fn(async () => ({ id: 'adm_1' })),
 		queueAdminPasswordReset: vi.fn(),
+		canSend: vi.fn(async () => true),
 		completePasswordReset: vi.fn(async () => ({ userId: 'adm_1' }) as unknown),
 		requirePinRevalidation: vi.fn(async () => {}),
 	};

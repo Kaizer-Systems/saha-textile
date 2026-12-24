@@ -1,19 +1,23 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
+import { COMMUNICATION_USES, PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
 import {
 	NumberingSettingsUnreadableError,
 	financialYearOf,
 	locationsNeedingBank,
+	messagesNotReady,
 	monthsBeforeBooks,
 	openingPayMissing,
 	rowsNeedingBank,
 	setupItems,
 	type BankRepository,
 	type CashRepository,
+	type CommunicationSwitchRepository,
 	type CompanyRepository,
 	type DocumentNumberingRepository,
 	type EmployeeRepository,
 	type LocationRepository,
+	type MessagesNotReady,
+	type NotificationTemplateRepository,
 	type PayrollRunRepository,
 	type SetupItem,
 	type SiteSettingsRepository,
@@ -24,10 +28,12 @@ import { gatewayKeysOf, INR_GATEWAY_NAME } from '../infra/payment-gateway-factor
 import {
 	BANK_REPOSITORY,
 	CASH_REPOSITORY,
+	COMMUNICATION_SWITCH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	DOCUMENT_NUMBERING_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
+	NOTIFICATION_TEMPLATE_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
@@ -47,6 +53,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	gateway_bank_missing: () => ['/setting'],
 	payment_method_bank_missing: () => ['/setting/payment-methods'],
 	messages_not_set_up: () => ['/setting/communications'],
+	message_templates_missing: () => ['/setting/notifications'],
 	pf_numbers_missing: () => ['/payroll/employees'],
 	esi_numbers_missing: () => ['/payroll/employees'],
 	opening_numbers_not_confirmed: () => ['/setting/document-numbering'],
@@ -75,8 +82,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
  * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, the
  * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, the
  * day the books start not set or not confirmed by a person, the pay of this year's months before the books start not
- * brought in for someone, and Tax invoices still switched off in a shop that has an
- * active GST registration (owner, 23 Dec 2026).
+ * brought in for someone, Tax invoices still switched off in a shop that has an
+ * active GST registration (owner, 23 Dec 2026), and the messages with no approved template or MSG91 id, by channel.
  */
 @Injectable()
 export class SetupChecksService {
@@ -107,7 +114,21 @@ export class SetupChecksService {
 			CompanyRepository,
 			'getFeatures' | 'listRegistrations' | 'getProfile'
 		> | null = null,
+		/** The templates of Settings › Notifications and the switches of Settings › Communications, for the go-live check. */
+		@Optional()
+		@Inject(NOTIFICATION_TEMPLATE_REPOSITORY)
+		private readonly templates: Pick<NotificationTemplateRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(COMMUNICATION_SWITCH_REPOSITORY)
+		private readonly switches: Pick<CommunicationSwitchRepository, 'list'> | null = null,
 	) {}
+
+	/** The messages that cannot go for want of an approved template or its MSG91 id; undefined where it is not asked. */
+	private async messagesNotReady(): Promise<MessagesNotReady[] | undefined> {
+		if (!this.templates || !this.switches) return undefined;
+		const [templates, switches] = await Promise.all([this.templates.list(), this.switches.list()]);
+		return messagesNotReady({ uses: COMMUNICATION_USES, switches, templates });
+	}
 
 	/**
 	 * Whether the shop has an active GST registration and whether Tax invoices is on; undefined where it is not asked
@@ -167,6 +188,7 @@ export class SetupChecksService {
 		const openingNumbersConfirmed = await this.openingNumbersConfirmed();
 		const taxInvoices = await this.taxInvoices();
 		const booksStart = await this.booksStart();
+		const notReady = await this.messagesNotReady();
 		// GL-1: asked while the financial year the books start in runs; those months are part of its tax and Form 16.
 		const before = monthsBeforeBooks(booksStart?.on ?? null);
 		const payMissing = people.filter((e) => openingPayMissing(booksStart?.on ?? null, e)).length;
@@ -186,6 +208,7 @@ export class SetupChecksService {
 				new Set(places.filter((l) => l.active).map((l) => l.id)),
 			).map((row) => ({ id: row.id, name: row.name.en })),
 			messages: notifications.provider === 'msg91' && !!notifications.msg91AuthKey,
+			...(notReady === undefined ? {} : { messagesNotReady: notReady }),
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,
 			...(openingNumbersConfirmed === undefined ? {} : { openingNumbersConfirmed }),

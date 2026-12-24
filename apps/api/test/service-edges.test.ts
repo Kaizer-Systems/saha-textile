@@ -400,7 +400,7 @@ describe('ContactChangeService edges', () => {
 			deleteByCustomerId: vi.fn(async () => true),
 		};
 		const notifications = { send: vi.fn(async () => ({})) };
-		const issueOtp = vi.fn(async () => true);
+		const issueOtp = vi.fn(async () => 'sent');
 		const giveBack = vi.fn(async () => {});
 		const service = new ContactChangeService(
 			pending as never,
@@ -414,6 +414,7 @@ describe('ContactChangeService edges', () => {
 				publicCustomer: async () => ({ id: 'c1', email: 'old@example.test', phone: null }),
 				reserveCodeSend: async () => ({ decision: { allowed: true }, giveBack }),
 				issueOtp,
+				canSend: async () => true,
 				tryOtp: async () => ({ userId: 'c1' }),
 				assertStepUp: async () => undefined,
 			} as never,

@@ -67,6 +67,10 @@ const ERROR_KEYS = {
 	link: 'link_invalid',
 } as const;
 
+/** The words for a code or an email that cannot go now, when that is the reason the API gave; else the general ones. */
+const notSentKey = (error: unknown, reason: 'otp_not_sent' | 'email_not_sent'): string =>
+	refusalCode(error) === reason ? reason : ERROR_KEYS.generic;
+
 /** What a "verify your email" link did: signed in or not, or the reason it did nothing (`link_used`, …). */
 export type EmailLinkOutcome = { signedIn: boolean } | { refusal: string };
 
@@ -192,15 +196,18 @@ export const AuthStore = signalStore(
 					await firstValueFrom(gateway.ensureCsrfToken());
 				},
 
-				/** Always resolves true — the API's answer is generic by design. */
+				/**
+				 * True when the API took the request, for a registered address and an unregistered one
+				 * alike. False when no code can go to anybody, or the API could not be reached.
+				 */
 				async requestLoginOtp(identifier: string, purpose: 'login' = 'login'): Promise<boolean> {
 					patchState(store, { pending: true, error: null });
 					try {
 						await firstValueFrom(gateway.requestLoginOtp(identifier, purpose));
 						patchState(store, { pending: false });
 						return true;
-					} catch {
-						patchState(store, { pending: false, error: ERROR_KEYS.generic });
+					} catch (error) {
+						patchState(store, { pending: false, error: notSentKey(error, 'otp_not_sent') });
 						return false;
 					}
 				},
@@ -230,8 +237,8 @@ export const AuthStore = signalStore(
 						await firstValueFrom(gateway.requestPasswordReset(identifier));
 						patchState(store, { pending: false });
 						return true;
-					} catch {
-						patchState(store, { pending: false, error: ERROR_KEYS.generic });
+					} catch (error) {
+						patchState(store, { pending: false, error: notSentKey(error, 'email_not_sent') });
 						return false;
 					}
 				},

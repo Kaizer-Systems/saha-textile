@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { setCompanyYear } from '@core/accounts/company-year';
+import { refusalCode } from '@core/admin-users/refusals';
 import { AdminAuthGateway, type AdminUser } from '@core/auth/auth-gateway';
 import { forgetMailboxData } from '@core/mailboxes/mailbox.gateway';
 
@@ -252,8 +253,10 @@ export const AuthStore = signalStore(
 						await firstValueFrom(gateway.requestPasswordReset(identifier));
 						patchState(store, { pending: false });
 						return true;
-					} catch {
-						patchState(store, { pending: false, error: ERROR_KEYS.generic });
+					} catch (error) {
+						// The API's only refusal: no reset email can go to anybody now.
+						const notSent = refusalCode(error) === 'email_not_sent';
+						patchState(store, { pending: false, error: notSent ? 'email_not_sent' : ERROR_KEYS.generic });
 						return false;
 					}
 				},

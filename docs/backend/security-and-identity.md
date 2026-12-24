@@ -210,7 +210,7 @@ Signup creates no customer until both email and phone are verified. The server h
 
 A code proves a value, never a record. Checking a code marks the field as proved in one write that applies only while the field still holds the value the code was sent to, so a value changed meanwhile stays unproved. The rule is part of the port's contract (`packages/core-domain/src/ports/pending-signup.repository.ts`), so every database adapter keeps it. A provider's address follows the same rule: the identity and the address it named are written together.
 
-Each field allows five code sends, with increasing waits of 0 seconds, 30 seconds, 2 minutes, 10 minutes and 1 hour. The budget follows the field, not the value, so changing a number does not earn a new send. A send is counted by one conditional write before the code goes out, so several presses at the same moment send one code; the others answer `otp_just_sent`. The count is given back only when nothing was sent (`otp_not_sent`).
+Each field allows five code sends, with increasing waits of 0 seconds, 30 seconds, 2 minutes, 10 minutes and 1 hour. The budget follows the field, not the value, so changing a number does not earn a new send. A send is counted by one conditional write before the code goes out, so several presses at the same moment send one code; the others answer `otp_just_sent`. The count is given back when the code did not go (`otp_not_sent`).
 
 The browser's cookie is not what holds these sends to a number, because a new cookie starts a new record. Three limits stand behind the record:
 
@@ -376,7 +376,8 @@ A reload or tab close in the admin with unsaved form work, locked or not, shows 
 - Six-digit value from a secure random source, stored as an HMAC.
 - Ten-minute expiry, five attempts, one active challenge per identifier and purpose. A new code replaces the one before it in one write, so two requests at the same moment leave one code.
 - Verification is atomic, constant-time and single-use. A code is spent as the code that was checked, so a newer one sent meanwhile stays unspent.
-- Responses do not reveal whether an account exists. A sign-in code request takes from the limiter and answers; the account is looked up and the code made and sent after the answer (`AuthService.queueSignInCode`), so the request does the same work for every address. A sign-up code goes to every address alike, so its request looks no account up and may say when nothing was sent.
+- Responses do not reveal whether an account exists. A sign-in code request takes from the limiter and answers; the account is looked up and the code made and sent after the answer (`AuthService.queueSignInCode`), so the request does the same work for every address. A sign-up code goes to every address alike, so its request looks no account up and may say when the code did not go.
+- "Code sent" is never shown for a code that did not go. `AuthService.issueOtp` answers what became of the message: `sent`, `refused` (MSG91 was asked and refused it, or never answered) or `notTried` (switched off, or no template). A sign-up code or a step-up code with any outcome but `sent` answers `otp_not_sent`; the limits it took are given back only when nothing was tried. Where saying so could tell an account apart (a sign-in code, a password reset, the code for a new email or phone), the page says the message is on its way, and `AuthService.canSend` refuses before anything is looked up when the message can go to nobody.
 - Codes are never logged or returned.
 
 In local development `OTP_LOCAL_FIXED_CODE` can fix the code. It is refused in production and with any provider other than `console`.

@@ -192,8 +192,8 @@ export class SignupService {
 	 * counts the address, the caller and the shop, none of them kept in the browser.
 	 *
 	 * Everything is counted BEFORE the message leaves. Presses sent together all read the same record;
-	 * one of them claims the send and the others are told a code was just sent. What was counted is
-	 * given back only when nothing was sent. The refusals never say whether the address has an account:
+	 * one of them claims the send and the others are told a code was just sent. What was counted against
+	 * the address, the caller and the shop is given back only when nothing left. The refusals never say whether the address has an account:
 	 * a code goes to every address alike.
 	 */
 	async requestOtp(record: PendingSignup, field: PendingSignupFieldName, ip: string): Promise<PendingSignup> {
@@ -222,8 +222,11 @@ export class SignupService {
 			await nothingSent();
 			throw new SignupError('otp_send_limit_reached');
 		}
-		if (!(await this.auth.issueOtp({ identifier: value, purpose: 'register', channel }))) {
-			await budget.giveBack();
+		const outcome = await this.auth.issueOtp({ identifier: value, purpose: 'register', channel });
+		if (outcome !== 'sent') {
+			// A send the provider was asked for stays counted: it may have cost, and may even arrive. The page still says
+			// that the code did not go, and offers to send it again.
+			if (outcome === 'notTried') await budget.giveBack();
 			await nothingSent();
 			throw new SignupError('otp_not_sent');
 		}

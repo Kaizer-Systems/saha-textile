@@ -118,8 +118,9 @@ function harness(
 		},
 		issueOtp: async (input: { identifier: string; purpose: string; channel: string }) => {
 			result.sent.push(input);
-			return true;
+			return 'sent';
 		},
+		canSend: async () => true,
 		tryOtp: async ({ identifier, purpose, code }: { identifier: string; purpose: string; code: string }) => {
 			// Keyed on the destination AND the purpose, as the real store is: a code is only
 			// good for the value it was sent to.

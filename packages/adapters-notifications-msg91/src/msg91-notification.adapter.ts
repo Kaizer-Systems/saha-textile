@@ -11,12 +11,14 @@ import { COMMUNICATION_USES } from '@saha-textile/contracts';
 import {
 	isSecurityTemplate,
 	offerAllowedTo,
+	templateProviderId,
 	type CommunicationSendGate,
 	type MarketingConsentRepository,
 	type MessageOutboxRepository,
 	type NotificationKind,
 	type NotificationMessage,
 	type NotificationPort,
+	type NotificationReadiness,
 	type NotificationResult,
 	type NotificationSendCheck,
 	type NotificationStop,
@@ -64,7 +66,7 @@ export interface Msg91NotificationAdapterDeps {
  * Kill-switches / plan limits / marketing consent / outbox live here so auth/CRM
  * callers stay provider-agnostic. Authkey is constructor-only (API env).
  */
-export class Msg91NotificationAdapter implements NotificationPort, NotificationSendCheck {
+export class Msg91NotificationAdapter implements NotificationPort, NotificationSendCheck, NotificationReadiness {
 	private readonly client: Msg91HttpClient;
 	private readonly config: Msg91AdapterConfig;
 	private readonly settings: NotificationSettingsRepository;
@@ -113,6 +115,13 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		if (held) return 'suppressed_plan_limit';
 		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
 		return template && templateDisabled(template) ? 'template_disabled' : null;
+	}
+
+	/** Whether a message of this kind would reach MSG91: not stopped, and its template has an MSG91 id on the channel. */
+	async canGo(kind: NotificationKind): Promise<boolean> {
+		if (await this.stoppedNow(kind)) return false;
+		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
+		return !!template && template.channel === kind.channel && !!templateProviderId(template);
 	}
 
 	/**
@@ -224,7 +233,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 			return this.finish(outboxEntryId, 'failed', null, 'Notification template is disabled');
 		}
 
-		const providerTemplateId = resolveProviderTemplateId(template);
+		const providerTemplateId = templateProviderId(template);
 		if (!providerTemplateId) {
 			return this.finish(
 				outboxEntryId,
@@ -244,7 +253,13 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		});
 
 		if (!toolResult.ok) {
-			return this.finish(outboxEntryId, 'failed', toolResult.providerMessageId, toolResult.errorMessage);
+			const failed = await this.finish(
+				outboxEntryId,
+				'failed',
+				toolResult.providerMessageId,
+				toolResult.errorMessage,
+			);
+			return { ...failed, providerAsked: true };
 		}
 
 		return this.finish(outboxEntryId, 'sent', toolResult.providerMessageId, null, nowIso);
@@ -295,26 +310,4 @@ function templateDisabled(template: NotificationTemplate): boolean {
 
 function hashDestination(destination: string): string {
 	return createHash('sha256').update(destination).digest('hex');
-}
-
-/**
- * Email: the MSG91 email template ID stored in `emailTemplateId` (`saha_textile_email_<key>`, owner 22 Dec 2026), never worked out
- * from the key, so a template not yet registered fails as "Provider template id missing" instead of reaching MSG91.
- * SMS: the MSG91 SMS template ID in `msg91SmsTemplateId` (templates brief question f), never the DLT template ID in
- * `dltTemplateId`: MSG91 knows a template by its own ID, given when the DLT-approved template is added there.
- * WhatsApp: approved template name/id in `whatsappTemplateId`.
- */
-export function resolveProviderTemplateId(template: NotificationTemplate): string | null {
-	switch (template.channel) {
-		case 'email':
-			return template.emailTemplateId;
-		case 'sms':
-			return template.msg91SmsTemplateId;
-		case 'whatsapp':
-			return template.whatsappTemplateId;
-		default: {
-			const _exhaustive: never = template.channel;
-			return _exhaustive;
-		}
-	}
 }

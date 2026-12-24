@@ -65,6 +65,11 @@ export interface NotificationResult {
 	providerMessageId: string | null;
 	/** Outbox row recording this attempt. */
 	outboxEntryId: string;
+	/**
+	 * Set with `failed` when the provider was asked: it refused the message, or gave no answer, so the message may have
+	 * cost something and may even arrive. A `failed` without it never left this server.
+	 */
+	providerAsked?: true;
 }
 
 /**
@@ -117,6 +122,15 @@ export type NotificationStop =
 export interface NotificationSendCheck {
 	/** Null when a message of this kind would be tried now; otherwise why not. */
 	stoppedNow(kind: NotificationKind): Promise<NotificationStop | null>;
+}
+
+/**
+ * Whether a kind of message can reach the provider at all, for a page that is about to promise one (a sign-in code, a
+ * reset link): nothing stops it (`stoppedNow`) and its template has an id on the channel. It is asked before anything
+ * is looked up about the person, so the answer is the same for an address with an account and one without.
+ */
+export interface NotificationReadiness {
+	canGo(kind: NotificationKind): Promise<boolean>;
 }
 
 /**

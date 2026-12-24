@@ -172,7 +172,12 @@ describe('plan limits and usage', () => {
 			reply: async () => new Response('{"message":"low balance","request_id":"rq9"}', { status: 402 }),
 		});
 		const result = await adapter.send(message());
-		expect(result).toEqual({ status: 'failed', providerMessageId: 'rq9', outboxEntryId: 'outbox_fixed' });
+		expect(result).toEqual({
+			status: 'failed',
+			providerAsked: true,
+			providerMessageId: 'rq9',
+			outboxEntryId: 'outbox_fixed',
+		});
 		expect(updates.at(-1)).toMatchObject({ errorMessage: 'MSG91 HTTP 402: low balance', sentAt: null });
 		expect(settings.releaseUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
 	});

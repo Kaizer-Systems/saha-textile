@@ -214,14 +214,16 @@ describe('one-time codes', () => {
 	});
 
 	it.each([
-		['sent', true],
-		// The provider may have taken it before it failed.
-		['failed', true],
-		['suppressed_use_disabled', false],
-	])('says whether a message may have left: %s', async (status, left) => {
-		h.notifications.send.mockResolvedValue({ status });
+		[{ status: 'sent' }, 'sent'],
+		// The provider was asked and refused it, or never answered: it may have cost, and may still arrive.
+		[{ status: 'failed', providerAsked: true }, 'refused'],
+		// No template on the channel, so nobody was asked.
+		[{ status: 'failed' }, 'notTried'],
+		[{ status: 'suppressed_use_disabled' }, 'notTried'],
+	])('says what became of a message: %o', async (result, outcome) => {
+		h.notifications.send.mockResolvedValue(result);
 		expect(await h.service.issueOtp({ identifier: 'a@example.test', purpose: 'register', channel: 'email' })).toBe(
-			left,
+			outcome,
 		);
 	});
 

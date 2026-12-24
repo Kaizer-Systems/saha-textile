@@ -66,7 +66,7 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { LanguageStore } from '../languages/language-store';
 import { TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
-import { AuthService } from './auth.service';
+import { AuthService, codeChannelOf } from './auth.service';
 import { Principal } from './ownership';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
@@ -812,15 +812,16 @@ export class StorefrontAuthController {
 		});
 		if (!decision.allowed) throw tooManyRequests(decision, reply);
 
-		const sent = await this.auth.issueOtp({
+		const outcome = await this.auth.issueOtp({
 			identifier: destination,
 			purpose: 'step_up',
 			channel: body.channel,
 			userId: principal.userId,
 		});
 		// The person's own address, so saying that nothing could be sent tells nobody anything.
-		if (!sent) {
-			await giveBack();
+		if (outcome !== 'sent') {
+			// A send the provider was asked for stays counted: it may have cost.
+			if (outcome === 'notTried') await giveBack();
 			throw domainRefusal('otp_not_sent', 'The code could not be sent');
 		}
 		return ACCEPTED;
@@ -990,6 +991,10 @@ export class StorefrontAuthController {
 		@Req() request: FastifyRequest,
 	): Promise<GenericAcceptedResponse> {
 		const identifier = this.identifierOf(body);
+		// A code that cannot go to anybody (switched off, or no template yet) is said before anything is counted or
+		// looked up: the answer is the same for every address.
+		if (!(await this.auth.canSend('otp_login', codeChannelOf(identifier))))
+			throw domainRefusal('otp_not_sent', 'The code could not be sent');
 		// Refusal answers exactly like a real send. A 429 here would tell a caller which
 		// addresses have been asked for recently, which is the enumeration this endpoint
 		// exists to avoid.
@@ -1095,6 +1100,9 @@ export class StorefrontAuthController {
 		@Req() request: FastifyRequest,
 	): Promise<GenericAcceptedResponse> {
 		const identifier = this.identifierOf(body);
+		// Reset links that cannot go to anybody are said before the address is looked up: the same answer for every one.
+		if (!(await this.auth.canSend('password_reset', 'email')))
+			throw domainRefusal('email_not_sent', 'The email could not be sent');
 		// Refused or not, the answer is identical: this endpoint must never confirm that an
 		// address is known, and a rate-limit response would do exactly that.
 		const limit = await this.auth.consumeRateLimit('password_reset', { identifier, ip: request.ip });

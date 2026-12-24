@@ -181,6 +181,16 @@ export class WorklistPage {
 				holds: amount('holds'),
 			});
 		}
+		// The go-live check on messages names each one as Settings › Communications does.
+		if (r.kind === 'setup' && r.params['check'] === 'message_templates_missing')
+			return this.transloco.translate('wl_setup_message_templates_missing', {
+				count: r.params['count'],
+				channel: this.transloco.translate(String(r.params['channel'])),
+				messages: String(r.params['messages'])
+					.split(',')
+					.map((message) => this.transloco.translate(`comm_use_${message}`))
+					.join(', '),
+			});
 		// Brief 26 B7: a setup row names its own missing step (a day it names, in the reader's words).
 		if (r.kind === 'setup')
 			return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, {

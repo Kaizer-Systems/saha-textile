@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CodeSendOutcome } from '../src/auth/auth.service';
 import { labelFromUserAgent, shouldBackfillDeviceLabel } from '../src/auth/device-label';
 import { SignupError, SignupService } from '../src/auth/signup.service';
 
@@ -44,7 +45,7 @@ const harness = () => {
 	const auth = {
 		normalizeEmail: (value: string) => value.trim().toLowerCase(),
 		reserveCodeSend: vi.fn(async () => ({ decision: { allowed: true }, giveBack })),
-		issueOtp: vi.fn(async () => true),
+		issueOtp: vi.fn(async (): Promise<CodeSendOutcome> => 'sent'),
 		tryOtp: vi.fn(async () => ({ userId: null }) as unknown),
 	};
 	const service = new SignupService(
@@ -197,7 +198,7 @@ describe('sending a code', () => {
 		expect(h.auth.issueOtp).not.toHaveBeenCalled();
 		const back = { value: 'a@example.test', sendsBefore: 0, lastSentBefore: null };
 		expect(h.pending.returnSend).toHaveBeenLastCalledWith('ps1', 'email', back);
-		h.auth.issueOtp.mockResolvedValue(false);
+		h.auth.issueOtp.mockResolvedValue('notTried');
 		await expect(h.service.requestOtp(record(), 'email', IP)).rejects.toMatchObject({ code: 'otp_not_sent' });
 		expect(h.giveBack).toHaveBeenCalledTimes(1);
 		expect(h.pending.returnSend).toHaveBeenCalledTimes(2);

@@ -18,7 +18,7 @@ const render = (platform = 'browser', notice: string | null = null) => {
 	const store = {
 		error: signal<string | null>(null),
 		pending: signal(false),
-		requestLoginOtp: vi.fn(async () => undefined),
+		requestLoginOtp: vi.fn(async () => true),
 		loginWithPassword: vi.fn(async () => true),
 		verifyLoginOtp: vi.fn(async () => true),
 	};
@@ -138,12 +138,20 @@ describe('Login.requestCode', () => {
 		expect(store.requestLoginOtp).toHaveBeenLastCalledWith('+919111111111', 'login');
 	});
 
-	it('always advances, whether or not the account exists', async () => {
+	it('advances once the request is taken, whether or not the account exists', async () => {
 		const { login, store } = render();
 		login.form.patchValue({ email: 'a@b.co' });
 		await login.requestCode();
 		expect(store.requestLoginOtp).toHaveBeenCalledWith('a@b.co', 'login');
 		expect(login.codeSent()).toBe(true);
+	});
+
+	it('asks for no code when none can go', async () => {
+		const { login, store } = render();
+		store.requestLoginOtp.mockResolvedValueOnce(false);
+		login.form.patchValue({ email: 'a@b.co' });
+		await login.requestCode();
+		expect(login.codeSent()).toBe(false);
 	});
 });
 

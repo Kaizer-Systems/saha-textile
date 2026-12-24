@@ -8,6 +8,7 @@ import type {
 	NotificationKind,
 	NotificationMessage,
 	NotificationPort,
+	NotificationReadiness,
 	NotificationResult,
 	NotificationSendCheck,
 	NotificationStop,
@@ -25,7 +26,7 @@ import type {
  * this must never do is put them in a log file.
  */
 @Injectable()
-export class ConsoleNotificationAdapter implements NotificationPort, NotificationSendCheck {
+export class ConsoleNotificationAdapter implements NotificationPort, NotificationSendCheck, NotificationReadiness {
 	private readonly logger = new Logger('Notifications');
 
 	/** Settings › Communications; absent in tests that build the adapter bare. */
@@ -68,5 +69,10 @@ export class ConsoleNotificationAdapter implements NotificationPort, Notificatio
 		return this.gate && !(await this.gate.allows(kind.templateKey, kind.channel))
 			? 'suppressed_use_disabled'
 			: null;
+	}
+
+	/** Needs no template: nothing leaves this computer. */
+	async canGo(kind: NotificationKind): Promise<boolean> {
+		return !(await this.stoppedNow(kind));
 	}
 }

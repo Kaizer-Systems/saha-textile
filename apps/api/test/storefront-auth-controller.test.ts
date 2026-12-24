@@ -7,6 +7,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cookieNames } from '../src/common/cookies';
+import type { CodeSendOutcome } from '../src/auth/auth.service';
 import { OAuthIdentityConflictError, OAuthStateInvalidError } from '../src/auth/oauth.service';
 import { SignupError } from '../src/auth/signup.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
@@ -54,7 +55,8 @@ const harness = () => {
 		reserveCodeSend: vi.fn(async () => ({ decision: { allowed: true } as unknown, giveBack })),
 		queueSignInCode: vi.fn(),
 		queuePasswordReset: vi.fn(),
-		issueOtp: vi.fn(async () => true),
+		issueOtp: vi.fn(async (): Promise<CodeSendOutcome> => 'sent'),
+		canSend: vi.fn(async () => true),
 		tryOtp: vi.fn(async () => ({ userId: 'cus_1' }) as unknown),
 		assertStepUp: vi.fn(async () => {}),
 		findCustomerByIdentifier: vi.fn(async () => activeUser as unknown),
@@ -584,7 +586,7 @@ describe('sign-in methods', () => {
 	});
 
 	it('says when a step-up code could not be sent, and gives its budget back', async () => {
-		h.auth.issueOtp.mockResolvedValue(false);
+		h.auth.issueOtp.mockResolvedValue('notTried');
 		expect(
 			await code(
 				h.controller.requestStepUp({ channel: 'email' } as never, principal, reply() as never, request()),

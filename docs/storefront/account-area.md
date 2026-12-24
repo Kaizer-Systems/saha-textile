@@ -129,12 +129,12 @@ A link that did nothing lands on Home with the reason: "This link has already be
 
 **Remember me** applies to both proofs. The API turns it into a dated cookie with the long idle time, or a session cookie with a short one.
 
-| Proof         | Steps                                                                                                                                                                                                                               | A refusal reads                                               |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Password      | Identifier and password, then **Log In** (`POST /auth/storefront/login/password`).                                                                                                                                                  | "We could not sign you in. Check your details and try again." |
-| One-time code | **Send** asks for a code (`…/login/email-otp/request`) and always moves on to the code box with "If that email or phone is registered, we have sent a code to it." **Validate** checks the six digits (`…/login/email-otp/verify`). | "That code is not valid or has expired."                      |
+| Proof         | Steps                                                                                                                                                                                                                                                                          | A refusal reads                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Password      | Identifier and password, then **Log In** (`POST /auth/storefront/login/password`).                                                                                                                                                                                             | "We could not sign you in. Check your details and try again." |
+| One-time code | **Send** asks for a code (`…/login/email-otp/request`) and moves on to the code box with "If that email or phone is registered, a code is on its way to it. If none comes in a few minutes, ask for another." **Validate** checks the six digits (`…/login/email-otp/verify`). | "That code is not valid or has expired."                      |
 
-Every failed password sign-in gets the same sentence, whatever the cause, and a code request answers the same for a known and an unknown identifier. The resend wait on this page follows the fixed schedule, because a wait computed from a real challenge would exist only for accounts that exist.
+Every failed password sign-in gets the same sentence, whatever the cause, and a code request answers the same for a known and an unknown identifier. While no sign-in code can go to anybody on that channel (it is switched off, or its template has no MSG91 ID), the request is refused for every identifier alike (`otp_not_sent`) and the page says so instead of opening the code box. The resend wait on this page follows the fixed schedule, because a wait computed from a real challenge would exist only for accounts that exist.
 
 After a sign-in the shopper returns to the route a guard interrupted, else to `/account/dashboard`. When a leaked key has made the shop sign everyone out, the page says so above the form to each browser whose session was one of them, for 30 days: "For your security, we signed everyone out on …. Please log in again." (`GET /auth/storefront/session-notice`).
 
@@ -143,7 +143,7 @@ After a sign-in the shopper returns to the route a guard interrupted, else to `/
 ## Password recovery
 
 1. `/auth/forgot-password` takes an **Email** or a **Phone** number. The identifier only finds the account: the reset link always goes to the email address on that account.
-2. The page answers "If the details are correct, we have sent you an email." for every identifier, and offers **Sign in with a one-time code instead** for someone who has their phone but not their inbox.
+2. The page answers "If the details are correct, an email is on its way to you." for every identifier. While no reset email can go to anybody it says, for every identifier alike, that the email could not be sent (`email_not_sent`). It offers **Sign in with a one-time code instead** for someone who has their phone but not their inbox.
 3. The link opens `/auth/update-password?token=…`: **New password** (at least 12 characters) and **Confirm password**.
 4. A successful reset signs out every session of the account and returns the shopper to `/auth/login`. An expired, used or unknown link reads "That reset link is not valid or has expired."
 

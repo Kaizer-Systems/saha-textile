@@ -58,6 +58,7 @@ import { SignInAuditService, type SignInEvent } from './sign-in-audit';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
 import { AuthService } from './auth.service';
+import { domainRefusal } from './domain-refusal';
 import { Principal } from './ownership';
 import { tooManyRequests } from './rate-limit-response';
 import { RotatesSession } from './refresh-reuse.guard';
@@ -479,6 +480,9 @@ export class AdminAuthController {
 		@Req() request: FastifyRequest,
 	): Promise<GenericAcceptedResponse> {
 		const identifier = body.identifier.trim().toLowerCase();
+		// Reset links that cannot go to anybody are said before the name is looked up: the same answer for every one.
+		if (!(await this.auth.canSend('password_reset', 'email')))
+			throw domainRefusal('email_not_sent', 'The email could not be sent');
 		// Limited by identifier AND source address: one throttles targeting a single
 		// administrator, the other throttles sweeping many. Exceeding either still returns
 		// the same accepted body, so probing the limiter reveals nothing either.

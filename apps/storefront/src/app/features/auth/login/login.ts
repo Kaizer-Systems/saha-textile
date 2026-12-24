@@ -213,15 +213,16 @@ export class Login {
 		this.form.controls['code'].reset('');
 	}
 
-	/** Sends a one-time code, then always advances. */
+	/** Asks for a one-time code, then opens the code box when the server took the request. */
 	async requestCode(): Promise<void> {
 		this.identifierControl.markAsTouched();
 		if (this.identifierControl.invalid || this.pending()) return;
 
-		await this.authStore.requestLoginOtp(this.identifier(), 'login');
-		// Advance unconditionally. The API accepts the request identically for a registered and
-		// an unregistered identifier, so stopping here for unknown ones would disclose which is
-		// which; somebody who is not registered simply never receives a code.
+		// The API accepts the request identically for a registered and an unregistered identifier, so
+		// advancing says nothing about which it is; somebody who is not registered simply never
+		// receives a code. It refuses, for every identifier alike, only when no code can go now: then
+		// the page says that and stays, instead of asking for a code that will not come.
+		if (!(await this.authStore.requestLoginOtp(this.identifier(), 'login'))) return;
 		this.codeSent.set(true);
 		// No server timestamp on purpose — see `ResendCountdown` for why this path cannot have one.
 		this.resend.start();

@@ -30,6 +30,7 @@ import type {
 	CustomerRepository,
 	EmailVerificationTokenRepository,
 	NotificationPort,
+	NotificationReadiness,
 	OtpChallengeRepository,
 	PasswordResetTokenRepository,
 } from '@saha-textile/core-domain';
@@ -95,6 +96,16 @@ export interface CodeSendReservation {
 	giveBack: () => Promise<void>;
 }
 
+/**
+ * What became of a code. `sent`: the provider took it. `refused`: the provider was asked and refused it, or gave no
+ * answer, so it may have cost something and may even arrive. `notTried`: it never left (switched off, no template), so
+ * nothing was spent.
+ */
+export type CodeSendOutcome = 'sent' | 'refused' | 'notTried';
+
+/** The channel a code to a typed address or number goes by: what the person typed, never another one on the account. */
+export const codeChannelOf = (identifier: string): OtpChannel => (identifier.includes('@') ? 'email' : 'sms');
+
 @Injectable()
 export class AuthService {
 	private readonly logger = new Logger(AuthService.name);
@@ -110,7 +121,8 @@ export class AuthService {
 		@Inject(PASSWORD_RESET_TOKEN_REPOSITORY) private readonly resets: PasswordResetTokenRepository,
 		@Inject(EMAIL_VERIFICATION_TOKEN_REPOSITORY) private readonly verifications: EmailVerificationTokenRepository,
 		@Inject(AUTH_RATE_LIMIT_REPOSITORY) private readonly rateLimits: AuthRateLimitRepository,
-		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
+		@Inject(NOTIFICATION_PORT)
+		private readonly notifications: NotificationPort & Partial<NotificationReadiness>,
 		/** Refused proofs of a signed-in shopper (optional for setups that keep no audit log). */
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
@@ -356,15 +368,14 @@ export class AuthService {
 	 * Owner lock: WE generate, store and verify the code — no provider OTP widget. The
 	 * code is CSPRNG, persisted only as an HMAC, and never logged or returned in a body.
 	 *
-	 * Answers whether a message left, or may have: a provider's failure is uncertain and counts as sent. False only
-	 * when the channel or this message is switched off, so nothing was sent and nothing was spent.
+	 * Answers what became of the message (`CodeSendOutcome`), so nobody is told a code was sent when it was not.
 	 */
 	async issueOtp(input: {
 		identifier: string;
 		purpose: OtpPurpose;
 		channel: OtpChannel;
 		userId?: string | null;
-	}): Promise<boolean> {
+	}): Promise<CodeSendOutcome> {
 		// The fixed code exists only in local development, and config refuses to boot with it
 		// anywhere a real provider could deliver it.
 		const code = this.config.otp.localFixedCode ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -389,14 +400,25 @@ export class AuthService {
 			blockedAt: null,
 		});
 
-		const { status } = await this.notifications.send({
+		const { status, providerAsked } = await this.notifications.send({
 			channel: input.channel,
 			category: 'transactional',
 			templateKey: `otp_${input.purpose}`,
 			destination: input.identifier,
 			variables: { code },
 		});
-		return !status.startsWith('suppressed_');
+		if (status !== 'failed' && !status.startsWith('suppressed_')) return 'sent';
+		return providerAsked ? 'refused' : 'notTried';
+	}
+
+	/**
+	 * Whether a security message can go at all: its channel and the message are on, and its template has an id. Asked by
+	 * a page that is about to promise a code or a link, before anything is looked up, so the answer is the same for an
+	 * address with an account and one without.
+	 */
+	async canSend(templateKey: string, channel: OtpChannel): Promise<boolean> {
+		const kind = { channel, category: 'transactional', templateKey } as const;
+		return (await this.notifications.canGo?.(kind)) ?? true;
 	}
 
 	/**
@@ -465,7 +487,7 @@ export class AuthService {
 			await this.issueOtp({
 				identifier,
 				purpose: 'login',
-				channel: identifier.includes('@') ? 'email' : 'sms',
+				channel: codeChannelOf(identifier),
 				userId: user.id,
 			});
 		});

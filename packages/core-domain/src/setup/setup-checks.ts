@@ -1,9 +1,11 @@
+import type { MessagesNotReady } from '../communications/message-readiness';
+
 /**
  * Brief 26 B7, B8: the setup steps still to finish, whichever order things were set up in. Each is one row on the
  * worklist's "Setup to finish" tab for administrators, naming what is missing; the facts are read where they are kept.
  * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them, so
- * is the day the books start, until a person has set or confirmed it, and so is the Tax invoices switch left off by a
- * shop that has its GST registration.
+ * is the day the books start, until a person has set or confirmed it, so is the Tax invoices switch left off by a
+ * shop that has its GST registration, and so is every message with no approved template or provider id on a channel.
  */
 
 export type SetupCheck =
@@ -15,6 +17,7 @@ export type SetupCheck =
 	| 'gateway_bank_missing'
 	| 'payment_method_bank_missing'
 	| 'messages_not_set_up'
+	| 'message_templates_missing'
 	| 'pf_numbers_missing'
 	| 'esi_numbers_missing'
 	| 'opening_numbers_not_confirmed'
@@ -50,6 +53,11 @@ export interface SetupFacts {
 	paymentMethodsNeedingBank?: readonly { id: string; name: string }[];
 	/** Messages really go out (MSG91 set up), not only to the server's log. */
 	messages: boolean;
+	/**
+	 * Go-live (L-02): the messages with no approved template, or no provider id, by channel (`messagesNotReady`). They
+	 * are recorded as failed and reach nobody. Left out: not asked here.
+	 */
+	messagesNotReady?: readonly MessagesNotReady[];
 	/** People the latest payroll run took PF or ESI from, with no UAN or ESI number on their record. */
 	pfMissing: number;
 	esiMissing: number;
@@ -120,6 +128,14 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 	for (const row of facts.paymentMethodsNeedingBank ?? [])
 		items.push({ check: 'payment_method_bank_missing', key: row.id, params: { name: row.name }, recordId: row.id });
 	if (!facts.messages) items.push({ check: 'messages_not_set_up', key: 'msg91', params: {}, recordId: null });
+	for (const { channel, messages } of facts.messagesNotReady ?? [])
+		items.push({
+			check: 'message_templates_missing',
+			key: channel,
+			// The names are put in the reader's language on the page.
+			params: { channel, count: messages.length, messages: messages.join(',') },
+			recordId: null,
+		});
 	if (facts.pfMissing)
 		items.push({ check: 'pf_numbers_missing', key: 'uan', params: { count: facts.pfMissing }, recordId: null });
 	if (facts.esiMissing)

@@ -8039,6 +8039,7 @@
 	"ord_hist_refund_unconfirmed": "{{via}} দিয়ে {{amount}} ফেরত এখনও নিশ্চিত হয়নি",
 	"ord_hist_after_not_paid_cancel": "পেমেন্ট না হওয়ায় বাতিলের পরে টাকা এসেছে; সব পিস তখনও বিক্রি হয়নি, তাই অর্ডার এগিয়েছে",
 	"ord_hist_payment_recorded": "পেমেন্ট লেখা হয়েছে: {{amount}} · {{method}}",
+	"ord_hist_nothing_due": "কিছু দিতে হবে না: ছাড়েই পুরো অর্ডারের দাম মিটে গেছে",
 	"ord_hist_proof": "প্রমাণ: “{{proof}}”",
 	"ord_hist_comment": "মন্তব্য: “{{comment}}”",
 	"ord_by_shop": "শপ",

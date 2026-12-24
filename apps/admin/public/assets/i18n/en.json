@@ -8039,6 +8039,7 @@
 	"ord_hist_refund_unconfirmed": "Refund of {{amount}} through {{via}} not confirmed yet",
 	"ord_hist_after_not_paid_cancel": "paid after it was cancelled as not paid; every piece was still free, so the order went ahead",
 	"ord_hist_payment_recorded": "Payment recorded: {{amount}} · {{method}}",
+	"ord_hist_nothing_due": "Nothing to pay: the discounts cover the whole order",
 	"ord_hist_proof": "proof: “{{proof}}”",
 	"ord_hist_comment": "Comment: “{{comment}}”",
 	"ord_by_shop": "Shop",

@@ -644,6 +644,9 @@ export class Details {
 		} else if (entry.kind === 'comment') {
 			text = t('ord_hist_comment', { comment: entry.comment ?? '' });
 			comment = null;
+		} else if (entry.kind === 'payment' && detail['nothingDue'] === true) {
+			// Placed with no payment step: the order's discounts took its whole price, so nothing was paid.
+			text = t('ord_hist_nothing_due');
 		} else if (entry.kind === 'payment' && str('refund') && str('gateway') && num('amountINR') !== null) {
 			// A payment that went back in full (OD1): refunded, or still waiting for the gateway to confirm it.
 			const words = { amount: rupees(num('amountINR')), via: t(`ord_req_gateway_${str('gateway')}`) };

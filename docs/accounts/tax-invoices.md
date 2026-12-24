@@ -103,13 +103,17 @@ GSTIN's State is refused (`invoice_problem:composition_inter_state`). See [GST r
 
 Shop prices include GST. For each line the taxable value is taken out of what the buyer paid at the line's rate: taxable = total ÷ (1 + rate), worked in paise.
 
+A line's HSN is the one it carries, else its variant's own, else its product's, else the product's main category's, as they stand when the invoice is made. A product taken off the shop since the order is still read.
+
 The rate comes from the `RS-HSN-RATES` rule set the company has installed: the entry in force on the day of supply for the line's HSN (its longest matching prefix) and its price per piece, or per metre for fabric, tax included (core `hsnRateOn`). No rate, band or date is kept in code; a change in law is a new dated entry. The starter set holds:
 
 | HSN chapter                           | Rate                                                                                             |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | 50–60 (fabrics, sarees)               | 5%                                                                                               |
 | 61–63 (garments and made-up textiles) | 5% up to ₹1,000 a piece, 12% above, to 21 Sep 2025; 5% up to ₹2,500, 18% above, from 22 Sep 2025 |
-| Anything else, or no HSN              | No rate: the invoice is refused (`invoice_problem:hsn_rate_missing`)                             |
+| Anything else                         | No rate: the invoice is refused (`invoice_problem:hsn_rate_missing`)                             |
+
+Go Live and a live product's save refuse a code with no rate, so an invoice meets one only when a rate ended after the product went live ([HSN and GST](../admin/products.md#hsn-and-gst)).
 
 Branch invoices between GSTINs, the input tax a loss or a short transfer takes back (for a cost layer that kept no rate), our product's rate on a supplier's bill, and the bundle check that a piece's share of the set price falls under another rate read the same rule set by their own dates.
 
@@ -149,7 +153,7 @@ When a line can't be invoiced, Shipped or Generate is refused with `invoice_prob
 
 | Problem               | Meaning                                                    |
 | --------------------- | ---------------------------------------------------------- |
-| `hsn_missing`         | The product has no HSN code                                |
+| `hsn_missing`         | No HSN code on the variant, its product or its category    |
 | `hsn_rate_missing`    | No rate is known for the HSN code                          |
 | `no_location`         | The order has no location to ship from                     |
 | `no_gst_registration` | The location has no GST registration and the shop has none |

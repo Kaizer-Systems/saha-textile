@@ -64,6 +64,9 @@ interface Options {
 	byGstin?: unknown;
 	shop?: unknown;
 	product?: unknown;
+	/** The sold variant's own HSN, and its product's main category's. */
+	variantHsn?: string;
+	categoryHsn?: string;
 	listed?: unknown[];
 	voucher?: unknown;
 	chart?: unknown;
@@ -94,8 +97,10 @@ function setup(options: Options = {}) {
 			get: async () => ('shop' in options ? options.shop : { tradeName: 'K.R. Marketing', gstin: REG.gstin }),
 		} as never,
 		{
-			findById: async () => {
+			findById: async (_id: string, audience?: string) => {
 				if (options.product === 'throws') throw new Error('gone');
+				// Only an admin read finds a product that is off sale.
+				if (audience !== 'admin') return null;
 				return options.product ?? { hsnCode: null };
 			},
 		} as never,
@@ -111,6 +116,13 @@ function setup(options: Options = {}) {
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
 		{ advanceHeldINR: async () => 0 } as never,
 		hsnRateTemplates,
+		undefined,
+		undefined,
+		undefined,
+		{
+			findById: async () => (options.variantHsn ? { taxProfile: { hsnCode: options.variantHsn } } : null),
+		} as never,
+		{ findById: async () => (options.categoryHsn ? { hsnCode: options.categoryHsn } : null) } as never,
 	);
 	const ship = (order: Order, shipmentId = 'shp_1', lineIds = ['a']) =>
 		service.issueAtDispatch(
@@ -309,6 +321,34 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 		expect(await service.issueBeforeDispatch(orderOf(), null)).toBeNull();
 		expect((await service.currentFor('ord_1'))?.shipmentId).toBe('shp_1');
 		expect(await setup().service.currentFor('ord_1')).toBeNull();
+	});
+});
+
+describe('the HSN a line is invoiced under, and so its GST rate', () => {
+	// A garment above the 5% band is 18%, a saree 5%: the wrong code would charge the wrong tax.
+	const invoiced = async (options: Options, line: Line = {}) => {
+		const order = orderOf({ lines: [saree({ tax: undefined, variationId: 'var_1', ...line })] });
+		const [row] = (await setup(options).ship(order))?.lines ?? [];
+		return [row?.hsn, row?.ratePercent];
+	};
+
+	it('is its variant’s own, else its product’s, else its main category’s, whatever the product’s status now', async () => {
+		const product = { hsnCode: '5007', categoryIds: ['cat_1'], status: 'disabled' };
+		const follows = { ...product, hsnCode: null };
+		expect(await invoiced({ product, variantHsn: '6204', categoryHsn: '5208' })).toEqual(['6204', 18]);
+		expect(await invoiced({ product, categoryHsn: '6204' })).toEqual(['5007', 5]);
+		expect(await invoiced({ product: follows, categoryHsn: '6204' })).toEqual(['6204', 18]);
+		// A line with its own copy keeps it; a line of no variant goes by the product.
+		const copy = { hsn: '5208', ratePercent: null, taxableINR: null, taxINR: null };
+		expect(await invoiced({ product, variantHsn: '6204' }, { tax: copy })).toEqual(['5208', 5]);
+		expect(await invoiced({ product, variantHsn: '6204' }, { variationId: null })).toEqual(['5007', 5]);
+	});
+
+	it('is refused when none of them has one', async () => {
+		await expect(invoiced({ product: { hsnCode: null, categoryIds: ['cat_1'] } })).rejects.toThrow(
+			'invoice_problem:hsn_missing:ST-KAT-0901',
+		);
+		await expect(invoiced({ product: { hsnCode: null, categoryIds: [] } })).rejects.toThrow('hsn_missing');
 	});
 });
 

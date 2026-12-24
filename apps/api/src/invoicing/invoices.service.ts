@@ -11,9 +11,11 @@ import {
 import {
 	type GstRegistration,
 	type InvoiceCheck,
+	mainCategoryId,
 	type Order,
 	type OrderLine,
 	type OrderTaxInvoice,
+	type Product,
 	TaxInvoice,
 	type TaxInvoiceAccounting,
 } from '@saha-textile/contracts';
@@ -22,6 +24,7 @@ import {
 	invoicedPieces,
 	buildInvoiceLines,
 	type BusinessRepository,
+	type CategoryRepository,
 	type CompanyRepository,
 	decideInvoiceAddress,
 	defaultStockLocation,
@@ -29,6 +32,7 @@ import {
 	exportOn,
 	gstStateCodeOf,
 	gstStateName,
+	hsnSoldUnder,
 	type InvoiceLineInput,
 	invoiceDueOn,
 	isExport,
@@ -37,6 +41,7 @@ import {
 	termsOn,
 	type LocationRepository,
 	type ProductRepository,
+	type ProductVariantRepository,
 	type ShippingRuleRepository,
 	type ShopDetailsRepository,
 	type TaxInvoiceRepository,
@@ -49,9 +54,11 @@ import {
 
 import {
 	BUSINESS_REPOSITORY,
+	CATEGORY_REPOSITORY,
 	COMPANY_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	PRODUCT_VARIANT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
@@ -145,6 +152,11 @@ export class InvoicesService {
 		@Optional()
 		@Inject(BUSINESS_REPOSITORY)
 		private readonly businesses: Pick<BusinessRepository, 'findById'> | null = null,
+		/** A variant's own HSN and the main category's, for a line sold under one of them; last. Not optional where wired. */
+		@Inject(PRODUCT_VARIANT_REPOSITORY)
+		private readonly variants: Pick<ProductVariantRepository, 'findById'> | null = null,
+		@Inject(CATEGORY_REPOSITORY)
+		private readonly categories: Pick<CategoryRepository, 'findById'> | null = null,
 	) {
 		this.gst = new GstLocations(locations, shop, company);
 	}
@@ -424,13 +436,18 @@ export class InvoicesService {
 		return !!registration && termsOn(registration, day)?.kind === 'composition';
 	}
 
-	/** An invoice's line inputs: the HSN snapshot on the line, else the product's own. */
+	/**
+	 * An invoice's line inputs. The HSN is the line's own copy when it has one, else the one the piece is sold under now
+	 * (`hsnSoldUnder`: its variant's, its product's, its main category's), so a code put right after the sale is the one
+	 * the invoice prints. The product is read whatever its status: a piece taken off sale after it sold is still invoiced.
+	 * The reads run one after the other, because an invoice is made inside a transaction.
+	 */
 	private async inputsOf(lines: readonly OrderLine[]): Promise<InvoiceLineInput[]> {
 		const inputs: InvoiceLineInput[] = [];
 		for (const line of lines) {
 			// The product says whether it is sold by the metre (its quantities kept in tenths) and gives the HSN a line lacks.
-			const product = await this.products.findById(line.productId).catch(() => null);
-			const hsn = line.tax?.hsn || product?.hsnCode || null;
+			const product = await this.products.findById(line.productId, 'admin').catch(() => null);
+			const hsn = line.tax?.hsn || (await this.hsnNow(line, product));
 			inputs.push({
 				lineId: line.lineId as string,
 				sku: line.sku,
@@ -444,6 +461,14 @@ export class InvoicesService {
 			});
 		}
 		return inputs;
+	}
+
+	/** The HSN a line's piece is sold under now. The category is read only when neither the variant nor the product has one. */
+	private async hsnNow(line: OrderLine, product: Product | null): Promise<string | null> {
+		const variant = line.variationId ? await this.variants?.findById(line.variationId, 'admin') : null;
+		const own = hsnSoldUnder(variant?.taxProfile?.hsnCode, product?.hsnCode, null);
+		const main = own ? null : mainCategoryId(product?.categoryIds ?? []);
+		return own ?? ((main && (await this.categories?.findById(main))?.hsnCode) || null);
 	}
 
 	/** The order's invoice waiting for its parcel or, failing that, its latest one (e-documents cite it). */

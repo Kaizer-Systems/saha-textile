@@ -397,7 +397,7 @@ One route serves every status step, so it checks the permission the chosen step 
 | `invoice_problem:invoice_address_needed`                                      | 400    | The order has no address in India for the invoice.                                   |
 | `invoice_problem:no_location`                                                 | 400    | The order has no place to go from.                                                   |
 | `invoice_problem:no_gst_registration`                                         | 400    | The place has no GST registration.                                                   |
-| `invoice_problem:hsn_missing:<sku>`, `invoice_problem:hsn_rate_missing:<sku>` | 400    | The item has no HSN code, or no GST rate is in force for its code on the day.        |
+| `invoice_problem:hsn_missing:<sku>`, `invoice_problem:hsn_rate_missing:<sku>` | 400    | No HSN on the variant, product or category, or no GST rate for its code on the day.  |
 | `invoice_problem:composition_inter_state`                                     | 400    | The place is under the composition scheme and the buyer is in another State.         |
 | `invoice_problem:line_already_invoiced`                                       | 409    | The line is already on a tax invoice of this order.                                  |
 | `cost_layers_missing`                                                         | 409    | An item has stock with no recorded cost. `params.sku` names it.                      |

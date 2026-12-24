@@ -1,5 +1,6 @@
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
 
+import { freshBrowser, secondAdmin, signInSecondAdmin } from './second-admin';
 import { API_URL, SHOP } from './support';
 
 /**
@@ -148,6 +149,28 @@ test.describe('Share link page', () => {
 		await expect(box(visitor)).toHaveAttribute('data-view', 'staff');
 		await expect(box(visitor)).toContainText('This link is for Saha Textile staff');
 		await stranger.close();
+	});
+
+	test('S5: an admins-only link stays shut while the admin is on the lock screen, and opens once unlocked', async ({
+		page,
+		browser,
+	}) => {
+		const made = await link(page.request, zip, { expiry: '1h', who: 'admins' });
+		// A colleague of their own: the lock is on their session, never on the one the suite shares.
+		const admin = await secondAdmin();
+		const context = await freshBrowser(browser);
+		const api = await signInSecondAdmin(context, admin);
+		await api.ok('POST', '/auth/admin/lock');
+		const colleague = await context.newPage();
+		await colleague.goto(`${SHOP}/en/s/${made.code}`);
+		await expect(box(colleague)).toHaveAttribute('data-view', 'staff');
+		await expect(box(colleague)).toContainText('This link is for Saha Textile staff');
+
+		await api.ok('POST', '/auth/admin/resume', { password: admin.password });
+		const download = colleague.waitForEvent('download');
+		await colleague.goto(`${SHOP}/en/s/${made.code}`, { waitUntil: 'commit' });
+		expect((await download).suggestedFilename()).toBe(zip.name);
+		await context.close();
 	});
 
 	test('S6: stopped and unknown links show the not-found page, saying the link has ended', async ({ page }) => {

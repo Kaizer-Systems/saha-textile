@@ -10,7 +10,14 @@ const RACES = /\.race\.spec\.ts$/;
  * The admin specs that take an order through its tax invoice, and the one that switches Tax invoices off for the whole
  * shop: they run in their own project (`admin-tax-invoices`).
  */
-const TAX_INVOICES = /(orders|split-shipments|tax-invoices-off)\.admin\.spec\.ts$/;
+const TAX_INVOICES =
+	/[\\/](orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
+
+/**
+ * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
+ * `pnpm e2e:stack`, which names it in E2E_GATEWAY_SIMULATOR_URL.
+ */
+const NEEDS_GATEWAY = process.env['E2E_GATEWAY_SIMULATOR_URL'] ? [] : [/pay-at-gateway\.admin\.spec\.ts/];
 
 /**
  * End-to-end tests against a running shop. Start the API and the storefront first, or point
@@ -53,7 +60,7 @@ export default defineConfig({
 		{
 			name: 'admin',
 			testMatch: /admin\.spec\.ts/,
-			testIgnore: [/dark-mode\.admin\.spec\.ts/, /shop-details\.admin\.spec\.ts/, TAX_INVOICES],
+			testIgnore: [/dark-mode\.admin\.spec\.ts/, /shop-details\.admin\.spec\.ts/, TAX_INVOICES, ...NEEDS_GATEWAY],
 			dependencies: ['admin-setup'],
 			use: {
 				...devices['Desktop Chrome'],

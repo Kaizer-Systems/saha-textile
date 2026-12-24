@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { withDatabase } from './database';
 import { API_URL, buyBoxReady, expect, signInWithCode, test } from './support';
 
 /**
@@ -190,5 +191,51 @@ test.describe('Shop checkout', { tag: '@desktop-only' }, () => {
 		await expect(page).toHaveURL(/\/en\/checkout\/?(\?.*)?$/);
 		await expect(page.locator('.text-danger', { hasText: 'The payment didn’t go through' })).toBeVisible();
 		await expect(page.locator('.modal.theme-modal .modal-title')).toHaveCount(0);
+	});
+
+	test('a saved address that no longer fits its State says so, and prices the order once it is corrected', async ({
+		page,
+	}) => {
+		const shopper = { email: 'ira.sharma.038@example.com' };
+		const saved = await withDatabase((db) => db.collection('customers').findOne(shopper));
+		type Saved = { postalCode: string; fullName: string; line1: string; mobile: { number: string } };
+		const [address] = saved?.['addresses'] as [Saved];
+		const pin = address.postalCode;
+		const setPin = (postalCode: string) =>
+			withDatabase((db) =>
+				db.collection('customers').updateOne(shopper, { $set: { 'addresses.0.postalCode': postalCode } }),
+			);
+		await signIn(page, shopper.email);
+		await addToBag(page);
+		// Saved before the country rules: Chennai, with a PIN code of Mumbai's.
+		await setPin('400001');
+		try {
+			await page.goto('/en/checkout');
+			await expect(
+				page.locator('.text-danger', { hasText: 'This saved address needs a correction before we can use it' }),
+			).toBeVisible();
+			await expect(page.locator('.summary-total')).toHaveCount(0);
+			await expect(page.locator('button.proceed-btn')).toHaveCount(0);
+
+			// Corrected where the words send the shopper: My Addresses.
+			await page.goto('/en/account/addresses');
+			await page.waitForLoadState('networkidle');
+			await page.locator('.address-box').getByRole('button', { name: 'Edit' }).click();
+			// The form opens filled from the saved address: only the PIN code needs typing.
+			await expect(page.locator('#shop_address_name')).toHaveValue(address.fullName);
+			await expect(page.locator('#shop_address_line1')).toHaveValue(address.line1);
+			await expect(page.locator('#shop_address_mobile')).toHaveValue(address.mobile.number);
+			await expect(page.locator('#shop_address_postal')).toHaveValue('400001');
+			await page.locator('#shop_address_postal').fill(pin);
+			await expect(page.locator('#shop_address_city')).toHaveValue(/Chennai/i);
+			await page.getByRole('button', { name: 'Save address' }).click();
+			await expect(page.locator('app-shop-address-popup')).toHaveCount(0);
+
+			await page.goto('/en/checkout');
+			await expect(page.locator('.summary-total')).toContainText(/₹[\d,]+/);
+			await expect(page.locator('button.proceed-btn')).toHaveText(/Pay ₹[\d,]+/);
+		} finally {
+			await setPin(pin);
+		}
 	});
 });

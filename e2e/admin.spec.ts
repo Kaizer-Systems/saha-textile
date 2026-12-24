@@ -226,6 +226,45 @@ test.describe('Product builder', () => {
 		const bengali = await request.get(`${SHOP}/bn/product/${String((await stored())?.['slug'])}`);
 		expect(await bengali.text()).toContain('Saree de test');
 	});
+
+	test('a new product keeps everything typed before its first save', async ({ page }) => {
+		const typed = `E2E-TYPED-${Date.now()}`;
+		const category = await withDatabase((db) => db.collection('categories').findOne({ slug: 'pure-silk-sarees' }));
+		await open(page, '/product/create');
+		await page.locator('#name').fill('Typed Before Saving Saree');
+		await tab(page, 'Inventory').click();
+		await page.locator('#sku').fill(typed);
+		await page.locator('#price').fill('5200');
+		await page.locator('#weight').fill('650');
+		await tab(page, 'Setup').click();
+		const categories = page
+			.locator('app-form-fields', { hasText: 'The first category is the main one' })
+			.locator('app-advanced-dropdown');
+		await categories.locator('.category-breadcrumb-select').click();
+		// The search finds the top category that holds it (two are called Sarees); its arrow opens the ones inside.
+		await categories.locator('.search-input').fill('Pure Silk Sarees');
+		const listed = (label: RegExp) => categories.locator('app-dropdown-list li', { hasText: label });
+		await listed(/^\s*Sarees\s*Select/)
+			.locator('.right-arrow')
+			.click();
+		await listed(/^\s*Pure Silk Sarees/)
+			.locator('.select-btn')
+			.click();
+		await expect(categories.locator('.breadcrumb-pills')).toContainText('Pure Silk Sarees');
+		await page.locator('#hsn_code').fill('50072010');
+		await tab(page, 'SEO').click();
+		await page.locator('#meta_title').fill('A saree typed before it was saved');
+		await page.getByRole('button', { name: /save product/i }).click();
+		await expect(page).toHaveURL(/\/product$/);
+		const product = await withDatabase((db) => db.collection('products').findOne({ sku: typed }));
+		expect(product).toMatchObject({
+			title: { en: 'Typed Before Saving Saree' },
+			categoryIds: [String(category?._id)],
+			hsnCode: '50072010',
+			shippingDefaults: { weightGrams: 650 },
+			seo: { title: { en: 'A saree typed before it was saved' } },
+		});
+	});
 });
 
 test.describe('Categories and attributes', () => {
@@ -468,8 +507,15 @@ test.describe('What admin makes reaches the shop', () => {
 				.collection('mediaAssets')
 				.updateOne({ _id: photo?._id }, { $pull: { versions: { id: 'category_3x4.as_is' } } } as never),
 		);
-		await page.locator('#category_btn button, button#category_btn').first().click();
-		await expect.poll(() => withDatabase((db) => db.collection('categories').countDocuments({ slug }))).toBe(1);
+		// The save's own answer, not the row in the database: the row is there before the shop's menu has heard of it.
+		const [saved] = await Promise.all([
+			page.waitForResponse(
+				(response) =>
+					response.url().endsWith('/admin/catalog/categories') && response.request().method() === 'POST',
+			),
+			page.locator('#category_btn button, button#category_btn').first().click(),
+		]);
+		expect(saved.status(), await saved.text()).toBeLessThan(300);
 		try {
 			const row = await withDatabase((db) => db.collection('categories').findOne({ slug }));
 			expect(row?.['media']?.bannerImage).toEqual(expect.any(String));

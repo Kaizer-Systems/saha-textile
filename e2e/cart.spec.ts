@@ -142,6 +142,40 @@ test.describe.serial('Cart across a sign-in', { tag: '@desktop-only' }, () => {
 		expect(held).toMatchObject({ guestToken: null, lines: [{ quantity: 1 }] });
 	});
 
+	test('an add after the short sign-in cookie lapses goes to the shopper’s own cart, not to a guest’s', async ({
+		page,
+		context,
+	}) => {
+		await page.goto('/en/auth/login');
+		await signInWithCode(page, SHOPPER);
+		await page.goto(`/en/product/${SAREE}`);
+		const buyBox = await buyBoxReady(page);
+		// A page left open past the access cookie's minutes: only the longer refresh cookie is still there.
+		await page.waitForLoadState('networkidle');
+		await context.clearCookies({ name: /st_access$/ });
+		const names = async () => (await context.cookies()).map((row) => row.name.replace(/^__(Host|Secure)-/, ''));
+		expect(await names()).toContain('st_refresh');
+		expect(await names()).not.toContain('st_access');
+
+		await buyBox
+			.getByRole('button', { name: /add to cart/i })
+			.first()
+			.click();
+		await expect
+			.poll(() =>
+				withDatabase(async (db) => {
+					const customer = await db.collection('customers').findOne({ email: SHOPPER });
+					const own = await db.collection('carts').findOne({ userId: String(customer?._id) });
+					return ((own?.['lines'] ?? []) as Array<{ quantity: number }>).map((line) => line.quantity);
+				}),
+			)
+			.toEqual([1]);
+		expect(await names()).toContain('st_access');
+		expect(await names()).not.toContain('st_guest');
+		await page.goto('/en/cart');
+		await expect(page.locator('.cart-table tbody tr')).toHaveCount(1);
+	});
+
 	test('a sold out line says so, and leaves the total', async ({ page }) => {
 		// Other shop tests buy the seeded saree in parallel, so change stock only on this copy.
 		const key = randomUUID();

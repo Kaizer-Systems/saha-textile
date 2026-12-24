@@ -296,6 +296,9 @@ export class SettlementImportPopup {
 	async save(): Promise<void> {
 		await this.run(async () => {
 			const done = await firstValueFrom(this.gateway.import(this.write()));
+			// Closed with its answer first: a success message dismisses every open pop-up, and the page reads its list
+			// again only on this one's `true`.
+			this.modal.close(true);
 			this.notifier.showSuccess(
 				this.transloco.translate('stl_saved', { saved: done.saved.length, skipped: done.skipped.length }),
 			);
@@ -307,7 +310,6 @@ export class SettlementImportPopup {
 				this.notifier.showError(
 					this.transloco.translate('stl_paid_before_left', { payouts: done.paidBefore.join(', ') }),
 				);
-			this.modal.close(true);
 		});
 	}
 

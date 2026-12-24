@@ -532,6 +532,10 @@ describe('importing a payout file', () => {
 		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('stl_saved');
 		expect(harness.notifier.showError).not.toHaveBeenCalled();
 		expect(harness.active.close).toHaveBeenCalledWith(true);
+		// The message dismisses every open pop-up, so the page hears `true` only when the pop-up is closed before it.
+		const [closed] = harness.active.close.mock.invocationCallOrder;
+		const [said] = harness.notifier.showSuccess.mock.invocationCallOrder;
+		expect(closed).toBeLessThan(said ?? 0);
 	});
 
 	it('keeps the popup open with the reason when saving is refused, and offers no save when every payout is in', async () => {

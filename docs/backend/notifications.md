@@ -99,9 +99,9 @@ The MSG91 adapter runs these steps for every message. The first that stops the m
 
 1. **Claim the outbox row.** With a send key, `claimSend` writes the row first, as `queued`, under the key's unique index. A second caller with the same key gets that row back and never reaches MSG91. Without a key the row is appended.
 2. **Files.** A message whose files cannot go (a file on SMS or WhatsApp, more than 10 files, more than 10 MB together, a file without a plain name or a content type) is `failed` with the reason. This is the caller's mistake, so it is checked before any switch.
-3. **The channel switch.** The channel is off for this category (Settings › Notifications): `suppressed_channel_disabled`.
+3. **The channel switch.** The channel is off for this category (Settings › Notifications): `suppressed_channel_disabled`. A channel its own limit turned off (`stoppedAtLimitAt` is set) still carries security messages; one a person turned off carries nothing.
 4. **The message switch.** The message is off on this channel (Settings › Communications): `suppressed_use_disabled`.
-5. **The plan.** One conditional write takes a place in the period's plan (`reserveUsage`). When the plan is used up: `suppressed_plan_limit`.
+5. **The plan.** One conditional write takes a place in the period's plan (`reserveUsage`). When the plan is used up: `suppressed_plan_limit`. A security message (`purpose: 'security'` in `COMMUNICATION_USES`) is counted (`incrementUsage`) and goes whatever the limit says.
 6. **Consent, for a marketing message.** The person's own switch for this channel must be on for exactly this address; otherwise `suppressed_no_consent`. A marketing SMS outside the promotional hours is stopped with the same status and the note "Outside promotional SMS hours". A marketing WhatsApp message never goes.
 7. **The template row** of this message on this channel. No row: `failed`. A marketing template that is not `approved`: `suppressed_no_consent`. A row set to `disabled`: `failed`. A row without the provider's template id: `failed`, "Provider template id missing".
 8. **MSG91.** The channel's API is called with a 15-second limit. MSG91's answer decides `sent` or `failed`; an answer with HTTP 200 that says no (`hasError`, a `status` other than `success`, `type: "error"`) is a failure.
@@ -123,9 +123,9 @@ The MSG91 adapter runs these steps for every message. The first that stops the m
 
 ## The two levels of switch
 
-**By channel and category** (`notificationChannelSettings`, Settings › Notifications). Six rows: each channel for transactional and for marketing. A row holds `enabled`, an optional `planLimit` for the period with `usedThisPeriod`, the period itself (`planPeriod`: day, week or month) with its next start (`periodResetAt`), `autoDisableAtLimit`, and `warnThresholdPct` (80 by default), from which the usage list marks a row as near its limit. A missing row counts as enabled; the list creates the six rows the first time it is read. This switch is the kill switch: it wins over everything else.
+**By channel and category** (`notificationChannelSettings`, Settings › Notifications). Six rows: each channel for transactional and for marketing. A row holds `enabled`, an optional `planLimit` for the period with `usedThisPeriod`, the period itself (`planPeriod`: day, week or month) with its next start (`periodResetAt`), `autoDisableAtLimit`, and `warnThresholdPct` (80 by default), from which the usage list marks a row as near its limit. A missing row counts as enabled; the list creates the six rows the first time it is read. This switch is the kill switch: turned off by a person, it wins over everything else. A person's own choice of on or off clears `stoppedAtLimitAt`, the mark the limit's turn-off leaves.
 
-**By message and channel** (`communicationSwitches`, Settings › Communications). `COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` lists every message the shop sends with its group and, per channel, whether the channel can carry it, the recommended state, and the risk of switching it on. `TEMPLATE_USE` in `communication-rules.ts` maps each template key to its message. A stored row exists only for a switch someone changed; a missing row means the recommended state. A template key that is not in the map is never stopped by this level. [Communications](../admin/communications.md) describes the rules for changing a switch: the password for a risky cell, the cells that can never be switched on, and the code rows that must keep a channel.
+**By message and channel** (`communicationSwitches`, Settings › Communications). `COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` lists every message the shop sends with its group, its purpose (`security` or `business`) and, per channel, whether the channel can carry it, the recommended state, and the risk of switching it on. `TEMPLATE_USE` in `communication-rules.ts` maps each template key to its message. A stored row exists only for a switch someone changed; a missing row means the recommended state. A template key that is not in the map is never stopped by this level. [Communications](../admin/communications.md) describes the rules for changing a switch: the password for a risky cell, the cells that can never be switched on, and the code rows that must keep a channel.
 
 ## Templates: one row per message and channel
 
@@ -190,7 +190,7 @@ A row left `sending` by a copy that stopped is taken over after five minutes and
 Every part of the system runs as several copies, and a caller may retry. Two mechanisms keep a message from going twice:
 
 - **The outbox row is the claim.** `claimSend` writes the row under the send key's unique index before MSG91 is called. A second caller gets the row back: `queued` while the first is still sending, then its result. A `failed` send may be tried again under the same key, on the same row. A row left `queued` by a copy that stopped is taken over 60 seconds after it was claimed, on the database's clock (`MSG91_SEND_CLAIM_MS`).
-- **The plan is taken before sending.** `reserveUsage` adds to the period's count in one write, only while the count stays within the limit, so parallel sends never pass it.
+- **The plan is taken before sending.** `reserveUsage` adds to the period's count in one write, only while the count stays within the limit, so parallel sends never pass it. Security messages are counted without that condition, so the count can stand above the limit.
 
 The timed job `notification-plan-round` (`apps/api/src/admin/notification-plan-round.ts`) keeps the periods. `startPeriod` puts a count back to nothing only while the row still carries the start it was read with, and `stopAtLimit` turns a used-up row off only while it is on and set to, so two copies do each once. The audit row is written in the same transaction as the switch. Saving a row from the admin writes only the fields a person chose (`saveChoices`), never the count.
 
@@ -236,7 +236,7 @@ Setting the webhooks up at MSG91, per environment:
 
 ### Jobs that send many
 
-A job that sends one kind of message to many people asks `stoppedNow(kind)` first. It reads the same checks as a send, in the same order, and writes nothing: the two switches, a place left in the plan, a disabled template. The back-in-stock job uses it, so while that email is switched off the job tries none, keeps its alerts, and records why it skipped the run.
+A job that sends one kind of message to many people asks `stoppedNow(kind)` first. It reads the same checks as a send, in the same order, and writes nothing: the two switches, a place left in the plan (a security message needs none), a disabled template. The back-in-stock job uses it, so while that email is switched off the job tries none, keeps its alerts, and records why it skipped the run.
 
 ## Admin routes
 

@@ -45,7 +45,7 @@ Every send passes the same checks, in this order. The first one that stops it is
 | Files that cannot go: a file on a channel other than email, too many files, or too large  | `failed`                      | The code that sends                                                           |
 | The channel switch for the message's category is off                                      | `suppressed_channel_disabled` | Notification settings                                                         |
 | The message switch for this channel is off                                                | `suppressed_use_disabled`     | Communications                                                                |
-| The plan limit for the channel and category has no room                                   | `suppressed_plan_limit`       | The plan limit                                                                |
+| The plan limit for the channel and category has no room, except for a security message    | `suppressed_plan_limit`       | The plan limit                                                                |
 | Marketing only: the person's own offer switch for this channel is not on for this address | `suppressed_no_consent`       | The customer, see [Marketing consent](../business-flows/marketing-consent.md) |
 | Marketing by SMS only: the time is outside the hours promotional SMS may be delivered     | `suppressed_no_consent`       | Dated rule data                                                               |
 | No template row exists for the message on this channel                                    | `failed`                      | Notification settings                                                         |
@@ -195,7 +195,11 @@ What reaching the limit does is the tick **Turn off at the limit** (`autoDisable
 
 A row turned off by its limit says so with the date. Turning it on again while its limit is still used up is refused (`notification_limit_reached`): raise the limit first, or wait for the count to start again.
 
-Sign-in and sign-up codes are transactional messages, so a limit on a transactional row can stop people signing in.
+### Security messages and the limit
+
+A limit never holds a security message: a sign-in, sign-up or step-up code, a code for a new address and the warning about it, a password reset, an account activation or a staff invitation. These are counted in **Used this period** like any other message, so the count can pass the limit. A channel that its limit turned off still sends them; its row says so and offers **Stop those too**. Only a person stops them, by turning the channel off here or the message off in Settings › Communications.
+
+What a message is for is its `purpose` (`security` or `business`) in `COMMUNICATION_USES` (`packages/contracts/src/communication-use.ts`). A new message states its purpose there.
 
 ## Limitations
 

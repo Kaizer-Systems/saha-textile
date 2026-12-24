@@ -59,7 +59,8 @@ function setup(options: { audit?: boolean } = {}) {
 		get: vi.fn(async () => saved),
 		set: vi.fn(async (_key: string, value: unknown) => void (saved = value)),
 	};
-	const catalog = { syncSearchMany: vi.fn(async (rows: unknown[]) => rows.length) };
+	// The search change queue: what the worker re-indexes from the words in MongoDB.
+	const outbox = { request: vi.fn(async (_ids: readonly string[], _at: Date) => undefined) };
 	const cards = {
 		cardsForIds: vi.fn(async () => [
 			{ id: 'prd_1', title: 'Laal Paar', image: { roles: { card: [{ url: 'u' }] } } },
@@ -80,7 +81,7 @@ function setup(options: { audit?: boolean } = {}) {
 		products as never,
 		settings as never,
 		LanguageStore.fixed(['en', 'bn']),
-		catalog as never,
+		outbox,
 		cards as never,
 		vocabulary,
 		search as never,
@@ -89,7 +90,7 @@ function setup(options: { audit?: boolean } = {}) {
 	return {
 		service,
 		stored,
-		catalog,
+		outbox,
 		search,
 		audit,
 		settings,
@@ -111,20 +112,20 @@ const body = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-const ids = (rows: unknown) => (rows as Array<{ id: string }>).map((row) => row.id).sort();
+/** The product ids one call put on the search change queue, sorted. */
+const queued = (call: readonly [readonly string[], Date] | undefined) => [...(call?.[0] ?? [])].sort();
 
 describe('search words', () => {
 	it('saves a live word, cleans it, records it and re-indexes what it tags', async () => {
-		const { service, stored, catalog, search, audit } = setup();
+		const { service, stored, outbox, search, audit } = setup();
 		const { id } = await service.save(null, body(), 'admin_1');
-		await service.pending;
 		expect(stored.get(id)).toMatchObject({
 			name: { en: 'Puja', bn: 'পুজো' },
 			spellings: { en: ['pujo'] },
 			status: 'live',
 		});
 		expect(search.updateSynonyms).toHaveBeenCalledWith(expect.objectContaining({ pujo: ['puja', 'পুজো'] }));
-		expect(ids(catalog.syncSearchMany.mock.calls[0]?.[0])).toEqual(['prd_1']);
+		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1']);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'catalog.search_term.save', actorUserId: 'admin_1' }),
 		);
@@ -155,11 +156,10 @@ describe('search words', () => {
 	});
 
 	it('re-indexes the products a word used to tag as well as the new ones', async () => {
-		const { service, catalog } = setup();
+		const { service, outbox } = setup();
 		const { id } = await service.save(null, body(), null);
 		await service.save(id, body({ categoryIds: [], productIds: ['prd_2'] }), null);
-		await service.pending;
-		expect(ids(catalog.syncSearchMany.mock.calls[1]?.[0])).toEqual(['prd_1', 'prd_2']);
+		expect(queued(outbox.request.mock.calls[1])).toEqual(['prd_1', 'prd_2']);
 	});
 
 	it('switches status in bulk, reporting words that cannot go live', async () => {
@@ -199,23 +199,19 @@ describe('search words', () => {
 	it('logs, and does not throw, when the index cannot be refreshed', async () => {
 		const { service, search } = setup();
 		search.updateSynonyms.mockRejectedValueOnce(new Error('down'));
-		await service.save(null, body(), null);
-		await expect(service.pending).resolves.toBeUndefined();
+		await expect(service.save(null, body(), null)).resolves.toMatchObject({ id: expect.stringMatching(/^sterm_/) });
 	});
 });
 
 describe('search word edges', () => {
-	it('skips a tagged product deleted before the re-index, and pages through a long category', async () => {
-		const { service, catalog, products } = setup();
+	it('queues a tagged product as it is (the worker takes one gone since out of search), and pages through a long category', async () => {
+		const { service, outbox, products } = setup();
 		const { id } = await service.save(null, body({ productIds: ['prd_2'] }), null);
-		await service.pending;
-		products.findById.mockResolvedValueOnce(null);
 		products.list
 			.mockResolvedValueOnce({ items: [catalogue[0]!], total: 5, page: 1, pageSize: 200 })
 			.mockResolvedValueOnce({ items: [], total: 5, page: 2, pageSize: 200 });
 		await service.remove(id, null);
-		await service.pending;
-		expect(ids(catalog.syncSearchMany.mock.calls.at(-1)?.[0])).toEqual(['prd_1']);
+		expect(queued(outbox.request.mock.calls.at(-1))).toEqual(['prd_1', 'prd_2']);
 		expect(products.list).toHaveBeenCalledWith(expect.objectContaining({ page: 2 }));
 	});
 
@@ -248,23 +244,23 @@ describe('search word edges', () => {
 
 describe('storefront settings › search', () => {
 	it('starts empty, saves the show-first categories and re-indexes the whole shop', async () => {
-		const { service, catalog, settings } = setup();
+		const { service, outbox, settings } = setup();
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: [] });
 		await service.saveSearchSettings({ showFirstCategoryIds: ['cat_sarees', 'cat_sarees'] }, 'admin_1');
-		await service.pending;
 		expect(settings.set).toHaveBeenCalledWith('storefront.search', { showFirstCategoryIds: ['cat_sarees'] });
-		expect(ids(catalog.syncSearchMany.mock.calls[0]?.[0])).toEqual(['prd_1', 'prd_2', 'prd_3']);
+		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1', 'prd_2', 'prd_3']);
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: ['cat_sarees'] });
 		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['nope'] }, null)).rejects.toThrow(
 			'Unknown category',
 		);
 	});
 
-	it('keeps the saved settings and logs when the shop cannot be re-indexed', async () => {
-		const { service, search, settings } = setup();
-		search.updateSynonyms.mockRejectedValueOnce(new Error('down'));
-		await service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null);
-		await expect(service.pending).resolves.toBeUndefined();
+	it('keeps the saved settings and logs when the shop cannot be queued for re-indexing', async () => {
+		const { service, outbox, settings } = setup();
+		outbox.request.mockRejectedValueOnce(new Error('down'));
+		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).resolves.toEqual({
+			showFirstCategoryIds: ['cat_suits'],
+		});
 		expect(settings.set).toHaveBeenCalledWith('storefront.search', { showFirstCategoryIds: ['cat_suits'] });
 	});
 });
@@ -315,7 +311,6 @@ describe('search words with many API copies (N-05)', () => {
 		other.signals.start();
 		expect((await b.current()).synonyms).toEqual({});
 		await a.service.save(null, body(), 'admin_1');
-		await a.service.pending;
 		// The change record reached copy B, which reads the new word without ever saving it.
 		await vi.waitFor(async () => expect((await b.current()).synonyms).toHaveProperty('pujo'));
 		expect(a.cluster.records.versionsOf.get(SEARCH_VOCABULARY_TOPIC)).toBeGreaterThan(0);

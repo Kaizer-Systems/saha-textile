@@ -226,16 +226,6 @@
 			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
-			"file": "apps/api/src/catalog/search-terms.service.ts",
-			"line": 74,
-			"rule": "service-state",
-			"symbol": "SearchTermsService.pending",
-			"text": "pending: Promise<void> = Promise.resolve();",
-			"fix": "F-SIGNAL",
-			"reason": "the latest background re-index of this copy, kept so the next save in the same copy can wait for it; the re-index itself reads MongoDB",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
 			"file": "apps/api/src/disputes/dispute-check.ts",
 			"line": 23,
 			"rule": "service-state",

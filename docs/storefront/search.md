@@ -4,7 +4,7 @@ wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/search-suggest
     - apps/storefront/src/app/layout/header/widgets/search
@@ -61,13 +61,13 @@ Staff manage search words under Products › Search words. A search word has a n
 - Every live search word's names and spellings, in all languages, are synonyms of each other in the index, so "pujo" also finds a title that says "puja".
 - They are also written onto every product the word tags, in the `searchTerms` field, so a search for any of them, or a near-miss typo, finds those products even when no title says the word ("puja" finds Laal Paar and Red & White sarees).
 - Go Live needs the name in every language and at least one category or product; the list has bulk Go Live and Take off shop.
-- A save re-indexes only the products the word tags, or tagged before the save, in the background, and replaces the synonyms at once. Whenever the index's settings are applied, the synonyms are read from MongoDB, never from an API copy's memory, so one copy cannot undo another's search words. A category change refreshes the vocabulary too. Every save is in the audit log.
+- A save replaces the synonyms at once and, before it answers, puts only the products the word tags, or tagged before the save, on the search change queue; the worker re-writes them from the words in MongoDB within its next pass (every 30 seconds), so the last save wins whichever API copy took each one, and a copy that stops after answering loses nothing. Whenever the index's settings are applied, the synonyms are read from MongoDB, never from an API copy's memory, so one copy cannot undo another's search words. A category change refreshes the vocabulary too. Every save is in the audit log.
 - Permissions: `search_term.index`, `.create`, `.edit`, `.destroy`. Opened by its address, the Add page asks for `search_term.create` and the Edit page for `search_term.edit`. The Administrator role holds them once `seed:system-roles` has run on the deployment.
 - A spelling makes two words mean the same thing everywhere, so a distinct style stays out of a broader word's spellings: "dhakai" as a spelling of Jamdani makes every Jamdani match a Dhakai search equally.
 
 ## Storefront settings (admin)
 
-Store front › Storefront settings holds small shop-wide settings, one group per side tab; see [Theme options and Storefront settings](../admin/theme-options-and-storefront-settings.md#storefront-settings). The Search group sets the categories that show first when the words fit two products equally well (`storefront.search` site setting). With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first. Saving re-indexes the whole shop in place, in the background.
+Store front › Storefront settings holds small shop-wide settings, one group per side tab; see [Theme options and Storefront settings](../admin/theme-options-and-storefront-settings.md#storefront-settings). The Search group sets the categories that show first when the words fit two products equally well (`storefront.search` site setting). With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first. Saving puts every product on the shop on the search change queue, and the worker re-writes them in place.
 
 ## What search records
 

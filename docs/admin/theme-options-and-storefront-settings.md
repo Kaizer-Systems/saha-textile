@@ -4,7 +4,7 @@ wide: true
 description: What the Store Front screens control, with the three groups of Storefront settings (Search, YouTube, Sharing), the Theme Options form, and the settings file the shop reads for its top bar, footer, product page helpers and contact page.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: store front storefront settings theme options show first search youtube sharing share menu x account hashtags site-config top bar footer copyright back to top cart style contact page
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -49,7 +49,7 @@ All four Store Front screens open with `theme_option.index` (See shop front page
 
 **Show first** is a list of product categories. When the typed words fit two products equally well, products in these categories come first. With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first.
 
-Saving stores the list, writes the audit line `storefront.settings.search`, and re-writes every product in the search index in the background, because the order of any product may change. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
+Saving stores the list, writes the audit line `storefront.settings.search`, and puts every product on the shop on the search change queue, because the order of any product may change; the worker re-writes them in the search index on its next pass. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
 
 ### YouTube
 

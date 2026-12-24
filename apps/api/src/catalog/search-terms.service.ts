@@ -20,6 +20,7 @@ import {
 	type AuditLogRepository,
 	type CategoryRepository,
 	type ProductRepository,
+	type SearchOutboxRepository,
 	type SearchPort,
 	type SearchTermRepository,
 	type SiteSettingsRepository,
@@ -30,13 +31,13 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	CATEGORY_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	SEARCH_OUTBOX,
 	SEARCH_PORT,
 	SEARCH_TERM_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	LANGUAGE_COVERAGE_REPOSITORY,
 } from '../infra/tokens';
 import { CatalogPublicService } from './catalog-public.service';
-import { CatalogService } from './catalog.service';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { missingFilter } from '../languages/missing-filter';
@@ -63,15 +64,19 @@ const cleanText = (values: Readonly<Record<string, string>>): Record<string, str
 
 /**
  * The admin's search words and Storefront settings › Search (owner log § search words,
- * 2026-11-08). Every save is audited, and re-indexes only the products whose words or order it
- * changes, in the background: the admin answers at once, and shoppers keep the old results until
- * the new ones are written.
+ * 2026-11-08). Every save is audited, and asks for only the products whose words or order it
+ * changes to be re-indexed: before the answer, it puts them on the search change queue, which the
+ * worker drains (worker-search-outbox, every 30 s). Shoppers keep the old results until the
+ * worker writes the new ones.
+ *
+ * The products' search documents are copies of the words: they follow them by that queued
+ * refresh. The worker builds each document from the words in MongoDB as they are when it takes
+ * the change, so the last save wins whichever API copy took each one, and a copy that stops after
+ * answering loses nothing.
  */
 @Injectable()
 export class SearchTermsService {
 	private readonly logger = new Logger(SearchTermsService.name);
-	/** The latest background re-index, so tests and the next save can wait for it. */
-	pending: Promise<void> = Promise.resolve();
 
 	constructor(
 		@Inject(SEARCH_TERM_REPOSITORY) private readonly terms: SearchTermRepository,
@@ -79,7 +84,7 @@ export class SearchTermsService {
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
 		@Inject(SITE_SETTINGS_REPOSITORY) private readonly settings: SiteSettingsRepository,
 		private readonly languages: LanguageStore,
-		private readonly catalog: CatalogService,
+		@Inject(SEARCH_OUTBOX) private readonly outbox: Pick<SearchOutboxRepository, 'request'>,
 		private readonly cards: CatalogPublicService,
 		private readonly vocabulary: SearchVocabularyService,
 		@Optional() @Inject(SEARCH_PORT) private readonly search: SearchPort | null = null,
@@ -128,7 +133,7 @@ export class SearchTermsService {
 			name: term.name['en'],
 			status: term.status,
 		});
-		this.refresh([existing, term]);
+		await this.refresh([existing, term]);
 		return { id: term.id };
 	}
 
@@ -152,7 +157,7 @@ export class SearchTermsService {
 			await this.record(actorUserId, 'catalog.search_term.status', term.id, { status });
 			updated.push(term);
 		}
-		if (updated.length) this.refresh(updated);
+		if (updated.length) await this.refresh(updated);
 		return { updated: updated.map((term) => term.id), refused };
 	}
 
@@ -160,7 +165,7 @@ export class SearchTermsService {
 		const term = await this.requireTerm(id);
 		await this.terms.remove(id);
 		await this.record(actorUserId, 'catalog.search_term.delete', id, { name: term.name['en'] });
-		this.refresh([term]);
+		await this.refresh([term]);
 	}
 
 	// ── Storefront settings › Search ───────────────────────────────────────────
@@ -180,45 +185,46 @@ export class SearchTermsService {
 		await this.settings.set('storefront.search', settings);
 		await this.record(actorUserId, 'storefront.settings.search', 'storefront.search', settings);
 		this.vocabulary.invalidate();
-		// The order of every product can change, so the whole shop is re-written in place.
-		this.pending = this.pending.then(() => this.reindexAll()).catch((error: unknown) => this.failed(error));
+		// The order of every product on the shop can change, so every one is queued.
+		await this.queue((await this.listProducts(null)).map((product) => product.id));
 		return settings;
 	}
 
 	// ── Index upkeep ───────────────────────────────────────────────────────────
 
-	/** New synonyms at once; the products a word tags, before or after, re-written in the background. */
-	private refresh(versions: ReadonlyArray<SearchTerm | null>): void {
+	/**
+	 * The new synonyms at once (query-time only, so quick at any size), read from MongoDB just before they are sent;
+	 * then the products a word tags, before or after the change, queued for the worker.
+	 */
+	private async refresh(versions: ReadonlyArray<SearchTerm | null>): Promise<void> {
 		this.vocabulary.invalidate();
 		const changed = versions.filter((term): term is SearchTerm => term !== null);
-		this.pending = this.pending
-			.then(async () => {
-				await this.search?.updateSynonyms((await this.vocabulary.current()).synonyms);
-				await this.reindex(
-					changed.flatMap((term) => term.categoryIds),
-					changed.flatMap((term) => term.productIds),
-				);
-			})
-			.catch((error: unknown) => this.failed(error));
+		try {
+			await this.search?.updateSynonyms((await this.vocabulary.current()).synonyms);
+		} catch (error) {
+			// The words are saved: every later settings write and the next release send them again.
+			this.logger.warn(`Search synonyms not updated after a search word change: ${String(error)}`);
+		}
+		const categoryIds = changed.flatMap((term) => term.categoryIds);
+		const inCategories = categoryIds.length
+			? await this.listProducts(withDescendants(categoryIds, await this.categories.tree()))
+			: [];
+		await this.queue([...inCategories.map((product) => product.id), ...changed.flatMap((term) => term.productIds)]);
 	}
 
-	private async reindex(categoryIds: readonly string[], productIds: readonly string[]): Promise<void> {
-		const byId = new Map<string, Product>();
-		if (categoryIds.length) {
-			const all = withDescendants(categoryIds, await this.categories.tree());
-			for (const product of await this.listProducts(all)) byId.set(product.id, product);
+	/**
+	 * Puts the products on the search change queue, so the worker rewrites their documents from the words in MongoDB.
+	 * A product gone since is taken out of the index there. If the queue cannot be written the save stands, and the
+	 * nightly search check (search-check, 03:00) finds and repairs the difference.
+	 */
+	private async queue(productIds: readonly string[]): Promise<void> {
+		const ids = [...new Set(productIds)];
+		if (!ids.length) return;
+		try {
+			await this.outbox.request(ids, new Date());
+		} catch (error) {
+			this.logger.warn(`Search change not queued after a search word change: ${String(error)}`);
 		}
-		for (const id of productIds) {
-			if (byId.has(id)) continue;
-			const product = await this.products.findById(id, 'public');
-			if (product) byId.set(id, product);
-		}
-		await this.catalog.syncSearchMany([...byId.values()]);
-	}
-
-	private async reindexAll(): Promise<void> {
-		await this.search?.updateSynonyms((await this.vocabulary.current()).synonyms);
-		await this.catalog.syncSearchMany(await this.listProducts(null));
 	}
 
 	private async listProducts(categoryIds: readonly string[] | null): Promise<Product[]> {
@@ -233,10 +239,6 @@ export class SearchTermsService {
 			found.push(...items);
 			if (!items.length || found.length >= total) return found;
 		}
-	}
-
-	private failed(error: unknown): void {
-		this.logger.warn(`Search index not refreshed after a search word change: ${String(error)}`);
 	}
 
 	// ── Helpers ────────────────────────────────────────────────────────────────

@@ -108,8 +108,12 @@ export interface OtpChallengeRepository {
 	upsertActive(challenge: OtpChallenge): Promise<OtpChallenge>;
 	/** Atomically increments attempts and returns the new count (for lockout decisions). */
 	incrementAttempts(challengeId: string): Promise<number>;
-	/** Atomically marks consumed; returns false when another request won the race. */
-	consume(challengeId: string, at: string): Promise<boolean>;
+	/**
+	 * Atomically marks consumed, only while the challenge still holds the code that was checked
+	 * (`provenCodeHash`). False when another request won the race, or a newer code replaced this
+	 * one between the check and this write.
+	 */
+	consume(challengeId: string, provenCodeHash: string, at: string): Promise<boolean>;
 	/**
 	 * Ends every open challenge that belongs to a subject — addressed to one of its identifiers
 	 * or issued for its id — so a code already in somebody's inbox stops working. Used when a

@@ -322,11 +322,12 @@ export class MongoOtpChallengeRepository implements OtpChallengeRepository {
 	/**
 	 * Atomic single-use consumption. The `consumedAt: null` condition is what makes two
 	 * concurrent verifications of the same code impossible — the second matches nothing
-	 * and gets `false`.
+	 * and gets `false`. The code's hash is matched too, so an older code is never spent as the newer
+	 * one that replaced it.
 	 */
-	async consume(challengeId: string, at: string): Promise<boolean> {
+	async consume(challengeId: string, provenCodeHash: string, at: string): Promise<boolean> {
 		const result = await OtpChallengeModel.updateOne(
-			{ _id: challengeId, consumedAt: null },
+			{ _id: challengeId, codeHash: provenCodeHash, consumedAt: null },
 			{ $set: { consumedAt: new Date(at) } },
 		).exec();
 		return result.modifiedCount === 1;

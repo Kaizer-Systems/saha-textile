@@ -320,7 +320,8 @@ export class AuthService {
 		if (attempts > challenge.maxAttempts) return null;
 		if (!this.hashMatches(input.code, challenge.codeHash)) return null;
 
-		const consumed = await this.otps.consume(challenge.id, new Date().toISOString());
+		// Spent as the code that was just checked: a newer one sent meanwhile is another code.
+		const consumed = await this.otps.consume(challenge.id, challenge.codeHash, new Date().toISOString());
 		if (!consumed) return null;
 
 		return { userId: challenge.userId };
@@ -675,7 +676,8 @@ export class AuthService {
 		for (const destination of [customer.email, customer.phone]) {
 			if (!destination) continue;
 			const verified = await this.verifyOtp({ identifier: destination, purpose: 'step_up', code: proof.otpCode });
-			if (verified) return;
+			// Only a code sent for THIS account: an address that moved here may still have one of its last holder.
+			if (verified?.userId === customerId) return;
 		}
 		throw stepUpFailed;
 	}

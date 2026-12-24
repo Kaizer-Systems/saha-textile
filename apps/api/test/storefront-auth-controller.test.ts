@@ -49,12 +49,14 @@ const harness = () => {
 		checkRateLimit: vi.fn(async () => ({ allowed: true }) as unknown),
 		recordRateLimitFailure: vi.fn(async () => {}),
 		clearRateLimitIdentifier: vi.fn(async () => {}),
+		reserveRateLimitAttempt: vi.fn(async () => true),
+		queueSignInCode: vi.fn(),
+		queuePasswordReset: vi.fn(),
 		issueOtp: vi.fn(async () => {}),
 		verifyOtp: vi.fn(async () => ({ userId: 'cus_1' }) as unknown),
 		assertStepUp: vi.fn(async () => {}),
 		findCustomerByIdentifier: vi.fn(async () => activeUser as unknown),
 		verifyPassword: vi.fn(async () => true),
-		startPasswordReset: vi.fn(async () => {}),
 		completePasswordReset: vi.fn(async () => ({ userId: 'cus_1' }) as unknown),
 		activateCustomer: vi.fn(async () => ({ userId: 'cus_1' }) as unknown),
 		completeEmailVerification: vi.fn(async () => true),
@@ -74,8 +76,8 @@ const harness = () => {
 	const record = {
 		id: 'ps1',
 		origin: 'password',
-		email: { value: 'a@example.test' },
-		phone: { value: '+91' },
+		email: { value: 'a@example.test', verified: true },
+		phone: { value: '+91', verified: true },
 		displayName: 'A',
 		guestCartId: null,
 		provider: null,
@@ -93,8 +95,8 @@ const harness = () => {
 		verifyOtp: vi.fn(async () => ({ record, existingCustomerId: null as string | null, accountUsable: true })),
 		provenOwner: vi.fn(async () => 'cus_1' as string | null),
 		consume: vi.fn(async () => record as unknown),
+		consumeField: vi.fn(async () => record as unknown),
 		resolve: vi.fn(async () => ({ kind: 'new' }) as { kind: string }),
-		attachProvider: vi.fn(async () => {}),
 	};
 	const oauth = {
 		start: vi.fn(async () => 'started'),
@@ -252,8 +254,28 @@ describe('signing in from a signup', () => {
 	it('spends the proof and opens a session', async () => {
 		const result = await h.controller.signInFromSignup(body, request(), reply() as never);
 		expect(result.session).toEqual({ audience: 'storefront', expiresAt: 'e', refreshExpiresAt: 'a' });
-		expect(h.signup.consume).toHaveBeenCalledTimes(1);
+		expect(h.signup.consumeField).toHaveBeenCalledExactlyOnceWith(h.record, 'email');
 		expect(h.carts.mergeGuestCartForUser).toHaveBeenCalledWith('cus_1', null);
+	});
+
+	it('opens the account of the record that was spent, and none when that one may not be opened', async () => {
+		const spent = { ...h.record, id: 'spent' };
+		h.signup.consumeField.mockResolvedValue(spent);
+		h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce('cus_2');
+		h.repo.findAuthStateById
+			.mockResolvedValueOnce(activeUser)
+			.mockResolvedValueOnce({ ...activeUser, id: 'cus_2' });
+		await h.controller.signInFromSignup(body, request(), reply() as never);
+		expect(h.signup.provenOwner).toHaveBeenLastCalledWith(spent, 'email');
+		expect(h.sessions.establish).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ user: expect.objectContaining({ id: 'cus_2' }) }),
+		);
+
+		h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce(null);
+		expect(await code(h.controller.signInFromSignup(body, request(), reply() as never))).toContain(
+			'signup_no_existing_account',
+		);
+		expect(h.sessions.establish).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -404,8 +426,14 @@ describe('provider sign-in', () => {
 			response as never,
 		);
 		expect(result).toMatchObject({ outcome: 'signup_required', pendingSignup: 'state' });
-		expect(h.signup.attachProvider).toHaveBeenCalledTimes(1);
-		expect(h.signup.start).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: 'kept', emailLocked: true }));
+		expect(h.signup.start).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				sessionKey: 'kept',
+				email: 'g@example.test',
+				emailLocked: true,
+				identity: expect.objectContaining({ provider: 'google', subject: 's' }),
+			}),
+		);
 	});
 
 	it('treats a Facebook address as a suggestion, and copes with nothing supplied', async () => {
@@ -570,10 +598,12 @@ describe('password login', () => {
 		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'ip', retryAfterSeconds: 5 });
 		const limited = await h.controller.login(body, request(), reply() as never).catch((caught: unknown) => caught);
 		expect((limited as HttpException).getStatus()).toBe(429);
-		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'identifier' });
+		h.auth.checkRateLimit.mockResolvedValue({ allowed: true });
+		h.auth.reserveRateLimitAttempt.mockResolvedValue(false);
 		await expect(h.controller.login(body, request(), reply() as never)).rejects.toBeInstanceOf(
 			UnauthorizedException,
 		);
+		expect(h.auth.verifyPassword).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([
@@ -605,34 +635,14 @@ describe('password login', () => {
 describe('code login', () => {
 	it('answers alike whatever happens', async () => {
 		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false });
-		const refused = await h.controller.requestOtp(
-			{ identifier: 'a@example.test', purpose: 'login' } as never,
-			request(),
-		);
+		const refused = await h.controller.requestOtp({ identifier: 'a@example.test', purpose: 'login' }, request());
+		expect(h.auth.queueSignInCode).not.toHaveBeenCalled();
 		h.auth.consumeRateLimit.mockResolvedValue({ allowed: true });
-		h.auth.findCustomerByIdentifier.mockResolvedValue(null);
-		const unknown = await h.controller.requestOtp(
-			{ identifier: 'a@example.test', purpose: 'login' } as never,
-			request(),
-		);
-		h.auth.findCustomerByIdentifier.mockResolvedValue({ ...activeUser, status: 'disabled' });
-		const disabled = await h.controller.requestOtp(
-			{ identifier: 'a@example.test', purpose: 'login' } as never,
-			request(),
-		);
-		expect(refused).toEqual(unknown);
-		expect(unknown).toEqual(disabled);
-		expect(h.auth.issueOtp).not.toHaveBeenCalled();
-	});
-
-	it('sends by the channel the person gave, and for any other purpose too', async () => {
-		await h.controller.requestOtp({ identifier: '+91', purpose: 'login' } as never, request());
-		expect(h.auth.issueOtp).toHaveBeenLastCalledWith(expect.objectContaining({ channel: 'sms', userId: 'cus_1' }));
-		await h.controller.requestOtp({ identifier: 'a@example.test', purpose: 'login' } as never, request());
-		expect(h.auth.issueOtp).toHaveBeenLastCalledWith(expect.objectContaining({ channel: 'email' }));
-		h.auth.findCustomerByIdentifier.mockResolvedValue(null);
-		await h.controller.requestOtp({ identifier: 'a@example.test', purpose: 'verify' } as never, request());
-		expect(h.auth.issueOtp).toHaveBeenLastCalledWith(expect.objectContaining({ userId: null }));
+		const accepted = await h.controller.requestOtp({ identifier: 'a@example.test', purpose: 'login' }, request());
+		expect(refused).toEqual(accepted);
+		// Whether an account answers to the address is looked up after the request has been answered.
+		expect(h.auth.queueSignInCode).toHaveBeenCalledExactlyOnceWith('a@example.test', 'login');
+		expect(h.auth.findCustomerByIdentifier).not.toHaveBeenCalled();
 	});
 
 	const verify = { identifier: 'a@example.test', code: '1' } as never;
@@ -646,10 +656,12 @@ describe('code login', () => {
 					.catch((caught: unknown) => caught)) as HttpException
 			).getStatus(),
 		).toBe(429);
-		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'identifier' });
+		h.auth.checkRateLimit.mockResolvedValue({ allowed: true });
+		h.auth.reserveRateLimitAttempt.mockResolvedValue(false);
 		await expect(h.controller.verifyOtp(verify, request(), reply() as never)).rejects.toBeInstanceOf(
 			UnauthorizedException,
 		);
+		expect(h.auth.verifyOtp).not.toHaveBeenCalled();
 	});
 
 	it('counts a bad code', async () => {
@@ -664,15 +676,16 @@ describe('code login', () => {
 		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledTimes(2);
 	});
 
-	it('refuses an account that is gone or disabled', async () => {
-		h.repo.findAuthStateById.mockResolvedValue(null);
+	it.each([
+		['is gone', null],
+		['is disabled', { ...activeUser, status: 'disabled' }],
+		['holds the address now, but is not the one the code was for', { ...activeUser, id: 'cus_2' }],
+	])('refuses an account that %s', async (_label, holder) => {
+		h.auth.findCustomerByIdentifier.mockResolvedValue(holder);
 		await expect(h.controller.verifyOtp(verify, request(), reply() as never)).rejects.toBeInstanceOf(
 			UnauthorizedException,
 		);
-		h.repo.findAuthStateById.mockResolvedValue({ ...activeUser, status: 'disabled' });
-		await expect(h.controller.verifyOtp(verify, request(), reply() as never)).rejects.toBeInstanceOf(
-			UnauthorizedException,
-		);
+		expect(h.sessions.establish).not.toHaveBeenCalled();
 	});
 
 	it('signs in, honouring remember me', async () => {
@@ -699,7 +712,7 @@ describe('session and password routes', () => {
 		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false });
 		const refused = await h.controller.forgotPassword({ identifier: 'a@example.test' } as never, request());
 		expect(sent).toEqual(refused);
-		expect(h.auth.startPasswordReset).toHaveBeenCalledTimes(1);
+		expect(h.auth.queuePasswordReset).toHaveBeenCalledExactlyOnceWith('a@example.test', 'storefront');
 	});
 
 	it('completes a reset, signing everyone out', async () => {

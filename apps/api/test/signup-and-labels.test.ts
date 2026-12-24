@@ -15,6 +15,7 @@ const field = (overrides: Record<string, unknown> = {}) => ({
 const record = (overrides: Record<string, unknown> = {}) =>
 	({
 		id: 'ps1',
+		sessionKey: 'psk_1',
 		origin: 'password',
 		email: field(),
 		phone: field({ value: '+91' }),
@@ -32,7 +33,6 @@ const harness = () => {
 		recordSend: vi.fn(async () => 'sent' as unknown),
 		markVerified: vi.fn(async () => 'verified' as unknown),
 		consume: vi.fn(async () => 'consumed' as unknown),
-		attachProvider: vi.fn(async () => 'attached' as unknown),
 	};
 	const customers = {
 		findById: vi.fn(async () => ({ status: 'active' }) as unknown),
@@ -87,7 +87,28 @@ describe('starting', () => {
 			phone: { value: null },
 			displayName: null,
 			guestCartId: null,
+			provider: null,
+			providerSubject: null,
 		});
+	});
+
+	it('writes a provider’s identity with the address it asserted, in the one write', async () => {
+		await h.service.start({
+			sessionKey: 'k',
+			origin: 'google',
+			email: 'a@example.test',
+			marketingOptIn: false,
+			emailPreVerified: true,
+			emailLocked: true,
+			identity: { provider: 'google', subject: 'g-1' },
+		});
+		expect(h.pending.start).toHaveBeenCalledWith(
+			expect.objectContaining({
+				email: expect.objectContaining({ value: 'a@example.test', verified: true, locked: true }),
+				provider: 'google',
+				providerSubject: 'g-1',
+			}),
+		);
 	});
 });
 
@@ -103,14 +124,16 @@ describe('setting a field', () => {
 		expect(await h.service.setField(locked, 'email', 'x')).toBe(locked);
 	});
 
-	it('normalises each kind, and keeps the record if the write missed', async () => {
+	it('normalises each kind, and answers with what is there now if the write missed', async () => {
 		await h.service.setField(record(), 'email', ' B@Example.test ');
 		expect(h.pending.setFieldValue).toHaveBeenLastCalledWith('ps1', 'email', 'b@example.test');
 		await h.service.setField(record(), 'phone', ' +91 ');
 		expect(h.pending.setFieldValue).toHaveBeenLastCalledWith('ps1', 'phone', '+91');
 		h.pending.setFieldValue.mockResolvedValue(null);
-		const kept = record();
-		expect(await h.service.setField(kept, 'email', 'x')).toBe(kept);
+		await expect(h.service.setField(record(), 'email', 'x')).rejects.toMatchObject({ code: 'signup_expired' });
+		const lockedMeanwhile = record({ email: field({ locked: true }) });
+		h.pending.findBySessionKey.mockResolvedValue(lockedMeanwhile);
+		expect(await h.service.setField(record(), 'email', 'x')).toBe(lockedMeanwhile);
 	});
 });
 
@@ -170,12 +193,17 @@ describe('verifying a code', () => {
 		expect((await h.service.verifyOtp(record(), 'email', '1')).accountUsable).toBe(false);
 	});
 
-	it('finds a phone owner, and keeps the record if the write missed', async () => {
+	it('marks the value the code was sent to, and finds a phone owner', async () => {
 		h.customers.findByPhone.mockResolvedValue({ id: 'cus_2' });
+		const result = await h.service.verifyOtp(record(), 'phone', '1');
+		expect(h.pending.markVerified).toHaveBeenCalledWith('ps1', 'phone', '+91', expect.any(String));
+		expect(result).toMatchObject({ record: 'verified', existingCustomerId: 'cus_2' });
+	});
+
+	it('refuses a right code when the field holds another value by then', async () => {
 		h.pending.markVerified.mockResolvedValue(null);
-		const kept = record();
-		const result = await h.service.verifyOtp(kept, 'phone', '1');
-		expect(result).toMatchObject({ record: kept, existingCustomerId: 'cus_2' });
+		await expect(h.service.verifyOtp(record(), 'email', '1')).rejects.toMatchObject({ code: 'otp_invalid' });
+		expect(h.customerAuth.findAuthStateByEmail).not.toHaveBeenCalled();
 	});
 });
 
@@ -193,10 +221,23 @@ describe('resolving and consuming', () => {
 		expect((await h.service.resolve(verified())).kind).toBeDefined();
 	});
 
-	it('spends the proof once', async () => {
-		expect(await h.service.consume(record())).toBe('consumed');
+	it('spends the proof once, naming the values it is about', async () => {
+		expect(await h.service.consume(verified())).toBe('consumed');
+		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { email: 'a@example.test', phone: '+91' });
+		expect(await h.service.consumeField(verified(), 'email')).toBe('consumed');
+		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { email: 'a@example.test' });
+		expect(await h.service.consumeField(verified(), 'phone')).toBe('consumed');
+		expect(h.pending.consume).toHaveBeenLastCalledWith('ps1', { phone: '+91' });
 		h.pending.consume.mockResolvedValue(null);
-		await expect(h.service.consume(record())).rejects.toMatchObject({ code: 'signup_expired' });
+		await expect(h.service.consume(verified())).rejects.toMatchObject({ code: 'signup_expired' });
+	});
+
+	it('spends nothing that is not proven, or that changed after it was checked', async () => {
+		await expect(h.service.consumeField(record(), 'email')).rejects.toMatchObject({ code: 'signup_incomplete' });
+		expect(h.pending.consume).not.toHaveBeenCalled();
+		h.pending.consume.mockResolvedValue(null);
+		h.pending.findBySessionKey.mockResolvedValue(record());
+		await expect(h.service.consume(verified())).rejects.toMatchObject({ code: 'signup_incomplete' });
 	});
 
 	it('names the owner of a proven field only', async () => {
@@ -204,14 +245,6 @@ describe('resolving and consuming', () => {
 		expect(
 			await h.service.provenOwner(record({ email: field({ verified: true, value: null }) }), 'email'),
 		).toBeNull();
-	});
-
-	it('attaches a provider, keeping the record if the write missed', async () => {
-		const identity = { provider: 'google', subject: 's' } as never;
-		expect(await h.service.attachProvider(record(), identity)).toBe('attached');
-		h.pending.attachProvider.mockResolvedValue(null);
-		const kept = record();
-		expect(await h.service.attachProvider(kept, identity)).toBe(kept);
 	});
 });
 

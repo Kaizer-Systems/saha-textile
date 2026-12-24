@@ -10,6 +10,7 @@ import {
 	type PendingSignup,
 	type PendingSignupFieldName,
 	type PendingSignupRepository,
+	type ProvenSignupValues,
 	type SignupResolution,
 } from '@saha-textile/core-domain';
 import type { PendingSignupState, SignupFieldState } from '@saha-textile/contracts';
@@ -23,6 +24,12 @@ import { AuthService } from './auth.service';
  *
  * Owns the pending record and nothing else: no HTTP, no cookies, no provider calls. The
  * controller decides what to answer; this decides what is TRUE.
+ *
+ * A proof belongs to a VALUE, never to the record (`PendingSignupRepository`). Two requests of one
+ * browser run at the same moment, so the record read at the start of a request may hold another
+ * address by the time the request writes. Every write that rests on a proof therefore names the
+ * value it is about, and a write that matched nothing is a refusal, never a success with the record
+ * read before.
  */
 
 /** Sliding window, and the ceiling it may never slide past. */
@@ -75,6 +82,11 @@ export class SignupService {
 		/** Google asserts its own address, so the form may not overwrite it. */
 		emailPreVerified?: boolean;
 		emailLocked?: boolean;
+		/**
+		 * The provider identity just verified. Written with the address it asserted, in one write, and never re-posted
+		 * at finalisation: a client that could name its own provider subject could name somebody else's.
+		 */
+		identity?: { provider: 'google' | 'facebook'; subject: string };
 	}): Promise<PendingSignup> {
 		const now = Date.now();
 		return this.pending.start({
@@ -92,8 +104,8 @@ export class SignupService {
 			displayName: input.displayName ?? null,
 			marketingOptIn: input.marketingOptIn,
 			guestCartId: input.guestCartId ?? null,
-			provider: null,
-			providerSubject: null,
+			provider: input.identity?.provider ?? null,
+			providerSubject: input.identity?.subject ?? null,
 			createdAt: new Date(now).toISOString(),
 			expiresAt: new Date(now + SLIDING_TTL_MS).toISOString(),
 			absoluteExpiresAt: new Date(now + ABSOLUTE_TTL_MS).toISOString(),
@@ -162,7 +174,9 @@ export class SignupService {
 		// not make and cannot re-verify.
 		if (record[field].locked) return record;
 		const value = field === 'email' ? this.auth.normalizeEmail(rawValue) : rawValue.trim();
-		return (await this.pending.setFieldValue(record.id, field, value)) ?? record;
+		// Nothing written: the record is gone, or a provider locked the field meanwhile. Read again, the answer is
+		// what the server holds now, or that the sign-up has ended.
+		return (await this.pending.setFieldValue(record.id, field, value)) ?? this.require(record.sessionKey);
 	}
 
 	/**
@@ -200,6 +214,9 @@ export class SignupService {
 	 * The disclosure rule lives here. Before this point nothing is said about whether an address
 	 * is registered; after it the caller has PROVEN control, so telling them is safe — and it is
 	 * the only way the flow can offer "sign in instead" rather than failing at the end.
+	 *
+	 * The code proves the value it was sent to and nothing else. When the field was changed while the
+	 * code was being checked, nothing is marked and the code is refused like a wrong one.
 	 */
 	async verifyOtp(
 		record: PendingSignup,
@@ -212,7 +229,8 @@ export class SignupService {
 		const result = await this.auth.verifyOtp({ identifier: state.value, purpose: 'register', code });
 		if (!result) throw new SignupError('otp_invalid');
 
-		const updated = (await this.pending.markVerified(record.id, field, this.slide(record))) ?? record;
+		const updated = await this.pending.markVerified(record.id, field, state.value, this.slide(record));
+		if (!updated) throw new SignupError('otp_invalid');
 		const owner = await this.ownerOf(field, state.value);
 
 		if (!owner) return { record: updated, existingCustomerId: null, accountUsable: true };
@@ -248,17 +266,31 @@ export class SignupService {
 	}
 
 	/**
-	 * Spends the proof, once.
+	 * Spends the proof of both fields, once: what creating an account takes.
 	 *
 	 * Atomic read-and-delete, so two submits racing one record cannot both mint an account: the
-	 * loser is told the signup expired, which is true from where it is standing. Every identifier
+	 * loser is told the signup expired, which is true from where it is standing. The record goes
+	 * only while both fields are verified and hold the values that were checked. Every identifier
 	 * the caller goes on to write comes from the record RETURNED here — never from the request,
 	 * which is why `FinaliseSignupRequest` carries none.
 	 */
 	async consume(record: PendingSignup): Promise<PendingSignup> {
-		const consumed = await this.pending.consume(record.id);
-		if (!consumed) throw new SignupError('signup_expired');
-		return consumed;
+		return this.spend(record, { email: provenValue(record, 'email'), phone: provenValue(record, 'phone') });
+	}
+
+	/** Spends the proof of ONE field, once: what opening the account that field belongs to takes. */
+	async consumeField(record: PendingSignup, field: PendingSignupFieldName): Promise<PendingSignup> {
+		const value = provenValue(record, field);
+		return this.spend(record, field === 'email' ? { email: value } : { phone: value });
+	}
+
+	private async spend(record: PendingSignup, proven: ProvenSignupValues): Promise<PendingSignup> {
+		const consumed = await this.pending.consume(record.id, proven);
+		if (consumed) return consumed;
+		// Another press spent it, or one of the values changed after it was checked: then the record is still there and
+		// what it holds now has to be verified first.
+		await this.require(record.sessionKey);
+		throw new SignupError('signup_incomplete');
 	}
 
 	/**
@@ -280,22 +312,6 @@ export class SignupService {
 				? await this.customerAuth.findAuthStateByEmail(this.auth.normalizeEmail(value))
 				: await this.customers.findByPhone(value);
 		return found?.id ?? null;
-	}
-
-	/**
-	 * Binds a verified provider identity to the pending record, SERVER-side.
-	 *
-	 * The subject is never re-posted at finalisation for the same reason the verified email is
-	 * not: a client that could name its own provider subject could name somebody else's.
-	 */
-	async attachProvider(
-		record: PendingSignup,
-		identity: { provider: 'google' | 'facebook'; subject: string },
-	): Promise<PendingSignup> {
-		return (
-			(await this.pending.attachProvider(record.id, identity.provider, identity.subject, this.slide(record))) ??
-			record
-		);
 	}
 
 	/** The browser-facing projection: what to render, never what the server is holding it to. */
@@ -324,4 +340,11 @@ export class SignupService {
 			expiresAt: record.expiresAt,
 		};
 	}
+}
+
+/** The value of a field a code (or a provider) has proved; refused while it is not. */
+function provenValue(record: PendingSignup, field: PendingSignupFieldName): string {
+	const { value, verified } = record[field];
+	if (!value || !verified) throw new SignupError('signup_incomplete');
+	return value;
 }

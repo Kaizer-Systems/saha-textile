@@ -22,6 +22,7 @@ import {
 	ActivationReadRequest,
 	type ActivationReadResponse,
 	type AuthSessionResponse,
+	type CustomerAuthState,
 	type EmailVerificationResult,
 	EmailOtpRequest,
 	EmailOtpVerifyRequest,
@@ -32,6 +33,7 @@ import {
 	PasswordResetRequest,
 	SetPasswordRequest,
 	FinaliseSignupRequest,
+	type SignupField,
 	SignupOtpRequestBody,
 	SignupOtpVerifyRequest,
 	SignupSignInExistingRequest,
@@ -72,6 +74,7 @@ import {
 	DuplicateIdentifierError,
 	mayRemoveCredential,
 	stepUpMethodFor,
+	type PendingSignup,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -368,6 +371,10 @@ export class StorefrontAuthController {
 	 * owner. The request names only which field. The record is consumed, so the proof opens one
 	 * session once, and NOTHING else from the abandoned signup reaches the account — not the other
 	 * field's value, not a provider identity. Connecting a provider stays behind step-up.
+	 *
+	 * The account opened is the one that holds the value of the record that was SPENT, looked up
+	 * after spending it. The lookup before it only answers a person who has no account to open
+	 * without costing them their proof.
 	 */
 	@Post('signup/sign-in-existing')
 	@Public()
@@ -383,14 +390,10 @@ export class StorefrontAuthController {
 	): Promise<AuthSessionResponse> {
 		try {
 			const record = await this.signup.require(this.signupKey(request));
-			const ownerId = await this.signup.provenOwner(record, body.field);
-			if (!ownerId) throw new SignupError('signup_no_existing_account');
+			await this.accountOpenedBy(record, body.field);
 
-			// The same rule as a one-time-code login: only an active account opens.
-			const user = await this.auth.customerAuthRepository.findAuthStateById(ownerId);
-			if (!user || user.status !== 'active') throw new SignupError('account_not_accessible');
-
-			await this.signup.consume(record);
+			const spent = await this.signup.consumeField(record, body.field);
+			const user = await this.accountOpenedBy(spent, body.field);
 			void reply.setCookie(cookieNames(this.config).signup, '', sessionCookieOptions(this.config, 0));
 
 			const { session } = await this.sessions.establish({
@@ -415,6 +418,15 @@ export class StorefrontAuthController {
 		} catch (error) {
 			return this.refuse(error);
 		}
+	}
+
+	/** The account a proven sign-up value opens. The same rule as a one-time-code login: only an active one. */
+	private async accountOpenedBy(record: PendingSignup, field: SignupField): Promise<CustomerAuthState> {
+		const ownerId = await this.signup.provenOwner(record, field);
+		if (!ownerId) throw new SignupError('signup_no_existing_account');
+		const user = await this.auth.customerAuthRepository.findAuthStateById(ownerId);
+		if (!user || user.status !== 'active') throw new SignupError('account_not_accessible');
+		return user;
 	}
 
 	@Post('signup/finalise')
@@ -476,15 +488,16 @@ export class StorefrontAuthController {
 			 * would guess.
 			 *
 			 * Every identifier comes from the CONSUMED record. The request carried none, which is why
-			 * a caller cannot name an address at the moment an account is minted.
+			 * a caller cannot name an address at the moment an account is minted. Both are written as
+			 * verified because the record is spent only while both are.
 			 */
 			const customer = await this.transactions.withTransaction(async () => {
 				const created = await this.auth.customerRepository.save({
 					id: `cus_${randomUUID()}`,
 					email: consumed.email.value,
-					emailVerified: true,
+					emailVerified: consumed.email.verified,
 					phone: consumed.phone.value,
-					phoneVerified: true,
+					phoneVerified: consumed.phone.verified,
 					displayName: consumed.displayName ?? undefined,
 					status: 'active',
 					// Ignored by `save` — identity links are written below, through the repository
@@ -501,7 +514,7 @@ export class StorefrontAuthController {
 
 				/**
 				 * The provider link, written through `AuthIdentityRepository`, which is what sign-in
-				 * reads. `attachProvider` parked the provider and subject on the pending record
+				 * reads. The start of the sign-up parked the provider and subject on the pending record
 				 * precisely so that finalisation could not be TOLD which provider to trust. Nothing
 				 * read them back, so a social signup created no `authIdentities` row at all: the next
 				 * Google or Facebook click did not recognise the account it had just made, and signup
@@ -714,8 +727,8 @@ export class StorefrontAuthController {
 				guestCartId,
 				emailPreVerified: identity.emailVerified,
 				emailLocked: identity.emailVerified,
+				identity,
 			});
-			await this.signup.attachProvider(record, identity);
 
 			void reply.setCookie(cookieNames(this.config).signup, sessionKey, sessionCookieOptions(this.config, 1800));
 			return {
@@ -989,8 +1002,12 @@ export class StorefrontAuthController {
 		}
 		await this.auth.clearRateLimitIdentifier('otp_verify', identifier);
 
-		const user = await this.auth.customerAuthRepository.findAuthStateById(result.userId);
-		if (!user || user.status !== 'active') throw new UnauthorizedException('Invalid or expired code');
+		// The code proved the address or number, so it opens the account that holds it now, and only when that is the
+		// account the code was sent for: an address that moved to another account opens neither.
+		const user = await this.auth.findCustomerByIdentifier(identifier);
+		if (user?.id !== result.userId || user.status !== 'active') {
+			throw new UnauthorizedException('Invalid or expired code');
+		}
 
 		const { session } = await this.sessions.establish({
 			user: {

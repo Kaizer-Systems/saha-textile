@@ -886,7 +886,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('misses strangers and keeps a sent time', async () => {
 			expect(await repo.recordSend(`${P}none`, 'email', at, at)).toBeNull();
-			expect(await repo.markVerified(`${P}none`, 'email', at)).toBeNull();
+			expect(await repo.markVerified(`${P}none`, 'email', 'a@example.test', at)).toBeNull();
 			const field = (value: string) => ({ value, verified: false, locked: false, sends: 1, lastSentAt: at });
 			const started = await repo.start({
 				id: `${P}ps`,

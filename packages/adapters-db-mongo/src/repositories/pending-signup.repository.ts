@@ -3,6 +3,7 @@ import type {
 	PendingSignupField,
 	PendingSignupFieldName,
 	PendingSignupRepository,
+	ProvenSignupValues,
 } from '@saha-textile/core-domain';
 
 import {
@@ -18,6 +19,9 @@ import {
  * interleave — one recording a send while the other records a verification — and lose whichever
  * update landed first. The document is small and short-lived, so there is no reason to take
  * that risk for a marginal saving.
+ *
+ * A write that depends on a proof matches the VALUE that was proved as well as the id (the port's
+ * rule): the id alone stays the same while the values change.
  */
 export class MongoPendingSignupRepository implements PendingSignupRepository {
 	async start(pending: PendingSignup): Promise<PendingSignup> {
@@ -31,7 +35,7 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 		const doc = await PendingSignupModel.findOneAndUpdate(
 			{ sessionKey: pending.sessionKey },
 			{ $set: mutable, $setOnInsert: { _id } },
-			{ upsert: true, new: true, setDefaultsOnInsert: true },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
 		)
 			.lean<PendingSignupDoc>()
 			.exec();
@@ -45,11 +49,11 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 
 	async setFieldValue(id: string, field: PendingSignupFieldName, value: string): Promise<PendingSignup | null> {
 		// Verified is cleared in the SAME update as the value. Two writes would leave a window in
-		// which a new address wore the old address's proof.
-		return this.update(id, {
-			[`${field}.value`]: value,
-			[`${field}.verified`]: false,
-		});
+		// which a new address wore the old address's proof. A locked field does not match.
+		return this.update(
+			{ _id: id, [`${field}.locked`]: { $ne: true } },
+			{ [`${field}.value`]: value, [`${field}.verified`]: false },
+		);
 	}
 
 	async recordSend(
@@ -64,24 +68,23 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 				$inc: { [`${field}.sends`]: 1 },
 				$set: { [`${field}.lastSentAt`]: new Date(sentAt), expiresAt: new Date(expiresAt) },
 			},
-			{ new: true },
+			{ returnDocument: 'after' },
 		)
 			.lean<PendingSignupDoc>()
 			.exec();
 		return doc ? toDomain(doc) : null;
 	}
 
-	async markVerified(id: string, field: PendingSignupFieldName, expiresAt: string): Promise<PendingSignup | null> {
-		return this.update(id, { [`${field}.verified`]: true, expiresAt: new Date(expiresAt) });
-	}
-
-	async attachProvider(
+	async markVerified(
 		id: string,
-		provider: 'google' | 'facebook',
-		subject: string,
+		field: PendingSignupFieldName,
+		provenValue: string,
 		expiresAt: string,
 	): Promise<PendingSignup | null> {
-		return this.update(id, { provider, providerSubject: subject, expiresAt: new Date(expiresAt) });
+		return this.update(
+			{ _id: id, [`${field}.value`]: provenValue },
+			{ [`${field}.verified`]: true, expiresAt: new Date(expiresAt) },
+		);
 	}
 
 	/**
@@ -89,10 +92,17 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 	 *
 	 * The single-use guarantee. Two finalise requests racing the same proof would otherwise both
 	 * read a live record and both mint an account; here the loser gets `null` and is told the
-	 * signup expired — which is the truth from its point of view.
+	 * signup expired — which is the truth from its point of view. The proved values are part of the
+	 * match, so a value changed at the same moment leaves the record where it is.
 	 */
-	async consume(id: string): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOneAndDelete({ _id: id }).lean<PendingSignupDoc>().exec();
+	async consume(id: string, proven: ProvenSignupValues): Promise<PendingSignup | null> {
+		const doc = await PendingSignupModel.findOneAndDelete({
+			_id: id,
+			...(proven.email === undefined ? {} : { 'email.value': proven.email, 'email.verified': true }),
+			...(proven.phone === undefined ? {} : { 'phone.value': proven.phone, 'phone.verified': true }),
+		})
+			.lean<PendingSignupDoc>()
+			.exec();
 		return doc ? toDomain(doc) : null;
 	}
 
@@ -101,8 +111,11 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 		return (result.deletedCount ?? 0) > 0;
 	}
 
-	private async update(id: string, set: Record<string, unknown>): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOneAndUpdate({ _id: id }, { $set: set }, { new: true })
+	private async update(
+		match: { _id: string; [path: string]: unknown },
+		set: Record<string, unknown>,
+	): Promise<PendingSignup | null> {
+		const doc = await PendingSignupModel.findOneAndUpdate(match, { $set: set }, { returnDocument: 'after' })
 			.lean<PendingSignupDoc>()
 			.exec();
 		return doc ? toDomain(doc) : null;

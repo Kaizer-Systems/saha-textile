@@ -5,6 +5,15 @@
  * The port exists so the SERVER owns what has been proven. Every method here reads or advances
  * state that the browser may ask about but never assert — which is the property that stops an
  * attacker verifying an address they control, then finalising on one they do not.
+ *
+ * ## A proof belongs to a VALUE, never to a record
+ *
+ * A record keeps its id while its values change, and two requests of one browser run at the same
+ * moment. So whoever proved something names the value that was proved, and the write happens only
+ * while the record still holds it, in ONE conditional write: `markVerified` for a code, `consume`
+ * for the record as a whole. A method answering null means nothing was written and nothing was
+ * proved, and the caller refuses; it never carries on with the record it read before. An adapter
+ * that matches by id alone does not implement this port.
  */
 
 export type PendingSignupOrigin = 'password' | 'google' | 'facebook';
@@ -35,6 +44,9 @@ export interface PendingSignup {
 	absoluteExpiresAt: string;
 }
 
+/** The values a sign-up has proved, named by whoever spends the record: at least one. */
+export type ProvenSignupValues = { email: string; phone?: string } | { phone: string; email?: string };
+
 export interface PendingSignupRepository {
 	/**
 	 * Creates or REPLACES the pending signup for a browser session.
@@ -42,6 +54,9 @@ export interface PendingSignupRepository {
 	 * Replacing rather than erroring is deliberate: someone who abandons a form and starts over
 	 * should get a clean slate, not a refusal telling them a signup they no longer remember is
 	 * still open. Keyed on the session so a second tab continues one signup instead of racing it.
+	 *
+	 * One write carries everything the sign-up begins with, a provider's verified identity and the
+	 * address it asserts included, so no provider is ever tied to an address it did not name.
 	 */
 	start(pending: PendingSignup): Promise<PendingSignup>;
 
@@ -52,6 +67,9 @@ export interface PendingSignupRepository {
 	 *
 	 * Clearing is what makes editing safe. Verification is bound to a VALUE, so a changed value
 	 * is unverified by construction — the flag merely records what the server already knows.
+	 *
+	 * Null, with nothing written, when the record is gone or the field is locked: a provider's
+	 * address is never overwritten, also not by a request that read the record before it was locked.
 	 */
 	setFieldValue(id: string, field: PendingSignupFieldName, value: string): Promise<PendingSignup | null>;
 
@@ -63,24 +81,29 @@ export interface PendingSignupRepository {
 		expiresAt: string,
 	): Promise<PendingSignup | null>;
 
-	/** Marks a field proven and slides the expiry. Never called without a verified code. */
-	markVerified(id: string, field: PendingSignupFieldName, expiresAt: string): Promise<PendingSignup | null>;
-
-	/** Attaches a verified provider identity, server-side, at the start of a social signup. */
-	attachProvider(
+	/**
+	 * Marks a field proven, only while it still holds `provenValue`, and slides the expiry.
+	 *
+	 * `provenValue` is the value the verified code was sent to. Null when the field holds another
+	 * value by now (or the record is gone): the code proved nothing about what is there, and the
+	 * caller refuses it.
+	 */
+	markVerified(
 		id: string,
-		provider: 'google' | 'facebook',
-		subject: string,
+		field: PendingSignupFieldName,
+		provenValue: string,
 		expiresAt: string,
 	): Promise<PendingSignup | null>;
 
 	/**
-	 * Single-use consumption at finalisation.
+	 * Single-use consumption: a finalised sign-up, or a sign-in to the account a code just proved.
 	 *
 	 * Returns the record and removes it atomically, so two submits cannot both mint an account
-	 * from one proof. The second gets nothing and is told the signup expired, which is true.
+	 * from one proof. It is removed only while every field named in `proven` is verified AND still
+	 * holds that value; otherwise null, and the record stays. Whatever the caller goes on to write
+	 * or open comes from the record returned here, never from one read before.
 	 */
-	consume(id: string): Promise<PendingSignup | null>;
+	consume(id: string, proven: ProvenSignupValues): Promise<PendingSignup | null>;
 
 	deleteBySessionKey(sessionKey: string): Promise<boolean>;
 }

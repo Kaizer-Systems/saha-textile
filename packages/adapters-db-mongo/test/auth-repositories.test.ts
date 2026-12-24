@@ -262,8 +262,9 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 		});
 
 		it('consumes once', async () => {
-			expect(await repo.consume(`${P}o2`, at)).toBe(true);
-			expect(await repo.consume(`${P}o2`, at)).toBe(false);
+			expect(await repo.consume(`${P}o2`, 'another code', at)).toBe(false);
+			expect(await repo.consume(`${P}o2`, 'h', at)).toBe(true);
+			expect(await repo.consume(`${P}o2`, 'h', at)).toBe(false);
 		});
 
 		it('revokes what is open for a person', async () => {

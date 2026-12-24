@@ -26,8 +26,8 @@
  * `_e2e`) and the `products_e2e` search index (or the one `E2E_SEARCH_INDEX` names, which must end the same
  * way), never in the working database. The test
  * administrator is created fresh on every run and its generated password passes to Playwright
- * through the environment. `--serve` prints it, because the only reason to serve is to sign in
- * by hand; it dies with that throwaway database.
+ * through the environment. `--serve` and `--keep` print it, because the only reason to leave a stack up is to
+ * sign in to it; it dies with that throwaway database.
  *
  * Where the stack listens is a setting too, so a whole run in any mode can stand beside servers already running on
  * this computer. Each part is `https://localhost:<port>`; unset, a run uses the ports of the local servers, as CI does:
@@ -110,7 +110,7 @@ const API_ORIGIN = originFrom('E2E_API_URL', 'https://localhost:4000');
 const SHOP_ORIGIN = originFrom('E2E_BASE_URL', LOCAL_SHOP_ORIGIN);
 const ADMIN_ORIGIN = originFrom('E2E_ADMIN_URL', LOCAL_ADMIN_ORIGIN);
 const [STOREFRONT_PORT] = portsFrom('E2E_STOREFRONT_PORT', '4210', 1);
-const GATEWAY_SPECS = ['e2e/gift-cards.admin.spec.ts'];
+const GATEWAY_SPECS = ['e2e/gift-cards.admin.spec.ts', 'e2e/pay-at-gateway.admin.spec.ts'];
 /** The gateway simulator for the gateway round (4734, its default, is often taken by a local audit stack). */
 const GATEWAY_SIMULATOR = `http://127.0.0.1:${portsFrom('E2E_GATEWAY_SIMULATOR_PORT', '4736', 1)[0]}`;
 
@@ -429,11 +429,13 @@ const playwrightEnv = {
 		: {}),
 };
 
-if (serveOnly) {
-	process.stdout.write(`Stack is up on ${DATABASE}. Press Ctrl+C to stop.\n`);
+/** The stack stays up for a person, or for specs run against it one at a time; how to sign in is printed with it. */
+async function leaveRunning(line) {
+	process.stdout.write(`${line} Press Ctrl+C to stop.\n`);
 	process.stdout.write(`E2E_ADMIN_EMAIL=${ADMIN_EMAIL}\nE2E_ADMIN_PASSWORD=${adminPassword}\n`);
 	await new Promise(() => {});
 }
+if (serveOnly) await leaveRunning(`Stack is up on ${DATABASE}.`);
 
 if (speed) {
 	const gate = spawnSync(
@@ -503,11 +505,16 @@ async function apisOnTheSimulator() {
 /** The gateway round: the gateway specs, with the API on the simulator and the simulator's address. */
 async function gatewayRound() {
 	await apisOnTheSimulator();
-	const round = spawnSync('pnpm', ['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin'], {
-		cwd: ROOT,
-		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
-		stdio: 'inherit',
-	});
+	// One worker: each spec makes sure of the books, the bank and the gateway first, and two at once would make them twice.
+	const round = spawnSync(
+		'pnpm',
+		['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin', '--workers=1'],
+		{
+			cwd: ROOT,
+			env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
+			stdio: 'inherit',
+		},
+	);
 	return round.status ?? 1;
 }
 
@@ -536,9 +543,6 @@ async function twoCopiesRound() {
 }
 const twoCopiesStatus = twoCopies ? await twoCopiesRound() : 0;
 
-if (keep) {
-	process.stdout.write('Stack left running. Press Ctrl+C to stop.\n');
-	await new Promise(() => {});
-}
+if (keep) await leaveRunning('Stack left running.');
 stopAll();
 process.exit(testsStatus || gatewayStatus || twoCopiesStatus);

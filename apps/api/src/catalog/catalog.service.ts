@@ -880,6 +880,14 @@ export class CatalogService {
 		);
 	}
 
+	/**
+	 * Asks for the sets this product reaches (itself, when it is a set) to be worked out again: its price, status or
+	 * make-up changed what they can make. Call it inside the transaction of the change (`inTransaction`).
+	 */
+	async askForSets(productId: string): Promise<void> {
+		await this.searchOutbox?.requestStockMoved([productId], new Date());
+	}
+
 	async inTransaction(write: () => Promise<void>) {
 		if (this.transactions) await this.transactions.withTransaction(write);
 		else await write();

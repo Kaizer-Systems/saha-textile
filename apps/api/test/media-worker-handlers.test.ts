@@ -192,6 +192,23 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			release = h.ledger.release;
 		},
 		MongoMediaZipRepository: plain,
+		// The offer SMS window's records.
+		MongoCountryTimeZonesRepository: plain,
+		MongoCountryHolidaysRepository: plain,
+		MongoPromotionalSmsHoursRepository: plain,
+		// Sets and the website's stock: nothing waits.
+		MongoSearchOutboxRepository: class {
+			stockMoved = async () => [];
+		},
+		MongoLocationRepository: class {
+			websiteRecounts = async () => [];
+		},
+		MongoStockMovement: plain,
+		MongoTransactionManager: plain,
+		MongoProductBundleRepository: plain,
+		MongoBundlePriceMethodRepository: plain,
+		MongoCategoryRepository: plain,
+		MongoShopEventRepository: plain,
 	};
 });
 vi.mock('@saha-textile/core-domain', async (original) => ({

@@ -5,6 +5,7 @@ import {
 	ForbiddenException,
 	Inject,
 	Injectable,
+	Logger,
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
@@ -96,6 +97,7 @@ export interface LocationRow extends Location {
  */
 @Injectable()
 export class LocationsService {
+	private readonly logger = new Logger(LocationsService.name);
 	private seeding: Promise<void> | null = null;
 
 	constructor(
@@ -142,13 +144,25 @@ export class LocationsService {
 	}
 
 	/**
-	 * §2, decision 4: after a location's switches change whether its stock shows on the website, every variant's stock
-	 * kept off the website is worked out again from its split by location, and the products that changed refresh on
-	 * the shop (search entries, sets). Moves made meanwhile count the new way (the locations are read on every move).
+	 * Saves a changed location. §2, decision 4: when its switches change whether its stock shows on the website, every
+	 * variant's stock kept off the website has to be worked out again from its split by location, and the products that
+	 * changed refresh on the shop (search entries, sets). The save itself asks for that, in one write, so a copy that
+	 * stops right after it loses nothing: the worker counts on its next pass and ends the request. The count here only
+	 * makes the shop right at once; if it fails, the worker's stands. Moves made meanwhile count the new way (the
+	 * locations are read on every move), and one that was under way is caught by the worker's count, which comes later.
 	 */
-	private async websiteStockAfter(before: Location, after: Location): Promise<void> {
-		if (!this.stockSplit || stockShowsOnWebsite(before) === stockShowsOnWebsite(after)) return;
-		await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
+	private async keep(before: Location, after: Location, expectedUpdatedAt: string): Promise<void> {
+		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
+		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount });
+		await this.saved();
+		if (!recount || !this.stockSplit) return;
+		try {
+			await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
+		} catch (error) {
+			this.logger.warn(
+				`Website stock after ${after.id} waits for the worker: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
 	}
 
 	/**
@@ -451,9 +465,7 @@ export class LocationsService {
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		await this.repo.save(next, expectedUpdatedAt ?? current.updatedAt);
-		await this.saved();
-		await this.websiteStockAfter(current, next);
+		await this.keep(current, next, expectedUpdatedAt ?? current.updatedAt);
 		return next;
 	}
 
@@ -463,9 +475,7 @@ export class LocationsService {
 		if (!current) throw new NotFoundException('location_not_found');
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
-		await this.repo.save(next, current.updatedAt);
-		await this.saved();
-		await this.websiteStockAfter(current, next);
+		await this.keep(current, next, current.updatedAt);
 		return next;
 	}
 

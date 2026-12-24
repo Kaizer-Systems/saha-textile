@@ -244,9 +244,17 @@ export class ProductBulkService {
 		if (product.type === 'bundle' && this.bundles) {
 			const bundle = await this.bundles.findByProductId(product.id, 'admin');
 			if (bundle) {
-				await this.bundles.save(
-					ProductBundle.parse({ ...bundle, id: `bnd_${randomUUID()}`, productId: id, status: 'draft' }),
-				);
+				const twin = ProductBundle.parse({
+					...bundle,
+					id: `bnd_${randomUUID()}`,
+					productId: id,
+					status: 'draft',
+				});
+				await this.catalog.inTransaction(async () => {
+					await this.bundles?.save(twin);
+					// The first set's stock came with it, as it was when read.
+					await this.catalog.askForSets(id);
+				});
 			}
 		}
 		await this.catalog.record(actor, 'catalog.product.duplicate', id, { from: product.id, sku: copy.sku });

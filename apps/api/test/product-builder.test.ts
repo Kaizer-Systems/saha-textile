@@ -128,6 +128,8 @@ describe('ProductBuilderService', () => {
 			}),
 			record: vi.fn(async () => undefined),
 			syncSearch: vi.fn(async () => undefined),
+			inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+			askForSets: vi.fn(async () => undefined),
 			productFaq: vi.fn(async () => [{ question: { en: 'Silk?' }, answer: { en: 'Yes' } }]),
 			// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 			mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),

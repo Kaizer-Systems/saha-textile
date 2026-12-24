@@ -4,8 +4,10 @@ import { join } from 'node:path';
 
 import {
 	InventoryLedgerModel,
+	LocationModel,
 	LocationStockModel,
 	MongoInventoryCostLayerRepository,
+	MongoLocationRepository,
 	MongoProductBundleRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
@@ -24,14 +26,16 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { Order, Product, ProductBundle, ProductVariant } from '@saha-textile/contracts';
+import { Location, Order, Product, ProductBundle, ProductVariant } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { OrderStock } from '../src/admin-orders/order-stock';
 import { FollowedStockMovement } from '../src/infra/followed-stock-movement';
+import { LocationsService } from '../src/locations/locations.service';
 import { StockWriter } from '../src/purchasing/stock-writer';
 import { composeBundleStockSync } from '../src/worker/bundle-stock-sync';
+import { composeWebsiteStockSync } from '../src/worker/website-stock-sync';
 
 /**
  * A set's stock is worked out from its pieces and kept on the set. Every stock move of a piece asks, in its own
@@ -40,6 +44,7 @@ import { composeBundleStockSync } from '../src/worker/bundle-stock-sync';
  *
  * - two sales at once, with the worker's pass running into them on two copies, leave the set at the pieces that are left;
  * - a sale, a staff hold and a location taken off the website by two copies, all at once, are all counted;
+ * - a location taken off the website by a copy that stops before it counts is counted by the worker;
  * - an API copy killed right after its commit (a process of its own, SIGKILL) loses nothing: the next pass refreshes;
  * - an order that is undone leaves no request, and a pass over nothing changes nothing;
  * - an older figure never lands over a newer one, and a move made while a set is worked out is not lost.
@@ -60,6 +65,8 @@ function hasMongoEnv(): boolean {
 
 const PIECES = ['p_saree', 'p_blouse', 'p_shelf'] as const;
 const START = 6;
+/** Any State does: nothing here reads it. */
+const STORE_STATE = '19';
 
 const orderOf = (id: string, productId: string, quantity: number) =>
 	Order.parse({
@@ -109,6 +116,7 @@ const apiCopy = () => {
 describe.skipIf(!hasMongoEnv())('a set’s stock follows the orders of its pieces, on the replica set', () => {
 	const models = [
 		InventoryLedgerModel,
+		LocationModel,
 		LocationStockModel,
 		ProductBundleModel,
 		ProductModel,
@@ -273,6 +281,59 @@ describe.skipIf(!hasMongoEnv())('a set’s stock follows the orders of its piece
 		// Six blouses: one sold, one held, two off the website.
 		expect(await setsPossible('p_set')).toBe(START - 4);
 		expect(await waiting()).toEqual([]);
+	});
+
+	it('counts a location’s stock off the website after the copy that saved it stopped before its count', async () => {
+		const locations = new MongoLocationRepository();
+		const store = Location.parse({
+			id: 'loc_store',
+			name: 'Gariahat store',
+			shortCode: 'GRH',
+			stateCode: STORE_STATE,
+			warehouse: true,
+			store: true,
+			shipsOnline: true,
+			active: true,
+			createdAt: '2026-11-01T00:00:00.000Z',
+			updatedAt: '2026-11-01T00:00:00.000Z',
+		});
+		await locations.save(store, null);
+		await LocationStockModel.create({
+			_id: 'v_p_blouse:loc_store',
+			variantId: 'v_p_blouse',
+			productId: 'p_blouse',
+			locationId: 'loc_store',
+			onHand: 5,
+			held: 0,
+			reserved: 0,
+			updatedAt: '2026-12-24T05:00:00.000Z',
+		} as never);
+		const none = {} as never;
+		const stopped = new LocationsService(locations, none, none, none, none, null, null, null, null, null, null, {
+			recountOffWebsite: async () => Promise.reject(new Error('the copy stopped')),
+		});
+		// The save stands and is answered; the request is on the location's own row, and the figures are the old ones.
+		await stopped.setActive('loc_store', false, null);
+		const [asked] = await locations.websiteRecounts();
+		expect(asked).toMatchObject({ locationId: 'loc_store' });
+		expect(await locations.get('loc_store')).not.toHaveProperty('websiteRecount');
+		expect(await setsPossible('p_set')).toBe(START);
+
+		// Two workers' passes at once, then the sets: five of the six blouses are off the website.
+		const passes = await raceAtOnce(2, () => composeWebsiteStockSync()());
+		expect(passes.filter((pass) => !pass.ok)).toEqual([]);
+		await composeBundleStockSync()();
+		expect(await setsPossible('p_set')).toBe(START - 5);
+		expect(await locations.websiteRecounts()).toEqual([]);
+		expect(await composeWebsiteStockSync()()).toBe(0);
+
+		// Back on: ending the first save's request never ends this one's.
+		await stopped.setActive('loc_store', true, null);
+		await locations.endWebsiteRecount(asked as NonNullable<typeof asked>);
+		expect(await locations.websiteRecounts()).toHaveLength(1);
+		await composeWebsiteStockSync()();
+		await composeBundleStockSync()();
+		expect(await setsPossible('p_set')).toBe(START);
 	});
 
 	it('refreshes the set after a copy was killed right after its commit, a set filled from a category too', async () => {

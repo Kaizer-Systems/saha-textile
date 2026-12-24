@@ -135,21 +135,31 @@ export class ProductBuilderService {
 		}
 		const gaps = [...(await this.gapsFor(product)), ...(await this.bundleGaps(product))];
 		if (gaps.length) return GoLiveResult.parse({ live: false, gaps });
-		if (product.status !== 'live') {
-			const now = new Date().toISOString();
-			const next: Product = {
-				...product,
-				status: 'live',
-				lifecycle: { ...product.lifecycle, liveAt: product.lifecycle.liveAt ?? now },
-			};
-			await this.products.save(next);
+		const goesLive = product.status !== 'live';
+		const next: Product = goesLive
+			? {
+					...product,
+					status: 'live',
+					lifecycle: {
+						...product.lifecycle,
+						liveAt: product.lifecycle.liveAt ?? new Date().toISOString(),
+					},
+				}
+			: product;
+		const bundle = product.type === 'bundle' ? await this.bundles?.findByProductId(product.id, 'admin') : null;
+		const setGoesLive = bundle && bundle.status !== 'live' ? bundle : null;
+		if (goesLive || setGoesLive) {
+			await this.catalog.inTransaction(async () => {
+				if (goesLive) await this.products.save(next);
+				// The set follows its product onto the shop.
+				if (setGoesLive) await this.bundles?.save({ ...setGoesLive, status: 'live' });
+				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
+				await this.catalog.askForSets(product.id);
+			});
+		}
+		if (goesLive) {
 			await this.catalog.syncSearch(next);
 			await this.catalog.record(actorUserId, 'catalog.product.go-live', product.id, { sku: product.sku });
-		}
-		// The set follows its product onto the shop.
-		if (product.type === 'bundle' && this.bundles) {
-			const bundle = await this.bundles.findByProductId(product.id, 'admin');
-			if (bundle && bundle.status !== 'live') await this.bundles.save({ ...bundle, status: 'live' });
 		}
 		return GoLiveResult.parse({ live: true, gaps: [] });
 	}
@@ -251,7 +261,12 @@ export class ProductBuilderService {
 		const stock = this.reader
 			? this.reader.stock(await this.reader.resolve(next), product.lowStockThreshold)
 			: null;
-		const saved = await bundles.save({ ...next, stock });
+		const saved = { ...next, stock };
+		await this.catalog.inTransaction(async () => {
+			await bundles.save(saved);
+			// Its pieces' stock was read before this save: the worker works it out once more after it.
+			await this.catalog.askForSets(product.id);
+		});
 		await this.catalog.record(actorUserId, 'catalog.bundle.save', product.id, {
 			levels: body.levels.length,
 			extras: body.extras.length,

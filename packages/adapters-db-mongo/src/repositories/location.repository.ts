@@ -1,5 +1,13 @@
+import { randomUUID } from 'node:crypto';
+
 import { Location, AdminUserLocations } from '@saha-textile/contracts';
-import { type LocationRepository, StaleVersionError, type TransactionContext } from '@saha-textile/core-domain';
+import {
+	type LocationRepository,
+	StaleVersionError,
+	type TransactionContext,
+	type WebsiteStockQueue,
+	type WebsiteStockRecount,
+} from '@saha-textile/core-domain';
 
 import { LocationModel, AdminUserLocationsModel, LocationVersionModel } from '../models/locations.model';
 import type { AggregateDoc } from '../models/purchasing.model';
@@ -14,7 +22,7 @@ const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	return rest;
 };
 
-export class MongoLocationRepository implements LocationRepository {
+export class MongoLocationRepository implements LocationRepository, WebsiteStockQueue {
 	async list(context?: TransactionContext): Promise<Location[]> {
 		const docs = await LocationModel.find({})
 			.sort({ active: -1, name: 1 })
@@ -29,7 +37,11 @@ export class MongoLocationRepository implements LocationRepository {
 		return doc ? Location.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
-	async save(location: Location, expectedUpdatedAt: string | null): Promise<void> {
+	async save(
+		location: Location,
+		expectedUpdatedAt: string | null,
+		options: { recountWebsiteStock?: boolean } = {},
+	): Promise<void> {
 		const { id, ...rest } = location;
 		try {
 			if (expectedUpdatedAt === null) {
@@ -39,7 +51,7 @@ export class MongoLocationRepository implements LocationRepository {
 			}
 			const result = await LocationModel.updateOne(
 				{ _id: id, updatedAt: expectedUpdatedAt },
-				{ $set: rest },
+				{ $set: { ...rest, ...(options.recountWebsiteStock ? { websiteRecount: randomUUID() } : {}) } },
 			).exec();
 			if (result.matchedCount === 1) {
 				await this.keepVersion(location);
@@ -59,6 +71,21 @@ export class MongoLocationRepository implements LocationRepository {
 			updatedAt: now?.updatedAt ?? '',
 			updatedBy: now?.updatedBy ?? null,
 		});
+	}
+
+	async websiteRecounts(): Promise<WebsiteStockRecount[]> {
+		const docs = await LocationModel.find({ websiteRecount: { $type: 'string' } })
+			.select('websiteRecount')
+			.lean<Array<{ _id: string; websiteRecount: string }>>()
+			.exec();
+		return docs.map((doc) => ({ locationId: doc._id, mark: doc.websiteRecount }));
+	}
+
+	async endWebsiteRecount({ locationId, mark }: WebsiteStockRecount): Promise<void> {
+		await LocationModel.updateOne(
+			{ _id: locationId, websiteRecount: mark },
+			{ $unset: { websiteRecount: true } },
+		).exec();
 	}
 
 	async adminUserLocations(userId: string, context?: TransactionContext): Promise<AdminUserLocations | null> {

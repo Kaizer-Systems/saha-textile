@@ -107,6 +107,7 @@ import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
+import { composeWebsiteStockSync } from './website-stock-sync';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
 const STALE_BATCH = 50;
@@ -215,6 +216,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		storedSynonyms(new MongoSearchTermRepository()),
 	);
 
+	const syncWebsiteStock = composeWebsiteStockSync();
 	const syncBundleStock = composeBundleStockSync();
 
 	// Folder downloads as .zip (media step 5).
@@ -423,7 +425,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		'search-outbox': async () => {
-			// Sets first: a piece sold changes the stock of every set holding it, and the sets then go to search too.
+			// What the website may sell first: a location's switch changes its products' stock, and their sets with it.
+			const recounted = await syncWebsiteStock();
+			if (recounted) logger.log(`Website stock worked out again after ${recounted} location(s) changed`);
+			// Then the sets: a piece sold changes the stock of every set holding it, and the sets then go to search too.
 			const sets = await syncBundleStock();
 			if (sets.pieces) logger.log(`Set stock: ${sets.sets} sets worked out after ${sets.pieces} products moved`);
 			for (const { productId, error } of sets.failed)

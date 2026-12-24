@@ -11,6 +11,12 @@ const LocationSchema = new Schema<AggregateDoc>(
 		_id: { type: String, required: true },
 		shortCode: { type: String, required: true, unique: true },
 		updatedAt: { type: String, default: null },
+		/**
+		 * Set by a save that changed whether this location's stock shows on the website, to a value of its own, until
+		 * the variants' stock kept off the website has been worked out after it (`WebsiteStockQueue`). Never on the
+		 * domain's Location.
+		 */
+		websiteRecount: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Location },
 );

@@ -8,7 +8,15 @@ export interface LocationRepository {
 	list(context?: TransactionContext): Promise<Location[]>;
 	get(id: string): Promise<Location | null>;
 	/** Optimistic: refused with StaleVersionError when someone saved in between (null expected = a new location). */
-	save(location: Location, expectedUpdatedAt: string | null): Promise<void>;
+	save(
+		location: Location,
+		expectedUpdatedAt: string | null,
+		/**
+		 * Asks, in the same write, for every variant's stock kept off the website to be worked out again: the save
+		 * changed whether this location's stock shows there (`WebsiteStockQueue`).
+		 */
+		options?: { recountWebsiteStock?: boolean },
+	): Promise<void>;
 	adminUserLocations(userId: string, context?: TransactionContext): Promise<AdminUserLocations | null>;
 	saveAdminUserLocations(value: AdminUserLocations): Promise<void>;
 	/**
@@ -36,4 +44,20 @@ export interface LocationRepository {
 	 * so a document prints its location's details as they were the day it was issued; null when no version is that old.
 	 */
 	versionAt?(id: string, at: string): Promise<Location | null>;
+}
+
+/** A location whose save changed what the website may sell; `mark` names the latest such save. */
+export interface WebsiteStockRecount {
+	locationId: string;
+	mark: string;
+}
+
+/**
+ * The recounts that locations' saves asked for. Each is written on the location's own row in the save itself, so a
+ * save and its request can never part; the worker ends it once the figures have been worked out after it.
+ */
+export interface WebsiteStockQueue {
+	websiteRecounts(): Promise<WebsiteStockRecount[]>;
+	/** Ends a request, unless a newer save replaced it meanwhile. */
+	endWebsiteRecount(recount: WebsiteStockRecount): Promise<void>;
 }

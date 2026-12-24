@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1330 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1331 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1241,6 +1241,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/accounts/settlements`                        | `accounts.index`                                      | Payouts and COD remittances in a period                                                  |
 | `POST`   | `/admin/accounts/settlements/preview`                | `accounts.edit`                                       | A payout file’s payouts, matched, before saving                                          |
 | `POST`   | `/admin/accounts/settlements`                        | `accounts.edit`                                       | Import a payout file and post each payout                                                |
+| `POST`   | `/admin/accounts/settlements/:id/undo`               | `accounts.edit`                                       | Undo one imported payout                                                                 |
 | `GET`    | `/admin/accounts/settlements/:id`                    | `accounts.index`                                      | One payout with its rows                                                                 |
 | `DELETE` | `/admin/accounts/banks/:id/lines/:lineId`            | `accounts.edit`                                       | Take out a statement line imported by mistake                                            |
 | `GET`    | `/admin/cash/settings`                               | `cash.settings`                                       | Cash boxes, the notes and coins counted, and the rules                                   |

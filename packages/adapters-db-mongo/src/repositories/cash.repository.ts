@@ -8,8 +8,10 @@ import {
 	type ExpenseClaimStatus,
 } from '@saha-textile/contracts';
 import {
+	cashBuyerOf,
+	cashInShare,
+	indiaDayStart,
 	payeeKey,
-	type CashBuyer,
 	type CashDay,
 	type CashMatch,
 	type CashPage,
@@ -27,7 +29,14 @@ import {
 	ExpenseClaimModel,
 	PettyExpenseModel,
 } from '../models/cash.model';
-import { CreditNoteModel, JournalLineModel, OrderModel, PaymentModel } from '../models/index';
+import {
+	CreditNoteModel,
+	JournalLineModel,
+	LedgerEntryModel,
+	OrderModel,
+	PaymentModel,
+	SupplierModel,
+} from '../models/index';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
@@ -83,11 +92,18 @@ const DAY_MS = 86_400_000;
 /** A day's turns are kept this long after it, well past any payment or receipt still being saved for that day. */
 const TURN_KEPT_DAYS = 7;
 
+/** Payments that came in; one taken back as entered wrongly (`void`) or still on its way never did. */
+const CAME_IN = { $in: ['received', 'partRefunded', 'refunded'] };
 /** Money a buyer handed over in cash: at a counter, or to our own staff on delivery. What a courier took is not here. */
 const IN_CASH = {
-	$or: [{ method: 'cash' }, { method: 'cashOnDelivery', collector: 'staff' }],
-	state: { $in: ['received', 'partRefunded', 'refunded'] },
+	$or: [{ method: 'cash' }, { method: 'cashOnDelivery', collector: { $ne: 'courier' } }],
+	state: CAME_IN,
 };
+/** A cash receipt on a business's account; receipts saved before the method was kept begin their note with it. */
+const CASH_RECEIPT = { kind: 'receipt', $or: [{ method: 'cash' }, { method: null, note: /^cash( · |$)/ }] };
+
+/** A business's cash receipt as the limit reads it. */
+type CashReceiptRow = { businessId: string; documentId: string; documentNumber?: string | null; amountINR: number };
 
 /** Cash (accounts brief O1–O14) in MongoDB. */
 export class MongoCashRepository implements CashRepository {
@@ -141,11 +157,111 @@ export class MongoCashRepository implements CashRepository {
 	}
 
 	async cashReceivedOn(day: string, context?: TransactionContext): Promise<CashReceived[]> {
-		return this.cashReceived({ receivedOn: day }, context);
+		const taken = await this.cashReceived({ receivedOn: day }, context);
+		const from = indiaDayStart(day);
+		const receipts = await LedgerEntryModel.find(
+			{ ...CASH_RECEIPT, at: { $gte: from.toISOString(), $lt: new Date(from.getTime() + DAY_MS).toISOString() } },
+			{ businessId: 1, documentId: 1, amountINR: 1 },
+		)
+			.session(session(context))
+			.lean<CashReceiptRow[]>()
+			.exec();
+		if (!receipts.length) return taken;
+		// Entered wrongly and turned round since: that money never came.
+		const wrong = await LedgerEntryModel.find(
+			{ documentId: { $in: receipts.map((row) => row.documentId) }, kind: 'receiptReversed' },
+			{ documentId: 1 },
+		)
+			.session(session(context))
+			.lean<CashReceiptRow[]>()
+			.exec();
+		const undone = new Set(wrong.map((row) => row.documentId));
+		// One record holds a business that sells to us and one that buys from us.
+		const businesses = await SupplierModel.find(
+			{ _id: { $in: [...new Set(receipts.map((row) => row.businessId))] } },
+			{ gstin: 1, pan: 1 },
+		)
+			.session(session(context))
+			.lean<Array<{ _id: string; gstin?: string | null; pan?: string | null }>>()
+			.exec();
+		const known = new Map(businesses.map((row) => [row._id, row]));
+		return [
+			...taken,
+			...receipts
+				.filter((row) => !undone.has(row.documentId))
+				.map((row) => ({
+					orderId: null,
+					// A receipt lowers what the business owes, so its row is a minus.
+					paise: Math.round(-row.amountINR * 100),
+					buyer: {
+						customerId: null,
+						businessId: row.businessId,
+						gstin: known.get(row.businessId)?.gstin ?? null,
+						pan: known.get(row.businessId)?.pan ?? null,
+						mobile: null,
+					},
+				})),
+		];
 	}
 
-	async cashReceivedFor(orderId: string, context?: TransactionContext): Promise<CashReceived[]> {
-		return this.cashReceived({ orderId }, context);
+	async cashReceivedFor(orderIds: readonly string[], context?: TransactionContext): Promise<CashReceived[]> {
+		const orderId = { $in: [...orderIds] };
+		const taken = await this.cashReceived({ orderId }, context);
+		// A receipt on account leaves a share on each order it settles, with the receipt's own number: the shares of
+		// those that were in cash count too. A receipt taken back voids its shares, so they are not found here.
+		const shares = await PaymentModel.find(
+			{ orderId, method: 'onAccount', state: CAME_IN, receiptNumber: { $type: 'string' } },
+			{ orderId: 1, amountINR: 1, receiptNumber: 1 },
+		)
+			.session(session(context))
+			.lean<Array<{ orderId: string; amountINR?: number; receiptNumber: string }>>()
+			.exec();
+		if (!shares.length) return taken;
+		const orders = await OrderModel.find(
+			{ _id: { $in: [...new Set(shares.map((share) => share.orderId))] } },
+			{ buyer: 1, userId: 1 },
+		)
+			.session(session(context))
+			.lean<Array<{ _id: string } & Parameters<typeof cashBuyerOf>[0]>>()
+			.exec();
+		const buyers = new Map(orders.map((order) => [order._id, cashBuyerOf(order)]));
+		const receipts = await LedgerEntryModel.find(
+			{
+				...CASH_RECEIPT,
+				side: 'receivable',
+				businessId: { $in: [...buyers.values()].flatMap((buyer) => buyer.businessId ?? []) },
+			},
+			{ businessId: 1, documentId: 1, documentNumber: 1, amountINR: 1 },
+		)
+			.session(session(context))
+			.lean<CashReceiptRow[]>()
+			.exec();
+		const cash = new Map(
+			receipts.flatMap((row) => (row.documentNumber ? [[row.documentNumber, row] as const] : [])),
+		);
+		// TDS the business deducted settles its orders beside the cash, and is no cash.
+		const deducted = await LedgerEntryModel.find(
+			{ documentId: { $in: receipts.map((row) => row.documentId) }, kind: 'tdsDeducted' },
+			{ documentId: 1, amountINR: 1 },
+		)
+			.session(session(context))
+			.lean<CashReceiptRow[]>()
+			.exec();
+		const tds = new Map(deducted.map((row) => [row.documentId, Math.round(-row.amountINR * 100)]));
+		return [
+			...taken,
+			...shares.flatMap((share) => {
+				const receipt = cash.get(share.receiptNumber);
+				const buyer = buyers.get(share.orderId);
+				if (!receipt || !buyer) return [];
+				const paise = cashInShare(
+					Math.round((share.amountINR ?? 0) * 100),
+					Math.round(-receipt.amountINR * 100),
+					tds.get(receipt.documentId) ?? 0,
+				);
+				return [{ orderId: share.orderId, paise, buyer }];
+			}),
+		];
 	}
 
 	private async cashReceived(which: Record<string, unknown>, context?: TransactionContext): Promise<CashReceived[]> {
@@ -159,12 +275,11 @@ export class MongoCashRepository implements CashRepository {
 		)
 			.session(session(context))
 			.lean<
-				Array<{
-					_id: string;
-					userId?: string | null;
-					buyer?: Partial<CashBuyer> | null;
-					history?: Array<{ detail?: { creditNoteId?: string } }>;
-				}>
+				Array<
+					{ _id: string; history?: Array<{ detail?: { creditNoteId?: string } }> } & Parameters<
+						typeof cashBuyerOf
+					>[0]
+				>
 			>()
 			.exec();
 		// An exchange's new bill is paid first with its credit note's money, which goes round the till: only the rest was
@@ -182,24 +297,14 @@ export class MongoCashRepository implements CashRepository {
 					.exec()
 			: [];
 		const credit = new Map(notes.map((note) => [note._id, Math.round((note.totalINR ?? 0) * 100)]));
-		const buyers = new Map(
-			orders.map((order) => [
-				order._id,
-				{
-					customerId: order.buyer?.customerId ?? order.userId ?? null,
-					businessId: order.buyer?.businessId ?? null,
-					gstin: order.buyer?.gstin ?? null,
-					mobile: order.buyer?.mobile ?? null,
-				},
-			]),
-		);
+		const buyers = new Map(orders.map((order) => [order._id, cashBuyerOf(order)]));
 		return payments.map((payment) => ({
 			orderId: payment.orderId,
 			paise: Math.max(
 				0,
 				Math.round((payment.amountINR ?? 0) * 100) - (credit.get(exchanged.get(payment.orderId) ?? '') ?? 0),
 			),
-			buyer: buyers.get(payment.orderId) ?? { customerId: null, businessId: null, gstin: null, mobile: null },
+			buyer: buyers.get(payment.orderId) ?? cashBuyerOf({}),
 		}));
 	}
 

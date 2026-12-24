@@ -1,3 +1,4 @@
+import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { apiIssueParams, apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { askConfirm } from '@features/purchasing/shared/popups';
 
@@ -64,7 +65,7 @@ export async function sendOrBookOn<T>(modals: NgbModal, send: (bookOn: string | 
 
 /**
  * The same from a pop-up that shows a refusal's own first message (the reason pop-up, `askReason`): a day declined
- * reaches it as a refusal in the reader's words.
+ * reaches it as a refusal in the reader's words, as does a step the books or the limit on cash refused.
  */
 export async function sendOrBookOnInWords<T>(
 	modals: NgbModal,
@@ -74,8 +75,11 @@ export async function sendOrBookOnInWords<T>(
 	try {
 		return await sendOrBookOn(modals, send);
 	} catch (error) {
-		if (!(error instanceof BookOnDeclined)) throw error;
-		const message = transloco.translate(error.message);
-		throw Object.assign(new Error(message), { error: { issues: [{ code: error.message, message }] } });
+		const code = error instanceof BookOnDeclined ? error.message : (apiIssues(error)[0]?.message ?? '');
+		const words =
+			error instanceof BookOnDeclined ? { key: code, params: {} } : booksRefusalKey(code, apiIssueParams(error));
+		if (!words) throw error;
+		const message = transloco.translate(words.key, words.params);
+		throw Object.assign(new Error(message), { error: { issues: [{ code, message }] } });
 	}
 }

@@ -83,7 +83,20 @@ A box that is short in the books and not in the drawer has cash that came in and
 
 ## Cash from one buyer
 
-Cash of the income-tax limit or more from one person is not taken (`cash_receipt_one_person` in the limits rule set, read by the receipt's own day). A counter sale adds its cash to what the same buyer paid in cash that day at every location, whether at a counter or to staff on delivery, and to earlier cash for the same order. The buyer is known by the PAN inside a GSTIN, the customer account, the business account and the mobile, whichever are given. The refusal (`cash_receipt_over_limit`) says what the buyer has paid in cash already. A walk-in buyer who gives none of these is judged on the bill alone. At an exchange only the cash handed over counts, not the credit note's money that goes round the till. Cash collected by a courier is not counted.
+Cash of the income-tax limit or more from one person is not taken. The limit is `cash_receipt_one_person` in the limits rule set, read by the day the cash was received, whatever day it is recorded. Two tests are worked out, each by itself, as the law puts them:
+
+| Test  | What is added up                                                                                      |
+| ----- | ----------------------------------------------------------------------------------------------------- |
+| Day   | The buyer's cash of that day at every location, for any order or none                                 |
+| Order | The cash for one order on any day, each order's share of a receipt on a business's account among them |
+
+A receipt that would reach the limit on either test is refused (`cash_receipt_over_limit`) before anything of it is written, and the screen says what was paid in cash already, on which test, and to take the rest by UPI, card or bank. The check (`CashReceiptLimit`) is made wherever cash is taken:
+
+- a counter sale; at an exchange only the cash handed over counts, not the credit note's money that goes round the till;
+- cash on delivery our own staff collected, in **Record payment** on an order, in a payment marked received, and in a payment typed on a new order;
+- a receipt in cash on a business's account, judged on the day and on each order it settles. TDS the business deducted settles its orders and is not cash.
+
+The buyer is known by the PAN (alone or inside a GSTIN), the customer account, the business account and the mobile, whichever are given; one in common is enough. A walk-in buyer who gives none is judged on the bill alone. Money given back does not lower what was received; a payment or receipt taken back as entered wrongly was never received. Cash collected by a courier is not counted. Each check takes the buyer's turn for the day and each order's turn in `cashTurns`, so two receipts at once, from two people or two API copies, cannot both pass.
 
 ## Petty expenses and refills
 
@@ -134,4 +147,4 @@ Cash follows the person's locations through [the place guard](../backend/securit
 
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, payee's day and buyer's day, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, payee's day, buyer's day and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).

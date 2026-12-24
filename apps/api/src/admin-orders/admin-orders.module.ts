@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AddressesModule } from '../addresses/addresses.module';
 
 import { AuthModule } from '../auth/auth.module';
+import { CashModule } from '../cash/cash.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CurrencyModule } from '../currency/currency.module';
 import { EDocsOrderBridge, eInvoicePortFrom, eWayBillPortFrom } from '../edocs/edocs-order-bridge';
@@ -74,6 +75,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		LocationsModule,
 		// B10-PROMO: a cancelled order's promotional gift card money goes back to its cards.
 		GiftCardsModule,
+		// A-65: cash staff take on an order or a business's account, against the limit on cash from one person.
+		CashModule,
 	],
 	controllers: [
 		AdminOrdersController,

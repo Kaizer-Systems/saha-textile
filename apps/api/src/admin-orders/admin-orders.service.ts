@@ -39,6 +39,7 @@ import {
 	type StockOutNote,
 } from '@saha-textile/contracts';
 import {
+	cashBuyerOf,
 	type AdminOrderRepository,
 	type AdminUserRepository,
 	allowedNextStatuses,
@@ -140,6 +141,7 @@ import { PayLinks } from './pay-links';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
@@ -542,6 +544,9 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(APP_CONFIG)
 		private readonly payLinkConfig: ConstructorParameters<typeof PayLinks>[0] | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -1845,7 +1850,10 @@ export class AdminOrdersService implements OnModuleInit {
 		// od08: a payment received on an order already placed gets a receipt email; a payment that
 		// places the order is in its Order confirmed message instead.
 		const receipt = input.received && order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
+		const collector = input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null;
 		const { saved, payment } = await this.transactions.withTransaction(async (context) => {
+			if (input.received && collector === 'staff')
+				await this.refuseCashOver(order, input.amountINR, input.receivedOn, context);
 			const paymentId = `pay_${randomUUID()}`;
 			const payment: OrderPayment = {
 				id: paymentId,
@@ -1860,7 +1868,7 @@ export class AdminOrdersService implements OnModuleInit {
 				gateway: null,
 				paypal: null,
 				...(abroad ? { abroad } : {}),
-				collector: input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null,
+				collector,
 				collectedBy: input.method === 'cashOnDelivery' ? (input.collectedBy ?? null) : null,
 				receivedOn: input.received ? input.receivedOn : null,
 				// N4: a receipt voucher while the order has no tax invoice (an advance), a money receipt after; a voucher is
@@ -1946,6 +1954,23 @@ export class AdminOrdersService implements OnModuleInit {
 		return { ...abroad, rupeesCreditedINR: credited / 100 };
 	}
 
+	/**
+	 * A-65: cash our own staff took on an order, beside the same buyer's other cash of that day and this order's cash of
+	 * any day, against the limit on cash from one person. Called first in the payment's transaction, so a refusal comes
+	 * before anything is written and two payments at once are judged in turn.
+	 */
+	private async refuseCashOver(
+		order: Order,
+		cashINR: number,
+		day: string,
+		context: TransactionContext,
+	): Promise<void> {
+		await this.cashReceipts?.refuseOver(
+			{ day, buyer: cashBuyerOf(order), cashINR, orders: [{ orderId: order.id, cashINR }] },
+			context,
+		);
+	}
+
 	/** A bank transfer recorded as not yet arrived, now in the bank. */
 	async markReceived(id: string, paymentId: string, input: MarkPaymentReceivedWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
@@ -1961,6 +1986,8 @@ export class AdminOrdersService implements OnModuleInit {
 		const at = now.toISOString();
 		const receipt = order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 		const { saved, received } = await this.transactions.withTransaction(async (context) => {
+			if (payment.method === 'cashOnDelivery' && payment.collector !== 'courier')
+				await this.refuseCashOver(order, payment.amountINR, input.receivedOn, context);
 			const received: OrderPayment = {
 				...payment,
 				state: 'received',

@@ -532,6 +532,7 @@ export class BusinessesService {
 					documentType: 'receipt',
 					documentId: receiptId,
 					documentNumber: number,
+					method: input.method,
 					note: [input.method, input.reference, input.note].filter(Boolean).join(' · ').slice(0, 500),
 					at,
 					by: actor ?? 'system',

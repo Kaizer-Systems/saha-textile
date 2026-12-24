@@ -402,7 +402,7 @@ export class CounterSalesService {
 		const sell = async (context: TransactionContext) => {
 			// A-65: this bill's cash beside the same buyer's other cash today, added up in the sale's own transaction.
 			await this.cashReceipts?.refuseOver(
-				{ day: istDay(now), orderId: null, buyer: buyerOfCash, cashINR: receivedINR },
+				{ day: istDay(now), buyer: buyerOfCash, cashINR: receivedINR },
 				context,
 			);
 			const orderNumber = await this.numbers.orderNumber(context, now);

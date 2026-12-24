@@ -65,8 +65,8 @@ export class MemoryCash implements CashRepository {
 	async cashReceivedOn(day: string) {
 		return this.received.filter((row) => row.day === day);
 	}
-	async cashReceivedFor(orderId: string) {
-		return this.received.filter((row) => row.orderId === orderId);
+	async cashReceivedFor(orderIds: readonly string[]) {
+		return this.received.filter((row) => row.orderId !== null && orderIds.includes(row.orderId));
 	}
 
 	async settings() {

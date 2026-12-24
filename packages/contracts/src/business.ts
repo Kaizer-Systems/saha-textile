@@ -268,6 +268,8 @@ export const LedgerEntry = z.object({
 	documentType: z.string(),
 	documentId: Id,
 	documentNumber: z.string().nullable().default(null),
+	/** A receipt: how the money came (the limit on cash from one person counts those in cash). */
+	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']).optional(),
 	/** When it falls due (orders on account: the order date plus credit days). */
 	dueOn: IsoDate.nullable().default(null),
 	note: z.string().max(500).nullable().default(null),

@@ -6,7 +6,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { booksWords } from '@core/accounts/books-refusal';
-import { apiIssues } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { placeRefusalKey } from '@shared/util/place-refusal';
 
 /**
@@ -58,7 +58,9 @@ export class ErrorService {
 				'Something went wrong. Please try again.'
 			);
 		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2).
-		return transloco ? booksWords(message, (key, params) => transloco.translate(key, params)) : message;
+		return transloco
+			? booksWords(message, (key, params) => transloco.translate(key, params), apiIssueParams(error))
+			: message;
 	}
 
 	getServerErrorMessage(error: HttpErrorResponse): string {

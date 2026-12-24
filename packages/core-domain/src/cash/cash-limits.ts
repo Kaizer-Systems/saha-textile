@@ -47,17 +47,33 @@ export function firstDayBelowZero(beforePaise: number, days: readonly CashDay[])
 
 /* ------------------------------------------------------------------ cash taken from one buyer */
 
-/** Who paid, as an order or a counter bill knows them. */
+/** Who paid, as an order, a counter bill or a business account knows them. */
 export interface CashBuyer {
 	customerId: string | null;
 	businessId: string | null;
 	gstin: string | null;
-	mobile: string | null;
+	/** A business account's PAN, when it has one and no GSTIN; read from the GSTIN otherwise. */
+	pan?: string | null;
+	/** As an order keeps it (its country's calling code and the number), or as typed at a till. */
+	mobile: string | { countryCallingCode: string; number: string } | null;
 }
 
-/** One cash receipt, with the buyer of its order. */
+/** An order's buyer as the cash limit knows them. */
+export function cashBuyerOf(order: {
+	userId?: string | null;
+	buyer?: Partial<Pick<CashBuyer, 'customerId' | 'businessId' | 'gstin' | 'mobile'>> | null;
+}): CashBuyer {
+	return {
+		customerId: order.buyer?.customerId ?? order.userId ?? null,
+		businessId: order.buyer?.businessId ?? null,
+		gstin: order.buyer?.gstin ?? null,
+		mobile: order.buyer?.mobile ?? null,
+	};
+}
+
+/** One cash receipt; no order for a receipt on a business's account, which may settle several. */
 export interface CashReceived {
-	orderId: string;
+	orderId: string | null;
 	paise: number;
 	buyer: CashBuyer;
 }
@@ -68,9 +84,12 @@ export interface CashReceived {
  * are one. Empty for a walk-in who gave nothing: only the bill in hand can be judged for them.
  */
 export function buyerKeys(buyer: CashBuyer): string[] {
-	const digits = (buyer.mobile ?? '').replace(/\D/g, '');
+	const mobile = buyer.mobile ?? '';
+	const typed = typeof mobile === 'string' ? mobile : `${mobile.countryCallingCode}${mobile.number}`;
+	const digits = typed.replace(/\D/g, '');
+	const pan = buyer.gstin ? buyer.gstin.slice(2, 12) : buyer.pan;
 	return [
-		...(buyer.gstin ? [`pan:${buyer.gstin.slice(2, 12).toUpperCase()}`] : []),
+		...(pan ? [`pan:${pan.toUpperCase()}`] : []),
 		...(buyer.customerId ? [`customer:${buyer.customerId}`] : []),
 		...(buyer.businessId ? [`business:${buyer.businessId}`] : []),
 		// The last ten digits: a mobile typed with its country code and without it is the same mobile.
@@ -78,25 +97,49 @@ export function buyerKeys(buyer: CashBuyer): string[] {
 	].sort();
 }
 
-/**
- * The cash already taken that counts beside a new receipt: this buyer's on the same day at every place, and this
- * order's on any day. A receipt that is both is counted once. Money given back does not lower it: the rule is about
- * cash received.
- */
-export function cashTakenBefore(input: {
-	buyer: CashBuyer;
-	orderId: string | null;
-	sameDay: readonly CashReceived[];
-	sameOrder: readonly CashReceived[];
-}): number {
-	const keys = new Set(buyerKeys(input.buyer));
-	const ofBuyer = input.sameDay.filter(
-		(row) => row.orderId !== input.orderId && buyerKeys(row.buyer).some((key) => keys.has(key)),
-	);
-	return [...ofBuyer, ...input.sameOrder].reduce((sum, row) => sum + row.paise, 0);
+/** The cash in one order's share of a receipt on account, when the buyer deducted TDS beside the cash they gave. */
+export function cashInShare(sharePaise: number, receiptPaise: number, tdsPaise: number): number {
+	const settles = receiptPaise + tdsPaise;
+	return settles > 0 ? Math.round((sharePaise * receiptPaise) / settles) : 0;
 }
 
-/** Whether a receipt keeps the buyer's cash under the limit: the law forbids the limit itself, not only more than it. */
-export function underCashReceiptLimit(beforePaise: number, paise: number, limitPaise: number | null): boolean {
-	return limitPaise === null || beforePaise + paise < limitPaise;
+/** Which of the rule's tests a receipt fails, and what had been taken before it on that test. */
+export interface CashReceiptProblem {
+	test: 'day' | 'order';
+	takenPaise: number;
+	/** The order that reaches the limit, for the order test. */
+	orderId: string | null;
+}
+
+/**
+ * The limit on cash from one person, on the two tests that can be worked out: one day (this buyer's cash of the day at
+ * every place) and one transaction (one order's cash on any day). Each is judged by itself, as the law puts them; cash
+ * for another order on another day belongs to neither. The limit itself is refused, not only more than it. Money given
+ * back does not lower what was received. Null when the receipt may be taken.
+ */
+export function cashReceiptProblem(input: {
+	limitPaise: number;
+	buyer: CashBuyer;
+	/** The receipt's cash. */
+	paise: number;
+	/** The receipt's cash for each order it is for. */
+	orders: readonly { orderId: string; paise: number }[];
+	/** Cash taken on the receipt's day, from anyone. */
+	sameDay: readonly CashReceived[];
+	/** Cash taken for those orders, on any day. */
+	sameOrders: readonly CashReceived[];
+}): CashReceiptProblem | null {
+	const keys = new Set(buyerKeys(input.buyer));
+	const ofDay = input.sameDay
+		.filter((row) => buyerKeys(row.buyer).some((key) => keys.has(key)))
+		.reduce((sum, row) => sum + row.paise, 0);
+	if (ofDay + input.paise >= input.limitPaise) return { test: 'day', takenPaise: ofDay, orderId: null };
+	for (const order of input.orders) {
+		const before = input.sameOrders
+			.filter((row) => row.orderId === order.orderId)
+			.reduce((sum, row) => sum + row.paise, 0);
+		if (before + order.paise >= input.limitPaise)
+			return { test: 'order', takenPaise: before, orderId: order.orderId };
+	}
+	return null;
 }

@@ -388,7 +388,7 @@ describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the 
 			const mine = copy();
 			const buyer = { customerId: null, businessId: null, gstin: null, mobile: mobiles[index % 2] as string };
 			return mine.tx.withTransaction(async (context) => {
-				await mine.limit.refuseOver({ day: TODAY, orderId: null, buyer, cashINR }, context);
+				await mine.limit.refuseOver({ day: TODAY, buyer, cashINR }, context);
 				const orderId = `ord_${index}_${cashINR}`;
 				await OrderModel.collection.insertOne(
 					{ _id: orderId as never, orderNumber: orderId, buyer, status: 'delivered' },

@@ -1,3 +1,5 @@
+import { rupees } from '@core/purchasing/purchasing-format';
+
 /**
  * A step refused because the books can't take its posting (Postings and Convert brief AP2): the code the API sends,
  * as a translation key and its values. Null for any other message, which is shown as it came.
@@ -7,9 +9,23 @@
  * - `voucher_problem:role_not_mapped:<role>` / `…:role_ambiguous:<role>` → the chart lacks (or doubles) a ledger;
  * - `voucher_problem:<problem>` → the same words the voucher form uses (a locked month, a filed GST month…);
  * - `payment_method_…`, `payment_instrument_…`, `payment_place_…` → Settings › Payment methods' own words (revisions 9
- *   and 11: a machine no longer there, a store that isn't yours).
+ *   and 11: a machine no longer there, a store that isn't yours);
+ * - `cash_receipt_over_limit` → the income-tax limit on cash from one person, with the limit, what they paid already and
+ *   on which test (a day, one order), from the figures the API sent with it (`values`, `apiIssueParams`).
  */
-export function booksRefusalKey(message: string): { key: string; params: Record<string, string> } | null {
+export function booksRefusalKey(
+	message: string,
+	values: Readonly<Record<string, string | number>> = {},
+): { key: string; params: Record<string, string> } | null {
+	if (message === 'cash_receipt_over_limit') {
+		const taken = Number(values['takenINR'] ?? 0);
+		return {
+			key: taken
+				? `books_cash_over_limit_${values['test'] === 'order' ? 'order' : 'day'}`
+				: 'books_cash_over_limit',
+			params: { limit: rupees(Number(values['limitINR'] ?? 0)), taken: rupees(taken) },
+		};
+	}
 	const role = /^voucher_problem:role_(not_mapped|ambiguous):(.+)$/.exec(message);
 	if (role) return { key: `books_role_${String(role[1])}`, params: { role: String(role[2]) } };
 	const problem = /^voucher_problem:([a-z_]+)$/.exec(message);
@@ -26,7 +42,8 @@ export function booksRefusalKey(message: string): { key: string; params: Record<
 export function booksWords(
 	message: string,
 	translate: (key: string, params: Record<string, string>) => string,
+	values: Readonly<Record<string, string | number>> = {},
 ): string {
-	const refusal = booksRefusalKey(message);
+	const refusal = booksRefusalKey(message, values);
 	return refusal ? translate(refusal.key, refusal.params) : message;
 }

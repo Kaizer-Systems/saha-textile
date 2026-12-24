@@ -9,6 +9,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	allocateReceipt,
+	cashInShare,
 	checkReceiptSplit,
 	type AdminOrderRepository,
 	roundMoney,
@@ -16,6 +17,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
 import { ADMIN_ORDER_REPOSITORY, TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -46,6 +48,9 @@ export class BusinessReceiptsService {
 		@Optional()
 		@Inject(TDS_REPOSITORY)
 		private readonly tds: Pick<TdsRepository, 'insertReceivable'> | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
 	) {}
 
 	/** The business's orders on account that still owe money, oldest first (the "Settles" table). */
@@ -94,6 +99,32 @@ export class BusinessReceiptsService {
 			);
 		const business = await this.businesses.get(businessId);
 		const entry = await this.transactions.withTransaction(async (context) => {
+			// A-65: cash over the limit for one person is refused before anything of the receipt is written.
+			if (input.method === 'cash')
+				await this.cashReceipts?.refuseOver(
+					{
+						day: input.receivedOn,
+						buyer: {
+							customerId: null,
+							businessId,
+							gstin: business.gstin,
+							pan: business.pan,
+							mobile: null,
+						},
+						cashINR: input.amountINR,
+						orders: allocations.map((share) => ({
+							orderId: share.orderId,
+							// The TDS they deducted settles the order too, and is no cash.
+							cashINR:
+								cashInShare(
+									Math.round(share.amountINR * 100),
+									Math.round(input.amountINR * 100),
+									Math.round((input.tdsDeducted?.amountINR ?? 0) * 100),
+								) / 100,
+						})),
+					},
+					context,
+				);
 			const entry = await this.businesses.recordReceipt(businessId, input, actor.id, context);
 			// The money in the books, in this same transaction (Postings and Convert brief P1).
 			await this.books.businessReceipt(

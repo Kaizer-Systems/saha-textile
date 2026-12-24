@@ -158,6 +158,9 @@ const LedgerEntrySchema = new Schema<OrdersBuildDoc>(
 		documentId: { type: String, required: true },
 		/** What the row is (`invoice`, `receipt`, `tdsDeducted`…); declared so a filter on it stays under strictQuery. */
 		kind: { type: String },
+		/** How a receipt's money came, and the note that begins with it on receipts saved before it was kept. */
+		method: { type: String },
+		note: { type: String },
 		/** A one-off set-off's signed agreement; declared so a photo's "used by" count asks only for its own id. */
 		agreement: { type: Schema.Types.Mixed },
 		/** The row this one turns round; declared so "was this row reversed" asks about that row alone. */
@@ -167,6 +170,8 @@ const LedgerEntrySchema = new Schema<OrdersBuildDoc>(
 );
 LedgerEntrySchema.index({ businessId: 1, side: 1, at: 1 });
 LedgerEntrySchema.index({ documentId: 1 });
+// The receipts of a day, for the limit on cash from one person.
+LedgerEntrySchema.index({ kind: 1, at: 1 });
 
 export const LedgerEntryModel: Model<OrdersBuildDoc> =
 	(models.LedgerEntry as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('LedgerEntry', LedgerEntrySchema);

@@ -30,6 +30,7 @@ import {
 	type SavedAddressRow,
 } from '@saha-textile/contracts';
 import {
+	cashBuyerOf,
 	type AdminOrderRepository,
 	applyCoupons,
 	type BusinessRepository,
@@ -71,6 +72,7 @@ import {
 
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
 import { adminLineConfig } from './admin-line-snapshot';
 import { CurrencyService } from '../currency/currency.service';
@@ -192,6 +194,9 @@ export class AdminOrderCreateService {
 		@Optional()
 		@Inject(SHIPMENT_REPOSITORY)
 		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
 	) {}
 
 	/**
@@ -602,6 +607,18 @@ export class AdminOrderCreateService {
 					await this.stock.reserve(order, order.lines, actor.id, context, at, { guardLocation: true });
 					const payments: OrderPayment[] = [];
 					if (typed) {
+						const collector = typed.method === 'cashOnDelivery' ? (typed.collector ?? 'staff') : null;
+						// A-65: cash already in our staff's hands counts toward the limit on cash from one person.
+						if (typed.received && collector === 'staff')
+							await this.cashReceipts?.refuseOver(
+								{
+									day: typed.receivedOn,
+									buyer: cashBuyerOf(order),
+									cashINR: typed.amountINR,
+									orders: [{ orderId: order.id, cashINR: typed.amountINR }],
+								},
+								context,
+							);
 						// Revision 11 (Q-b): picked where the payment was taken (never where the order ships from), as
 						// Record payment does; checked again by Payment methods.
 						const place = this.paymentMethods
@@ -635,8 +652,8 @@ export class AdminOrderCreateService {
 							reference: typed.reference,
 							gateway: null,
 							paypal: null,
-							collector: null,
-							collectedBy: null,
+							collector,
+							collectedBy: collector ? (typed.collectedBy ?? null) : null,
 							receivedOn: typed.received ? typed.receivedOn : null,
 							// N4: money on a new order is an advance, so a receipt voucher, counted by the GST registration of
 							// the place the order ships from, else of the place the money was taken.

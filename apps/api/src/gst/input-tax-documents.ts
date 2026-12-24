@@ -120,7 +120,8 @@ export class InputTaxDocuments {
 			this.company.getRegistration(gstRegistrationId),
 			this.places.under(gstRegistrationId),
 		]);
-		if (!registration || !places.here.size) return [];
+		// With its last location gone it still has the bills its returns claimed.
+		if (!registration || (!places.here.size && !claimed.size)) return [];
 		const stock = defaultStockLocation(places.all) ?? '';
 		const [entries, bills, transfers, invoices, petty] = await Promise.all([
 			this.entries.postedBetween(from, to),

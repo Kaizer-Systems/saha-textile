@@ -161,9 +161,9 @@ export class Gstr3bInputs {
 		places: GstPlaces,
 		from: string,
 		last: string,
-		claimed: Pick<ReadonlyMap<string, TaxHeads>, 'has'> = new Map(),
+		claimed: Pick<ReadonlyMap<string, TaxHeads>, 'has' | 'size'> = new Map(),
 	): Promise<GstBills> {
-		if (!places.here.size) return { entries: [], expense: [] };
+		if (!places.here.size && !claimed.size) return { entries: [], expense: [] };
 		const stock = defaultStockLocation(places.all);
 		const [entries, expense] = await Promise.all([
 			this.entries.postedBetween(from, last),

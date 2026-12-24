@@ -256,7 +256,8 @@ filed returns (`CreditReturns`), never from what is posted.
   (`GET /admin/accounts/gst/bill-credit/:kind/:id`). It is told, not refused.
 - **A bill entered again under the same supplier, number and year** is the same document: only the difference moves.
 - **Credit rule 37 holds** on a bill that is then cancelled is not taken back a second time.
-- **Moved locations.** A bill already claimed stays with the GSTIN whose return claimed it.
+- **Moved locations.** A bill already claimed stays with the GSTIN whose return claimed it, also when the GSTIN has no
+  location left.
 - **A return filed outside the app** gets its list from the books and the period's 2B, so that 2B is imported first
   (`gst_filed_2b_first`). Where the credit filed differs, the return keeps the difference in `waiting` as
   `credit_not_as_filed`.

@@ -121,6 +121,14 @@ describe('the one list of input tax documents', () => {
 		expect(await read({ expenseBills })).toEqual([]);
 		expect(await read({ expenseBills }, ['eb_1'])).toEqual([['expense', 'eb_1', 180_00]]);
 	});
+
+	it('keeps it when the location that moved was the GSTIN’s last', async () => {
+		const left = { all: [{ id: 'loc_bar' }, { id: 'loc_tr' }], home: null, here: new Set<string>() };
+		const books = inputTaxDocuments({ places: { under: async () => left }, expenseBills: billsList(owed()) });
+		const read = async (claimed: string[]) =>
+			(await books.of('reg_tr', '2026-04-01', '2026-05-31', new Set(claimed))).map(({ bill }) => bill.entryId);
+		expect([await read(['eb_1']), await read([])]).toEqual([['eb_1'], []]);
+	});
 });
 
 const CHART = {

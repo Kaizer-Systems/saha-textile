@@ -412,6 +412,9 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 		});
 		const noStock = build({ locations: [] });
 		expect((await noStock.inputs.collect('reg_wb', '2026-11')).rule37).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+		// No location and nothing claimed either: no bill is looked for.
+		noStock.entries.postedBetween.mockClear();
+		await noStock.inputs.collect('reg_tr', '2026-11');
 		expect(noStock.entries.postedBetween).not.toHaveBeenCalled();
 	});
 });
@@ -589,6 +592,12 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			rule37: { igst: 18_000, cgst: 0, sgst: 0 },
 			changed: { igst: 0, cgst: 0, sgst: 0 },
 		});
+		// It was the GSTIN's last location: still not cancelled, and still looked at for not being paid.
+		const without = PLACES.filter(({ id }) => id !== 'loc_tr');
+		const last = (month: string) =>
+			wide({ places: without, entries: moved, returns }).inputs.collect('reg_tr', month);
+		expect((await last('2026-05')).credit).toEqual([]);
+		expect((await last('2026-11')).rule37).toEqual({ igst: 18_000, cgst: 0, sgst: 0 });
 		expect((await wide({ entries: agartala }).inputs.collect('reg_wb', '2026-11')).rule37).toEqual({
 			igst: 0,
 			cgst: 0,

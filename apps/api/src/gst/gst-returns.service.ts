@@ -68,6 +68,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { AssetSales } from './asset-sales';
 import { gstLaw, gstReturnRules, hsnRates } from './gst-law-entries';
 import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
@@ -137,6 +138,11 @@ export class GstReturnsService {
 		@Optional()
 		@Inject(IssuedPapers)
 		private readonly papers: Pick<IssuedPapers, 'between'> | null = null,
+		/**
+		 * The fixed assets sold with GST. Not optional to the API: a missing provider stops the start. A service built by
+		 * hand without it, as in a unit test of another table, prepares the return without them.
+		 */
+		@Inject(AssetSales) private readonly assetSales: Pick<AssetSales, 'between'> | null = null,
 	) {}
 
 	/** Decision 7: each export invoice's shipping bill and port, from its parcel; none while export is off. */
@@ -231,6 +237,7 @@ export class GstReturnsService {
 			if (invoice) originals.set(id, invoice);
 		}
 		const shippingBills = await this.shippingBills(sales);
+		const assets = await this.assetSales?.between(registration, from, to, law);
 		// Table 13 (N5): every GST paper the registration issued in the period, from the register of issued numbers.
 		// Built by hand without the reader, as in a unit test of another table, the return lists no documents.
 		const { issued, documentRows } = this.papers
@@ -248,6 +255,7 @@ export class GstReturnsService {
 			law,
 			issued,
 			documentRows,
+			...(assets ? { assets } : {}),
 			...(shippingBills.size ? { shippingBills } : {}),
 		});
 	}
@@ -497,9 +505,10 @@ export class GstReturnsService {
 	}
 
 	/**
-	 * The period's invoices, credit notes and debit notes issued or cancelled after the draft, oldest first. GSTR-1 names
-	 * the tables each touches: where its number sits in the portal file (the draft's for a cancelled one, today's for an
-	 * issued one), else table 7 (sales to consumers by State and rate), and always 12 (HSN) and 13 (documents issued).
+	 * The period's invoices, credit notes and debit notes issued or cancelled after the draft, oldest first, those of
+	 * fixed assets sold among them. GSTR-1 names the tables each touches: where its number sits in the portal file (the
+	 * draft's for a cancelled one, today's for an issued one), else table 7 (sales to consumers by State and rate), and
+	 * always 12 (HSN) and 13 (documents issued).
 	 */
 	private async changedDocuments(
 		draft: GstReturnDraft,
@@ -545,6 +554,8 @@ export class GstReturnsService {
 		for (const note of credits.filter((row): row is typeof row & { number: string } => row.number !== null))
 			add('creditNote', note.number, note.issuedAt ?? note.createdAt, note.cancellation?.at ?? null);
 		for (const note of debits) add('debitNote', note.number, note.createdAt, null);
+		const assets = await this.assetSales?.between(registration, from, to, await gstLaw(this.templates));
+		for (const paper of assets?.documents ?? []) add(paper.kind, paper.number, paper.issuedAt, paper.cancelledAt);
 		return documents.sort((a, b) => a.at.localeCompare(b.at));
 	}
 

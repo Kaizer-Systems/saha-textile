@@ -71,6 +71,10 @@ that was refused or never issued has no line in the register, so it is never cou
 and counts as cancelled. A paper of last year dated in this period is a series of its own, and a series that carried
 on from another system (an opening number) starts at the first number issued here.
 
+A number staff typed (the invoice or credit note of a fixed asset's sale) belongs to no series counted here, so it stands
+on a line of its own, from and to the same number. When the app numbers such a paper, the register holds it under the
+asset (`holder.kind: fixedAsset`) and table 13 reads it there like any other.
+
 Which paper is listed in which row is rule data, the rule set `RS-GSTR1-DOCS` (key `gstr1_documents_issued`, the
 paper's document type in `code`, the row in `tableRow`), read by the paper's own date:
 
@@ -89,6 +93,24 @@ paper's document type in `code`, the row in `tableRow`), read by the paper's own
 Money receipts (`MR`), supplier payments (`SP`) and purchase return notes (`PR`) are not GST papers and have no row.
 A change of row is a new entry in the rule set. A voucher whose number sits in the register under the company, with
 no registration, is listed under the registration kept on its own record, else under the home registration.
+
+### Fixed assets sold with GST
+
+A fixed asset sold with GST is a supply like any other (core `assetSupplies`, read by `AssetSales`). Its invoice goes to
+4A for a buyer with a GSTIN, else to 5 or 7 by the B2CL limit in force on the invoice's day and the place of supply, and
+to the HSN summary as one piece. GSTR-3B 3.1(a), the set-off, the quarter's returns and GSTR-9 read GSTR-1's figures, so
+they follow. The amounts are the ones the sale was posted with; none is worked out again.
+
+- The month is the one the books carry the sale in, so the return and the output tax ledgers always agree. The invoice
+  keeps its own date in the file.
+- More GST payable on the sale than its invoice charged (`extraGst`) joins table 7 and the HSN summary as tax with no
+  value.
+- A sale undone in its own month leaves every table but 13, where its number counts as cancelled. One taken back with a
+  credit note stays, and the note lowers the return of the note's month: 9B for a registered buyer or a table 5 sale, else
+  inside table 7.
+- These hold the approval, on the row of their table: `asset_number_missing`, `asset_number_shape`,
+  `asset_number_repeated`, and `asset_extra_tax_head` (more IGST on a sale inside the State, which table 7 has no line
+  for). The asset's page refuses them when typed; the return checks again for sales entered before that check.
 
 The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
 financial year). The fields show only while export is on; a save that leaves them out keeps the LUT the registration

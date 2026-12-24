@@ -10,6 +10,11 @@ export interface FixedAssetRepository {
 	 */
 	list(options?: { cancelled?: boolean }): Promise<FixedAsset[]>;
 	get(id: string, context?: TransactionContext): Promise<FixedAsset | null>;
+	/**
+	 * The assets with a sale that carried GST under a registration, standing or taken back, by tag; one taken out of the
+	 * register since is kept (its earlier sale is still in a filed return).
+	 */
+	soldUnder(gstRegistrationId: string): Promise<FixedAsset[]>;
 	/** How many assets were ever added (the next tag is one more). */
 	count(): Promise<number>;
 	/** Refused with `fixed_asset_tag_taken` when another asset has the tag. */

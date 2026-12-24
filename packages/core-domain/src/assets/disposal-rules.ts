@@ -206,6 +206,24 @@ export function disposalLines(
 }
 
 /**
+ * A sold asset taken back with a credit note: every line of its disposal turned round, on the day of the note, with the
+ * money going back out of the ledger it came into. What was payable beyond the invoice's tax stays paid (a credit note
+ * takes back only the tax its invoice charged), so it stays a loss.
+ */
+export function saleNoteLines(
+	costPaise: number,
+	figures: AssetDisposalFigures,
+	ledgers: Parameters<typeof disposalLines>[3],
+): AssetPostingLine[] {
+	const sold = { ...figures, extraGstPaise: 0, resultPaise: figures.resultPaise + figures.extraGstPaise };
+	return disposalLines(costPaise, sold, null, ledgers).map((line) => ({
+		...line,
+		debitPaise: line.creditPaise,
+		creditPaise: line.debitPaise,
+	}));
+}
+
+/**
  * The correction of an asset entered by mistake: its cost moves from the asset's ledger to the one it belonged to, and
  * the depreciation these books charged on it is taken back.
  */
@@ -224,6 +242,7 @@ export function correctionLines(input: {
 	];
 }
 
-/** The keys of an asset's own vouchers (`once-per.ts`): one per disposal, one for its correction. */
+/** The keys of an asset's own vouchers (`once-per.ts`): one per disposal, one per credit note, one for its correction. */
 export const disposalKey = (assetId: string, run: number): string => `fixedAssetDisposal:${assetId}:${run}`;
+export const saleNoteKey = (assetId: string, run: number): string => `fixedAssetCreditNote:${assetId}:${run}`;
 export const correctionKey = (assetId: string): string => `fixedAssetCorrection:${assetId}`;

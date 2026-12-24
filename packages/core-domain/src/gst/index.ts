@@ -1,4 +1,5 @@
 export * from './gstr1-rules';
+export * from './asset-supplies';
 export * from './gstr2b-rules';
 export * from './gstr3b-rules';
 export * from './opening-gst-credit';

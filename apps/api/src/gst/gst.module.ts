@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 
+import { AssetSales } from './asset-sales';
 import { GstByMonthController } from './gst-by-month.controller';
 import { GstByMonthService } from './gst-by-month.service';
 import { GstLocations } from './gst-locations';
@@ -36,7 +37,8 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		OpeningGstCredit,
 		GstLocations,
 		IssuedPapers,
+		AssetSales,
 	],
-	exports: [GstReturnsService, Gstr3bInputs, GstLocations, LateInputClaims, OpeningGstCredit],
+	exports: [AssetSales, GstReturnsService, Gstr3bInputs, GstLocations, LateInputClaims, OpeningGstCredit],
 })
 export class GstModule {}

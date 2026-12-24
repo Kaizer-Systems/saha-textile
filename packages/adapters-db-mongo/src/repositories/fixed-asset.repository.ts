@@ -28,6 +28,21 @@ export class MongoFixedAssetRepository implements FixedAssetRepository {
 		return doc ? assetOf(doc) : null;
 	}
 
+	async soldUnder(gstRegistrationId: string): Promise<FixedAsset[]> {
+		// Paths inside the disposal, which the loose schema doesn't declare: read as written.
+		const docs = await FixedAssetModel.find({
+			$or: [
+				{ 'disposal.gstRegistrationId': gstRegistrationId },
+				{ 'salesTakenBack.gstRegistrationId': gstRegistrationId },
+			],
+		})
+			.setOptions({ strictQuery: false })
+			.sort({ tag: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(assetOf);
+	}
+
 	count(): Promise<number> {
 		return FixedAssetModel.countDocuments({}).exec();
 	}

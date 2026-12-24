@@ -347,6 +347,28 @@ export function advanceAskedOf(
 }
 
 /**
+ * What other months' runs already ask of a person's advance and have not yet taken off it (posting takes it off): an
+ * approved run's recovery, whichever its month, and a draft's of an earlier month, which is approved first. A month's
+ * run is asked for what is due less this, so one amount is recovered by one run.
+ */
+export function advanceAskedElsewhere(
+	employeeId: string,
+	month: string,
+	runs: readonly {
+		month: string;
+		status: 'draft' | 'approved' | 'posted' | 'paid';
+		rows: readonly { employeeId: string; advancePaise: number }[];
+	}[],
+): number {
+	return runs
+		.filter((run) => run.month !== month)
+		.filter((run) => run.status === 'approved' || (run.status === 'draft' && run.month < month))
+		.flatMap((run) => run.rows)
+		.filter((row) => row.employeeId === employeeId)
+		.reduce((sum, row) => sum + row.advancePaise, 0);
+}
+
+/**
  * S9: an advance's schedule from the month it was first given: actual recoveries for months with a posted payroll,
  * then the monthly amount planned until nothing is left (at most five years ahead), or until the month the person
  * leaves, which is asked for the whole of it.

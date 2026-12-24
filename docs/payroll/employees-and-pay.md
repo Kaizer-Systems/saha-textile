@@ -248,6 +248,8 @@ The person is saved over the version the form read, inside the payment's transac
 
 **Recovery.** Each run asks for the monthly amount, or what is left if less. The run of the month a person leaves asks for everything still owed. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.
 
+One amount is recovered by one run. A month's run is asked for what is due less what every approved run and every earlier month's draft already ask for (`advanceAskedElsewhere` in `packages/core-domain/src/payroll/payroll-statutory.ts`). Approve takes the recoveries in its own transaction, each person's record saved over the version read, and refuses a run that takes more than is due (`payroll_advance_over`). Until that run is posted, the amount due can't be lowered below what it takes: not on the employee's record, nor by receiving it back or writing it off (`employee_advance_in_run`, which names the month).
+
 **The schedule** (`GET /admin/payroll/advances/:employeeId`) lists each month from the first advance: what was given, what was recovered and what is left. A month with a posted run shows the actual recovery (`payroll`); later months show the monthly amount as `planned`, until nothing is left or for five years at most, or until the month the person leaves. A payslip names the recovery as "Advance recovery (2 of 6)".
 
 ### Money paid over for a month already run
@@ -314,6 +316,7 @@ The overpayment routes are in the table above.
 | `opening_pay_before_books_only`, `opening_pay_not_employed`, `opening_pay_month_run`          | Earlier pay names a month from the books start on, one the person was not employed in, or one a payroll here pays |
 | `opening_pay_settled` (400)                                                                   | A payroll of that year is approved, and the person saving may not lock the books                                  |
 | `employee_has_left`                                                                           | An advance for someone who has left                                                                               |
+| `employee_advance_in_run`                                                                     | Less advance would be left due than an approved payroll takes when it is posted                                   |
 | `books_not_set_up`                                                                            | The chart has no Staff advance ledger                                                                             |
 | `payroll_overpayment_not_found` (404), `payroll_overpayment_recorded` (409)                   | The person was not paid over that month, or it is already recorded                                                |
 | `payroll_overpayment_over_net`, `payroll_overpayment_over_due`, `payroll_overpayment_on_roll` | The amount is above the month's net or what is owed, or the person is still on the roll                           |

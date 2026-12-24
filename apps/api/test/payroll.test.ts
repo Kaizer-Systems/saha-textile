@@ -836,11 +836,9 @@ describe('approving, posting and paying the run (S5)', () => {
 		expect(posted).toMatchObject({ status: 'posted', voucherId: 'jv_1', version: 2 });
 	});
 
-	it('never leaves an advance below nothing, and is posted only by someone who may pay payroll', async () => {
-		const { service, people, employees, ledger } = await prepared();
+	it('never takes more of an advance than is due, and is posted only by someone who may pay payroll', async () => {
+		const { service, people, ledger } = await prepared();
 		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
-		// Her advance was cut to ₹400 after the run recovered ₹1,000 of it.
-		people.set('emp_priya', { ...(people.get('emp_priya') as Employee), advanceDueINR: 400 });
 		// Posting is the "Pay payroll" permission's: nobody, and someone who may only approve, post nothing.
 		const approver = { userId: 'adm_owner', permissions: ['payroll.approve'] } as never;
 		for (const who of [undefined, approver])
@@ -848,16 +846,29 @@ describe('approving, posting and paying the run (S5)', () => {
 				service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, who),
 			).rejects.toMatchObject(refusal('payroll_payer_only'));
 		expect(ledger.post).not.toHaveBeenCalled();
+		// Only ₹400 is due of the ₹1,000 the run takes: refused, naming her, and nothing is taken off it.
+		const priya = people.get('emp_priya') as Employee;
+		people.set('emp_priya', { ...priya, advanceDueINR: 400 });
+		await expect(
+			service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca),
+		).rejects.toMatchObject({
+			response: {
+				message: 'payroll_advance_over',
+				issues: [{ params: { name: 'Priya', askedINR: 1_000, dueINR: 400 } }],
+			},
+		});
+		expect(people.get('emp_priya')?.advanceDueINR).toBe(400);
+		people.set('emp_priya', { ...priya, advanceDueINR: 1_000 });
 		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca);
-		expect(ledger.post.mock.calls[0]?.[2]).toBe('adm_ca');
+		expect(ledger.post.mock.lastCall?.[2]).toBe('adm_ca');
 		expect(people.get('emp_priya')?.advanceDueINR).toBe(0);
-		expect(employees.save).toHaveBeenCalledTimes(1);
 	});
 
 	it('skips an employee recovering an advance who was removed since the run was made', async () => {
 		const { service, people, employees } = await prepared();
 		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
 		people.delete('emp_priya');
+		employees.save.mockClear();
 		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca);
 		expect(employees.save).not.toHaveBeenCalled();
 	});

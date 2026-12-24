@@ -28,6 +28,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { currentMonth } from './attendance-page';
 import { OpeningPayTable, openingPayKept, openingPayReady } from './opening-pay-table';
+import { payrollRefusal } from './payroll-format';
 import { inForce } from './payroll-rules-page';
 import { RevisePayPopup } from './revise-pay-popup';
 
@@ -808,7 +809,13 @@ export class EmployeesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(
+				payrollRefusal(
+					error,
+					(key, values) => this.transloco.translate(key, values),
+					this.transloco.getActiveLang(),
+				),
+			);
 		} finally {
 			this.busy.set(false);
 		}

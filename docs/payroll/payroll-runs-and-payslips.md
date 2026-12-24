@@ -216,7 +216,7 @@ In one transaction the run claims its Sales commission and becomes `approved` wi
 **Undo posting** on a posted run (`POST /admin/payroll/runs/:month/posting/undo`, `payroll.post`, with a reason, over the run's version) is for a run posted wrongly. Its entry can't be edited or reversed on Accounts › Vouchers.
 
 - The run's journal is turned round by a linked reversal, dated today unless another day is sent.
-- Each advance the posting recovered is owed again.
+- Each advance the posting recovered is owed again, by exactly the amount it took. It stays the approved run's: no other month asks for it.
 - The run goes back to **approved** with its `postRun` moved on, so the next Post is a new entry that still posts once.
 
 It is refused once the run is paid (`payroll_undo_paid`): salaries that have left the bank are put right in the next month's run. It is also refused while something stands on the run: a later month's run that is approved, posted or paid (`payroll_undo_later_run`), a statutory return of the month filed or paid (`payroll_undo_statutory`), or a challan that paid the month's salary TDS (`payroll_undo_tds_paid`). Undo that payment or challan first. An approved run cannot be sent back to draft: its figures are corrected in the next run.
@@ -336,6 +336,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 | `payroll_state_rules_missing`      | Someone works in a State the rules do not cover. Add its set, then prepare again                       |
 | `payroll_paid_beyond_employment`   | Someone is paid for days before joining or after leaving. Put the attendance right, then prepare again |
 | `payroll_payslip_checks_blocking`  | An edited payslip has a blocking check                                                                 |
+| `payroll_advance_over`             | The run takes more of someone's advance than is still due and not taken by another approved run        |
 | `payroll_prepare_again` (409)      | Something the draft was worked out from has changed since. Prepare it again                            |
 | `payroll_commission_changed` (409) | Sales commission changed after the run was prepared. Prepare again                                     |
 | `payroll_bank_needed`              | Mark paid needs the ledger and the day                                                                 |

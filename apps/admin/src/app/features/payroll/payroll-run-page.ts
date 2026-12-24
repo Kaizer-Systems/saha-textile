@@ -7,7 +7,6 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
@@ -23,7 +22,7 @@ import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period
 import { currentMonth } from './attendance-page';
 import { monthChoices, rangeWords } from './attendance-words';
 import { yearOf } from './employees-page';
-import { monthLabel } from './payroll-format';
+import { monthLabel, payrollRefusal } from './payroll-format';
 import { inForce, stateName } from './payroll-rules-page';
 
 import type {
@@ -270,11 +269,12 @@ export class PayrollRunPage {
 		return shortDate(iso.slice(0, 10));
 	}
 
-	/** Why a step was refused, in words; cash that is not there names its day and by how much. */
+	/** Why a step was refused, in words, with the names and figures the answer gives. */
 	private refusal(error: unknown): string {
-		return (
-			cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ??
-			this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`)
+		return payrollRefusal(
+			error,
+			(key, values) => this.transloco.translate(key, values),
+			this.transloco.getActiveLang(),
 		);
 	}
 

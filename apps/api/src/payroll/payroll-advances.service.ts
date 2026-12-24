@@ -33,7 +33,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { isCashOrBank } from './money-ledger';
-import { payrollLedger } from './payroll.service';
+import { approvedRunAsking, payrollLedger, refuseAdvanceInRun } from './payroll.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -261,6 +261,10 @@ export class PayrollAdvancesService {
 		if (!employee.leftOn) throw refuse('payroll_overpayment_on_roll');
 		if (write.amountINR > employee.advanceDueINR + 0.005) throw refuse('payroll_overpayment_over_due');
 		if (write.on > istDay(now)) throw refuse('paid_in_future');
+		// What their last pay is about to take is not settled as well.
+		const leftPaise = paise(employee.advanceDueINR) - paise(write.amountINR);
+		const run = await approvedRunAsking(this.runs, employeeId, leftPaise);
+		if (run) throw refuseAdvanceInRun(run);
 		const chart = await this.ledger.chart();
 		let staffAdvance: string;
 		try {

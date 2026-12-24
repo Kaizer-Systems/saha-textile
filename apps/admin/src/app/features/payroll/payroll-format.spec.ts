@@ -1,6 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
-import { monthLabel, monthShortLabel, periodLabel, splitReturns } from './payroll-format';
+import { monthLabel, monthShortLabel, payrollRefusal, periodLabel, splitReturns } from './payroll-format';
+
+describe('why a payroll step was refused', () => {
+	const said = (message: string, params?: Record<string, string | number>) =>
+		payrollRefusal(
+			{ status: 400, error: { error: { issues: [{ path: 'request', code: message, message, params }] } } },
+			(key, values) => `${key} ${JSON.stringify(values)}`,
+			'en',
+		);
+
+	it('names the person, the amounts in rupees and the month', () => {
+		expect(said('payroll_advance_over', { name: 'Priya', askedINR: 1200.5, dueINR: 1000 })).toBe(
+			'payroll_problem_payroll_advance_over {"name":"Priya","askedINR":"₹1,200.50","dueINR":"₹1,000"}',
+		);
+		expect(said('employee_advance_in_run', { month: '2026-10', askedINR: 400 })).toBe(
+			'payroll_problem_employee_advance_in_run {"month":"October 2026","askedINR":"₹400"}',
+		);
+		expect(said('payroll_wrong_step')).toBe('payroll_problem_payroll_wrong_step {}');
+	});
+
+	it('keeps the books’ own words for cash that is not there', () => {
+		expect(said('cash_box_below_zero', { box: 'Counter', day: '2026-12-01', shortINR: 50 })).toMatch(
+			/^cash_problem_cash_box_below_zero_by /,
+		);
+	});
+});
 
 describe('payroll’s months and returns in words', () => {
 	it('names a month with its year, in the reader’s language', () => {

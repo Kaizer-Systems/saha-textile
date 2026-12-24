@@ -29,6 +29,7 @@ import {
 	type PayrollPostingUndo,
 } from '@saha-textile/contracts';
 import {
+	advanceAskedElsewhere,
 	advanceAskedOf,
 	ageBand,
 	arrearsDue,
@@ -68,6 +69,7 @@ import {
 	rentCityCounts,
 	resolveRole,
 	rolesOf,
+	roundMoney,
 	stateLwf,
 	statePt,
 	stateRulesFor,
@@ -91,6 +93,7 @@ import {
 	type PayrollRunRepository,
 	type SalaryStructure,
 	type StatutoryFilingRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 	istDay,
 } from '@saha-textile/core-domain';
@@ -121,6 +124,11 @@ import { applyEdits } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+/** More of a person's advance than is still due and not asked for by another month's run: never recovered twice. */
+const advanceOver = (name: string, askedPaise: number, duePaise: number) =>
+	new BadRequestException(
+		accountsRefusal('payroll_advance_over', { name, askedINR: askedPaise / 100, dueINR: duePaise / 100 }),
+	);
 /** The draft no longer says what it would say if it were prepared now; the people it differs for are named. */
 const prepareAgain = (names: readonly string[]) =>
 	new ConflictException(accountsRefusal('payroll_prepare_again', { names: names.join(', ') }));
@@ -130,6 +138,27 @@ const daysIn = (month: string) => {
 	return new Date(Date.UTC(y, m, 0)).getUTCDate();
 };
 const monthEnd = (month: string) => `${month}-${String(daysIn(month)).padStart(2, '0')}`;
+/**
+ * The approved run that would take more of a person's advance than `duePaise` when it is posted, with what it takes:
+ * what is due is not lowered below that until the run is posted.
+ */
+export async function approvedRunAsking(
+	runs: Pick<PayrollRunRepository, 'list'>,
+	employeeId: string,
+	duePaise: number,
+): Promise<{ month: string; askedINR: number } | null> {
+	const approved = (await runs.list())
+		.filter((run) => run.status === 'approved')
+		.sort((a, b) => a.month.localeCompare(b.month));
+	let askedPaise = 0;
+	for (const run of approved) {
+		askedPaise += run.rows.find((row) => row.employeeId === employeeId)?.advancePaise ?? 0;
+		if (askedPaise > duePaise) return { month: run.month, askedINR: askedPaise / 100 };
+	}
+	return null;
+}
+export const refuseAdvanceInRun = (run: { month: string; askedINR: number }) =>
+	new BadRequestException(accountsRefusal('employee_advance_in_run', run));
 /** A structure kept in rupees, in paise. */
 const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	basic: paise(s.basic),
@@ -510,6 +539,7 @@ export class PayrollService {
 		const { version, ...write } = edit;
 		await this.loginFree(write.userId, id);
 		await this.openingPay?.check(current, write, principal);
+		await this.advanceKept(current, write.advanceDueINR);
 		const keep = (sent: string, stored: string) => (sent.startsWith('••••') ? stored : sent);
 		const ptState = await this.stateOfWork(write.locationId, write.ptState ?? current.ptState);
 		const saved = await this.keyed(() =>
@@ -528,6 +558,13 @@ export class PayrollService {
 		await this.openingPay?.log(current, saved, principal, now);
 		await this.logLogin(current, saved, principal, now);
 		return saved;
+	}
+
+	/** An advance is not lowered by hand below what an approved run is about to take off it. */
+	private async advanceKept(current: Employee, dueINR: number): Promise<void> {
+		if (dueINR >= current.advanceDueINR) return;
+		const run = await approvedRunAsking(this.runs, current.id, paise(dueINR));
+		if (run) throw refuseAdvanceInRun(run);
 	}
 
 	/** Who is on the payroll in a month: joined by its end and not gone before it began. */
@@ -826,6 +863,25 @@ export class PayrollService {
 		return { ...run, outOfDate: await this.changesSince(run, sheet, new Date()) };
 	}
 
+	/**
+	 * On approval, inside its transaction: the run takes each advance recovery it holds. It must still be due after
+	 * what every other approved run takes, and the person's record is saved over the version read (nothing in it
+	 * changes), so of two runs approved at once on the same advance one waits and then finds it taken. Posting takes
+	 * it off what is due.
+	 */
+	private async claimAdvances(run: PayrollRun, context: TransactionContext): Promise<void> {
+		const rows = run.rows.filter((row) => row.advancePaise > 0);
+		if (!rows.length) return;
+		const approved = (await this.runs.list()).filter((other) => other.status === 'approved');
+		for (const row of rows) {
+			const e = await this.employees.get(row.employeeId);
+			if (!e) continue;
+			const duePaise = paise(e.advanceDueINR) - advanceAskedElsewhere(e.id, run.month, approved);
+			if (row.advancePaise > duePaise) throw advanceOver(row.name, row.advancePaise, Math.max(0, duePaise));
+			await this.employees.save(e, e.version, context);
+		}
+	}
+
 	/** What the draft would say if it were prepared now, beside what it says; both read as a saved run is read. */
 	private async changesSince(run: PayrollRun, sheet: Attendance, now: Date): Promise<PayrollRunChange[] | null> {
 		const fresh = await this.workedOut(run.month, sheet, run, now);
@@ -985,7 +1041,8 @@ export class PayrollService {
 				advanceDuePaise: advanceAskedOf(month, {
 					leftOn: e.leftOn ?? null,
 					perMonthPaise: paise(e.advancePerMonthINR),
-					duePaise: paise(e.advanceDueINR),
+					// What an earlier month's draft or an approved run already asks for is not asked for twice.
+					duePaise: Math.max(0, paise(e.advanceDueINR) - advanceAskedElsewhere(e.id, month, allRuns)),
 				}),
 				rules,
 				ptFor: (gross: number) =>
@@ -1246,66 +1303,69 @@ export class PayrollService {
 		const hold = await this.ledger.undoHold([key], on, istDay(now));
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
-		return this.transactions.withTransaction(async (context) => {
-			const reversal = await this.ledger.undoByKeys(
-				[key],
-				{ on, reason: `Payroll for ${month} undone: ${write.reason}` },
-				context,
-				by,
-				!!principal?.permissions.includes('accounts.lock'),
-			);
-			// What the posting recovered from each advance is owed again (the posting took it off in its transaction).
-			for (const row of run.rows) {
-				if (!row.advancePaise) continue;
-				const e = await this.employees.get(row.employeeId);
-				if (e)
-					await this.employees.save(
-						{
-							...e,
-							advanceDueINR: e.advanceDueINR + row.advancePaise / 100,
-							updatedAt: now.toISOString(),
-						},
-						e.version,
-						context,
-					);
-			}
-			const saved = await this.save(
-				{
-					...run,
-					status: 'approved',
-					voucherId: null,
-					postRun: (run.postRun ?? 0) + 1,
-					postingsUndone: [
-						...(run.postingsUndone ?? []),
-						{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
-					],
-					updatedAt: now.toISOString(),
-				},
-				run.version,
-				context,
-			);
-			await this.audit.append(
-				{
-					id: `aud_${randomUUID()}`,
-					actorUserId: by,
-					targetUserId: null,
-					audience: 'admin',
-					action: 'payroll.run.posting_undone',
-					entityType: 'payrollRun',
-					entityId: run.id,
-					severity: 'info',
-					retentionTier: 'books',
-					diffs: [{ field: 'status', before: 'posted', after: 'approved' }],
-					metadata: { month, reason: write.reason, on },
-					requestId: null,
-					ipHash: null,
-					userAgentHash: null,
-					createdAt: now.toISOString(),
-				},
-				context,
-			);
-			return saved;
-		});
+		return this.keyed(() =>
+			this.transactions.withTransaction(async (context) => {
+				const reversal = await this.ledger.undoByKeys(
+					[key],
+					{ on, reason: `Payroll for ${month} undone: ${write.reason}` },
+					context,
+					by,
+					!!principal?.permissions.includes('accounts.lock'),
+				);
+				// What the posting recovered from each advance is owed again (the posting took it off in its transaction).
+				for (const row of run.rows) {
+					if (!row.advancePaise) continue;
+					const e = await this.employees.get(row.employeeId);
+					if (e)
+						await this.employees.save(
+							{
+								...e,
+								// Exactly what the posting took off it: a posting never takes more than was due.
+								advanceDueINR: roundMoney(e.advanceDueINR + row.advancePaise / 100),
+								updatedAt: now.toISOString(),
+							},
+							e.version,
+							context,
+						);
+				}
+				const saved = await this.save(
+					{
+						...run,
+						status: 'approved',
+						voucherId: null,
+						postRun: (run.postRun ?? 0) + 1,
+						postingsUndone: [
+							...(run.postingsUndone ?? []),
+							{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
+						],
+						updatedAt: now.toISOString(),
+					},
+					run.version,
+					context,
+				);
+				await this.audit.append(
+					{
+						id: `aud_${randomUUID()}`,
+						actorUserId: by,
+						targetUserId: null,
+						audience: 'admin',
+						action: 'payroll.run.posting_undone',
+						entityType: 'payrollRun',
+						entityId: run.id,
+						severity: 'info',
+						retentionTier: 'books',
+						diffs: [{ field: 'status', before: 'posted', after: 'approved' }],
+						metadata: { month, reason: write.reason, on },
+						requestId: null,
+						ipHash: null,
+						userAgentHash: null,
+						createdAt: now.toISOString(),
+					},
+					context,
+				);
+				return saved;
+			}),
+		);
 	}
 
 	/**
@@ -1339,26 +1399,31 @@ export class PayrollService {
 			// this run over the version read, so an entry reaches payroll once. A second approval, another month's run
 			// prepared on the same entries, or a return since the run was prepared is refused; the run saved over its own
 			// version decides between two approvals at once, and the loser's claims roll back with it.
-			return this.transactions.withTransaction(async (context) => {
-				await this.commission?.claim(run, context);
-				// The sheet is saved over the version just compared: attendance put right at this very moment, which reads
-				// the run as still a draft, either lands first (and this approval is refused) or finds the sheet moved on.
-				await this.attendance.save(sheet, sheet.version, context).catch((error: unknown) => {
-					if (error instanceof Error && error.message === 'attendance_changed') throw prepareAgain([]);
-					throw error;
-				});
-				return this.save(
-					{
-						...run,
-						status: 'approved',
-						approvedBy: by,
-						approvedAt: now.toISOString(),
-						updatedAt: now.toISOString(),
-					},
-					run.version,
-					context,
-				);
-			});
+			// Two runs approved at the same moment on one person's advance: the record is saved by one of them, and the
+			// other is told to try again, then finds the advance asked for.
+			return this.keyed(() =>
+				this.transactions.withTransaction(async (context) => {
+					await this.commission?.claim(run, context);
+					await this.claimAdvances(run, context);
+					// The sheet is saved over the version just compared: attendance put right at this very moment, which reads
+					// the run as still a draft, either lands first (and this approval is refused) or finds the sheet moved on.
+					await this.attendance.save(sheet, sheet.version, context).catch((error: unknown) => {
+						if (error instanceof Error && error.message === 'attendance_changed') throw prepareAgain([]);
+						throw error;
+					});
+					return this.save(
+						{
+							...run,
+							status: 'approved',
+							approvedBy: by,
+							approvedAt: now.toISOString(),
+							updatedAt: now.toISOString(),
+						},
+						run.version,
+						context,
+					);
+				}),
+			);
 		}
 		// Posting and paying are the "Pay payroll" permission's; the route also lets in someone who may only approve.
 		if (!principal?.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
@@ -1472,42 +1537,47 @@ export class PayrollService {
 						});
 				}
 			}
-			return this.transactions.withTransaction(async (context) => {
-				const voucher = await this.ledger.post(
-					{
-						kind: 'journal',
-						date: monthEnd(month),
-						narration: `Payroll for ${month}`,
-						source: { type: 'payroll', id: run.id, number: null },
-						// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
-						late: 'automatic',
-						idempotencyKey: run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`,
-						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-						lines,
-					},
-					context,
-					by,
-				);
-				for (const row of run.rows) {
-					if (!row.advancePaise) continue;
-					const e = await this.employees.get(row.employeeId);
-					if (e)
+			return this.keyed(() =>
+				this.transactions.withTransaction(async (context) => {
+					const voucher = await this.ledger.post(
+						{
+							kind: 'journal',
+							date: monthEnd(month),
+							narration: `Payroll for ${month}`,
+							source: { type: 'payroll', id: run.id, number: null },
+							// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
+							late: 'automatic',
+							idempotencyKey: run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`,
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							lines,
+						},
+						context,
+						by,
+					);
+					for (const row of run.rows) {
+						if (!row.advancePaise) continue;
+						const e = await this.employees.get(row.employeeId);
+						if (!e) continue;
+						// The approval made sure of it; an advance is never recorded as recovered beyond what was due.
+						if (row.advancePaise > paise(e.advanceDueINR))
+							throw advanceOver(row.name, row.advancePaise, paise(e.advanceDueINR));
 						await this.employees.save(
 							{
 								...e,
-								advanceDueINR: Math.max(0, e.advanceDueINR - row.advancePaise / 100),
+								advanceDueINR: roundMoney(e.advanceDueINR - row.advancePaise / 100),
 								updatedAt: now.toISOString(),
 							},
 							e.version,
 							context,
 						);
-				}
-				return this.save(
-					{ ...run, status: 'posted', voucherId: voucher.id, updatedAt: now.toISOString() },
-					run.version,
-					context,
-				);
-			});
+					}
+					return this.save(
+						{ ...run, status: 'posted', voucherId: voucher.id, updatedAt: now.toISOString() },
+						run.version,
+						context,
+					);
+				}),
+			);
 		}
 		if (run.status !== 'posted') throw refuse('payroll_wrong_step');
 		if (!write.bankLedgerId || !write.paidOn) throw refuse('payroll_bank_needed');

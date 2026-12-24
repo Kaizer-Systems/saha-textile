@@ -9,17 +9,16 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
-import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { monthLabel } from './payroll-format';
+import { monthLabel, payrollRefusal } from './payroll-format';
 import { payingFrom } from './payroll-run-page';
 
 import type { AdvanceSchedule, PayrollOverpayment } from '@saha-textile/contracts';
@@ -154,6 +153,14 @@ export class AdvancesPage {
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
+	private refusal(error: unknown): string {
+		return payrollRefusal(
+			error,
+			(key, values) => this.transloco.translate(key, values),
+			this.transloco.getActiveLang(),
+		);
+	}
+
 	/** After money paid over is recorded or settled: the lists, the person and their schedule are read again. */
 	private async done(word: string): Promise<void> {
 		this.notifier.showSuccess(this.transloco.translate(word));
@@ -193,11 +200,7 @@ export class AdvancesPage {
 			await this.done('payroll_paid_over_settled');
 		} catch (error) {
 			// Paid back in cash at the limit on cash from one person, or refused by the books: in their own words.
-			const code = apiProblem(error, 'failed');
-			const books = booksRefusalKey(code, apiIssueParams(error));
-			this.notifier.showError(
-				this.transloco.translate(books?.key ?? `payroll_problem_${code}`, books?.params ?? {}),
-			);
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 		}
@@ -260,7 +263,7 @@ export class AdvancesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 		}

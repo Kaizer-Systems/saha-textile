@@ -1,3 +1,5 @@
+import { booksRefusalKey } from '@core/accounts/books-refusal';
+import { apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { monthName } from '@features/accounts/accounts-overview';
 
 import type { StatutoryReturn } from '@saha-textile/contracts';
@@ -22,6 +24,26 @@ export function periodLabel(r: Pick<StatutoryReturn, 'period' | 'periodTo'>, lan
 	return r.period === r.periodTo
 		? monthLabel(r.period, lang)
 		: `${monthLabel(r.period, lang)} – ${monthLabel(r.periodTo, lang)}`;
+}
+
+/**
+ * Why a payroll step was refused, in words, with the figures the answer names: an amount in rupees, a month by name. A
+ * refusal of the books themselves (cash that is not there, the day's cash limit, a locked month) keeps their words.
+ */
+export function payrollRefusal(
+	error: unknown,
+	translate: (key: string, params: Record<string, string>) => string,
+	lang: string,
+): string {
+	const code = apiProblem(error, 'failed');
+	const values = apiIssueParams(error);
+	const books = booksRefusalKey(code, values);
+	if (books) return translate(books.key, books.params);
+	const params = Object.entries(values).map(([key, value]) => [
+		key,
+		key.endsWith('INR') ? rupees(Number(value)) : key === 'month' ? monthLabel(String(value), lang) : String(value),
+	]);
+	return translate(`payroll_problem_${code}`, Object.fromEntries(params));
 }
 
 /** Due returns first (ready, then later), then filed ones, each in due order. */

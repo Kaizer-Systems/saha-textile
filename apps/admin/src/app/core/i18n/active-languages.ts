@@ -68,11 +68,18 @@ export function savedLanguages(page: Document | undefined = globalThis.document)
 	return savedLanguageLists(page).admin;
 }
 
+/** What the header's language menu left in this browser, not checked yet. */
+interface SavedLanguage {
+	code?: unknown;
+}
+
 /** The language this browser's staff chose, when the admin still offers it; else the first one, English. */
 export function chosenLanguage(offered: readonly string[], page: Document | undefined = globalThis.document): string {
-	let saved: { code?: unknown } | null = null;
+	let saved: SavedLanguage | null = null;
 	try {
-		saved = JSON.parse(page?.defaultView?.localStorage.getItem(CHOSEN_LANGUAGE_KEY) ?? 'null') as typeof saved;
+		saved = JSON.parse(
+			page?.defaultView?.localStorage.getItem(CHOSEN_LANGUAGE_KEY) ?? 'null',
+		) as SavedLanguage | null;
 	} catch {
 		// Refused storage, or not a saved language: English.
 	}

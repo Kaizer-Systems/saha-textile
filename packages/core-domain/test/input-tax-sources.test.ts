@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import type { VoucherSourceType } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
@@ -17,7 +16,7 @@ import { VOUCHER_SOURCES } from '../src/ledger/voucher-sources';
 
 /** The one list of what books input tax (review R2-02, R4-14). */
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const ROOT = join(__dirname, '..', '..', '..');
 
 /**
  * Every shipping file that names an input tax ledger's role, with the sources it posts for. None: it only reads the

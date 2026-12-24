@@ -12,7 +12,8 @@ describe('the end of a payment request', () => {
 	});
 	const came = (requestId: string | null, amountINR: number) => ({
 		amountINR,
-		gateway: requestId === null ? null : { id: 'ccavenue' as const, requestId, attemptId: null, reference: 'r' },
+		gateway:
+			requestId === null ? null : { id: 'ccavenue' as const, requestId, attemptId: 'patt_1', reference: 'r' },
 	});
 
 	it('comes for each open request that asks for more than is due, to the paisa', () => {

@@ -17,6 +17,7 @@ const term = (over: Partial<SearchTerm> = {}): SearchTerm => ({
 	categoryIds: ['cat_red_white'],
 	productIds: ['prd_9'],
 	status: 'live',
+	revision: 1,
 	...over,
 });
 

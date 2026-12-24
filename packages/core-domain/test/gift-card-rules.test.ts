@@ -539,14 +539,14 @@ describe('a card’s chip and the admin filters', () => {
 	});
 
 	it('gives a buyer’s money back within 7 days of the sale, only while nobody has added it', () => {
-		const card: Pick<GiftCard, 'kind' | 'heldBy' | 'blocked' | 'refundedAt' | 'createdAt' | 'orderId'> = {
+		const card: Parameters<typeof buyerRefundAllowed>[0] = {
 			kind: 'sold',
 			heldBy: null,
 			blocked: null,
 			refundedAt: null,
 			createdAt: '2026-12-01T05:00:00.000Z',
 			orderId: 'ord_1',
-			delivery: 'send' as const,
+			delivery: 'send',
 			recipientEmail: 'riya@example.com',
 			sentAt: '2026-12-01T05:00:00.000Z',
 		};

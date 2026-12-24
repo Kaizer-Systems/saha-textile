@@ -74,18 +74,18 @@ When the goods arrive, open the order and press **Receive goods**. A purchase en
 1. Open **Purchases › Purchase entries** and press **New purchase entry**. To start from an order, use **Receive goods** on the order instead.
 2. Fill in the top of the entry:
 
-    | Field                   | What to type                                                                                                           |
-    | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-    | **Purchase order**      | The order these goods came against, or **None (bought without an order)**.                                             |
-    | **Supplier**            | The supplier. The line under it shows their GSTIN, State and the tax their bills carry.                                |
-    | **Their bill no.**      | The number printed on the supplier's bill. A number already entered for this supplier is named with a link to open it. |
-    | **Bill date**           | The date printed on the bill.                                                                                          |
-    | **Goods received on**   | The day the goods arrived. Stock and cost start from this date.                                                        |
-    | **Received at**         | The location the goods came in at. The stock goes there.                                                               |
-    | **Prices on the bill**  | **Before GST (tax added below)** or **Including GST**, as the bill prints them.                                        |
-    | **Freight on the bill** | Any freight charged. It is shared across the lines by value and becomes part of each piece's cost.                     |
-    | **Bill total printed**  | The total typed from the paper. It must match the lines, with a round-off of up to ₹1.                                 |
-    | **Copy of the bill**    | A photo or PDF of the bill. It is kept in **Media**, under Documents › Purchase bills.                                 |
+    | Field                   | What to type                                                                                                                                                |
+    | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | **Purchase order**      | The order these goods came against, or **None (bought without an order)**.                                                                                  |
+    | **Supplier**            | The supplier. The line under it shows their GSTIN, State and the tax their bills carry.                                                                     |
+    | **Their bill no.**      | The number printed on the supplier's bill. A number already entered for this supplier, on a purchase entry, an expense bill or a petty cash bill, is named. |
+    | **Bill date**           | The date printed on the bill.                                                                                                                               |
+    | **Goods received on**   | The day the goods arrived. Stock and cost start from this date.                                                                                             |
+    | **Received at**         | The location the goods came in at. The stock goes there.                                                                                                    |
+    | **Prices on the bill**  | **Before GST (tax added below)** or **Including GST**, as the bill prints them.                                                                             |
+    | **Freight on the bill** | Any freight charged. It is shared across the lines by value and becomes part of each piece's cost.                                                          |
+    | **Bill total printed**  | The total typed from the paper. It must match the lines, with a round-off of up to ₹1.                                                                      |
+    | **Copy of the bill**    | A photo or PDF of the bill. It is kept in **Media**, under Documents › Purchase bills.                                                                      |
 
 3. Add the lines. Scan a barcode, search by name, SKU or the supplier's own item code, or press **Import lines** to load them from a spreadsheet. An item with several colours or designs asks for the quantities of each.
 4. On each line check **HSN and GST on bill**, **Qty** and **Unit price (bill)**. Tick **Free on this bill** for a piece the supplier sent at no charge. The line shows the **Selling price** and, for people who may see cost, **Into stock at** (the cost with its share of freight) and the **Margin**.
@@ -144,7 +144,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 7. Type the **Reference**: the UTR, the UPI reference or the cheque number. Never a bank account number.
 8. Add a screenshot or PDF as **Proof** if you have one.
 9. When tax must be deducted at source, tick **Deduct TDS** and choose the **Section**. The software works the TDS on the bill before GST and says why it applies: the payment crosses the section's yearly or monthly limit, or the supplier has no PAN. Under the limits it says that no TDS applies to this payment.
-10. Press **Save payment**.
+10. Press **Save payment**. When **Paid on** lies in a month already shut in the books (locked, closed for staff, or its GST return filed), the software says why and asks **Book it on** the first open day. Yes books the payment's entry on that day; the payment keeps its own date. No leaves it unsaved, with the reason.
 
 Each payment gets its own paper, a supplier payment numbered `SP/…`, which can be printed. A GST payment voucher (`PV/…`) is only for a payment under reverse charge. The entry's **Payments** list shows it with its voucher.
 
@@ -169,20 +169,24 @@ A sent return can be withdrawn with **Cancel this return**, which puts its stock
 
 ## When something is refused
 
-| The screen says                                                                           | What it means                                                        | What to do                                                             |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| "Pick the supplier." / "Type their bill number." / "Type the bill date."                  | A field the entry needs is empty.                                    | Fill it in.                                                            |
-| "Pick where the goods came in."                                                           | **Received at** is empty.                                            | Choose the location.                                                   |
-| "The bill total does not match the lines."                                                | **Bill total printed** differs from the lines by more than ₹1.       | Check each line's quantity and price, the freight and the price basis. |
-| "Give the reason on each line whose HSN or rate differs from our product."                | A line's HSN or GST rate differs from the product and has no reason. | Type what the bill says and why it differs.                            |
-| "Discontinued: can't take stock"                                                          | The product was discontinued.                                        | Choose the product that replaced it, or make a draft product.          |
-| "A bundle: stock goes on its contents"                                                    | A set holds no stock of its own.                                     | Enter the pieces inside the set.                                       |
-| "Regular and Composition suppliers need a GSTIN."                                         | The supplier's registration type needs a GSTIN.                      | Type the GSTIN, or choose Unregistered.                                |
-| "This GSTIN is already saved as …"                                                        | Another supplier record has the same GSTIN.                          | Open that supplier and use it.                                         |
-| "No mailbox you can send from. Connect one in Settings › Mailboxes, or download the PDF." | You have no mailbox to send a purchase order from.                   | Download the PDF and send it yourself.                                 |
-| The **Edit** button is missing on an entry                                                | The entry is posted, and a posted entry is locked.                   | Use a purchase return or a stock adjustment.                           |
-| "Only people with the role … may … (Settings › Purchases and stock)."                     | The step is kept to one role in the purchase entry steps.            | Ask a person who holds that role.                                      |
-| "You don't work at this location, so you can look here and can't change anything."        | The entry belongs to a location you can only look at.                | Ask a colleague who works there.                                       |
+| The screen says                                                                           | What it means                                                                    | What to do                                                             |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| "Pick the supplier." / "Type their bill number." / "Type the bill date."                  | A field the entry needs is empty.                                                | Fill it in.                                                            |
+| "Pick where the goods came in."                                                           | **Received at** is empty.                                                        | Choose the location.                                                   |
+| "The bill total does not match the lines."                                                | **Bill total printed** differs from the lines by more than ₹1.                   | Check each line's quantity and price, the freight and the price basis. |
+| "Give the reason on each line whose HSN or rate differs from our product."                | A line's HSN or GST rate differs from the product and has no reason.             | Type what the bill says and why it differs.                            |
+| "Discontinued: can't take stock"                                                          | The product was discontinued.                                                    | Choose the product that replaced it, or make a draft product.          |
+| "A bundle: stock goes on its contents"                                                    | A set holds no stock of its own.                                                 | Enter the pieces inside the set.                                       |
+| "Regular and Composition suppliers need a GSTIN."                                         | The supplier's registration type needs a GSTIN.                                  | Type the GSTIN, or choose Unregistered.                                |
+| "This GSTIN is already saved as …"                                                        | Another supplier record has the same GSTIN.                                      | Open that supplier and use it.                                         |
+| "This supplier bill is already entered as …"                                              | The same bill stands as another purchase entry, expense bill or petty cash bill. | Open that document; cancel or void the wrong one first.                |
+| "A purchase entry still waits on … Post it or delete it before you cancel the order."     | A draft or checked entry names the purchase order.                               | Post that entry, or delete it, then cancel or close the order.         |
+| "… is not waiting for goods: it was cancelled or closed short."                           | The entry's purchase order was cancelled or closed short.                        | Edit the entry, set **Purchase order** to None, and post.              |
+| "This bill comes to more than the books hold on one entry …"                              | A quantity or price is far too large.                                            | Check each line's quantity and price.                                  |
+| "No mailbox you can send from. Connect one in Settings › Mailboxes, or download the PDF." | You have no mailbox to send a purchase order from.                               | Download the PDF and send it yourself.                                 |
+| The **Edit** button is missing on an entry                                                | The entry is posted, and a posted entry is locked.                               | Use a purchase return or a stock adjustment.                           |
+| "Only people with the role … may … (Settings › Purchases and stock)."                     | The step is kept to one role in the purchase entry steps.                        | Ask a person who holds that role.                                      |
+| "You don't work at this location, so you can look here and can't change anything."        | The entry belongs to a location you can only look at.                            | Ask a colleague who works there.                                       |
 
 ## Behind this guide
 

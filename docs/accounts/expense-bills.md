@@ -44,7 +44,11 @@ form marks every line Blocked. The bill keeps the supplier's name and GSTIN as t
 
 - **Save draft** (`POST /admin/expense-bills`, `PUT /admin/expense-bills/:id` with the version read;
   `expense_bill.create`). Only a draft can change (`expense_bill_not_draft`); two people saving the same draft get
-  `expense_bill_changed`. The list, a bill, the form's choices, its payment vouchers and its files are read with
+  `expense_bill_changed`. The supplier's bill (or their debit note, a bill against a posted one) is held in the one
+  register of supplier papers from the draft's save to its cancel, so the same paper cannot also stand as another
+  expense bill, a purchase entry or a petty cash bill (`bill_seen_before`, naming that document); a supplier's credit
+  note recorded on a bill is held the same way until it is undone ([Purchases and stock](../admin/purchases-and-stock.md#one-register-of-supplier-papers)).
+  A bill whose total, in rupees, is more than the books hold on one entry is refused (`expense_bill_too_large`). The list, a bill, the form's choices, its payment vouchers and its files are read with
   `accounts.index` or `expense_bill.create`.
 - **Post** (`POST /admin/expense-bills/:id/post`, `accounts.post`) gives it the next number of the EB series
   (`EB/26-27/000001`, Settings › Document numbers) and posts one voucher on the bill's day: each expense debited (with
@@ -91,7 +95,9 @@ ours to pay under reverse charge, always IGST:
 
 Record payment on a posted bill (`POST /admin/expense-bills/:id/pay`, `purchase.payment`) pays it in part or in full
 with the same fields as a self-invoice's payment and issues its paper with it, all or nothing: Sundry
-creditors debited, the bank (or cash) credited at the bill's location. The pop-up reads the banks to pay from and the
+creditors debited, the bank (or cash) credited at the bill's location. A payment dated in a month shut for its part of the books is
+refused with the first open day; the pop-up asks "Book it on _day_?" with the reason and sends it again with `bookOn`,
+and the paper keeps the day it was paid ([A late document](./general-ledger.md#a-late-document)). The pop-up reads the banks to pay from and the
 TDS sections with `purchase.payment` alone. The paper is a **Supplier payment** (`SP/…`,
 counted for the whole company) for a bill from India, and a **Payment voucher** (`PV/…`, counted by the bill
 location's GST registration) for a bill under reverse charge (`MONEY_PAPERS` in

@@ -71,11 +71,11 @@ A purchase return is sent on its own paper, the **Purchase return note**, and ta
 A supplier's bill number has to be unique only within a financial year (CGST rule 46(b)); many suppliers number from 1
 again each year. A purchase entry is keyed by its supplier, its bill number with spaces, dashes, slashes and case
 ignored (`normalizeBillNumber`), and the GST financial year its bill date falls in: April to March by law (General
-Clauses Act s.3(21)), not the books' own year. One function answers the year, `supplierInvoiceYears` in the Mongo
-adapter, for the unique key, the lookup and the release migration alike. It reads the law key
-`gst_financial_year_start` from the RS-YEARS rule set, in the version the company installed, for the bill's date; a bill
-dated before any GST year falls back to the books' year from Settings › Company, "Financial year starts in". No month is
-fixed in code.
+Clauses Act s.3(21)), not the books' own year. The year comes from the law key `gst_financial_year_start` of the RS-YEARS
+rule set, in the version the company installed, for the bill's date; a bill dated before any GST year falls back to the
+books' year from Settings › Company, "Financial year starts in". No month is fixed in code. The entry's own unique key
+and lookup read it through `supplierInvoiceYears` in the Mongo adapter; the register of supplier papers below reads it
+through core's `supplierBillYear`, given the years by the numbering service.
 
 - **Same year.** A second draft, checked or posted entry with the same key is refused `duplicate_bill`, naming the
   first and linking to it. A voided entry frees its number. The unique index on supplier, number key and
@@ -91,6 +91,55 @@ fixed in code.
 - **Entries without a year.** Release migration `0028-purchase-bills-by-financial-year` writes `billYearFrom`, the
   first day of the bill date's year, on every entry that lacks it; the database-indexes step replaces the
   `{supplierId, billNumberKey}` key with the one that includes the year. Run both locally with `pnpm local:refresh`.
+- **Words.** The form words the warning from its values: the bill, the year it was entered in and that entry's number,
+  or that it is a draft (`warn_bill_seen_other_year`, `warn_bill_seen_other_year_draft`).
+
+### One register of supplier papers
+
+A supplier's paper stands in the books as one document, whichever screen it is typed on: a purchase entry, an expense
+bill (with the supplier's credit notes and debit notes on it), a GST bill paid from petty cash, or a staff claim's bill
+photo. The register (`supplierBillKeys`, core `purchasing/bill-register.ts`, `BillRegister` in the API) holds every key a
+paper has, once (`once-per.ts`):
+
+| Key                                                 | Claimed by                                                                                      |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `<class>\|supplier:<id>\|<number key>\|<year from>` | A purchase entry, an expense bill, its credit note; class `bill`, `credit_note` or `debit_note` |
+| `<class>\|gstin:<GSTIN>\|<number key>\|<year from>` | The same papers by their GSTIN, and a petty cash GST bill, which names only the GSTIN           |
+| `photo\|file:<asset id>` and `photo\|sha256:<hash>` | The bill photo of a petty cash payment or a staff claim                                         |
+
+A petty cash GST bill is also keyed under the party that holds its GSTIN, so it meets the purchase entry of the same
+bill. A paper with no number has no paper key; its photo covers it.
+
+- **When.** Each document claims its keys in the transaction that saves it (a draft's save, its post, a credit note,
+  a petty cash payment, a claim) and frees them in the transaction of its delete, void, cancel, credit-note undo or
+  claim rejection. A changed number or date moves the keys. Petty cash payments have no undo, so their keys stay.
+- **Refusal.** A key another document holds is refused before the transaction, `bill_seen_before`, naming the document
+  by its number (or as a draft with the bill number); the screens word it (`bill_seen_paper_<kind>`,
+  `bill_seen_photo_<kind>`). Two saves at the same moment meet the unique index, and the loser is refused the same way;
+  one whose rival let the paper go at that moment is asked to reload (`bill_seen_meanwhile`, 409).
+- **Copies.** A register row keeps its holder's kind, id, number and the supplier's number as typed. They are written
+  with the holder's own save, rewritten whenever the holder saves its keys again, and removed with it.
+- **Papers entered before the register.** Release step `0078-supplier-bill-register` gives them their keys, oldest
+  first, and lists each paper entered twice with the document it repeats, for staff to cancel through its own Cancel,
+  Void or undo.
+
+### Purchase papers keep their parties as issued
+
+A purchase entry keeps the supplier as it was posted, a purchase return as it was sent, and a purchase order as it was
+first sent: legal name, GSTIN and State, address, phone and email (`supplierOnPaper`, written from the supplier record
+read in that transaction, kept as issued on purpose and never refreshed). The goods receipt, purchase return note,
+debit note, delivery challan and purchase order print it; a paper not issued yet prints the supplier record as it is.
+Our side prints as it was on the day the entry was posted or the return or order sent (`issuedAt` to `sellerOf`), kept
+from the first print. Release step `0079-suppliers-kept-on-purchase-papers` gives papers issued before the block one,
+from the supplier record as it stands when it runs (`copied: 'atMigration'`), and lists the papers whose supplier
+changed after they were issued.
+
+### Purchase orders that wait for goods
+
+An order cannot be cancelled or closed short while a draft or checked purchase entry names it
+(`order_has_waiting_entries`, naming the bills; `PurchaseEntryRepository.waitingOnOrder`). Posting an entry reads its
+order again in the same transaction and refuses one that is cancelled or closed short (`order_not_open`), so the entry is
+posted without the order, or not at all.
 
 ## Stock value on a past day
 
@@ -113,6 +162,7 @@ A March bill posted in April is therefore in the 31 March value, as it is in the
 - **Units.** A product is sold by the piece or by the metre (`Product.soldBy`). Every stored quantity is a whole number of its unit: pieces, or tenths of a metre. `2.55 m` is refused; `42.5 m` is stored as `425`.
 - **Buckets.** On hand, held (on hand but not for sale), in orders (`reserved`: kept for orders and transfers) and free to sell (on hand − held − in orders). The shop reads only free to sell.
 - **Cost.** Before GST for a regular supplier, the full price for composition or unregistered suppliers; freight on a bill is shared across lines by value. Cost and stock value are sent only to holders of `stock.cost`.
+- **Sizes the books hold.** One voucher line holds at most `BOOKS_PAISE_MAX` paise (₹1,000 crore, `packages/contracts/src/common.ts`), a technical ceiling shared with the ledger. A purchase entry or order line takes at most `LINE_UNITS_MAX` stock units and `UNIT_PRICE_INR_MAX` a unit, a return line the same units, and a bill's freight and printed total at most the ceiling, so quantity × price stays exact. A purchase entry, a purchase order (with its estimated GST) or an expense bill whose total is more than the ceiling is refused at Save (`amount_too_large`, `expense_bill_too_large`).
 
 ## Settings › Purchases and stock
 
@@ -146,7 +196,8 @@ Every purchase names one of the business's locations: a purchase order's **Deliv
 - **Checks.** The API refuses a location that is inactive or holds no stock (`location_unknown`) and one outside the person's reach (`location_out_of_reach`); an entry with no Received at and no order to take it from is refused `location_required`. `GET /admin/purchase-returns/returnable?locationId=` counts on hand, held, in orders and the entry's own layer at that location, and names pieces that are at another location in its cap reason.
 - **Reorder list.** Orders made from the reorder list deliver to the default delivery place, else the default stock location.
 - **Records without a location.** Release migration `0022-purchases-at-a-location` gives every order, entry and return that names no location the default stock location, where its stock is counted, and sets the default delivery place to it when none is set.
-- **Supplier payments** post at the default stock location.
+- **Supplier payments** post at the default stock location. A payment dated in a month shut for its part of the books follows the late-document rule: the refusal offers the first open day, the pay pop-up asks "Book it on _day_?" with the reason, and the payment is sent again with `bookOn`; the payment keeps its own day. Holders of Close and lock months post into a month closed for staff.
+- **A late entry's page.** A posted entry whose entry in the books is dated another day than the goods were received, or whose input tax waited for the first unfiled return, says so under its title (`PurchaseEntryRead.booked`, read from its vouchers each time the entry is read).
 
 ## Cancelling a sent purchase return
 
@@ -388,5 +439,6 @@ On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -
 ## Limitations
 
 - No rule covers a cut that would leave a scrap shorter than the shortest cut.
-- Expense bills, petty cash, staff claims and self-invoices have no supplier-bill check of their own.
+- A self-invoice has no supplier bill number, and a petty cash payment with no GST bill names no supplier: neither is checked against the register beyond the bill photo.
+- One supplier credit note settling several purchase returns is not keyed in the register.
 - A purchase entry does not read `countedSurplus`: a receipt dated on or before a posted count and entered after it adds its pieces in full.

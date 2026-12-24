@@ -227,6 +227,12 @@ A provider's monthly tax invoice confirms the charges its payouts already booked
 | Debited from our bank | `debitedFromBank` | Posts the charge and its GST against that bank                                 |
 | To be paid            | `toBePaid`        | Makes a posted expense bill of the supplier, paid like any bill                |
 
+A charge to be paid becomes a bill line at the GST rate it was billed at: the rate `RS-GST` has in force on the
+invoice's date at which the charge gives the GST typed (exact on an inter-State invoice, within one paisa in-State,
+where the two halves round apart). The rate is never worked out by dividing the two amounts. A line whose two amounts
+fit no rate in force is refused at Save and at Match (`fee_invoice_gst_not_a_rate`, naming the line, the day and the
+rates), so they are checked against the provider's invoice.
+
 5. Save. The row reads **To match**, beside "Our books: … from n payouts".
 6. Press **Match**. It posts once and the row reads **Matched**.
 
@@ -279,6 +285,7 @@ The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `
 | `fee_invoice_bank_needed`                       | A line debited from the bank names no bank                               |
 | `fee_invoice_month_taken`                       | The provider already has an invoice for the month (409)                  |
 | `fee_invoice_ledger_needed`                     | Charges still to be paid need a charges ledger on the provider's row     |
+| `fee_invoice_gst_not_a_rate`                    | A charge to be paid whose GST is that charge's at no rate in force       |
 | `fee_invoice_matched`                           | The invoice is already matched (409)                                     |
 
 ## Collections

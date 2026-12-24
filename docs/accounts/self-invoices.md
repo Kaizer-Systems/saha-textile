@@ -3,7 +3,7 @@ title: Self-invoices and payment vouchers
 description: Reverse-charge supplies from unregistered suppliers (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier shop rent GTA advocate RS-RCM SAC input GST reverse charge payable supplier payment
 source_of_truth:
     - packages/contracts/src/self-invoices.ts
@@ -42,12 +42,12 @@ The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds
 
 ## Self-invoice
 
-| Step           | What happens                                                                                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Record (draft) | Supplier without a GSTIN, What, For (month), Received on, Taxable value. The tax is worked out: CGST and SGST at half the rate each within our State, IGST from another State. |
-| Issue          | The SI number (`SI/26-27/000002`), the posting, and the Rule 47A check: issued after its last day it is still made, and marked late; with no limit in force it is never late.  |
-| Pay            | Amount (up to what is owed), Paid on (not before the self-invoice, not in the future), Mode, Reference. A payment voucher is issued with it.                                   |
-| Cancel         | A super admin, while nothing is paid and the month's return isn't filed. The posting is reversed; the number is kept.                                                          |
+| Step           | What happens                                                                                                                                                                                                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Record (draft) | Supplier without a GSTIN, What, For (month), Received on, Taxable value. The tax is worked out: CGST and SGST at half the rate each within our State, IGST from another State.                                                                                                |
+| Issue          | The SI number (`SI/26-27/000002`), the posting, and the Rule 47A check: issued after its last day it is still made, and marked late; with no limit in force it is never late.                                                                                                 |
+| Pay            | Amount (up to what is owed), Paid on (not before the self-invoice, not in the future), Mode, Reference. A payment voucher is issued with it. A Paid on in a month shut for its part of the books is offered the first open day ("Book it on"); the voucher keeps its own day. |
+| Cancel         | A super admin, while nothing is paid and the month's return isn't filed. The posting is reversed; the number is kept.                                                                                                                                                         |
 
 The self-invoice is made at its **Received at** location, which the form asks for and the server never picks; the place of supply is the State of the GSTIN that location falls under. A location under no GSTIN can't make one (`self_invoice_needs_a_gstin`): reverse charge falls on a registered buyer.
 
@@ -82,7 +82,7 @@ A self-invoice is numbered in the Self-invoice series of the GST registration it
 The papers:
 
 - **Against a self-invoice**: issued by Pay, with the reverse-charge tax shown on it, and posted as above.
-- **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment as the purchases step does and issues its supplier payment in the same transaction, at the entry's own location, so both are saved or neither. The payment's own posting is the purchases step's (`supplierPayment:<id>`, see [General ledger](./general-ledger.md)); the paper posts nothing more. The entry's Payments table shows each payment's voucher.
+- **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment as the purchases step does and issues its supplier payment in the same transaction, at the entry's own location, so both are saved or neither. The payment's own posting is the purchases step's (`supplierPayment:<id>`, see [General ledger](./general-ledger.md)), which follows the late-document rule with the person's right to post into a month closed for staff and the `bookOn` day they accepted; the paper posts nothing more. The entry's Payments table shows each payment's voucher.
 
 ### The paper's print
 

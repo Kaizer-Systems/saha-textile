@@ -93,12 +93,13 @@ A petty expense is paid from a box with its sheet open. It is numbered from the 
 - **An open sheet** for the box.
 - **A bill** above the amount set: a photo in the media library (`bill_not_found` for one that isn't there).
 - **A GST bill with our GSTIN**: the supplier's GSTIN, bill number, date and rate; the tax inside the amount is split CGST and SGST within the State or IGST across, and posted as input GST. The rate must be one RS-GST puts in force on the bill's date (`gst_rate_not_in_force` names the rates that work); the contract keeps only a technical bound.
+- **A paper used once**: the GST bill (by the supplier's GSTIN, number and the GST year of its date, and under the party that holds that GSTIN) and the bill photo are held in the one register of supplier papers, so the same bill or photo cannot be paid again from petty cash, nor stand as a purchase entry, an expense bill or a staff claim (`bill_seen_before`, naming that document; [Purchases and stock](../admin/purchases-and-stock.md#one-register-of-supplier-papers)). A petty expense has no undo, so its keys stay.
 
 A fixed float is refilled from a bank back to its float: the refill shows what was spent since the last one by head, posts Box Dr · Bank Cr, and marks those expenses refilled.
 
 ## Expense claims
 
-An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
+An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another. The bill's photo is held in the register of supplier papers from the claim to its rejection, so the same photo cannot be claimed twice or also be paid from petty cash. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
 
 | How                                    | Posts                                                        |
 | -------------------------------------- | ------------------------------------------------------------ |

@@ -10,6 +10,7 @@ source_of_truth:
     - packages/core-domain/src/payroll/salary-revision.ts
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
+    - packages/core-domain/src/payroll/opening-pay.ts
     - packages/core-domain/src/ports/payroll.repository.ts
     - packages/adapters-db-mongo/src/repositories/payroll.repository.ts
     - apps/api/src/config/app-config.ts
@@ -17,12 +18,15 @@ source_of_truth:
     - apps/api/src/payroll/payroll-setup.controller.ts
     - apps/api/src/payroll/payroll.service.ts
     - apps/api/src/payroll/employee-store.ts
+    - apps/api/src/payroll/employee-logins.ts
+    - apps/api/src/payroll/opening-pay.ts
     - apps/api/src/payroll/salary-templates.service.ts
     - apps/api/src/payroll/salary-revisions.ts
     - apps/api/src/payroll/increments.ts
     - apps/api/src/payroll/payroll-advances.service.ts
     - apps/admin/src/app/features/payroll/employees-page.html
     - apps/admin/src/app/features/payroll/employees-page.ts
+    - apps/admin/src/app/features/payroll/opening-pay-table.html
     - apps/admin/src/app/features/payroll/salary-structures-page.html
     - apps/admin/src/app/features/payroll/revise-pay-popup.html
     - apps/admin/src/app/features/payroll/increments-page.html
@@ -50,6 +54,7 @@ Payroll › Employees lists everyone with their location, joining day, PAN, UAN 
 | Attendance       | Shift, Penalty rules (`shiftKey`, `shift`, `penaltySet`)                                                                              | A named shift of the location, the person's own times, or the store's shift; a penalty rule set, the State's default, or none               |
 | Professional tax | Skill level, Gender (for PT only), Disability of 40% or more, Not charged PT (`skillLevel`, `gender`, `disability`, `ptExemptReason`) | Read only where the State's rules ask: separate slabs for women, an exemption. The skill level is for the minimum wage check                |
 | Income tax       | Income tax regime, Date of birth, the year's declaration (`taxRegime`, `dateOfBirth`, `taxDeclarations`)                              | See [Income tax on salary](./statutory-returns-and-tax.md#income-tax-on-salary)                                                             |
+| Earlier pay      | **Paid by us before these books start** (`openingPay`)                                                                                | See [pay from before the books start](#pay-from-before-the-books-start)                                                                     |
 | Leave            | Leave on the day added (`openingLeave`)                                                                                               | See [opening leave](./attendance-and-leave.md#opening-leave)                                                                                |
 | Login            | **Login** (`userId`)                                                                                                                  | The admin account the person signs in as, or **No login**. My attendance, the person's own calendar and their leave find the employee by it |
 
@@ -58,8 +63,20 @@ Rules of the record:
 - **The State is never typed.** On every save the server reads the State of the work location and keeps it on the person. A location that is not listed and no State kept refuses the save with `employee_state_unknown`.
 - **Who is on the roll in a month.** A person is on a month's roll when they joined by its last day and did not leave before its first.
 - **Saved over the version read.** A change sends the record's `version`; a save that finds a later one is refused with `employee_changed` (409).
-- **A login is one person's.** The form's **Login** list holds every admin account by name and email (`GET /admin/payroll/employees/logins`, `payroll.edit`, so the person who keeps the employees needs no right to open Users). An account linked to another employee is shown with that person's name and cannot be picked. The save refuses a login another employee has with `employee_login_taken` (409); two saves at the same moment are decided by the unique key on the login, listed in `packages/adapters-db-mongo/src/once-per.ts` and built by release step `0069-employee-login-key`. Without a login the person cannot use My attendance, and the form says so under the list.
+- **A login is one person's.** The form's **Login** list holds every admin account by name and email (`GET /admin/payroll/employees/logins`, `payroll.edit`, so the person who keeps the employees needs no right to open Users). An account linked to another employee is shown with that person's name and cannot be picked. The save refuses a login another employee has with `employee_login_taken` (409); two saves at the same moment are decided by the unique key on the login, listed in `packages/adapters-db-mongo/src/once-per.ts` and built by release step `0069-employee-login-key`. Without a login the person cannot use My attendance, and the form says so under the list; it also says so of a login that is switched off, and of one that does not hold `attendance.use`. A person taken on again has a new record: the login is first taken off the old one.
+- **Linking is logged, and unlinking loses nothing.** Each change of the login writes `payroll.employee.login` to the audit log with the login before and after. Attendance, leave and pay are kept by the employee, never by the login. Users shows the employee a login is linked to, read only, to a reader with `payroll.edit`.
 - **A person is never deleted.** A leaving day ends the roll; the record, its runs and its letters stay.
+
+### Pay from before the books start
+
+Books that start inside a financial year are missing that year's earlier months, which another payroll paid. Until they are brought in, the year's income tax, Form 16 and the bonus see only part of the year. The employee form then shows a column for each month from the year's first to the one before the books start (`booksStartOn`, Settings › Company), for the months the person was employed.
+
+- **What is typed** for a month: each head of the pay, the days paid, the provident fund, ESI, professional tax and TDS deducted, the wages the bonus counts and the bonus set aside, and once for the year where the figures come from. **Fill the other months like** the first copies it, each month with no more days than the person was employed in it. A month whose deductions are above its pay cannot be saved.
+- **What it counts as**: this employer's own pay, not an earlier employer's. The income tax worked each month, a professional tax worked on a period's actual pay, Form 16 Part B, the year's bonus and the payslip's year to date read it with the payrolls run here (`broughtInMonths`). A month a payroll here pays is never counted twice.
+- **What it does not do**: it posts nothing, and files nothing. The salary and the TDS still owed for those months are in the opening balances, and their returns were filed by the earlier payroll. Under the table the form shows the total brought in for everyone beside Salaries and wages and TDS payable in the opening balances, so the two can be compared.
+- **Who may change it**: anyone with `payroll.edit`, until a run of that financial year is approved; after that only someone who also holds `accounts.lock` (`opening_pay_settled`). Each change writes `payroll.opening_pay.saved` to the audit log, with the totals before and after and the note.
+
+**Setup to finish** on the [worklist](../admin/worklist.md) says how many people employed in those months have no pay brought in (`opening_pay_missing`).
 
 ### Sealed personal numbers
 
@@ -229,9 +246,9 @@ A person who has left is refused (`employee_has_left`). The ledger paid from mus
 
 The person is saved over the version the form read, inside the payment's transaction. A second press of the same form finds the version moved on and gives nothing (`employee_changed`, 409); of two presses at the same moment one advance stands and the other's payment is rolled back with that refusal.
 
-**Recovery.** Each run asks for the monthly amount, or what is left if less. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.
+**Recovery.** Each run asks for the monthly amount, or what is left if less. The run of the month a person leaves asks for everything still owed. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.
 
-**The schedule** (`GET /admin/payroll/advances/:employeeId`) lists each month from the first advance: what was given, what was recovered and what is left. A month with a posted run shows the actual recovery (`payroll`); later months show the monthly amount as `planned`, until nothing is left or for five years at most. A payslip names the recovery as "Advance recovery (2 of 6)".
+**The schedule** (`GET /admin/payroll/advances/:employeeId`) lists each month from the first advance: what was given, what was recovered and what is left. A month with a posted run shows the actual recovery (`payroll`); later months show the monthly amount as `planned`, until nothing is left or for five years at most, or until the month the person leaves. A payslip names the recovery as "Advance recovery (2 of 6)".
 
 ### Money paid over for a month already run
 
@@ -240,7 +257,7 @@ A month already run is never worked out again. When a joining or leaving day is 
 Payroll › Advances and loans has a second tab, **Paid over**, that lists them: the person, the month, the days paid and the days employed, the net paid and what is recorded for recovery.
 
 - **Record for recovery** (`payroll.post`) on a row with nothing recorded takes the amount paid over, what each later month recovers, and a note. The form opens on the month's net pay for the days paid beyond the days employed, to the whole rupee; the real figure is typed over it. For someone who has left there is no monthly recovery to set.
-- **Receive back or write off** (`payroll.post`) appears for someone who has left and still owes: **Received back** with the day and the cash or bank account it came into, or **Written off**, each with its reason.
+- **Receive back or write off** (`payroll.post`) appears here and on the person's own schedule for someone who has left and still owes, whether it was an advance or money paid over: **Received back** with the day and the cash or bank account it came into, or **Written off**, each with its reason.
 
 | Route                                                 | Permission      | What it does                                                                                                                                                                             |
 | ----------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -260,6 +277,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 | GET    | `/employees/logins`                    | `payroll.edit`  | The logins an employee can be linked to, each with the employee it is linked to already (`EmployeeLoginChoice`)   |
 | POST   | `/employees`                           | `payroll.edit`  | Add an employee (`EmployeeWrite`)                                                                                 |
 | PUT    | `/employees/:id`                       | `payroll.edit`  | Change an employee (`EmployeeEdit`, with `version`)                                                               |
+| GET    | `/opening-pay`                         | `payroll.index` | The months before the books start, and what is brought in beside the opening balances                             |
 | GET    | `/structures`                          | `payroll.index` | Salary structures                                                                                                 |
 | POST   | `/structures/preview`                  | `payroll.index` | What a structure gives on a pay, or on a yearly CTC (`ctc: true`, with `pfOn` and `esiOn` for one person's ticks) |
 | POST   | `/structures`                          | `payroll.edit`  | Add a structure                                                                                                   |
@@ -280,26 +298,28 @@ The overpayment routes are in the table above.
 
 ## Refusals
 
-| Code                                                                                          | Meaning                                                                                 |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `employee_not_found` (404)                                                                    | No such employee                                                                        |
-| `employee_changed` (409)                                                                      | Someone saved the employee since it was read                                            |
-| `employee_state_unknown`                                                                      | The work location is not listed and the person has no State kept                        |
-| `payroll_pii_key_missing`                                                                     | Aadhaar or a bank account was sent and the server has no payroll key                    |
-| `pan_shape`, `aadhaar_shape`                                                                  | The number has the wrong shape                                                          |
-| `salary_template_not_found` (404), `salary_template_changed` (409)                            | The structure is gone, or was saved by someone else                                     |
-| `structure_head_twice`, `structure_rest_twice`, `structure_over_100`                          | The structure's lines break a rule                                                      |
-| `revision_not_after_last`, `revision_rest_below_zero`, `revision_decrease_needs_agreement`    | A blocking check of the revision                                                        |
-| `revision_arrears_choice_needed`                                                              | An extra day would be topped up and no choice was sent                                  |
-| `revision_letter_not_found` (404)                                                             | No revision is saved from that day                                                      |
-| `increment_rating_twice`                                                                      | A plan names a rating twice                                                             |
-| `employee_has_left`                                                                           | An advance for someone who has left                                                     |
-| `books_not_set_up`                                                                            | The chart has no Staff advance ledger                                                   |
-| `payroll_overpayment_not_found` (404), `payroll_overpayment_recorded` (409)                   | The person was not paid over that month, or it is already recorded                      |
-| `payroll_overpayment_over_net`, `payroll_overpayment_over_due`, `payroll_overpayment_on_roll` | The amount is above the month's net or what is owed, or the person is still on the roll |
-| `cash_move_needs_bank`, `paid_in_future`                                                      | A settlement names a ledger that is neither bank nor cash, or a day after today         |
-| `pay_from_cash_or_bank`, `paid_in_future`                                                     | An advance names a ledger that is neither bank nor cash, or a day after today           |
-| `employee_login_taken` (409)                                                                  | The login is already linked to another employee                                         |
+| Code                                                                                          | Meaning                                                                                                           |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `employee_not_found` (404)                                                                    | No such employee                                                                                                  |
+| `employee_changed` (409)                                                                      | Someone saved the employee since it was read                                                                      |
+| `employee_state_unknown`                                                                      | The work location is not listed and the person has no State kept                                                  |
+| `payroll_pii_key_missing`                                                                     | Aadhaar or a bank account was sent and the server has no payroll key                                              |
+| `pan_shape`, `aadhaar_shape`                                                                  | The number has the wrong shape                                                                                    |
+| `salary_template_not_found` (404), `salary_template_changed` (409)                            | The structure is gone, or was saved by someone else                                                               |
+| `structure_head_twice`, `structure_rest_twice`, `structure_over_100`                          | The structure's lines break a rule                                                                                |
+| `revision_not_after_last`, `revision_rest_below_zero`, `revision_decrease_needs_agreement`    | A blocking check of the revision                                                                                  |
+| `revision_arrears_choice_needed`                                                              | An extra day would be topped up and no choice was sent                                                            |
+| `revision_letter_not_found` (404)                                                             | No revision is saved from that day                                                                                |
+| `increment_rating_twice`                                                                      | A plan names a rating twice                                                                                       |
+| `opening_pay_before_books_only`, `opening_pay_not_employed`, `opening_pay_month_run`          | Earlier pay names a month from the books start on, one the person was not employed in, or one a payroll here pays |
+| `opening_pay_settled` (400)                                                                   | A payroll of that year is approved, and the person saving may not lock the books                                  |
+| `employee_has_left`                                                                           | An advance for someone who has left                                                                               |
+| `books_not_set_up`                                                                            | The chart has no Staff advance ledger                                                                             |
+| `payroll_overpayment_not_found` (404), `payroll_overpayment_recorded` (409)                   | The person was not paid over that month, or it is already recorded                                                |
+| `payroll_overpayment_over_net`, `payroll_overpayment_over_due`, `payroll_overpayment_on_roll` | The amount is above the month's net or what is owed, or the person is still on the roll                           |
+| `cash_move_needs_bank`, `paid_in_future`                                                      | A settlement names a ledger that is neither bank nor cash, or a day after today                                   |
+| `pay_from_cash_or_bank`, `paid_in_future`                                                     | An advance names a ledger that is neither bank nor cash, or a day after today                                     |
+| `employee_login_taken` (409)                                                                  | The login is already linked to another employee                                                                   |
 
 ## How to extend it
 
@@ -310,8 +330,8 @@ The overpayment routes are in the table above.
 
 ## Limitations
 
-- An advance carries no interest and has no end date of its own; a leaver's balance stays due until it is received back or written off on the **Paid over** tab.
-- The run does not net an advance or money paid over against a leaver's dues.
+- An advance carries no interest and has no end date of its own; a leaver's balance stays due until it is received back or written off.
+- There is no final-settlement run: leave encashment, notice pay and gratuity are not worked out, so nothing is set against them.
 
 ## Related pages
 

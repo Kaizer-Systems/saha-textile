@@ -126,7 +126,35 @@
 								}
 							</div>
 						</div>
-						@if (mode() === 'edit') {
+						@if (employeeOf(); as linked) {
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="person_employee"
+							>
+								{{ 'ur_employee' | transloco }}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								@if (linked.employeeName) {
+								<input
+									class="form-control"
+									type="text"
+									id="person_employee"
+									[value]="linked.employeeName"
+									disabled
+								/>
+								<small class="help-text d-block mt-1">{{ 'ur_employee_how' | transloco }}</small>
+								} @else {
+								<span
+									class="text-muted"
+									id="person_employee"
+								>
+									{{ 'ur_employee_none' | transloco }}
+								</span>
+								}
+							</div>
+						</div>
+						} @if (mode() === 'edit') {
 						<div class="align-items-center g-2 row mb-4">
 							<label
 								class="col-sm-3 col-xxl-2 form-label-title mb-0"

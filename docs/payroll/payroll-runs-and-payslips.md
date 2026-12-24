@@ -45,11 +45,11 @@ There is one run per month (`payrollRuns`, unique on `month`).
 
 The run keeps the first day of the rules it used (`rulesFrom`, `schemesFrom`), the employer's EPF administration charges and EDLI for the month (`pfAdminPaise`, `edliPaise`), who approved it and when, and three lists that the run page turns into warnings:
 
-| List                   | Meaning                                                                     | Effect                                                           |
-| ---------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `statesMissing`        | States of people on the run that the rules version has no set for           | Approve is refused (`payroll_state_rules_missing`)               |
-| `paidBeyondEmployment` | People the locked rows pay for more days than they were employed that month | Approve is refused (`payroll_paid_beyond_employment`)            |
-| `schemesOff`           | Schemes the law applies this month whose Feature switch is off              | A warning. Nothing of the scheme is deducted, provided or posted |
+| List                   | Meaning                                                                     | Effect                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `statesMissing`        | States of people on the run that the rules version has no set for           | Approve is refused (`payroll_state_rules_missing`)                                                       |
+| `paidBeyondEmployment` | People the locked rows pay for more days than they were employed that month | Approve is refused (`payroll_paid_beyond_employment`); the page names them and holds Approve and Publish |
+| `schemesOff`           | Schemes the law applies this month whose Feature switch is off              | A warning. Nothing of the scheme is deducted, provided or posted                                         |
 
 The run also keeps every scheme whose Feature switch was off when it was prepared (`switchedOff`), whether or not the law applies the scheme that month. Prepare reads the switches from Settings › Features each time and writes the list again; an approved run keeps the list it was approved with. [Editing payslips](#editing-payslips) reads it.
 
@@ -75,6 +75,8 @@ For each row of the locked attendance, in order:
 12. **The row's edits**, when the draft held any, applied to the fresh figures.
 
 The locked days are checked again against each person's joining and leaving day, since a leaving day is often entered after the lock.
+
+**Someone who joins or leaves inside the month** is paid for the days they were employed: the locked attendance counts no day outside the roll. Their row keeps the day (`employed`: `joinedOn`, `leftOn`) and the run page shows it under the name. In the month they leave, the run asks for the whole of any advance or money paid over they still owe, within the deduction limit ([Advances](./employees-and-pay.md#advances-and-loans)).
 
 ### A month's pay
 

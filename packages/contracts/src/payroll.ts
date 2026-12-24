@@ -299,6 +299,8 @@ export const EmployeeLoginChoice = z.object({
 	email: z.string(),
 	/** False for an account that is switched off or locked: it can be linked, and cannot sign in until it is on. */
 	active: z.boolean(),
+	/** Whether they hold `attendance.use` (by role or as an extra): without it My attendance never opens for them. */
+	marksAttendance: z.boolean(),
 	employeeId: Id.nullable(),
 	employeeName: z.string().nullable(),
 });

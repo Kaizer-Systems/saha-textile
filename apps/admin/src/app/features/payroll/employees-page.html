@@ -241,6 +241,13 @@
 					>
 						{{ 'payroll_emp_no_login' | transloco }}
 					</small>
+					} @else if (loginNote(); as note) {
+					<small
+						class="help-text d-block"
+						id="emp_login_note"
+					>
+						{{ note | transloco }}
+					</small>
 					}
 				</div>
 				<div class="col-md-3">

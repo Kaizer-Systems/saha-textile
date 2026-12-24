@@ -102,7 +102,7 @@ A person pays ESI in a month when their **ESI** tick is on and the month's own p
 Professional tax is a State's law, so it follows the State of each person's work location and that State's set in the rules version.
 
 - **Monthly**: the slab the month's gross falls in. A slab may charge another amount in one month of the year.
-- **Half-yearly or yearly**: deducted only in the set's months. On the **projected** basis the slab is read for this month's gross times six or twelve. On the **actual** basis it is read for what the period paid so far, this month included, and it is also deducted in the month a person leaves before the period ends.
+- **Half-yearly or yearly**: deducted only in the set's months. On the **projected** basis the slab is read for this month's gross times six or twelve. On the **actual** basis it is read for what the period paid so far, this month and pay brought in from before the books start included, and it is also deducted in the month a person leaves before the period ends.
 - **Women's slabs** apply to an employee whose gender is "woman", in a State that keeps separate slabs.
 - **Nobody is charged** who was not paid, who has reached the State's exempt age on the month's last day, who has a disability of 40% or more in a State that exempts it, or who is marked not charged for another reason.
 
@@ -124,7 +124,7 @@ Bonus is worked from the bonus figures of the rules version: the rate (8.33% to 
 
 - **A month's bonus wages** are the wages earned (the Code's wages, or Basic and DA, by the version's basis), at most the ceiling for the days paid. A person whose full month's wages pass the coverage limit earns none.
 - **The provision.** From the bonus headcount, when the version books bonus monthly, each run provides the rate on the month's bonus wages: Bonus Dr, Bonus payable Cr. The row keeps both figures (`bonusWagesPaise`, `bonusPaise`).
-- **The year.** The run page's **Bonus** card shows the financial year from its posted runs (`GET /admin/payroll/bonus/:year`): per covered person the year's bonus wages, what was provided, the days paid, and what the law asks: the rate on the wages, at least the minimum, nothing for someone who worked fewer than the qualifying days. The rate is that of the version in force in the year's March.
+- **The year.** The run page's **Bonus** card shows the financial year from its posted runs and the pay brought in from before the books start (`GET /admin/payroll/bonus/:year`): per covered person the year's bonus wages, what was provided, the days paid, and what the law asks: the rate on the wages, at least the minimum, nothing for someone who worked fewer than the qualifying days. The rate is that of the version in force in the year's March.
 - **Pay bonus** (`POST /admin/payroll/bonus/:year/pay`, `payroll.post`) takes the ledger paid from and the day, and posts once for the year (key `bonusPay:<year>`). The ledger must be a bank or overdraft account or cash in hand (`pay_from_cash_or_bank`) and the day may not be after today (`paid_in_future`). For each person, at their last location of the year: what was provided comes off Bonus payable; anything more is the year's Bonus expense; anything provided above what is due goes back from the payable to the expense; the bank is credited with what is due. A second press is refused with `bonus_paid` (409); a year with nobody covered with `bonus_nothing`.
 
 ## Income tax on salary
@@ -142,7 +142,7 @@ An employee is on the **New regime** unless they choose otherwise. The employee 
 | 80C investments (the employee's own PF is added by itself)                                                                                                                 | Old regime   | The 80C limit                                              |
 | Health insurance, section 126: self, spouse and children; parents; preventive check-ups; an uninsured senior's medical bills; whether the spouse or a parent is 60 or over | Old regime   | Each group's limit, the higher one with a senior in it     |
 | Home loan interest                                                                                                                                                         | Old regime   | Its limit                                                  |
-| Salary and TDS this year from an earlier employer, or before these books                                                                                                   | Both         | Added to the year's salary and to the tax already deducted |
+| Salary and TDS this year from an earlier employer                                                                                                                          | Both         | Added to the year's salary and to the tax already deducted |
 | **Proof received**, per line                                                                                                                                               |              | Decides what counts from the proof month                   |
 
 The date of birth gives the old regime's age band (below 60, 60 to 79, 80 and over), by the person's age on the financial year's last day.
@@ -153,9 +153,9 @@ The date of birth gives the old regime's age band (below 60, 60 to 79, 80 and ov
 
 For each person the run projects the financial year (`taxWorkingFor`):
 
-1. **Salary for the year**: what the earlier runs of the year paid, plus this month, plus a full month for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
+1. **Salary for the year**: what the earlier months of the year paid (the runs here, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus this month, plus a full month for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
 2. **The year's tax** on that salary, by the regime (`taxForYear`, below).
-3. **Already deducted**: the TDS of the earlier runs, plus an earlier employer's.
+3. **Already deducted**: the TDS of those earlier months, plus an earlier employer's.
 4. **This month's TDS**: the year's tax less what was deducted, over the months left with this one, to the whole rupee and never below nothing.
 
 A month with fewer paid days, a revision or a declaration changed mid-year therefore spreads over the months that remain.
@@ -202,13 +202,13 @@ The return of TDS on salary (24Q) is one per return period. The periods and the 
 
 **Download** (`GET /admin/payroll/employees/:id/form16/:year`) prints Part B on the active "Form 16, Part B" format of Settings › Document formats:
 
-- the year and the regime of the last month's run;
+- the year, the part of it the person was employed here (**Employed here**) and the regime of the last month's run;
 - the employee's name, code, PAN and designation, and the employer's PAN and TAN;
 - the working of the year: salary (and an earlier employer's), each exemption and deduction that applies, the taxable income, the tax with rebate, surcharge and cess;
 - the TDS of each return period of the year, and an earlier employer's;
 - what is still payable, or was deducted above the tax.
 
-It is worked from the payroll as posted: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the 24Q is filed; the two are given to the employee together.
+It is worked from the payroll as posted and the pay brought in from before the books start: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the 24Q is filed; the two are given to the employee together.
 
 ## The returns
 

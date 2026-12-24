@@ -443,6 +443,34 @@ export class PayrollService {
 		if (taken) throw new ConflictException(accountsRefusal('employee_login_taken'));
 	}
 
+	/** IB-6: a login linked to a person or taken off them: who did it, and which logins, in the audit log. */
+	private async logLogin(
+		before: Employee | null,
+		after: Employee,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		const was = before?.userId ?? null;
+		if (was === after.userId) return;
+		await this.audit.append({
+			id: `aud_${randomUUID()}`,
+			actorUserId: principal?.userId ?? null,
+			targetUserId: after.userId ?? was,
+			audience: 'admin',
+			action: 'payroll.employee.login',
+			entityType: 'employee',
+			entityId: after.id,
+			severity: 'info',
+			retentionTier: 'books',
+			diffs: [{ field: 'userId', before: was, after: after.userId }],
+			metadata: { name: after.name },
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: now.toISOString(),
+		});
+	}
+
 	async createEmployee(
 		write: EmployeeWrite,
 		now = new Date(),
@@ -460,6 +488,7 @@ export class PayrollService {
 		};
 		await this.keyed(() => this.employees.insert(employee));
 		await this.openingPay?.log(null, employee, principal, now);
+		await this.logLogin(null, employee, principal, now);
 		return employee;
 	}
 
@@ -490,6 +519,7 @@ export class PayrollService {
 			),
 		);
 		await this.openingPay?.log(current, saved, principal, now);
+		await this.logLogin(current, saved, principal, now);
 		return saved;
 	}
 

@@ -258,7 +258,8 @@ export class EmployeesPage {
 	/**
 	 * The Login list: no login, then every account by its name and email. An account linked to another employee is
 	 * shown with that person's name and cannot be picked (a login is one person's; the server refuses it as well). A
-	 * login saved on the person that the list does not hold stays offered, so opening the form never drops it.
+	 * login saved on the person that the list does not hold stays offered, so opening the form never drops it. One that
+	 * is switched off says so.
 	 */
 	readonly loginOptions = computed<Select2Option[]>(() => {
 		const mine = this.editing()?.id ?? null;
@@ -269,7 +270,8 @@ export class EmployeesPage {
 			{ value: '', label: this.transloco.translate('payroll_emp_login_none') },
 			...kept,
 			...choices.map((c) => {
-				const login = c.email ? `${c.name} · ${c.email}` : c.name;
+				const named = c.email ? `${c.name} · ${c.email}` : c.name;
+				const login = c.active ? named : this.transloco.translate('payroll_emp_login_off', { login: named });
 				const other = c.employeeId && c.employeeId !== mine ? c.employeeName : null;
 				return {
 					value: c.userId,
@@ -280,6 +282,13 @@ export class EmployeesPage {
 				};
 			}),
 		];
+	});
+	/** IB-6: why the picked login would not open My attendance: it is switched off, or it may not mark its own days. */
+	readonly loginNote = computed(() => {
+		const picked = this.logins.data()?.find((c) => c.userId === this.form().userId);
+		if (!picked) return null;
+		if (!picked.active) return 'payroll_emp_login_off_note';
+		return picked.marksAttendance ? null : 'payroll_emp_login_no_mark_note';
 	});
 	/** GL-1: the months before the books start to bring this company's own pay in for, read when the form is opened. */
 	readonly openingPay = injectQuery(() => ({

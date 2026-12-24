@@ -10,6 +10,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
+import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import {
 	PERMISSIONS_NEEDING_CARE,
 	PERMISSION_MODULES,
@@ -82,6 +83,7 @@ export class PersonPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly modals = inject(NgbModal);
 	private readonly auth = inject(AuthStore);
+	private readonly payroll = inject(PayrollGateway);
 
 	readonly mode = input<'add' | 'edit'>('add');
 	readonly userId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), {
@@ -98,6 +100,7 @@ export class PersonPage {
 	readonly canName = this.can('admin_user.update');
 	readonly canGive = this.can('admin_user_role.assign');
 	readonly canTakeAway = this.can('admin_user_role.revoke');
+	readonly canEditEmployees = this.can('payroll.edit');
 	readonly canInvite = computed(() => this.auth.permissions().includes('admin_user.create') && this.canGive());
 
 	/**
@@ -122,6 +125,15 @@ export class PersonPage {
 		enabled: this.mode() === 'edit' && !!this.userId(),
 	}));
 	readonly person = computed(() => (this.mode() === 'edit' ? (this.personQuery.data() ?? null) : null));
+	/** IB-6: the employee this login is linked to, for a reader who may change employees; the link itself is theirs. */
+	readonly loginsQuery = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.logins,
+		queryFn: () => firstValueFrom(this.payroll.employeeLogins()),
+		enabled: this.mode() === 'edit' && this.canEditEmployees(),
+	}));
+	readonly employeeOf = computed(() =>
+		this.mode() === 'edit' ? (this.loginsQuery.data()?.find((l) => l.userId === this.userId()) ?? null) : null,
+	);
 
 	readonly email = signal('');
 	readonly firstName = signal('');

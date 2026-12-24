@@ -6989,6 +6989,7 @@
 	"feature_tax_invoices": "Tax invoices",
 	"feature_opens_tax_invoices": "A numbered tax invoice for every order, made from its stock-out note and posted to the books, and for every counter sale. While this is off, orders can’t be invoiced or packed and the counter can’t sell.",
 	"ord_block_cancelNeedsCreditNote": "The tax invoice is made: cancel with Cancel and refund, which makes its credit note",
+	"ord_block_giftCardsOnly": "Only gift cards: nothing to pack. It’s delivered when the last card has gone",
 	"ord_ship_with": "Ship with",
 	"ord_export": "Export",
 	"ord_export_bill": "Shipping bill",

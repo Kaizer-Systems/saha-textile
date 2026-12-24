@@ -317,6 +317,12 @@ describe('order status moves: the remaining cases', () => {
 		expect(reason({ status: 'shipped' }, 'out_for_delivery', { ...settings, courierConnected: true })).toBeNull();
 	});
 
+	it('gives an order of gift cards alone no packing steps, only Cancelled (NA-21)', () => {
+		expect(reason({ status: 'placed', lines: [] }, 'processing')).toBe('giftCardsOnly');
+		expect(reason({ status: 'placed', lines: [] }, 'packed')).toBe('giftCardsOnly');
+		expect(reason({ status: 'placed', lines: [] }, 'cancelled')).toBeNull();
+	});
+
 	it('knows which statuses come after another, a cancelled order never', () => {
 		expect(isPastStatus('cancelled', 'placed')).toBe(false);
 		expect(isPastStatus('packed', 'placed')).toBe(true);

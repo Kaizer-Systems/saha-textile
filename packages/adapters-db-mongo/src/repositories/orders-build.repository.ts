@@ -148,6 +148,9 @@ function orderSetFields(
 	};
 }
 
+/** An order of gift cards alone: nothing to pack or ship; it waits only for its cards to go (NA-21). */
+const GIFT_CARDS_ALONE = { 'lines.0': { $exists: false }, 'giftCards.0': { $exists: true } } as const;
+
 const STATUS_BY_FILTER: Readonly<Record<string, readonly string[]>> = {
 	open: ['open'],
 	awaitingPayment: ['awaiting_payment', 'pending'],
@@ -456,6 +459,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		out.toPack = await OrderModel.countDocuments({
 			...base,
 			status: { $in: ['placed', 'paid', 'processing'] },
+			$nor: [GIFT_CARDS_ALONE],
 		}).exec();
 		return out;
 	}
@@ -530,9 +534,23 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return docs.map(toOrder);
 	}
 
+	async listGiftCardOrdersPlaced(limit: number, after: string | null): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			...GIFT_CARDS_ALONE,
+			status: 'placed',
+			...(after ? { _id: { $gt: after } } : {}),
+		})
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
 	/**
 	 * "Customer money we hold" (Order to Invoice brief, picture 20): orders that may still hold the customer's money,
-	 * oldest first: money left that isn't settled yet, or something paid on an order not shipped yet.
+	 * oldest first: money left that isn't settled yet, or something paid on an order not shipped yet. A placed order of
+	 * gift cards alone isn't one: its cards were sold when they were issued, and their money is Gift cards outstanding.
 	 */
 	async listHoldingCustomerMoney(): Promise<Order[]> {
 		const docs = await OrderModel.find({
@@ -541,6 +559,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 				{
 					status: { $in: ['open', 'awaiting_payment', 'placed', 'processing', 'packed'] },
 					'balance.paidINR': { $gt: 0 },
+					$nor: [{ ...GIFT_CARDS_ALONE, status: 'placed' }],
 				},
 			],
 		})
@@ -581,6 +600,8 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			status: { $in: ['placed', 'processing'] },
 			channel: { $ne: 'counter' },
 			shipsFromLocationId: null,
+			// Gift cards go by email: an order of them alone never waits for a place.
+			$nor: [GIFT_CARDS_ALONE],
 		})
 			.sort({ createdAt: 1 })
 			.limit(limit)
@@ -846,6 +867,18 @@ export class MongoPaymentAttemptRepository implements PaymentAttemptRepository {
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		return docs.map((doc) => PaymentAttempt.parse(fromDoc(doc)));
+	}
+
+	async claim(attempt: PaymentAttempt): Promise<boolean> {
+		const { _id, ...rest } = toDoc(PaymentAttempt.parse(attempt));
+		const result = await PaymentAttemptModel.updateOne({ _id }, { $setOnInsert: rest }, { upsert: true })
+			.exec()
+			.catch((error: unknown) => {
+				// Two upserts of one id at the same instant: the database lets the other one in.
+				if ((error as { code?: number }).code !== 11000) throw error;
+				return null;
+			});
+		return result?.upsertedCount === 1;
 	}
 
 	async save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt> {

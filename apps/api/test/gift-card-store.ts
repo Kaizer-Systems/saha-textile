@@ -359,6 +359,13 @@ export function giftCardHarness(
 					listGiftCardsToIssue: vi.fn(async () =>
 						[...orders.values()].filter((o) => (o.giftCards ?? []).some((c) => !c.cardId && !c.refundedAt)),
 					),
+					listGiftCardOrdersPlaced: vi.fn(async (limit: number, after: string | null) =>
+						[...orders.values()]
+							.filter((o) => o.status === 'placed' && !o.lines.length && !!o.giftCards?.length)
+							.filter((o) => !after || o.id > after)
+							.sort((a, b) => a.id.localeCompare(b.id))
+							.slice(0, limit),
+					),
 				}),
 	};
 	const payments: OrderPayment[] = [];

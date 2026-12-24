@@ -55,6 +55,7 @@ import {
 	type TransactionManagerPort,
 	addingPausedUntil,
 	buyerRefundAllowed,
+	giftCardOrderEnd,
 	giftCardUndoneOnCancel,
 	cardExpiresOn,
 	cardStatus,
@@ -119,6 +120,8 @@ const ISSUE_CLAIM_MS = 2 * 60_000;
 
 /** Lots read at a time when the round looks for reminders to send. */
 const REMIND_PAGE = 200;
+/** Orders read at a time when the round looks for those whose last gift card has gone. */
+const ORDER_PAGE = 200;
 
 /** The end of an Indian day, as an instant: a lapse is booked on the lot's last day. */
 const endOfIndianDay = (day: string): string => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
@@ -251,8 +254,8 @@ export class GiftCardsService {
 	/**
 	 * The cards a paid order bought: each made once (a card already made for the line is reused), its code kept only as a
 	 * hash and a sealed copy, its loaded lot dated by the validity setting, its sale journal posted (customer advance to
-	 * Gift cards outstanding, no GST), and the order marked. An order of gift cards alone is then delivered. Cards to
-	 * send now or to give go out at once.
+	 * Gift cards outstanding, no GST), and the order marked. Cards to send now or to give go out at once; an order of
+	 * gift cards alone is delivered when its last card has gone (`closeOrder`).
 	 *
 	 * MC-11 (owner, 12 Dec 2026): one issuer at a time per order (the payment that placed it, or a round in any API
 	 * copy) by a claim on the order; the store's one-card-per-line key holds even when two meet anyway, and the one that
@@ -292,6 +295,8 @@ export class GiftCardsService {
 		if (mine.size) {
 			await this.markOrder(order.id, mine, now);
 			for (const card of mine.values()) await this.sendIfDue(card, now);
+			// Cards for the buyer to give have nothing left to send, whether or not their email went.
+			await this.closeOrder(order.id, now);
 		}
 		return cards;
 	}
@@ -419,7 +424,7 @@ export class GiftCardsService {
 		}
 	}
 
-	/** The order's gift card lines get their cards; an order of gift cards alone is delivered, there being nothing to ship. */
+	/** The order's gift card lines get their cards. */
 	private async markOrder(orderId: string, made: ReadonlyMap<string, GiftCard>, now: Date): Promise<void> {
 		const at = now.toISOString();
 		for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -428,39 +433,63 @@ export class GiftCardsService {
 				const card = made.get(line.lineId);
 				return card && !line.cardId ? { ...line, cardId: card.id, issuedAt: at } : line;
 			});
-			const alone = order.lines.length === 0 && order.status === 'placed';
-			const next: Order = {
-				...order,
-				giftCards,
-				...(alone
-					? {
-							status: 'delivered' as const,
-							statusTimeline: [...order.statusTimeline, { status: 'delivered' as const, at }],
-							history: [
-								...order.history,
-								{
-									at,
-									by: null,
-									byName: 'Gift cards',
-									kind: 'status' as const,
-									from: order.status,
-									to: 'delivered',
-									comment: null,
-									messages: [],
-									detail: { reason: 'giftCardsIssued' },
-								},
-							],
-						}
-					: {}),
-			};
 			try {
-				await this.orders.update(next, order.revision);
+				await this.orders.update({ ...order, giftCards }, order.revision);
 				return;
 			} catch (error) {
 				// Someone saved the order meanwhile: read it again and mark it once more.
 				if (attempt === 2) throw error;
 			}
 		}
+	}
+
+	/**
+	 * NA-21: an order of gift cards alone ends with its last card (`giftCardOrderEnd`): delivered once nothing of it is
+	 * left to send, cancelled when every card's money went back before any stood. Asked after each card has gone, in a
+	 * transaction of its own: of two cards that go at the same moment, the one written later finds both gone. The round
+	 * asks again for one that was missed. Orders with goods end with their parcels.
+	 */
+	private async closeOrder(orderId: string, now: Date): Promise<void> {
+		try {
+			await this.tx.withTransaction(async (context) => {
+				const order = await this.orders.findById(orderId);
+				const ended = order ? await this.ended(order, now, context) : null;
+				if (ended) await this.orders.update(ended, ended.revision, context);
+			});
+		} catch (error) {
+			this.logger.warn(`Order ${orderId} not closed after its gift cards went: ${String(error)}`);
+		}
+	}
+
+	/** The order as its gift cards end it, or null when it doesn't end now. */
+	private async ended(order: Order, now: Date, context?: TransactionContext): Promise<Order | null> {
+		const lines = giftCardLines(order);
+		if (order.lines.length || order.status !== 'placed' || !lines.length) return null;
+		if (lines.some((line) => !line.cardId && !line.refundedAt)) return null;
+		const cards = await this.cards.cardsForOrder(order.id, context);
+		const to = giftCardOrderEnd(cards.filter((card) => lines.some((line) => line.cardId === card.id)));
+		if (!to) return null;
+		const at = now.toISOString();
+		return {
+			...order,
+			status: to,
+			statusTimeline: [...order.statusTimeline, { status: to, at }],
+			closedAt: at,
+			history: [
+				...order.history,
+				{
+					at,
+					by: null,
+					byName: 'Gift cards',
+					kind: 'status',
+					from: order.status,
+					to,
+					comment: null,
+					messages: [],
+					detail: { reason: to === 'delivered' ? 'giftCardsSent' : 'giftCardsRefunded' },
+				},
+			],
+		};
 	}
 
 	/* ------------------------------------------------------------------ sending */
@@ -510,6 +539,7 @@ export class GiftCardsService {
 		// The email takes time: only the moment it went is written, so a claim, a spend or a stop made meanwhile stays.
 		if (!card.sentAt) await this.cards.markCardSent(card.id, now.toISOString());
 		await this.refresh(card.id, indianDay(now));
+		if (!card.sentAt && card.orderId) await this.closeOrder(card.orderId, now);
 		return true;
 	}
 
@@ -1478,8 +1508,9 @@ export class GiftCardsService {
 	/**
 	 * A sold card's sale undone: the card is refunded (its lot emptied, its sale journal undone) and the order no longer
 	 * counts it; the caller pays the money back. Two rules, each the caller's reason (`why`):
-	 * - `buyer_asked` (decision 3 (a)): the buyer wants the money back on a live order: within 7 days, while nobody has
-	 *   added the card (`buyerRefundAllowed`).
+	 * - `buyer_asked` (decision 3 (a)): the buyer wants the money back on a live order: until the card goes and for 7 days
+	 *   after, while nobody has added it (`buyerRefundAllowed`). An order of gift cards alone with nothing left to send
+	 *   ends in the same step (`ended`).
 	 * - `order_cancelled` (A-74, lead's decision of 23 Dec 2026): the card's order is being cancelled: any card nobody
 	 *   has added or spent, whatever its age (`giftCardUndoneOnCancel`); a card added or spent stays with its holder.
 	 * The card is read in the caller's transaction, so the rule is judged on the card as that transaction sees it.
@@ -1503,7 +1534,11 @@ export class GiftCardsService {
 							'Someone has added or spent this card: it stays with its holder',
 							'id',
 						)
-					: codedRefusal('gift_card_refund_not_allowed', 'Only within 7 days, before anyone adds it', 'id'),
+					: codedRefusal(
+							'gift_card_refund_not_allowed',
+							'Only within 7 days of the card going out, before anyone adds it',
+							'id',
+						),
 			);
 		const [lot] = await this.cards.lotsOfCard(id, context);
 		await this.cards.takeFromLot((lot as GiftCardLot).id, paise((lot as GiftCardLot).leftINR), context);
@@ -1542,7 +1577,8 @@ export class GiftCardsService {
 			...order,
 			giftCards: giftCardLines(order).map((line) => (line.cardId === id ? { ...line, refundedAt: at } : line)),
 		};
-		await this.orders.update(next, order.revision, context);
+		const ended = why === 'buyer_asked' ? await this.ended(next, now, context) : null;
+		await this.orders.update(ended ?? next, order.revision, context);
 		await this.log.append(actor.id, 'giftCard.refund_to_buyer', 'giftCard', id, [], { last4: card.last4, why });
 		return saved;
 	}
@@ -1676,10 +1712,21 @@ export class GiftCardsService {
 			issued += (await this.issueForOrder(order.id, now)).length;
 		let sent = 0;
 		for (const card of await this.cards.dueToSend(now.toISOString(), 50)) if (await this.send(card, now)) sent += 1;
+		await this.closeOrders(now);
 		const lapsed = await this.lapse(today);
 		const reminded = await this.remind(today);
 		for (const card of await this.cards.staleStatuses(today, 200)) await this.refresh(card.id, today);
 		return { issued, sent, lapsed, reminded };
+	}
+
+	/** Placed orders of gift cards alone whose last card has gone but that weren't closed then (the server stopped). */
+	private async closeOrders(now: Date): Promise<void> {
+		let after: string | null = null;
+		do {
+			const placed: Order[] = (await this.orders.listGiftCardOrdersPlaced?.(ORDER_PAGE, after)) ?? [];
+			for (const order of placed) if (await this.ended(order, now)) await this.closeOrder(order.id, now);
+			after = placed.length === ORDER_PAGE ? (placed.at(-1)?.id ?? null) : null;
+		} while (after);
 	}
 
 	/** Lots past their last day: emptied into Gift cards lapsed, one journal per last day, all in one step per day. */

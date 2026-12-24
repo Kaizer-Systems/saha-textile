@@ -172,6 +172,8 @@ function blockFor(
 	how: MoveOptions = {},
 ): StatusBlockReason | null {
 	const from = order.status;
+	// NA-21: an order of gift cards alone has nothing to pack; it is delivered when its last card has gone.
+	if (from === 'placed' && to !== 'cancelled' && order.lines.length === 0) return 'giftCardsOnly';
 	if (!NEXT[from].includes(to)) return offListReason(to, from);
 	if (to === 'placed' && !order.placeable) return 'notPaid';
 	if (to === 'placed' && from === 'open' && order.lines.length === 0) return 'closeOpenOrderFirst';
@@ -229,7 +231,6 @@ export function canMoveTo(
 	settings: StatusMachineSettings,
 	how: MoveOptions = {},
 ): { allowed: true } | { allowed: false; reason: StatusBlockReason } {
-	if (!NEXT[order.status].includes(to)) return { allowed: false, reason: offListReason(to, order.status) };
 	const reason = blockFor(to, order, settings, how);
 	return reason ? { allowed: false, reason } : { allowed: true };
 }

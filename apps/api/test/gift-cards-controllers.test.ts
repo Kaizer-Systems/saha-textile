@@ -251,9 +251,13 @@ describe('Refund to buyer', () => {
 				calls.push('plan');
 				return { order: { id: orderId }, parts: [] };
 			}),
-			giftCardRefund: vi.fn(async () => {
+			giftCardIntents: vi.fn(async () => {
 				calls.push('refund');
 				return [{ id: 'rf_1' }];
+			}),
+			sendGiftCardRefund: vi.fn(async (made: readonly { id: string }[]) => {
+				calls.push('send');
+				return made;
 			}),
 		};
 		const orders = {
@@ -271,7 +275,7 @@ describe('Refund to buyer', () => {
 		const now = new Date('2026-12-08T05:00:00.000Z');
 		const done = await service.refund('gc_1', { id: 'adm_1', name: null }, now);
 		expect(done).toEqual({ card: { id: 'gc_1', status: 'refunded' }, vouchers: [{ id: 'rf_1' }] });
-		expect(calls).toEqual(['plan', 'undo', 'refund', 'settle']);
+		expect(calls).toEqual(['plan', 'undo', 'refund', 'settle', 'send']);
 		expect(orders.settle).toHaveBeenCalledWith(
 			{ id: 'ord_1', revision: 3 },
 			3,

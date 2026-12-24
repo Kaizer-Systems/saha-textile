@@ -34,7 +34,7 @@ export const REFUND_GRACE_DAYS = 90;
 export const REMINDER_DAYS: readonly number[] = [30, 7];
 /** "Expiring soon" on the admin list and the account: within 30 days. */
 export const EXPIRING_SOON_DAYS = 30;
-/** Decision 3 (a): a buyer's money back within 7 days, only while nobody has added the card. */
+/** Decision 3 (a): a buyer's money back within 7 days of the card going out, only while nobody has added it. */
 export const BUYER_REFUND_DAYS = 7;
 
 /* ------------------------------------------------------------------ spending */
@@ -496,13 +496,41 @@ export function matchesFilter(status: GiftCardStatus, soon: boolean, filter: Adm
 	return status === filter;
 }
 
-/** Decision 3 (a): a sold card's buyer may have the money back within 7 days, while nobody has added it. */
+/** What says whether a bought card still has to go to the person it is for. */
+type SendingFacts = Pick<GiftCard, 'kind' | 'delivery' | 'recipientEmail' | 'sentAt' | 'refundedAt'>;
+
+/**
+ * NA-21: a bought card that hasn't gone yet to the person it is for: on its day, or as soon as its email goes. One
+ * stopped before it went is still owed. A card for the buyer to give went to the buyer when it was made, and one with
+ * no email address (7–22 Dec 2026) can never go.
+ */
+export function cardStillToSend(card: SendingFacts): boolean {
+	return (
+		card.kind === 'sold' && card.delivery === 'send' && !!card.recipientEmail && !card.sentAt && !card.refundedAt
+	);
+}
+
+/**
+ * NA-21: what an order of gift cards alone becomes, there being nothing to ship: `delivered` once nothing of it is
+ * left to send, `cancelled` when every card's money went back before that, null while a card still has to go.
+ */
+export function giftCardOrderEnd(cards: readonly SendingFacts[]): 'delivered' | 'cancelled' | null {
+	if (cards.some(cardStillToSend)) return null;
+	return cards.some((card) => !card.refundedAt) ? 'delivered' : 'cancelled';
+}
+
+/**
+ * Decision 3 (a): a sold card's buyer may have the money back while nobody has added it: until it goes to the person it
+ * is for, and for 7 days after (NA-21: a card for a later day would else run out of days before anyone saw it). A card
+ * for the buyer to give counts from the day it was sent to them.
+ */
 export function buyerRefundAllowed(
-	card: Pick<GiftCard, 'kind' | 'heldBy' | 'blocked' | 'refundedAt' | 'createdAt' | 'orderId'>,
+	card: SendingFacts & Pick<GiftCard, 'heldBy' | 'blocked' | 'createdAt' | 'orderId'>,
 	now: Date,
 ): boolean {
 	if (card.kind !== 'sold' || card.heldBy || card.blocked || card.refundedAt || !card.orderId) return false;
-	return now.getTime() - Date.parse(card.createdAt) <= BUYER_REFUND_DAYS * 86_400_000;
+	if (cardStillToSend(card)) return true;
+	return now.getTime() - Date.parse(card.sentAt ?? card.createdAt) <= BUYER_REFUND_DAYS * 86_400_000;
 }
 
 /**

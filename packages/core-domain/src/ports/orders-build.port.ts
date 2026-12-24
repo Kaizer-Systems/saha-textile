@@ -149,6 +149,11 @@ export interface AdminOrderRepository {
 	/** Paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026), oldest first. */
 	listGiftCardsToIssue?(limit: number): Promise<Order[]>;
 	/**
+	 * Placed orders of gift cards alone: each waits for its last card to go (NA-21). In order of their ids, a page at a
+	 * time after `after`.
+	 */
+	listGiftCardOrdersPlaced?(limit: number, after: string | null): Promise<Order[]>;
+	/**
 	 * "Customer money we hold" (Order to Invoice brief, picture 20): orders that may still hold the customer's money, oldest
 	 * first: money left from pieces a stock-out note left out and not settled yet, or something paid on an order not shipped,
 	 * delivered, cancelled or returned (the report then leaves out the ones already invoiced).

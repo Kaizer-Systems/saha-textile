@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	addingPausedUntil,
 	buyerRefundAllowed,
+	cardStillToSend,
 	cardExpiresOn,
 	cardLeftINR,
 	cardStatus,
@@ -13,6 +14,7 @@ import {
 	expiringSoon,
 	giftCardEntryKey,
 	giftCardLapsePosting,
+	giftCardOrderEnd,
 	giftCardPayment,
 	giftCardRefundPreviews,
 	giftCardSalePosting,
@@ -544,6 +546,9 @@ describe('a card’s chip and the admin filters', () => {
 			refundedAt: null,
 			createdAt: '2026-12-01T05:00:00.000Z',
 			orderId: 'ord_1',
+			delivery: 'send' as const,
+			recipientEmail: 'riya@example.com',
+			sentAt: '2026-12-01T05:00:00.000Z',
 		};
 		expect(buyerRefundAllowed(card, new Date('2026-12-08T05:00:00.000Z'))).toBe(true);
 		expect(buyerRefundAllowed(card, new Date('2026-12-08T05:00:01.000Z'))).toBe(false);
@@ -556,6 +561,53 @@ describe('a card’s chip and the admin filters', () => {
 		).toBe(false);
 		expect(buyerRefundAllowed({ ...card, refundedAt: 'x' }, new Date('2026-12-02'))).toBe(false);
 		expect(buyerRefundAllowed({ ...card, orderId: null }, new Date('2026-12-02'))).toBe(false);
+	});
+
+	it('counts a card for a later day from the day it goes, not the day it was bought (NA-21)', () => {
+		const card = {
+			kind: 'sold' as const,
+			heldBy: null,
+			blocked: null,
+			refundedAt: null,
+			createdAt: '2026-12-01T05:00:00.000Z',
+			orderId: 'ord_1',
+			delivery: 'send' as const,
+			recipientEmail: 'riya@example.com',
+			sentAt: null as string | null,
+		};
+		// Bought on 1 Dec for 21 Oct: any day until it goes, then 7 days.
+		expect(buyerRefundAllowed(card, new Date('2027-09-30T05:00:00.000Z'))).toBe(true);
+		const gone = { ...card, sentAt: '2027-10-21T02:30:00.000Z' };
+		expect(buyerRefundAllowed(gone, new Date('2027-10-28T02:30:00.000Z'))).toBe(true);
+		expect(buyerRefundAllowed(gone, new Date('2027-10-28T02:30:01.000Z'))).toBe(false);
+		// One that can never go, or that its buyer gives, counts from the day it was bought.
+		for (const over of [{ recipientEmail: null }, { delivery: 'self' as const }])
+			expect(buyerRefundAllowed({ ...card, ...over }, new Date('2026-12-09T05:00:00.000Z'))).toBe(false);
+	});
+});
+
+describe('an order of gift cards alone ends with its last card (NA-21)', () => {
+	const at = '2026-12-07T05:00:00.000Z';
+	const waiting = {
+		kind: 'sold' as const,
+		delivery: 'send' as const,
+		recipientEmail: 'riya@example.com',
+		sentAt: null,
+		refundedAt: null,
+	};
+	const gone = { ...waiting, sentAt: at };
+	const back = { ...waiting, refundedAt: at };
+	const byHand = { ...waiting, delivery: 'self' as const };
+
+	it('waits while a card still has to go, then is delivered, or cancelled when all the money went back', () => {
+		expect(cardStillToSend(waiting)).toBe(true);
+		expect(giftCardOrderEnd([gone, waiting])).toBeNull();
+		expect(giftCardOrderEnd([gone, gone])).toBe('delivered');
+		expect(giftCardOrderEnd([byHand])).toBe('delivered');
+		expect(giftCardOrderEnd([gone, back])).toBe('delivered');
+		expect(giftCardOrderEnd([{ ...waiting, recipientEmail: null }])).toBe('delivered');
+		expect(giftCardOrderEnd([back])).toBe('cancelled');
+		expect(giftCardOrderEnd([back, { ...gone, refundedAt: at }])).toBe('cancelled');
 	});
 });
 

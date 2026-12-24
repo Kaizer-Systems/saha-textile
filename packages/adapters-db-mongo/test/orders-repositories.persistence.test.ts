@@ -180,6 +180,38 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect(found).toContain(`${P}gcPaid`);
 		for (const key of ['gcWaiting', 'gcIssued', 'gcRefunded']) expect(found).not.toContain(`${P}${key}`);
 		expect((await orders.findById(`${P}gcPaid`))?.giftCards?.[0]?.amountINR).toBe(5_000);
+
+		// NA-21: placed orders of gift cards alone, a page at a time; one with goods too, or already delivered, is not one.
+		const listed = { q: TAG, filter: 'all', page: 1, pageSize: 10 } as never;
+		const toPackBefore = (await orders.counts(listed)).toPack ?? 0;
+		const goods = {
+			lineId: 'l1',
+			productId: 'prd_1',
+			title: { en: 'Saree' },
+			sku: 'S1',
+			quantity: 1,
+			unitPriceINR: 1_300,
+			unitPricePaid: 1_300,
+			lineTotalINR: 1_300,
+			lineTotalPaid: 1_300,
+		};
+		const withGoods = { status: 'placed', giftCards: [card()], lines: [goods] };
+		await orders.create(order('gcMixed', withGoods), null);
+		const page = async (limit: number, after: string | null) =>
+			(await orders.listGiftCardOrdersPlaced(limit, after)).map((row) => row.id);
+		const placed = (await page(5_000, null)).filter((id) => id.startsWith(P));
+		expect(placed).toEqual([`${P}gcIssued`, `${P}gcPaid`]);
+		expect(await page(1, `${P}gcIssued`)).toEqual([`${P}gcPaid`]);
+		// None of them is to pack, waits for a place, or holds money: only the one with goods.
+		expect((await orders.counts(listed)).toPack).toBe(toPackBefore + 1);
+		const waiting = (await orders.listWaitingForPlace(10_000)).map((row) => row.id);
+		expect(waiting.filter((id) => id.startsWith(`${P}gc`))).toEqual([`${P}gcMixed`]);
+		await OrderModel.updateMany(
+			{ _id: { $in: [`${P}gcPaid`, `${P}gcMixed`] } },
+			{ $set: { 'balance.paidINR': 5_000 } },
+		).exec();
+		const holding = (await orders.listHoldingCustomerMoney()).map((row) => row.id);
+		expect(holding.filter((id) => id.startsWith(`${P}gc`))).toEqual([`${P}gcMixed`]);
 	});
 
 	it('lists a business’s open orders on account, with and without a due date', async () => {

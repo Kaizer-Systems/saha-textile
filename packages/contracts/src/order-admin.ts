@@ -627,6 +627,8 @@ export const StatusBlockReason = z.enum([
 	'taxInvoicesOff',
 	/** OS-04: a Packed order with its tax invoice is cancelled only with a credit note (Cancel and refund). */
 	'cancelNeedsCreditNote',
+	/** NA-21: the order holds only gift cards: nothing to pack, and it is delivered when its last card has gone. */
+	'giftCardsOnly',
 ]);
 export type StatusBlockReason = z.infer<typeof StatusBlockReason>;
 

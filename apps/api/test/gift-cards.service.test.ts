@@ -88,6 +88,60 @@ describe('issuing the cards a paid order bought', () => {
 		expect(await made.service.issueForOrder('ord_1', NOW)).toEqual([]);
 	});
 
+	it('delivers an order of gift cards alone only when its last card has gone (NA-21)', async () => {
+		const later = orderCard({ lineId: 'b', sendAt: LATER(600).toISOString() });
+		const made = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ lineId: 'a' }), later] })] });
+		const status = () => made.orders.get('ord_1')?.status;
+		const [, second] = (await made.service.issueForOrder('ord_1', NOW)) as [GiftCard, GiftCard];
+		expect(status()).toBe('placed');
+		await made.service.sweep(LATER(60));
+		expect(status()).toBe('placed');
+		// Its day comes, but its email doesn't go: the order still waits.
+		made.notices.sendCard.mockResolvedValueOnce(false);
+		await made.service.sweep(LATER(600));
+		expect(status()).toBe('placed');
+		expect(await made.service.sendScheduled(second.id, LATER(605))).toBe(true);
+		const order = made.orders.get('ord_1') as Order;
+		expect(order).toMatchObject({ status: 'delivered', closedAt: LATER(605).toISOString() });
+		expect(order.statusTimeline.at(-1)).toEqual({ status: 'delivered', at: LATER(605).toISOString() });
+		expect(order.history.at(-1)).toMatchObject({ from: 'placed', to: 'delivered', byName: 'Gift cards' });
+	});
+
+	it('delivers at once an order of cards its buyer gives, sent or not; the round closes one left open', async () => {
+		const byHand = giftCardHarness({
+			orders: [giftOrder({ giftCards: [orderCard({ delivery: 'self', recipientEmail: null })] })],
+		});
+		byHand.notices.sendCard.mockResolvedValueOnce(false);
+		await byHand.service.issueForOrder('ord_1', NOW);
+		expect(byHand.orders.get('ord_1')?.status).toBe('delivered');
+		// The server stopped between the card going and the order closing.
+		const made = giftCardHarness();
+		await issued(made);
+		made.orders.set('ord_1', { ...(made.orders.get('ord_1') as Order), status: 'placed' });
+		await made.service.sweep(LATER(5));
+		expect(made.orders.get('ord_1')?.status).toBe('delivered');
+	});
+
+	it('ends an order when the buyer’s money goes back: cancelled if no card stands, delivered if one went', async () => {
+		const day = LATER(60 * 24 * 90).toISOString();
+		const alone = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ sendAt: day })] })] });
+		const { card } = await issued(alone);
+		// 60 days after it was bought and still not gone: the money may go back.
+		await alone.service.undoSale(card.id, { id: null, name: null }, tx, LATER(60 * 24 * 60));
+		expect(alone.orders.get('ord_1')).toMatchObject({ status: 'cancelled', giftCards: [{ cardId: card.id }] });
+		const pair = giftCardHarness({
+			orders: [giftOrder({ giftCards: [orderCard({ lineId: 'a' }), orderCard({ lineId: 'b', sendAt: day })] })],
+		});
+		const [, waiting] = (await pair.service.issueForOrder('ord_1', NOW)) as [GiftCard, GiftCard];
+		await pair.service.undoSale(waiting.id, { id: null, name: null }, tx, LATER(60));
+		expect(pair.orders.get('ord_1')?.status).toBe('delivered');
+		// The order's own cancel sets its status itself.
+		const cancelled = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ sendAt: day })] })] });
+		const { card: third } = await issued(cancelled);
+		await cancelled.service.undoSale(third.id, { id: null, name: null }, tx, LATER(60), 'order_cancelled');
+		expect(cancelled.orders.get('ord_1')?.status).toBe('placed');
+	});
+
 	it('reuses a card already made for a line, keeps an order with goods as it was, and books with no voucher', async () => {
 		const made = giftCardHarness({
 			orders: [
@@ -137,7 +191,7 @@ describe('issuing the cards a paid order bought', () => {
 		const made = giftCardHarness();
 		made.orderRepo.update.mockRejectedValueOnce(new Error('order_changed'));
 		await made.service.issueForOrder('ord_1', NOW);
-		expect(made.orderRepo.update).toHaveBeenCalledTimes(2);
+		expect(made.orderRepo.update).toHaveBeenCalledTimes(3);
 		const stuck = giftCardHarness();
 		stuck.orderRepo.update.mockRejectedValue(new Error('order_changed'));
 		await expect(stuck.service.issueForOrder('ord_1', NOW)).rejects.toThrow('order_changed');

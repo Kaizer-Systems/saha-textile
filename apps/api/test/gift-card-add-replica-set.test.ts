@@ -3,8 +3,10 @@ import {
 	GiftCardLotModel,
 	GiftCardModel,
 	GiftCardWrongCodeModel,
+	MongoAdminOrderRepository,
 	MongoGiftCardRepository,
 	MongoTransactionManager,
+	OrderModel,
 	buildMongoConfig,
 	connectMongo,
 	disconnectMongo,
@@ -170,6 +172,28 @@ describe.skipIf(!hasMongoEnv())('adding a gift card on the replica set', () => {
 			}
 		},
 	);
+
+	it('delivers an order once when its last two cards go at the same moment', { timeout: 240_000 }, async () => {
+		const made = giftCardHarness();
+		const cards = new MongoGiftCardRepository();
+		const orders = new MongoAdminOrderRepository();
+		Object.assign(made.service, { cards, orders, tx: new MongoTransactionManager() });
+		await OrderModel.deleteMany({ _id: /^ord_last_/ });
+		for (let round = 0; round < 30; round += 1) {
+			const id = `ord_last_${round}`;
+			const giftCards = ['a', 'b'].map((line) => orderCard({ lineId: `${line}_${round}` }));
+			await orders.create(giftOrder({ id, orderNumber: `ST-LAST-${round}`, giftCards }), null);
+			// Neither email goes at first, so both cards still have to.
+			made.notices.sendCard.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+			const issued = await made.service.issueForOrder(id, NOW);
+			expect((await orders.findById(id))?.status).toBe('placed');
+			const sent = await raceAtOnce(2, (index) => made.service.sendScheduled(issued[index]?.id as string, NOW));
+			expect(sent.map((result) => result.ok && result.value)).toEqual([true, true]);
+			const order = await orders.findById(id);
+			expect(order?.status).toBe('delivered');
+			expect(order?.history.filter((entry) => entry.to === 'delivered')).toHaveLength(1);
+		}
+	});
 
 	it('gives a buyer’s money back or gives the card to an account, never both', { timeout: 240_000 }, async () => {
 		const made = giftCardHarness();

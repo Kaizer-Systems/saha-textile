@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { AppModule } from '../src/app.module';
+import { AssetUndoService } from '../src/assets/asset-undo.service';
 import { AssetsController } from '../src/assets/assets.controller';
 import { AssetsModule } from '../src/assets/assets.module';
 import { AssetsService } from '../src/assets/assets.service';
@@ -70,6 +71,7 @@ const asset = (id: string, over: Partial<FixedAsset> = {}): FixedAsset => ({
 	charges: [],
 	disposal: null,
 	disposalRuns: 0,
+	salesTakenBack: [],
 	cancellation: null,
 	assetLedgerId: 'led_furniture',
 	acquisitionVoucherId: null,
@@ -329,6 +331,7 @@ describe('a month’s depreciation (R3)', () => {
 			totalPaise: 0,
 			voucherId: 'jv_dep',
 			needResidual: [],
+			needEarlier: [],
 		});
 	});
 
@@ -432,7 +435,7 @@ describe('the asset routes and module', () => {
 					(...args: unknown[]) => [name, ...args],
 			},
 		);
-		const c = new AssetsController(assets as never, {} as never);
+		const c = new AssetsController(assets as never, {} as never, {} as never);
 		const body = write();
 		const disposal = AssetDisposal.parse({ on: '2026-11-20', proceedsINR: 0, version: 3 });
 		const change = { name: 'x', version: 3 } as never;
@@ -470,8 +473,16 @@ describe('the asset routes and module', () => {
 		]);
 		const code = (m: keyof AssetsController) => Reflect.getMetadata('__httpCode__', AssetsController.prototype[m]);
 		expect([code('post'), code('dispose')]).toEqual([200, 200]);
-		expect(Reflect.getMetadata('imports', AssetsModule)).toEqual([LedgerModule, GstModule, AccountsTemplatesModule]);
-		expect(Reflect.getMetadata('providers', AssetsModule)).toEqual([AssetsService, RecurringService]);
+		expect(Reflect.getMetadata('imports', AssetsModule)).toEqual([
+			LedgerModule,
+			GstModule,
+			AccountsTemplatesModule,
+		]);
+		expect(Reflect.getMetadata('providers', AssetsModule)).toEqual([
+			AssetsService,
+			AssetUndoService,
+			RecurringService,
+		]);
 		expect(AppModule.forRoot({} as never).imports).toContain(AssetsModule);
 	});
 
@@ -482,7 +493,7 @@ describe('the asset routes and module', () => {
 			update: vi.fn((...args: unknown[]) => ['update', ...args]),
 			remove: vi.fn(async () => undefined),
 		};
-		const c = new AssetsController({} as never, recurring as never);
+		const c = new AssetsController({} as never, recurring as never, {} as never);
 		const entry = { what: 'Shop rent' } as never;
 		const change = { what: 'Shop rent', version: 1 } as never;
 		expect([
@@ -509,7 +520,7 @@ describe('the asset routes and module', () => {
 	});
 
 	it('offers the kinds of asset with their presets and the residual percent, before an asset by id', () => {
-		const c = new AssetsController({} as never, {} as never);
+		const c = new AssetsController({} as never, {} as never, {} as never);
 		const rules = assetRulesOn(istDay(new Date()));
 		expect(c.categories()).toEqual({ categories: rules.categories, residualPercent: rules.residualPercent });
 		expect(new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype.categories)).toEqual([

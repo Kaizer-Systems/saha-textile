@@ -63,7 +63,7 @@ describe('accounts templates library (T2)', () => {
 		});
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
 			latestVersion: 14,
-			validFrom: '2026-12-19',
+			validFrom: '2026-12-24',
 			caReview: 'pending',
 		});
 		expect(rows.every((r) => !('versions' in r))).toBe(true);
@@ -92,7 +92,7 @@ describe('accounts templates library (T2)', () => {
 		});
 		expect(rows.find((r) => r.code === 'CH-PROP')).toMatchObject({ installedVersion: 1, updateAvailable: true });
 		expect(stores.templates.rows.find((r) => r.code === 'CH-PVT')?.versions.map((v) => v.version)).toEqual([
-			1, 2, 3,
+			1, 2, 3, 4,
 		]);
 	});
 

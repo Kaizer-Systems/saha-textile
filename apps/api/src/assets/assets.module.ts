@@ -4,6 +4,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { GstModule } from '../gst/gst.module';
 import { LedgerModule } from '../ledger/ledger.module';
 
+import { AssetUndoService } from './asset-undo.service';
 import { AssetsController } from './assets.controller';
 import { AssetsService } from './assets.service';
 import { RecurringService } from './recurring.service';
@@ -14,7 +15,7 @@ import { RecurringService } from './recurring.service';
 	// number typed for its invoice.
 	imports: [LedgerModule, GstModule, AccountsTemplatesModule],
 	controllers: [AssetsController],
-	providers: [AssetsService, RecurringService],
+	providers: [AssetsService, AssetUndoService, RecurringService],
 	// Revision 10, H5: expense bills add their asset lines to the register.
 	exports: [AssetsService],
 })

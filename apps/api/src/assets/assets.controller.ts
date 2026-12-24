@@ -6,7 +6,9 @@ import {
 	AssetDisposalJournalled,
 	AssetDisposalUndo,
 	AssetLedgerTieQuery,
+	AssetPurchaseUndo,
 	AssetSaleNoteWrite,
+	DepreciationUndo,
 	FixedAssetEdit,
 	FixedAssetWrite,
 	RecurringEntryEdit,
@@ -19,6 +21,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
+import { AssetUndoService } from './asset-undo.service';
 import { AssetsService } from './assets.service';
 import { RecurringService } from './recurring.service';
 import { seenRows } from '../locations/location-reach.guard';
@@ -32,6 +35,7 @@ export class AssetsController {
 	constructor(
 		private readonly assets: AssetsService,
 		private readonly recurring: RecurringService,
+		private readonly undo: AssetUndoService,
 	) {}
 
 	@EveryPlaceOnly('see')
@@ -145,6 +149,23 @@ export class AssetsController {
 		return this.assets.post(month, principal);
 	}
 
+	@EveryPlaceOnly('act')
+	@Post('depreciation/:month/undo')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'assetsDepreciationUndo',
+		summary: 'Undo the latest month’s depreciation, in the books and on each asset',
+	})
+	async undoMonth(
+		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
+		@Body(new ZodValidationPipe(DepreciationUndo)) body: DepreciationUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		await this.undo.undoMonth(month, body, principal);
+		return this.assets.preview(month);
+	}
+
 	@AtPlace('fixedAsset', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
@@ -172,6 +193,22 @@ export class AssetsController {
 	@ApiOperation({ operationId: 'assetsUpdate', summary: 'Change a fixed asset' })
 	update(@Param('id') id: string, @Body(new ZodValidationPipe(FixedAssetEdit)) body: FixedAssetEdit) {
 		return this.assets.update(id, body);
+	}
+
+	@AtPlace('fixedAsset', 'act')
+	@Post(':id/purchase/undo')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'assetsPurchaseUndo',
+		summary: 'Undo the purchase posted for an asset, which then leaves the register',
+	})
+	undoPurchase(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(AssetPurchaseUndo)) body: AssetPurchaseUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.undo.undoPurchase(id, body, principal);
 	}
 
 	@AtPlace('fixedAsset', 'act')

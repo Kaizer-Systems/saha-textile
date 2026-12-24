@@ -148,7 +148,7 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	// A fixed asset's own vouchers: `fixedAsset:<id>` (its purchase), `fixedAssetDisposal:<id>:<run>` (sold or scrapped;
 	// the run counts its disposals, so one undone can be made again), `fixedAssetCreditNote:<id>:<run>` (that sale taken
 	// back with a credit note), `fixedAssetCorrection:<id>` (entered by mistake)
-	// and `depreciation:<month>`.
+	// and `depreciation:<month>`, then `depreciation:<month>:<run>` (that month posted again after Undo this month).
 	// `bankTransfer:btr_<form key>`: money moved between two banks, by the key the pop-up made when it opened (`FormKey`).
 	{
 		rule: 'one journal voucher per idempotency key',

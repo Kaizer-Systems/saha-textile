@@ -12,6 +12,8 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type AssetFirstMonthChoice,
+	type AssetFirstMonthWrite,
 	AuditLog,
 	type BooksStartState,
 	CompanyProfile,
@@ -51,6 +53,7 @@ import {
 	switchRefusals,
 	termsProblems,
 	turnoverOf,
+	withFirstMonthChoice,
 	withTurnover,
 } from '@saha-textile/core-domain';
 
@@ -268,6 +271,36 @@ export class CompanyService implements OnModuleInit {
 		};
 	}
 
+	/**
+	 * The policy for an asset's first month of use, for the assets put to use from a day on, never one already past. A
+	 * choice of the same day is replaced; the change is in the History.
+	 */
+	async saveAssetFirstMonth(
+		write: AssetFirstMonthWrite,
+		actorId: string | null,
+		canEdit: boolean,
+		now = new Date(),
+	): Promise<AssetFirstMonthChoice[]> {
+		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		const before = await this.repository.getProfile();
+		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
+		const at = now.toISOString();
+		let choices: AssetFirstMonthChoice[];
+		try {
+			choices = withFirstMonthChoice(
+				before.assetFirstMonth,
+				{ from: write.from, basis: write.basis, by: actorId, at },
+				istDay(now),
+			);
+		} catch {
+			throw new BadRequestException(accountsRefusal('asset_first_month_past'));
+		}
+		const next = CompanyProfile.parse({ ...before, assetFirstMonth: choices, updatedAt: at, updatedBy: actorId });
+		await this.repository.saveProfile(next, write.expectedUpdatedAt);
+		await this.logChanges('company.asset_first_month', 'companyProfile', 'profile', before, next, actorId);
+		return choices;
+	}
+
 	/** MC-01: the owner or the CA confirms a year's turnover (a later confirmation of the same year replaces it). */
 	async confirmTurnover(write: YearTurnoverWrite, actorId: string | null, canEdit: boolean): Promise<YearTurnover[]> {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
@@ -325,6 +358,7 @@ export class CompanyService implements OnModuleInit {
 			booksStartConfirmedAt: changed ? at : before?.booksStartConfirmedAt,
 			booksStartConfirmedBy: changed ? actorId : before?.booksStartConfirmedBy,
 			yearTurnovers: before?.yearTurnovers,
+			assetFirstMonth: before?.assetFirstMonth,
 			revision: write.revision + 1,
 			updatedAt: at,
 			updatedBy: actorId,

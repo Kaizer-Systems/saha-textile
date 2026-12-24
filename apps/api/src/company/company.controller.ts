@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	AssetFirstMonthWrite,
 	BooksStartConfirm,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
@@ -117,6 +118,20 @@ export class CompanyController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.company.confirmTurnover(body, actor(principal), canEdit(principal));
+	}
+
+	@Put('asset-first-month')
+	// Accounts › Depreciation saves it; the service asks for company.edit.
+	@RequirePermissions(['setting.index', 'accounts.index'])
+	@ApiOperation({
+		operationId: 'saveAssetFirstMonth',
+		summary: "How an asset's first month of use is depreciated, from a day on",
+	})
+	saveAssetFirstMonth(
+		@Body(new ZodValidationPipe(AssetFirstMonthWrite)) body: AssetFirstMonthWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.company.saveAssetFirstMonth(body, actor(principal), canEdit(principal));
 	}
 
 	@Get('registrations')

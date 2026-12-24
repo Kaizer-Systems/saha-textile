@@ -365,6 +365,8 @@ describe('AdminNotificationsService', () => {
 			planLimit: 5,
 			warnThresholdPct: 50,
 			autoDisableAtLimit: true,
+			// A person's own choice of on or off, so the limit no longer holds the channel off.
+			stoppedAtLimitAt: null,
 		});
 		expect(audit.append).toHaveBeenCalledTimes(2);
 	});

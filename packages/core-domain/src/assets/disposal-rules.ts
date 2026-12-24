@@ -57,8 +57,9 @@ export function chargeToDay(monthPaise: number, day: string, fromDay = 1): numbe
  */
 export function monthsBehind(asset: AssetToDispose, day: string): string[] {
 	if (asset.costPaise - asset.residualPaise - asset.accumulatedPaise <= 0) return [];
-	const next = asset.depreciatedThrough ? monthPlus(asset.depreciatedThrough, 1) : asset.firstMonth;
-	return monthsFrom(next, monthPlus(day.slice(0, 7), -1));
+	const after = asset.depreciatedThrough ? monthPlus(asset.depreciatedThrough, 1) : asset.firstMonth;
+	// Never before the first month these books depreciate it.
+	return monthsFrom(after > asset.firstMonth ? after : asset.firstMonth, monthPlus(day.slice(0, 7), -1));
 }
 
 /** A month's charge by the asset's method on its book value now, for a month charged before each figure was kept. */

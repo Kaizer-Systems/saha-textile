@@ -79,10 +79,10 @@ const ownPosting = (
  * - orderPayment, businessReceipt: "Cheque bounced" and "Receipt entered wrongly", on the order page for a payment
  *   typed by hand and on the business's account for a receipt (admin-orders/receipt-undo.service.ts, audit A-31);
  *   the unpaid sweep voids an order's gift card payments (gift-cards/gift-cards.service.ts returnSpend)
- * - depreciation: Undo this month, the latest month first (assets/assets.service.ts undoMonth)
- * - fixedAsset: by the entry's key, each on the asset's own page (assets/assets.service.ts): its purchase
- *   (undoPurchase, while nothing is charged on it), its disposal (undoDisposal); a correction and a credit note are
- *   put right by the asset entered again
+ * - depreciation: Undo this month, the latest month first (assets/asset-undo.service.ts undoMonth)
+ * - fixedAsset: by the entry's key, each on the asset's own page: Undo its purchase, while nothing stands on it
+ *   (assets/asset-undo.service.ts undoPurchase); Undo this disposal, or a credit note for a sale whose month is shut
+ *   (assets/assets.service.ts); a correction made by mistake is put right by adding the asset again
  * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing); import: undone (ledger/books-import.ts)
  *
  * Never undone, corrected by the next document (`next_document`):

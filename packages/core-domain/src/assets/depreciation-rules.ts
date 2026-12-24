@@ -245,6 +245,32 @@ export const depreciationKey = (month: string, run: number): string =>
 	run === 1 ? `depreciation:${month}` : `depreciation:${month}:${run}`;
 
 /**
+ * What these books charged an asset month by month, oldest first: the figures the register keeps, and for the months
+ * before the first of them (charged before it kept each one) what the asset's method comes to from `fromMonth`. Null
+ * when the two don't add up to what was taken beyond `earlierPaise`, so nothing is ever guessed.
+ */
+export function chargesSoFar(
+	asset: AssetState & { charges: readonly MonthCharge[]; depreciatedThrough: string | null },
+	earlierPaise: number,
+	fromMonth: string,
+	yearStartMonth: number,
+): MonthCharge[] | null {
+	const total = (charges: readonly MonthCharge[]) => charges.reduce((sum, charge) => sum + charge.paise, 0);
+	const rest = asset.accumulatedPaise - earlierPaise - total(asset.charges);
+	if (rest === 0) return [...asset.charges];
+	const first = asset.charges[0];
+	const last = first ? monthPlus(first.month, -1) : asset.depreciatedThrough;
+	if (rest < 0 || !last) return null;
+	const { charges } = chargeMonths(
+		{ ...asset, disposedOn: null, accumulatedPaise: earlierPaise, yearOpening: null },
+		fromMonth,
+		last,
+		yearStartMonth,
+	);
+	return total(charges) === rest ? [...charges, ...asset.charges] : null;
+}
+
+/**
  * An asset as it stood before a month's run charged it, by the figures the register keeps for each month; null when
  * that run charged it nothing. Only the latest run can be taken back, so what it charged is the end of the list. The
  * year a written-down-value month works from is worked out again when the run had moved it on to a later year.

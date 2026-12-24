@@ -34,7 +34,7 @@ export function postedByDocument(
 /**
  * V-14: a document's entry that may still be reversed on its voucher page when it is dated before the books start,
  * because the register that posted it hears of the reversal and follows it in the same transaction (the asset register,
- * assets/assets.service.ts): a month's depreciation, which becomes part of what the earlier books charged, and an
+ * assets/asset-undo.service.ts): a month's depreciation, which becomes part of what the earlier books charged, and an
  * asset's purchase, which the opening balances hold. Any other document would be left saying "posted", so its entry is
  * undone through it at any date.
  */

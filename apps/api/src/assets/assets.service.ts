@@ -20,6 +20,7 @@ import {
 	type AssetMethodCheck,
 	type AssetSaleNoteWrite,
 	type AssetSaleTakenBack,
+	type AssetFirstMonthChoice,
 	type ChartOfAccounts,
 	type DepreciationRow,
 	type DepreciationRun,
@@ -31,6 +32,7 @@ import {
 	annualFiledOn,
 	ASSET_SALE_RESULT,
 	assetRulesOn,
+	chargedByRun,
 	chargeMonths,
 	correctionKey,
 	correctionLines,
@@ -85,20 +87,23 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
+import {
+	carriesRun,
+	chargedInBooks,
+	firstMonthInBooks,
+	lacksEarlier,
+	monthRun,
+	nextMonth,
+	paise,
+	stateOf,
+} from './depreciation-runs';
 
 const refuse = (code: string, params?: Record<string, string>) =>
 	new BadRequestException(accountsRefusal(code, params));
-const paise = (inr: number) => Math.round(inr * 100);
 const previousMonth = (month: string) => monthPlus(month, -1);
 const monthEnd = (month: string) => {
 	const [y, m] = month.split('-').map(Number) as [number, number];
 	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
-/** V-14: the first month these books depreciate an asset: its first month of use, never before the books start. */
-const firstMonth = (putToUseOn: string, booksStartOn: string | null) => {
-	const used = putToUseOn.slice(0, 7);
-	const start = booksStartOn?.slice(0, 7) ?? used;
-	return start > used ? start : used;
 };
 
 /** "2026-04-01" → "2026-03-31". */
@@ -131,34 +136,9 @@ interface DisposalPlan {
 	lines: (accumulatedLedgerId: string) => AssetPostingLine[];
 }
 
-/** An asset as the depreciation rules read it. */
-const stateOf = (asset: FixedAsset) => ({
-	costPaise: paise(asset.costINR),
-	residualPaise: paise(asset.residualINR),
-	putToUseOn: asset.putToUseOn,
-	method: asset.method,
-	lifeMonths: asset.lifeMonths,
-	accumulatedPaise: asset.accumulatedPaise,
-	disposedOn: asset.disposedOn,
-	yearOpening: asset.yearOpening ?? null,
-});
-
 /** The method has no rate for an asset with no residual value (a written-down-value asset saved before it was refused). */
 const lacksResidual = (asset: Pick<FixedAsset, 'method' | 'residualINR'>) =>
 	asset.method === 'wdv' && asset.residualINR <= 0;
-
-/**
- * Put to use before the books start, with nothing said of what the earlier books charged and nothing charged by these:
- * its whole value would be depreciated again, so it waits for the answer (0 when they charged nothing).
- */
-const lacksEarlier = (
-	asset: Pick<FixedAsset, 'putToUseOn' | 'depreciationBeforeBooksINR' | 'depreciatedThrough'>,
-	booksStartOn: string | null,
-) =>
-	booksStartOn !== null &&
-	asset.putToUseOn < booksStartOn &&
-	asset.depreciationBeforeBooksINR === undefined &&
-	(asset.depreciatedThrough ?? '') < booksStartOn.slice(0, 7);
 
 /** The day an asset left the books: its disposal's day there, or the day it was taken out of the register. */
 const goneOn = (asset: FixedAsset): string | null => asset.disposal?.bookedOn ?? asset.cancellation?.on ?? null;
@@ -167,7 +147,7 @@ const goneOn = (asset: FixedAsset): string | null => asset.disposal?.bookedOn ??
  * Fixed assets (accounts brief R1–R4). Each asset sits in its kind's ledger under Fixed assets; adding one either finds
  * its purchase already in the books or posts Asset Dr against the ledger it was paid from. Each month's depreciation is
  * posted once, as one journal: Depreciation Dr, Accumulated depreciation (under Fixed assets) Cr, per location; months
- * go in order.
+ * go in order. A month, or a purchase posted here, is taken back by `AssetUndoService`.
  */
 /** How many tags a new asset tries when others are being added at the same moment. */
 const TAG_ATTEMPTS = 5;
@@ -208,9 +188,13 @@ export class AssetsService {
 		return profile?.booksStartOn ?? null;
 	}
 
-	/** The month the company's books' year starts in (Settings › Company), which written-down value works by. */
-	private async yearStartMonth(): Promise<number> {
-		return yearStartMonthOf(this.company ? await this.company.getProfile() : null);
+	/**
+	 * The company's own terms for depreciation (Settings › Company, and the first month's policy on Accounts ›
+	 * Depreciation): read when a month is worked out, never copied onto an asset.
+	 */
+	private async terms(): Promise<{ yearStart: number; firstMonth: AssetFirstMonthChoice[] | undefined }> {
+		const profile = this.company ? await this.company.getProfile() : null;
+		return { yearStart: yearStartMonthOf(profile), firstMonth: profile?.assetFirstMonth };
 	}
 
 	/** The register with its history: assets taken out of it (`cancelled`) are listed too. */
@@ -233,7 +217,8 @@ export class AssetsService {
 
 	/**
 	 * H5: an asset line of a posted expense bill added to the register: its purchase is already in the books (the bill),
-	 * with its kind's Schedule II life, tax rate and the suggested residual.
+	 * with its kind's Schedule II life, tax rate and the suggested residual. One put to use before the books start (an
+	 * old bill entered now) first comes into any books by this bill, so the earlier ones charged nothing on it.
 	 */
 	async fromBill(
 		input: {
@@ -252,6 +237,8 @@ export class AssetsService {
 		const rules = assetRulesOn(input.putToUseOn);
 		const preset = rules.categories.find((c) => c.key === input.categoryKey);
 		if (!preset) throw refuse('asset_category_unknown');
+		const booksStartOn = await this.booksStart();
+		const older = booksStartOn !== null && input.putToUseOn < booksStartOn;
 		return this.create(
 			FixedAssetWrite.parse({
 				...input,
@@ -260,7 +247,13 @@ export class AssetsService {
 				residualINR: Math.round(input.costINR * rules.residualPercent) / 100,
 				run: 'monthly',
 				taxRatePct: preset.taxRatePct,
-				acquisition: { kind: 'books' },
+				...(older ? { depreciationBeforeBooksINR: 0 } : {}),
+				acquisition: {
+					kind: 'books',
+					...(older
+						? { ledgerId: await this.assetLedgerFor(input.categoryKey, principal?.userId ?? null) }
+						: {}),
+				},
 			}),
 			principal,
 			now,
@@ -415,6 +408,10 @@ export class AssetsService {
 		const opening = this.earlier(write, write.depreciationBeforeBooksINR ?? 0, booksStartOn);
 		// V-14: an asset used before the books start is in their opening balances; its purchase is never posted again.
 		if (write.acquisition.kind === 'post' && opening.depreciatedThrough) throw refuse('asset_post_before_books');
+		// Silence is not nil: what the earlier books charged, and the ledger the opening balances hold its cost in.
+		if (opening.depreciatedThrough && write.depreciationBeforeBooksINR === undefined)
+			throw refuse('asset_earlier_depreciation_needed', { tag: write.name });
+		if (opening.depreciatedThrough && !write.acquisition.ledgerId) throw refuse('asset_cost_ledger_needed');
 		const by = principal?.userId ?? null;
 		const assetLedgerId =
 			write.acquisition.kind === 'books' && write.acquisition.ledgerId
@@ -529,7 +526,8 @@ export class AssetsService {
 
 	/**
 	 * R4 Edit: the asset's details and its depreciation settings for the months still to come; V-14 its earlier books'
-	 * depreciation while these books have charged it nothing; F-06 the ledger that holds an asset already in the books.
+	 * depreciation while these books have charged it nothing from the day they start (asked for before anything else is
+	 * saved, when nothing was said of it); F-06 the ledger that holds an asset already in the books.
 	 */
 	async update(id: string, edit: FixedAssetEdit, now = new Date()): Promise<FixedAsset> {
 		const current = await this.get(id);
@@ -538,14 +536,19 @@ export class AssetsService {
 		const { version, depreciationBeforeBooksINR, assetLedgerId, ...fields } = edit;
 		this.check(fields, current.costINR, current.putToUseOn);
 		const next: FixedAsset = { ...current, ...fields, updatedAt: now.toISOString() };
-		const earlierINR = current.depreciationBeforeBooksINR ?? 0;
-		if (depreciationBeforeBooksINR !== undefined && depreciationBeforeBooksINR !== earlierINR) {
-			// Changed only while these books have charged it nothing: all it has taken is the earlier books'.
-			if (current.accumulatedPaise !== paise(earlierINR)) throw refuse('asset_depreciation_posted');
-			Object.assign(next, this.earlier(next, depreciationBeforeBooksINR, await this.booksStart()), {
-				depreciationBeforeBooksINR,
-			});
+		const booksStartOn = await this.booksStart();
+		const older = booksStartOn !== null && current.putToUseOn < booksStartOn;
+		if (
+			depreciationBeforeBooksINR !== undefined &&
+			depreciationBeforeBooksINR !== current.depreciationBeforeBooksINR &&
+			(older || depreciationBeforeBooksINR > 0)
+		) {
+			const opening = this.earlier(next, depreciationBeforeBooksINR, booksStartOn);
+			if (chargedInBooks(current, booksStartOn)) throw refuse('asset_depreciation_posted');
+			// The figure is all the asset took before these books, so any month charged here before they start is in it.
+			Object.assign(next, opening, { depreciationBeforeBooksINR, charges: [], yearOpening: null });
 		}
+		if (lacksEarlier(next, booksStartOn)) throw refuse('asset_earlier_depreciation_needed', { tag: current.tag });
 		if (assetLedgerId !== undefined && assetLedgerId !== current.assetLedgerId) {
 			// A purchase posted from the register sits in the ledger it was posted to.
 			if (current.acquisitionVoucherId) throw refuse('asset_ledger_posted');
@@ -556,7 +559,7 @@ export class AssetsService {
 
 	/** The first of these months whose depreciation run is not posted; null when every one is. */
 	private async unposted(months: readonly string[]): Promise<string | null> {
-		for (const month of months) if (!(await this.books.findVoucherByKey(`depreciation:${month}`))) return month;
+		for (const month of months) if (!(await monthRun(this.books, month)).standing) return month;
 		return null;
 	}
 
@@ -623,17 +626,23 @@ export class AssetsService {
 		if (lacksResidual(current)) throw refuse('asset_wdv_needs_residual', { tag: current.tag });
 		const booksStartOn = await this.booksStart();
 		if (booksStartOn && write.on < booksStartOn) throw refuse('asset_disposal_before_books');
+		if (lacksEarlier(current, booksStartOn))
+			throw refuse('asset_earlier_depreciation_needed', { tag: current.tag });
+		const { yearStart, firstMonth } = await this.terms();
 		const asset: AssetToDispose = {
-			...stateOf(current),
+			...stateOf(current, firstMonth),
 			depreciatedThrough: current.depreciatedThrough,
 			charges: current.charges,
 			earlierPaise: paise(current.depreciationBeforeBooksINR ?? 0),
-			firstMonth: firstMonth(current.putToUseOn, booksStartOn),
+			firstMonth: firstMonthInBooks(current.putToUseOn, booksStartOn),
 		};
-		const first = await this.unposted(monthsBehind(asset, write.on));
+		// One depreciated once a year waits only for its year's run; its other months are charged with the disposal.
+		const first = await this.unposted(
+			monthsBehind(asset, write.on).filter((month) => chargedByRun(current.run, month, yearStart)),
+		);
 		if (first) throw refuse('asset_disposal_month_first', { month: first });
 		const { sale, gstRegistrationId } = await this.saleOf(current, write);
-		const depreciation = depreciationToDay(asset, write.on, await this.yearStartMonth());
+		const depreciation = depreciationToDay(asset, write.on, yearStart);
 		const figures = disposalFigures({
 			costPaise: asset.costPaise,
 			depreciation,
@@ -1009,6 +1018,8 @@ export class AssetsService {
 		if (write.on > istDay(now)) throw refuse('asset_disposal_in_future');
 		// Depreciation of the earlier books is part of their closed years: nothing here can take it back.
 		if (current.depreciationBeforeBooksINR) throw refuse('asset_correction_before_books');
+		if (lacksEarlier(current, await this.booksStart()))
+			throw refuse('asset_earlier_depreciation_needed', { tag: current.tag });
 		if (!mistakenAssetLedgers(await this.ledger.chart()).some((l) => l.id === write.ledgerId))
 			throw refuse('asset_correction_ledger');
 		const by = principal?.userId ?? null;
@@ -1112,11 +1123,12 @@ export class AssetsService {
 	 * only: posted months stay as posted, and the life's last month takes whatever is left above residual.
 	 */
 	async methodCheck(): Promise<AssetMethodCheck> {
-		const [booksStartOn, yearStart] = [await this.booksStart(), await this.yearStartMonth()];
+		const booksStartOn = await this.booksStart();
+		const { yearStart, firstMonth } = await this.terms();
 		const rows: AssetMethodCheck['rows'] = [];
 		for (const asset of await this.assets.list()) {
 			if (asset.status !== 'active' || asset.method !== 'wdv' || lacksResidual(asset)) continue;
-			const fromMonth = firstMonth(asset.putToUseOn, booksStartOn);
+			const fromMonth = firstMonthInBooks(asset.putToUseOn, booksStartOn);
 			const kept = asset.charges[0]?.month;
 			const throughMonth = kept ? previousMonth(kept) : asset.depreciatedThrough;
 			if (!throughMonth || throughMonth < fromMonth) continue;
@@ -1125,7 +1137,7 @@ export class AssetsService {
 				asset.accumulatedPaise - earlier - asset.charges.reduce((sum, charge) => sum + charge.paise, 0);
 			const byMethodPaise =
 				chargeMonths(
-					{ ...stateOf(asset), accumulatedPaise: earlier, yearOpening: null },
+					{ ...stateOf(asset, firstMonth), accumulatedPaise: earlier, yearOpening: null },
 					fromMonth,
 					throughMonth,
 					yearStart,
@@ -1147,8 +1159,9 @@ export class AssetsService {
 
 	/**
 	 * Each asset's depreciation for the month, skipping ones already depreciated for it. An asset that joined the
-	 * register after earlier months were posted is charged for those months too, in this one (`fromMonth` on its row);
-	 * `behind` is the first earlier month still to be posted, which goes before this one.
+	 * register after earlier months were posted is charged for those months too, in this one (`fromMonth` on its row),
+	 * and so is one depreciated once a year, in the last month of the books' year. `behind` is the first earlier month
+	 * still to be posted, which goes before this one.
 	 */
 	private async rows(
 		month: string,
@@ -1158,18 +1171,17 @@ export class AssetsService {
 		const needResidual: string[] = [];
 		const needEarlier: string[] = [];
 		let behind: string | null = null;
-		const yearStart = await this.yearStartMonth();
+		const { yearStart, firstMonth } = await this.terms();
 		// Read once per month however many assets missed it.
 		const postedIn = new Map<string, boolean>();
 		for (const asset of await this.assets.list()) {
 			// A disposal charges its asset up to its own day.
 			if (asset.disposal || (asset.depreciatedThrough && asset.depreciatedThrough >= month)) continue;
 			if (asset.disposedOn && asset.disposedOn.slice(0, 7) < month) continue;
-			const next = asset.depreciatedThrough
-				? monthPlus(asset.depreciatedThrough, 1)
-				: firstMonth(asset.putToUseOn, booksStartOn);
+			if (!chargedByRun(asset.run, month, yearStart)) continue;
+			const next = nextMonth(asset, booksStartOn);
 			if (next > month) continue;
-			const state = stateOf(asset);
+			const state = stateOf(asset, firstMonth);
 			if (state.costPaise - state.residualPaise - state.accumulatedPaise <= 0) continue;
 			if (lacksEarlier(asset, booksStartOn)) {
 				needEarlier.push(asset.tag);
@@ -1181,6 +1193,7 @@ export class AssetsService {
 			}
 			let from = next;
 			for (const missed of monthsFrom(next, previousMonth(month))) {
+				if (!chargedByRun(asset.run, missed, yearStart)) continue;
 				if (!postedIn.has(missed)) postedIn.set(missed, (await this.unposted([missed])) === null);
 				if (postedIn.get(missed)) continue;
 				if (!behind || missed < behind) behind = missed;
@@ -1193,7 +1206,9 @@ export class AssetsService {
 			if (!amount) continue;
 			rows.push({
 				asset,
-				charges: due.charges,
+				charges: due.charges.map((charge) =>
+					charge.month === month ? charge : { ...charge, chargedIn: month },
+				),
 				yearOpening: asset.method === 'wdv' ? due.yearOpening : null,
 				row: {
 					assetId: asset.id,
@@ -1216,9 +1231,20 @@ export class AssetsService {
 		return booksStartOn !== null && month < booksStartOn.slice(0, 7);
 	}
 
+	/**
+	 * A month's run as it stands: its journal, also one reversed on its own page while the register still counts the
+	 * month (Undo this month puts the register right), and the key its next posting takes.
+	 */
+	private async runOf(month: string): Promise<{ posted: { id: string } | null; nextKey: string }> {
+		const { standing, last, nextKey } = await monthRun(this.books, month);
+		const counted =
+			!standing && last ? (await this.assets.list()).some((asset) => carriesRun(asset, month)) : false;
+		return { posted: standing ?? (counted && last ? last.voucher : null), nextKey };
+	}
+
 	/** R3 Preview: the month's depreciation, or the journal it was posted in; nothing before the books start. */
 	async preview(month: string): Promise<DepreciationRun> {
-		const posted = await this.books.findVoucherByKey(`depreciation:${month}`);
+		const { posted } = await this.runOf(month);
 		const booksStartOn = await this.booksStart();
 		const due = posted || this.beforeBooks(month, booksStartOn) ? null : await this.rows(month, booksStartOn);
 		const rows = due?.rows.map((r) => r.row) ?? [];
@@ -1234,7 +1260,8 @@ export class AssetsService {
 
 	/**
 	 * R3 Post: once per month, months in order from the first month each asset is in these books (V-14: never a month
-	 * before the books start); each asset keeps what it has taken, month by month.
+	 * before the books start); each asset keeps what it has taken, month by month. A month undone is posted again under
+	 * a key of its own.
 	 */
 	async post(
 		month: string,
@@ -1243,7 +1270,8 @@ export class AssetsService {
 	): Promise<DepreciationRun> {
 		const booksStartOn = await this.booksStart();
 		if (this.beforeBooks(month, booksStartOn)) throw refuse('depreciation_before_books');
-		if (await this.books.findVoucherByKey(`depreciation:${month}`)) throw refuse('depreciation_posted');
+		const { posted: already, nextKey } = await this.runOf(month);
+		if (already) throw refuse('depreciation_posted');
 		const { rows, behind, needResidual, needEarlier } = await this.rows(month, booksStartOn);
 		if (needEarlier.length) throw refuse('asset_earlier_depreciation_needed', { tag: needEarlier.join(', ') });
 		if (needResidual.length) throw refuse('asset_wdv_needs_residual', { tag: needResidual.join(', ') });
@@ -1268,7 +1296,7 @@ export class AssetsService {
 					date: monthEnd(month),
 					narration: `Depreciation for ${month}`,
 					source: { type: 'depreciation', id: month, number: null },
-					idempotencyKey: `depreciation:${month}`,
+					idempotencyKey: nextKey,
 					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 					late: 'automatic',
 					mayPostWhenClosed: mayPostWhenClosed(principal),

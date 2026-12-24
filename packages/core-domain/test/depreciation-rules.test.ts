@@ -5,9 +5,16 @@ import {
 	type AssetForDepreciation,
 	type AssetRuleSet,
 	assetRulesOn,
+	beforeRun,
+	chargedByRun,
+	chargeMonths,
+	chargesSoFar,
+	depreciationKey,
+	firstMonthBasisOn,
 	monthlyDepreciation,
 	taxDepreciation,
 	wdvRate,
+	withFirstMonthChoice,
 } from '../src/assets/depreciation-rules';
 
 /**
@@ -193,6 +200,154 @@ describe('the asset rules as dated data (owner lock, 12 Dec 2026)', () => {
 		expect(taxDepreciation(10_000_000, 40, '2027-12-22', FY28, sets)).toBe(4_000_000);
 		// 60 days: a quarter of the rate under the new rule.
 		expect(taxDepreciation(10_000_000, 40, '2028-01-31', FY28, sets)).toBe(1_000_000);
+	});
+});
+
+describe('the first month of use, by the company’s policy', () => {
+	const choice = (from: string, basis: 'full_month' | 'by_days') => ({
+		from,
+		basis,
+		by: null,
+		at: `${from}T06:00:00.000Z`,
+	});
+	/** ₹1,14,000 over ten years: ₹950 a month. Put to use on 21 November: 10 of its 30 days. */
+	const asset = (method: 'slm' | 'wdv', lifeMonths = 120) => ({
+		costPaise: 12_000_000,
+		residualPaise: 600_000,
+		putToUseOn: '2026-11-21',
+		method,
+		lifeMonths,
+		accumulatedPaise: 0,
+		disposedOn: null,
+	});
+
+	it('is the whole month until a choice, and the choice in force on the day the asset was put to use', () => {
+		const choices = [choice('2027-04-01', 'full_month'), choice('2026-11-15', 'by_days')];
+		expect(firstMonthBasisOn(undefined, '2026-11-21')).toBe('full_month');
+		expect(
+			['2026-11-14', '2026-11-15', '2027-03-31', '2027-04-01'].map((day) => firstMonthBasisOn(choices, day)),
+		).toEqual(['full_month', 'by_days', 'by_days', 'full_month']);
+	});
+
+	it('takes a choice for today on, replaces one of the same day, and refuses a day already past', () => {
+		const one = withFirstMonthChoice(undefined, choice('2026-12-01', 'by_days'), '2026-11-21');
+		const two = withFirstMonthChoice(one, choice('2026-11-21', 'by_days'), '2026-11-21');
+		expect(two.map((kept) => kept.from)).toEqual(['2026-11-21', '2026-12-01']);
+		expect(withFirstMonthChoice(two, choice('2026-12-01', 'full_month'), '2026-11-21')[1]?.basis).toBe(
+			'full_month',
+		);
+		expect(() => withFirstMonthChoice(two, choice('2026-11-20', 'by_days'), '2026-11-21')).toThrow(
+			'asset_first_month_past',
+		);
+	});
+
+	it('charges the first month its days, the day put to use included, and the life’s last days in the month after it', () => {
+		for (const method of ['slm', 'wdv'] as const) {
+			const whole = chargeMonths(asset(method), '2026-11', '2036-10', 4);
+			const byDays = chargeMonths({ ...asset(method), firstMonthBasis: 'by_days' }, '2026-11', '2036-11', 4);
+			expect(byDays.charges[0]?.paise).toBe(Math.round((whole.charges[0]?.paise ?? 0) / 3));
+			// Both end at the residual value to the paisa: the whole months in October 2036, by days in November.
+			expect(whole.accumulatedPaise).toBe(11_400_000);
+			expect(byDays.accumulatedPaise).toBe(11_400_000);
+			expect(byDays.charges.at(-1)?.paise).toBeGreaterThan(0);
+		}
+		const slm = chargeMonths({ ...asset('slm'), firstMonthBasis: 'by_days' }, '2026-11', '2036-11', 4).charges;
+		expect([slm[0]?.paise, slm[1]?.paise, slm.at(-1)?.paise]).toEqual([31_667, 95_000, 63_333]);
+	});
+
+	it('charges the whole month when it is put to use on the 1st, whatever the policy', () => {
+		const onFirst = { ...asset('slm'), putToUseOn: '2026-11-01', firstMonthBasis: 'by_days' as const };
+		expect(chargeMonths(onFirst, '2026-11', '2036-10', 4)).toMatchObject({ accumulatedPaise: 11_400_000 });
+	});
+});
+
+describe('a run and its undo', () => {
+	const START = 4;
+	const register = (method: 'slm' | 'wdv') => ({
+		costPaise: 10_000_000,
+		residualPaise: 500_000,
+		putToUseOn: '2026-01-10',
+		method,
+		lifeMonths: 36,
+		disposedOn: null,
+		accumulatedPaise: 0,
+		yearOpening: null as { from: string; paise: number } | null,
+		charges: [] as { month: string; paise: number; chargedIn?: string }[],
+		depreciatedThrough: null as string | null,
+	});
+	/** The register after a run for `month`, as the service saves it. */
+	const after = (asset: ReturnType<typeof register>, from: string, month: string) => {
+		const due = chargeMonths(asset, from, month, START);
+		const charges = due.charges.map((charge) =>
+			charge.month === month ? charge : { ...charge, chargedIn: month },
+		);
+		return {
+			...asset,
+			accumulatedPaise: due.accumulatedPaise,
+			charges: [...asset.charges, ...charges],
+			yearOpening: asset.method === 'wdv' ? due.yearOpening : null,
+			depreciatedThrough: month,
+		};
+	};
+
+	it('charges a monthly asset every month, and a yearly one in the last month of the company’s own year', () => {
+		const months = ['2026-03', '2026-12', '2027-03'];
+		expect(months.map((month) => chargedByRun('monthly', month, 4))).toEqual([true, true, true]);
+		expect(months.map((month) => chargedByRun('yearly', month, 4))).toEqual([true, false, true]);
+		expect(months.map((month) => chargedByRun('yearly', month, 1))).toEqual([false, true, false]);
+	});
+
+	it('gives each posting of a month a key of its own', () => {
+		expect([1, 2, 3].map((run) => depreciationKey('2026-06', run))).toEqual([
+			'depreciation:2026-06',
+			'depreciation:2026-06:2',
+			'depreciation:2026-06:3',
+		]);
+	});
+
+	it('puts an asset back to the paisa as it stood before the run, over a year’s end and for a run of many months', () => {
+		for (const method of ['slm', 'wdv'] as const) {
+			const states = [register(method)];
+			for (const [from, month] of [
+				['2026-01', '2026-01'],
+				['2026-02', '2026-03'],
+				['2026-04', '2026-04'],
+				['2026-05', '2026-09'],
+			] as const)
+				states.push(after(states.at(-1) as ReturnType<typeof register>, from, month));
+			for (let index = states.length - 1; index > 0; index -= 1) {
+				const now = states[index] as ReturnType<typeof register>;
+				const before = states[index - 1] as ReturnType<typeof register>;
+				const undone = beforeRun(now, now.depreciatedThrough ?? '', START);
+				expect(undone).toMatchObject({
+					chargedPaise: now.accumulatedPaise - before.accumulatedPaise,
+					accumulatedPaise: before.accumulatedPaise,
+					charges: before.charges,
+					depreciatedThrough: before.depreciatedThrough,
+				});
+				// The next run charges the same as it did: the year's opening value is known again.
+				const next = { ...now, ...undone };
+				const first = now.charges[before.charges.length]?.month ?? '';
+				expect(chargeMonths(next, first, now.depreciatedThrough ?? '', START).accumulatedPaise).toBe(
+					now.accumulatedPaise,
+				);
+			}
+		}
+		expect(beforeRun(register('slm'), '2026-05', START)).toBeNull();
+	});
+
+	it('works out months charged before each figure was kept, and never guesses when they don’t add up', () => {
+		const whole = after(register('slm'), '2026-01', '2026-06');
+		const bare = { ...whole, charges: [] };
+		expect(chargesSoFar(bare, 0, '2026-01', START)?.map((charge) => charge.paise)).toEqual(
+			whole.charges.map((charge) => charge.paise),
+		);
+		const half = { ...whole, charges: whole.charges.slice(3) };
+		expect(chargesSoFar(half, 0, '2026-01', START)).toHaveLength(6);
+		expect(chargesSoFar(whole, 0, '2026-01', START)).toEqual(whole.charges);
+		expect(chargesSoFar({ ...bare, accumulatedPaise: bare.accumulatedPaise + 1 }, 0, '2026-01', START)).toBeNull();
+		expect(chargesSoFar({ ...bare, depreciatedThrough: null }, 0, '2026-01', START)).toBeNull();
+		expect(chargesSoFar({ ...whole, accumulatedPaise: 1 }, 0, '2026-01', START)).toBeNull();
 	});
 });
 

@@ -1,10 +1,9 @@
-import {
-	GST_NUMBER_MAX_LENGTH,
-	type AssetDisposalFigures,
-	type AssetExtraGst,
-	type AssetSale,
-	type AssetSaleNote,
-	type FixedAsset,
+import type {
+	AssetDisposalFigures,
+	AssetExtraGst,
+	AssetSale,
+	AssetSaleNote,
+	FixedAsset,
 } from '@saha-textile/contracts';
 
 import { parseSeriesNumber } from '../orders/numbering';
@@ -133,8 +132,8 @@ function invoiceOf(record: SaleRecord, sale: AssetSale, stateCode: string): Gstr
 }
 
 /** Rule 46(b): letters, digits, "-" and "/", within its length, and a serial number, so at least one digit. */
-const canBeNumber = (number: string) =>
-	number.length <= GST_NUMBER_MAX_LENGTH && /^[A-Za-z0-9/-]+$/.test(number) && /\d/.test(number);
+const canBeNumber = (number: string, maxLength: number) =>
+	number.length <= maxLength && /^[A-Za-z0-9/-]+$/.test(number) && /\d/.test(number);
 const same = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
 
 /** One numbered paper of an asset's sale: its invoice, or the credit note it was taken back with. */
@@ -175,11 +174,13 @@ export function typedNumberProblem(input: {
 	held: readonly HeldNumber[];
 	/** The prefix the app's own series prints. */
 	ownPrefix: string;
+	/** The longest number the numbering of GST documents allows (`GST_NUMBER_MAX_LENGTH`). */
+	maxNumberLength: number;
 	yearOf: (day: string) => string;
 }): 'asset_number_shape' | 'asset_number_own_series' | 'asset_number_repeated' | null {
 	const { paper, yearOf } = input;
 	const number = paper.number.trim();
-	if (!canBeNumber(number)) return 'asset_number_shape';
+	if (!canBeNumber(number, input.maxNumberLength)) return 'asset_number_shape';
 	if (parseSeriesNumber(number.toUpperCase())?.prefix === input.ownPrefix) return 'asset_number_own_series';
 	const standing = standingPapers(input.assets.flatMap((asset) => salesOf(asset, input.gstRegistrationId)));
 	const taken = [...standing[paper.series], ...input.held.filter((line) => line.series === paper.series)];
@@ -214,6 +215,8 @@ export function assetSupplies(input: {
 	to: string;
 	/** The register's lines for `assetNumbers`. */
 	held: readonly HeldNumber[];
+	/** The longest number the numbering of GST documents allows (`GST_NUMBER_MAX_LENGTH`). */
+	maxNumberLength: number;
 	/** The GST financial year of a day: a number is unique within one. */
 	yearOf: (day: string) => string;
 }): AssetSupplies {
@@ -276,7 +279,7 @@ export function assetSupplies(input: {
 		if (cancelled) continue;
 		const named = `${number} (${record.asset.tag})`;
 		if (!number) problem('13', 'asset_number_missing', record.asset.tag);
-		else if (!canBeNumber(number)) problem('13', 'asset_number_shape', named);
+		else if (!canBeNumber(number, input.maxNumberLength)) problem('13', 'asset_number_shape', named);
 		else if (others.length || held.some((line) => line.assetId !== record.asset.id))
 			problem('13', 'asset_number_repeated', named);
 	}

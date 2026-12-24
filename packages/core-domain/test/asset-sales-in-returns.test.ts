@@ -210,6 +210,7 @@ function returnFor(assets: FixedAsset[], month: string, held: HeldNumber[] = [])
 		from: `${month}-01`,
 		to: `${month}-31`,
 		held,
+		maxNumberLength: 16,
 		yearOf,
 	});
 	const result = gstr1({
@@ -365,6 +366,7 @@ describe('the numbers on asset sales', () => {
 				gstRegistrationId: 'gst_wb',
 				held: [line],
 				ownPrefix: series === 'creditNote' ? 'CN' : 'TI',
+				maxNumberLength: 16,
 				yearOf,
 			});
 		expect(typed('taxInvoice', 'AS 01')).toBe('asset_number_shape');

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { GstRegistration, TaxRuleEntry } from '@saha-textile/contracts';
+import { GST_NUMBER_MAX_LENGTH, type GstRegistration, type TaxRuleEntry } from '@saha-textile/contracts';
 import {
 	assetNumbers,
 	assetSupplies,
@@ -72,6 +72,7 @@ export class AssetSales {
 			gstRegistrationId: registrationId,
 			held,
 			ownPrefix: numbering.series[paper.series].prefix,
+			maxNumberLength: GST_NUMBER_MAX_LENGTH,
 			yearOf: (day) => gstYearOf(law, day)?.label ?? '',
 		});
 	}
@@ -92,6 +93,7 @@ export class AssetSales {
 			from,
 			to,
 			held,
+			maxNumberLength: GST_NUMBER_MAX_LENGTH,
 			yearOf: (day) => gstYearOf(law, day)?.label ?? '',
 		});
 	}

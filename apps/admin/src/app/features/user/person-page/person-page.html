@@ -502,8 +502,8 @@
 							class="form-check-input mt-1 flex-shrink-0"
 							type="checkbox"
 							[id]="'extra_' + t.code"
-							[checked]="t.inRole || t.held || picked().includes(t.code)"
-							[disabled]="!tickable(t)"
+							[checked]="t.inRole || t.held || picked().includes(t.code) || seeComing().has(t.code)"
+							[disabled]="!tickable(t) || seeComing().has(t.code)"
 							(change)="tick(t, $any($event.target).checked)"
 						/>
 						<span>
@@ -514,6 +514,11 @@
 							} @if (t.held) {
 							<span class="badge bg-light text-dark ms-1 border text-nowrap">
 								{{ 'ur_extra_already' | transloco }}
+							</span>
+							} @if (seeComing().has(t.code)) {
+							<!-- An extra comes with its module's See: it is given with the tick that needs it. -->
+							<span class="badge badge-theme ms-1 text-nowrap">
+								{{ 'ur_extra_see_comes' | transloco }}
 							</span>
 							} @if (t.care && !t.inRole) {
 							<span class="badge bg-light text-dark ms-1 border text-nowrap">
@@ -554,7 +559,7 @@
 			class="text-muted me-auto ps-3"
 			id="extras_count"
 		>
-			{{ 'ur_extras_chosen' | transloco: { count: picked().length } }}
+			{{ 'ur_extras_chosen' | transloco: { count: pickedWithSee().length } }}
 		</span>
 		<button
 			type="button"
@@ -570,7 +575,7 @@
 			[disabled]="!picked().length || busy()"
 			(click)="addPicked()"
 		>
-			{{ 'ur_extras_add_n' | transloco: { count: picked().length } }}
+			{{ 'ur_extras_add_n' | transloco: { count: pickedWithSee().length } }}
 		</button>
 	</div>
 </ng-template>

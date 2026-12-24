@@ -4,7 +4,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { staffIdLetters } from '@saha-textile/core-domain';
+import { PERMISSION_CODES, PERMISSIONS_NOT_IN_USE } from '@saha-textile/contracts';
+import { extrasNeedingSee, extrasWithSee, staffIdLetters } from '@saha-textile/core-domain';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -288,8 +289,22 @@ export class PersonPage {
 		this.picked.update((list) => (on ? [...new Set([...list, tick.code])] : list.filter((c) => c !== tick.code)));
 	}
 
+	/**
+	 * What will be given: the ticks, and with each the See of its module when the person does not hold it yet (an
+	 * extra comes with its module's See, by the server's own rule, core `extrasWithSee`).
+	 */
+	readonly pickedWithSee = computed(() =>
+		extrasWithSee(this.picked(), this.allCodesHeld(), PERMISSION_CODES, PERMISSIONS_NOT_IN_USE),
+	);
+	/** The Sees that come along with the ticks: shown ticked, marked, and not for unticking by themselves. */
+	readonly seeComing = computed(() => new Set(this.pickedWithSee().filter((code) => !this.picked().includes(code))));
+	/** Everything the person holds before this pop-up's ticks: the role's codes and the extras. */
+	private readonly allCodesHeld = computed(
+		() => new Set<string>([...this.roleCodes(), ...(this.person() ? this.extraCodes() : this.draftExtras())]),
+	);
+
 	async addPicked(): Promise<void> {
-		const codes = this.picked();
+		const codes = this.pickedWithSee();
 		if (!codes.length || this.busy()) return;
 		if (this.mode() === 'add') {
 			this.draftExtras.update((list) => [...new Set([...list, ...codes])]);
@@ -311,6 +326,18 @@ export class PersonPage {
 
 	async takeAway(code: string): Promise<void> {
 		if (this.mode() === 'add') {
+			// A See stays while another extra chosen needs it, as the server refuses on Edit user.
+			const needing = extrasNeedingSee(
+				code,
+				this.draftExtras(),
+				[...this.roleCodes()],
+				PERMISSION_CODES,
+				PERMISSIONS_NOT_IN_USE,
+			);
+			if (needing.length) {
+				this.notifier.showError(this.transloco.translate('ur_refused_see_needed_by_extra'));
+				return;
+			}
 			this.draftExtras.update((list) => list.filter((c) => c !== code));
 			return;
 		}

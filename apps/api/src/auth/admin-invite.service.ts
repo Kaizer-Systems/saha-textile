@@ -16,6 +16,7 @@ import {
 	type AdminUser,
 	type AuditLog,
 	PermissionCode,
+	PERMISSION_CODES,
 	PERMISSIONS_NOT_IN_USE,
 	type Role,
 } from '@saha-textile/contracts';
@@ -26,6 +27,7 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
+	extrasWithSee,
 	homeOf,
 	InvitePendingError,
 	type LocationRepository,
@@ -162,7 +164,8 @@ export class AdminInviteService {
 				role: granted.role.baseRole,
 				permissions: [],
 				roleId: granted.role.id,
-				extras: [...(input.request.extras ?? [])],
+				// Each extra with its module's See, as checked against the inviter (core `extrasWithSee`).
+				extras: granted.extras,
 				places: granted.places,
 				firstName: input.request.firstName,
 				surname: input.request.surname,
@@ -236,6 +239,7 @@ export class AdminInviteService {
 				...old,
 				id: `inv_${randomUUID()}`,
 				role: granted.role.baseRole,
+				extras: granted.extras,
 				places: granted.places,
 				invitedByUserId: actorUserId,
 				tokenHash: this.auth.hash(token),
@@ -401,6 +405,7 @@ export class AdminInviteService {
 			},
 			context,
 		);
+		// Each extra comes with its module's See where the role does not give it (`grantStillStands` adds and checks it).
 		for (const code of granted.extras) {
 			await this.extras.give(
 				{
@@ -481,14 +486,16 @@ export class AdminInviteService {
 		inviterUserId: string,
 		request: Pick<AdminInviteRequest, 'roleId' | 'extras' | 'places'>,
 		context?: TransactionContext,
-	): Promise<{ role: Role; places: AdminInvite['places'] }> {
+	): Promise<{ role: Role; places: AdminInvite['places']; extras: PermissionCode[] }> {
 		const inviter = await this.access.of(inviterUserId, context);
 		if (!inviter || inviter.status !== 'active') throw new ForbiddenException('Your account is not active');
 		const role = await this.roles.findById(request.roleId, context);
 		if (!role) throw domainRefusal('role_not_found', 'That role does not exist any more.');
+		// An extra comes with its module's See where the role does not give it, checked against the inviter with the rest.
+		const extras = extrasWithSee(request.extras ?? [], role.permissions, PERMISSION_CODES, PERMISSIONS_NOT_IN_USE);
 		const refusal =
 			mayGiveRole(this.access.giver(inviter), role) ??
-			mayGivePermissions(this.access.giver(inviter), request.extras ?? [], PERMISSIONS_NOT_IN_USE);
+			mayGivePermissions(this.access.giver(inviter), extras, PERMISSIONS_NOT_IN_USE);
 		if (refusal) refuseGrant(refusal);
 		const asked = request.places ? placesOf(request.places) : null;
 		const places: AdminInvite['places'] = asked
@@ -503,7 +510,7 @@ export class AdminInviteService {
 			const refused = await this.placesRefused(inviter, places, context);
 			if (refused) refuseGrant(refused);
 		}
-		return { role, places };
+		return { role, places, extras };
 	}
 
 	private async placesRefused(inviter: PersonAccess, places: PlacesWrite, context?: TransactionContext) {
@@ -526,17 +533,26 @@ export class AdminInviteService {
 		if (!inviter || inviter.status !== 'active') return null;
 		const role = await this.roles.findById(invite.roleId, context);
 		if (!role) return null;
+		// A code that has left the registry since the invitation was sent gives nothing and is left out. Each extra
+		// comes with its module's See where the role as it is now does not give it (an invitation sent before that
+		// rule carries none), and the inviter must still hold every code given.
+		const extras = extrasWithSee(
+			invite.extras.filter((code): code is PermissionCode => PermissionCode.safeParse(code).success),
+			role.permissions,
+			PERMISSION_CODES,
+			PERMISSIONS_NOT_IN_USE,
+		);
 		const giver = this.access.giver(inviter);
-		if (mayGiveRole(giver, role) ?? mayGivePermissions(giver, invite.extras, PERMISSIONS_NOT_IN_USE)) return null;
+		if (
+			mayGiveRole(giver, role) ??
+			mayGivePermissions(giver, [...invite.extras, ...extras], PERMISSIONS_NOT_IN_USE)
+		)
+			return null;
 		if (invite.places) {
 			if (!inviter.permissions.includes('location.edit')) return null;
 			if (await this.placesRefused(inviter, invite.places, context)) return null;
 		}
-		// A code that has left the registry since the invitation was sent gives nothing and is left out.
-		return {
-			role,
-			extras: invite.extras.filter((code): code is PermissionCode => PermissionCode.safeParse(code).success),
-		};
+		return { role, extras };
 	}
 
 	/**

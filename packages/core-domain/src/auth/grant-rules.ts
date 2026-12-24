@@ -42,7 +42,9 @@ export type GrantRefusal =
 	/** The person holds more than the one acting on them. */
 	| 'person_above_you'
 	/** It would leave no active Administrator. */
-	| 'last_administrator';
+	| 'last_administrator'
+	/** A module's See, while the person holds an extra of that module that opens nothing without it. */
+	| 'see_needed_by_extra';
 
 const holds = (giver: Giver, code: string): boolean =>
 	giver.permissions instanceof Set
@@ -58,6 +60,52 @@ export function mayGivePermissions(
 	if (codes.some((code) => notInUse.includes(code))) return 'permission_not_in_use';
 	if (giver.administrator) return null;
 	return codes.every((code) => holds(giver, code)) ? null : 'grant_beyond_own';
+}
+
+/**
+ * The See of a permission's module: `<resource>.index`, the code that opens the module's lists and pages. Null for
+ * a See itself, and for a resource whose See is not in the registry or not in use (its actions stand alone).
+ */
+export function seeOf<C extends string>(code: string, registry: readonly C[], notInUse: readonly string[]): C | null {
+	const see = `${code.slice(0, code.indexOf('.'))}.index`;
+	if (code === see || notInUse.includes(see)) return null;
+	return registry.find((known) => known === see) ?? null;
+}
+
+/**
+ * An extra permission comes with its module's See (owner, 24 Dec 2026: an extra given alone opened a page whose own
+ * list the server refused). The codes to give so that none stands alone: the ones asked for, then each See the
+ * person does not hold yet, once. `held` is everything they hold already, by role or as an extra. The role page
+ * ticks See with any other tick of a module in the same way.
+ */
+export function extrasWithSee<C extends string>(
+	codes: readonly C[],
+	held: ReadonlySet<string> | readonly string[],
+	registry: readonly C[],
+	notInUse: readonly string[],
+): C[] {
+	const has: ReadonlySet<string> = held instanceof Set ? held : new Set(held);
+	const out = [...new Set(codes)];
+	for (const code of codes) {
+		const see = seeOf(code, registry, notInUse);
+		if (see && !has.has(see) && !out.includes(see)) out.push(see);
+	}
+	return out;
+}
+
+/**
+ * The extras a person would be left holding without their module's See if the See `code` were taken away as an
+ * extra: none when `code` is not a See, or when their role gives it anyway.
+ */
+export function extrasNeedingSee<C extends string>(
+	code: string,
+	extras: readonly C[],
+	rolePermissions: readonly string[],
+	registry: readonly string[],
+	notInUse: readonly string[],
+): C[] {
+	if (rolePermissions.includes(code)) return [];
+	return extras.filter((extra) => seeOf(extra, registry, notInUse) === code);
 }
 
 /** Whether a role is the system Administrator role. */

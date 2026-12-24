@@ -28,6 +28,8 @@ import {
 	type AuthSessionRepository,
 	everyPlaceOf,
 	ExtraAlreadyGivenError,
+	extrasNeedingSee,
+	extrasWithSee,
 	isAdministratorRole,
 	isWithinTier,
 	type LocationRepository,
@@ -319,6 +321,8 @@ export class AdminUsersService {
 				]),
 				context,
 			);
+			// The new role may not give a See the old one gave: each extra keeps its module's See.
+			await this.keepSee(actorUserId, target, role.permissions, requestId, context);
 		});
 		return this.authority(targetUserId);
 	}
@@ -361,6 +365,8 @@ export class AdminUsersService {
 				]),
 				context,
 			);
+			// With no role, nothing gives a See any more: each extra keeps its module's See.
+			await this.keepSee(actorUserId, target, [], requestId, context);
 		});
 		return this.authority(targetUserId);
 	}
@@ -379,10 +385,14 @@ export class AdminUsersService {
 		const give = () =>
 			this.transactions.withTransaction(async (context) => {
 				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
-				this.allow(mayGivePermissions(this.access.giver(actor), codes, PERMISSIONS_NOT_IN_USE));
-				const has = new Set(target.extras.map((extra) => extra.code));
-				const added = codes.filter((code) => !has.has(code));
+				// An extra comes with its module's See: each See the person does not hold yet is given with it, and
+				// is checked against the giver like any other code.
+				const asked = extrasWithSee(codes, target.permissions, PERMISSION_CODES, PERMISSIONS_NOT_IN_USE);
+				this.allow(mayGivePermissions(this.access.giver(actor), asked, PERMISSIONS_NOT_IN_USE));
+				const has = new Set<string>(target.extras.map((extra) => extra.code));
+				const added = asked.filter((code) => !has.has(code));
 				if (!added.length) return;
+				const cameAlong = added.filter((code) => !codes.includes(code));
 				const at = new Date().toISOString();
 				for (const code of added) {
 					await this.extras.give(
@@ -399,10 +409,14 @@ export class AdminUsersService {
 					);
 				}
 				await this.users.bumpPermissionsVersion(targetUserId, context);
+				const entry = this.entry(actorUserId, targetUserId, 'admin.user.extra.give', null, requestId, [
+					{ field: 'extras', before: [...has].sort(), after: [...has, ...added].sort() },
+				]);
+				// The row says which codes were not asked for but came with an extra, as its module's See.
 				await this.audit.append(
-					this.entry(actorUserId, targetUserId, 'admin.user.extra.give', null, requestId, [
-						{ field: 'extras', before: [...has].sort(), after: [...has, ...added].sort() },
-					]),
+					cameAlong.length
+						? { ...entry, metadata: { reason: 'see_comes_with_an_extra', sees: cameAlong } }
+						: entry,
 					context,
 				);
 			});
@@ -427,6 +441,15 @@ export class AdminUsersService {
 		await this.transactions.withTransaction(async (context) => {
 			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
 			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
+			// A See stays while another extra of its module needs it (unless the person's role gives it anyway).
+			const needing = extrasNeedingSee(
+				code,
+				target.extras.map((extra) => extra.code),
+				target.roles.flatMap((role) => role.permissions),
+				PERMISSION_CODES,
+				PERMISSIONS_NOT_IN_USE,
+			);
+			if (needing.length) this.allow('see_needed_by_extra');
 			const taken = await this.extras.takeAway(
 				{ userId: targetUserId, code, takenAwayByUserId: actorUserId, takenAwayAt: new Date().toISOString() },
 				context,
@@ -573,6 +596,49 @@ export class AdminUsersService {
 		const target = actorUserId === targetUserId ? actor : await this.access.of(targetUserId, context);
 		if (!target) throw new NotFoundException('User not found');
 		return { actor, target };
+	}
+
+	/**
+	 * Each extra a person holds keeps its module's See (the rule of `extrasWithSee`) after a change to their role: a
+	 * See they held before the change (by the role they had) and that their new role no longer gives is given as an
+	 * extra, in the same transaction, with its own audit row naming it. Only a See the person already held is kept,
+	 * so nothing is opened wider than before, and the actor, who may act on the person, holds it too (the grant
+	 * rules' "person above you"). Nothing is written when none is missing, so a second run changes nothing.
+	 */
+	private async keepSee(
+		actorUserId: string,
+		target: PersonAccess,
+		rolePermissions: readonly string[],
+		requestId: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		const extras = target.extras.map((extra) => extra.code);
+		const missing = extrasWithSee(
+			extras,
+			[...rolePermissions, ...extras],
+			PERMISSION_CODES,
+			PERMISSIONS_NOT_IN_USE,
+		).filter((code) => !extras.includes(code) && target.permissions.includes(code));
+		if (!missing.length) return;
+		const at = new Date().toISOString();
+		for (const code of missing)
+			await this.extras.give(
+				{
+					id: `xp_${randomUUID()}`,
+					userId: target.userId,
+					code,
+					givenByUserId: actorUserId,
+					givenAt: at,
+					takenAwayAt: null,
+					takenAwayByUserId: null,
+				},
+				context,
+			);
+		await this.users.bumpPermissionsVersion(target.userId, context);
+		const entry = this.entry(actorUserId, target.userId, 'admin.user.extra.give', null, requestId, [
+			{ field: 'extras', before: [...extras].sort(), after: [...extras, ...missing].sort() },
+		]);
+		await this.audit.append({ ...entry, metadata: { reason: 'see_kept_for_extras', sees: missing } }, context);
 	}
 
 	/**

@@ -3,7 +3,7 @@ title: Add a person and set what they may do
 description: Invite someone to the admin, choose their role, give an extra permission, set the locations they work at and can only look at, make or change a role, switch a person off, and read what anyone changed.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: add user invite person staff ID role extra permission needs care locations works here can only look reach works at every location home switch off send the invite again withdraw accept invitation password PIN add role copy as a new role level staff admin administrator audit trail what a person can do
 source_of_truth:
     - apps/admin/src/app/features/user
@@ -129,7 +129,9 @@ An extra permission is given to one person, on top of their role. It only adds; 
 3. In the pop-up, find the permission by typing in **Find a permission** or by opening its module. A permission the role already gives is ticked and greyed. One you do not hold yourself cannot be ticked. One marked **Needs care** moves money, deletes, or hands out authority: give it deliberately.
 4. Tick what is needed and press **Add extras**. On Edit User the extras are given at once.
 
-Each extra shows who gave it and when. The cross beside one takes it away at once.
+An extra comes with its module's **See**: a person given **Edit** on products without seeing products could not open the product list. When the person does not see that module yet, its See is ticked with the extra, greyed, marked **Comes with the extra**, and given with it.
+
+Each extra shows who gave it and when. The cross beside one takes it away at once. A See that another extra of the same module needs stays until that extra is taken away.
 
 ## Change a person later
 
@@ -179,27 +181,28 @@ A role that people hold cannot be deleted. Move them to another role first. The 
 
 ## What can go wrong
 
-| The screen says                                                                                      | What it means                                                                 | What to do                                                           |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| "You can give only the permissions you hold yourself."                                               | The role or extra carries a permission you lack.                              | Ask someone who holds it, or the Administrator.                      |
-| "You can't give a role above your own level."                                                        | A Staff-level person tried to give an Admin-level role.                       | Ask an Admin-level person who holds the role's permissions.          |
-| "Only an Administrator can give the Administrator role."                                             | As it says.                                                                   | Ask an Administrator.                                                |
-| "This person holds more than you do, so you can't change their access."                              | The person has a permission you lack.                                         | Ask the Administrator.                                               |
-| "This is the last Administrator. Make someone else an Administrator first."                          | The change would leave the system with no Administrator.                      | Give the Administrator role to another person first.                 |
-| "That permission is not in use yet, so it can't be given."                                           | Nothing in the software reads that permission.                                | Nothing; it gives no access.                                         |
-| "You can give only the locations you have yourself."                                                 | You tried to give a location you do not work at or cannot see.                | Ask a person who works there, or the Administrator.                  |
-| "Only an Administrator can give "Works at every location"."                                          | As it says.                                                                   | Ask an Administrator.                                                |
-| "Home must be one of the locations the person works at."                                             | **Home** is on a location marked **Can only look** or not ticked.             | Mark it **Works here**, or choose another Home.                      |
-| "Someone with that email already has an account."                                                    | The person is already a user, perhaps switched off.                           | Find them on **All Users** (status **Everyone**) and edit them.      |
-| "An invitation is already waiting for that email. Send it again or withdraw it from the Users list." | A live invitation exists.                                                     | Use **Send the invite again**.                                       |
-| "…the role, an extra or a location on it can't be given any more. Ask for a new invitation."         | The person who sent it was switched off or lost the right to give part of it. | Send a new invitation.                                               |
-| "That invitation link is not valid or has expired. Ask an administrator for a new one."              | The link is older than seven days, was used, or was replaced.                 | Use **Send the invite again**.                                       |
-| "Type the name in English letters, so the staff ID can be made from it."                             | The staff ID is made from English letters.                                    | Type the name in English letters.                                    |
-| "You can't switch off your own account."                                                             | As it says.                                                                   | Ask another person with the permission.                              |
-| "People still hold this role. Move them to another role first."                                      | A role in use cannot be deleted.                                              | Give its holders another role, then delete it.                       |
-| "A role with that name already exists. Choose another name."                                         | Role names are unique.                                                        | Choose another name.                                                 |
-| The **Access Denied** page                                                                           | The person opened a page their permissions do not cover.                      | Check **What they can do** for that person.                          |
-| A button is dimmed with a hover about the location                                                   | The person can only look at that record's location.                           | Mark the location **Works here** for them, if they should act there. |
+| The screen says                                                                                                                   | What it means                                                                 | What to do                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| "You can give only the permissions you hold yourself."                                                                            | The role or extra carries a permission you lack.                              | Ask someone who holds it, or the Administrator.                      |
+| "You can't give a role above your own level."                                                                                     | A Staff-level person tried to give an Admin-level role.                       | Ask an Admin-level person who holds the role's permissions.          |
+| "Only an Administrator can give the Administrator role."                                                                          | As it says.                                                                   | Ask an Administrator.                                                |
+| "This person holds more than you do, so you can't change their access."                                                           | The person has a permission you lack.                                         | Ask the Administrator.                                               |
+| "This is the last Administrator. Make someone else an Administrator first."                                                       | The change would leave the system with no Administrator.                      | Give the Administrator role to another person first.                 |
+| "That permission is not in use yet, so it can't be given."                                                                        | Nothing in the software reads that permission.                                | Nothing; it gives no access.                                         |
+| "You can give only the locations you have yourself."                                                                              | You tried to give a location you do not work at or cannot see.                | Ask a person who works there, or the Administrator.                  |
+| "Only an Administrator can give "Works at every location"."                                                                       | As it says.                                                                   | Ask an Administrator.                                                |
+| "Home must be one of the locations the person works at."                                                                          | **Home** is on a location marked **Can only look** or not ticked.             | Mark it **Works here**, or choose another Home.                      |
+| "Someone with that email already has an account."                                                                                 | The person is already a user, perhaps switched off.                           | Find them on **All Users** (status **Everyone**) and edit them.      |
+| "An invitation is already waiting for that email. Send it again or withdraw it from the Users list."                              | A live invitation exists.                                                     | Use **Send the invite again**.                                       |
+| "…the role, an extra or a location on it can't be given any more. Ask for a new invitation."                                      | The person who sent it was switched off or lost the right to give part of it. | Send a new invitation.                                               |
+| "This person holds another extra permission of the same module, which opens nothing without its “See”. Take that one away first." | You pressed the cross on a See that another of their extras needs.            | Take the other extra away first, or leave the See.                   |
+| "That invitation link is not valid or has expired. Ask an administrator for a new one."                                           | The link is older than seven days, was used, or was replaced.                 | Use **Send the invite again**.                                       |
+| "Type the name in English letters, so the staff ID can be made from it."                                                          | The staff ID is made from English letters.                                    | Type the name in English letters.                                    |
+| "You can't switch off your own account."                                                                                          | As it says.                                                                   | Ask another person with the permission.                              |
+| "People still hold this role. Move them to another role first."                                                                   | A role in use cannot be deleted.                                              | Give its holders another role, then delete it.                       |
+| "A role with that name already exists. Choose another name."                                                                      | Role names are unique.                                                        | Choose another name.                                                 |
+| The **Access Denied** page                                                                                                        | The person opened a page their permissions do not cover.                      | Check **What they can do** for that person.                          |
+| A button is dimmed with a hover about the location                                                                                | The person can only look at that record's location.                           | Mark the location **Works here** for them, if they should act there. |
 
 ## Behind this guide
 

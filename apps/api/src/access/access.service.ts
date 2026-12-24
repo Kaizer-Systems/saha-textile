@@ -63,6 +63,8 @@ const GRANT_WORDS: Readonly<Record<GrantRefusal | PlacesRefusal, string>> = {
 	system_role_closed: 'This role is built in and cannot be changed or deleted.',
 	person_above_you: 'This person holds more than you do, so you cannot change their access.',
 	last_administrator: 'This is the last Administrator. Make someone else an Administrator first.',
+	see_needed_by_extra:
+		'This person holds another extra permission of the same module, which opens nothing without its See. Take that one away first.',
 	location_unknown: 'One of the locations does not exist or is switched off.',
 	home_location_not_worked_at: 'Home must be one of the locations the person works at.',
 	place_marked_twice: 'A location can be "Works here" or "Can only look", not both.',

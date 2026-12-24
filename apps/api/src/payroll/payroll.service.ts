@@ -45,6 +45,8 @@ import {
 	bonusOn,
 	bonusWages,
 	broughtInMonths,
+	claimsForMonth,
+	claimsOn,
 	CODE_WAGE_HEADS,
 	codeWages,
 	commissionEarning,
@@ -100,6 +102,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { ClaimsService } from '../cash/claims.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { commissionLedgers } from '../commission/commission-ledgers';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
@@ -399,6 +402,12 @@ export class PayrollService {
 		/** GL-1: checks and logs a person's pay from before the books start when their record is saved. */
 		@Inject(OpeningPayService)
 		private readonly openingPay: Pick<OpeningPayService, 'check' | 'log'> | null = null,
+		/**
+		 * Staff expense claims approved to go with a salary: the run holds them beside the wages, its approval takes them,
+		 * its posting clears them and its payment pays them back. The app always wires it.
+		 */
+		@Inject(ClaimsService)
+		private readonly claims: Pick<ClaimsService, 'waitingForSalary' | 'takenByRun' | 'paidByRun'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -452,6 +461,8 @@ export class PayrollService {
 				throw refuse('payroll_pii_key_missing');
 			if (error instanceof Error && error.message === 'employee_changed')
 				throw new ConflictException(accountsRefusal('employee_changed'));
+			// A claim the run holds was paid back another way at this very moment: the draft is prepared again.
+			if (error instanceof Error && error.message === 'expense_claim_changed') throw prepareAgain([]);
 			// The unique key on the login refused the write: someone linked the login at the same moment.
 			if (error instanceof Error && error.message === 'employee_login_taken')
 				throw new ConflictException(accountsRefusal('employee_login_taken'));
@@ -990,6 +1001,8 @@ export class PayrollService {
 		const fyStart = `${financialYearOf(month).slice(0, 4)}-04`;
 		const allRuns = await this.runs.list();
 		const earlier = allRuns.filter((r) => r.month >= fyStart && r.month < month);
+		// Staff claims approved to be paid back with a salary, that no run has taken yet.
+		const claims = (await this.claims?.waitingForSalary()) ?? [];
 		// ST2: a person's State is their work location's; one not found keeps the State saved on the person.
 		const stateOf = new Map((await this.locations.list()).map((l) => [l.id, l.stateCode]));
 		const missing = new Set<string>();
@@ -1147,6 +1160,7 @@ export class PayrollService {
 				pay.advancePaise;
 			const settled = plan ? settleCommissionRun(plan, room) : null;
 			const part = partOfMonth(month, { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null });
+			const paidBack = claimsForMonth(e.id, month, claims, allRuns);
 			const onPayslip =
 				!!plan && !!settled && (plan.duePaise > 0 || plan.takeBacks.length > 0 || plan.onHold.length > 0);
 			const made: PayrollRow = {
@@ -1160,7 +1174,9 @@ export class PayrollService {
 				paidDays: a.paidDays,
 				...(part ? { employed: part } : {}),
 				...pay,
-				netPaise: pay.netPaise - lwf.employeePaise - (settled?.deductionPaise ?? 0),
+				netPaise:
+					pay.netPaise - lwf.employeePaise - (settled?.deductionPaise ?? 0) + claimsOn({ claims: paidBack }),
+				...(paidBack.length ? { claims: paidBack } : {}),
 				lwfEmployeePaise: lwf.employeePaise,
 				lwfEmployerPaise: lwf.employerPaise,
 				gratuityPaise:
@@ -1413,6 +1429,7 @@ export class PayrollService {
 				this.transactions.withTransaction(async (context) => {
 					await this.commission?.claim(run, context);
 					await this.claimAdvances(run, context);
+					await this.claims?.takenByRun(run, context);
 					// The sheet is saved over the version just compared: attendance put right at this very moment, which reads
 					// the run as still a draft, either lands first (and this approval is refused) or finds the sheet moved on.
 					await this.attendance.save(sheet, sheet.version, context).catch((error: unknown) => {
@@ -1529,6 +1546,13 @@ export class PayrollService {
 			// take-back recovered (from commission or from salary) goes back onto it; one a full and final settlement
 			// could not recover moves from it to the expense.
 			const clearing = this.commission ? await this.commission.clearing(run) : [];
+			// A claim paid back with the salary was expensed when it was approved: the run moves what is owed for it, at the
+			// place that owes it, into the salary to pay.
+			const owedFor = new Map<string, number>();
+			for (const claim of run.rows.flatMap((r) => r.claims ?? []))
+				owedFor.set(claim.locationId, (owedFor.get(claim.locationId) ?? 0) + claim.paise);
+			for (const [locationId, debitPaise] of owedFor)
+				lines.push({ ledger: { id: role('employee_payable') }, debitPaise, locationId });
 			if (clearing.length) {
 				const held = await commissionLedgers(this.ledger, by);
 				for (const shop of clearing) {
@@ -1634,6 +1658,7 @@ export class PayrollService {
 							context,
 						)),
 				});
+			await this.claims?.paidByRun(run, voucher.id, now.toISOString(), context);
 			return this.save(
 				{
 					...run,

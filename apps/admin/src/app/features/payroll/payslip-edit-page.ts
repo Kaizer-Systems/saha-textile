@@ -316,7 +316,7 @@ export class PayslipEditPage {
 	readonly blocking = computed(() => this.checks().some((c) => c.blocking));
 	readonly inWords = computed(() => rupeesInWords((this.lines()?.netPaise ?? 0) / 100));
 	readonly deductionsTotal = (l: NonNullable<ReturnType<PayslipEditPage['worked']>>) =>
-		l.grossPaise + l.reimbursementsPaise - l.netPaise;
+		l.grossPaise + l.reimbursementsPaise + l.claimsPaise - l.netPaise;
 
 	/** A line by the rules (a head or a deduction), for "By the rules". */
 	rule(key: Head | Deduction): number {

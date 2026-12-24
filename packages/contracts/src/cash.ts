@@ -631,6 +631,10 @@ export const ExpenseClaim = z.object({
 	payBoxId: Id.nullable(),
 	bankLedgerId: Id.nullable(),
 	payrollMonth: z.string().nullable(),
+	/** Salary: the employee whose pay it goes with, their login's when it was approved (kept as issued on purpose). */
+	employeeId: Id.nullable().optional(),
+	/** Salary: the payroll run that took it, on its approval. One run pays a claim back; none until then. */
+	payrollRunId: Id.nullable().optional(),
 	decidedAt: IsoDateTime.nullable(),
 	decidedBy: Id.nullable(),
 	rejectReason: z.string().max(300).nullable(),

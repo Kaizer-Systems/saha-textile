@@ -73,7 +73,8 @@ For each row of the locked attendance, in order:
 9. **A commission take-back** the month's commission did not cover, off the net, within what the deduction limit leaves.
 10. **Provisions**: the month's gratuity and, where the rules provide it monthly, bonus ([Statutory returns and tax](./statutory-returns-and-tax.md)).
 11. **The heads as paid**: each head for the days paid, adding up exactly to the part of the gross the heads earned.
-12. **The row's edits**, when the draft held any, applied to the fresh figures.
+12. **Staff claims** approved to be paid back with a salary, beside the wages (`claims` on the row): those no run has taken and no earlier month's draft holds ([Expense claims](../accounts/cash.md#expense-claims)).
+13. **The row's edits**, when the draft held any, applied to the fresh figures.
 
 The locked days are checked again against each person's joining and leaving day, since a leaving day is often entered after the lock.
 
@@ -101,7 +102,7 @@ Approve makes the same comparison itself and refuses with `payroll_prepare_again
 | Professional tax          | The State's slab for the gross, by the person's State set                                                                                                                                            |
 | TDS                       | The month's share of the year's tax, at most the gross                                                                                                                                               |
 | Advance recovery          | What was asked, at most what the deduction limit leaves after PF, ESI, professional tax and TDS, rounded down to the whole rupee                                                                     |
-| Net                       | Gross less PF, ESI, professional tax, TDS and the advance; then less the employee's welfare fund share and a commission take-back deducted from salary                                               |
+| Net                       | Gross less PF, ESI, professional tax, TDS and the advance; then less the employee's welfare fund share and a commission take-back deducted from salary; plus staff claims paid back                  |
 
 PF and ESI are taken only from a person whose **PF** or **ESI** tick is on, and never while the scheme's Feature switch is off. Arrears and extra-day pay are wages for the ESI contribution without taking anyone out of ESI.
 
@@ -209,7 +210,7 @@ A person refused keeps the refusal on their result and the others go on. A draft
 
 ### What Approve does
 
-In one transaction the run claims its Sales commission and becomes `approved` with who approved it and when. If two people approve at once, the run saved over its own version decides, and the loser's commission claims roll back with it.
+In one transaction the run claims its Sales commission, its advance recoveries and the staff claims it pays back, and becomes `approved` with who approved it and when. A claim is paid back by one run: it keeps the run's id (`payrollRunId`), and one paid back another way in the meantime refuses the approval (`payroll_prepare_again`). If two people approve at once, the run saved over its own version decides, and the loser's commission claims roll back with it.
 
 ### Undoing a posting
 
@@ -234,6 +235,7 @@ One journal, dated the month's last day, narration "Payroll for" and the month, 
 | Gratuity                              | The month's provision                                                                   |                                                                              |
 | Bonus                                 | The month's provision                                                                   |                                                                              |
 | Staff reimbursements                  | Reimbursements added on payslips                                                        |                                                                              |
+| Staff reimbursements payable          | Staff claims paid back, at the location of each claim                                   |                                                                              |
 | Salary payable                        |                                                                                         | The net pay                                                                  |
 | PF payable                            |                                                                                         | Both PF shares, the administration charges and EDLI                          |
 | ESI payable                           |                                                                                         | Both ESI shares                                                              |
@@ -299,7 +301,7 @@ The run page shows a **Sales commission** column, and **Sales commission taken b
 
 - **Earnings**: each head paid, then Arrears, Extra-day arrears, Extra day pay, Sales commission, and each earning added on the edit page under its own name. Together they are the gross, shown with the paid days of the month's days.
 - **Deductions**: Provident fund (with the wages it was worked on), ESI, Professional tax, Income tax (TDS), Labour welfare fund, Advance recovery (with which recovery of how many), Sales commission taken back, and each deduction added on the edit page.
-- **Reimbursements**, paid beside the pay.
+- **Reimbursements**, paid beside the pay: those added on the edit page, and each staff claim paid back, by its head and number.
 - **Net pay**, in figures and words, the bank and the account's last four digits, and the day paid.
 - **Rules used**: the first day of the pay rules and scheme rules the run used. A reprint always shows these.
 - Under **Sales commission**, a small line naming the sales it was earned on: each sale day, how many days after its sale each fell due, and what was taken back from the month's commission and why ("Sales of 2 Feb and 14 Mar (paid after 90 and 60 days), less ₹20.00 taken back for a return"). Up to three sale days are each named; more read as the first to the last. The line is read from the commission entries the row names; a paid entry's sale day and pay date never change, so a reprint reads the same.

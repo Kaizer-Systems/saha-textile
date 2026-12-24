@@ -13,6 +13,7 @@ import type {
 import {
 	advanceFromPay,
 	advanceSchedule,
+	claimsOn,
 	daysOnRoll,
 	hasLeft,
 	incomeTaxDeducted,
@@ -161,7 +162,8 @@ export class PayrollAdvancesService {
 									name: e.name,
 									paidDays: row.paidDays,
 									daysEmployed: days,
-									netPaise: row.netPaise,
+									// The pay itself: a claim paid back beside it was never paid over.
+									netPaise: row.netPaise - claimsOn(row),
 									grossPaise: row.grossPaise,
 									tdsPaise: incomeTaxDeducted(row),
 									recordedPaise: recorded.get(overpaymentId(run.month, e.id)) ?? null,

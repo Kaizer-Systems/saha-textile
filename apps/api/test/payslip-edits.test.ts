@@ -126,7 +126,7 @@ function service(runOver: Partial<PayrollRun> = {}) {
 			get: async (id: string) => PEOPLE.find((p) => p.id === id) ?? null,
 			save: async (e: Employee) => e,
 		} as never,
-		{ get: async () => ATTENDANCE } as never,
+		{ get: async () => ATTENDANCE, save: async (sheet: Attendance) => sheet } as never,
 		runs as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,

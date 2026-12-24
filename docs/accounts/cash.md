@@ -153,9 +153,11 @@ An expense claim is a staff member's own-pocket spend with its bill, numbered `E
 | On approval                            | The head Dr · Staff reimbursements payable Cr                |
 | From a petty cash box (its sheet open) | Staff reimbursements payable Dr · Box Cr: the claim is paid  |
 | By bank                                | Staff reimbursements payable Dr · Bank Cr: the claim is paid |
-| With the next salary                   | Approved for this month's payroll                            |
+| With the next salary                   | Taken by the next payroll to be approved, beside the wages   |
 
 A rejected claim keeps its reason.
+
+**With the next salary** needs the login to be an employee's (`claim_staff_has_no_employee`) who has not left (`claim_staff_has_left`). The claim stays **Approved, with salary** until a payroll run takes it: the next one to be approved, so a claim approved once the month's run is approved goes with the month after ([Payroll runs and payslips](../payroll/payroll-runs-and-payslips.md)). The run's posting clears Staff reimbursements payable at the claim's location, and the claim is **Paid back** when the run is paid. Until a run takes it, the claim's page can still pay it back from petty cash or by bank (**Pay back now**), for someone who leaves before the next payroll.
 
 ## The ledgers cash needs
 

@@ -851,6 +851,22 @@ export const PayrollRow = z.object({
 	checks: z.array(PayslipCheck).optional(),
 	otherDeductionsPaise: z.number().int().nonnegative().optional(),
 	reimbursementsPaise: z.number().int().nonnegative().optional(),
+	/**
+	 * Staff expense claims paid back with this salary, beside the wages: in the net, outside the gross. Read again from
+	 * the approved claims each time the draft is prepared; the run's approval takes them, and they are kept as taken.
+	 */
+	claims: z
+		.array(
+			z.object({
+				claimId: Id,
+				number: z.string(),
+				headName: z.string(),
+				/** The place whose books owe the claim: what the posting clears. */
+				locationId: Id,
+				paise: z.number().int().positive(),
+			}),
+		)
+		.optional(),
 	/** PS-D2: the payslip's number, given when the run is paid; a reprint carries the same one. */
 	payslipNo: z.string().optional(),
 	/** Sales commission (Salesman and commission brief, d3): an earning inside the gross, and any take-back deducted. */

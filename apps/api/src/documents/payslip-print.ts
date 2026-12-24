@@ -288,6 +288,12 @@ export function payslipData(input: PayslipInput): DocumentData {
 					},
 					// Reimbursements are paid beside the wages, after the gross.
 					...addedRows(['reimbursement'], (name) => `${name} (reimbursement, paid beside the wages)`),
+					...(row.claims ?? []).map((c) => ({
+						cells: {
+							head: `${c.headName} · ${c.number} (expense claim, paid beside the wages)`,
+							thisMonth: money(c.paise),
+						},
+					})),
 				],
 			},
 			deductions: {

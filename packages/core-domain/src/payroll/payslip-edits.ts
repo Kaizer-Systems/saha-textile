@@ -47,7 +47,7 @@ export const NO_EDITS: PayslipEdits = { heads: {}, added: [], deductions: {}, re
 /**
  * Payfix: what the run worked out beside the heads, which no edit types over and every edited payslip keeps: arrears of
  * a revision dated back (in the gross, their PF wages in the PF wages), pay for extra working days (in the gross, not
- * in the PF wages) and the labour welfare fund (off the net). As in the run, neither arrears nor extra-day pay takes
+ * in the PF wages), staff claims paid back (beside the wages) and the labour welfare fund (off the net). As in the run, neither arrears nor extra-day pay takes
  * anyone out of ESI.
  */
 export interface KeptLines {
@@ -57,6 +57,8 @@ export interface KeptLines {
 	lwfEmployeePaise: number;
 	/** The run's own PF wages (rounded as it rounds them, arrears' in them), kept while no head is typed over. */
 	pfWagesPaise?: number;
+	/** Staff expense claims paid back with this salary: beside the wages, in the net and in nothing else. */
+	claimsPaise?: number;
 	/**
 	 * Sales commission (Salesman and commission brief, d3), which no edit types over: the month's earning inside the
 	 * gross, counted for PF, ESI and professional tax as the run counts it (the payroll rules' dated flags), and a
@@ -122,6 +124,11 @@ export function incomeTaxDeducted(row: {
 	return row.tdsPaise + taxAdjustmentPaise(row);
 }
 
+/** The staff claims a payslip pays back beside the wages. */
+export function claimsOn(row: { claims?: readonly { paise: number }[] }): number {
+	return (row.claims ?? []).reduce((sum, claim) => sum + claim.paise, 0);
+}
+
 export const NO_KEPT_LINES: KeptLines = {
 	arrearsPaise: 0,
 	arrearsPfWagesPaise: 0,
@@ -140,6 +147,7 @@ export function keptLinesOf(
 		arrearsExtraPaise?: number;
 		extraDayPaise?: number;
 		lwfEmployeePaise?: number;
+		claims?: readonly { paise: number }[];
 		commission?: { earnedPaise: number; deductionPaise: number; counts: CommissionEarningCounts };
 	},
 	pfWagesPaise: number | undefined,
@@ -158,6 +166,7 @@ export function keptLinesOf(
 		arrearsPfWagesPaise: row.arrearsPfWagesPaise ?? 0,
 		extraDayPaise: row.extraDayPaise ?? 0,
 		lwfEmployeePaise: row.lwfEmployeePaise ?? 0,
+		claimsPaise: claimsOn(row),
 		...(pfWagesPaise === undefined ? {} : { pfWagesPaise }),
 	};
 }
@@ -184,6 +193,8 @@ export interface PayslipLines {
 	/** Added deductions (after or before tax, tax adjustments), and reimbursements paid beside the wages. */
 	otherDeductionsPaise: number;
 	reimbursementsPaise: number;
+	/** Staff claims the run pays back, beside the wages as well. */
+	claimsPaise: number;
 	/** The gross professional tax is worked on: the gross, less the Sales commission when the rules leave it out. */
 	ptGrossPaise: number;
 	netPaise: number;
@@ -257,6 +268,7 @@ export function payslipFromLines(input: {
 	const esiDue = ruled.esi > 0;
 	const otherDeductionsPaise = added(['after_tax', 'before_tax', 'tax_adjustment']);
 	const reimbursementsPaise = added(['reimbursement']);
+	const claimsPaise = kept.claimsPaise ?? 0;
 	const deductions =
 		take('pf') +
 		take('esi') +
@@ -282,8 +294,9 @@ export function payslipFromLines(input: {
 		advancePaise: take('advance'),
 		otherDeductionsPaise,
 		reimbursementsPaise,
+		claimsPaise,
 		ptGrossPaise,
-		netPaise: grossPaise - deductions + reimbursementsPaise,
+		netPaise: grossPaise - deductions + reimbursementsPaise + claimsPaise,
 	};
 }
 
@@ -317,9 +330,11 @@ export function payslipChecks(input: {
 }): PayslipCheck[] {
 	const { edited, byRules, edits } = input;
 	const out: PayslipCheck[] = [];
-	if (edited.netPaise < 0) out.push({ code: 'net_below_zero', blocking: true });
+	// A claim paid back is the person's own money: it never makes up for pay taken below nothing.
+	const pay = edited.netPaise - edited.claimsPaise;
+	if (pay < 0) out.push({ code: 'net_below_zero', blocking: true });
 	const wages = edited.grossPaise;
-	const deducted = edited.grossPaise + edited.reimbursementsPaise - edited.netPaise;
+	const deducted = edited.grossPaise + edited.reimbursementsPaise - pay;
 	if (wages > 0 && deducted * 2 > wages) out.push({ code: 'deductions_over_half', blocking: true });
 	// PF or ESI typed below what the law asks on the pay as edited is refused.
 	if (edited.pfEmployeePaise < edited.lawPfPaise) out.push({ code: 'pf_below_law', blocking: true, line: 'pf' });

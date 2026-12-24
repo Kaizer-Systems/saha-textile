@@ -724,8 +724,8 @@ export class MongoCashRepository implements CashRepository {
 		return { items: docs.map(claimOf), total, counts };
 	}
 
-	async claimsForPayroll(month: string): Promise<ExpenseClaim[]> {
-		const docs = await ExpenseClaimModel.find({ status: 'approved', payBack: 'salary', payrollMonth: month })
+	async claimsForPayroll(): Promise<ExpenseClaim[]> {
+		const docs = await ExpenseClaimModel.find({ status: 'approved', payBack: 'salary', payrollRunId: null })
 			.sort({ spentOn: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();

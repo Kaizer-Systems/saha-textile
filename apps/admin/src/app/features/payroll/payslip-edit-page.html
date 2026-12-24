@@ -391,6 +391,17 @@
 								{{ money(deductionsTotal(r)) }} → {{ money(deductionsTotal(l)) }}
 							</td>
 						</tr>
+						@if (l.claimsPaise) {
+						<tr>
+							<td>{{ 'pe_claims' | transloco }}</td>
+							<td
+								class="text-end text-nowrap"
+								id="pe_claims"
+							>
+								{{ money(l.claimsPaise) }}
+							</td>
+						</tr>
+						}
 						<tr>
 							<td><b>{{ 'pe_net' | transloco }}</b></td>
 							<td

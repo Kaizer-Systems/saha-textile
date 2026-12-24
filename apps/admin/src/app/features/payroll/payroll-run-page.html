@@ -264,7 +264,13 @@
 									</td>
 									}
 									<td class="text-end text-nowrap">{{ money(row.advancePaise) }}</td>
-									<td class="fw-semibold text-end text-nowrap">{{ money(row.netPaise) }}</td>
+									<td class="fw-semibold text-end text-nowrap">
+										{{ money(row.netPaise) }} @if (claimsOn(row); as paid) {
+										<small class="d-block fw-normal text-muted">
+											{{ 'payroll_net_with_claims' | transloco: { amount: money(paid) } }}
+										</small>
+										}
+									</td>
 									<!-- Brief 26 PE1: an edited payslip and its checks, and the way to edit it on a draft. -->
 									<td class="text-nowrap">
 										@if (row.edits) {

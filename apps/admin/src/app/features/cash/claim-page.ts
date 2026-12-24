@@ -22,7 +22,8 @@ import type { ClaimPayBack } from '@saha-textile/contracts';
 /**
  * O12: one expense claim, its head, amount, what for and bill; a manager approves it with how it is paid back (from a
  * petty cash box, with the next salary, or by bank) or rejects it with why. The card on the right says what approval
- * does to the books and to payroll.
+ * does to the books and to payroll. One approved to go with a salary can still be paid back from petty cash or by bank
+ * until a payroll takes it.
  */
 @Component({
 	selector: 'app-cash-claim-page',
@@ -39,7 +40,9 @@ export class CashClaimPage {
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') as string)), {
 		initialValue: '',
 	});
-	readonly ways: ClaimPayBack[] = ['petty', 'salary', 'bank'];
+	readonly ways = computed<ClaimPayBack[]>(() =>
+		this.waitsForPay() ? ['petty', 'bank'] : ['petty', 'salary', 'bank'],
+	);
 	readonly pill = CLAIM_PILL;
 	readonly inr = (paise: number) => rupees(paise);
 	readonly payBack = signal<ClaimPayBack>('salary');
@@ -62,20 +65,25 @@ export class CashClaimPage {
 	readonly boxes = computed(() =>
 		(this.choices.data()?.boxes ?? []).filter((b) => b.locationId === this.claim.data()?.locationId),
 	);
-	readonly canDecide = computed(() => {
+	/** Approved to go with a salary that no payroll has taken yet. */
+	readonly waitsForPay = computed(() => {
+		const claim = this.claim.data();
+		return claim?.status === 'approved' && claim.payBack === 'salary' && !claim.payrollRunId;
+	});
+	/** A manager's step, never on one's own claim. */
+	private readonly mayDecide = computed(() => {
 		const claim = this.claim.data();
 		const choices = this.choices.data();
-		return (
-			!!claim &&
-			!!choices?.manager &&
-			claim.status === 'waiting' &&
-			(claim.staffUserId !== choices.userId || choices.superAdmin)
-		);
+		return !!claim && !!choices?.manager && (claim.staffUserId !== choices.userId || choices.superAdmin);
 	});
+	readonly canDecide = computed(() => this.mayDecide() && this.claim.data()?.status === 'waiting');
+	readonly canPayNow = computed(() => this.mayDecide() && this.waitsForPay());
+	/** How it is, or was, paid back: what the card on the right explains. */
+	readonly how = computed<ClaimPayBack>(() => this.claim.data()?.payBack ?? this.payBack());
 	readonly ready = computed(() => {
 		if (this.payBack() === 'petty') return !!this.boxId();
 		if (this.payBack() === 'bank') return !!this.bankId();
-		return true;
+		return !this.waitsForPay();
 	});
 
 	async approve(): Promise<void> {

@@ -248,8 +248,10 @@ export class MemoryCash implements CashRepository {
 			},
 		};
 	}
-	async claimsForPayroll(month: string) {
-		return [...this.claimMap.values()].filter((c) => c.payrollMonth === month);
+	async claimsForPayroll() {
+		return [...this.claimMap.values()].filter(
+			(c) => c.status === 'approved' && c.payBack === 'salary' && !c.payrollRunId,
+		);
 	}
 }
 

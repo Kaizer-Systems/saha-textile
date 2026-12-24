@@ -20,7 +20,7 @@ import { ClaimsService } from '../src/cash/claims.service';
 import { PettyService } from '../src/cash/petty.service';
 import { StaffOwed } from '../src/cash/staff-owed';
 import { AT, MemoryCash, MemoryLedger, cashChart } from './cash-memory';
-import { memoryStores, person } from './payroll-desk';
+import { HEAD, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
 
 /** Cash (accounts brief O1–O14) through its services, with the books and storage in memory. */
 
@@ -111,6 +111,7 @@ function setup(
 		moves?: boolean;
 		law?: readonly TaxRuleEntry[];
 		reverseCharge?: readonly TaxRuleEntry[];
+		staff?: ReturnType<typeof memoryStores>;
 	} = {},
 ) {
 	const repo = new MemoryCash();
@@ -134,15 +135,18 @@ function setup(
 	const tx = { withTransaction: <T>(work: (context: never) => Promise<T>) => work({} as never) };
 	const books = { balanceBefore: async (id: string) => ledger.balance(id) };
 	// On the payroll: Rahul, already repaying ₹300 a month of ₹1,000; Priya, owing nothing; Meera, who has left.
-	const staff = memoryStores(
-		[
-			person('emp_rahul', { userId: 'adm_rahul', advanceDueINR: 1_000, advancePerMonthINR: 300 }),
-			person('emp_priya', { userId: 'adm_priya' }),
-			person('emp_meera', { userId: 'adm_meera', leftOn: '2026-11-20' }),
-		],
-		[],
-	);
+	const staff =
+		options.staff ??
+		memoryStores(
+			[
+				person('emp_rahul', { userId: 'adm_rahul', advanceDueINR: 1_000, advancePerMonthINR: 300 }),
+				person('emp_priya', { userId: 'adm_priya' }),
+				person('emp_meera', { userId: 'adm_meera', leftOn: '2026-11-20' }),
+			],
+			[],
+		);
 	const advances: PayrollAdvance[] = [];
+	const staffOwed = new StaffOwed(staff.employees, { insert: async (advance) => void advances.push(advance) });
 	const cash = new CashService(
 		repo,
 		tx as never,
@@ -156,7 +160,7 @@ function setup(
 		options.moves === false ? undefined : (moveStore as never),
 		null,
 		new CashReceiptLimit(repo, { limitOn: async () => 200_000 }),
-		new StaffOwed(staff.employees, { insert: async (advance) => void advances.push(advance) }),
+		staffOwed,
 	);
 	cash.onModuleInit();
 	const moves = new CashMovesService(
@@ -232,6 +236,7 @@ function setup(
 		numbers as never,
 		log as never,
 		register as never,
+		staffOwed,
 	);
 	return { repo, ledger, logged, cash, petty, claims, moves, moveStore, staff, advances };
 }
@@ -1729,6 +1734,119 @@ describe('expense claims (O12)', () => {
 		);
 		expect(rejected).toMatchObject({ status: 'rejected', rejectReason: 'No bill' });
 		expect(s.logged.at(-1)?.[1]).toBe('cash.claim.reject');
+	});
+
+	describe('paid back with a salary', () => {
+		const NOVEMBER = '2026-11';
+		const DECEMBER = '2026-12';
+		const priya = person('emp_priya', { userId: 'adm_priya' });
+		const withPayroll = async () => {
+			const staff = memoryStores([priya], [sheetOf(NOVEMBER, [priya]), sheetOf(DECEMBER, [priya])]);
+			const s = setup({ staff });
+			await withBoxes(s);
+			const books = countedBooks([
+				{ id: 'led_emp', groupId: 'g_prov', name: 'Staff reimbursements', roles: ['employee_payable'] },
+			]);
+			const more = [null, null, null, null, null, null, s.claims];
+			const payroll = payrollDesk({ stores: staff, books, more });
+			const row = async (month: string) => (await staff.runs.get(month))?.rows[0];
+			const approved = async () => {
+				const made = await s.claims.create(claim(), cashier, DAY);
+				return s.claims.decide(made.id, decide({ payBack: 'salary' }), manager, DAY);
+			};
+			return { s, staff, books, payroll, row, approved };
+		};
+
+		it('is on one payslip beside the wages, cleared by its posting and paid back with it', async () => {
+			const { s, books, payroll, row, approved } = await withPayroll();
+			await payroll.prepare(NOVEMBER, LATER);
+			const plain = await row(NOVEMBER);
+			const one = await approved();
+			expect(one).toMatchObject({ employeeId: 'emp_priya', payrollMonth: NOVEMBER, status: 'approved' });
+			await payroll.prepare(NOVEMBER, LATER);
+			const held = await row(NOVEMBER);
+			expect(held?.claims).toEqual([
+				{ claimId: one.id, number: one.number, headName: one.headName, locationId: 'loc_gar', paise: 45_000 },
+			]);
+			// Not wages: the gross, the tax and every deduction are as they were; only the net carries it.
+			expect({ ...held, claims: undefined, netPaise: (held?.netPaise ?? 0) - 45_000 }).toEqual({
+				...plain,
+				claims: undefined,
+			});
+			// The next month's draft leaves out what this one holds.
+			await payroll.prepare(DECEMBER, LATER);
+			expect((await row(DECEMBER))?.claims).toBeUndefined();
+
+			await step(payroll, NOVEMBER, 'approved');
+			expect(await s.repo.claim(one.id)).toMatchObject({ status: 'approved', payrollMonth: NOVEMBER });
+			// Taken by the run: no other way of paying it back is left.
+			await expect(
+				s.claims.decide(
+					one.id,
+					decide({ payBack: 'bank', bankLedgerId: 'led_hdfc', version: 2 }),
+					manager,
+					DAY,
+				),
+			).rejects.toMatchObject({ response: { message: 'expense_claim_decided' } });
+			await step(payroll, NOVEMBER, 'posted');
+			expect(books.balance('led_emp')).toBe(45_000);
+			const posted = books.entries.get(`payroll:${NOVEMBER}`);
+			const total = (side: 'debitPaise' | 'creditPaise') =>
+				(posted?.lines ?? []).reduce((sum, line) => sum + (line[side] ?? 0), 0);
+			expect(total('debitPaise')).toBe(total('creditPaise'));
+
+			// Undone and posted again it is still the same run's, and still cleared once.
+			const version = (await payroll.getRun(NOVEMBER))?.version ?? 0;
+			await payroll.undoPosting(NOVEMBER, { reason: 'wrong day', version }, HEAD, LATER);
+			expect(books.balance('led_emp')).toBe(0);
+			await step(payroll, NOVEMBER, 'posted');
+			expect(books.balance('led_emp')).toBe(45_000);
+			const paid = await step(payroll, NOVEMBER, 'paid');
+			expect(await s.repo.claim(one.id)).toMatchObject({ status: 'paid', paymentVoucherId: paid.payVoucherId });
+			expect(books.balance('led_salary_payable')).toBe(0);
+		});
+
+		it('goes with the next month once this month is approved, and never with a draft made before it', async () => {
+			const { payroll, row, approved } = await withPayroll();
+			await payroll.prepare(NOVEMBER, LATER);
+			await step(payroll, NOVEMBER, 'approved');
+			await payroll.prepare(DECEMBER, LATER);
+			const one = await approved();
+			await expect(step(payroll, DECEMBER, 'approved')).rejects.toMatchObject({
+				response: { message: 'payroll_prepare_again' },
+			});
+			await payroll.prepare(DECEMBER, LATER);
+			expect((await row(DECEMBER))?.claims?.map((c) => c.claimId)).toEqual([one.id]);
+			await step(payroll, DECEMBER, 'approved');
+		});
+
+		it('paid back another way while a draft holds it: paid once, and the draft is prepared again', async () => {
+			const { s, payroll, row, approved } = await withPayroll();
+			const one = await approved();
+			await payroll.prepare(NOVEMBER, LATER);
+			const bank = decide({ payBack: 'bank', bankLedgerId: 'led_hdfc', version: one.version });
+			const paid = await s.claims.decide(one.id, bank, manager, DAY);
+			expect(paid).toMatchObject({ status: 'paid', payBack: 'bank', payrollMonth: null, employeeId: null });
+			await expect(s.claims.decide(one.id, bank, manager, DAY)).rejects.toMatchObject({
+				response: { message: 'expense_claim_decided' },
+			});
+			await expect(step(payroll, NOVEMBER, 'approved')).rejects.toMatchObject({
+				response: { message: 'payroll_prepare_again' },
+			});
+			await payroll.prepare(NOVEMBER, LATER);
+			expect((await row(NOVEMBER))?.claims).toBeUndefined();
+		});
+
+		it('is refused for a login that is no employee’s, and for someone who has left', async () => {
+			const s = setup();
+			await withBoxes(s);
+			const refused = async (staffUserId: string) => {
+				const made = await s.claims.create(claim({ staffUserId }), manager, DAY);
+				return s.claims.decide(made.id, decide({ payBack: 'salary' }), owner, DAY).catch((e) => e.message);
+			};
+			expect(await refused('adm_far')).toBe('claim_staff_has_no_employee');
+			expect(await refused('adm_meera')).toBe('claim_staff_has_left');
+		});
 	});
 
 	it('says so when someone decided first, passes other failures on, and lists claims where the person works', async () => {

@@ -140,6 +140,6 @@ export interface CashRepository {
 		page: number;
 		pageSize: number;
 	}): Promise<CashPage<ExpenseClaim, 'all' | ExpenseClaimStatus>>;
-	/** Approved claims to be paid with a month's salary (payroll picks them up). */
-	claimsForPayroll(month: string): Promise<ExpenseClaim[]>;
+	/** Approved claims to be paid back with a salary that no payroll run has taken yet, the oldest spend first. */
+	claimsForPayroll(): Promise<ExpenseClaim[]>;
 }

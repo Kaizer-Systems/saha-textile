@@ -7,6 +7,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { claimsOn } from '@saha-textile/core-domain';
+
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
@@ -108,6 +110,8 @@ export class PayrollRunPage {
 	readonly steps = PAYROLL_STEPS;
 	readonly icon = payrollStepIcon;
 	readonly money = rupees;
+	/** The staff claims a payslip pays back beside the wages, inside its net. */
+	readonly claimsOn = claimsOn;
 	private readonly route = inject(ActivatedRoute);
 	/**
 	 * The run's month: the one a link names (payfix, T A bug 4: back from a payslip's edit page, the run being

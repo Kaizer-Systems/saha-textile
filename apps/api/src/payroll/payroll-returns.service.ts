@@ -323,7 +323,11 @@ export class PayrollReturnsService {
 			})),
 			otherEarnings,
 			otherDeductions,
-			reimbursements: addedOf(['reimbursement']),
+			reimbursements: [
+				...addedOf(['reimbursement']),
+				// Staff claims paid back with this salary, by number, beside the wages.
+				...(row.claims ?? []).map((c) => ({ name: `${c.headName} · ${c.number}`, paise: c.paise })),
+			],
 			grossPaise: row.grossPaise,
 			deductions,
 			totalDeductionsPaise: total,

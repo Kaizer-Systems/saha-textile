@@ -58,7 +58,14 @@ export const PettyExpenseModel = reuse('PettyExpense', PettyExpenseSchema);
 
 /** Staff expense claims: EC numbers unique. */
 const ExpenseClaimSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, number: { type: String, required: true } },
+	{
+		_id: { type: String, required: true },
+		number: { type: String, required: true },
+		status: String,
+		payBack: String,
+		/** The payroll run that took a claim paid back with a salary; missing until one does. */
+		payrollRunId: String,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.ExpenseClaim },
 );
 ExpenseClaimSchema.index({ number: 1 }, { unique: true });

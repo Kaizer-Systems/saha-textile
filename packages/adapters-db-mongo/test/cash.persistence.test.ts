@@ -354,7 +354,10 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 			chip: 'approved',
 		});
 		expect(meera.items.map((c) => c.id)).toEqual(['000018']);
-		expect((await repo.claimsForPayroll('2026-11')).map((c) => c.id)).toEqual(['000018']);
-		expect(await repo.claimsForPayroll('2026-12')).toEqual([]);
+		// Waiting for a salary until a payroll run takes it.
+		const waiting = await repo.claimsForPayroll();
+		expect(waiting.map((c) => c.id)).toEqual(['000018']);
+		await repo.saveClaim({ ...waiting[0]!, payrollRunId: 'payroll_2026-11' }, 0);
+		expect(await repo.claimsForPayroll()).toEqual([]);
 	});
 });

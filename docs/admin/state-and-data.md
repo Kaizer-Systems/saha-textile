@@ -4,7 +4,7 @@ wide: true
 description: State ownership, data sources, interceptors and runtime configuration in the admin application.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/app.config.ts
     - apps/admin/src/app/core/config/runtime-config.ts
@@ -119,6 +119,8 @@ The admin application loads `public/config.json` at startup, through `provideApp
 - The idle lock's keep-alive refresh uses the same cross-tab lock as the interceptor's 401 rotation (`core/auth/session-refresh-lock.ts`), so two tabs never rotate one token at once.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.
 - The client build interceptor (`client-build.interceptor.ts`) adds `x-client-build` (the admin's build, with `-app` for the installed app) to requests that change something, the loader interceptor drives `LoaderStore` (except for requests marked `NO_PAGE_COVER`: the Inbox, Stock and the order globe), and the global error handler turns failed calls into the admin's error messages. Messages show in the admin's one toast, set up in `app.config.ts`; see [Forms, tables, and CRUD](./forms-tables-and-crud).
+- The marks a request carries for the interceptors (`QUIET_ERRORS`, for a call whose page explains its own failure, and `CSRF_REPLAY`) live in `core/interceptors/request-flags.ts`. That file imports nothing of the application, so a gateway can set a mark while its own file loads.
+- `ErrorService` turns a refusal into words in the reader's language. It looks first for a code that has one set of words on every screen (`codedRefusalKey`: a location the person can only look at, a price they may not change, a live product that could not be sold or invoiced), then for the cash, counter and supplier-bill codes, then for the words of the books.
 
 ## Security rules
 

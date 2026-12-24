@@ -4,7 +4,7 @@ wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/shipping-rules.ts
     - packages/core-domain/src/shipping
@@ -41,7 +41,7 @@ The blocks around a rule set's own fields and results (a condition, an AND or OR
 
 ## Which rule set prices a line
 
-The delivery address decides the zone: in the home country it is domestic, anywhere else international. The currency never changes the zone.
+The delivery address decides the zone: in the home country it is domestic, anywhere else international. The currency never changes the zone. The same home country, a shipping setting, decides elsewhere whether an address is abroad: core `countryAbroad` for returns and invoice addresses, and `placeOfSupplyCode` for the GST place of supply. An address with no country counts as being at home.
 
 Each line then goes, in this order, to:
 

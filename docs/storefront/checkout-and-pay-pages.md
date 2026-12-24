@@ -140,7 +140,7 @@ The page keeps the shopper's choices in signals and nothing about prices.
 3. The quote answers everything the page draws: the lines, shipping with its reason, coupons applied and refused, the totals, `wallet`, `giftCards`, `notes`, `currencyPicker`, `showAddressInIndia` and `payBlocked`.
 4. A second query reads the bag (`GET /cart/current`) for each line's picture, MRP and shortest cut. What is wrong with a line is the quote's own (`problem`, `available`), so the marks and Pay never disagree. A third reads the shop's currencies (`GET /currency`) for the currency choices.
 
-A failed quote shows "We couldn't work out the total just now. Please try again." A refused one says what to change (`quoteProblem()`): a saved address that needs a correction or was removed, a typed address the server can't use, or a currency no longer sold.
+A failed quote shows "We couldn't work out the total just now. Please try again." A refused one says what to change (`quoteProblem()`): a saved address that needs a correction or was removed, a typed address the server can't use, or a currency that is not on sale.
 
 ## What Pay does
 
@@ -215,7 +215,7 @@ The page (`features/shop/pay/pay-page.ts`) reads `GET /storefront/pay/:token` an
 | Not found | "This payment link doesn't exist. Please check the link, or ask us for a new one."                                                                                                                         |
 
 - **The price holds until the link ends.** A link in a currency other than rupees keeps the rate it was sent at and names the hours its price holds: "this link works for … hours, until … India time, and the price stays as shown until then." A rupee link names its end only.
-- **The link ends with its order.** When the order is cancelled, or no longer owes the amount, the page shows the expired or the paid state from that moment, also for a link the gateway itself cannot stop. Money that still comes through the gateway's own email is given back or kept for staff to check ([Orders list and order page](../admin/orders-list-and-order-page.md#a-payment-request)).
+- **The link ends with its order.** When the order is cancelled, or owes less than the amount, the page shows the expired or the paid state from that moment, also for a link the gateway itself cannot stop. Money that still comes through the gateway's own email is given back or kept for staff to check ([Orders list and order page](../admin/orders-list-and-order-page.md#a-payment-request)).
 - **Pay goes to the gateway only when pressed.** Opening the page starts nothing; **Pay** forwards to the gateway's own request (`payUrl`).
 - **The wallet.** **Use my wallet balance** is ticked when the customer's wallet can pay (`GET /storefront/pay/:token/wallet`). With it ticked, **Pay** posts what the screen showed (`POST /storefront/pay/:token/wallet`); the API takes the wallet's share and answers with the gateway's request for the rest, or with the payment done when the wallet covers it all ("Your wallet covers this payment, so there is nothing more to pay.").
 - **Pressed twice.** A link is paid by the wallet once. Pay pressed again for the same link, in a second tab or by a request sent again, gives the first press's answer: the payment done, or the same request for the rest. Two presses at the same moment go one after the other. When the wallet can't pay after all, or the gateway's answer never comes, its request for the rest is stopped at the gateway and the link stays as it was.

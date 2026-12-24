@@ -111,7 +111,7 @@ An order with money on it, or on its way, is never cancelled as unpaid. The swee
 | Only what the shopper's own wallet or gift card balance paid                                      | Cancelled; the share goes back to its balance in the same step                                                                                                                                      |
 | Nothing, or a payment that bounced, failed or was given back in full                              | Cancelled                                                                                                                                                                                           |
 
-The payment status sits beside it (`OrderPaymentStatus`): `unpaid`, `request_sent`, `pending_at_bank`, `paid`, `part_paid`, `paid_ahead`, `due_on_delivery`, `on_account`, `refunded` and `part_refunded`. It is worked out again from every payment after each change.
+The payment status sits beside it (`OrderPaymentStatus`): `unpaid`, `request_sent`, `pending_at_bank`, `paid`, `part_paid`, `paid_ahead`, `due_on_delivery`, `on_account`, `refunded` and `part_refunded`. It is worked out again from every payment after each change. An order whose money went back and is owed again, because a debit note undid its credit note or the bank took the payment in a lost dispute, reads as not paid, part paid or on account, never as refunded.
 
 ### Payment attempt
 
@@ -247,6 +247,10 @@ case (`paymentDisputes`). The record's fields, routes and permissions are in
   gateways in disputes, Cr the PayPal ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the
   fee to Gateway charges, its GST to input IGST only with PayPal's tax invoice. Money from the order that went to the
   customer's wallet is held meanwhile and can't be spent.
+- **The order waits.** While the case is a draft or open, nothing of its order is checked on a stock-out note, invoiced, packed
+  or sent, whichever gateway took the payment. Won ends that; lost keeps it until the order is paid again, or the amount is
+  paid back or written off. Staff can let the order go on with a reason (`POST /admin/disputes/:id/let-go`,
+  `accounts.post`).
 - **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.
 - **Closing (stage 3, `POST /admin/disputes/:id/close`).** Won: what PayPal gives back comes out of the hold, any gap
   goes to Exchange gain or loss, a refunded fee is reversed, and the wallet hold is let go. Lost: the hold becomes the

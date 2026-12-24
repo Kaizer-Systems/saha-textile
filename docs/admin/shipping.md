@@ -4,7 +4,7 @@ wide: true
 description: Shipping Overview, Rule sets and the rule builder, Where rules apply, Couriers, and Orders sent abroad — how staff set up how shipping is charged.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/features/shipping
     - apps/admin/src/app/core/shipping
@@ -24,7 +24,7 @@ Shipping is set up under five pages in the Shipping menu. How the engine prices 
 
 Shows how each zone is priced: domestic (delivery inside the home country) and international. It also holds the shop-wide settings:
 
-- the home country;
+- the home country, which also decides whether a parcel counts as delivered abroad for a return, and the place of supply for GST;
 - what happens when one cart's lines fall under different rule sets (add their charges up, or take only the highest);
 - the shop-wide default charges, used when neither a product nor any of its categories sets one.
 
@@ -74,7 +74,7 @@ Standard export is the only path that turns export on (`exportOn` in `core-domai
 
 The category form has a **Shipping** section with three fields: the domestic charge per unit, the international first-unit charge and the international charge for each further unit. It also sets a default weight and box. An empty field follows the parent category, then the shop-wide default; a top-level category's empty fields say they follow the shop default. The **Shipping rules** row shows the category's own exception per zone, or "Same as site-wide · Add an exception". Under it, "Used by N products: X inherit these values, Y set their own" counts the products whose main category is this one or one beneath it (`GET /admin/shipping/category-usage/:id`).
 
-The product form's **Shipping & tax** tab shows each charge with a "use the category's value" switch and the value it follows: the nearest category that sets one (named), else the shop default. Turning a switch off sets the product's own amount, starting from that value. The **Free shipping** switch ships the product free in both zones, whatever the rule sets say. **Weight and box** shows the weight (the same field as the Inventory tab) and the box on one row with the volumetric and chargeable weight beside it. **Shipping rules** names the exception that decides each zone for the product (its own, its main category's, or a parent's), or says it follows its main category. Rule sets read these values through "the product's own charge".
+The product form's **Shipping & tax** tab shows each charge with a "use the category's value" switch and the value it follows: the nearest category that sets one (named), else the shop default. Turning a switch off sets the product's own amount, starting from that value. The product and category forms read the shipping set-up only for someone who holds `shipping.index`; anyone else edits the form without the followed values. The **Free shipping** switch ships the product free in both zones, whatever the rule sets say. **Weight and box** shows the weight (the same field as the Inventory tab) and the box on one row with the volumetric and chargeable weight beside it. **Shipping rules** names the exception that decides each zone for the product (its own, its main category's, or a parent's), or says it follows its main category. Rule sets read these values through "the product's own charge".
 
 ## Refusals
 

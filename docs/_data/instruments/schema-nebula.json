@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-23",
+	"lastVerified": "2026-12-24",
 	"route": "/database/schema-nebula",
 	"title": "Schema Nebula",
 	"summary": "A map of existing and planned MongoDB collections, with one star per collection.",
@@ -19,6 +19,7 @@
 		"packages/adapters-db-mongo/test/rbac-persistence.test.ts",
 		"packages/contracts/src/marketing-consent.ts",
 		"packages/contracts/src/notification.ts",
+		"packages/contracts/src/promotional-sms-hours.ts",
 		"packages/contracts/src/stock-alert.ts"
 	],
 	"sourceAliases": {
@@ -30,14 +31,15 @@
 		"knowledgeBase": "docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx",
 		"notifications": "packages/contracts/src/notification.ts",
 		"stockAlerts": "packages/contracts/src/stock-alert.ts",
-		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
+		"marketingConsent": "packages/contracts/src/marketing-consent.ts",
+		"smsHours": "packages/contracts/src/promotional-sms-hours.ts"
 	},
 	"inventory": {
-		"nodeCount": 229,
-		"existingModelCount": 212,
+		"nodeCount": 232,
+		"existingModelCount": 215,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
-		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
+		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
 	},
 	"clusters": [
 		{
@@ -1291,7 +1293,7 @@
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
 			"purpose": "Every country with its IANA time zones, loaded at start-up from the tz data Node's ICU ships and reloaded when its version changes; a country the tz data has no zone for has a row added by hand, which no reload overwrites. The offer SMS window reads it.",
-			"source": "SmsSendWindow (owner, 24 Dec 2026)",
+			"source": "smsHours CountryTimeZones",
 			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
 			"references": []
 		},
@@ -1303,8 +1305,8 @@
 			"targetAction": "refactor",
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
-			"purpose": "Each country's public holidays, one row per country and date with its name and source. An offer SMS sending-hours entry marked to skip public holidays allows nothing on these local dates. Empty until the holidays are entered; no calendar is invented.",
-			"source": "SmsSendWindow (coordinator, 24 Dec 2026: build the hook, empty for now)",
+			"purpose": "Each country's public holidays, one row per country and date with its name and source. An offer SMS sending-hours entry marked to skip public holidays allows nothing on these local dates. The collection starts empty: a holiday counts once it is entered.",
+			"source": "smsHours CountryHoliday",
 			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
 			"references": []
 		},
@@ -1317,7 +1319,7 @@
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
 			"purpose": "The offer SMS sending hours as dated rule data: one entry per country (or the default for every other country) and period, with its windows of the local day by weekday, whether it skips public holidays, whether its sources are uncertain (with a note), its law-effective dates and its sources. Starting entries are added at start-up where missing and never overwritten.",
-			"source": "SmsSendWindow (owner, 24 Dec 2026)",
+			"source": "smsHours PromotionalSmsHoursRule",
 			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
 			"references": []
 		},

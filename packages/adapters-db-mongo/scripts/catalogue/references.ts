@@ -70,6 +70,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'currencies.rateSetById': staff,
 	'eDocuments.documentId': { dependsOn: 'kind' },
 	'emailVerificationTokens.userId': customers,
+	'expenseClaims.staffUserId': staff,
 	'feeInvoices.methodRowId': { to: ['paymentMethods'] },
 	'giftCardDesigns.occasionId': { to: ['giftCardOccasions'] },
 	'locationVersions.locationId': { to: ['locations'] },
@@ -127,6 +128,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'savedReplies.ownerAdminUserId': staff,
 	'seoRedirects.entityId': { dependsOn: 'entityType' },
 	'seoRoutes.entityId': { dependsOn: 'entityType' },
+	'settlements.methodRowId': { to: ['paymentMethods'] },
 	'shippingRuleSets.copiedFromId': { to: ['shippingRuleSets'] },
 	// The invitation or the account the ID was claimed for, as `reservedFor` says.
 	'staffIdReservations.refId': { dependsOn: 'reservedFor' },
@@ -135,6 +137,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'supplierBillKeys.holderId': { dependsOn: 'holderKind' },
 	'supplierBillKeys.holderParentId': { dependsOn: 'holderKind' },
 	'supplierPayments.purchaseEntryId': { to: ['purchaseInvoices'] },
+	'tdsDeductions.challanId': { to: ['tdsChallans'] },
 };
 
 /** What the catalogue shows in a field's "Points at" cell. */

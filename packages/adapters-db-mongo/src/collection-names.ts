@@ -425,6 +425,8 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'storageReservations',
 	'mailboxOutbox',
 	'giftCardWrongCodes',
+	'supplierBillKeys',
+	'supplierReturnNotes',
 ] as const;
 
 /**

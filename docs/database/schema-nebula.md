@@ -22,6 +22,7 @@ source_of_truth:
     - packages/adapters-db-mongo/test/rbac-persistence.test.ts
     - packages/contracts/src/marketing-consent.ts
     - packages/contracts/src/notification.ts
+    - packages/contracts/src/promotional-sms-hours.ts
     - packages/contracts/src/stock-alert.ts
     - docs/_data/portal-manifest.json
     - docs/_data/instruments/schema-nebula.json
@@ -49,7 +50,7 @@ Schema Nebula is an interactive map of the MongoDB collections in the platform d
 | Amber relationship | Another collection references the selected collection. |
 | Decision badge     | An open decision affects the collection's final shape. |
 
-The map has 229 stars: 212 solid and 17 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
+The map has 232 stars: 215 solid and 17 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
 
 Some collections sit with the area they serve, beside their nearest neighbour:
 
@@ -64,11 +65,12 @@ Some collections sit with the area they serve, beside their nearest neighbour:
 | `sentStockAlerts`                                                                                                    | Beside `stockAlerts`, which holds only the requests still waiting                                                                                                   | The back-in-stock requests whose email went, kept only for the Insights demand count, without the customer                                                                    |
 | `marketingConsents`, `marketingConsentEvents`, `termsAcceptances`                                                    | Beside `consentEvents`, which keeps only the cookie box's choices                                                                                                   | One record per person with an email and an SMS switch for offers; every yes and no, add-only, as the proof; every tick of the terms box with the page versions agreed to      |
 | `heldOfferSms`                                                                                                       | Beside `messageOutbox`                                                                                                                                              | Every offer SMS batched for its own country's sending window, one per event and person                                                                                        |
+| `countryTimeZones`, `promotionalSmsHours`, `countryHolidays`                                                         | Beside `heldOfferSms`                                                                                                                                               | When an offer SMS may reach a mobile, by the country of its number: each country's time zones, the sending hours as dated rule data, and its public holidays                  |
 | `jobLeases`, `jobRuns`, `changeSignals`, `serverWatches`, `sharedCertificates`                                       | With `sequences` and `issuedNumbers` (the register of issued document numbers) in the platform sequencing cluster                                                   | Timed-job leases and run records, change signals, the servers' health watches and the shared public certificate, shared by every copy of the API or the shop when several run |
 | `previewCodes`, `criticalCssAnswers`                                                                                 | With the page and content collections                                                                                                                               | One-minute preview codes; the critical CSS answers that every shop copy shares                                                                                                |
 | `edocSessions`                                                                                                       | With the e-invoice and e-way bill collections                                                                                                                       | The sign-ins to the e-invoice and e-way bill services that every API copy shares                                                                                              |
 
-Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes` and `mailboxOutbox`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
+Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `pendingAccountMessages`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `insightOrderChanges`, `cashTurns`, `storageReservations`, `giftCardWrongCodes`, `mailboxOutbox`, `supplierBillKeys` and `supplierReturnNotes`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
 
 ## Controls
 

@@ -13,12 +13,14 @@ import {
 	type InsightRange,
 	type InsightSavedChart,
 	InsightSettings,
+	mainCategoryId,
 	PURCHASED_STORED_ORDER_STATUSES,
 	type SaveInsightBoardRequest,
 	type SaveInsightChartRequest,
 	type SaveInsightSettingsRequest,
 	type AccountsTemplate,
 	type TaxRuleEntry,
+	type TaxInvoiceLine,
 	type TaxRuleSetContent,
 	type TemplateInstall,
 } from '@saha-textile/contracts';
@@ -51,8 +53,13 @@ import {
 	type InsightsRepository,
 	indiaDay,
 	insightCustomerKey,
+	hsnSoldUnder,
 	latestVersion,
 	priceBandOf,
+	saleTaxSetup,
+	type SaleTaxLocation,
+	type SaleTaxRegistration,
+	type SaleTaxSetup,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
@@ -68,6 +75,7 @@ import {
 	InsightNoteModel,
 	InsightOrderChangeModel,
 	InsightSettingModel,
+	GstRegistrationModel,
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	JournalLineModel,
@@ -85,9 +93,11 @@ import {
 	SearchQueryAggregateModel,
 	SentStockAlertModel,
 	ShipmentModel,
+	ShopDetailsModel,
 	ShopEventModel,
 	StockAlertModel,
 	SupplierModel,
+	TaxInvoiceModel,
 	WishlistItemModel,
 } from '../models/index';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
@@ -96,6 +106,7 @@ import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from 
 import { orderChanged } from './insight-order-changes';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
+import { MongoShippingRuleRepository } from './shipping.repository';
 
 /** The rule set of GST rates by HSN and SAC (K's RS-HSN-RATES). */
 const HSN_RATES_SET = 'RS-HSN-RATES';
@@ -382,6 +393,7 @@ interface ProductRow {
 	_id: string;
 	title?: I18nString;
 	soldBy?: 'piece' | 'metre';
+	/** Sold under it when the variant has no code of its own. */
 	hsnCode?: string | null;
 	categoryIds?: string[];
 	attributes?: Array<{ code?: string; terms?: Array<{ code?: string; isBase?: boolean }> }>;
@@ -391,6 +403,7 @@ interface VariantRow {
 	productId: string;
 	sku: string;
 	optionSelections?: Array<{ attributeCode: string; termCode: string }>;
+	taxProfile?: { hsnCode?: string | null } | null;
 	stock?: { quantity?: number };
 }
 interface CostLayerRow {
@@ -644,6 +657,42 @@ export class MongoInsightsRepository implements InsightsRepository {
 		return installedTaxRules(template, installs);
 	}
 
+	/** Each category's own HSN, for the pieces sold under it. */
+	private async categoryHsnCodes(): Promise<Map<string, string>> {
+		const docs = await CategoryModel.find({ hsnCode: { $type: 'string' } }, { hsnCode: 1 })
+			.lean<Array<{ _id: string; hsnCode: string }>>()
+			.exec();
+		return new Map(docs.map((doc) => [doc._id, doc.hsnCode]));
+	}
+
+	/**
+	 * What a tax invoice reads to charge GST or none, for the sales that have none yet. A row made from it follows a
+	 * changed setting, letter of undertaking or HSN by the nightly refresh of the look-back days, and its own invoice at
+	 * once: the store that issues or cancels one lists the order.
+	 */
+	private async taxSetup(): Promise<SaleTaxSetup> {
+		const [locations, registrations, shop, shipping] = await Promise.all([
+			// Only the fields the rule reads, so one incomplete record never stops every row from being made again.
+			LocationModel.find(
+				{},
+				{ stateCode: 1, gstRegistrationId: 1, active: 1, warehouse: 1, shipsOnline: 1, createdAt: 1 },
+			)
+				.lean<Array<Omit<SaleTaxLocation, 'id'> & { _id: string }>>()
+				.exec(),
+			GstRegistrationModel.find({}, { gstin: 1, stateCode: 1, terms: 1, lut: 1 })
+				.lean<Array<Omit<SaleTaxRegistration, 'id'> & { _id: string }>>()
+				.exec(),
+			ShopDetailsModel.findById('shop', { gstin: 1 }).lean<{ gstin?: string }>().exec(),
+			new MongoShippingRuleRepository().getSettings(),
+		]);
+		return saleTaxSetup({
+			locations: locations.map(({ _id, ...location }) => ({ ...location, id: _id })),
+			registrations: registrations.map(({ _id, ...registration }) => ({ ...registration, id: _id })),
+			shopGstin: shop?.gstin,
+			shipping,
+		});
+	}
+
 	/**
 	 * Works out the rows of the listed orders and saves them with the orders' leaving the list, in one transaction. Null
 	 * when another refresh took any of these list rows first: nothing is written then. An order that is no longer there
@@ -668,13 +717,20 @@ export class MongoInsightsRepository implements InsightsRepository {
 				paid.flatMap((order) => order.lines.flatMap((line) => (line.variationId ? [line.variationId] : []))),
 			),
 		];
-		// Owner lock (12 Dec 2026): a line with no stored GST rate takes the dated rate list's, never a fixed 5%.
-		const gstRates = await this.gstRates();
-		const [products, variants, layers, payments, firsts, returns, notes] = await Promise.all([
+		// Owner lock (12 Dec 2026): a line with no invoice yet takes the dated rate list's GST, never a fixed 5%.
+		const [gstRates, taxSetup, categoryHsn] = await Promise.all([
+			this.gstRates(),
+			this.taxSetup(),
+			this.categoryHsnCodes(),
+		]);
+		const [products, variants, layers, payments, firsts, returns, notes, taxInvoices] = await Promise.all([
 			ProductModel.find({ _id: { $in: productIds } }, { soldBy: 1, hsnCode: 1, categoryIds: 1, attributes: 1 })
 				.lean<ProductRow[]>()
 				.exec(),
-			ProductVariantModel.find({ _id: { $in: variantIds } }, { optionSelections: 1, productId: 1, sku: 1 })
+			ProductVariantModel.find(
+				{ _id: { $in: variantIds } },
+				{ optionSelections: 1, productId: 1, sku: 1, 'taxProfile.hsnCode': 1 },
+			)
 				.lean<VariantRow[]>()
 				.exec(),
 			InventoryCostLayerModel.find({ variantId: { $in: variantIds } })
@@ -710,7 +766,19 @@ export class MongoInsightsRepository implements InsightsRepository {
 			)
 				.lean<Array<Omit<InsightCreditNote, 'id' | 'lines'> & { _id: string; lines?: unknown[] }>>()
 				.exec(),
+			// An order line is on one issued invoice at most; a cancelled one says nothing.
+			TaxInvoiceModel.find({ orderId: { $in: ids }, status: 'issued' }, { orderId: 1, lines: 1 })
+				.lean<Array<{ orderId: string; lines: TaxInvoiceLine[] }>>()
+				.exec(),
 		]);
+		const invoiced = new Map(
+			taxInvoices.flatMap((invoice) =>
+				invoice.lines.map((line): [string, { taxINR: number; totalINR: number }] => [
+					`${invoice.orderId}:${line.lineId}`,
+					{ taxINR: line.cgstINR + line.sgstINR + line.igstINR, totalINR: line.totalINR },
+				]),
+			),
+		);
 		const invoiceIds = [
 			...new Set(layers.flatMap((layer) => (layer.purchaseInvoiceId ? [layer.purchaseInvoiceId] : []))),
 		];
@@ -760,7 +828,6 @@ export class MongoInsightsRepository implements InsightsRepository {
 									soldBy: product.soldBy ?? 'piece',
 									categoryIds: product.categoryIds ?? [],
 									terms: productTerms(product),
-									hsn: product.hsnCode ?? null,
 								}
 							: null;
 					},
@@ -774,6 +841,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 					payment: {
 						method: main?.method === 'gateway' ? (order.gateway ?? 'gateway') : (main?.method ?? unpaidAs),
 						feesINR: mine.reduce((total, payment) => total + paypalFeeINR(payment.paypal), 0),
+					},
+					invoiced: (lineId) => invoiced.get(`${order.id}:${lineId}`) ?? null,
+					taxSetup,
+					hsnOf: (line) => {
+						const product = productById.get(line.productId);
+						const main = mainCategoryId(product?.categoryIds ?? []);
+						return hsnSoldUnder(
+							variantById.get(line.variationId ?? '')?.taxProfile?.hsnCode,
+							product?.hsnCode,
+							main ? categoryHsn.get(main) : null,
+						);
 					},
 					gstRates,
 					...globe,

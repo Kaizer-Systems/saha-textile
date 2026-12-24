@@ -1,4 +1,4 @@
-import type { Order } from '@saha-textile/contracts';
+import type { AbroadOrderPolicy, GstLut, Order } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { HSN_RATES, buildSalesRows, INSIGHT_PRICE_BAND_LIMITS, type InsightRowContext } from '../src';
@@ -57,13 +57,15 @@ const ctx = (over: Partial<InsightRowContext> = {}): InsightRowContext => ({
 		soldBy: 'piece',
 		categoryIds: ['katan'],
 		terms: { fabric: 'silk', colour: 'gold' },
-		hsn: '5007',
 	}),
 	variantTerms: () => ({ colour: 'red' }),
 	attributeRoles: { fabric: 'fabric', colour: 'colour', occasion: 'occasion' },
 	supplierOf: () => 'sup1',
 	averageCost: () => 2600,
 	payment: { method: 'gateway', feesINR: 200 },
+	invoiced: () => null,
+	taxSetup: { registrationAt: () => null, shipping: null },
+	hsnOf: () => '5007',
 	gstRates: HSN_RATES.entries,
 	...over,
 });
@@ -195,7 +197,8 @@ describe('buildSalesRows', () => {
 				order({ lines: [line({ tax: { hsn, taxINR: null, ratePercent: null } })] }),
 				ctx({
 					placedAt: new Date(placedAt),
-					product: () => ({ soldBy, categoryIds: ['katan'], terms: {}, hsn: null }),
+					product: () => ({ soldBy, categoryIds: ['katan'], terms: {} }),
+					hsnOf: () => null,
 				}),
 			)[0]?.metrics.gst;
 		// A ₹9,500 kurta (chapter 62): 12% above ₹1,000 up to 21 Sep 2025, 18% above ₹2,500 from 22 Sep 2025.
@@ -207,9 +210,39 @@ describe('buildSalesRows', () => {
 		expect(garment('2025-09-22T06:00:00Z', null)).toBe(0);
 		const unknownProduct = buildSalesRows(
 			order({ lines: [line({ tax: { hsn: null, taxINR: null, ratePercent: null } })] }),
-			ctx({ product: () => null }),
+			ctx({ product: () => null, hsnOf: () => null }),
 		);
 		expect(unknownProduct[0]?.metrics.gst).toBe(0);
+	});
+
+	it('reads the tax its issued invoice charges, whatever the rate list says', () => {
+		// The invoice bills both pieces at ₹9,500 with no tax: an export under a letter of undertaking.
+		const zero = buildSalesRows(order(), ctx({ invoiced: () => ({ taxINR: 0, totalINR: 9500 }) }));
+		expect(zero[0]?.metrics).toMatchObject({ sales: 9500, gst: 0, taxable: 9500 });
+		// The invoice billed three at ₹14,250 with ₹678.57 of tax; one was cancelled since: two thirds of it.
+		const part = buildSalesRows(order(), ctx({ invoiced: () => ({ taxINR: 678.57, totalINR: 14250 }) }));
+		expect(part[0]?.metrics.gst).toBeCloseTo(452.38);
+		const free = buildSalesRows(order(), ctx({ invoiced: () => ({ taxINR: 0, totalINR: 0 }) }));
+		expect(free[0]?.metrics.gst).toBe(0);
+	});
+
+	it('takes no GST out of an export before its invoice only when the invoice will charge none', () => {
+		const abroad = (policy: AbroadOrderPolicy, lut: GstLut | null) =>
+			buildSalesRows(
+				order({ addresses: { delivery: { city: 'New York', country: 'United States', countryCode: 'US' } } }),
+				ctx({
+					taxSetup: {
+						registrationAt: () => ({ terms: [], lut }),
+						shipping: { abroadPolicy: policy, homeCountry: 'IN' },
+					},
+				}),
+			)[0]?.metrics.gst;
+		const inForce = { arn: 'AD190326000001X', validTill: '2027-03-31' };
+		expect(abroad('standardExport', inForce)).toBe(0);
+		// With no letter in force it leaves on payment of IGST; with export off it is an Indian invoice like any other.
+		expect(abroad('standardExport', null)).toBeCloseTo((9500 * 5) / 105);
+		expect(abroad('standardExport', { ...inForce, validTill: '2026-11-27' })).toBeCloseTo((9500 * 5) / 105);
+		expect(abroad('exportOffIndianInvoice', inForce)).toBeCloseTo((9500 * 5) / 105);
 	});
 
 	it('leaves out a set line, splits shipping by value and counts a metre line as one piece', () => {
@@ -243,7 +276,7 @@ describe('buildSalesRows', () => {
 					}),
 				],
 			}),
-			ctx({ product: () => ({ soldBy: 'metre', categoryIds: ['katan'], terms: {}, hsn: '5007' }) }),
+			ctx({ product: () => ({ soldBy: 'metre', categoryIds: ['katan'], terms: {} }) }),
 		);
 		expect(row?.metrics).toMatchObject({
 			sales: 2200,

@@ -6,6 +6,7 @@ import { leftOutOf } from '../orders/stock-out-notes';
 import { billedUnits } from '../purchasing/purchase-entry-math';
 import { hsnRateOn } from '../templates/law-values';
 import { fyOf, fyQuarterOf, indiaHour, monthKey, weekdayOf, weekStart } from './periods';
+import { chargesNoGst, type SaleTaxSetup } from './sale-tax';
 import { continentOf, type InsightPlaceFacts, type InsightSalesPlace, type InsightShipTo, placeOf } from './places';
 
 /**
@@ -100,8 +101,6 @@ export interface InsightRowContext {
 		soldBy: 'piece' | 'metre';
 		categoryIds: string[];
 		terms: Record<string, string>;
-		/** The product's HSN, for a line that stored none. */
-		hsn?: string | null;
 	} | null;
 	/** The variant's chosen term per attribute code. */
 	variantTerms(variantId: string): Record<string, string>;
@@ -109,9 +108,15 @@ export interface InsightRowContext {
 	supplierOf(variantId: string): string | null;
 	averageCost(variantId: string): number | null;
 	payment: { method: string; feesINR: number };
+	/** A line's GST on its issued tax invoice, and what that invoice bills for it, tax included; null before one. */
+	invoiced(lineId: string): { taxINR: number; totalINR: number } | null;
+	/** Before the invoice: the shop's set-up, by which it will charge GST or none (`chargesNoGst`). */
+	taxSetup: SaleTaxSetup;
+	/** Before the invoice: the HSN the piece is sold under now (`hsnSoldUnder`), for a line that keeps none. */
+	hsnOf(line: Pick<OrderLine, 'productId' | 'variationId'>): string | null;
 	/**
-	 * Owner lock (12 Dec 2026): RS-HSN-RATES as installed. A line with no stored tax or rate takes the rate in force on
-	 * the order's day for its HSN and price (`hsnRateOn`); none known: no GST is taken out of it.
+	 * Owner lock (12 Dec 2026): RS-HSN-RATES as installed. A line with no invoice yet takes the rate in force on the
+	 * order's day for its HSN and price (`hsnRateOn`); none known: no GST is taken out of it.
 	 */
 	gstRates: readonly TaxRuleEntry[];
 	/** The order globe: what the postal-places reference knows about where it ships. */
@@ -162,8 +167,20 @@ function lineNet(line: OrderLine): number {
 	return Math.max(0, paise) / 100;
 }
 
-/** A line's GST: its stored tax, else its stored rate, else the dated rate list's (`dataRate`), else none. */
-function gstOf(line: OrderLine, net: number, dataRate: () => number | null): number {
+/**
+ * The GST inside what a line sold for: what its issued tax invoice charges, in proportion when the invoice also bills
+ * pieces cancelled since. Before the invoice, what it will charge: none when it charges none, else the tax the line
+ * keeps, else the rate it keeps or the dated rate list's (`dataRate`), else none.
+ */
+function gstOf(
+	line: OrderLine,
+	net: number,
+	invoiced: ReturnType<InsightRowContext['invoiced']>,
+	chargesNone: () => boolean,
+	dataRate: () => number | null,
+): number {
+	if (invoiced) return invoiced.totalINR > 0 ? (invoiced.taxINR * net) / invoiced.totalINR : 0;
+	if (chargesNone()) return 0;
 	if (typeof line.tax?.taxINR === 'number') return line.tax.taxINR;
 	const rate = line.tax?.ratePercent ?? dataRate() ?? 0;
 	return (net * rate) / (100 + rate);
@@ -208,7 +225,13 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 		// above nought, is in tenths).
 		const quantity = line.quantity - leftOutOf(line);
 		const measured = billedUnits(quantity, soldBy);
-		const gst = gstOf(line, net, () => hsnRateOn(ctx.gstRates, line.tax?.hsn ?? product?.hsn, net / measured, day));
+		const gst = gstOf(
+			line,
+			net,
+			line.lineId ? ctx.invoiced(line.lineId) : null,
+			() => chargesNoGst(order, line, day, ctx.taxSetup),
+			() => hsnRateOn(ctx.gstRates, line.tax?.hsn || ctx.hsnOf(line), net / measured, day),
+		);
 		const categoryId = line.mainCategoryId ?? line.categoryIds[0] ?? product?.categoryIds[0] ?? null;
 		const categoryPath = categoryId ? ctx.categoryPath(categoryId) : [];
 		const kindId = categoryPath.length

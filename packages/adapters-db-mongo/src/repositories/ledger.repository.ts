@@ -51,6 +51,7 @@ import {
 } from '../models/ledger.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
+import { withOrderListed } from './insight-order-changes';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
@@ -539,10 +540,14 @@ const invoiceOf = (doc: AggregateDoc): TaxInvoice => TaxInvoice.parse({ ...strip
 
 /** Tax invoices (accounts brief D1). */
 export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
+	/** Lists the order for the Insights refresh in the same write: a sale's GST is what its issued invoice charges. */
 	async insert(invoice: TaxInvoice, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = invoice;
 		try {
-			await TaxInvoiceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+			await withOrderListed(context, async (session) => {
+				await TaxInvoiceModel.create([{ _id: id, ...rest }], { session });
+				return { answer: undefined, orderId: invoice.orderId };
+			});
 		} catch (error) {
 			const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
 			// OS-05: the key "one issued invoice per order line" answers differently from a taken number or parcel.
@@ -687,12 +692,17 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 	}
 
 	async cancel(id: string, cancellation: NonNullable<TaxInvoice['cancellation']>, context?: TransactionContext) {
-		const result = await TaxInvoiceModel.updateOne(
-			{ _id: id, status: 'issued' },
-			{ $set: { status: 'cancelled', cancellation } },
-			{ session: sessionFrom(context) },
-		).exec();
-		if (result.matchedCount !== 1) throw new Error('invoice_not_cancellable');
+		await withOrderListed(context, async (session) => {
+			const cancelled = await TaxInvoiceModel.findOneAndUpdate(
+				{ _id: id, status: 'issued' },
+				{ $set: { status: 'cancelled', cancellation } },
+				{ session, projection: { orderId: 1 } },
+			)
+				.lean<{ orderId?: string }>()
+				.exec();
+			if (!cancelled) throw new Error('invoice_not_cancellable');
+			return { answer: undefined, orderId: cancelled.orderId };
+		});
 	}
 }
 

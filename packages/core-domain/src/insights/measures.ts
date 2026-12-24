@@ -11,7 +11,8 @@ import type { InsightMeasure } from '@saha-textile/contracts';
  * - **Measured** (never a chart's own number): what was sold in the unit its price and stock are read in, pieces or
  *   metres of fabric. Days left, sell-through, weeks of stock and the price per piece are worked out from it.
  * - **Discounts**: coupon money plus the gap between the regular price and a sale price.
- * - **GST**: tax on those lines (5% assumed while a line has no tax snapshot).
+ * - **GST**: tax inside those lines, as their issued tax invoice charges it; before the invoice, what it will charge by
+ *   its own rules (`chargesNoGst`, then the dated rate list), or none when no rate is known.
  * - **Margin**: sales without GST less the cost of the pieces (FIFO cost once shipped, the current
  *   average cost before). **Margin %** = margin ÷ sales without GST.
  */

@@ -162,6 +162,9 @@ describe('customerMapTally', () => {
 			supplierOf: () => null,
 			averageCost: () => null,
 			payment: { method: 'gateway', feesINR: 0 },
+			invoiced: () => null,
+			taxSetup: { registrationAt: () => null, shipping: null },
+			hsnOf: () => null,
 			gstRates: HSN_RATES.entries,
 		};
 		const address = (city: string, state: string, code: string | null, country: string) => ({

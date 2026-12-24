@@ -115,6 +115,12 @@ const TaxInvoiceSchema = new Schema<AggregateDoc>(
 		_id: { type: String, required: true },
 		number: { type: String, required: true },
 		gstin: { type: String, required: true },
+		status: { type: String },
+		locationId: { type: String },
+		// An invoice on credit (days, due day, settled day), and the messages about it that went to its buyer: read and
+		// written by the reminder round and "Send tax invoice". Both are absent on an invoice that has none.
+		credit: { type: Schema.Types.Mixed },
+		reminders: { type: [Schema.Types.Mixed], default: undefined },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.TaxInvoice },
 );

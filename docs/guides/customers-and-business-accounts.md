@@ -115,6 +115,18 @@ Open **Customers › Businesses**. The search box takes a name, GSTIN or phone, 
 
 On the business's page, the **Customer account** card has **Export statement**. Choose **PDF**, **Excel (.xlsx)** or **CSV (.csv)**. The printer icon on a statement row prints that one document.
 
+## Send the tax invoice of an order on credit
+
+The tax invoice of an order on account is made unpaid. Its money is due the business's credit days after the invoice date.
+
+1. Open the order. On the **Tax invoice** card, press **Send tax invoice**. The invoice goes as a PDF to the email of the business's accounts contact.
+2. The card then reads "Sent on …" with the time and the address.
+3. The **Credit** card shows the next days a reminder goes by email. Reminders go every week after you send the invoice, then 7 days and 3 days before the due day, on the due day, and every other day after it until the money comes. Each carries the invoice.
+
+No reminder goes until the invoice is sent, so an invoice on credit that nobody has sent waits on the **Worklist**, under **Orders**. To remind the business yourself, press **Send a reminder now** on the **Credit** card. An invoice gets one message a day at most, whoever sends it.
+
+This needs **Ask for online payment** (`order.send`).
+
 ## Record what a business paid
 
 1. On the business's page, press **Record a receipt** on the **Customer account** card.
@@ -201,6 +213,8 @@ A promotional card is free: nobody paid for it. It works until its last day and 
 | A business saved from Create order cannot be chosen as the buyer             | It was saved with **Buys from us** off.                                       | Edit the business and switch **Buys from us** on.                                   |
 | **Record a receipt**, **Change standing** or **Record a set-off** is missing | You do not hold its permission.                                               | See the table at the top.                                                           |
 | A new order for a business is refused, or only paid ways are offered         | Its standing is **Blocked** or **Credit on hold**.                            | Read the reason on the account. Change the standing only when the cause is settled. |
+| "The tax invoice’s email template is not ready yet, so nothing was sent."    | The email waits for approval by the mail provider.                            | Print or download the invoice and send it yourself until it is ready.               |
+| **Send a reminder now** is greyed                                            | The invoice was never sent, or reminders are switched off.                    | Press **Send tax invoice** first. An administrator switches reminders on.           |
 | **Refund to buyer** is not on a gift card's page                             | The card is older than 7 days, someone has added it, or it is promotional.    | A card that was added stays with its holder; it cannot be refunded to the buyer.    |
 | "That didn't work. Please try again."                                        | The step was not saved.                                                       | Reload the page and repeat the step.                                                |
 

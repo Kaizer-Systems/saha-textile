@@ -1,10 +1,10 @@
 ---
 title: Tax invoices
-description: Tax invoices issued when goods leave, numbered per GSTIN, with HSN and GST on every line, posted to the books, printed as the three Rule 48 copies, and registered as e-invoices.
+description: Tax invoices issued when goods leave, numbered per GSTIN, with HSN and GST on every line, posted to the books, printed as the three Rule 48 copies, emailed to the buyer with reminders when on credit, and registered as e-invoices.
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-24'
-search_keywords: tax invoice dispatch shipped GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks
+search_keywords: tax invoice dispatch shipped GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks send tax invoice email payment reminder credit days due day
 source_of_truth:
     - packages/contracts/src/tax-invoice.ts
     - packages/core-domain/src/invoicing
@@ -14,6 +14,8 @@ source_of_truth:
     - apps/api/src/documents/tax-invoice-print.ts
     - apps/api/src/documents/delivery-challan-print.ts
     - apps/api/src/admin-orders/parcel-challans.service.ts
+    - apps/api/src/admin-orders/credit-reminders.service.ts
+    - apps/api/src/admin-orders/credit-reminder-round.ts
     - packages/core-domain/src/orders/parcel-challans.ts
     - apps/api/src/edocs/edocs-order-bridge.ts
     - apps/admin/src/app/features/order/details/order-invoices.ts
@@ -37,21 +39,55 @@ Issuing is switched by **Settings › Features › Tax invoices** (`tax_invoices
 
 An order that isn't packed gets no invoice from Generate; its e-document is recorded against the order.
 
+## Send tax invoice
+
+**Send tax invoice** on the order's Tax invoice card emails the invoice to its buyer, with its PDF attached (`POST /admin/orders/:id/invoices/:invoiceId/send`, `order.send`, at a location the person works at). It works for every issued invoice, paid or on credit. Nothing sends an invoice by itself.
+
+- **Who it goes to.** A business gets it at its accounts contact's email, as the Businesses page has it on the day of sending; when that contact has no email, at the first contact that has one. Any other buyer gets it at the email on the order.
+- **Once a day.** An invoice gets at most one message a day. The first press is its first send; a press on a later day sends it again. A second press the same day, or two people pressing together, sends nothing more.
+- **What the card shows.** "Sent on 22 Dec 2026, 3:40 pm to `accounts@…`", and, once it was sent again, the last time. Both come from the invoice's own record, which keeps the address it went to.
+- **The email** is `tax_invoice`. Its row in Settings › Communications is **Tax invoice**, and its email switch starts off: it is switched on when MSG91 has approved the version of the template that words an invoice on credit.
+- **Refusals**, each in words on the screen: `invoice_send_already_today`, `invoice_send_switched_off`, `invoice_send_template_off` (the template is switched off or not registered), `invoice_send_cannot` (no provider, or the period's plan is used up), `invoice_send_no_email`, `invoice_send_no_file` (the PDF could not be made), `invoice_send_failed`, `invoice_send_missing`.
+
 ## An invoice on credit, and its reminders
 
-The invoice of an order on account (a business buying on credit) is made like any other, unpaid.
+The invoice of an order on account (a business buying on credit) is made like any other, unpaid. Its first send starts its payment reminders; an invoice nobody has sent gets none, and [the Worklist](../admin/worklist.md) names it.
 
-| Fact                | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The due day         | The invoice keeps `credit: { days, dueOn }`: the business's credit days on the day the invoice is made, and the invoice date plus those days. Kept as issued: a later change to the business's credit days never moves it. The business account's invoice row reads the same day                                                                                                                                                                             |
-| What is still due   | Worked out at each read by the order money rule: money received settles the order's invoices oldest first (`invoiceDues`). Nothing is stored on the invoice                                                                                                                                                                                                                                                                                                  |
-| The order page      | The Tax invoice card says "payment due by 21 Jan 2027" with a **Not paid yet** pill; the Summary's small row reads "Due by 21 Jan 2027"; the **Credit** card adds **Payment due by**, the days the reminders go and **Send a reminder now**                                                                                                                                                                                                                  |
-| The print           | While money is due on the order, the Payment line reads "Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027". Once nothing is due the line is left out                                                                                                                                                                                                                                                                                           |
-| The reminder days   | `OrderSettings.creditReminders`: `daysBefore` (3), `daysAfter` (7), `repeatEveryDays` (7), and the sending hours `sendFromHour` (9) and `sendUntilHour` (20), India time; these are starting values kept in the settings. One reminder in the days before the due day, one on the day, one `daysAfter` days after, then one every `repeatEveryDays`. `daysBefore` 0 sends none before. Changed through the order settings API; no screen has the control yet |
-| The message         | The email `payment_reminder`, with the invoice attached, sent through the notification port. Its row in Settings › Communications is **Payment reminder for an invoice on credit**: email only, and off until it is switched on. While it is off, nothing is sent and nothing is claimed                                                                                                                                                                     |
-| The timed round     | `credit-reminder-round` runs every hour under the lease registry, one API copy at a time, and sends within the settings' sending hours. It reads the invoices on credit that are due within the days before, asks which reminder falls today (`reminderOn`), and skips an invoice with nothing left due, marking it settled so it is not read again                                                                                                          |
-| Sent once           | Each reminder is first claimed on its invoice by one guarded write (`claimReminder`, by its key: `before`, `due`, `overdue:0`…); only the caller that got the claim sends, and the send carries the same key. A send the provider did not take gives the claim back for the next round                                                                                                                                                                       |
-| Send a reminder now | `POST /admin/orders/:id/invoices/:invoiceId/reminders` (`order.send`, at a location the person works at). One a day for an invoice. Refusals: `reminder_already_sent`, `reminder_switched_off`, `reminder_no_email`, `reminder_nothing_due`, `reminder_failed`, `reminder_invoice_missing`                                                                                                                                                                   |
+### When a reminder goes
+
+| Part               | Days                                                                                              | Setting (`OrderSettings.creditReminders`) | Starting value |
+| ------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------- |
+| Weekly             | Every 7 days counted from the first send, while the day falls before the earliest of the next row | `weeklyEveryDays`                         | 7              |
+| Before the due day | 7 days before it, and 3 days before it                                                            | `beforeDueDays`                           | 7 and 3        |
+| On the due day     | The due day itself                                                                                | `onDueDay`                                | yes            |
+| Past the due day   | Every other day counted from the due day, until nothing is due                                    | `overdueEveryDays`                        | 2              |
+| Hours of the day   | Between 9 in the morning and 8 in the evening, India time                                         | `sendFromHour`, `sendUntilHour`           | 9 and 20       |
+
+An invoice never gets two messages on one day, and the first send is that day's message. So a reminder that falls on the day of the first send, or before it, does not exist. Counted in days from an invoice sent on the day it was made:
+
+| Credit days        | Reminders on day                            |
+| ------------------ | ------------------------------------------- |
+| 45                 | 7, 14, 21, 28, 35, 38, 42, 45, then 47, 49… |
+| 30                 | 7, 14, 21, 23, 27, 30, then 32, 34…         |
+| 10                 | 3, 7, 10, then 12, 14…                      |
+| 7                  | 4, 7, then 9, 11…                           |
+| 3                  | 3, then 5, 7…                               |
+| 30, sent on day 20 | 23, 27, 30, then 32, 34…                    |
+
+A reminder missed on its day (the server was down, or the message was switched off) still goes on a later day, until the next reminder's day; only the latest one goes, never a backlog. A message that went by hand on a reminder's day or since stands in for it. The settings are changed through the order settings API; no screen has them.
+
+### The rules
+
+| Fact                | Rule                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The due day         | The invoice keeps `credit: { days, dueOn }`: the business's credit days on the day the invoice is made, and the invoice date plus those days. Kept as issued: a later change to the business's credit days never moves it. The business account's invoice row reads the same day                                                                                                                                |
+| What is still due   | Worked out at each read by the order money rule: money received settles the order's invoices oldest first (`invoiceDues`). Nothing is stored on the invoice                                                                                                                                                                                                                                                     |
+| The order page      | The Tax invoice card says "payment due by 21 Jan 2027" with a **Not paid yet** pill; the Summary's small row reads "Due by 21 Jan 2027"; the **Credit** card adds **Payment due by**, the next three days a reminder goes and **Send a reminder now**. Before the first send it says that reminders start when the tax invoice is sent                                                                          |
+| The print           | While money is due on the order, the Payment line reads "Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027". Once nothing is due the line is left out                                                                                                                                                                                                                                              |
+| The message         | The email `payment_reminder`, with the invoice's PDF attached, to the same address as the invoice. Its row in Settings › Communications is **Payment reminder for an invoice on credit**: email only, and off until it is switched on. While it is off, nothing is sent and nothing is claimed                                                                                                                  |
+| The timed round     | `credit-reminder-round` runs every hour under the lease registry, one API copy at a time. It reads the invoices on credit that are not settled, asks which reminder is to go today (`reminderToSend`), and sends within the settings' hours. An invoice with nothing left due is marked settled and is not read again until money that settled it is taken back; this also takes an unsent one off the Worklist |
+| Sent once           | Each message, the first send included, is first claimed on its invoice by one guarded write (`claimReminder`), which refuses a second message with the same key (`first`, `again:<day>`, `weekly:1`, `before:7`, `due`, `overdue:1`, `asked:<day>`) and a second message on the same day. Only the caller that got the claim sends, under a send key of its own. A message that did not go gives the claim back |
+| Send a reminder now | `POST /admin/orders/:id/invoices/:invoiceId/reminders` (`order.send`, at a location the person works at), as that day's message. Refusals: `reminder_invoice_not_sent` (send the invoice first), `reminder_already_sent`, `reminder_switched_off`, `reminder_template_off`, `reminder_cannot`, `reminder_no_email`, `reminder_no_file`, `reminder_nothing_due`, `reminder_failed`, `reminder_invoice_missing`   |
 
 ## Numbers
 

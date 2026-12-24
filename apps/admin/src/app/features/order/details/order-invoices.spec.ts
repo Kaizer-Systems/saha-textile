@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
+import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -62,6 +63,7 @@ function setup(permissions: string[], pdf = () => of(new Blob(['%PDF'])), listed
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{ provide: InvoicesGateway, useValue: { forOrder: () => of(listed), pdf: vi.fn(pdf) } },
+			{ provide: OrdersGateway, useValue: { sendTaxInvoice: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: NotificationService, useValue: notifier },
 		],

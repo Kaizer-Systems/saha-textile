@@ -135,6 +135,12 @@ export class WorklistPage {
 			);
 		if (r.kind === 'order_waiting')
 			return this.transloco.translate(`wl_what_order_waiting_${String(r.params['why'])}`, r.params);
+		// A tax invoice on credit nobody has sent to its buyer, with the day its money is due.
+		if (r.kind === 'invoice_not_sent')
+			return this.transloco.translate('wl_what_invoice_not_sent', {
+				...r.params,
+				dueOn: shortDate(String(r.params['dueOn'])),
+			});
 		// Brief 26 B7: a setup row names its own missing step.
 		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.

@@ -291,7 +291,7 @@ Another provider is a new adapter package that implements `NotificationPort` and
 - A delivery report finds its message only by the id MSG91's send answer gave it. A report whose id field names another id, a webhook body edited to other field names (unless it is the shop's own shape), and a report that arrives before the send has written `sent`, all leave the row `sent`.
 - A burst of reports past the request limit is answered 429, and those messages stay `sent` unless MSG91 sends the report again.
 - A period's count is not reset by any job, and `autoDisableAtLimit` and `periodResetAt` are stored without being acted on. The limit itself is enforced on every send.
-- `tax_invoice` and `newsletter_issue` have a switch and a template and no sender.
+- `newsletter_issue` has a switch and a template and no sender.
 - `EMAIL_FALLBACK_PROVIDER` and `RESEND_API_KEY` are read into the configuration and no fallback adapter exists: MSG91 is the only provider that sends.
 - The SMS call sends the template id under both `template_id` and `flow_id`, the two names MSG91's v5 API has used for it.
 

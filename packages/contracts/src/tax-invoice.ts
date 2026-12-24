@@ -60,14 +60,17 @@ export const InvoiceExport = z.object({
 });
 export type InvoiceExport = z.infer<typeof InvoiceExport>;
 
-/** The three reminders of an invoice on credit, and one a person sent by hand ("Send a reminder now"). */
-export const InvoiceReminderStage = z.enum(['before', 'due', 'overdue', 'asked']);
+/** What a message about a tax invoice was: the invoice itself (`first`, `again`), a reminder by its day, or one asked for by hand. */
+export const InvoiceReminderStage = z.enum(['first', 'again', 'weekly', 'before', 'due', 'overdue', 'asked']);
 export type InvoiceReminderStage = z.infer<typeof InvoiceReminderStage>;
 
 /**
- * A payment reminder that went out for an invoice on credit (Order to Invoice brief, picture 18). `key` names the one
- * reminder (`before`, `due`, `overdue:0`, `overdue:1`…, or `asked:<time>`); it is claimed on the invoice by one guarded
- * write before the email is sent, so two API copies, or a second run, send it once.
+ * A message about a tax invoice that went to its buyer by email: the invoice itself ("Send tax invoice": `first` the
+ * first time, `again:<day>` on a later day) and, for an invoice on credit, its payment reminders (`weekly:1`,
+ * `weekly:2`…, `before:7`, `before:3`, `due`, `overdue:1`, `overdue:2`…, or `asked:<day>` for "Send a reminder now").
+ * `key` names the one message; it is claimed on the invoice by one guarded write before the email is sent, so two API
+ * copies, a second run or a double press send it once. One invoice gets at most one message a day: the same write
+ * refuses a second message with the same `sentOn`.
  */
 export const InvoiceReminder = z.object({
 	key: z.string().min(1).max(64),
@@ -75,8 +78,15 @@ export const InvoiceReminder = z.object({
 	/** The day the reminder was due to go (India); for one sent by hand, the day it was sent. */
 	on: IsoDate,
 	at: IsoDateTime,
-	/** Who pressed "Send a reminder now"; null for the timed job. */
+	/** Who pressed "Send tax invoice" or "Send a reminder now"; null for the timed job. */
 	by: Id.nullable().default(null),
+	/** The India day it went: what keeps an invoice to one message a day. Absent on reminders sent before 24 Dec 2026. */
+	sentOn: IsoDate.optional(),
+	/**
+	 * The address it went to, as the card says it ("sent on … to …"). Copied value: kept as sent on purpose (the
+	 * address of that day; a later change to the buyer's email never rewrites what was sent).
+	 */
+	to: z.string().optional(),
 });
 export type InvoiceReminder = z.infer<typeof InvoiceReminder>;
 
@@ -138,7 +148,7 @@ export const TaxInvoice = z.object({
 		})
 		.nullable()
 		.optional(),
-	/** The payment reminders sent for it, oldest first; absent until one is sent. */
+	/** The messages about it that went to its buyer (the invoice itself, then its reminders), oldest first; absent until one is sent. */
 	reminders: z.array(InvoiceReminder).optional(),
 	createdBy: Id.nullable().default(null),
 	createdAt: IsoDateTime,

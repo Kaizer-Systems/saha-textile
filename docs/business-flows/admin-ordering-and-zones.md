@@ -145,6 +145,7 @@ The order settings (`OrderSettings`, one document saved with a `revision`) have 
 | `eInvoiceRequired`, `eWayBillThresholdINR` | on, none (not read)    | Whether Shipped waits for the IRN. The e-way bill waits on Rule 138's limit from `RS-GST`, not this figure. |
 | `paypalCancelChargePercent`                | 6 (0 to 25)            | Kept when an order paid through PayPal is cancelled before it ships.                                        |
 | `refundReaskAfterMinutes`                  | 60 (5 to 1440)         | How long before the timed job asks a gateway again about a refund still waiting for its answer.             |
+| `creditReminders`                          | see the link           | When [payment reminders](../accounts/tax-invoices.md#when-a-reminder-goes) of an invoice on credit go.      |
 | `refundWaitingWorklistAfterDays`           | 3 (1 to 60)            | A refund with no answer this many days after its voucher was made goes on the Worklist.                     |
 | `outForDeliveryOnlyFromCourier`            | on                     | "Out for delivery" is set only by a connected courier.                                                      |
 
@@ -191,4 +192,4 @@ For a signed-in shopper's own cart the quote returns the shipping line with its 
 
 These are design intent and are not available.
 
-- **Credit reminders.** The tax invoice of an order on account keeps the business's credit days of that day and the day its money is due, counted from the invoice date. While money is still due on it, an email reminder goes to the buyer before the due day, on the day and after it, each once, with the invoice attached. The message has its own switch in Settings › Communications and is off until it is switched on. See [Tax invoices](../accounts/tax-invoices.md#an-invoice-on-credit-and-its-reminders).
+- **Credit reminders.** The tax invoice of an order on account keeps the business's credit days of that day and the day its money is due, counted from the invoice date. **Send tax invoice** on the order page emails the invoice to the business's accounts contact, and starts the reminders: while money is still due, an email with the invoice attached goes weekly from that first send, then 7 and 3 days before the due day, on it, and every other day past it, at most one message a day. The message has its own switch in Settings › Communications and is off until it is switched on. See [Tax invoices](../accounts/tax-invoices.md#an-invoice-on-credit-and-its-reminders).

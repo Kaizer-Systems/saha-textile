@@ -16,9 +16,11 @@ import {
 	type VoucherKind,
 } from '@saha-textile/contracts';
 import {
+	FIRST_SEND_KEY,
 	type AccountsTemplateRepository,
 	type DocumentLockClaim,
 	type MoneyLandingRepository,
+	type OnCreditQuery,
 	type DocumentLockRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
@@ -554,28 +556,45 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		return { items: docs.map(invoiceOf), total };
 	}
 
-	async listOnCredit(query: { dueBy: string; page: number; pageSize: number }): Promise<TaxInvoice[]> {
+	async listOnCredit(query: OnCreditQuery): Promise<TaxInvoice[]> {
+		const after = query.after ?? null;
 		const docs = await TaxInvoiceModel.find({
 			status: 'issued',
-			'credit.dueOn': { $lte: query.dueBy },
+			'credit.dueOn': { $type: 'string' },
 			'credit.settledOn': { $exists: false },
+			// The first send is the message the reminders follow (core's FIRST_SEND_KEY).
+			'reminders.key': query.sent ? FIRST_SEND_KEY : { $ne: FIRST_SEND_KEY },
+			...(query.locationIds ? { locationId: { $in: [...query.locationIds] } } : {}),
+			// The page after the last invoice read: a row that left the list since then moves nothing.
+			...(after
+				? {
+						$or: [
+							{ 'credit.dueOn': { $gt: after.dueOn } },
+							{ 'credit.dueOn': after.dueOn, _id: { $gt: after.id } },
+						],
+					}
+				: {}),
 		})
-			.setOptions({ strictQuery: false })
 			.sort({ 'credit.dueOn': 1, _id: 1 })
-			.skip((query.page - 1) * query.pageSize)
-			.limit(query.pageSize)
+			.limit(query.limit)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(invoiceOf);
 	}
 
 	/**
-	 * One guarded write: the reminder is pushed only while no reminder with its key is on the invoice, so of two API
-	 * copies (or two runs) asking at once exactly one is answered true.
+	 * One guarded write: the message is pushed only while none with its key is on the invoice and none went for the
+	 * invoice on the same day, so of two API copies (or two runs, or two presses) asking at once exactly one is
+	 * answered true, and an invoice gets one message a day.
 	 */
 	async claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean> {
 		const result = await TaxInvoiceModel.updateOne(
-			{ _id: id, status: 'issued', 'reminders.key': { $ne: reminder.key } },
+			{
+				_id: id,
+				status: 'issued',
+				'reminders.key': { $ne: reminder.key },
+				...(reminder.sentOn ? { 'reminders.sentOn': { $ne: reminder.sentOn } } : {}),
+			},
 			{ $push: { reminders: reminder } },
 			{ strict: false },
 		)

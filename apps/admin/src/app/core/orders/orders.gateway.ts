@@ -390,6 +390,15 @@ export class OrdersGateway {
 		);
 	}
 
+	/** "Send tax invoice": emails the invoice's PDF to the buyer (one message a day for an invoice); answers the order. */
+	sendTaxInvoice(id: string, invoiceId: string): Observable<AdminOrderDetail> {
+		return this.http.post<AdminOrderDetail>(
+			this.api(`/${this.id(id)}/invoices/${this.id(invoiceId)}/send`),
+			{},
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
 	/** pr01, pr02: the exact message before Send as SMS / Send as email. */
 	requestMessage(id: string, requestId: string, channel: 'sms' | 'email'): Observable<PaymentRequestMessagePreview> {
 		return this.http.get<PaymentRequestMessagePreview>(

@@ -76,22 +76,39 @@ export const OrderSettings = z.object({
 	 */
 	refundReaskAfterMinutes: z.number().int().min(5).max(1440).default(60),
 	/**
-	 * Payment reminders for a tax invoice on credit (Order to Invoice brief: "by email 3 days before, on the day, 7
-	 * days after, then every 7 days until it is paid. You can change the days"). `daysBefore` 0 sends none before the
-	 * due day. `sendFromHour` and `sendUntilHour`: the hours of the day, India time, between which the timed round
-	 * sends them (from the first, up to and not including the second). The message itself is switched in Settings ›
-	 * Communications ("Payment reminder", off until switched on). No screen yet, like `paymentLinkDays`: changed
-	 * through the order settings API. Every figure here is a starting value kept in the settings, never in code.
+	 * Payment reminders for a tax invoice on credit, by email with the invoice attached. They follow the day the tax
+	 * invoice was first sent to the buyer ("Send tax invoice"); an invoice nobody has sent gets none.
+	 *
+	 * - `weeklyEveryDays`: one every this many days counted from the first send, for as long as that day falls before
+	 *   the earliest of the days below.
+	 * - `beforeDueDays`: one this many days before the due day, for each number listed (an empty list sends none).
+	 * - `onDueDay`: one on the due day.
+	 * - `overdueEveryDays`: past the due day, one every this many days until nothing is due.
+	 * - `sendFromHour`, `sendUntilHour`: the hours of the day, India time, between which the timed round sends them
+	 *   (from the first, up to and not including the second).
+	 *
+	 * An invoice never gets two messages on one day, so a reminder that falls on the day of the first send is left
+	 * out. The message itself is switched in Settings › Communications ("Payment reminder"). No screen yet, like
+	 * `paymentLinkDays`: changed through the order settings API. Every figure here is a starting value kept in the
+	 * settings, never in code.
 	 */
 	creditReminders: z
 		.object({
-			daysBefore: z.number().int().min(0).max(60).default(3),
-			daysAfter: z.number().int().min(1).max(60).default(7),
-			repeatEveryDays: z.number().int().min(1).max(60).default(7),
+			weeklyEveryDays: z.number().int().min(1).max(60).default(7),
+			beforeDueDays: z.array(z.number().int().min(1).max(60)).max(6).default([7, 3]),
+			onDueDay: z.boolean().default(true),
+			overdueEveryDays: z.number().int().min(1).max(60).default(2),
 			sendFromHour: z.number().int().min(0).max(23).default(9),
 			sendUntilHour: z.number().int().min(1).max(24).default(20),
 		})
-		.default({ daysBefore: 3, daysAfter: 7, repeatEveryDays: 7, sendFromHour: 9, sendUntilHour: 20 }),
+		.default({
+			weeklyEveryDays: 7,
+			beforeDueDays: [7, 3],
+			onDueDay: true,
+			overdueEveryDays: 2,
+			sendFromHour: 9,
+			sendUntilHour: 20,
+		}),
 	/** A refund with no answer from its gateway this many days after its voucher was made goes on the Worklist. */
 	refundWaitingWorklistAfterDays: z.number().int().min(1).max(60).default(3),
 	/** "Out for delivery" shows only when a connected courier reports it. */

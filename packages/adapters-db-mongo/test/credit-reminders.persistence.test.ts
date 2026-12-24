@@ -18,12 +18,14 @@ import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 describe.skipIf(!hasMongoEnv())('payment reminders claimed once (integration, rs0)', () => {
 	const scope = runPrefix('k');
 	const id = (name: string) => `${scope}${name}`;
-	const reminder = (key: string): InvoiceReminder => ({
+	/** A message that went on `sentOn` (India day). */
+	const reminder = (key: string, sentOn = '2027-01-21'): InvoiceReminder => ({
 		key,
-		stage: 'due',
-		on: '2027-01-21',
-		at: '2027-01-21T05:00:00.000Z',
+		stage: key === 'first' ? 'first' : 'due',
+		on: sentOn,
+		at: `${sentOn}T05:00:00.000Z`,
 		by: null,
+		sentOn,
 	});
 	/** Each caller is its own repository: one API copy. */
 	const copy = () => new MongoTaxInvoiceRepository();
@@ -90,49 +92,81 @@ describe.skipIf(!hasMongoEnv())('payment reminders claimed once (integration, rs
 		await disconnectMongo();
 	});
 
-	it('six copies claim the same reminder at once: one gets it, and the invoice keeps one', async () => {
-		const runs = await raceAtOnce(6, () => copy().claimReminder(id('one'), reminder('due')));
+	it('six copies claim the same message at once: one gets it, and the invoice keeps one', async () => {
+		const runs = await raceAtOnce(6, () => copy().claimReminder(id('one'), reminder('first', '2026-12-22')));
 		expect(runs.every((run) => run.ok)).toBe(true);
 		expect(runs.filter((run) => run.ok && run.value === true)).toHaveLength(1);
-		expect((await kept('one')).map((row) => row.key)).toEqual(['due']);
-		// A later run of the same reminder is answered false too.
-		expect(await copy().claimReminder(id('one'), reminder('due'))).toBe(false);
+		expect((await kept('one')).map((row) => row.key)).toEqual(['first']);
+		// A later run of the same message is answered false too, on any day.
+		expect(await copy().claimReminder(id('one'), reminder('first', '2026-12-23'))).toBe(false);
 	});
 
-	it('another reminder of the same invoice is claimed on its own, once', async () => {
-		const runs = await raceAtOnce(4, () => copy().claimReminder(id('one'), reminder('overdue:0')));
+	it('an invoice gets one message a day: of four different messages on one day, one is claimed', async () => {
+		// The day of the first send is taken: a reminder or a second press that day sends nothing.
+		expect(await copy().claimReminder(id('one'), reminder('before:7', '2026-12-22'))).toBe(false);
+		const keys = ['weekly:1', 'asked:2026-12-29', 'again:2026-12-29', 'before:3'];
+		const runs = await raceAtOnce(4, (n) =>
+			copy().claimReminder(id('one'), reminder(keys[n] as string, '2026-12-29')),
+		);
 		expect(runs.filter((run) => run.ok && run.value === true)).toHaveLength(1);
-		expect((await kept('one')).map((row) => row.key)).toEqual(['due', 'overdue:0']);
+		expect(await kept('one')).toHaveLength(2);
+		// The next day another one goes.
+		expect(await copy().claimReminder(id('one'), reminder('due', '2026-12-30'))).toBe(true);
+		expect((await kept('one')).map((row) => row.sentOn)).toEqual(['2026-12-22', '2026-12-29', '2026-12-30']);
 	});
 
-	it('a claim given back can be taken again, by one copy', async () => {
-		expect(await copy().claimReminder(id('two'), reminder('before'))).toBe(true);
-		await copy().releaseReminder(id('two'), 'before');
+	it('a claim given back frees its key and its day, for one copy', async () => {
+		expect(await copy().claimReminder(id('two'), reminder('first'))).toBe(true);
+		await copy().releaseReminder(id('two'), 'first');
 		expect(await kept('two')).toEqual([]);
-		const runs = await raceAtOnce(4, () => copy().claimReminder(id('two'), reminder('before')));
+		const runs = await raceAtOnce(4, () => copy().claimReminder(id('two'), reminder('first')));
 		expect(runs.filter((run) => run.ok && run.value === true)).toHaveLength(1);
 		expect(await kept('two')).toHaveLength(1);
 	});
 
 	it('a cancelled invoice gives no claim', async () => {
-		expect(await copy().claimReminder(id('cancelled'), reminder('due'))).toBe(false);
+		expect(await copy().claimReminder(id('cancelled'), reminder('first'))).toBe(false);
 		expect(await kept('cancelled')).toEqual([]);
 	});
 
-	it('the round lists issued invoices on credit due by a day, and one found settled leaves the list', async () => {
-		const mine = async (dueBy: string) =>
-			(await copy().listOnCredit({ dueBy, page: 1, pageSize: 500 }))
+	it('lists invoices on credit that were sent, and those nobody has sent; one found settled leaves both', async () => {
+		const mine = async (sent: boolean) =>
+			(await copy().listOnCredit({ sent, limit: 500 }))
 				.map((row) => row.id)
 				.filter((rowId) => rowId.startsWith(scope))
 				.sort();
-		expect(await mine('2027-01-24')).toEqual([id('one'), id('two')].sort());
-		expect(await mine('2027-03-01')).toEqual([id('later'), id('one'), id('two')].sort());
-		expect(await mine('2027-01-20')).toEqual([]);
+		// "one" and "two" hold their first send; "later" was never sent; a cancelled or paid invoice is in neither.
+		expect(await mine(true)).toEqual([id('one'), id('two')].sort());
+		expect(await mine(false)).toEqual([id('later')]);
+		// Only the invoices of the locations asked for; none of them, none.
+		const at = async (locationIds: string[]) =>
+			(await copy().listOnCredit({ sent: true, locationIds, limit: 500 })).map((row) => row.id).sort();
+		expect(await at([id('location')])).toEqual([id('one'), id('two')].sort());
+		expect(await at([id('elsewhere')])).toEqual([]);
+		expect(await at([])).toEqual([]);
+		// Page by page after the last one read: the same due day is told apart by the invoice, and none is read twice.
+		const paged: string[] = [];
+		let after: { dueOn: string; id: string } | null = null;
+		for (;;) {
+			const [row] = await copy().listOnCredit({
+				sent: true,
+				locationIds: [id('location')],
+				after,
+				limit: 1,
+			});
+			if (!row) break;
+			paged.push(row.id);
+			after = { dueOn: row.credit?.dueOn ?? '', id: row.id };
+			// One that leaves the list between two pages hides none behind it.
+			if (paged.length === 1) await copy().markCreditSettled(row.id, '2027-01-20');
+		}
+		expect(paged).toEqual([id('one'), id('two')].sort());
+		await copy().reopenCredit(id('order'));
 		await Promise.all([
 			copy().markCreditSettled(id('two'), '2027-01-22'),
 			copy().markCreditSettled(id('two'), '2027-01-23'),
 		]);
-		expect(await mine('2027-01-24')).toEqual([id('one')]);
+		expect(await mine(true)).toEqual([id('one')]);
 		const two = (await TaxInvoiceModel.findById(id('two')).lean().exec()) as { credit?: { settledOn?: string } };
 		expect(['2027-01-22', '2027-01-23']).toContain(two.credit?.settledOn);
 		// An invoice that is not on credit is never marked.

@@ -4,15 +4,18 @@ import {
 	type AdminOrderRepository,
 	type OrderPaymentRepository,
 	placesOf,
+	type TaxInvoiceRepository,
 	walletOwner,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { ADMIN_ORDER_REPOSITORY, ORDER_PAYMENT_REPOSITORY } from '../infra/tokens';
+import { ADMIN_ORDER_REPOSITORY, ORDER_PAYMENT_REPOSITORY, TAX_INVOICE_REPOSITORY } from '../infra/tokens';
 import { listReach, seeListOr } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 import { OrderRoutingService } from '../routing/order-routing.service';
 
+/** At most this many unsent tax invoices on credit reach the Worklist at once (the earliest due first). */
+const UNSENT_ROWS = 50;
 /** At most this many waiting orders reach the Worklist at once (the oldest first). */
 const WAITING_ROWS = 100;
 
@@ -77,6 +80,10 @@ export class MoneyHeldService {
 		@Optional()
 		@Inject(OrderRoutingService)
 		private readonly routing: Pick<OrderRoutingService, 'get'> | null = null,
+		/** Tax invoices on credit that nobody has sent to their buyer (their payment reminders start with that). */
+		@Optional()
+		@Inject(TAX_INVOICE_REPOSITORY)
+		private readonly taxInvoices: Pick<TaxInvoiceRepository, 'listOnCredit'> | null = null,
 	) {}
 
 	/** One customer's or business account's orders holding money, in the signed-in person's reach, oldest first. */
@@ -157,6 +164,33 @@ export class MoneyHeldService {
 					askedBy: null,
 					since: order.createdAt ?? new Date(0).toISOString(),
 					open: { path: ['/order/details', order.id], query: {} },
+					answerable: false,
+				});
+		}
+		// A tax invoice on credit nobody has sent, and not yet found paid: no reminder goes for it until someone presses
+		// "Send tax invoice", so it is named here for those who may send it (See orders and Ask for online payment, which its route asks for), at
+		// the locations they work at.
+		if (may('order.index') && may('order.send') && this.taxInvoices) {
+			const reach = listReach(await this.locations.scope(principal));
+			for (const invoice of await this.taxInvoices.listOnCredit({
+				sent: false,
+				locationIds: reach,
+				limit: UNSENT_ROWS,
+			}))
+				rows.push({
+					id: `invoice_not_sent:${invoice.id}`,
+					kind: 'invoice_not_sent',
+					needs: 'check',
+					area: 'orders',
+					params: {
+						invoiceNumber: invoice.number,
+						orderNumber: invoice.orderNumber,
+						name: invoice.buyer.name,
+						dueOn: invoice.credit?.dueOn ?? '',
+					},
+					askedBy: null,
+					since: invoice.createdAt,
+					open: { path: ['/order/details', invoice.orderId], query: {} },
 					answerable: false,
 				});
 		}

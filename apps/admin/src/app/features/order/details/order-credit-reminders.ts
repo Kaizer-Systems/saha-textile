@@ -3,7 +3,7 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
-import { dateWords } from '@core/i18n/date-language';
+import { dateLanguage, dateWords } from '@core/i18n/date-language';
 import { orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -18,16 +18,21 @@ type Unpaid = NonNullable<NonNullable<AdminOrderDetail['credit']>['unpaid']>;
 const REFUSALS: readonly string[] = [
 	'reminder_already_sent',
 	'reminder_switched_off',
+	'reminder_template_off',
+	'reminder_cannot',
 	'reminder_no_email',
+	'reminder_no_file',
 	'reminder_failed',
 	'reminder_nothing_due',
 	'reminder_invoice_missing',
+	'reminder_invoice_not_sent',
 ];
 
 /**
- * Order to Invoice brief, picture 18: under the Credit card's rows, the days the email reminders of the order's unpaid
- * tax invoice go ("18 Jan, 21 Jan and 28 Jan 2027, then every 7 days until it is paid.") and "Send a reminder now".
- * The days, and whether reminders are switched on, are the server's; nothing is worked out here. Built from the
+ * Order to Invoice brief, picture 18, with the schedule of 24 Dec 2026: under the Credit card's rows, the next days the
+ * email reminders of the order's unpaid tax invoice go ("28 Dec, 4 Jan and 11 Jan 2027. After the due day, every 2 days
+ * until it is paid.") and "Send a reminder now". Until the tax invoice is sent to the buyer there are none, and the
+ * card says so. The days, and whether reminders are switched on, are the server's; nothing is worked out here. Built from the
  * card's own elements: a small paragraph and the Summary card's full-width outline button.
  */
 @Component({
@@ -38,7 +43,9 @@ const REFUSALS: readonly string[] = [
 			class="small mt-3 mb-2"
 			id="ord_credit_reminders"
 		>
-			@if (unpaid().reminders.on) {
+			@if (unpaid().reminders.on && !unpaid().reminders.firstSentOn) {
+				<span class="text-muted">{{ 'ord_credit_reminders_wait' | transloco }}</span>
+			} @else if (unpaid().reminders.on) {
 				<span class="text-muted">{{ 'ord_credit_reminders' | transloco }}</span>
 				{{ daysWords() }}
 			} @else {
@@ -54,7 +61,7 @@ const REFUSALS: readonly string[] = [
 				type="button"
 				class="btn btn-outline"
 				id="ord_credit_remind_now"
-				[disabled]="busy() || !unpaid().reminders.on"
+				[disabled]="busy() || !unpaid().reminders.on || !unpaid().reminders.firstSentOn"
 				(click)="send()"
 			>
 				<i class="ri-mail-send-line me-1"></i>
@@ -85,19 +92,18 @@ export class OrderCreditReminders {
 		);
 	}
 
-	/** The picture's sentence: the year is written once when the three days share it. */
+	/** The next days it goes, the year written once when they share it, then the gap past the due day. */
 	readonly daysWords = computed(() => {
-		const { before, due, after, everyDays } = this.unpaid().reminders;
-		const year = after.slice(0, 4);
-		const params = {
-			before: before ? this.day(before, before.slice(0, 4) !== year) : '',
-			due: this.day(due, due.slice(0, 4) !== year),
-			after: this.day(after, true),
-			days: everyDays,
-		};
+		const { next, overdueEveryDays } = this.unpaid().reminders;
+		const last = next.at(-1) ?? '';
+		const days = next.map((on) => this.day(on, on === last || on.slice(0, 4) !== last.slice(0, 4)));
+		const lang = dateLanguage() === 'en' ? 'en-IN' : dateLanguage();
 		return this.transloco.translate(
-			before ? 'ord_credit_reminder_days' : 'ord_credit_reminder_days_no_before',
-			params,
+			overdueEveryDays === 1 ? 'ord_credit_reminders_next_daily' : 'ord_credit_reminders_next',
+			{
+				days: new Intl.ListFormat(lang, { type: 'conjunction' }).format(days),
+				every: overdueEveryDays,
+			},
 		);
 	});
 

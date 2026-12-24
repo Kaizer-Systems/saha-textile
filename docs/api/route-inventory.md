@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1305 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1306 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -876,6 +876,7 @@ invoices and order documents.
 | `POST` | `/admin/orders/:id/requests/:requestId/check`           | `order.payment`                                  | Check payment status with the gateway now                                                                     |
 | `POST` | `/admin/orders/:id/requests/:requestId/cancel`          | `order.send`                                     | Cancel the payment request (the link stops working)                                                           |
 | `POST` | `/admin/orders/:id/invoices/:invoiceId/reminders`       | `order.send`                                     | Send a payment reminder for a tax invoice on credit now (one a day for an invoice)                            |
+| `POST` | `/admin/orders/:id/invoices/:invoiceId/send`            | `order.send`                                     | Email a tax invoice to its buyer as a PDF (one message a day for an invoice)                                  |
 | `GET`  | `/admin/orders/:id/requests/:requestId/message`         | `order.send`                                     | The exact SMS or email before Send as SMS / Send as email (and why it can’t go)                               |
 | `POST` | `/admin/orders/:id/requests/:requestId/send`            | `order.send`                                     | Send our own SMS or email about the request (only when pressed; never automatic)                              |
 | `POST` | `/admin/orders/:id/open/lines`                          | `order.open`                                     | Add pieces to an open order (kept from now on)                                                                |

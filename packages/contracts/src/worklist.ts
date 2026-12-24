@@ -44,6 +44,8 @@ export const WorklistKind = z.enum([
 	// give it back or use it, and an order waiting for a manager to choose where it goes from.
 	'money_held',
 	'order_waiting',
+	// A tax invoice on credit that nobody has sent to its buyer: its payment reminders start with that first send.
+	'invoice_not_sent',
 	// Audit L-09 (built 23 Dec 2026): a refund whose gateway has given no answer for the set number of days.
 	'refund_waiting',
 ]);

@@ -917,9 +917,9 @@ export const AdminOrderDetail = z.object({
 			/**
 			 * Order to Invoice brief, picture 18: the order's tax invoice on credit that is not paid yet (the earliest
 			 * due, when an order from two places has two): the day its money is due, what is still due on it, the
-			 * days its email reminders go (before, on the day, after, then every `everyDays`), and whether the
-			 * reminder message is switched on. Read at each request, never stored; absent when no invoice of the order
-			 * is on credit and unpaid.
+			 * day it was first sent to the buyer, the days its next email reminders go, and whether the reminder
+			 * message is switched on. Read at each request, never stored; absent when no invoice of the order is on
+			 * credit and unpaid.
 			 */
 			/**
 			 * Every issued tax invoice of the order that is on credit, with what is still due on it now (0 once paid):
@@ -934,10 +934,15 @@ export const AdminOrderDetail = z.object({
 					dueOn: IsoDate,
 					dueINR: z.number().nonnegative(),
 					reminders: z.object({
-						before: IsoDate.nullable(),
-						due: IsoDate,
-						after: IsoDate,
-						everyDays: z.number().int().positive(),
+						/**
+						 * The day the tax invoice was first sent to the buyer; null while nobody has sent it, and then no
+						 * reminder goes: they start with that first send.
+						 */
+						firstSentOn: IsoDate.nullable(),
+						/** The next days a reminder goes by itself, soonest first; none before the first send. */
+						next: z.array(IsoDate),
+						/** Past the due day a reminder goes every this many days until nothing is due. */
+						overdueEveryDays: z.number().int().positive(),
 						/** False while "Payment reminder" is off in Settings › Communications: none go by themselves. */
 						on: z.boolean(),
 						lastSentAt: IsoDateTime.nullable(),

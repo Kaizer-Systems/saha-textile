@@ -51,6 +51,7 @@ import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
+import { followFirstSendForPaymentReminders } from '../migrations/payment-reminder-schedule';
 import { keepPayPalFeeAndExchangeApart } from '../migrations/paypal-fee-and-exchange';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
@@ -510,6 +511,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Counter bills (24 Dec 2026): a bill’s lines carry the categories of their products, which reports by kind of product and a commission rule on a category read. The counter first wrote every line with an empty list. This step gives each such line the categories its product has today (the sale day’s were never kept) and the first of them as its main category, and from then on they stay as written, as on every other order. Only those two fields of those lines are written: no price, quantity, tax, total, status, invoice, voucher or month changes. A line whose product is gone or has no category stays empty and is counted. Safe to run twice: only a line whose list is still empty is written',
 		half: 'expand',
 		up: () => fillCounterBillLineCategories(),
+	},
+	{
+		id: '0072-payment-reminders-follow-first-send',
+		description:
+			'Payment reminders for a tax invoice on credit (24 Dec 2026): they follow the day the invoice was first sent to its buyer, by the settings a weekly gap, the days before the due day, the due day and the gap past it. Order settings saved with the first three numbers (days before, days after, repeat) lose them and take the starting value of each new number they lack; what the three were is said, not carried over, and the sending hours stay as saved. The message also gets the email row it is sent through, naming the MSG91 template registered for it and waiting for approval; its switch in Settings › Communications stays off until staff turn it on. No invoice, order, payment or month changes, and nothing is sent. Safe to run twice: the settings are written only while they hold an old number, and the row only when the message has none on email',
+		half: 'expand',
+		up: () => followFirstSendForPaymentReminders(),
 	},
 	{
 		id: '0073-pay-links-not-stored',

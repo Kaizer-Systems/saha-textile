@@ -93,8 +93,9 @@ export class AdminOrdersController {
 		private readonly checkout: AdminOrderCreateService,
 		private readonly paymentRequests: PaymentRequestsService,
 		private readonly openOrders: OpenOrdersService,
-		// Only its hand-sent reminder is used here, so a test hands in that one method.
-		@Inject(CreditReminderRound) private readonly creditReminders: Pick<CreditReminderRound, 'sendNow'>,
+		// Only its two hand-sent messages are used here, so a test hands in those methods.
+		@Inject(CreditReminderRound)
+		private readonly creditReminders: Pick<CreditReminderRound, 'sendNow' | 'sendInvoice'>,
 	) {}
 
 	@WithinReach('see')
@@ -487,6 +488,22 @@ export class AdminOrdersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.creditReminders.sendNow(id, invoiceId, actorOf(principal));
+	}
+
+	@AtPlace('order', 'act')
+	@Post(':id/invoices/:invoiceId/send')
+	@HttpCode(200)
+	@RequirePermissions('order.send')
+	@ApiOperation({
+		operationId: 'sendTaxInvoice',
+		summary: 'Email a tax invoice to its buyer as a PDF (one message a day for an invoice)',
+	})
+	sendTaxInvoice(
+		@Param('id') id: string,
+		@Param('invoiceId') invoiceId: string,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.creditReminders.sendInvoice(id, invoiceId, actorOf(principal));
 	}
 
 	@AtPlace('order', 'see')

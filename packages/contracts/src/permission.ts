@@ -306,7 +306,7 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'order.payment':
 		'Record payment on the order page and the admin checkout (ck03–ck05, oo03–oo05, od08); POST /admin/orders/:id/payments.',
 	'order.send':
-		'Request online payment, Resend, Cancel, Send as SMS and Send as email on a payment request (pl01–pl05, pr01, pr02, oo07); /admin/orders/:id/payment-requests.',
+		'Request online payment, Resend, Cancel, Send as SMS and Send as email on a payment request (pl01–pl05, pr01, pr02, oo07); /admin/orders/:id/payment-requests. Send tax invoice and Send a reminder now for an invoice on credit; /admin/orders/:id/invoices/:invoiceId/send and /reminders.',
 	'price_zone.create': 'New zone on Customers › Zones (DEC-B2B-ZONES); POST /admin/zones.',
 	'price_zone.destroy':
 		'Delete on a zone that no business uses; RETAIL can never be deleted (DELETE /admin/zones/:id).',

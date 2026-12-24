@@ -158,14 +158,15 @@ When no month up to today's can take the voucher, the posting is refused by the 
 
 The requests that take `bookOn`, and the screen that asks `Book it on <day>?` when the refusal carries a day:
 
-| Request                                                        | Asked on                                       | When the person says no                               |
-| -------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
-| `POST /admin/expense-bills/:id/post`                           | The bill's **Post**                            | The bill stays a draft                                |
-| A purchase entry's post request                                | The entry's post pop-up                        | The entry stays a draft                               |
-| `POST /admin/businesses/:id/receipts`                          | **Record a receipt** on a business's page      | Nothing is recorded; the pop-up stays open, filled in |
-| `POST /admin/orders/:id/payments`                              | **Record payment** on the order page           | Nothing is recorded; the pop-up stays open, filled in |
-| `POST /admin/orders/:id/payments/:paymentId/received`          | Not asked: **Mark received** shows the refusal | The payment stays pending                             |
-| `POST …/bounced` of a business's receipt or an order's payment | **Cheque bounced**                             | Nothing is recorded                                   |
+| Request                                                        | Asked on                                               | When the person says no                               |
+| -------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| `POST /admin/expense-bills/:id/post`                           | The bill's **Post**                                    | The bill stays a draft                                |
+| A purchase entry's post request                                | The entry's post pop-up                                | The entry stays a draft                               |
+| `POST /admin/businesses/:id/receipts`                          | **Record a receipt** on a business's page              | Nothing is recorded; the pop-up stays open, filled in |
+| `POST /admin/orders/:id/payments`                              | **Record payment** on the order page                   | Nothing is recorded; the pop-up stays open, filled in |
+| `POST /admin/orders/:id/payments/:paymentId/received`          | **Mark received** on the order page                    | The payment stays pending                             |
+| Paying a purchase entry, an expense bill or a self-invoice     | The pay pop-up, the bill's and the self-invoice's page | Nothing is paid                                       |
+| `POST …/bounced` of a business's receipt or an order's payment | **Cheque bounced**                                     | Nothing is recorded                                   |
 
 The question names the day and says why the month can't take the entry: it is locked, closed for staff, or its GST return is filed. A receipt keeps the day the money was received; only its entry in the books takes the chosen day. The screens share one helper, `sendOrBookOn` in `apps/admin/src/app/features/accounts/book-on.ts`: it sends, asks when the refusal offers a day, and sends the same request again with it.
 
@@ -312,7 +313,7 @@ The requests, the approval, the finalised mark and the year's history are in [Ye
 
 ## Limitations
 
-- **Mark received** on the order page does not ask `Book it on <day>?`; the person sees the refusal with its reason. Payments to suppliers and hand journals take no `bookOn`: a journal is dated by the day the person types.
+- A hand journal takes no `bookOn`: it is dated by the day the person types.
 - The **Lock a month** pop-up sets one month at a time.
 - The grid's **GSTR-3B** column marks GSTR-3B only.
 - A filing has no undo.

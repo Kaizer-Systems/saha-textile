@@ -21,6 +21,7 @@ import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
+import { sendOrBookOnInWords } from '@features/accounts/book-on';
 import { askUndo } from '@features/accounts/document-undo';
 import { askBounced } from '@features/accounts/receipt-bounced-popup';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
@@ -1558,13 +1559,17 @@ export class Details {
 			params: { amount: rupees(payment.amountINR) },
 			label: 'ord_utr',
 			confirm: 'ord_mark_received',
+			// A-21, A-22: today's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
 			act: (reference) =>
-				firstValueFrom(
-					this.gateway.markReceived(order.id, payment.id, {
-						reference,
-						receivedOn: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
-						revision: order.revision,
-					}),
+				sendOrBookOnInWords(this.modals, this.transloco, (bookOn) =>
+					firstValueFrom(
+						this.gateway.markReceived(order.id, payment.id, {
+							reference,
+							receivedOn: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
+							bookOn,
+							revision: order.revision,
+						}),
+					),
 				),
 		});
 		if (done) await this.refresh('ord_payment_saved');

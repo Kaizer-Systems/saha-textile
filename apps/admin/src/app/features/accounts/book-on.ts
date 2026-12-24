@@ -1,6 +1,7 @@
 import { apiIssueParams, apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { askConfirm } from '@features/purchasing/shared/popups';
 
+import type { TranslocoService } from '@jsverse/transloco';
 import type { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
 /** Why a document's own month can't take its entry: the refusals that come with a first open day to offer. */
@@ -58,5 +59,23 @@ export async function sendOrBookOn<T>(modals: NgbModal, send: (bookOn: string | 
 		const day = await askBookOn(modals, error);
 		if (!day) throw new BookOnDeclined(offer.why);
 		return send(day);
+	}
+}
+
+/**
+ * The same from a pop-up that shows a refusal's own first message (the reason pop-up, `askReason`): a day declined
+ * reaches it as a refusal in the reader's words.
+ */
+export async function sendOrBookOnInWords<T>(
+	modals: NgbModal,
+	transloco: Pick<TranslocoService, 'translate'>,
+	send: (bookOn: string | null) => Promise<T>,
+): Promise<T> {
+	try {
+		return await sendOrBookOn(modals, send);
+	} catch (error) {
+		if (!(error instanceof BookOnDeclined)) throw error;
+		const message = transloco.translate(error.message);
+		throw Object.assign(new Error(message), { error: { issues: [{ code: error.message, message }] } });
 	}
 }

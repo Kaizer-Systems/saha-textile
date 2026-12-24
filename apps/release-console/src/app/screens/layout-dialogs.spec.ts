@@ -354,13 +354,16 @@ describe('Run › Layout’s dialogs on the console’s server (round-7 brief pa
 		expect(mac.text()).toContain('Move · PIN');
 		const server = mount(LayoutMove, inputs, false, 'server');
 		const c = server.fixture.componentInstance as unknown as Move & { wait: { ready(): boolean } };
-		await settle(server.fixture, () => expect(server.text()).toMatch(/Move · [1-5] s/));
+		// The button counts from the first moment; what the move changes is drawn when the answer has come.
+		await settle(server.fixture, () => {
+			expect(server.text()).toMatch(/Move · [1-5] s/);
+			expect(server.text()).toContain('background jobs pause for about a minute at the switch');
+		});
 		expect(api.cloudChange).toHaveBeenCalledWith({
 			method: 'POST',
 			path: '/api/projects/p1/repos/r1/layout/production/move',
 			body: { part: 'redis', to: 'db-2', when: 'now' },
 		});
-		expect(server.text()).toContain('background jobs pause for about a minute at the switch');
 		// Not before the 5 seconds: the move is not sent.
 		c.pin.set('135790');
 		await c.move();

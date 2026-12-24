@@ -41,7 +41,7 @@ test('Verify pressed twice while signing up sends one code, and it proves the ad
 		if (response.url().endsWith('/auth/storefront/signup/otp/request')) asked.push(response.status());
 	});
 	await openSignUp(page, email);
-	await page.locator('#phone').fill(`9${String(Date.now()).slice(-9)}`);
+	await page.locator('#phone').fill(aNewMobile());
 
 	await verifyEmail(page).dblclick();
 	await expect(page.getByText(`Enter the code we sent to ${email}`)).toBeVisible();
@@ -49,7 +49,7 @@ test('Verify pressed twice while signing up sends one code, and it proves the ad
 	expect(await sendsTo(email), 'codes sent to the address').toBe(1);
 
 	await submitCode(page);
-	await expect(page.locator('.badge', { hasText: 'Verified' })).toHaveCount(1);
+	await expect(verified(page)).toHaveCount(1);
 });
 
 test('a second tab goes on with the open sign-up: no second code, and the first one proves the address @desktop-only', async ({
@@ -71,20 +71,112 @@ test('a second tab goes on with the open sign-up: no second code, and the first 
 	expect(await sendsTo(email), 'codes sent to the address').toBe(1);
 
 	await submitCode(other);
-	await expect(other.locator('.badge', { hasText: 'Verified' })).toHaveCount(1);
+	await expect(verified(other)).toHaveCount(1);
 	expect(await sendsTo(email), 'codes sent to the address').toBe(1);
 });
 
-/** The sign-up page with a name and an email typed; the phone is left empty. */
-async function openSignUp(page: Page, email: string): Promise<void> {
+test('the name typed last goes with Sign Up, and the account carries it @desktop-only', async ({ page }) => {
+	const email = `e2e-name-last-${Date.now()}@example.test`;
+	await openSignUp(page, email, '');
+	await page.locator('#phone').fill(aNewMobile());
+	await verifyEmail(page).click();
+	await submitCode(page);
+	await expect(verified(page)).toHaveCount(1);
+	await verifyPhone(page).click();
+	await submitCode(page);
+	await expect(verified(page)).toHaveCount(2);
+	await choosePassword(page);
+
+	// Everything else is done: the name's own box says it is missing, and Sign Up waits for it.
+	await expect(page.getByText('Name is required')).toBeVisible();
+	await expect(signUp(page)).toBeDisabled();
+	await page.locator('#name').fill('Ishita Roy');
+	await signUp(page).click();
+	await expect(page).toHaveURL(/\/account\/dashboard/);
+	await expect(page.locator('.dashboard-user-name')).toContainText('Ishita Roy');
+});
+
+test('one of two sign-up tabs is left, and the other finishes the sign-up @desktop-only', async ({ page }) => {
+	const email = `e2e-one-left-${Date.now()}@example.test`;
+	await openSignUp(page, email);
+	await page.locator('#phone').fill(aNewMobile());
+	await verifyEmail(page).click();
+	await expect(page.getByText(`Enter the code we sent to ${email}`)).toBeVisible();
+	const other = await page.context().newPage();
+	await other.goto('/en/auth/register');
+	await expect(other.locator('#email')).toHaveValue(email);
+
+	const ended: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'DELETE') ended.push(request.url());
+	});
+	await page.locator('header').getByRole('link', { name: 'Home' }).first().click();
+	await expect(page).toHaveURL(/\/en\/?$/);
+	await page.waitForLoadState('networkidle');
+	expect(ended, 'sign-ups ended by the tab that was left').toEqual([]);
+
+	await submitCode(other);
+	await expect(verified(other)).toHaveCount(1);
+	await verifyPhone(other).click();
+	await submitCode(other);
+	await expect(verified(other)).toHaveCount(2);
+	expect(await sendsTo(email), 'codes sent to the address').toBe(1);
+	await choosePassword(other);
+	await signUp(other).click();
+	await expect(other).toHaveURL(/\/account\/dashboard/);
+});
+
+test('Verify begins a new sign-up with the same press once the first one is gone @desktop-only', async ({ page }) => {
+	const email = `e2e-started-again-${Date.now()}@example.test`;
+	const mobile = aNewMobile();
+	await openSignUp(page, email);
+	await page.locator('#phone').fill(mobile);
+	await verifyEmail(page).click();
+	await submitCode(page);
+	await expect(verified(page)).toHaveCount(1);
+
+	// Its time ran out on the server while the page stayed open.
+	const gone = await withDatabase((db) => db.collection('pendingSignups').deleteOne({ 'email.value': email }));
+	expect(gone.deletedCount).toBe(1);
+	await verifyPhone(page).click();
+	await expect(page.getByText(`Enter the code we sent to +91${mobile}`)).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	// The new one holds what is typed and proves both anew.
+	await expect(verified(page)).toHaveCount(0);
+	await submitCode(page);
+	await expect(verified(page)).toHaveCount(1);
+	await verifyEmail(page).click();
+	await submitCode(page);
+	await expect(verified(page)).toHaveCount(2);
+});
+
+/** The sign-up page with an email typed, and a name unless it is left for later; the phone is left empty. */
+async function openSignUp(page: Page, email: string, name = 'Ishita Roy'): Promise<void> {
 	await page.goto('/en/auth/register');
 	await page.waitForLoadState('networkidle');
-	await page.locator('#name').fill('Ishita Roy');
+	await page.locator('#name').fill(name);
 	await page.locator('#email').fill(email);
+}
+
+/** An Indian mobile number no account has. */
+const aNewMobile = () => `9${String(Date.now()).slice(-9)}`;
+
+/** The fields the server has a proof for. */
+const verified = (page: Page) => page.locator('.badge', { hasText: 'Verified' });
+
+const signUp = (page: Page) => page.getByRole('button', { name: 'Sign Up' });
+
+/** A password typed twice and the terms accepted: what Sign Up needs beside the proofs and the name. */
+async function choosePassword(page: Page): Promise<void> {
+	for (const field of ['#password', '#password_confirmation']) await page.locator(field).fill('a-long-e2e-phrase');
+	await page.locator('#flexCheckDefault').check();
 }
 
 /** The email's Verify; the phone has its own below it. */
 const verifyEmail = (page: Page) => page.getByRole('button', { name: 'Verify', exact: true }).first();
+
+/** The phone's Verify, the last on the page: the email's is gone once the email is proven. */
+const verifyPhone = (page: Page) => page.getByRole('button', { name: 'Verify', exact: true }).last();
 
 async function submitCode(page: Page): Promise<void> {
 	const code = page.locator('div:has(> input[autocomplete="one-time-code"])');

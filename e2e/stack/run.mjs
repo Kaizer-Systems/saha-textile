@@ -41,7 +41,7 @@
  *   E2E_GATEWAY_SIMULATOR_PORT   the gateway round's simulator                        4736
  *
  * What the stack's parts print is thrown away, unless `E2E_STACK_LOGS` names a folder: then each part (the API or each
- * of its copies, the workers, the storefront, the fronts, the admin) writes what it prints to a file of its own there,
+ * of its copies, each worker, the storefront, the fronts, the admin) writes what it prints to a file of its own there,
  * `<part>.log`, for reading what a server said when a browser test failed.
  *
  * The built apps follow them without a rebuild: the API's own port and CORS list, the shop server's injected public
@@ -292,7 +292,7 @@ run('Build the apps', 'pnpm', ['build:product-apps'], { env: { ...env, NODE_ENV:
 await resetDatabase();
 run('Seed reference data', 'pnpm', ['--filter', '@saha-textile/adapters-db-mongo', 'seed']);
 run('Seed the demo catalogue', 'pnpm', ['--filter', '@saha-textile/adapters-db-mongo', 'seed:demo-catalogue']);
-// Home's blog section and the blog pages need live posts; covers are made once, as this stack runs no image worker.
+// Home's blog section and the blog pages need live posts; their covers are made here, so no page waits for the worker.
 run('Seed the blog posts', 'pnpm', ['--filter', '@saha-textile/api', 'seed:e2e-blog']);
 const adminPassword = createTestAdmin();
 run('Fill the search index', 'pnpm', ['--filter', '@saha-textile/api', 'search:rebuild']);
@@ -382,6 +382,9 @@ if (twoCopies) {
 	);
 	start('Storefront copies front', 'node', ['e2e/stack/copies-proxy.mjs', STOREFRONT_PORT, ...STOREFRONT_COPY_PORTS]);
 } else {
+	// One worker, as a server has: what the API only writes down (a search word's products to index again, a letter to
+	// send, a photo's sizes to make) is done by it.
+	start('Worker', 'node', ['dist/worker.js'], { cwd: resolve(ROOT, 'apps/api') });
 	start('Storefront', 'node', ['dist/analog/server/index.mjs'], {
 		cwd: resolve(ROOT, 'apps/storefront'),
 		env: { ...env, ...storefrontEnv, PORT: STOREFRONT_PORT },

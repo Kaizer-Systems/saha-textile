@@ -484,8 +484,8 @@ test.describe('What admin makes reaches the shop', () => {
 		await page.locator('app-language-switch button', { hasText: 'বাংলা' }).click();
 		await expect(page.locator('input[formcontrolname="name"]')).toHaveValue('');
 		await page.locator('input[formcontrolname="name"]').fill('ছবি সহ ক্যাটাগরি');
-		// The Media picker (step 4) lists photos with a Category 3:4 version; the test copy has no image worker, so
-		// one demo photo is given that version here (its Product 3:4 files), and loses it again at the end.
+		// The Media picker (step 4) lists photos with a Category 3:4 version; the demo photos have none, so one is
+		// given that version here (its Product 3:4 files), and loses it again at the end.
 		const photo = await withDatabase((db) =>
 			db.collection('mediaAssets').findOne({ slug: 'local-catalog-photo-1', 'versions.0': { $exists: true } }),
 		);

@@ -157,9 +157,8 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 
 		// Placed and paid; the history names the staff member and lists what the customer was told.
 		await expect(page.locator('body')).toContainText('Receipt RC/');
-		// The receipt voucher prints on its document format (owner, 23 Nov 2026). PDFs are drawn by the worker, which
-		// this stack does not run, so the test proves the button asks for this payment's receipt; the document's
-		// content is covered by apps/api/test/record-prints.test.ts.
+		// The receipt voucher prints on its document format (owner, 23 Nov 2026). The test proves the button asks for
+		// this payment's receipt; the worker draws the PDF, whose content apps/api/test/record-prints.test.ts covers.
 		const receipt = page.waitForRequest((request) => /\/payments\/pay_[^/]+\/receipt$/.test(request.url()));
 		// The Payments table from 992px; its phone and tablet cards carry the same link, hidden at this width.
 		await page.locator('table').getByTitle('Print receipt').first().click();
@@ -185,8 +184,7 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		// A quiet step tells nothing (st01).
 		await moveTo(page, 'Processing');
 		await expect(newestHistory(page)).not.toContainText('SMS');
-		// Every order is checked against its stock-out note (Order to Invoice, 22 Dec 2026). Print asks for the note
-		// (drawn by the worker, as above).
+		// Every order is checked against its stock-out note (Order to Invoice, 22 Dec 2026). Print asks for the note.
 		const note = page.locator('[id^="sn_"]');
 		await expect(note.locator('h5')).toContainText(/Stock-out note SN\//i);
 		const noteToPrint = page.waitForRequest((request) => /\/stock-out-notes\/[^/]+\/pdf$/.test(request.url()));

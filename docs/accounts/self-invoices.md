@@ -46,7 +46,7 @@ The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Record (draft) | Supplier without a GSTIN, What, For (month), Received on, Taxable value. The tax is worked out: CGST and SGST at half the rate each within our State, IGST from another State.                                                                                                |
 | Issue          | The SI number (`SI/26-27/000002`), the posting, and the Rule 47A check: issued after its last day it is still made, and marked late; with no limit in force it is never late.                                                                                                 |
-| Pay            | Amount (up to what is owed), Paid on (not before the self-invoice, not in the future), Mode, Reference. A payment voucher is issued with it. A Paid on in a month shut for its part of the books is offered the first open day ("Book it on"); the voucher keeps its own day. |
+| Pay            | Amount (up to what is owed), Paid on (not before the supply was received, not in the future; it may be before the self-invoice was made), Mode, Reference. A payment voucher is issued with it. A Paid on in a month shut for its part of the books is offered the first open day ("Book it on"); the voucher keeps its own day. |
 | Cancel         | A super admin, while nothing is paid and the month's return isn't filed. The posting is reversed; the number is kept.                                                                                                                                                         |
 
 The self-invoice is made at its **Received at** location, which the form asks for and the server never picks; the place of supply is the State of the GSTIN that location falls under. A location under no GSTIN can't make one (`self_invoice_needs_a_gstin`): reverse charge falls on a registered buyer.
@@ -60,6 +60,17 @@ The self-invoice is made at its **Received at** location, which the form asks fo
 | Cancel       | the self-invoice's posting, reversed                      |                                                                |
 
 The input tax stays in Input GST (reverse charge) until the reverse-charge tax is paid in cash with the month's return (GSTR-3B 3.1(d) and 4A(3)).
+
+### The return its tax counts in
+
+Each self-invoice keeps the day its tax counts on (`taxOn`), and the returns, GSTR-9 and CMP-08 read it by that day. Which day it is comes from the GST return rules (`RS-GST-RETURNS`, `rcm_tax_period`, on the self-invoice's own day):
+
+| Entry          | The tax counts on                                                    |
+| -------------- | -------------------------------------------------------------------- |
+| `self_invoice` | the self-invoice's own day (the entry installed)                     |
+| `earliest`     | the earlier of that day and the day of the first payment that stands |
+
+The day is written with the issue and worked out again with each payment and each cancelled payment voucher, in the same transaction. A return already filed is never moved: tax whose own month is filed counts in the first month after it whose return is not, and tax already in a filed return stays there. A self-invoice can't be cancelled once the return of its own month, or of the month its tax counts in, is filed. Its page names that month when it differs from its own.
 
 ### Made by a bill from abroad
 
@@ -127,7 +138,7 @@ A supplier's page (Purchases › Suppliers) lists their self-invoices and the pa
 | `POST /admin/purchases/entries/:id/pay-with-voucher`                | a purchase entry's payment with its voucher          | `purchase.payment` |
 | `GET /admin/purchases/entries/:id/payment-vouchers`                 | its vouchers                                         | `purchase.index`   |
 
-Refusals travel as coded issues: `supplier_has_gstin`, `not_on_reverse_charge_list`, `received_in_future`, `self_invoice_not_draft`, `self_invoice_changed`, `self_invoice_not_issued`, `self_invoice_paid`, `self_invoice_needs_a_location`, `self_invoice_needs_a_gstin`, `overpayment`, `paid_in_future`, `paid_before_self_invoice`, `payment_needs_a_bank_ledger`, `payment_choose_bank_ledger`, `only_super_admin`, `month_filed`, `payment_not_recorded`, `payment_voucher_cancelled`, `month_locked`, `voucher_problem:role_not_mapped:<role>`.
+Refusals travel as coded issues: `supplier_has_gstin`, `not_on_reverse_charge_list`, `received_in_future`, `self_invoice_not_draft`, `self_invoice_changed`, `self_invoice_not_issued`, `self_invoice_paid`, `self_invoice_needs_a_location`, `self_invoice_needs_a_gstin`, `overpayment`, `paid_in_future`, `paid_before_received`, `payment_needs_a_bank_ledger`, `payment_choose_bank_ledger`, `only_super_admin`, `month_filed`, `payment_not_recorded`, `payment_voucher_cancelled`, `month_locked`, `voucher_problem:role_not_mapped:<role>`.
 
 The lists show the self-invoices and vouchers at the locations the person may see. A self-invoice or a voucher opens at such a location, and every change (a draft's save, issue, pay, cancel, its files, cancelling a voucher, paying a purchase entry) needs the person to work at its location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
 

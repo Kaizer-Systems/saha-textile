@@ -16,6 +16,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -161,6 +162,11 @@ export class SelfInvoicePage {
 		);
 	});
 	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
+
+	/** A month in the reader's language, for the return its tax counts in. */
+	monthWords(month: string): string {
+		return monthLabel(month, this.transloco.getActiveLang());
+	}
 
 	day(iso: string): string {
 		return dateWords(

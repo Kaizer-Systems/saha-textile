@@ -1,6 +1,7 @@
-import type { RcmChoice, SelfInvoice } from '@saha-textile/contracts';
+import type { RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { addDays, daysBetween } from '../purchasing/fiscal-year';
+import { entryInForce } from '../templates/rule-lookup';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
@@ -58,6 +59,51 @@ export function selfInvoiceProblems(input: {
 	if (!input.choice) problems.push('not_on_reverse_charge_list');
 	if (input.receivedOn > input.today) problems.push('received_in_future');
 	return problems;
+}
+
+const nextMonth = (month: string): string => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+};
+
+/**
+ * Audit C4-1.11: the day that puts a self-invoice's tax in a GST return, by the GST return rules (RS-GST-RETURNS
+ * `rcm_tax_period`, on the self-invoice's own day): that day itself, or (`earliest`) the first payment's when it came
+ * before. A return already filed is never moved: tax whose own period is filed goes to the first period after it that is
+ * not, and tax already in a filed return (`current`) stays there.
+ */
+export function reverseChargeTaxDay(input: {
+	issuedOn: string;
+	/** The days the supplier was paid on, of the payments that stand. */
+	paidOn: readonly string[];
+	/** The day it counts on now; the self-invoice's own when just issued. */
+	current: string;
+	rules: readonly TaxRuleEntry[];
+	/** Whether the GST return that holds a month (`YYYY-MM`) is filed. */
+	filed: (month: string) => boolean;
+}): string {
+	const { issuedOn, current, filed } = input;
+	if (filed(current.slice(0, 7))) return current;
+	const first = [...input.paidOn].sort()[0];
+	if (!first || first >= issuedOn || entryInForce(input.rules, 'rcm_tax_period', issuedOn)?.code !== 'earliest')
+		return issuedOn;
+	let month = first.slice(0, 7);
+	while (month < issuedOn.slice(0, 7) && filed(month)) month = nextMonth(month);
+	if (month === first.slice(0, 7)) return first;
+	return month === issuedOn.slice(0, 7) ? issuedOn : `${month}-01`;
+}
+
+/**
+ * Why a payment of a self-invoice can't carry its day: before the supply was received (money paid ahead is an advance
+ * to the supplier), or after today. A payment made before the self-invoice was written keeps its own day.
+ */
+export function selfInvoicePaymentDayProblem(input: {
+	paidOn: string;
+	receivedOn: string;
+	today: string;
+}): string | null {
+	if (input.paidOn > input.today) return 'paid_in_future';
+	return input.paidOn < input.receivedOn ? 'paid_before_received' : null;
 }
 
 type PostingRow = { role: string; debitPaise?: number; creditPaise?: number };

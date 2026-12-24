@@ -20,7 +20,15 @@ export const HAS_NUMBER = { number: { $type: 'string' } } as const;
 
 /** Self-invoices (accounts brief D2, D3): an SI number is unique within its GST registration once issued; drafts have none. */
 const SelfInvoiceSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, supplierId: { type: String, required: true } },
+	{
+		_id: { type: String, required: true },
+		supplierId: { type: String, required: true },
+		gstRegistrationId: String,
+		status: String,
+		date: String,
+		// The day its tax counts on in the GST returns (audit C4-1.11).
+		taxOn: String,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.SelfInvoice },
 );
 SelfInvoiceSchema.index(REGISTRATION_NUMBER_KEY, { unique: true, partialFilterExpression: HAS_NUMBER });

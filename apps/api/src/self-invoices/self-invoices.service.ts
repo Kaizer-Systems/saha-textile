@@ -21,6 +21,7 @@ import {
 	type SelfInvoicePayWrite,
 	type SelfInvoiceWrite,
 	type SupplierPaymentWrite,
+	filingMonths,
 } from '@saha-textile/contracts';
 import {
 	advanceHeld,
@@ -29,6 +30,7 @@ import {
 	type ExpenseBillRepository,
 	type GstReturnRepository,
 	GST_LAW_SET,
+	GST_RETURNS_SET,
 	entryTestedOn,
 	istDay,
 	ledgerClass,
@@ -38,9 +40,12 @@ import {
 	paymentVoucherCancelProblems,
 	type PeriodLockRepository,
 	periodStateOf,
+	reverseChargeTaxDay,
 	roundMoney,
 	selfInvoiceCancelProblems,
 	selfInvoiceDeadline,
+	selfInvoicePaymentDayProblem,
+	sameSupplySelfInvoice,
 	selfInvoicePosting,
 	selfInvoiceProblems,
 	type SelfInvoiceRepository,
@@ -166,6 +171,41 @@ export class SelfInvoicesService {
 			const entry = entryTestedOn(entries, 'self_invoice_days', { date: 'document_date', day: receivedOn });
 			return entry?.days ? { days: entry.days, from: entry.from } : null;
 		};
+	}
+
+	/**
+	 * Audit C4-1.11: the day a self-invoice's tax counts on in the GST returns (core `reverseChargeTaxDay`): the rule is
+	 * the GST return rules' (RS-GST-RETURNS), and a month whose return is filed is never touched. The filings are read
+	 * inside the caller's transaction step, just before the day is written with the self-invoice.
+	 */
+	private async taxDay(
+		invoice: Pick<SelfInvoice, 'gstRegistrationId'> & { date: string; taxOn: string },
+		paidOn: readonly string[],
+	): Promise<string> {
+		const rules = await this.templates.ruleSetEntries(GST_RETURNS_SET);
+		const filed = new Set(
+			(await this.filings.list())
+				.filter(
+					(f) =>
+						f.gstRegistrationId === invoice.gstRegistrationId &&
+						(f.returnType === 'GSTR-3B' || f.returnType === 'CMP-08'),
+				)
+				.flatMap(filingMonths),
+		);
+		return reverseChargeTaxDay({
+			issuedOn: invoice.date,
+			paidOn,
+			current: invoice.taxOn,
+			rules,
+			filed: (month) => filed.has(month),
+		});
+	}
+
+	/** The days a self-invoice's standing payments were made on, one left out when it is being cancelled. */
+	private async paidDays(id: string, without: string | null = null): Promise<string[]> {
+		return (await this.vouchers.forDocument('selfInvoice', id))
+			.filter((v) => v.status === 'paid' && v.id !== without)
+			.map((v) => v.date);
 	}
 
 	/**
@@ -410,6 +450,8 @@ export class SelfInvoicesService {
 				number,
 				status: 'issued',
 				date,
+				// Audit C4-1.11: its tax counts in the return of its own day, until a payment made before it says otherwise.
+				taxOn: date,
 				late: dueBy !== null && date > dueBy,
 				journalVoucherId: posted.id,
 				updatedAt: now.toISOString(),
@@ -453,9 +495,14 @@ export class SelfInvoicesService {
 		const tdsINR = tds?.amountINR ?? 0;
 		if (write.amountINR + tdsINR > invoice.taxableINR - invoice.paidINR + 0.005)
 			throw new BadRequestException(accountsRefusal('overpayment'));
-		if (write.paidOn > istDay(now)) throw new BadRequestException(accountsRefusal('paid_in_future'));
-		if (write.paidOn < (invoice.date as string))
-			throw new BadRequestException(accountsRefusal('paid_before_self_invoice'));
+		// Audit C4-1.11: the payment keeps the day the money left, before the self-invoice too.
+		const dayProblem = selfInvoicePaymentDayProblem({
+			paidOn: write.paidOn,
+			receivedOn: invoice.receivedOn,
+			today: istDay(now),
+		});
+		if (dayProblem) throw new BadRequestException(accountsRefusal(dayProblem));
+		const issuedOn = invoice.date as string;
 		const from = await this.paidFrom(write);
 		const actor = actorOf(principal);
 		const at = now.toISOString();
@@ -519,10 +566,16 @@ export class SelfInvoicesService {
 			await this.vouchers.insert(voucher, context);
 			if (tds) await tds.keep({ type: 'selfInvoicePayment', id: voucherId, number }, actor, context);
 			const paidINR = roundMoney(invoice.paidINR + write.amountINR + tdsINR);
+			// Copied value: the day follows the payments in this same transaction, until the return holding it is filed.
+			const taxOn = await this.taxDay({ ...invoice, date: issuedOn, taxOn: invoice.taxOn ?? issuedOn }, [
+				...(await this.paidDays(invoice.id)),
+				write.paidOn,
+			]);
 			const saved = await this.saveOrConflict(
 				{
 					...invoice,
 					paidINR,
+					taxOn,
 					paymentVouchers: [...invoice.paymentVouchers, { id: voucher.id, number: voucher.number }],
 					updatedAt: at,
 					updatedBy: actor,
@@ -544,9 +597,16 @@ export class SelfInvoicesService {
 
 	/** Who may cancel, and why not (super admin, issued, unpaid, month not filed). */
 	async cancelProblems(invoice: SelfInvoice, principal: AuthenticatedPrincipal | undefined): Promise<string[]> {
-		const month = (invoice.date ?? invoice.receivedOn).slice(0, 7);
+		// Its own month (its entry in the books), and the month whose return holds its tax.
+		const months = [invoice.date ?? invoice.receivedOn, invoice.taxOn ?? invoice.date ?? invoice.receivedOn].map(
+			(day) => day.slice(0, 7),
+		);
 		const [superAdmin, filings] = await Promise.all([this.ledger.isSuperAdmin(principal), this.filings.list()]);
-		const monthFiled = filings.some((f) => f.gstRegistrationId === invoice.gstRegistrationId && f.month === month);
+		const monthFiled = filings.some(
+			(f) =>
+				f.gstRegistrationId === invoice.gstRegistrationId &&
+				filingMonths(f).some((month) => months.includes(month)),
+		);
 		return [
 			...(invoice.expenseBillId ? ['self_invoice_from_bill'] : []),
 			...selfInvoiceCancelProblems(invoice, { superAdmin, monthFiled }),
@@ -754,6 +814,19 @@ export class SelfInvoicesService {
 							{
 								...invoice,
 								paidINR: roundMoney(invoice.paidINR - voucher.amountINR - voucher.tdsINR),
+								// The day its tax counts on follows the payments left, in this same transaction.
+								...(invoice.date
+									? {
+											taxOn: await this.taxDay(
+												{
+													...invoice,
+													date: invoice.date,
+													taxOn: invoice.taxOn ?? invoice.date,
+												},
+												await this.paidDays(invoice.id, id),
+											),
+										}
+									: {}),
 								paymentVouchers: invoice.paymentVouchers.filter((pv) => pv.id !== id),
 								updatedAt: at,
 								updatedBy: actor,

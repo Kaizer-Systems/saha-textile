@@ -102,7 +102,8 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		const docs = await SelfInvoiceModel.find({
 			gstRegistrationId,
 			status: 'issued',
-			date: { $gte: from, $lte: to },
+			// One issued before the tax day was kept counts on its own day.
+			$or: [{ taxOn: { $gte: from, $lte: to } }, { taxOn: null, date: { $gte: from, $lte: to } }],
 		})
 			.setOptions({ strictQuery: false })
 			.sort({ date: 1, number: 1 })

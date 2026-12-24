@@ -67,7 +67,11 @@ export class GstAnnualService {
 	private async creditByMonth(gstRegistrationId: string, from: string, to: string): Promise<Map<string, number>> {
 		const byMonth = await this.inputs.creditTaken(gstRegistrationId, from, to);
 		for (const s of await this.selfInvoices.issuedForGstin(gstRegistrationId, from, to))
-			if (s.date) byMonth.set(s.date.slice(0, 7), (byMonth.get(s.date.slice(0, 7)) ?? 0) + paise(s.taxINR));
+			if (s.date) {
+				// The month whose return holds its tax (audit C4-1.11).
+				const month = (s.taxOn ?? s.date).slice(0, 7);
+				byMonth.set(month, (byMonth.get(month) ?? 0) + paise(s.taxINR));
+			}
 		return byMonth;
 	}
 

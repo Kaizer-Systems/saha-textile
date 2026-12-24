@@ -454,7 +454,7 @@ describe('paying it: a payment voucher (D3)', () => {
 		);
 	});
 
-	it('refuses paying a draft, a stale page, more than is owed, a future date or before the self-invoice', async () => {
+	it('refuses paying a draft, a stale page, more than is owed, a future date or before the supply was received', async () => {
 		const s = setup();
 		const draft = await s.service.create(write() as never, owner, NOW);
 		await expect(s.service.pay(draft.id, pay({ version: 0 }) as never, owner, NOW)).rejects.toThrow(
@@ -465,7 +465,7 @@ describe('paying it: a payment voucher (D3)', () => {
 			[{ version: 0 }, 'self_invoice_changed'],
 			[{ amountINR: 60_001 }, 'overpayment'],
 			[{ paidOn: '2026-11-22' }, 'paid_in_future'],
-			[{ paidOn: '2026-11-20' }, 'paid_before_self_invoice'],
+			[{ paidOn: '2026-10-31' }, 'paid_before_received'],
 		] as const) {
 			await expect(s.service.pay(issued.id, pay(patch) as never, owner, NOW)).rejects.toThrow(refusal);
 		}

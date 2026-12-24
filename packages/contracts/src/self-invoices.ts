@@ -46,6 +46,13 @@ export const SelfInvoice = z.object({
 	receivedOn: IsoDate,
 	/** The day it was issued. */
 	date: IsoDate.nullable(),
+	/**
+	 * Audit C4-1.11: the day that puts its tax in a GST return, by the GST return rules (`rcm_tax_period`): its own day,
+	 * or an earlier payment's while that period's return is not filed. Written with the issue and with each payment, in
+	 * the same transaction, and kept once the return that holds it is filed. Missing on one issued before it was kept:
+	 * its own day.
+	 */
+	taxOn: IsoDate.nullish(),
 	locationId: Id,
 	gstRegistrationId: Id.nullable(),
 	/** Our State (place of supply), as its two-digit code. */

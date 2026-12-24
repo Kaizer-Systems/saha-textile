@@ -11233,6 +11233,8 @@
 	"si_problem_overpayment": "That is more than is owed.",
 	"si_problem_paid_in_future": "A payment can't be dated in the future.",
 	"si_problem_paid_before_self_invoice": "A payment can't be dated before the self-invoice.",
+	"si_problem_paid_before_received": "That is before the service or goods were received. Money paid ahead is entered as an advance to the supplier.",
+	"si_tax_in_return": "Tax counted in the return for",
 	"si_problem_payment_needs_a_bank_ledger": "There is no bank ledger to pay from: add one in Accounts › Ledgers, or pay in cash.",
 	"si_problem_payment_choose_bank_ledger": "Choose which bank it was paid from.",
 	"si_problem_only_super_admin": "Only a super admin can cancel a self-invoice.",

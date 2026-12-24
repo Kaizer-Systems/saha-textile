@@ -131,7 +131,7 @@ const KNOWN = new Set([
 	'received_in_future',
 	'overpayment',
 	'paid_in_future',
-	'paid_before_self_invoice',
+	'paid_before_received',
 	'payment_needs_a_bank_ledger',
 	'payment_choose_bank_ledger',
 	'only_super_admin',

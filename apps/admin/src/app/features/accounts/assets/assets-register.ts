@@ -17,7 +17,12 @@ export function bookValue(asset: Pick<FixedAsset, 'costINR' | 'accumulatedPaise'
 	return Math.round(asset.costINR * 100) - asset.accumulatedPaise;
 }
 
-/** Fixed assets (accounts brief R1): the register with cost, depreciation taken and book value, active or disposed. */
+type AssetChip = FixedAsset['status'];
+
+/**
+ * Fixed assets (accounts brief R1): the register with cost, depreciation taken and book value: in use, disposed of, and
+ * (once there is one) taken out of it.
+ */
 @Component({
 	selector: 'app-assets-register',
 	imports: [PageWrapper, TranslocoModule, RouterLink],
@@ -28,16 +33,21 @@ export class AssetsRegisterPage {
 
 	readonly money = rupees;
 	readonly value = bookValue;
-	readonly chip = signal<'active' | 'disposed'>('active');
+	readonly chip = signal<AssetChip>('active');
 	readonly assets = injectQuery(() => ({
 		queryKey: ASSET_KEYS.list,
 		queryFn: () => firstValueFrom(this.gateway.list()),
 	}));
 	readonly rows = computed(() => (this.assets.data() ?? []).filter((a) => a.status === this.chip()));
-	readonly counts = computed(() => ({
-		active: (this.assets.data() ?? []).filter((a) => a.status === 'active').length,
-		disposed: (this.assets.data() ?? []).filter((a) => a.status === 'disposed').length,
-	}));
+	private readonly counts = computed(() => {
+		const count = (status: AssetChip) => (this.assets.data() ?? []).filter((a) => a.status === status).length;
+		return { active: count('active'), disposed: count('disposed'), cancelled: count('cancelled') };
+	});
+	readonly chips = computed(() =>
+		(['active', 'disposed', 'cancelled'] as const)
+			.map((key) => ({ key, count: this.counts()[key] }))
+			.filter((chip) => chip.key !== 'cancelled' || chip.count > 0),
+	);
 
 	day(date: string): string {
 		return shortDate(date);

@@ -1,0 +1,400 @@
+@let a = asset();
+<!-- What it comes to: shown before it is posted, and kept on the page after. -->
+<ng-template #figuresList>
+	@if (figures(); as f) {
+	<ul
+		class="list-unstyled small mb-3"
+		id="asset_disposal_figures"
+	>
+		<li class="d-flex justify-content-between">
+			<span>
+				{{ (f.depreciationPaise < 0 ? 'assets_fig_taken_back' : 'assets_fig_depreciation') | transloco }}
+			</span>
+			<span class="text-nowrap">{{ money(f.depreciationPaise) }}</span>
+		</li>
+		<li class="d-flex justify-content-between">
+			<span>{{ 'assets_fig_book_value' | transloco }}</span>
+			<span class="text-nowrap">{{ money(f.bookValuePaise) }}</span>
+		</li>
+		@if (f.cgstPaise || f.igstPaise) {
+		<li class="d-flex justify-content-between">
+			<span>{{ (f.igstPaise ? 'assets_fig_igst' : 'assets_fig_cgst_sgst') | transloco }}</span>
+			<span class="text-nowrap">{{ money(f.igstPaise || f.cgstPaise + f.sgstPaise) }}</span>
+		</li>
+		} @if (f.receivedPaise) {
+		<li class="d-flex justify-content-between">
+			<span>{{ 'assets_fig_received' | transloco }}</span>
+			<span class="text-nowrap">{{ money(f.receivedPaise) }}</span>
+		</li>
+		} @if (f.extraGstPaise) {
+		<li class="d-flex justify-content-between">
+			<span>{{ 'assets_extra_gst' | transloco }}</span>
+			<span class="text-nowrap">{{ money(f.extraGstPaise) }}</span>
+		</li>
+		}
+		<li class="d-flex justify-content-between fw-bold">
+			<span>{{ (f.resultPaise < 0 ? 'assets_fig_loss' : 'assets_fig_profit') | transloco }}</span>
+			<span class="text-nowrap">{{ money(f.resultPaise) }}</span>
+		</li>
+	</ul>
+	}
+</ng-template>
+
+@if (unposted()) {
+<div
+	class="alert alert-warning py-2"
+	id="asset_unposted"
+>
+	{{ 'assets_unposted' | transloco: { date: day(a.disposedOn ?? '') } }}
+</div>
+} @if (canLeave()) {
+<div
+	*hasPermission="'accounts.post'"
+	class="card"
+>
+	<div class="card-body theme-form theme-form-2">
+		<div class="title-header">
+			<h5>{{ 'assets_dispose' | transloco }}</h5>
+		</div>
+		<label
+			class="form-label-title"
+			for="asset_dispose_on"
+		>
+			{{ 'assets_dispose_on' | transloco }}
+		</label>
+		<input
+			class="form-control mb-2"
+			id="asset_dispose_on"
+			type="date"
+			[max]="today"
+			[ngModel]="on()"
+			(ngModelChange)="on.set($event)"
+		/>
+		<label
+			class="form-label-title"
+			for="asset_proceeds"
+		>
+			{{ 'assets_proceeds' | transloco }} (₹)
+		</label>
+		<input
+			numbersOnly="2"
+			class="form-control"
+			id="asset_proceeds"
+			type="number"
+			min="0"
+			[ngModel]="price()"
+			(ngModelChange)="price.set(+$event)"
+		/>
+		<small class="text-muted d-block mb-2">{{ 'assets_proceeds_help' | transloco }}</small>
+		@if (price() > 0) {
+		<label
+			class="form-label-title"
+			for="asset_received_in"
+		>
+			{{ 'assets_received_in' | transloco }}
+		</label>
+		<select2
+			class="custom-select d-block mb-2"
+			id="asset_received_in"
+			[data]="moneyLedgers()"
+			[value]="receivedIn()"
+			[placeholder]="'assets_received_in' | transloco"
+			noResultMessage="{{ 'no_data_found' | transloco }}"
+			(update)="pick('receivedIn', $event)"
+		/>
+		<label
+			class="form-label-title"
+			for="asset_gst_rate"
+		>
+			{{ 'assets_sale_gst' | transloco }}
+		</label>
+		<select2
+			class="custom-select d-block mb-2"
+			id="asset_gst_rate"
+			[data]="rateOptions()"
+			[value]="gstRate()"
+			noResultMessage="{{ 'no_data_found' | transloco }}"
+			(update)="pick('gstRate', $event)"
+		/>
+		@if (gstRate()) {
+		<div class="row g-2 mb-2">
+			<div class="col-sm-6">
+				<label
+					class="form-label-title"
+					for="asset_invoice_no"
+				>
+					{{ 'assets_invoice_no' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="asset_invoice_no"
+					maxlength="40"
+					autocomplete="off"
+					[ngModel]="invoiceNumber()"
+					(ngModelChange)="invoiceNumber.set($event)"
+				/>
+			</div>
+			<div class="col-sm-6">
+				<label
+					class="form-label-title"
+					for="asset_hsn"
+				>
+					{{ 'assets_hsn' | transloco }}
+				</label>
+				<input
+					numbersOnly
+					class="form-control"
+					id="asset_hsn"
+					maxlength="8"
+					autocomplete="off"
+					[ngModel]="hsn()"
+					(ngModelChange)="hsn.set($event)"
+				/>
+			</div>
+			<div class="col-sm-6">
+				<label
+					class="form-label-title"
+					for="asset_buyer"
+				>
+					{{ 'assets_buyer' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="asset_buyer"
+					maxlength="120"
+					autocomplete="off"
+					[ngModel]="buyerName()"
+					(ngModelChange)="buyerName.set($event)"
+				/>
+			</div>
+			<div class="col-sm-6">
+				<label
+					class="form-label-title"
+					for="asset_buyer_gstin"
+				>
+					{{ 'assets_buyer_gstin' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="asset_buyer_gstin"
+					maxlength="15"
+					autocomplete="off"
+					[ngModel]="buyerGstin()"
+					(ngModelChange)="buyerGstin.set($event)"
+				/>
+			</div>
+			<div class="col-12">
+				<label
+					class="form-label-title"
+					for="asset_buyer_state"
+				>
+					{{ 'assets_buyer_state' | transloco }}
+				</label>
+				<select2
+					class="custom-select d-block"
+					id="asset_buyer_state"
+					[data]="stateOptions"
+					[value]="stateCode()"
+					[placeholder]="'assets_buyer_state' | transloco"
+					noResultMessage="{{ 'no_data_found' | transloco }}"
+					(update)="pick('stateCode', $event)"
+				/>
+			</div>
+		</div>
+		<small class="text-muted d-block mb-2">{{ 'assets_sale_return_help' | transloco }}</small>
+		@if (a.inputGst === 'claimed') {
+		<span class="form-label-title d-block">{{ 'assets_extra_gst' | transloco }} (₹)</span>
+		<div class="row g-2">
+			<div class="col-4">
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="asset_extra_cgst"
+					type="number"
+					min="0"
+					aria-label="CGST"
+					placeholder="CGST"
+					[ngModel]="extraCgst() || null"
+					(ngModelChange)="extraCgst.set(+$event)"
+				/>
+			</div>
+			<div class="col-4">
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="asset_extra_sgst"
+					type="number"
+					min="0"
+					aria-label="SGST"
+					placeholder="SGST"
+					[ngModel]="extraSgst() || null"
+					(ngModelChange)="extraSgst.set(+$event)"
+				/>
+			</div>
+			<div class="col-4">
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="asset_extra_igst"
+					type="number"
+					min="0"
+					aria-label="IGST"
+					placeholder="IGST"
+					[ngModel]="extraIgst() || null"
+					(ngModelChange)="extraIgst.set(+$event)"
+				/>
+			</div>
+		</div>
+		<small class="text-muted d-block mb-2">{{ 'assets_extra_gst_help' | transloco }}</small>
+		} } }
+		<div class="mt-3">
+			@if (write() && preview.isError()) {
+			<p
+				class="small text-danger"
+				id="asset_disposal_problem"
+			>
+				{{ problem(preview.error()) }}
+			</p>
+			} @else {
+			<ng-container [ngTemplateOutlet]="figuresList" />
+			}
+		</div>
+		<small class="text-muted d-block mb-2">{{ 'assets_dispose_help' | transloco }}</small>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="asset_dispose"
+			[disabled]="busy() || !write() || !preview.data()"
+			(click)="dispose()"
+		>
+			{{ (unposted() ? 'assets_post_now' : 'assets_dispose') | transloco }}
+		</button>
+		@if (unposted()) {
+		<label
+			class="form-label-title d-block mt-3"
+			for="asset_journal_no"
+		>
+			{{ 'assets_journalled' | transloco }}
+		</label>
+		<div class="d-flex gap-2">
+			<input
+				class="form-control"
+				id="asset_journal_no"
+				maxlength="40"
+				autocomplete="off"
+				[ngModel]="voucherNumber()"
+				(ngModelChange)="voucherNumber.set($event)"
+			/>
+			<button
+				type="button"
+				class="btn btn-outline text-nowrap"
+				id="asset_journalled"
+				[disabled]="busy() || !voucherNumber().trim()"
+				(click)="journalled()"
+			>
+				{{ 'assets_journalled_save' | transloco }}
+			</button>
+		</div>
+		<small class="text-muted d-block">{{ 'assets_journalled_help' | transloco }}</small>
+		}
+	</div>
+</div>
+} @if (a.status === 'active') {
+<div
+	*hasPermission="'accounts.post'"
+	class="card"
+>
+	<div class="card-body theme-form theme-form-2">
+		<div class="title-header">
+			<h5>{{ 'assets_mistake' | transloco }}</h5>
+		</div>
+		<p class="small text-muted">{{ 'assets_mistake_help' | transloco }}</p>
+		<label
+			class="form-label-title"
+			for="asset_mistake_ledger"
+		>
+			{{ 'assets_mistake_ledger' | transloco }}
+		</label>
+		<select2
+			class="custom-select d-block mb-2"
+			id="asset_mistake_ledger"
+			[data]="costLedgers()"
+			[value]="mistakeLedger()"
+			[placeholder]="'assets_mistake_ledger' | transloco"
+			noResultMessage="{{ 'no_data_found' | transloco }}"
+			(update)="pick('mistakeLedger', $event)"
+		/>
+		<label
+			class="form-label-title"
+			for="asset_mistake_on"
+		>
+			{{ 'assets_mistake_on' | transloco }}
+		</label>
+		<input
+			class="form-control mb-2"
+			id="asset_mistake_on"
+			type="date"
+			[max]="today"
+			[ngModel]="mistakeOn()"
+			(ngModelChange)="mistakeOn.set($event)"
+		/>
+		<label
+			class="form-label-title"
+			for="asset_mistake_why"
+		>
+			{{ 'reason' | transloco }}
+		</label>
+		<input
+			class="form-control mb-2"
+			id="asset_mistake_why"
+			maxlength="300"
+			autocomplete="off"
+			[ngModel]="mistakeWhy()"
+			(ngModelChange)="mistakeWhy.set($event)"
+		/>
+		<small class="text-muted d-block mb-2">{{ 'assets_mistake_tds' | transloco }}</small>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="asset_mistake"
+			[disabled]="busy() || !mistakeLedger() || !mistakeOn() || mistakeWhy().trim().length < 3"
+			(click)="correct()"
+		>
+			{{ 'assets_mistake_move' | transloco }}
+		</button>
+	</div>
+</div>
+} @if (a.status === 'disposed' && a.disposal; as d) {
+<div class="card">
+	<div class="card-body theme-form theme-form-2">
+		<div class="alert alert-info py-2">
+			{{ 'assets_disposed_on' | transloco: { date: day(a.disposedOn ?? '') } }} @if (d.voucherId) {
+			<a [routerLink]="['/accounts/vouchers', d.voucherId]">{{ 'assets_its_voucher' | transloco }}</a>
+			} @else { {{ 'assets_in_journal' | transloco: { number: d.journalNumber ?? '' } }} }
+		</div>
+		@if (d.sale; as s) {
+		<p class="small mb-2">{{ 'assets_sold_to' | transloco: { buyer: s.buyerName, number: s.invoiceNumber } }}</p>
+		}
+		<ng-container [ngTemplateOutlet]="figuresList" />
+		<button
+			*hasPermission="'accounts.post'"
+			type="button"
+			class="btn btn-outline"
+			id="asset_dispose_undo"
+			[disabled]="busy()"
+			(click)="undo()"
+		>
+			{{ 'assets_undo' | transloco }}
+		</button>
+	</div>
+</div>
+} @if (a.status === 'cancelled' && a.cancellation; as c) {
+<div
+	class="alert alert-info py-2"
+	id="asset_cancelled"
+>
+	{{ 'assets_cancelled_' + c.kind | transloco: { date: day(c.on) } }} {{ c.reason }} @if (c.voucherId) {
+	<a [routerLink]="['/accounts/vouchers', c.voucherId]">{{ 'assets_its_voucher' | transloco }}</a>
+	}
+</div>
+}

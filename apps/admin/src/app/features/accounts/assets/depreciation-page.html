@@ -30,7 +30,14 @@
 			} }
 		</div>
 	</div>
-	@if (run.data(); as r) { @if (r.voucherId) {
+	@if (run.data(); as r) { @if (r.needResidual.length) {
+	<div
+		class="alert alert-warning py-2"
+		id="dep_need_residual"
+	>
+		{{ 'assets_problem_asset_wdv_needs_residual' | transloco: { tag: r.needResidual.join(', ') } }}
+	</div>
+	} @if (r.voucherId) {
 	<div class="alert alert-info py-2">
 		{{ 'assets_depreciation_done' | transloco }}
 		<a [routerLink]="['/accounts/vouchers', r.voucherId]">{{ 'view' | transloco }}</a>
@@ -50,7 +57,13 @@
 			<tbody>
 				@for (row of r.rows; track row.assetId) {
 				<tr>
-					<td>{{ row.tag }} · {{ row.name }}</td>
+					<td>
+						{{ row.tag }} · {{ row.name }} @if (row.fromMonth && row.fromMonth !== r.month) {
+						<small class="text-muted d-block">
+							{{ 'assets_since_month' | transloco: { month: row.fromMonth } }}
+						</small>
+						}
+					</td>
 					<td>
 						{{ 'assets_method_short' | transloco: { method: row.method.toUpperCase(), years: row.lifeMonths
 						/ 12 } }}
@@ -83,5 +96,20 @@
 		</table>
 	</div>
 	<small class="text-muted d-block mt-2">{{ 'assets_posting_note' | transloco }}</small>
-	} }
+	} } @if (short.data()?.rows?.length) {
+	<div
+		class="alert alert-warning mt-3 py-2"
+		id="dep_method_check"
+	>
+		{{ 'assets_short_months' | transloco }}
+		<ul class="mb-0">
+			@for (row of short.data()?.rows; track row.assetId) {
+			<li>
+				{{ 'assets_short_row' | transloco: { tag: row.tag, name: row.name, from: row.fromMonth, to:
+				row.throughMonth, taken: money(row.takenPaise), method: money(row.byMethodPaise) } }}
+			</li>
+			}
+		</ul>
+	</div>
+	}
 </app-page-wrapper>

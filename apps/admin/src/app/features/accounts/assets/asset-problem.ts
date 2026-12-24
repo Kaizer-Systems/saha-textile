@@ -1,0 +1,15 @@
+import { booksRefusalKey } from '@core/accounts/books-refusal';
+import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
+
+import type { TranslocoService } from '@jsverse/transloco';
+
+/** A refusal of the asset register in words: its own (`assets_problem_<code>`), or the books' (a locked month). */
+export function assetProblem(transloco: Pick<TranslocoService, 'translate'>, error: unknown): string {
+	const code = apiProblem(error, 'failed');
+	const params = apiIssueParams(error);
+	const books = booksRefusalKey(code, params);
+	if (books) return transloco.translate(books.key, books.params);
+	const key = `assets_problem_${code}`;
+	const words = transloco.translate<string>(key, params);
+	return words === key ? transloco.translate('assets_problem_failed') : words;
+}

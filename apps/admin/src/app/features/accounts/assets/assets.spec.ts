@@ -13,6 +13,7 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -53,6 +54,10 @@ const asset = (over: Record<string, unknown> = {}) => ({
 	disposalINR: null,
 	accumulatedPaise: 300_000,
 	depreciatedThrough: '2026-10',
+	charges: [],
+	disposal: null,
+	disposalRuns: 0,
+	cancellation: null,
 	assetLedgerId: 'led_fa',
 	acquisitionVoucherId: null,
 	createdBy: 'u1',
@@ -88,6 +93,9 @@ const ledger = (id: string, groupId: string, active = true) => ({
 	name: `Ledger ${id}`,
 	groupId,
 	active,
+	handPosting: true,
+	roles: [],
+	systemKey: null,
 	nature: 'asset',
 	createdAt: at,
 	updatedAt: at,
@@ -130,7 +138,23 @@ function mount<T>(
 		create: vi.fn(() => of(asset())),
 		update: vi.fn(() => of(asset())),
 		dispose: vi.fn(() => of(asset({ status: 'disposed' }))),
-		preview: vi.fn(() => of({ month: '2026-11', rows: [], totalPaise: 0, voucherId: null })),
+		disposalFigures: vi.fn(() =>
+			of({
+				depreciationPaise: 28_000,
+				accumulatedPaise: 328_000,
+				bookValuePaise: 4_672_000,
+				pricePaise: 0,
+				cgstPaise: 0,
+				sgstPaise: 0,
+				igstPaise: 0,
+				roundOffPaise: 0,
+				receivedPaise: 0,
+				extraGstPaise: 0,
+				resultPaise: -4_672_000,
+			}),
+		),
+		methodCheck: vi.fn(() => of({ rows: [] })),
+		preview: vi.fn(() => of({ month: '2026-11', rows: [], totalPaise: 0, voucherId: null, needResidual: [] })),
 		post: vi.fn(() => of({})),
 		...assets,
 	};
@@ -138,7 +162,12 @@ function mount<T>(
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: {
+					en: {
+						assets_problem_depreciation_posted: 'Posted already',
+						assets_problem_asset_location_unknown: 'No such location',
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -148,6 +177,7 @@ function mount<T>(
 			provideRouter([]),
 			{ provide: AssetsGateway, useValue: calls },
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
+			{ provide: ExpenseBillsGateway, useValue: { gstRates: vi.fn(() => of({ rates: [0, 5, 18] })) } },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of(options.locations ?? LOCATIONS)) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
@@ -215,7 +245,10 @@ describe('the fixed assets register (R1)', () => {
 		await settle(fixture);
 		expect(bookValue(asset() as never)).toBe(4_700_000);
 		expect(bookValue({ costINR: 1_234.56, accumulatedPaise: 23_456 })).toBe(100_000);
-		expect(page.counts()).toEqual({ active: 2, disposed: 1 });
+		expect(page.chips()).toEqual([
+			{ key: 'active', count: 2 },
+			{ key: 'disposed', count: 1 },
+		]);
 		const chips = all(fixture, 'button').filter((b) => b.textContent?.includes('assets_chip_'));
 		expect(chips.map((c) => c.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
 			'assets_chip_active 2',
@@ -255,6 +288,7 @@ const RUN = {
 		},
 	],
 	totalPaise: 39_583,
+	needResidual: [],
 	voucherId: null,
 };
 
@@ -316,7 +350,7 @@ describe('the month’s depreciation (R3)', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = mount(DepreciationPage, { post });
 		await page.post();
-		expect(notifier.showError).toHaveBeenLastCalledWith('assets_problem_depreciation_posted');
+		expect(notifier.showError).toHaveBeenLastCalledWith('Posted already');
 		await page.post();
 		expect(notifier.showError).toHaveBeenLastCalledWith('assets_problem_failed');
 		expect(page.busy()).toBe(false);
@@ -378,14 +412,11 @@ describe('adding an asset (R2)', () => {
 		expect((el(harness.fixture, '#asset_save') as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it('takes 5% for the residual when the presets name none or are not read yet', async () => {
-		const unnamed = await blank({}, { categories: { categories: CATEGORIES.categories } });
-		unnamed.page.setCost(10_000);
-		unnamed.page.pickCategory('furniture');
-		expect(unnamed.page.residual()).toBe(500);
+	it('suggests no residual of its own while the asset rules are not read yet', async () => {
 		const unread = await blank({ categories: vi.fn(() => NEVER) });
+		unread.page.residual.set(700);
 		unread.page.setCost(20_000);
-		expect(unread.page.residual()).toBe(1_000);
+		expect(unread.page.residual()).toBe(700);
 	});
 
 	it('needs a name, a location and a cost, and saves an asset already in the books', async () => {
@@ -450,13 +481,11 @@ describe('adding an asset (R2)', () => {
 	it('names a refusal and stays, and needs accounts.post to add', async () => {
 		const refused = await blank({ create: vi.fn(() => throwError(() => refusal('asset_location_unknown'))) });
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('assets_problem_asset_location_unknown');
+		expect(refused.notifier.showError).toHaveBeenCalledWith('No such location');
 		expect(refused.navigate).not.toHaveBeenCalled();
 		expect(refused.page.busy()).toBe(false);
 		const accountant = await blank({}, { permissions: ['accounts.index', 'accounts.edit'] });
 		expect(el(accountant.fixture, '#asset_save')).toBeNull();
-		await accountant.page.dispose();
-		expect(accountant.calls.dispose).not.toHaveBeenCalled();
 	});
 });
 
@@ -496,20 +525,36 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(navigate).toHaveBeenCalledWith(['/accounts/assets']);
 	});
 
-	it('disposes of an active asset on a day with its proceeds', async () => {
-		const { fixture, page, calls, notifier } = await saved();
+	it('disposes of an active asset on a day, the figures shown first', async () => {
+		const { fixture, calls, notifier } = await saved();
 		expect(el(fixture, '#asset_dispose')).not.toBeNull();
 		enter(el(fixture, '#asset_dispose_on'), '2026-11-20');
-		enter(el(fixture, '#asset_proceeds'), '12000');
+		await settle(fixture);
+		expect(el(fixture, '#asset_disposal_figures')?.textContent).toContain('assets_fig_loss');
 		(el(fixture, '#asset_dispose') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(calls.dispose).toHaveBeenCalledWith('as1', { on: '2026-11-20', proceedsINR: 12_000, version: 4 });
+		expect(calls.dispose).toHaveBeenCalledWith('as1', {
+			on: '2026-11-20',
+			proceedsINR: 0,
+			receivedInLedgerId: null,
+			sale: null,
+			extraGst: null,
+			bookOn: null,
+			version: 4,
+		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('assets_disposed');
-		expect(page.busy()).toBe(false);
+		// A price needs the place its money went to first.
+		enter(el(fixture, '#asset_proceeds'), '12000');
+		await settle(fixture);
+		expect((el(fixture, '#asset_dispose') as HTMLButtonElement).disabled).toBe(true);
+		expect(el(fixture, '#asset_received_in')).not.toBeNull();
 	});
 
 	it('shows when a disposed asset went, and lets only accounts.edit change and accounts.post dispose', async () => {
-		const gone = await saved({ one: vi.fn(() => of(asset({ status: 'disposed', disposedOn: '2026-11-20' }))) });
+		const disposal = { voucherId: 'jv_1', journalNumber: null, bookedOn: '2026-11-20', figures: null, sale: null };
+		const gone = await saved({
+			one: vi.fn(() => of(asset({ status: 'disposed', disposedOn: '2026-11-20', disposal }))),
+		});
 		expect(el(gone.fixture, '#asset_dispose')).toBeNull();
 		expect(el(gone.fixture, '.alert-info')?.textContent).toContain('assets_disposed_on');
 		const editor = await saved({}, { permissions: ['accounts.index', 'accounts.edit'] });
@@ -521,7 +566,5 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		const { page, calls } = await saved({ one: vi.fn(() => throwError(() => new Error('gone'))) });
 		await page.save();
 		expect(calls.update).toHaveBeenCalledWith('as1', expect.objectContaining({ version: 0 }));
-		await page.dispose();
-		expect(calls.dispose).toHaveBeenCalledWith('as1', expect.objectContaining({ version: 0 }));
 	});
 });

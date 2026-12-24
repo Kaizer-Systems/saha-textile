@@ -2,10 +2,16 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET } from '@core/purchasing/purchasing.gateway';
 
 import type {
 	AssetCategories,
+	AssetCorrectionInput,
+	AssetDisposalFigures,
 	AssetDisposalInput,
+	AssetDisposalJournalled,
+	AssetDisposalUndo,
+	AssetMethodCheck,
 	DepreciationRun,
 	FixedAsset,
 	FixedAssetEdit,
@@ -21,6 +27,8 @@ export const ASSET_KEYS = {
 	categories: ['assets', 'categories'] as const,
 	one: (id: string) => ['assets', 'one', id] as const,
 	run: (month: string) => ['assets', 'depreciation', month] as const,
+	methodCheck: ['assets', 'method-check'] as const,
+	disposal: (id: string, write: string) => ['assets', 'disposal', id, write] as const,
 	recurring: ['assets', 'recurring'] as const,
 };
 
@@ -50,8 +58,37 @@ export class AssetsGateway {
 		return this.http.put<FixedAsset>(this.api(`/${encodeURIComponent(id)}`), edit);
 	}
 
+	/** Sold, scrapped or given away: posted to the books. Its refusals are worded on the page. */
 	dispose(id: string, write: AssetDisposalInput): Observable<FixedAsset> {
-		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/dispose`), write);
+		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/dispose`), write, QUIET);
+	}
+
+	/** What a disposal comes to, before it is posted. */
+	disposalFigures(id: string, write: AssetDisposalInput): Observable<AssetDisposalFigures> {
+		return this.http.post<AssetDisposalFigures>(
+			this.api(`/${encodeURIComponent(id)}/dispose/preview`),
+			write,
+			QUIET,
+		);
+	}
+
+	/** The hand journal that already holds a disposal marked before disposals were posted. */
+	disposalJournalled(id: string, write: AssetDisposalJournalled): Observable<FixedAsset> {
+		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/dispose/journalled`), write, QUIET);
+	}
+
+	undoDisposal(id: string, write: AssetDisposalUndo): Observable<FixedAsset> {
+		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/dispose/undo`), write, QUIET);
+	}
+
+	/** An asset entered by mistake: its cost moves to the ledger it belonged to. */
+	correct(id: string, write: AssetCorrectionInput): Observable<FixedAsset> {
+		return this.http.post<FixedAsset>(this.api(`/${encodeURIComponent(id)}/correct`), write, QUIET);
+	}
+
+	/** Written-down-value assets charged less than their method in earlier months. */
+	methodCheck(): Observable<AssetMethodCheck> {
+		return this.http.get<AssetMethodCheck>(this.api('/method-check'));
 	}
 
 	recurring(): Observable<RecurringEntry[]> {

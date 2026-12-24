@@ -14,7 +14,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { ShortDatePipe, apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -537,7 +537,7 @@ export class ExpenseBillFormPage {
 		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
 		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
 		const known = expenseBillProblemKey(message);
-		return known ? this.transloco.translate(known.key, known.params) : message;
+		return known ? this.transloco.translate(known.key, { ...apiIssueParams(error), ...known.params }) : message;
 	}
 
 	/** A-21: the month a late bill's input tax was claimed in, in words ("January 2027"). */

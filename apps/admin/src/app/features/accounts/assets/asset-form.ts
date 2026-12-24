@@ -10,12 +10,14 @@ import { firstValueFrom, map } from 'rxjs';
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+
+import { AssetLeaving } from './asset-leaving';
+import { assetProblem } from './asset-problem';
 
 import type { ChartOfAccounts, FixedAsset } from '@saha-textile/contracts';
 
@@ -45,11 +47,11 @@ const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOStrin
 /**
  * Add or change a fixed asset (accounts brief R2, R4): the kind sets the presets (Schedule II life, 5% residual, the
  * tax block rate), which can be changed for this asset; a new asset is either already in the books or posted against
- * the ledger it was paid from. An asset can be disposed of.
+ * the ledger it was paid from. How it leaves (sold, scrapped, or entered by mistake) is `AssetLeaving`'s.
  */
 @Component({
 	selector: 'app-asset-form',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [AssetLeaving, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
 	templateUrl: './asset-form.html',
 })
 export class AssetFormPage {
@@ -101,8 +103,6 @@ export class AssetFormPage {
 	readonly reference = signal('');
 	readonly acquisition = signal<'books' | 'post'>('books');
 	readonly ledgerId = signal('');
-	readonly disposeOn = signal(istToday());
-	readonly proceeds = signal(0);
 	readonly busy = signal(false);
 	private loaded = false;
 
@@ -142,12 +142,18 @@ export class AssetFormPage {
 		if (!preset) return;
 		this.lifeMonths.set(preset.lifeYears * 12);
 		this.taxRatePct.set(preset.taxRatePct);
-		this.residual.set(Math.round(this.cost() * (this.categories.data()?.residualPercent ?? 5)) / 100);
+		this.suggestResidual();
 	}
 
 	setCost(value: number): void {
 		this.cost.set(value);
-		this.residual.set(Math.round(value * (this.categories.data()?.residualPercent ?? 5)) / 100);
+		this.suggestResidual();
+	}
+
+	/** The residual value the asset rules suggest, once they are read; until then the box keeps what it holds. */
+	private suggestResidual(): void {
+		const percent = this.categories.data()?.residualPercent;
+		if (percent !== undefined) this.residual.set(Math.round(this.cost() * percent) / 100);
 	}
 
 	private async run$(work: () => Promise<unknown>, done: string): Promise<boolean> {
@@ -158,7 +164,7 @@ export class AssetFormPage {
 			await this.queries.invalidateQueries({ queryKey: ASSET_KEYS.all });
 			return true;
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`assets_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(assetProblem(this.transloco, error));
 			return false;
 		} finally {
 			this.busy.set(false);
@@ -197,21 +203,5 @@ export class AssetFormPage {
 			'assets_saved',
 		);
 		if (ok) void this.router.navigate(['/accounts/assets']);
-	}
-
-	async dispose(): Promise<void> {
-		const id = this.id();
-		if (!id) return;
-		await this.run$(
-			() =>
-				firstValueFrom(
-					this.gateway.dispose(id, {
-						on: this.disposeOn(),
-						proceedsINR: this.proceeds(),
-						version: this.asset.data()?.version ?? 0,
-					}),
-				),
-			'assets_disposed',
-		);
 	}
 }

@@ -7,11 +7,12 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+
+import { assetProblem } from './asset-problem';
 
 /** This month in India, `YYYY-MM`. */
 export function thisMonth(now = new Date()): string {
@@ -39,6 +40,12 @@ export class DepreciationPage {
 		enabled: /^\d{4}-\d{2}$/.test(this.month()),
 	}));
 
+	/** Written-down-value assets whose earlier months fell short of their method; nothing here re-posts them. */
+	readonly short = injectQuery(() => ({
+		queryKey: ASSET_KEYS.methodCheck,
+		queryFn: () => firstValueFrom(this.gateway.methodCheck()),
+	}));
+
 	async post(): Promise<void> {
 		this.busy.set(true);
 		try {
@@ -46,7 +53,7 @@ export class DepreciationPage {
 			this.notifier.showSuccess(this.transloco.translate('assets_depreciation_posted'));
 			await this.queries.invalidateQueries({ queryKey: ASSET_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`assets_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(assetProblem(this.transloco, error));
 		} finally {
 			this.busy.set(false);
 		}

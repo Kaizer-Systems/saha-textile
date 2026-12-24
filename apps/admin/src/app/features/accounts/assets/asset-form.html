@@ -17,7 +17,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="asset_save"
-			[disabled]="busy() || name().trim().length < 2 || !locationId() || cost() <= 0 || (acquisition() === 'post' && !ledgerId())"
+			[disabled]="busy() || (!!id() && asset.data()?.status !== 'active') || name().trim().length < 2 || !locationId() || cost() <= 0 || (method() === 'wdv' && residual() <= 0) || (acquisition() === 'post' && !ledgerId())"
 			(click)="save()"
 		>
 			{{ 'assets_save' | transloco }}
@@ -191,6 +191,14 @@
 								[ngModel]="residual()"
 								(ngModelChange)="residual.set(+$event)"
 							/>
+							@if (method() === 'wdv' && residual() <= 0) {
+							<small
+								class="text-danger"
+								id="asset_residual_needed"
+							>
+								{{ 'assets_problem_asset_wdv_needs_residual' | transloco: { tag: '' } }}
+							</small>
+							}
 						</div>
 						<div class="col-md-3">
 							<label
@@ -293,60 +301,9 @@
 					</p>
 				</div>
 			</div>
-			@if (asset.data(); as a) { @if (a.status === 'active') {
-			<div
-				*hasPermission="'accounts.post'"
-				class="card"
-			>
-				<div class="card-body theme-form theme-form-2">
-					<div class="title-header">
-						<h5>{{ 'assets_dispose' | transloco }}</h5>
-					</div>
-					<label
-						class="form-label-title"
-						for="asset_dispose_on"
-					>
-						{{ 'assets_dispose_on' | transloco }}
-					</label>
-					<input
-						class="form-control mb-2"
-						id="asset_dispose_on"
-						type="date"
-						[ngModel]="disposeOn()"
-						(ngModelChange)="disposeOn.set($event)"
-					/>
-					<label
-						class="form-label-title"
-						for="asset_proceeds"
-					>
-						{{ 'assets_proceeds' | transloco }} (₹)
-					</label>
-					<input
-						numbersOnly="2"
-						class="form-control mb-2"
-						id="asset_proceeds"
-						type="number"
-						min="0"
-						[ngModel]="proceeds()"
-						(ngModelChange)="proceeds.set(+$event)"
-					/>
-					<small class="text-muted d-block mb-2">{{ 'assets_dispose_help' | transloco }}</small>
-					<button
-						type="button"
-						class="btn btn-outline"
-						id="asset_dispose"
-						[disabled]="busy()"
-						(click)="dispose()"
-					>
-						{{ 'assets_dispose' | transloco }}
-					</button>
-				</div>
-			</div>
-			} @else {
-			<div class="alert alert-info py-2">
-				{{ 'assets_disposed_on' | transloco: { date: a.disposedOn ?? '' } }}
-			</div>
-			} }
+			@if (asset.data(); as a) {
+			<app-asset-leaving [asset]="a" />
+			}
 		</div>
 	</div>
 </app-page-wrapper>

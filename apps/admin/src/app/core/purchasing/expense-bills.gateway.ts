@@ -171,7 +171,10 @@ const KNOWN = new Set([
 	'expense_bill_against_unknown',
 	// H5.
 	'expense_bill_assets_unavailable',
-	'expense_bill_has_assets',
+	// A-19: an asset the bill made is no longer untouched (`tag` names it).
+	'expense_bill_asset_depreciated',
+	'expense_bill_asset_disposed',
+	'expense_bill_asset_corrected',
 	// H3: a recharge whose credits were moved out as used.
 	'expense_bill_prepaid_used',
 	// Audit F-12: a payment to a supplier abroad without Form 15CA, 15CB or "not needed".

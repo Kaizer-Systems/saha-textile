@@ -63,6 +63,29 @@ describe('the error notice for a books refusal', () => {
 		]);
 	});
 
+	it('names a country we don’t offer in the page’s language', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				TranslocoTestingModule.forRoot({
+					langs: {
+						bn: { country_not_offered: 'দেশ: {{country}}', prod_problem_product_no_price: 'দাম নেই' },
+					},
+					translocoConfig: { availableLangs: ['bn'], defaultLang: 'bn' },
+					preloadLangs: true,
+				}),
+			],
+		});
+		const issue = { code: 'country_not_offered', params: { country: 'San Marino', countryCode: 'SM' } };
+		const refused = { error: { error: { issues: [issue] } } };
+		const sanMarino = new Intl.DisplayNames(['bn'], { type: 'region' }).of('SM');
+		const service = TestBed.inject(ErrorService);
+		expect(service.getClientErrorMessage(refused)).toBe(`দেশ: ${sanMarino}`);
+		expect(service.getClientErrorMessage({ error: { error: { issues: [{ code: 'product_no_price' }] } } })).toBe(
+			'দাম নেই',
+		);
+	});
+
 	it('shows the code as it came where no translations are loaded', () => {
 		TestBed.resetTestingModule();
 		const service = TestBed.inject(ErrorService);

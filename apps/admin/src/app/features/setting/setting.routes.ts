@@ -44,6 +44,10 @@ export default [
 		loadComponent: () => import('./languages/languages').then((m) => m.LanguagesSettings),
 	},
 	{
+		path: 'countries-not-offered',
+		loadComponent: () => import('./countries-not-offered/countries-not-offered').then((m) => m.CountriesNotOffered),
+	},
+	{
 		path: 'image-profiles',
 		// The list is read with See files (`GET /admin/media/profiles`), not See Settings pages.
 		data: asks('attachment.index'),

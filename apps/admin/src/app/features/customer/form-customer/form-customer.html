@@ -81,7 +81,7 @@
 		<select2
 			class="custom-select intl-tel-input"
 			[templates]="{ option: template, templateSelection: template }"
-			[data]="codes"
+			[data]="codes()"
 			[minCountForSearch]="0"
 			formControlName="country_code"
 		>
@@ -448,7 +448,7 @@
 						<select2
 							class="custom-select intl-tel-input"
 							[templates]="{ option: template, templateSelection: template }"
-							[data]="codes"
+							[data]="codes()"
 							[minCountForSearch]="0"
 							formControlName="country_code"
 						>

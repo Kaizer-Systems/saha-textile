@@ -10,6 +10,7 @@ import { cashRefusalKey } from '@core/cash/cash-refusal';
 import { counterRefusalKey } from '@core/counter/counter-refusal';
 import { billSeenKey } from '@core/purchasing/bill-seen';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
+import { countryName } from '@shared/util/country-names';
 import { placeRefusalKey } from '@shared/util/place-refusal';
 
 /**
@@ -30,11 +31,20 @@ const CODED_WORDS: Readonly<Record<string, string>> = {
 	product_tag_name_taken: 'prod_problem_product_tag_name_taken',
 	product_tag_changed: 'prod_problem_product_tag_changed',
 	product_tag_missing: 'prod_problem_product_tag_missing',
+	// Settings, Countries we don't offer: an address, account, supplier or gift card names a country on that list.
+	country_not_offered: 'country_not_offered',
 };
 
 /** The word key of a refusal that has the same words on every screen; null for any other failure. */
 export function codedRefusalKey(error: unknown): string | null {
 	return placeRefusalKey(error) ?? CODED_WORDS[apiIssues(error)[0]?.code ?? ''] ?? null;
+}
+
+/** What a refusal's words need; a country it names is said in the page's language. */
+function refusalWords(error: unknown, lang: string): Record<string, string | number> {
+	const params = apiIssueParams(error);
+	const code = params['countryCode'];
+	return typeof code === 'string' ? { ...params, country: countryName(code, lang) } : params;
 }
 
 /**
@@ -63,7 +73,7 @@ export class ErrorService {
 		// A refusal with one set of words for every screen (a location the person can only look at, a figure that
 		// needs every location, a product price or live state they may not change) is shown in the reader's language.
 		const coded = codedRefusalKey(error);
-		if (transloco && coded) return transloco.translate(coded, apiIssueParams(error));
+		if (transloco && coded) return transloco.translate(coded, refusalWords(error, transloco.getActiveLang()));
 		const message = readApiErrorMessage(error);
 		if (!message)
 			return (

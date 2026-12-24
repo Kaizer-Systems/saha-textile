@@ -55,6 +55,7 @@ const SCREENS = [
 	'/setting/mailboxes',
 	'/setting/communications',
 	'/setting/languages',
+	'/setting/countries-not-offered',
 	'/setting/image-profiles',
 	'/setting/image-profiles/edit/product_3x4',
 	'/setting/image-profiles/create',

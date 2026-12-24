@@ -4,10 +4,11 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { countriesFor } from '@saha-textile/core-domain/countries';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
-import { GeoGateway } from '@core/geo/geo.gateway';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -18,6 +19,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { countryName } from '@shared/util/country-names';
 
 import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierWrite } from '@saha-textile/contracts';
 
@@ -103,7 +105,6 @@ export class SupplierForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly auth = inject(AuthStore);
-	private readonly geo = inject(GeoGateway);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	readonly states = toSignal(this.gateway.states(), { initialValue: [] as Array<{ code: string; name: string }> });
@@ -112,12 +113,17 @@ export class SupplierForm {
 	private readonly shop = injectShopDetailsQuery(() => this.auth.permissions().includes('setting.index'));
 
 	/** H1: countries outside India for Where they are, and the currencies a supplier there may bill in. */
-	readonly countries = toSignal(
-		this.geo.countries().pipe(map((rows) => rows.filter((row) => row.code !== IN_INDIA))),
-		{
-			initialValue: [],
-		},
-	);
+	private readonly lists = injectCountryList();
+	/** The saved supplier's own country: stays in the list when it is no longer one we offer. */
+	private readonly savedCountry = signal<string | null>(null);
+	readonly countries = computed(() => {
+		const saved = this.savedCountry();
+		const rows = countriesFor(this.lists(), [saved]).filter((row) => row.code !== IN_INDIA);
+		// Before the server's list has come, the saved country has its line all the same.
+		return !saved || rows.some((row) => row.code === saved)
+			? rows
+			: [{ code: saved, name: countryName(saved, 'en') }, ...rows];
+	});
 	readonly currencies = billingCurrencies();
 
 	private readonly fb = inject(FormBuilder).nonNullable;
@@ -228,6 +234,7 @@ export class SupplierForm {
 	}
 
 	private fill(supplier: Supplier): void {
+		this.savedCountry.set(supplier.abroad?.countryCode ?? null);
 		this.form.reset({
 			where: supplier.abroad?.countryCode ?? IN_INDIA,
 			currency: supplier.abroad?.currency ?? '',

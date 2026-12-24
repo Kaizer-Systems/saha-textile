@@ -33,6 +33,17 @@ const categories = signal<unknown>(undefined);
 const notifications = signal<unknown>(undefined);
 const shippings = signal<unknown>(undefined);
 const countries = signal<unknown>(undefined);
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' }],
+	notOffered: [
+		{ code: 'CW', name: 'Curaçao', callingCode: '599', phoneCode: '599' },
+		{ code: 'SM', name: 'San Marino', callingCode: '378', phoneCode: '378' },
+	],
+};
+const lists = signal<unknown>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => {
 		params();
@@ -258,9 +269,16 @@ describe('ShippingCountryModal form', () => {
 		const { modal } = render();
 		TestBed.tick();
 		expect(await firstValueFrom(modal.countries$)).toEqual([]);
-		countries.set([{ id: 1, name: 'India' }]);
+		countries.set([
+			{ id: 1, name: 'India', iso_3166_2: 'IN' },
+			{ id: 2, name: 'San Marino', iso_3166_2: 'SM' },
+		]);
 		TestBed.tick();
 		expect(await firstValueFrom(modal.countries$)).toEqual([{ label: 'India', value: 1 }]);
+		// A saved rule for a country listed later still shows it (Settings, Countries we don't offer).
+		await modal.openModal({ country_id: 2, status: 1, country: { iso_3166_2: 'SM' } } as never);
+		TestBed.tick();
+		expect(await firstValueFrom(modal.countries$)).toMatchObject([{ value: 1 }, { value: 2 }]);
 	});
 
 	it('fills from a saved country', async () => {

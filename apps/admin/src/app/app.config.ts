@@ -26,6 +26,8 @@ import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { HttpAdminAuthGateway } from '@core/auth/http-auth.gateway';
 import { provideAdminSessionBootstrap } from '@core/auth/session-bootstrap';
 import { provideRuntimeConfig } from '@core/config/runtime-config';
+import { CountriesNotOfferedGateway } from '@core/countries-not-offered/countries-not-offered.gateway';
+import { HttpCountriesNotOfferedGateway } from '@core/countries-not-offered/http-countries-not-offered.gateway';
 import { provideActiveLanguages, savedLanguages } from '@core/i18n/active-languages';
 import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
@@ -63,6 +65,7 @@ export const appConfig: ApplicationConfig = {
 		{ provide: AdminCommunicationsGateway, useClass: HttpAdminCommunicationsGateway },
 		{ provide: MediaProfilesGateway, useClass: HttpMediaProfilesGateway },
 		{ provide: AdminLanguagesGateway, useClass: HttpAdminLanguagesGateway },
+		{ provide: CountriesNotOfferedGateway, useClass: HttpCountriesNotOfferedGateway },
 		{ provide: MediaLibraryGateway, useClass: HttpMediaLibraryGateway },
 		// Admin roles + permission registry gateway (auth pass 5c.3 UI wiring).
 		{ provide: AdminRolesGateway, useClass: HttpAdminRolesGateway },

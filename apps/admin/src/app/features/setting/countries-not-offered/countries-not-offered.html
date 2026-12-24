@@ -1,0 +1,238 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'countries_not_offered'"
+>
+	<div
+		button
+		*hasPermission="'setting.edit'"
+	>
+		<a
+			href="javascript:void(0)"
+			class="align-items-center btn btn-theme d-flex"
+			id="add_country_btn"
+			(click)="openAdd()"
+		>
+			<i class="ri-add-line"></i>
+			{{ 'cno_add' | transloco }}
+		</a>
+	</div>
+	<p class="help-text">{{ 'cno_intro' | transloco }}</p>
+	@if (pageQuery.data(); as page) { @if (page.rows.length) {
+	<p
+		class="help-text mb-3"
+		id="countries_in_use"
+	>
+		<i class="ri-information-line"></i>
+		{{ usedLine(page) }}
+	</p>
+	} }
+	<div class="table-responsive datatable-wrapper border-table">
+		@if (pageQuery.isPending()) {
+		<div class="table-loader">
+			<span>{{ 'please_wait' | transloco }}...</span>
+		</div>
+		}
+		<table class="all-package theme-table no-footer table-fit table">
+			<thead>
+				<tr>
+					<th>{{ 'country' | transloco }}</th>
+					<th class="d-none d-sm-table-cell">{{ 'cno_iso_code' | transloco }}</th>
+					<th class="d-none d-sm-table-cell">{{ 'cno_calling_code' | transloco }}</th>
+					<th class="d-none d-md-table-cell">{{ 'note' | transloco }}</th>
+					<th *hasPermission="'setting.edit'">{{ 'actions' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of rows(); track row.code) {
+				<tr [attr.data-country]="row.code">
+					<td>
+						<div class="fw-semibold">{{ name(row.code) }}</div>
+						<div class="help-text d-sm-none mb-0">{{ row.code }} · +{{ row.callingCode }}</div>
+					</td>
+					<td class="d-none d-sm-table-cell">{{ row.code }}</td>
+					<td class="d-none d-sm-table-cell">+{{ row.callingCode }}</td>
+					<td class="d-none d-md-table-cell text-start">{{ row.note }}</td>
+					<td *hasPermission="'setting.edit'">
+						<ul id="actions">
+							<li>
+								<a
+									[title]="'edit' | transloco"
+									href="javascript:void(0)"
+									[attr.aria-label]="'edit' | transloco"
+									[id]="'country_edit_' + row.code"
+									(click)="openEdit(row)"
+								>
+									<i class="ri-pencil-line"></i>
+								</a>
+							</li>
+							<li>
+								<a
+									[title]="'remove' | transloco"
+									href="javascript:void(0)"
+									[attr.aria-label]="'remove' | transloco"
+									[id]="'country_remove_' + row.code"
+									(click)="openRemove(row)"
+								>
+									<i class="ri-delete-bin-line"></i>
+								</a>
+							</li>
+						</ul>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td colspan="5">
+						<div class="no-data-added">
+							<h4>{{ 'no_records_found' | transloco }}</h4>
+						</div>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+</app-page-wrapper>
+
+<ng-template
+	#countryDialog
+	let-modal
+>
+	@if (dialog(); as d) {
+	<div class="modal-body">
+		@if (d.kind === 'remove') {
+		<i class="ri-delete-bin-line icon-box"></i>
+		<h5
+			class="modal-title"
+			id="country-dialog-title"
+		>
+			{{ 'cno_remove_title' | transloco: { country: name(d.row.code) } }}
+		</h5>
+		<p>
+			{{ 'cno_remove_body' | transloco: { country: name(d.row.code), code: d.row.code, callingCode:
+			d.row.callingCode } }}
+		</p>
+		} @else {
+		<i class="ri-earth-line icon-box wo-bg"></i>
+		<h5
+			class="modal-title"
+			id="country-dialog-title"
+		>
+			@if (d.kind === 'edit') { {{ 'cno_edit_title' | transloco: { country: name(d.row.code) } }} } @else { {{
+			'cno_add_title' | transloco }} }
+		</h5>
+		<div class="theme-form theme-form-2 text-start">
+			<div class="row align-items-center g-2 mb-4">
+				<label
+					class="form-label-title col-sm-3 mb-0"
+					for="country_pick"
+				>
+					{{ 'country' | transloco }}
+					<span class="theme-color required-dot ms-2">*</span>
+				</label>
+				<div class="col-sm-9">
+					<select2
+						class="custom-select"
+						id="country_pick"
+						[data]="options()"
+						[value]="code()"
+						[placeholder]="'select_country' | transloco"
+						[noResultMessage]="'no_data_found' | transloco"
+						[minCountForSearch]="0"
+						[templates]="{ option: countryOption }"
+						(update)="code.set($any($event.value) ?? '')"
+					>
+						<ng-template
+							#countryOption
+							let-data="data"
+							let-label="label"
+						>
+							{{ label }} @if (data.taken) {
+							<span class="text-muted small">· {{ 'cno_already' | transloco }}</span>
+							}
+						</ng-template>
+					</select2>
+				</div>
+			</div>
+			<div class="row align-items-center g-2 mb-4">
+				<label
+					class="form-label-title col-sm-3 mb-0"
+					for="country_iso"
+				>
+					{{ 'cno_iso_code' | transloco }}
+				</label>
+				<div class="col-sm-9">
+					<input
+						class="form-control"
+						id="country_iso"
+						readonly
+						[value]="picked()?.code ?? '—'"
+					/>
+				</div>
+			</div>
+			<div class="row align-items-center g-2 mb-4">
+				<label
+					class="form-label-title col-sm-3 mb-0"
+					for="country_calling"
+				>
+					{{ 'cno_calling_code' | transloco }}
+				</label>
+				<div class="col-sm-9">
+					<input
+						class="form-control"
+						id="country_calling"
+						readonly
+						[value]="picked() ? '+' + picked()?.callingCode : '—'"
+					/>
+				</div>
+			</div>
+			<div class="row align-items-center g-2 mb-4">
+				<label
+					class="form-label-title col-sm-3 mb-0"
+					for="country_note"
+				>
+					{{ 'note' | transloco }}
+				</label>
+				<div class="col-sm-9">
+					<input
+						class="form-control"
+						id="country_note"
+						autocomplete="off"
+						[attr.maxlength]="noteMax"
+						[placeholder]="'cno_note_placeholder' | transloco"
+						[value]="note()"
+						(input)="note.set($any($event.target).value)"
+					/>
+				</div>
+			</div>
+			<p class="help-text">
+				@if (d.kind === 'edit') { {{ 'cno_edit_help' | transloco: { used: usedToday(d.row.inUse) } }} } @else {
+				{{ 'cno_add_help' | transloco }} }
+			</p>
+		</div>
+		} @if (error()) {
+		<div class="invalid-feedback d-block mb-3">{{ error() }}</div>
+		}
+		<div class="button-box">
+			<app-button
+				[class]="'btn-md fw-bold btn btn-secondary'"
+				[spinner]="false"
+				[type]="'button'"
+				[id]="'country_dialog_cancel_btn'"
+				(click)="cancel()"
+			>
+				{{ (d.kind === 'remove' ? 'no' : 'cancel') | transloco }}
+			</app-button>
+			<app-button
+				[class]="'btn-theme btn-md fw-bold btn'"
+				[spinner]="false"
+				[type]="'button'"
+				[id]="'country_dialog_confirm_btn'"
+				[disabled]="saving() || !code()"
+				(click)="confirm()"
+			>
+				{{ (d.kind === 'add' ? 'add' : d.kind === 'edit' ? 'save' : 'cno_yes_remove') | transloco }}
+			</app-button>
+		</div>
+	</div>
+	}
+</ng-template>

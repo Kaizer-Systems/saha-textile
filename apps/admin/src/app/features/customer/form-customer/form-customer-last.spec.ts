@@ -28,6 +28,21 @@ const states = signal<unknown>([
 	{ id: 2, name: 'Texas', country_id: 840 },
 ]);
 
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' },
+		{ code: 'SG', name: 'Singapore', callingCode: '65', phoneCode: '65' },
+		{ code: 'US', name: 'United States', callingCode: '1', phoneCode: '1' },
+	],
+	notOffered: [
+		{ code: 'CW', name: 'Curaçao', callingCode: '599', phoneCode: '599' },
+		{ code: 'SM', name: 'San Marino', callingCode: '378', phoneCode: '378' },
+	],
+};
+const lists = signal<unknown>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,

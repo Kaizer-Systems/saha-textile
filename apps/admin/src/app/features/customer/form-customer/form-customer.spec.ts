@@ -27,6 +27,22 @@ const states = signal<unknown>([
 	{ id: 2, name: 'Texas', country_id: 840 },
 ]);
 
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' },
+		{ code: 'SG', name: 'Singapore', callingCode: '65', phoneCode: '65' },
+		{ code: 'US', name: 'United States', callingCode: '1', phoneCode: '1' },
+	],
+	notOffered: [
+		{ code: 'CW', name: 'Curaçao', callingCode: '599', phoneCode: '599' },
+		{ code: 'SM', name: 'San Marino', callingCode: '378', phoneCode: '378' },
+	],
+};
+const NO_LISTS = { version: '', countries: [], notOffered: [] };
+const lists = signal<unknown>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
@@ -124,6 +140,7 @@ const saved = (overrides: Record<string, unknown> = {}) => ({
 
 afterEach(() => {
 	customer.set(undefined);
+	lists.set(LISTS);
 	client.invalidateQueries.mockClear();
 });
 
@@ -160,6 +177,28 @@ describe('FormCustomer reading', () => {
 		TestBed.tick();
 		expect(page.form.value).toMatchObject({ displayName: '', email: '', status: 'disabled' });
 		expect(page.addresses()).toEqual([]);
+	});
+
+	it('offers the phone codes of the countries we offer, and shows a saved customer their own', () => {
+		const codes = (page: FormCustomer) => page.codes().map((option) => option.value);
+		expect(codes(setup().page)).toEqual(['91', '65', '1']);
+		const { page } = setup('edit', 'c1');
+		customer.set(saved({ phone: '+37866661212' }));
+		TestBed.tick();
+		expect(page.form.value).toMatchObject({ country_code: '378', phone: '66661212' });
+		expect(codes(page)).toEqual(['378', '91', '65', '1']);
+	});
+
+	it('keeps what is being typed when the country list comes later', () => {
+		lists.set(NO_LISTS);
+		const { page } = setup('edit', 'c1');
+		customer.set(saved());
+		TestBed.tick();
+		expect(page.codes()).toHaveLength(1);
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		lists.set(LISTS);
+		TestBed.tick();
+		expect(page.form.value.displayName).toBe('Asha Roy');
 	});
 
 	it('reads a phone with no plus, and an unknown code', () => {
@@ -244,7 +283,7 @@ describe('FormCustomer reading', () => {
 
 	it('lists the countries and the states of a chosen country', async () => {
 		const { page } = setup();
-		expect(await firstValueFrom(page.countries$)).toHaveLength(3);
+		expect(await firstValueFrom(page.countries$)).toHaveLength(2);
 		expect(await firstValueFrom(page.modalStates$)).toHaveLength(2);
 		page.modalCountryChange({ value: 840 } as never);
 		TestBed.tick();

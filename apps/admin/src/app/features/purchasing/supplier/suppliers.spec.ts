@@ -10,7 +10,6 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
-import { GeoGateway } from '@core/geo/geo.gateway';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -39,6 +38,17 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	// The supplier page's tab lists: their contents are drawn by the template, not asserted here.
 	injectQuery: (options: () => unknown) => (options(), { data: () => undefined }),
 }));
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' },
+		{ code: 'US', name: 'United States', callingCode: '1', phoneCode: '1' },
+	],
+	notOffered: [],
+};
+const lists = signal<unknown>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 /** Settings › Shop details: the company's home State a new supplier starts in (audit MC-05). */
 const shop = signal<unknown>({ homeStateCode: '19' });
 vi.mock('@core/purchasing/stock.gateway', () => ({
@@ -65,16 +75,6 @@ function render<T>(
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: Router, useValue: router },
-			{
-				provide: GeoGateway,
-				useValue: {
-					countries: () =>
-						of([
-							{ code: 'IN', name: 'India' },
-							{ code: 'US', name: 'United States' },
-						]),
-				},
-			},
 			{
 				provide: ActivatedRoute,
 				useValue: { snapshot: { paramMap: convertToParamMap(routeId ? { id: routeId } : {}) } },

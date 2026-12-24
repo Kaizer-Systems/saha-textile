@@ -1210,6 +1210,14 @@ export const menu: IMenu[] = [
 			},
 			{
 				parent_id: 19,
+				title: 'countries_not_offered',
+				path: '/setting/countries-not-offered',
+				type: 'link',
+				level: 2,
+				permission: ['setting.index'],
+			},
+			{
+				parent_id: 19,
 				title: 'image_profiles',
 				path: '/setting/image-profiles',
 				type: 'link',

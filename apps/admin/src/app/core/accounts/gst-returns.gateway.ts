@@ -2,7 +2,7 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	GstAnnual,

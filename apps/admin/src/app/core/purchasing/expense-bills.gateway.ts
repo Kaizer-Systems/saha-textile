@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { billSeenKey } from '@core/purchasing/bill-seen';
 
 import type {
@@ -176,6 +176,8 @@ const KNOWN = new Set([
 	'expense_bill_prepaid_used',
 	// Audit F-12: a payment to a supplier abroad without Form 15CA, 15CB or "not needed".
 	'expense_bill_remittance_needed',
+	// B-06: a bill whose total is more than the books hold on one entry.
+	'expense_bill_too_large',
 ]);
 
 /**

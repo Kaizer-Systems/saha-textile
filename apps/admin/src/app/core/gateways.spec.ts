@@ -9,7 +9,7 @@ import { HttpAdminCustomersGateway } from './admin-customers/http-admin-customer
 import { HttpAdminNotificationsGateway } from './admin-notifications/http-admin-notifications.gateway';
 import { HttpAdminRolesGateway } from './admin-roles/http-admin-roles.gateway';
 import { HttpAdminUsersGateway } from './admin-users/http-admin-users.gateway';
-import { QUIET_ERRORS } from './interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from './interceptors/request-flags';
 import { ContentBlocksGateway, YouTubeGateway } from './media/content-blocks.gateway';
 import { MediaGateway } from './media/media.gateway';
 import { ReviewsGateway } from './media/reviews.gateway';

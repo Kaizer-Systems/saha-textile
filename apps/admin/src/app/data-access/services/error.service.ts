@@ -7,7 +7,7 @@ import { readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { booksWords } from '@core/accounts/books-refusal';
 import { apiIssues } from '@core/purchasing/purchasing-format';
-import { placeRefusalKey } from '@shared/util/location-reach';
+import { placeRefusalKey } from '@shared/util/place-refusal';
 
 /**
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field

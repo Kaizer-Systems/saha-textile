@@ -4,7 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, of, switchMap, tap } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import {
 	AdminAuthGateway,

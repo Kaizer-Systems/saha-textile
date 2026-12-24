@@ -20,7 +20,8 @@ import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { injectLocationReach, placeRefusalKey } from '@shared/util/location-reach';
+import { injectLocationReach } from '@shared/util/location-reach';
+import { placeRefusalKey } from '@shared/util/place-refusal';
 
 import { rupees } from './ledger-helpers';
 

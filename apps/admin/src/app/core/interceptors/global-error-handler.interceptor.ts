@@ -1,11 +1,4 @@
-import {
-	HttpContextToken,
-	HttpErrorResponse,
-	HttpEvent,
-	HttpHandler,
-	HttpInterceptor,
-	HttpRequest,
-} from '@angular/common/http';
+import { HttpErrorResponse, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { readRefusalReason } from '@saha-textile/http-transport';
@@ -15,17 +8,7 @@ import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
-/**
- * Set on a request whose failure the page explains itself, in place (the Inbox's reads: a retry
- * would otherwise stack one notice per attempt). The error still reaches the caller.
- */
-export const QUIET_ERRORS = new HttpContextToken<boolean>(() => false);
-
-/**
- * Set by `AuthInterceptor` on the one replay it sends after fetching a fresh CSRF token. Only that
- * replay's failure is shown: the first refusal is recovered, like a 401.
- */
-export const CSRF_REPLAY = new HttpContextToken<boolean>(() => false);
+import { CSRF_REPLAY, QUIET_ERRORS } from './request-flags';
 
 @Injectable()
 export class GlobalErrorHandlerInterceptor implements HttpInterceptor {

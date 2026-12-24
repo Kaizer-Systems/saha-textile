@@ -20,7 +20,7 @@ import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { AuthInterceptor } from './auth.interceptor';
-import { CSRF_REPLAY } from './global-error-handler.interceptor';
+import { CSRF_REPLAY } from './request-flags';
 
 /**
  * Behaviour of the admin session transport: the CSRF contract (pass 3b) and 401 recovery

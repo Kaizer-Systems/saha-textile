@@ -11,9 +11,11 @@ import {
 	LAW_YEARS,
 	StaleRevisionError,
 	type CouponRepository,
+	type CustomerRepository,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import type { AddressBookService } from '../src/addresses/address-book.service';
 import type { OrderStock } from '../src/admin-orders/order-stock';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
@@ -100,6 +102,9 @@ export function checkoutCopy(
 		coupons?: Pick<CouponRepository, 'findByCode' | 'usesBy' | 'heldUses' | 'recordUse'>;
 		/** The real stock of the order's pieces; left out, a hold is one row and there is always enough. */
 		stock?: Pick<OrderStock, 'route' | 'reserve' | 'keepAgain'>;
+		/** The real address check, and the customers whose saved addresses it is given. */
+		addressBook?: Pick<AddressBookService, 'check' | 'add'>;
+		customers?: Pick<CustomerRepository, 'findById'>;
 	},
 ): ShopCheckoutService {
 	return new ShopCheckoutService(
@@ -112,7 +117,7 @@ export function checkoutCopy(
 				count: 1,
 			}),
 		} as never,
-		{
+		(options.addressBook ?? {
 			// The address check's answer for an address in West Bengal, from the country data.
 			check: async (input: ReturnType<typeof address>) => ({
 				...input,
@@ -123,7 +128,7 @@ export function checkoutCopy(
 				altMobile: null,
 			}),
 			add: async () => undefined,
-		} as never,
+		}) as never,
 		{
 			tryCart: async () => ({
 				status: 'priced',
@@ -190,9 +195,9 @@ export function checkoutCopy(
 				return { handoff: { kind: 'redirect', url: 'https://gateway.test/pay' } };
 			},
 		} as never,
-		{
+		(options.customers ?? {
 			findById: async (id: string) => ({ id, addresses: [], displayName: 'Ananya Das', email: null }),
-		} as never,
+		}) as never,
 		(options.coupons ?? {
 			findByCode: async (code: string) => {
 				const { coupon } = worldNow();

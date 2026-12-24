@@ -1,4 +1,4 @@
-import { LEGACY_ORDER_STATUS } from '@saha-textile/contracts';
+import { Address, LEGACY_ORDER_STATUS } from '@saha-textile/contracts';
 import type { AdminUser, Cart, Category, Currency, Customer, Order, Product, Promotion } from '@saha-textile/contracts';
 
 import type {
@@ -252,6 +252,30 @@ export function toOrder(doc: OrderDoc): Order {
 	};
 }
 
+/**
+ * The parts of a saved address that may be left out and are never null: read from the contract itself, so a part added
+ * there is one here. `altMobile` is not among them: there, null is a value ("no second number").
+ */
+const LEFT_OUT_NEVER_NULL: ReadonlySet<string> = new Set(
+	Object.entries(Address.shape)
+		.filter(([, part]) => part.safeParse(undefined).success && !part.safeParse(null).success)
+		.map(([name]) => name),
+);
+
+/**
+ * A saved address with the parts it doesn't have left out, on the way in and on the way out. Addresses sit in one array
+ * of free-form rows, where the driver writes an `undefined` part as null; a reader then meets a null the contract says
+ * cannot be there, and the checkout refused such an address. Every write goes through this, and so does every read, for
+ * the rows already stored with one.
+ */
+export function savedAddressOf<T extends Partial<Address>>(address: T): T {
+	return Object.fromEntries(
+		Object.entries(address).filter(
+			([part, value]) => value !== undefined && !(value === null && LEFT_OUT_NEVER_NULL.has(part)),
+		),
+	) as T;
+}
+
 export function toCustomer(doc: CustomerDoc, identities: Customer['identities'] = []): Customer {
 	return {
 		id: doc._id,
@@ -262,7 +286,7 @@ export function toCustomer(doc: CustomerDoc, identities: Customer['identities'] 
 		status: (doc.status as Customer['status']) ?? 'active',
 		displayName: doc.displayName,
 		identities,
-		addresses: (doc.addresses ?? []) as Customer['addresses'],
+		addresses: ((doc.addresses ?? []) as Customer['addresses']).map(savedAddressOf),
 		contacts: (doc.contacts ?? []) as Customer['contacts'],
 		savedSizes: (doc.savedSizes ?? []) as Customer['savedSizes'],
 		measurementProfiles: (doc.measurementProfiles ?? []) as Customer['measurementProfiles'],

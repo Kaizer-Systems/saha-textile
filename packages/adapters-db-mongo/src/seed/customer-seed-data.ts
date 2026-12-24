@@ -126,7 +126,7 @@ function buildOne(index: number): Customer {
 						label: index % 2 === 0 ? 'Home' : 'Office',
 						fullName: displayName,
 						line1: `${10 + (index % 90)} Sample Street`,
-						line2: index % 4 === 0 ? 'Near Market' : undefined,
+						...(index % 4 === 0 ? { line2: 'Near Market' } : {}),
 						landmark: '',
 						city: place.city,
 						state: place.state,

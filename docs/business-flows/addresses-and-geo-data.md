@@ -12,6 +12,8 @@ source_of_truth:
     - apps/api/src/addresses/address-book.service.ts
     - apps/api/src/storefront/storefront-addresses.controller.ts
     - apps/api/src/admin/admin-customers.controller.ts
+    - packages/adapters-db-mongo/src/mappers.ts
+    - packages/adapters-db-mongo/src/repositories/customer.repository.ts
     - apps/api/src/geo/geo.controller.ts
     - packages/adapters-geo/src/geo-data.adapter.ts
     - scripts/geo/build.mjs
@@ -62,6 +64,8 @@ Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-s
 There is no customer id in the shop routes: the session names the account, so a caller cannot reach another customer's addresses.
 
 A `PATCH` (`SavedAddressPatch`) carries only the fields it changes, for example `{ "isDefault": true }` from the admin's **Default** button. The API lays them over the saved address and checks the whole result as `SavedAddressWrite`, then writes it as `PUT` does. A saved address with no country code, mobile or name is refused with the fields it lacks, and is corrected through the address form. Checkout checks a saved address again when it is used and refuses one the checks would not accept (`saved_address_incomplete`).
+
+A part an address doesn't have (a second line, a landmark, a State's name) is left out of the stored row, never kept as null, and `savedAddressOf` (`packages/adapters-db-mongo/src/mappers.ts`) leaves such a null out when it reads one. Only `altMobile` is stored as null: no second number.
 
 ## Where the data comes from
 

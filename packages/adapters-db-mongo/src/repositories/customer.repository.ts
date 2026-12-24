@@ -8,7 +8,7 @@ import type {
 
 import { asDuplicateIdentifier } from '../duplicate-key';
 import { sessionFrom } from '../transaction-manager';
-import { toCustomer } from '../mappers';
+import { savedAddressOf, toCustomer } from '../mappers';
 import {
 	AuthIdentityModel,
 	type CustomerDoc,
@@ -289,7 +289,8 @@ export class MongoCustomerRepository implements CustomerRepository {
 	 * with `$` is a FIELD PATH, and these values come from a customer's own form — an address line
 	 * of `"$email"` would otherwise interpolate the document into itself.
 	 */
-	async addAddress(customerId: string, address: Address): Promise<Customer | null> {
+	async addAddress(customerId: string, added: Address): Promise<Customer | null> {
+		const address = savedAddressOf(added);
 		const update = address.isDefault
 			? [
 					{
@@ -345,8 +346,9 @@ export class MongoCustomerRepository implements CustomerRepository {
 		patch: Partial<Omit<Address, 'id'>>,
 	): Promise<Customer | null> {
 		const set: Record<string, unknown> = {};
+		const given = savedAddressOf(patch);
 		for (const field of PATCHABLE_ADDRESS_FIELDS) {
-			if (patch[field] !== undefined) set[`addresses.$[target].${field}`] = patch[field];
+			if (given[field] !== undefined) set[`addresses.$[target].${field}`] = given[field];
 		}
 
 		const options: Record<string, unknown> = {
@@ -393,7 +395,8 @@ export class MongoCustomerRepository implements CustomerRepository {
 		return doc ? mapCustomer(doc) : null;
 	}
 
-	async replaceAddress(customerId: string, address: Address): Promise<Customer | null> {
+	async replaceAddress(customerId: string, replacement: Address): Promise<Customer | null> {
+		const address = savedAddressOf(replacement);
 		const set: Record<string, unknown> = { 'addresses.$[target]': address };
 		const arrayFilters: unknown[] = [{ 'target.id': address.id }];
 		if (address.isDefault) {
@@ -430,7 +433,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		try {
 			const doc = await CustomerModel.findByIdAndUpdate(
 				id,
-				{ $set: rest },
+				{ $set: { ...rest, addresses: rest.addresses.map(savedAddressOf) } },
 				{
 					upsert: true,
 					returnDocument: 'after',

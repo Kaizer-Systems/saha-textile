@@ -1,0 +1,291 @@
+<div class="modal-header">
+	<h2 id="sms_hours_popup_title">{{ title() }}</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="row g-3">
+		<div class="col-md-6">
+			<label
+				class="form-label-title mb-1"
+				for="h_country"
+			>
+				{{ 'country' | transloco }}
+			</label>
+			<select2
+				class="custom-select keep-case"
+				id="h_country"
+				[data]="countryOptions()"
+				[value]="$any(country())"
+				[disabled]="row() !== null"
+				[minCountForSearch]="0"
+				[placeholder]="'select_country' | transloco"
+				(update)="country.set($any($event.value))"
+			/>
+			@if (zones()) {
+			<p class="help-text mb-0">{{ zones() }}</p>
+			}
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title mb-1"
+				for="h_basis"
+			>
+				{{ 'sms_hours_basis' | transloco }}
+			</label>
+			<select2
+				class="custom-select keep-case"
+				id="h_basis"
+				[data]="basisOptions()"
+				[value]="forDefault() ? 'owner' : basis()"
+				[disabled]="forDefault()"
+				(update)="basis.set($any($event.value))"
+			/>
+			@if (!forDefault()) {
+			<p class="help-text mb-0">{{ 'sms_hours_basis_help' | transloco }}</p>
+			}
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title mb-1"
+				for="h_from"
+			>
+				{{ 'sms_hours_from' | transloco }}
+			</label>
+			<input
+				type="date"
+				class="form-control"
+				id="h_from"
+				[value]="from()"
+				(change)="from.set(text($event))"
+			/>
+			<p class="help-text mb-0">{{ 'sms_hours_from_help' | transloco }}</p>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title mb-1"
+				for="h_to"
+			>
+				{{ 'sms_hours_until' | transloco }}
+			</label>
+			<input
+				type="date"
+				class="form-control"
+				id="h_to"
+				[value]="to()"
+				(change)="to.set(text($event))"
+			/>
+			<p class="help-text mb-0">{{ 'sms_hours_until_help' | transloco }}</p>
+		</div>
+		<div class="col-12">
+			<label class="form-label-title mb-1">{{ 'sms_hours_by_day' | transloco }}</label>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table-fit table">
+					<thead>
+						<tr>
+							<th>{{ 'location_day' | transloco }}</th>
+							<th>{{ 'sms_hours_sends' | transloco }}</th>
+							<th class="d-none d-sm-table-cell">{{ 'location_from' | transloco }}</th>
+							<th class="d-none d-sm-table-cell">{{ 'location_to' | transloco }}</th>
+							<th class="d-sm-none">{{ 'sms_hours_from_to' | transloco }}</th>
+							<th class="d-none d-sm-table-cell">{{ 'sms_hours_we_send' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (one of days(); track one.day) { @let dayName = 'day_' + weekday[one.day - 1] | transloco;
+						<tr>
+							<td class="text-start">
+								{{ dayName }}
+								<div class="help-text d-sm-none mb-0">
+									{{ sendOn(one.day) || ('sms_hours_none' | transloco) }}
+								</div>
+							</td>
+							<td class="text-nowrap">
+								<input
+									type="checkbox"
+									class="form-check-input"
+									[id]="'h_on_' + one.day"
+									[attr.aria-label]="('sms_hours_sends' | transloco) + ' · ' + dayName"
+									[checked]="one.on"
+									(change)="toggle(one.day)"
+								/>
+								@if (one.on) {
+								<a
+									href="javascript:void(0)"
+									class="ms-2"
+									[id]="'h_break_' + one.day"
+									[title]="(one.spans.length > 1 ? 'sms_hours_break_off' : 'sms_hours_break_on') | transloco"
+									[attr.aria-label]="
+										((one.spans.length > 1 ? 'sms_hours_break_off' : 'sms_hours_break_on') | transloco) +
+										' · ' +
+										dayName
+									"
+									(click)="toggleBreak(one.day)"
+								>
+									<i [class]="one.spans.length > 1 ? 'ri-subtract-line' : 'ri-add-line'"></i>
+								</a>
+								}
+							</td>
+							<td class="d-none d-sm-table-cell">
+								@for (span of one.spans; track $index; let last = $last) {
+								<input
+									type="time"
+									class="form-control"
+									[class.mb-1]="!last"
+									[id]="'h_from_' + one.day + '_' + $index"
+									[attr.aria-label]="('location_from' | transloco) + ' · ' + dayName"
+									[disabled]="!one.on"
+									[value]="span.from"
+									(change)="setTime(one.day, $index, 'from', $event)"
+								/>
+								}
+							</td>
+							<td class="d-none d-sm-table-cell">
+								@for (span of one.spans; track $index; let last = $last) {
+								<input
+									type="time"
+									class="form-control"
+									[class.mb-1]="!last"
+									[id]="'h_to_' + one.day + '_' + $index"
+									[attr.aria-label]="('location_to' | transloco) + ' · ' + dayName"
+									[disabled]="!one.on"
+									[value]="span.to"
+									(change)="setTime(one.day, $index, 'to', $event)"
+								/>
+								}
+							</td>
+							<td class="d-sm-none">
+								@for (span of one.spans; track $index; let last = $last) {
+								<input
+									type="time"
+									class="form-control mb-1"
+									[attr.aria-label]="('location_from' | transloco) + ' · ' + dayName"
+									[disabled]="!one.on"
+									[value]="span.from"
+									(change)="setTime(one.day, $index, 'from', $event)"
+								/>
+								<input
+									type="time"
+									class="form-control"
+									[class.mb-1]="!last"
+									[attr.aria-label]="('location_to' | transloco) + ' · ' + dayName"
+									[disabled]="!one.on"
+									[value]="span.to"
+									(change)="setTime(one.day, $index, 'to', $event)"
+								/>
+								}
+							</td>
+							<td class="fw-semibold d-none d-sm-table-cell text-nowrap">{{ sendOn(one.day) || '—' }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (timesWrong()) {
+			<div class="invalid-feedback d-block">{{ 'sms_hours_times_wrong' | transloco }}</div>
+			}
+		</div>
+		@if (country() && !forDefault()) {
+		<div class="col-12">
+			<label class="form-label-title mb-1">{{ 'sms_hours_holidays' | transloco }}</label>
+			<div class="form-check">
+				<input
+					type="checkbox"
+					class="checkbox_animated form-check-input"
+					id="h_holidays"
+					[checked]="noPublicHolidays()"
+					(change)="noPublicHolidays.set(!noPublicHolidays())"
+				/>
+				<label
+					class="form-check-label"
+					for="h_holidays"
+				>
+					{{ holidays() }}
+				</label>
+			</div>
+		</div>
+		}
+		<div class="col-md-6">
+			<label
+				class="form-label-title mb-1"
+				for="h_source"
+			>
+				{{ 'sms_hours_col_source' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="h_source"
+				maxlength="600"
+				autocomplete="off"
+				[value]="source()"
+				(input)="source.set(text($event))"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title mb-1"
+				for="h_link"
+			>
+				{{ 'sms_hours_link' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="h_link"
+				maxlength="600"
+				autocomplete="off"
+				[value]="link()"
+				(input)="link.set(text($event))"
+			/>
+			@if (linkWrong()) {
+			<div class="invalid-feedback d-block">{{ 'sms_hours_link_wrong' | transloco }}</div>
+			}
+		</div>
+	</div>
+	@if (sends()) {
+	<div
+		class="alert alert-info mt-3 mb-0"
+		role="status"
+	>
+		<b>{{ 'sms_hours_we_send' | transloco }}:</b>
+		{{ sends() }}. {{ note() }}
+	</div>
+	} @for (problem of problems(); track problem) {
+	<div
+		class="alert alert-warning mt-3 mb-0"
+		role="alert"
+	>
+		{{ problem | transloco }}
+	</div>
+	} @if (error(); as problem) {
+	<div
+		class="alert alert-warning mt-3 mb-0"
+		role="alert"
+	>
+		{{ problem | transloco }}
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="h_save"
+		[disabled]="!ready()"
+		(click)="save()"
+	>
+		{{ 'save' | transloco }}
+	</button>
+</div>

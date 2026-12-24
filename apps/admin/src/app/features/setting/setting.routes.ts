@@ -208,6 +208,11 @@ export default [
 			import('./notification-settings/notification-settings').then((m) => m.NotificationSettings),
 	},
 	{
+		// Brief "SMS countries and offer hours" (24 Dec 2026): when offer SMS go to each country.
+		path: 'offer-sms-hours',
+		loadComponent: () => import('./offer-sms-hours/offer-sms-hours').then((m) => m.OfferSmsHoursSettings),
+	},
+	{
 		path: 'insights',
 		data: asks('insights.manage'),
 		loadComponent: () => import('./insights-settings/insights-settings').then((m) => m.InsightsSettingsPage),

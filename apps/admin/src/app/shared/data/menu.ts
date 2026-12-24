@@ -1371,6 +1371,14 @@ export const menu: IMenu[] = [
 			},
 			{
 				parent_id: 19,
+				title: 'sms_hours_menu',
+				path: '/setting/offer-sms-hours',
+				type: 'link',
+				level: 2,
+				permission: ['setting.index'],
+			},
+			{
+				parent_id: 19,
 				title: 'ins_settings_menu',
 				path: '/setting/insights',
 				every_location: true,

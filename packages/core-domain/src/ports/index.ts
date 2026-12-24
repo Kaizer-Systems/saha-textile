@@ -15,6 +15,7 @@ export * from './governance.repository';
 export * from './marketing-consent.repository';
 export * from './held-offer-sms.repository';
 export * from './sms-send-window.port';
+export * from './countries-not-offered.port';
 export * from './storage.port';
 export * from './image-codec.port';
 export * from './image-analysis.port';

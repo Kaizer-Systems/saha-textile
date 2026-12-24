@@ -119,6 +119,7 @@ export type SavedAddressPatch = z.infer<typeof SavedAddressPatch>;
 /** Why an address can't be saved as typed. The server checks these against the country data. */
 export const AddressProblem = z.enum([
 	'unknown_country',
+	'country_not_offered',
 	'state_required',
 	'state_not_in_country',
 	'postal_code_required',

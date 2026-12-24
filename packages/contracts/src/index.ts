@@ -72,6 +72,7 @@ export * from './communication-use';
 export * from './language';
 export * from './media-library';
 export * from './address-book';
+export * from './countries-not-offered';
 export * from './document-numbering';
 export * from './document-formats';
 export * from './document-issuer';

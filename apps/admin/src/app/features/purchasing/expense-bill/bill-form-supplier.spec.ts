@@ -200,7 +200,7 @@ describe('a bill from a supplier outside India (H2)', () => {
 		expect(page.writeLines()[0]).toMatchObject({ taxableINR: 4_041.6, foreignAmount: 48 });
 		expect([page.foreignTotal(), page.totals().totalINR, page.totals().igstINR]).toEqual([48, 4_041.6, 727.49]);
 		expect(page.lineTax(0)).toContain('eb_under_reverse_charge');
-		expect(page.needsSelfInvoice()).toBe(false);
+		expect([page.unregistered(), page.reverseChargeOpen()]).toEqual([false, false]);
 		expect(page.write()).toMatchObject({ currency: 'USD', rateINR: 84.2 });
 		// A rate typed is kept; none at all keeps the bill from saving.
 		page.rate.set('');

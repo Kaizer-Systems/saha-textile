@@ -19,6 +19,7 @@ import type {
 	ExpenseBillStatus,
 	ExpenseBillWrite,
 	PaymentVoucher,
+	ReverseChargeRules,
 	PrepaidUseWrite,
 	SupplierAdvanceWrite,
 	SupplierPrepayments,
@@ -43,6 +44,7 @@ export const EXPENSE_BILL_KEYS = {
 	one: (id: string) => ['expense-bills', id] as const,
 	vouchers: (id: string) => ['expense-bills', id, 'payment-vouchers'] as const,
 	form: ['expense-bills', 'form'] as const,
+	reverseCharge: (on: string, locationId: string) => ['expense-bills', 'reverse-charge', on, locationId] as const,
 	/** H3: a supplier's advances and prepaid recharges. */
 	prepayments: (supplierId: string) => ['expense-bills', 'prepayments', supplierId] as const,
 };
@@ -80,6 +82,10 @@ export class ExpenseBillsGateway {
 	}
 	form(): Observable<ExpenseBillForm> {
 		return this.http.get<ExpenseBillForm>(`${this.base()}/form`);
+	}
+	/** A-03: the services a supplier with no GSTIN may bill on which we pay the GST, on a date at a location. */
+	reverseChargeRules(on: string, locationId: string): Observable<ReverseChargeRules> {
+		return this.http.get<ReverseChargeRules>(`${this.base()}/reverse-charge-rules`, { params: { on, locationId } });
 	}
 	create(write: ExpenseBillWrite): Observable<ExpenseBill> {
 		return this.http.post<ExpenseBill>(this.base(), write, QUIET);
@@ -148,6 +154,11 @@ const KNOWN = new Set([
 	'expense_bill_not_an_expense',
 	'expense_bill_no_gstin',
 	'expense_bill_composition_no_credit',
+	'expense_bill_reverse_charge_ask',
+	'expense_bill_reverse_charge_two_rules',
+	'expense_bill_reverse_charge_rule_unknown',
+	'expense_bill_self_invoice_filed',
+	'self_invoices_unavailable',
 	'expense_bill_paid',
 	'expense_bill_not_posted',
 	'expense_bill_paid_before_bill',

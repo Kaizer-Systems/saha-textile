@@ -40,9 +40,18 @@ import {
 	ExpenseBillListQuery,
 	LateDocumentChoice,
 	BOOKS_PAISE_MAX,
+	type RcmChoice,
+	ReverseChargeRulesQuery,
 } from '@saha-textile/contracts';
 import {
 	billLeft,
+	entryTestedOn,
+	reverseChargeFallsOn,
+	reverseChargePosting,
+	type ReverseChargeRule,
+	reverseChargeUnanswered,
+	selfInvoiceDeadline,
+	underReverseCharge,
 	appropriationLedgerIds,
 	creditNoteLines,
 	expenseBillPosting,
@@ -131,7 +140,9 @@ export const expenseLedgers = (chart: ChartOfAccounts) => {
  * Purchases › Expense bills (brief 25 EB1, EB2; approved 2026-11-25): a registered supplier's bill for something that
  * isn't stock, saved as a draft, posted once with its EB number (the expense, claimable input tax at the billed
  * location, the supplier owed), cancelled by reversing that voucher. Tax is CGST and SGST when the supplier's GSTIN is
- * in the billed location's State, IGST otherwise; a supplier without a GSTIN can't charge GST.
+ * in the billed location's State, IGST otherwise. A supplier without a GSTIN can't charge GST; a line of theirs that the
+ * reverse-charge list may cover (shop rent, an advocate) is asked about before the bill posts, and one that falls under
+ * it makes the self-invoice with the posting, on which we pay the GST (audit A-03).
  */
 @Injectable()
 export class ExpenseBillsService {
@@ -171,7 +182,7 @@ export class ExpenseBillsService {
 		 * off without a word. Only a service built by hand can lack it.
 		 */
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries' | 'rulesOn'> | null = null,
 		/** NB-16: the home GST registration, for the one rule that says which registration a location falls under. */
 		@Optional()
 		@Inject(GstLocations)
@@ -276,9 +287,56 @@ export class ExpenseBillsService {
 	}
 
 	/**
+	 * Audit A-03: the reverse-charge list (RS-RCM) as it stands on a bill's date for the GST registration its location
+	 * falls under: none for a location with no registration, and without the entries that leave its kind of taxpayer out.
+	 * Each entry comes with the expense ledgers playing its role, and as the self-invoice keeps it.
+	 */
+	private async reverseChargeList(
+		on: string,
+		locationId: string,
+	): Promise<(ReverseChargeRule & { name: string; choice: RcmChoice })[]> {
+		const location = (await this.locations.list()).find((l) => l.id === locationId);
+		const under = location ? registrationOfLocation(location, await this.homeRegistration()) : null;
+		const registration = (await this.company.listRegistrations()).find((r) => r.id === under);
+		const buyer = registration ? (termsOn(registration, on)?.kind ?? null) : null;
+		if (!buyer || !this.templates) return [];
+		const [hits, chart] = await Promise.all([this.templates.rulesOn('RS-RCM', on), this.ledger.chart()]);
+		return hits.flatMap(({ entry, ref }) => {
+			const role = entry.expenseRole;
+			if (!role || !reverseChargeFallsOn(entry, buyer)) return [];
+			const { key, name, code, ratePercent, source } = entry;
+			const choice = { key, name, code, ratePercent, expenseRole: role, source };
+			return [
+				{
+					key,
+					name,
+					code,
+					ratePercent,
+					ledgerIds: chart.ledgers.filter((l) => l.active && rolesOf(l).includes(role)).map((l) => l.id),
+					choice: { templateCode: ref.setCode, templateVersion: ref.version, ...choice },
+				},
+			];
+		});
+	}
+
+	/** The same list for the form, which asks about a line as it is typed. */
+	async reverseChargeRules(query: ReverseChargeRulesQuery) {
+		const rules = await this.reverseChargeList(query.on, query.locationId);
+		return {
+			rules: rules.map(({ key, name, code, ratePercent, ledgerIds }) => ({
+				key,
+				name,
+				code,
+				ratePercent,
+				ledgerIds: [...ledgerIds],
+			})),
+		};
+	}
+
+	/**
 	 * The bill's figures from its lines, after the checks: a known supplier and location; every line on an expense
-	 * ledger; no GST from a supplier without a GSTIN (reverse charge is a self-invoice); credit claimed only at a
-	 * location billing under a GSTIN that isn't on composition.
+	 * ledger; no GST from a supplier without a GSTIN but on lines under a reverse-charge rule, at the rule's own rate;
+	 * credit claimed only at a location billing under a GSTIN that isn't on composition.
 	 */
 	private async worked(write: ExpenseBillWrite) {
 		const supplier = await this.suppliers.findById(write.supplierId);
@@ -304,8 +362,14 @@ export class ExpenseBillsService {
 		const currency = write.currency ?? abroad?.currency ?? 'INR';
 		if (currency !== 'INR' && !abroad) throw refuse('expense_bill_rupees_in_india');
 		if (currency !== 'INR' && !write.rateINR) throw refuse('expense_bill_rate_needed');
-		const lines = currency === 'INR' ? booked : inRupees(booked, Number(write.rateINR));
-		if (!abroad && !supplier.gstin && lines.some((l) => l.gstRatePct > 0)) throw refuse('use_self_invoice');
+		const typed = currency === 'INR' ? booked : inRupees(booked, Number(write.rateINR));
+		// A-03: an answer on a line counts only on a bill from a supplier in India with no GSTIN.
+		const asksReverseCharge = !abroad && !supplier.gstin;
+		const under = asksReverseCharge
+			? underReverseCharge(typed, await this.reverseChargeList(write.billDate, location.id))
+			: { lines: typed.map((line) => ({ ...line, reverseCharge: null })), rule: null };
+		if (typeof under === 'string') throw refuse(under);
+		const { lines, rule } = under;
 		// A line's rate must be one RS-GST puts in force on the supplier's bill date (core `rateNotInForce`).
 		const law = this.templates ? await gstLaw(this.templates) : null;
 		const offRate = law
@@ -314,15 +378,18 @@ export class ExpenseBillsService {
 		if (offRate) throw new BadRequestException(codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate)));
 		if (lines.some((l) => l.credit === 'claim' && l.gstRatePct > 0)) {
 			// NB-16: the registration that claims the credit is the one the location falls under by the one rule.
-			const under = registrationOfLocation(location, await this.homeRegistration());
-			const registration = (await this.company.listRegistrations()).find((r) => r.id === under);
+			const claims = registrationOfLocation(location, await this.homeRegistration());
+			const registration = (await this.company.listRegistrations()).find((r) => r.id === claims);
 			if (!registration) throw refuse('expense_bill_no_gstin');
 			if (termsOn(registration, write.billDate)?.kind === 'composition')
 				throw refuse('expense_bill_composition_no_credit');
 		}
 		// An import of services is always inter-State (IGST).
-		const interState = !!abroad || (!!supplier.gstin && supplier.gstin.slice(0, 2) !== location.stateCode);
-		const totals = expenseBillTotals(lines, interState, !!abroad);
+		// An unregistered supplier's own State decides it for the GST we pay ourselves, as on a self-invoice.
+		const from = supplier.gstin?.slice(0, 2) ?? (rule ? supplier.stateCode : null);
+		const interState = !!abroad || (!!from && from !== location.stateCode);
+		const reverseCharge = !!abroad || !!rule;
+		const totals = expenseBillTotals(lines, interState, reverseCharge);
 		// B-06: a bill whose total (in rupees, a bill abroad at its rate) the books cannot hold on one entry is refused at
 		// Save, never first at posting.
 		if (toPaise(totals.totalINR) > BOOKS_PAISE_MAX) throw refuse('expense_bill_too_large');
@@ -332,7 +399,9 @@ export class ExpenseBillsService {
 			supplierGstin: supplier.gstin ?? null,
 			dueOn: addDays(write.billDate, supplier.paymentTermsDays),
 			interState,
-			reverseCharge: !!abroad,
+			reverseCharge,
+			// Copied value: the rule as it stood when the bill was saved, kept on the self-invoice as issued on purpose.
+			reverseChargeRule: rule?.choice ?? null,
 			...(currency === 'INR'
 				? {}
 				: {
@@ -464,6 +533,7 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const by = principal?.userId ?? null;
+		await this.reverseChargeAnswered(bill);
 		// Read before the transaction (the years are rule data). A draft saved before the register existed claims its
 		// keys here; any other draft holds them already.
 		const billKeys = await this.paperKeys(bill);
@@ -482,7 +552,7 @@ export class ExpenseBillsService {
 					narration: `Expense bill ${number} (${bill.billNumber})`,
 					source: { type: 'expenseBill', id: bill.id, number },
 					idempotencyKey: `expenseBill:${bill.id}`,
-					lines: expenseBillPosting(bill),
+					lines: expenseBillPosting({ ...bill, taxOnSelfInvoice: !!bill.reverseChargeRule }),
 					// A-22: a lock holder posts a bill into a month closed for staff.
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					...(choice.bookOn ? { late: { bookOn: choice.bookOn } } : {}),
@@ -490,9 +560,12 @@ export class ExpenseBillsService {
 				context,
 				by,
 			);
-			const selfInvoice = bill.reverseCharge
-				? await this.importSelfInvoice({ ...bill, number }, voucher.id, by, now, context)
-				: null;
+			const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
+			const selfInvoice = bill.reverseChargeRule
+				? await this.reverseChargeSelfInvoice(bill, bill.reverseChargeRule, by, mayPostWhenClosed, now, context)
+				: bill.reverseCharge
+					? await this.importSelfInvoice({ ...bill, number }, voucher.id, by, now, context)
+					: null;
 			// The register names the bill by its EB number from now (same transaction as the number).
 			await this.register.hold(this.holderOf({ ...bill, number }), billKeys, context, now);
 			return this.saved(
@@ -554,6 +627,10 @@ export class ExpenseBillsService {
 		// H3: a recharge whose credits were moved out as used can't be taken out from under those uses.
 		if (bill.status === 'posted') await this.prepaidStaysCovered(bill);
 		const by = principal?.userId ?? null;
+		// A-03: a self-invoice's tax in a return already filed is never taken back out of it; nor is its bill then.
+		const taxKey = bill.reverseChargeRule && bill.selfInvoiceId ? `selfInvoice:${bill.selfInvoiceId}` : null;
+		if (taxKey && (await this.ledger.undoHold([taxKey], istDay(now), istDay(now))) === 'undo_gst_filed')
+			throw refuse('expense_bill_self_invoice_filed');
 		return this.transactions.withTransaction(async (context) => {
 			// A-19: the equipment it put in the asset register leaves with it, while nothing is charged or sold; else
 			// the bill stays and the refusal names the asset, whose own page corrects it.
@@ -574,8 +651,20 @@ export class ExpenseBillsService {
 				context,
 				by,
 			);
+			// A-03: the tax its self-invoice booked by itself goes back with it.
+			if (taxKey)
+				await this.ledger.reverseByKey(
+					taxKey,
+					{
+						date: istDay(now),
+						reason: `Cancelled self-invoice ${bill.selfInvoiceNumber}: ${reason}`,
+						idempotencyKey: `${taxKey}:cancel`,
+					},
+					context,
+					by,
+				);
 			const at = now.toISOString();
-			// H2: the bill's self-invoice goes with it (its posting was the bill's, reversed above).
+			// H2: the bill's self-invoice goes with it (its posting reversed above: the bill's own, or A-03's).
 			const made =
 				bill.selfInvoiceId && this.selfInvoices
 					? { invoices: this.selfInvoices, invoice: await this.selfInvoices.get(bill.selfInvoiceId, context) }
@@ -670,6 +759,111 @@ export class ExpenseBillsService {
 			late: false,
 			journalVoucherId: voucherId,
 			importOfServices: true,
+			expenseBillId: bill.id,
+			cancelReason: null,
+			version: 0,
+			createdAt: at,
+			createdBy: by,
+			updatedAt: at,
+			updatedBy: by,
+			issuedAt: at,
+			issuedBy: by,
+			cancelledAt: null,
+			cancelledBy: null,
+		});
+		await this.selfInvoices.insert(invoice, context);
+		return invoice;
+	}
+
+	/**
+	 * Audit A-03: a line the reverse-charge list may cover, on a bill from a supplier in India with no GSTIN, is answered
+	 * for before the bill posts: the rule it falls under, or that it falls under none and why. A draft waits unanswered.
+	 */
+	private async reverseChargeAnswered(bill: ExpenseBill): Promise<void> {
+		if (bill.supplierGstin || (await this.suppliers.findById(bill.supplierId))?.abroad) return;
+		const line = reverseChargeUnanswered(bill.lines, await this.reverseChargeList(bill.billDate, bill.locationId));
+		if (line)
+			throw new BadRequestException(accountsRefusal('expense_bill_reverse_charge_ask', { what: line.what }));
+	}
+
+	/**
+	 * Audit A-03: the self-invoice of a bill under a reverse-charge rule (s.31(3)(f)), made with the bill's posting. As
+	 * one written on Accounts › Self-invoices, it is dated and its tax booked the day it is made, so the tax falls in a
+	 * return not filed yet however old the bill is, and it is late once rule 47A's days from the bill's day have passed.
+	 * It is made under the GST registration the bill's location falls under (A-02), and paid and cancelled through its bill.
+	 */
+	private async reverseChargeSelfInvoice(
+		bill: ExpenseBill,
+		rule: RcmChoice,
+		by: string | null,
+		mayPostWhenClosed: boolean,
+		now: Date,
+		context: NonNullable<Parameters<ExpenseBillRepository['save']>[2]>,
+	): Promise<SelfInvoice> {
+		if (!this.selfInvoices || !this.templates) throw refuse('self_invoices_unavailable');
+		const supplier = await this.suppliers.findById(bill.supplierId);
+		const location = (await this.locations.list()).find((l) => l.id === bill.locationId);
+		if (!supplier || !location) throw refuse('supplier_unknown');
+		const id = `si_${randomUUID()}`;
+		const date = istDay(now);
+		const gstRegistrationId = await this.numbers.registrationAt(bill.locationId);
+		const days = entryTestedOn(await gstLaw(this.templates), 'self_invoice_days', {
+			date: 'document_date',
+			day: bill.billDate,
+		})?.days;
+		const dueBy = selfInvoiceDeadline(bill.billDate, days ?? null);
+		const number = await this.numbers.issue(
+			'selfInvoice',
+			{ date: now, gstRegistrationId, holder: { kind: 'selfInvoice', id }, by },
+			context,
+		);
+		const voucher = await this.ledger.post(
+			{
+				date,
+				narration: `Self-invoice ${number} · ${bill.supplierName} · ${rule.name}`,
+				lines: reverseChargePosting(bill),
+				source: { type: 'selfInvoice', id, number },
+				idempotencyKey: `selfInvoice:${id}`,
+				mayPostWhenClosed,
+			},
+			context,
+			by,
+		);
+		// The value under the rule: a line of the bill that falls under none (an electricity share) is not on it.
+		const taxed = bill.lines.filter((line) => line.reverseCharge?.ruleKey);
+		const taxable = roundMoney(taxed.reduce((sum, line) => sum + line.taxableINR, 0));
+		const tax = roundMoney(bill.cgstINR + bill.sgstINR + bill.igstINR + bill.blockedTaxINR);
+		const half = bill.interState ? 0 : roundMoney(tax / 2);
+		const at = now.toISOString();
+		const invoice = SelfInvoice.parse({
+			id,
+			number,
+			status: 'issued',
+			supplierId: bill.supplierId,
+			supplierName: supplier.legalName,
+			supplierAddress: [supplier.address.line, supplier.address.city].filter(Boolean).join(', '),
+			supplierStateCode: supplier.stateCode,
+			rule,
+			forMonth: bill.billDate.slice(0, 7),
+			receivedOn: bill.billDate,
+			date,
+			// C4-1.11: its tax counts in the return of the day it is made.
+			taxOn: date,
+			locationId: bill.locationId,
+			// Copied value: the registration is kept as issued on purpose.
+			gstRegistrationId,
+			placeOfSupply: location.stateCode,
+			interState: bill.interState,
+			taxableINR: taxable,
+			cgstINR: half,
+			sgstINR: half,
+			igstINR: bill.interState ? tax : 0,
+			taxINR: tax,
+			totalINR: roundMoney(taxable + tax),
+			paidINR: 0,
+			paymentVouchers: [],
+			late: dueBy !== null && date > dueBy,
+			journalVoucherId: voucher.id,
 			expenseBillId: bill.id,
 			cancelReason: null,
 			version: 0,
@@ -1069,6 +1263,18 @@ export class ExpenseBillsController {
 		const form = await this.bills.form();
 		const act = actList(principal);
 		return act ? { ...form, locations: form.locations.filter((location) => act.includes(location.id)) } : form;
+	}
+
+	@PlaceNamed('act', 'query', 'locationId')
+	@Get('reverse-charge-rules')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('expense_bill.create')
+	@ApiOperation({
+		operationId: 'expenseBillReverseChargeRules',
+		summary: 'The services a supplier with no GSTIN may bill on which we pay the GST, on a date at a location',
+	})
+	reverseChargeRules(@Query(new ZodValidationPipe(ReverseChargeRulesQuery)) query: ReverseChargeRulesQuery) {
+		return this.bills.reverseChargeRules(query);
 	}
 
 	@AtPlace('expenseBill', 'see')

@@ -134,6 +134,20 @@ function mount(
 		gstRates: vi.fn(() => of({ rates: [0, 5, 12, 18, 28, 40] })),
 		// RS-HSN-RATES of the bill's date: a payment gateway's fee (SAC 997158) at 18%.
 		hsnRates: vi.fn(() => of({ entries: SAC_RATES })),
+		// The reverse-charge list on the bill's date: shop rent, by its SAC or the rent ledger.
+		reverseChargeRules: vi.fn(() =>
+			of({
+				rules: [
+					{
+						key: 'shop_rent',
+						name: 'Rent of the shop',
+						code: '997212',
+						ratePercent: 18,
+						ledgerIds: ['rent'],
+					},
+				],
+			}),
+		),
 		get: vi.fn(() => (current ? of(current) : NEVER)),
 		form: vi.fn(() => of(OPTIONS)),
 		create: vi.fn((write: object) => keep(saved({ ...write, id: 'eb_9', version: 0 }))),
@@ -177,7 +191,14 @@ function mount(
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: signal(options.permissions ?? ['accounts.index', 'accounts.edit', 'accounts.post']),
+					permissions: signal(
+						options.permissions ?? [
+							'accounts.index',
+							'accounts.edit',
+							'accounts.post',
+							'expense_bill.create',
+						],
+					),
 				},
 			},
 			{
@@ -372,17 +393,41 @@ describe('a new expense bill (EB1)', () => {
 		expect(page.totals().blockedTaxINR).toBe(9_000);
 	});
 
-	it('sends a supplier without a GSTIN charging GST to a self-invoice, and holds the bill', async () => {
+	it('asks a supplier without a GSTIN’s rent line about reverse charge, and holds the posting until it is answered', async () => {
 		const { fixture, page } = await filled();
+		page.setLine(0, { sac: '', expenseLedgerId: 'rent' });
 		page.chooseSupplier({ value: 'sup_none' } as never);
 		await settle(fixture);
-		expect(page.needsSelfInvoice()).toBe(true);
+		// Such a supplier charges no GST, whatever rate the line held; a draft may wait for the answer, posting may not.
+		expect(page.totals()).toMatchObject({ cgstINR: 0, igstINR: 0, totalINR: 50_000 });
+		expect([page.unregistered(), page.asksReverseCharge(0), page.reverseChargeOpen()]).toEqual([true, true, true]);
 		expect(el(fixture, '#eb_self_invoice a')?.getAttribute('href')).toBe('/accounts/self-invoices/new');
-		expect(page.ready()).toBe(false);
-		page.setLine(0, { gstRatePct: 0 });
+		expect([page.ready(), el<HTMLButtonElement>(fixture, '#eb_post')?.disabled]).toEqual([true, true]);
+		page.setReverseCharge(0, { pick: 'shop_rent' });
 		await settle(fixture);
-		expect([page.needsSelfInvoice(), page.ready()]).toEqual([false, true]);
+		expect([page.reverseChargeOpen(), el<HTMLButtonElement>(fixture, '#eb_post')?.disabled]).toEqual([
+			false,
+			false,
+		]);
 		expect(el(fixture, '#eb_self_invoice')).toBeNull();
+		// The GST is ours: the supplier is owed the rent alone.
+		expect(page.totals()).toMatchObject({ cgstINR: 4_500, sgstINR: 4_500, totalINR: 50_000 });
+		expect(page.lineTax(0)).toContain('eb_under_reverse_charge');
+		expect(page.write().lines[0]).toMatchObject({
+			gstRatePct: 18,
+			reverseCharge: { ruleKey: 'shop_rent', reason: '' },
+		});
+		// Under no rule: why, before it saves.
+		page.setReverseCharge(0, { pick: 'none' });
+		await settle(fixture);
+		expect(page.ready()).toBe(false);
+		page.setReverseCharge(0, { reason: 'Hire of machines' });
+		await settle(fixture);
+		expect([page.ready(), page.reverseChargeOpen()]).toEqual([true, false]);
+		expect(page.write().lines[0]).toMatchObject({
+			gstRatePct: 0,
+			reverseCharge: { ruleKey: null, reason: 'Hire of machines' },
+		});
 	});
 
 	it('is ready only with a supplier, a bill number, a day not after today, a location and every line complete', async () => {

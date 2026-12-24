@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
-import { BusinessKind } from './company';
+import { BusinessKind, GstTaxpayerKind } from './company';
 import { AccountNature, RoleKey } from './ledger';
 import { IsoDate } from './purchasing';
 
@@ -266,6 +266,16 @@ export const TaxRuleEntry = z.object({
 		.optional(),
 	/** The day the law tests the entry on (see `RuleTestDate`); the caller passes that day. */
 	testedOn: RuleTestDate.optional(),
+	/**
+	 * RS-RCM (audit A-03): whose supplies the entry is for (`unregistered`: only a supplier with no GST registration;
+	 * `any`: whoever supplies it) and the kinds of registered buyer it leaves out. Absent on an older entry: not said.
+	 */
+	reverseCharge: z
+		.object({
+			supplier: z.enum(['unregistered', 'any']),
+			exceptBuyers: z.array(GstTaxpayerKind).max(4).default([]),
+		})
+		.optional(),
 });
 export type TaxRuleEntry = z.infer<typeof TaxRuleEntry>;
 

@@ -49,7 +49,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="eb_post"
-				[disabled]="!ready()"
+				[disabled]="!ready() || reverseChargeOpen()"
 				(click)="post()"
 			>
 				<i class="ri-check-line"></i>
@@ -119,7 +119,7 @@
 		</span>
 	</div>
 	} @if (bill.data()?.selfInvoiceId; as si) {
-	<!-- H2: the self-invoice posting a bill from abroad made. -->
+	<!-- H2, A-03: the self-invoice posting made, of a bill from abroad or under a reverse-charge rule. -->
 	<div
 		class="alert alert-info d-flex align-items-center gap-2"
 		id="eb_self_invoice_made"
@@ -152,7 +152,7 @@
 		</a>
 		}
 	</div>
-	} @if (needsSelfInvoice()) {
+	} @if (reverseChargeOpen() && !readOnly()) {
 	<div
 		class="alert alert-warning d-flex align-items-center gap-2"
 		id="eb_self_invoice"
@@ -417,6 +417,38 @@
 								}
 							</td>
 							<td>
+								@if (unregistered()) {
+								<!-- A-03: such a supplier charges no GST; a listed service puts the GST on us. -->
+								<select
+									class="form-select"
+									[id]="'eb_reverse_charge_' + i"
+									[attr.aria-label]="'eb_reverse_charge' | transloco"
+									[disabled]="readOnly() || !!line.asset"
+									[ngModel]="line.reverseCharge?.pick ?? ''"
+									(ngModelChange)="setReverseCharge(i, { pick: $event })"
+								>
+									<option value="">
+										{{ (asksReverseCharge(i) ? 'eb_reverse_charge_ask' : 'eb_no_gst') | transloco }}
+									</option>
+									@if (readOnly()) { @if (bill.data()?.reverseChargeRule; as rule) {
+									<option [value]="rule.key">{{ rule.name }}</option>
+									} } @for (rule of reverseChargeRules(); track rule.key) {
+									<option [value]="rule.key">{{ rule.name }} · {{ rule.ratePercent }}%</option>
+									}
+									<option value="none">{{ 'eb_reverse_charge_none' | transloco }}</option>
+								</select>
+								@if (line.reverseCharge?.pick === 'none') {
+								<input
+									class="form-control form-control-sm mt-1"
+									maxlength="200"
+									[id]="'eb_reverse_charge_why_' + i"
+									[attr.aria-label]="'eb_reverse_charge_why' | transloco"
+									[placeholder]="'eb_reverse_charge_why' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="line.reverseCharge?.reason ?? ''"
+									(ngModelChange)="setReverseCharge(i, { reason: $event })"
+								/>
+								} } @else {
 								<select
 									class="form-select"
 									[id]="'eb_rate_' + i"
@@ -429,6 +461,7 @@
 									<option [ngValue]="rate">{{ rate }}%</option>
 									}
 								</select>
+								}
 								<small class="text-muted d-block">{{ lineTax(i) }}</small>
 							</td>
 							<td>

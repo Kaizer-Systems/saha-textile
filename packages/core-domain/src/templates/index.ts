@@ -9,6 +9,7 @@ export * from './tds-duty';
 export * from './law-values';
 export * from './partner-rules';
 export * from './blocked-credit';
+export * from './reverse-charge-rules';
 export * from './law-packs';
 export * from './install-plan';
 export * from './promotional-hours';

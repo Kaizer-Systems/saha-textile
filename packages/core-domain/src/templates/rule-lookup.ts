@@ -184,6 +184,7 @@ function figures(entry: TaxRuleEntry): string {
 		entry.tds,
 		entry.field,
 		entry.hsnRate,
+		entry.reverseCharge ?? null,
 	]);
 }
 

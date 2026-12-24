@@ -6,7 +6,7 @@ import { roundMoney } from '../pricing/money';
  * Expense bills (brief 25 EB1; approved 2026-11-25). Pure: a bill's totals from its lines, and the voucher it posts.
  * Tax on each line is worked to the paisa; in-State bills split it half CGST and half SGST, other States IGST. A blocked
  * line's tax (s.17(5)) joins its expense; a claimable line's is input tax at the billed location. The supplier is owed
- * the whole bill.
+ * the whole bill, or its taxable value when the GST is ours to pay (reverse charge).
  */
 
 const paise = (inr: number) => Math.round(inr * 100);
@@ -20,9 +20,11 @@ export interface ExpenseBillTotals {
 	totalINR: number;
 }
 
+type TaxedLine = Pick<ExpenseBillLine, 'taxableINR' | 'gstRatePct'>;
 /** One line's tax in paise (rate on taxable, to the paisa). */
-const lineTax = (line: Pick<ExpenseBillLine, 'taxableINR' | 'gstRatePct'>) =>
-	Math.round((paise(line.taxableINR) * line.gstRatePct) / 100);
+const lineTax = (line: TaxedLine) => Math.round((paise(line.taxableINR) * line.gstRatePct) / 100);
+/** The same where we work the tax out ourselves within our State: CGST and SGST alike, each half to the paisa. */
+const ownLineTax = (line: TaxedLine) => 2 * Math.round((paise(line.taxableINR) * line.gstRatePct) / 200);
 
 /**
  * The GST rate a charge was billed at, found among the rates in force on the paper's day (`gstRatesOn`): the one at
@@ -59,21 +61,23 @@ export function inRupees<T extends Pick<ExpenseBillLine, 'taxableINR' | 'foreign
 }
 
 /**
- * A bill's totals. Under reverse charge (H2: a supplier outside India, an import of services) the GST is ours to pay,
- * always IGST: the supplier is owed the taxable value only.
+ * A bill's totals. Under reverse charge (H2: a supplier outside India, an import of services, always IGST; A-03: a
+ * service on the reverse-charge list from a supplier with no GSTIN) the GST is ours to pay: the supplier is owed the
+ * taxable value only.
  */
 export function expenseBillTotals(
 	lines: readonly ExpenseBillLine[],
 	interState: boolean,
 	reverseCharge = false,
 ): ExpenseBillTotals {
+	const taxOf = reverseCharge && !interState ? ownLineTax : lineTax;
 	let taxable = 0;
 	let claim = 0;
 	let blocked = 0;
 	for (const line of lines) {
 		taxable += paise(line.taxableINR);
-		if (line.credit === 'blocked') blocked += lineTax(line);
-		else claim += lineTax(line);
+		if (line.credit === 'blocked') blocked += taxOf(line);
+		else claim += taxOf(line);
 	}
 	const half = Math.floor(claim / 2);
 	const inr = (p: number) => p / 100;
@@ -98,7 +102,8 @@ export interface ExpensePostingLine {
 /**
  * EB1's voucher: each expense (blocked tax in its cost) and the input tax debited at the billed location, the supplier
  * credited. Under reverse charge (H2) the claimable tax is input tax under reverse charge and all the tax is payable
- * under reverse charge; the supplier is credited the taxable value only.
+ * under reverse charge; the supplier is credited the taxable value only. Where the self-invoice books the tax itself
+ * (`taxOnSelfInvoice`, A-03: `reverseChargePosting`), the bill books none of it.
  */
 export function expenseBillPosting(bill: {
 	lines: readonly ExpenseBillLine[];
@@ -106,16 +111,18 @@ export function expenseBillPosting(bill: {
 	billNumber: string;
 	interState: boolean;
 	reverseCharge?: boolean;
+	taxOnSelfInvoice?: boolean;
 }): ExpensePostingLine[] {
 	const at = bill.locationId;
 	const out: ExpensePostingLine[] = [];
 	for (const line of bill.lines) {
-		const cost = paise(line.taxableINR) + (line.credit === 'blocked' ? lineTax(line) : 0);
+		const blocked = line.credit === 'blocked' && !bill.taxOnSelfInvoice ? lineTax(line) : 0;
+		const cost = paise(line.taxableINR) + blocked;
 		if (cost)
 			out.push({ ledger: { id: line.expenseLedgerId }, locationId: at, debitPaise: cost, narration: line.what });
 	}
 	const totals = expenseBillTotals(bill.lines, bill.interState, bill.reverseCharge);
-	if (bill.reverseCharge) {
+	if (bill.reverseCharge && !bill.taxOnSelfInvoice) {
 		const narration = `Bill ${bill.billNumber}, reverse charge`;
 		const tax = paise(totals.igstINR) + paise(totals.blockedTaxINR);
 		if (totals.igstINR)
@@ -126,7 +133,7 @@ export function expenseBillPosting(bill: {
 				narration,
 			});
 		if (tax) out.push({ ledger: { role: 'rcm_payable' }, locationId: at, creditPaise: tax, narration });
-	} else
+	} else if (!bill.reverseCharge)
 		for (const [role, inr] of [
 			['input_cgst', totals.cgstINR],
 			['input_sgst', totals.sgstINR],
@@ -146,6 +153,101 @@ export function expenseBillPosting(bill: {
 		narration: `Bill ${bill.billNumber}`,
 	});
 	return out;
+}
+
+/**
+ * Audit A-03: the voucher of the self-invoice a bill made for a service on the reverse-charge list: the claimable tax as
+ * input tax under reverse charge, each blocked line's tax in its expense, and all of it payable by us.
+ */
+export function reverseChargePosting(bill: {
+	lines: readonly ExpenseBillLine[];
+	locationId: string;
+	interState: boolean;
+}): ExpensePostingLine[] {
+	const taxOf = bill.interState ? lineTax : ownLineTax;
+	const at = bill.locationId;
+	const taxed = bill.lines.map((line) => ({ line, tax: taxOf(line) })).filter(({ tax }) => tax > 0);
+	const claim = taxed.filter(({ line }) => line.credit !== 'blocked').reduce((sum, { tax }) => sum + tax, 0);
+	const narration = 'Reverse charge';
+	return [
+		...taxed
+			.filter(({ line }) => line.credit === 'blocked')
+			.map(({ line, tax }) => ({
+				ledger: { id: line.expenseLedgerId },
+				locationId: at,
+				debitPaise: tax,
+				narration: line.what,
+			})),
+		...(claim ? [{ ledger: { role: 'input_gst_rcm' }, locationId: at, debitPaise: claim, narration }] : []),
+		{
+			ledger: { role: 'rcm_payable' },
+			locationId: at,
+			creditPaise: taxed.reduce((sum, { tax }) => sum + tax, 0),
+			narration,
+		},
+	];
+}
+
+/** One entry of the reverse-charge list as a bill's lines are held against it. */
+export interface ReverseChargeRule {
+	key: string;
+	/** SAC. */
+	code: string;
+	ratePercent: number;
+	/** The expense ledgers such a service is booked to. */
+	ledgerIds: readonly string[];
+}
+
+/**
+ * The reverse-charge rules a line may fall under: by its SAC when it has one (machine hire on the rent ledger is not the
+ * rent of a shop), else by the ledger it is booked to. Equipment is goods bought, never such a service.
+ */
+export function reverseChargeRulesFor<T extends ReverseChargeRule>(
+	line: Pick<ExpenseBillLine, 'sac' | 'expenseLedgerId' | 'asset'>,
+	rules: readonly T[],
+): T[] {
+	if (line.asset) return [];
+	const sac = line.sac.trim();
+	if (sac) return rules.filter((rule) => !!rule.code && (rule.code.startsWith(sac) || sac.startsWith(rule.code)));
+	return rules.filter((rule) => rule.ledgerIds.includes(line.expenseLedgerId));
+}
+
+/** The first line the reverse-charge list may cover that nobody has answered for; null when every one is answered. */
+export function reverseChargeUnanswered(
+	lines: readonly ExpenseBillLine[],
+	rules: readonly ReverseChargeRule[],
+): ExpenseBillLine | null {
+	return (
+		lines.find(
+			(line) => !line.reverseCharge && line.taxableINR > 0 && reverseChargeRulesFor(line, rules).length > 0,
+		) ?? null
+	);
+}
+
+/**
+ * The lines of a bill from a supplier with no GSTIN, each at the rate of the rule it falls under and every other at
+ * nothing (such a supplier charges no GST), with that rule. One bill falls under one rule, because one self-invoice
+ * names one; a coded refusal when it names two, or one that is not on the list that day.
+ */
+export function underReverseCharge<T extends ReverseChargeRule>(
+	lines: readonly ExpenseBillLine[],
+	rules: readonly T[],
+):
+	| { lines: ExpenseBillLine[]; rule: T | null }
+	| 'use_self_invoice'
+	| 'expense_bill_reverse_charge_two_rules'
+	| 'expense_bill_reverse_charge_rule_unknown' {
+	const keys = [...new Set(lines.flatMap((line) => line.reverseCharge?.ruleKey ?? []))];
+	if (keys.length > 1) return 'expense_bill_reverse_charge_two_rules';
+	const rule = keys.length ? rules.find((each) => each.key === keys[0]) : null;
+	if (rule === undefined) return 'expense_bill_reverse_charge_rule_unknown';
+	if (lines.some((line) => !line.reverseCharge?.ruleKey && line.gstRatePct > 0)) return 'use_self_invoice';
+	return {
+		rule,
+		lines: lines.map((line) =>
+			rule && line.reverseCharge?.ruleKey ? { ...line, gstRatePct: rule.ratePercent } : line,
+		),
+	};
 }
 
 /**

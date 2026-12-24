@@ -182,6 +182,32 @@ const RCM_ENTRIES: TaxRuleEntry[] = [
 	),
 ];
 
+/** The day the shop-rent entry stopped falling on a buyer under composition (Notification 07/2025-CT(Rate)). */
+const RENT_NOT_ON_COMPOSITION = '2025-01-16';
+const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * RS-RCM v2 (audit A-03): the same services, rates and dates, each saying whose supplies it is for and which registered
+ * buyers it leaves out: shop rent only from a landlord with no GST registration, and not on a buyer under composition
+ * from 16 January 2025; security services not on one either.
+ */
+const RCM_ENTRIES_V2: TaxRuleEntry[] = RCM_ENTRIES.flatMap((entry): TaxRuleEntry[] => {
+	const covers = (
+		supplier: 'unregistered' | 'any',
+		exceptBuyers: NonNullable<TaxRuleEntry['reverseCharge']>['exceptBuyers'] = [],
+		over: Partial<TaxRuleEntry> = {},
+	): TaxRuleEntry => ({ ...entry, ...over, reverseCharge: { supplier, exceptBuyers } });
+	if (entry.key === 'shop_rent')
+		return [
+			covers('unregistered', [], { to: dayBefore(RENT_NOT_ON_COMPOSITION) }),
+			covers('unregistered', ['composition'], {
+				from: RENT_NOT_ON_COMPOSITION,
+				source: `${RCM_SOURCE}; composition buyers left out by Notification 07/2025-Central Tax (Rate)`,
+			}),
+		];
+	return [covers('any', entry.key === 'security_services' ? ['composition'] : [])];
+});
+
 /**
  * The starter templates (accounts templates T2, D4): the starting chart of every kind of business, split into what all
  * kinds share (CH-COMMON) and what is each kind's own, and the reverse-charge list (RS-RCM). Every version is marked for
@@ -494,6 +520,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				{ kind: 'taxRules', list: 'reverseCharge', entries: RCM_ENTRIES },
 				`${RCM_SOURCE}; to be confirmed by the CA.`,
 				'2017-07-01',
+			),
+			version(
+				2,
+				{ kind: 'taxRules', list: 'reverseCharge', entries: RCM_ENTRIES_V2 },
+				'Says whose supplies each entry is for and which registered buyers it leaves out (composition); no service, rate or first day changes. To be confirmed by the CA.',
+				'2026-12-24',
 			),
 		]),
 		template('RS-TDS', 'taxRules', 'TDS sections', { all: true, kinds: [] }, [

@@ -5,7 +5,11 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { expenseBillTotals } from '@saha-textile/core-domain/expense-bills';
+import {
+	expenseBillTotals,
+	reverseChargeRulesFor,
+	reverseChargeUnanswered,
+} from '@saha-textile/core-domain/expense-bills';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
@@ -58,7 +62,15 @@ export interface ExpenseFormLine {
 	blockedClause: string;
 	/** Revision 10, H5: the line is equipment, a fixed asset of a kind, put to use on a day (null: an expense). */
 	asset?: { categoryKey: string; putToUseOn: string; locationId: string } | null;
+	/**
+	 * Audit A-03, on a bill from a supplier with no GSTIN: the reverse-charge rule picked, `none` with the reason why it
+	 * falls under no rule, or left out while nobody has said.
+	 */
+	reverseCharge?: { pick: string; reason: string };
 }
+
+/** The pick that says a line falls under no reverse-charge rule. */
+export const NO_REVERSE_CHARGE = 'none';
 
 export const blankExpenseLine = (): ExpenseFormLine => ({
 	expenseLedgerId: '',
@@ -136,6 +148,14 @@ export function expenseLineWrite(
 					},
 				}
 			: {}),
+		...(line.reverseCharge?.pick
+			? {
+					reverseCharge: {
+						ruleKey: line.reverseCharge.pick === NO_REVERSE_CHARGE ? null : line.reverseCharge.pick,
+						reason: line.reverseCharge.pick === NO_REVERSE_CHARGE ? line.reverseCharge.reason.trim() : '',
+					},
+				}
+			: {}),
 	};
 }
 
@@ -143,8 +163,10 @@ export function expenseLineWrite(
  * Purchases › Expense bills › New (brief 25 EB1, as drawn): the supplier, their bill number and date, the location
  * (and GSTIN) it is billed to, and a line per expense with its SAC, taxable value, GST rate and whether the credit is
  * claimed or blocked (s.17(5)). The tax is worked out as typed: CGST and SGST within the State, IGST from another;
- * blocked tax joins the expense. Save draft keeps it; Post numbers it (EB) and books it. A posted bill is read-only
- * here, with Cancel, which books the opposite.
+ * blocked tax joins the expense. A supplier with no GSTIN charges no GST; a line the reverse-charge list may cover
+ * (shop rent, an advocate) asks which rule it falls under, or why it falls under none, and posting then makes the
+ * self-invoice (audit A-03). Save draft keeps it; Post numbers it (EB) and books it. A posted bill is read-only here,
+ * with Cancel, which books the opposite.
  */
 @Component({
 	selector: 'app-expense-bill-form',
@@ -294,6 +316,14 @@ export class ExpenseBillFormPage {
 							},
 						}
 					: {}),
+				...(line.reverseCharge
+					? {
+							reverseCharge: {
+								pick: line.reverseCharge.ruleKey ?? NO_REVERSE_CHARGE,
+								reason: line.reverseCharge.reason,
+							},
+						}
+					: {}),
 			})),
 		);
 		this.version.set(bill.version);
@@ -317,26 +347,59 @@ export class ExpenseBillFormPage {
 	);
 	readonly interState = computed(() => {
 		if (this.abroad()) return true;
-		const gstin = this.supplier()?.gstin;
+		const supplier = this.supplier();
+		// An unregistered supplier's State counts only for the GST we pay ourselves, as the API works it out.
+		const from = supplier?.gstin?.slice(0, 2) ?? (this.underReverseCharge() ? supplier?.stateCode : null);
 		const location = this.location();
-		return !!gstin && !!location && gstin.slice(0, 2) !== location.stateCode;
+		return !!from && !!location && from !== location.stateCode;
 	});
+	/** A-03: a supplier in India with no GSTIN: it charges no GST, and some of its services put the GST on us. */
+	readonly unregistered = computed(() => !!this.supplier() && !this.abroad() && !this.supplier()?.gstin);
+	private readonly rulesQuery = injectQuery(() => ({
+		queryKey: EXPENSE_BILL_KEYS.reverseCharge(this.billDate(), this.locationId()),
+		queryFn: () => firstValueFrom(this.gateway.reverseChargeRules(this.billDate(), this.locationId())),
+		enabled: this.unregistered() && !this.readOnly() && !!this.billDate() && !!this.locationId(),
+	}));
+	readonly reverseChargeRules = computed(() => this.rulesQuery.data()?.rules ?? []);
+	readonly underReverseCharge = computed(
+		() =>
+			this.unregistered() &&
+			this.lines().some((line) => !!line.reverseCharge?.pick && line.reverseCharge.pick !== NO_REVERSE_CHARGE),
+	);
+	/** A line of an unregistered supplier carries no rate of its own: the rule's when it falls under one, else none. */
+	private readonly atRuleRates = computed(() =>
+		this.unregistered()
+			? this.lines().map((line) => ({
+					...line,
+					gstRatePct:
+						this.reverseChargeRules().find((rule) => rule.key === line.reverseCharge?.pick)?.ratePercent ??
+						(this.readOnly() ? line.gstRatePct : 0),
+				}))
+			: this.lines(),
+	);
 	readonly writeLines = computed(() =>
-		this.lines().map((line) =>
+		this.atRuleRates().map((line) =>
 			expenseLineWrite(line, this.composition(), this.foreign() ? (this.rateINR() ?? 0) : null),
 		),
 	);
-	readonly totals = computed(() => expenseBillTotals(this.writeLines(), this.interState(), !!this.abroad()));
+	readonly totals = computed(() =>
+		expenseBillTotals(this.writeLines(), this.interState(), !!this.abroad() || this.underReverseCharge()),
+	);
+	/** Whether a line may fall under reverse charge, so it is asked before the bill posts. */
+	asksReverseCharge(index: number): boolean {
+		const line = this.writeLines()[index];
+		return !!line && reverseChargeRulesFor(line, this.reverseChargeRules()).length > 0;
+	}
+	/** A line is still to be answered for: a draft may wait, posting may not. */
+	readonly reverseChargeOpen = computed(
+		() => this.unregistered() && !!reverseChargeUnanswered(this.writeLines(), this.reverseChargeRules()),
+	);
+	setReverseCharge(index: number, change: { pick?: string; reason?: string }): void {
+		const now = this.lines()[index]?.reverseCharge ?? { pick: '', reason: '' };
+		this.setLine(index, { reverseCharge: { ...now, ...change } });
+	}
 	/** H2: the bill as billed, in its own currency. */
 	readonly foreignTotal = computed(() => this.writeLines().reduce((sum, line) => sum + (line.foreignAmount ?? 0), 0));
-	/** Reverse charge from someone in India without a GSTIN is a self-invoice, not this bill. */
-	readonly needsSelfInvoice = computed(
-		() =>
-			!!this.supplier() &&
-			!this.abroad() &&
-			!this.supplier()?.gstin &&
-			this.writeLines().some((l) => l.gstRatePct > 0),
-	);
 	/**
 	 * Each step asks what its route asks since 23 Dec 2026: entering or changing a bill, its files and its courier
 	 * parcels, Enter expense bills (it was Edit the books); posting and cancelling, Post to the books; the supplier's
@@ -351,7 +414,9 @@ export class ExpenseBillFormPage {
 				(line.asset ? !!line.asset.categoryKey && !!line.asset.putToUseOn : !!line.expenseLedgerId) &&
 				!!line.what.trim() &&
 				parseRupees(line.taxable) !== null &&
-				line.gstRatePct !== null,
+				(line.gstRatePct !== null || this.unregistered()) &&
+				// "Not under reverse charge" says why.
+				(line.reverseCharge?.pick !== NO_REVERSE_CHARGE || line.reverseCharge.reason.trim().length >= 3),
 		),
 	);
 	readonly ready = computed(
@@ -365,7 +430,6 @@ export class ExpenseBillFormPage {
 			this.billDate() <= this.today &&
 			!!this.location() &&
 			this.linesReady() &&
-			!this.needsSelfInvoice() &&
 			this.rateReady(),
 	);
 	/** H2: a bill in another currency needs its rate. */
@@ -385,8 +449,9 @@ export class ExpenseBillFormPage {
 		const tax = (line.taxableINR * line.gstRatePct) / 100;
 		if (this.abroad())
 			return `${line.gstRatePct}%: IGST ${this.inr(tax)} ${this.transloco.translate('eb_under_reverse_charge')}`;
-		if (this.interState()) return `${line.gstRatePct}%: IGST ${this.inr(tax)}`;
-		return `${line.gstRatePct}%: CGST ${this.inr(tax / 2)} · SGST ${this.inr(tax / 2)}`;
+		const ours = this.underReverseCharge() ? ` ${this.transloco.translate('eb_under_reverse_charge')}` : '';
+		if (this.interState()) return `${line.gstRatePct}%: IGST ${this.inr(tax)}${ours}`;
+		return `${line.gstRatePct}%: CGST ${this.inr(tax / 2)} · SGST ${this.inr(tax / 2)}${ours}`;
 	}
 
 	/** H6: the files kept with a saved bill, with links. */

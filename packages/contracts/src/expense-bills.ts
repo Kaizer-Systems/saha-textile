@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BOOKS_INR_MAX, EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { DocumentUndo, DocumentUndone, VoucherAttachment } from './ledger';
 import { IsoDate } from './purchasing';
-import { RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
+import { RcmChoice, RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
 
 /**
  * Bills for services and expenses with their GST credit (brief 25 EB1, EB2; approved 2026-11-25): shop rent from a
@@ -51,6 +51,19 @@ export const ExpenseBillLine = z
 				categoryKey: z.string().trim().min(2).max(40),
 				putToUseOn: IsoDate,
 				locationId: Id.nullable().default(null),
+			})
+			.nullable()
+			.optional(),
+		/**
+		 * Audit A-03: on a bill from a supplier in India with no GSTIN, what the person said of a line the reverse-charge
+		 * list may cover: the rule it falls under (`ruleKey`; we then pay the GST, and posting makes the self-invoice), or
+		 * that it falls under none, and why. Absent: not asked, or not answered yet.
+		 */
+		reverseCharge: z
+			.object({ ruleKey: z.string().min(1).max(80).nullable(), reason: z.string().trim().max(200).default('') })
+			.refine((answer) => !!answer.ruleKey || answer.reason.length >= 3, {
+				message: 'reverse_charge_reason_needed',
+				path: ['reason'],
 			})
 			.nullable()
 			.optional(),
@@ -137,6 +150,12 @@ export const ExpenseBill = ExpenseBillWrite.extend({
 	 * The supplier is owed the taxable value only; posting makes the self-invoice.
 	 */
 	reverseCharge: z.boolean().optional(),
+	/**
+	 * Audit A-03: the reverse-charge rule a bill from a supplier in India falls under, as it stood when the bill was
+	 * saved (its lines say which of them). Its GST is ours to pay: the bill books what the supplier is owed, and the
+	 * self-invoice posting it makes books the tax, on the day it is made. Absent on every other bill.
+	 */
+	reverseChargeRule: RcmChoice.nullable().optional(),
 	/** H2: the self-invoice posting it made (SI/26-27/000003). */
 	selfInvoiceId: Id.nullable().optional(),
 	selfInvoiceNumber: z.string().nullable().optional(),
@@ -207,6 +226,24 @@ export const ExpenseBillForm = z.object({
 	prepaidLedgerId: Id.nullable().optional(),
 });
 export type ExpenseBillForm = z.infer<typeof ExpenseBillForm>;
+
+/** Audit A-03: the reverse-charge list as it stands for a bill of a date at a location (none where we pay no GST). */
+export const ReverseChargeRulesQuery = z.object({ on: IsoDate, locationId: Id });
+export type ReverseChargeRulesQuery = z.infer<typeof ReverseChargeRulesQuery>;
+export const ReverseChargeRules = z.object({
+	rules: z.array(
+		z.object({
+			key: z.string(),
+			name: z.string(),
+			/** SAC. */
+			code: z.string(),
+			ratePercent: z.number(),
+			/** The expense ledgers such a service is booked to: a line with no SAC is asked about by its ledger. */
+			ledgerIds: z.array(Id),
+		}),
+	),
+});
+export type ReverseChargeRules = z.infer<typeof ReverseChargeRules>;
 
 /** Pay a posted expense bill: the same fields as paying a self-invoice; a payment voucher is issued with it. */
 export const ExpenseBillPayWrite = SelfInvoicePayWrite.extend({

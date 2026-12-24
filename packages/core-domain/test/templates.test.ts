@@ -250,7 +250,7 @@ describe('what a kind opens (AT1)', () => {
 			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 3 },
 		]);
 		expect(opens.taxRules).toEqual([
-			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 4 },
+			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 2, entries: 4 },
 			// A proprietor deducts as an individual: each section's individual entry, no 194T (MC-01).
 			{ code: 'RS-TDS', name: 'TDS sections', version: 3, entries: 18 },
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },

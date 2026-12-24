@@ -359,8 +359,10 @@ ensure_search_key() {
 	fi
 	say 'Reading the search key'
 	local keys key
+	# The master key goes to curl on standard input, never on its command line.
 	keys="$(compose_for "$RELEASE" exec -T meilisearch sh -c \
-		'curl -fsS -H "Authorization: Bearer $(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)" "http://127.0.0.1:${SEARCH_PORT:-7700}/keys"')"
+		'sed -n "s/^master_key *= *\"\(.*\)\"/header = \"Authorization: Bearer \1\"/p" /run/secrets/meilisearch.toml |
+			curl -fsS --config - "http://127.0.0.1:${SEARCH_PORT:-7700}/keys"')"
 	key="$(printf '%s' "$keys" | ops "$RELEASE" jq -r \
 		'.results[] | select(.name == "Default Admin API Key") | .key')"
 	[[ -n "$key" ]] || die 'The search server has no admin key.'
@@ -535,8 +537,6 @@ if [[ "$started" -ne 0 ]]; then
 	restore_previous
 	die 'The release was not healthy and is not live. Read the logs over SSH.'
 fi
-# Live: the copies kept for a failure are no longer needed (they hold the old private key and passwords).
-rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 # The deploy and observer users' one command each follows the code, so a server made earlier learns
 # new requests (rollback; another read).
 for command in receive-release.sh observe.sh; do
@@ -549,6 +549,9 @@ done
 
 if [[ -L "$CURRENT" ]]; then ln -sfn "$(readlink "$CURRENT")" "$PREVIOUS"; fi
 ln -sfn "$RELEASE" "$CURRENT"
+# Live: the copies kept for a failure are no longer needed (they hold the old private key and passwords). Only now: a
+# server that stops before the switch comes back with the old release and puts them back (bin/boot.sh).
+rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 prune_releases
 say 'Release is live'
 # After the switch, so the agent never holds a deploy back; sync_agent answers 0 whatever happens.

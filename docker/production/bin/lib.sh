@@ -15,6 +15,40 @@ die() {
 	exit 1
 }
 
+CHANGE_LOCK="$SAHA_TEXTILE_ROOT/change.flock"
+# ---- This server's change lock -------------------------------------------------------------------------------
+# The same lines in bin/lib.sh and bin/receive-release.sh, which runs from outside a release (a test keeps them in step).
+# One change at a time on this server. The lock is the system's own (flock) on the file CHANGE_LOCK, held through file
+# descriptor 9, so it ends with the run that holds it, however that run ends: a kill, a power cut or a reboot leaves
+# nothing to clear. A script the run started holds it too, so nothing else changes the server until that has ended. The
+# file holds the run's process number while it is held, for a person who looks; the number decides nothing.
+# hold_server <seconds>: waits that long for another change to end; answers 1 when it still holds the lock.
+hold_server() {
+	exec 9>>"$CHANGE_LOCK"
+	# Always a second of tries: the scaler's host helper holds the file for a moment when it looks (bin/scaler-host.sh).
+	python3 -c '
+import fcntl, sys, time
+end = time.monotonic() + max(float(sys.argv[1]), 1)
+while True:
+    try:
+        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        if time.monotonic() >= end:
+            sys.exit(1)
+        time.sleep(0.1)
+' "$1" || {
+		exec 9>&-
+		return 1
+	}
+	printf '%s\n' "$$" >"$CHANGE_LOCK"
+}
+free_server() {
+	: >"$CHANGE_LOCK"
+	exec 9>&-
+}
+# ---- end of the change lock ----------------------------------------------------------------------------------
+
 # Runs Compose for one release folder, with that release's image digests and hostnames.
 compose_for() {
 	local release="$1"
@@ -547,9 +581,11 @@ ensure_layout_search_key() {
 	compose_for "$release" exec -T -e KEY_UID="$uid" meilisearch sh -c '
 		master="$(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)"
 		keys="http://127.0.0.1:${SEARCH_PORT:-7700}/keys"
-		code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $master" "$keys/$KEY_UID")"
+		# The master key goes to curl on standard input, never on its command line.
+		signed() { printf "header = \"Authorization: Bearer %s\"\n" "$master" | curl --config - "$@"; }
+		code="$(signed -s -o /dev/null -w "%{http_code}" "$keys/$KEY_UID")"
 		[ "$code" = 200 ] && exit 0
-		curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $master" -H "Content-Type: application/json" \
+		signed -fsS -o /dev/null -X POST -H "Content-Type: application/json" \
 			--data "{\"uid\":\"$KEY_UID\",\"name\":\"Saha Textile API\",\"actions\":[\"*\"],\"indexes\":[\"*\"],\"expiresAt\":null}" \
 			"$keys"'
 }
@@ -624,16 +660,25 @@ put_data_secret() {
 # set (a repeated step) is fine. The passwords pass through standard input and files, never a log.
 change_root_password() {
 	local release="$1" current="$2"
-	exec_one "$release" mongo sh -c '
-		read -r current || [ -n "$current" ]
-		user="$(cat /run/secrets/mongo-root-username)"
-		target="$(cat /run/secrets/mongo-root-password)"
-		ping="db.adminCommand({ ping: 1 }).ok"
-		port="${MONGO_PORT:-27017}"
-		mongosh --quiet --port "$port" -u "$user" -p "$target" --authenticationDatabase admin admin --eval "$ping" >/dev/null 2>&1 && exit 0
-		mongosh --quiet --port "$port" -u "$user" -p "$current" --authenticationDatabase admin admin --eval \
-			"db.changeUserPassword(\"$user\", require(\"fs\").readFileSync(\"/run/secrets/mongo-root-password\", \"utf8\").replace(/\\n+\$/, \"\"))" >/dev/null
-	' <"$current"
+	{
+		printf 'const current = Buffer.from("%s", "base64").toString("utf8").replace(/\\n+$/, "");\n' "$(base64 <"$current" | tr -d '\n')"
+		cat <<'JS'
+const read = (name) => require('fs').readFileSync(`/run/secrets/${name}`, 'utf8').replace(/\n+$/, '');
+const admin = db.getSiblingDB('admin');
+const user = read('mongo-root-username');
+const target = read('mongo-root-password');
+let done = false;
+try {
+	done = admin.auth(user, target).ok === 1;
+} catch (error) {
+	done = false;
+}
+if (!done) {
+	admin.auth(user, current);
+	admin.changeUserPassword(user, target);
+}
+JS
+	} | exec_one "$release" mongo sh -c "$MONGO_RUN" >/dev/null
 }
 
 # Sets Redis's password to the server's copy on the running server, logging in with the one in <file>.
@@ -745,15 +790,30 @@ last_member() {
 	[[ "$(database_members "$1" | tail -n 1)" == "$(layout_value "$1" MONGO_MEMBER_HOST)" ]]
 }
 
-# mongosh with the administrator's login, the script on standard input, its own output kept off the log (its errors
-# are not: they name members and steps only).
-MONGO_SCRIPT='umask 077
-cat >/tmp/members.js
-mongosh --quiet --port "${MONGO_PORT:-27017}" --username "$(cat /run/secrets/mongo-root-username)" \
-	--password "$(cat /run/secrets/mongo-root-password)" --authenticationDatabase admin admin /tmp/members.js >/dev/null
+# mongosh as the database's administrator. A command line can be read by anyone who can list the processes, so no
+# password is ever on one: the script goes in on standard input, to a file only this run reads, and signs itself in
+# with the login read from the container's own secret files.
+MONGO_RUN='umask 077
+folder="$(mktemp -d)" || exit 1
+cat >"$folder/run.js"
+mongosh --quiet --port "${MONGO_PORT:-27017}" admin "$folder/run.js"
 status=$?
-rm -f /tmp/members.js
+rm -rf "$folder"
 exit $status'
+MONGO_LOGIN='{
+	const secret = (name) => require("fs").readFileSync(`/run/secrets/${name}`, "utf8").replace(/\n+$/, "");
+	db.getSiblingDB("admin").auth(secret("mongo-root-username"), secret("mongo-root-password"));
+}'
+# Runs the script on standard input so, in <release>'s own database container; any more words are Compose's (-e
+# NAME=value). Its errors name members and steps only; a caller that wants its output off the log drops it.
+mongo_js() {
+	local release="$1"
+	shift
+	{
+		printf '%s\n' "$MONGO_LOGIN"
+		cat
+	} | compose_for "$release" exec -T "$@" mongo sh -c "$MONGO_RUN"
+}
 
 # Safe to repeat. Starts the replica set once (on the layout's first member only), adds this server's member to it
 # and waits until it has copied the data, sets the members' priorities, removes members the layout dropped (from the
@@ -768,10 +828,9 @@ ensure_database() {
 	database="$(sed -n 's/^MONGODB_DB_NAME=//p' "$settings")"
 	user="$(sed -n 's/^MONGODB_USERNAME=//p' "$settings")"
 	member="$(layout_value "$release" MONGO_MEMBER_HOST)"
-	compose_for "$release" exec -T -e MODE=prepare -e APP_DATABASE="$database" -e APP_USER="$user" \
+	mongo_js "$release" -e MODE=prepare -e APP_DATABASE="$database" -e APP_USER="$user" \
 		-e MEMBER="${member:-mongo:27017}" -e MEMBERS="$(layout_value "$release" MONGO_MEMBERS)" \
-		-e NEVER_LEADS="$(layout_value "$release" MONGO_NEVER_LEADS)" mongo sh -c "$MONGO_SCRIPT" \
-		<"$release/bin/mongo-members.js"
+		-e NEVER_LEADS="$(layout_value "$release" MONGO_NEVER_LEADS)" <"$release/bin/mongo-members.js" >/dev/null
 }
 
 # Restarts every member of the database once, one at a time, for a new keyfile: secondaries first, then the primary
@@ -882,10 +941,85 @@ WantedBy=timers.target
 UNIT
 }
 
-# The reboot rule follows <release>, once it is live. Never fails a deploy: a problem is one WARNING line.
+# ---- After a start of the server -----------------------------------------------------------------------------
+# Docker does not start a container again that was stopped by hand (`restart: unless-stopped`), and the app copies are
+# stopped by hand before the server's own reboot, so each has its own grace. saha-textile-boot.service runs
+# /usr/local/sbin/saha-textile-boot once after every start of the server, which hands over to the live release's
+# bin/boot.sh: it brings back every part this server runs and checks it. first-boot.yaml installs both; a server made
+# before them gets them here (a test keeps the two in step).
+BOOT_SCRIPT="${BOOT_SCRIPT:-/usr/local/sbin/saha-textile-boot}"
+BOOT_UNIT="${BOOT_UNIT:-/etc/systemd/system/saha-textile-boot.service}"
+
+boot_script() {
+	cat <<'SCRIPT'
+#!/bin/sh
+# After every start of the server the live release brings its parts back (its bin/boot.sh; the release before it has the
+# script when the live one is older than it). Nothing before the first deploy.
+for name in current previous; do
+  release="$(readlink -f "/opt/saha-textile/$name" 2>/dev/null)"
+  if [ -n "$release" ] && [ -f "$release/bin/boot.sh" ]; then
+    exec bash "$release/bin/boot.sh"
+  fi
+done
+exit 0
+SCRIPT
+}
+
+boot_unit() {
+	cat <<'UNIT'
+[Unit]
+Description=Bring back every part this server runs after a start, and check it
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+# A part that is not back is looked at again every 2 minutes, five times in an hour at most; then a person must look.
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/saha-textile-boot
+Restart=on-failure
+RestartSec=2min
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+# True when the next start of this server brings its parts back: without the unit nothing may be stopped by hand before
+# a reboot (bin/reboot-check.sh).
+boots_by_itself() {
+	[[ -x "$BOOT_SCRIPT" ]] && command -v systemctl >/dev/null 2>&1 &&
+		systemctl is-enabled --quiet saha-textile-boot.service 2>/dev/null
+}
+
+# The unit is only enabled here, never started: it runs at the server's next start. A report that a part did not come
+# back ends with the deploy or rollback that has just checked every part.
+sync_boot() {
+	rm -f "$SAHA_TEXTILE_ROOT/status/last-boot-failed"
+	if ! cmp -s <(boot_script) "$BOOT_SCRIPT"; then
+		{ boot_script >"$BOOT_SCRIPT.new" && chmod 0755 "$BOOT_SCRIPT.new" && mv "$BOOT_SCRIPT.new" "$BOOT_SCRIPT"; } ||
+			warn 'What brings the parts back after a restart could not be brought up to date: install it over SSH.'
+	fi
+	command -v systemctl >/dev/null 2>&1 || return 0
+	if ! cmp -s <(boot_unit) "$BOOT_UNIT" || ! systemctl is-enabled --quiet saha-textile-boot.service 2>/dev/null; then
+		{ boot_unit >"$BOOT_UNIT" && systemctl daemon-reload >/dev/null 2>&1 &&
+			systemctl enable saha-textile-boot.service >/dev/null 2>&1; } ||
+			warn 'The unit that brings the parts back after a restart could not be enabled: enable it over SSH.'
+	fi
+	return 0
+}
+
+# True while a release received in waves is being deployed here (marked within the last 6 hours, a deploy job's longest
+# run; receive-release.sh writes and clears the mark).
+deploying_now() {
+	[[ -f "$SAHA_TEXTILE_ROOT/deploying" && -n "$(find "$SAHA_TEXTILE_ROOT/deploying" -mmin -360 2>/dev/null)" ]]
+}
+
+# The reboot rule and what follows a restart, for <release>, once it is live. Never fails a deploy: a problem is one
+# WARNING line.
 sync_reboot() {
 	local release="$1"
 	[[ "$(release_value "$release" DEPLOY_ENV)" != local && -f "$release/bin/reboot-check.sh" ]] || return 0
+	[[ ! -f "$release/bin/boot.sh" ]] || sync_boot
 	if ! cmp -s <(reboot_check_script) "$REBOOT_CHECK"; then
 		{ reboot_check_script >"$REBOOT_CHECK.new" && chmod 0755 "$REBOOT_CHECK.new" && mv "$REBOOT_CHECK.new" "$REBOOT_CHECK"; } ||
 			warn 'The reboot check could not be brought up to date: install it over SSH.'

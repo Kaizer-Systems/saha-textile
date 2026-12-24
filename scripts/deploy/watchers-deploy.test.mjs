@@ -14,6 +14,7 @@ import { loadLayout } from './layout/layout.mjs';
 import { buildPlan } from './layout/plan.mjs';
 import { envLines, writeServerRelease } from './layout/split.mjs';
 import { ROOT } from './plan-layout.mjs';
+import { serverLock } from './stand-in-docker.mjs';
 
 const BIN = join(ROOT, 'docker/production/bin');
 const DIGEST = `@sha256:${'a'.repeat(64)}`;
@@ -107,7 +108,7 @@ test('receive-release `rotation`: the scaler image’s rotate.js with the root-o
 		s.calls(),
 		`docker run --rm --env-file ${s.release}/env/rotation.env registry.test/scaler${DIGEST} node dist/rotate.js web-2 out 203.0.113.7 shop admin\n`,
 	);
-	assert.ok(!existsSync(join(s.root, 'change.lock')), 'the server lock given back');
+	assert.equal(serverLock(s.root), '', 'the server lock given back');
 	const lines = (change) => ['rotation web-2 in', 'scaler', 'web-2 healthy again', '203.0.113.7', 'shop', ...change];
 	for (const [request, words] of [
 		[['rotation Web out', 'scaler', 'why it is', '1.2.3.4', 'shop'], 'Name the server as the layout names it.'],

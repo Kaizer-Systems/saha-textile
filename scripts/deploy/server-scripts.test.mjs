@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -270,4 +280,46 @@ test('move-step (review R6 A9, A2): drop stops a new copy without the kept marke
 		`#!/bin/sh\ncase "$*" in\n*"service=redis"*) echo beef ;;\n*"INFO replication"*) printf 'role:slave\\r\\n' ;;\nesac\n`,
 	);
 	assert.equal(s.run(step, ['redis', 'master']).stdout, 'master no\n');
+});
+
+test('the server’s lock is taken in the same lines by the release’s scripts and by receive-release.sh, outside it', () => {
+	const block = (name) => {
+		const text = readFileSync(join(BIN, name), 'utf8');
+		return text.slice(
+			text.indexOf("# ---- This server's change lock"),
+			text.indexOf('# ---- end of the change lock'),
+		);
+	};
+	assert.ok(block('lib.sh').length > 500);
+	assert.equal(block('receive-release.sh'), block('lib.sh'));
+	for (const [name, line] of [
+		['lib.sh', 'CHANGE_LOCK="$SAHA_TEXTILE_ROOT/change.flock"'],
+		['receive-release.sh', 'CHANGE_LOCK="$ROOT/change.flock"'],
+		['scaler-host.sh', '/change.flock"'],
+	])
+		assert.ok(readFileSync(join(BIN, name), 'utf8').includes(line), name);
+});
+
+test('no password or key is a word of a command: whoever lists the processes would read it', () => {
+	const scripts = [BIN, join(ROOT, 'scripts/deploy')].flatMap((folder) =>
+		readdirSync(folder)
+			.filter((name) => name.endsWith('.sh'))
+			.map((name) => join(folder, name)),
+	);
+	assert.ok(scripts.length > 15);
+	for (const file of scripts) {
+		// A line that only says something, or that a shell's own printf writes to a file or a pipe, is no command line.
+		const lines = readFileSync(file, 'utf8')
+			.split('\n')
+			.filter(
+				(line) =>
+					!/^\s*(#|printf |\{ printf |say |die |warn )/.test(line) && !/^\s*signed\(\) \{ printf /.test(line),
+			);
+		for (const line of lines) {
+			assert.doesNotMatch(line, /(^|\s)(--password|--pass|-p|-a)[ =]"?\$\(cat/, `${file}: ${line}`);
+			assert.doesNotMatch(line, /(^|\s)(--password|--pass|-a)[ =]"?\$/, `${file}: ${line}`);
+			assert.doesNotMatch(line, /(-H|--header) ?"Authorization/, `${file}: ${line}`);
+			assert.doesNotMatch(line, /-e (REDISCLI_AUTH|[A-Z_]*(PASSWORD|TOKEN|SECRET))=/, `${file}: ${line}`);
+		}
+	}
 });

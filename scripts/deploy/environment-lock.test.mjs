@@ -16,6 +16,7 @@ import { buildPlan } from './layout/plan.mjs';
 import { loadLayout } from './layout/layout.mjs';
 import { envLines, writeServerRelease } from './layout/split.mjs';
 import { ROOT } from './plan-layout.mjs';
+import { serverLock } from './stand-in-docker.mjs';
 
 const BIN = join(ROOT, 'docker/production/bin');
 const ID = '20261216-120000-0123abcd';
@@ -119,7 +120,7 @@ test('a restart takes the environment lock first, then the server’s, and gives
 	assert.deepEqual({ kind: api.takes[0].kind, ttl: api.takes[0].ttlSeconds }, { kind: 'restart', ttl: 120 });
 	assert.deepEqual(api.locks, {}, 'given back');
 	assert.deepEqual(api.released, ['token-1']);
-	assert.ok(!existsSync(join(s.root, 'change.lock')), 'the server lock too');
+	assert.equal(serverLock(s.root), '', 'the server lock too');
 	// The key and the token go on standard input only, never on a command line.
 	assert.doesNotMatch(s.read('docker.log'), new RegExp(`${KEY}|token-1`));
 	assert.match(
@@ -148,7 +149,7 @@ test('a change held elsewhere: a restart, a scale and a traffic change are refus
 	assert.match(s.api().takes[1].holder, /^web-1:scale:scaler:\d+$/);
 	assert.match(s.api().takes[2].holder, /^web-1:traffic:some-login-bot-:\d+$/);
 	assert.equal(s.api().locks.environment.holder, 'web-2:deploy:77', 'theirs is untouched');
-	assert.ok(!existsSync(join(s.root, 'change.lock')));
+	assert.equal(serverLock(s.root), '');
 	// A busy operations address refuses too.
 	const busy = server({ mode: 'busy' });
 	assert.match(busy.receive(['restart api']).stderr, /the API's operations address is busy/);

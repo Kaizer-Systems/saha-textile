@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -175,6 +176,25 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 // Each check spawns the host helper and its scripts: a busy machine can take seconds over them.
+/** Another change on the server: a process that holds its lock as the scripts take it (bin/lib.sh), until killed. */
+async function holdServer(serverRoot: string): Promise<{ kill(): Promise<void> }> {
+	const child = spawn(
+		'bash',
+		['-c', 'source "$1" && hold_server 0 && echo held && exec cat >/dev/null', 'hold', join(BIN, 'lib.sh')],
+		{
+			env: { ...process.env, SAHA_TEXTILE_ROOT: serverRoot },
+			stdio: ['pipe', 'pipe', 'inherit'],
+		},
+	);
+	await once(child.stdout, 'data');
+	return {
+		async kill() {
+			child.kill('SIGKILL');
+			await once(child, 'exit');
+		},
+	};
+}
+
 describe('the scaler on a stand-in server', { timeout: 60_000 }, () => {
 	it('takes a failing copy out of the edge’s list within three checks, and puts it back after two passing ones', async () => {
 		const { scaler, helper } = server();
@@ -232,14 +252,13 @@ describe('the scaler on a stand-in server', { timeout: 60_000 }, () => {
 		failing.add('10.0.0.2');
 		await checks(scaler, 3);
 		// A change holds the server's lock: the request is refused, and asked again once it is free.
-		mkdirSync(join(root, 'change.lock'));
-		writeFileSync(join(root, 'change.lock', 'pid'), String(process.pid));
+		const holder = await holdServer(root);
 		helper();
 		await checks(scaler, 1);
 		expect(state().alerts[0]).toMatchObject({ kind: 'refused', part: 'shop' });
 		// While the lock is held the host helper says the server is busy, so nothing more is asked; once free, again.
 		expect(JSON.parse(readFileSync(join(root, 'scaler', 'host', 'copies.json'), 'utf8')).busy).toBe(true);
-		rmSync(join(root, 'change.lock'), { recursive: true });
+		await holder.kill();
 		helper();
 		await checks(scaler, 1);
 		helper();

@@ -119,7 +119,7 @@ reviewer like a deploy (production for the owner), then reaches the server as a 
 `restart <part>` (`scripts/deploy/restart-part.sh`). `receive-release.sh` takes only a part name, and `bin/restart.sh`
 restarts only a service of the live release's compose file on that server: `worker` restarts (or, when stopped,
 starts) each copy in turn, the next once the last is ready, so a part with two copies keeps serving; `api-2` does
-that one copy. The server refuses a restart while another change holds it (`change.lock`: a release received or
+that one copy. The server refuses a restart while another change holds it (its lock, `change.flock`: a release received or
 deployed, a wave, an undo, a retire, a move step, a rollback, another restart) and while a release received for a
 layout is still being deployed in waves (`deploying`, removed when it goes live or is undone, ignored after 6 hours).
 A server whose live release predates `bin/restart.sh` says so until its next deploy.
@@ -128,7 +128,7 @@ A server whose live release predates `bin/restart.sh` says so until its next dep
 `environment`, `part` shop or api, `copies` 1 to 4, `reason`, and `request`, the console's own id) has its own
 concurrency group per environment and waits for the environment's reviewer. Its job `Scale on <environment>` finds the
 server the layout puts the part on and sends `scale <part> <copies>` with three lines (who, why, the request)
-(`scripts/deploy/scale-part.sh`). `bin/scale.sh` refuses while the server is busy (the same `change.lock` and
+(`scripts/deploy/scale-part.sh`). `bin/scale.sh` refuses while the server is busy (the same `change.flock` and
 `deploying` as a restart, and it never waits). Up checks the room first (about `idleCores` idle cores and the copy's
 memory ceiling plus `spareMb` free per added copy, from the layout's `scaling.guards`, in the release's
 `layout/scaling.env`) and refuses with the figures; each new copy must be ready within 3 minutes or every new one is

@@ -107,7 +107,8 @@ env_lock_take() {
 			ENV_LOCK_RELEASE="$release"
 			ENV_LOCK_TOKEN="$(json_field "$body" token)"
 			ENV_LOCK_NOTES="$(mktemp)"
-			env_lock_renewer "$release" "$name" "$ENV_LOCK_TOKEN" "$$" >/dev/null 2>"$ENV_LOCK_NOTES" &
+			# Without the server's own lock (file descriptor 9): a renewer that outlives its run never keeps it.
+			env_lock_renewer "$release" "$name" "$ENV_LOCK_TOKEN" "$$" >/dev/null 2>"$ENV_LOCK_NOTES" 9>&- &
 			ENV_LOCK_RENEWER=$!
 			say "The $name lock is held for this change"
 			return 0

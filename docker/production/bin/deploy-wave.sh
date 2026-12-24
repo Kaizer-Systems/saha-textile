@@ -18,9 +18,10 @@
 #   retire  stops every part of this release but the data services (a server leaving the layout on a rollback)
 #   join    (moving a data part) its data services and link, a new copy starting empty to follow the live one
 #   link    (moving a data part) the link points the part's name at its new place and drops open connections
+#   check   health through this server's own edge, and nothing else (bin/boot.sh, after a start of the server)
 #
 # Like deploy.sh it prints step names and pass or fail only: never an address, a host, a key or container logs.
-WAVE="${1:?Usage: deploy-wave.sh <stage|data|steps|apps|edges|live|undo|retire|join|link> <release-folder>}"
+WAVE="${1:?Usage: deploy-wave.sh <stage|data|steps|apps|edges|live|undo|retire|join|link|check> <release-folder>}"
 # deploy.sh with its functions only (it stops before its own steps when sourced), for this release.
 # shellcheck source=deploy.sh
 source "$(dirname "${BASH_SOURCE[0]}")/deploy.sh" "${2:?Usage: deploy-wave.sh <wave> <release-folder>}"
@@ -281,7 +282,6 @@ keep_new_keyfile() {
 wave_live() {
 	local command
 	keep_new_keyfile
-	rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 	for command in receive-release.sh observe.sh; do
 		[[ -s "$RELEASE/bin/$command" ]] || continue
 		cmp -s "$RELEASE/bin/$command" "$SAHA_TEXTILE_ROOT/bin/$command" && continue
@@ -294,6 +294,8 @@ wave_live() {
 		ln -sfn "$(readlink "$CURRENT")" "$PREVIOUS"
 	fi
 	ln -sfn "$RELEASE" "$CURRENT"
+	# Only once live, as in deploy.sh: until then a server that stops comes back with the old release (bin/boot.sh).
+	rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 	rm -f "$SWITCHED"
 	prune_releases
 	say 'Release is live'
@@ -309,7 +311,7 @@ wave_undo() {
 	fi
 	restore_certs
 	restore_data_secrets "$RELEASE" "$DATA_BEFORE"
-	if [[ -L "$CURRENT" ]]; then
+	if [[ -L "$CURRENT" && ! -f "$(readlink "$CURRENT")/.retired" ]]; then
 		say 'Putting the previous release back'
 		sync_link "$(readlink "$CURRENT")"
 		swap_apps "$(readlink "$CURRENT")" || die 'The previous release did not come back: use SSH.'
@@ -332,6 +334,8 @@ wave_retire() {
 		docker stop $containers >/dev/null && docker rm $containers >/dev/null
 		say "Stopped $service"
 	done
+	# This server runs none of this release's parts now, so its next start brings none back (bin/boot.sh).
+	touch "$RELEASE/.retired"
 }
 
 case "$WAVE" in
@@ -343,7 +347,8 @@ edges) wave_edges ;;
 live) wave_live ;;
 join) wave_join ;;
 link) wave_link ;;
+check) check_layout_running ;;
 undo) wave_undo ;;
 retire) wave_retire ;;
-*) die "$WAVE is not a wave: stage, data, steps, apps, edges, live, undo, retire, join or link." ;;
+*) die "$WAVE is not a wave: stage, data, steps, apps, edges, live, undo, retire, join, link or check." ;;
 esac

@@ -124,6 +124,10 @@ elif words[0] == 'db-report':
     if not mongo or not settings.get('MONGODB_DB_NAME'):
         print(json.dumps({'error': 'No live release or database to read.'}))
         sys.exit(0)
+    login = r"""
+db.getSiblingDB('admin').auth('saha_textile_monitor',
+  require('fs').readFileSync('/run/secrets/mongo-monitor-password', 'utf8').replace(/\n+$/, ''));
+"""
     script = r"""
 const shape = (v) => Array.isArray(v) ? (v.length ? [shape(v[0])] : [])
   : (v && typeof v === 'object' && v.constructor === Object) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)]))
@@ -152,10 +156,13 @@ print(EJSON.stringify({
 """
     result = subprocess.run(
         ['docker', 'exec', '-i', '-e', f"APP_DATABASE={settings['MONGODB_DB_NAME']}", mongo[0], 'sh', '-c',
-         'pw="$(cat /run/secrets/mongo-monitor-password 2>/dev/null)"; '
-         '[ -n "$pw" ] || { echo \'{"error":"The monitor login is not set up."}\'; exit 0; }; '
-         'mongosh --quiet --port "${MONGO_PORT:-27017}" -u saha_textile_monitor -p "$pw" --authenticationDatabase admin "$APP_DATABASE" --eval "$(cat)"'],
-        input=script, capture_output=True, text=True)
+         '[ -n "$(cat /run/secrets/mongo-monitor-password 2>/dev/null)" ] || '
+         '{ echo \'{"error":"The monitor login is not set up."}\'; exit 0; }; '
+         'umask 077; folder="$(mktemp -d)" && cat >"$folder/report.js" && '
+         'mongosh --quiet --port "${MONGO_PORT:-27017}" "$APP_DATABASE" "$folder/report.js"; rm -rf "$folder"'],
+        # The script signs itself in with the login read from its secret file: a password on a command line can be
+        # read by anyone who can list the processes.
+        input=login + script, capture_output=True, text=True)
     print(result.stdout.strip().splitlines()[-1] if result.stdout.strip() else json.dumps({'error': 'The database did not answer.'}))
 
 elif words[0] == 'disk':

@@ -86,13 +86,6 @@
 			"reason": "a row, size or time cap, not money"
 		},
 		{
-			"path": "apps/api/src/invoicing/invoices.service.ts",
-			"line": 226,
-			"kind": "date",
-			"text": "from: '2000-01-01',",
-			"reason": "open start of a list or report date range: it filters, decides nothing"
-		},
-		{
 			"path": "apps/api/src/payroll/payroll-rules.service.ts",
 			"line": 94,
 			"kind": "date",

@@ -1305,17 +1305,6 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
-			"file": "packages/adapters-gst-edocs/src/sign-ins.ts",
-			"line": 11,
-			"rule": "service-state",
-			"symbol": "SignIns.local",
-			"text": "private readonly local = new Map<string, EDocSession>();",
-			"fix": "F-SHARED-SESSION",
-			"ncopy": "A-08",
-			"reason": "used only when no shared session store is given (scripts and tests); the API always passes the shared, leased one (A-08)",
-			"acceptedBy": "lead, 16 Dec 2026"
-		},
-		{
 			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
 			"line": 74,
 			"rule": "module-state",
@@ -1389,16 +1378,6 @@
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
-			"line": 275,
-			"rule": "service-state",
-			"symbol": "GmailMailbox.tokens",
-			"text": "private readonly tokens = new Map<string, { token: string; expiresAt: number }>();",
-			"fix": "F-SIGNAL",
-			"reason": "short-lived access tokens from a stored refresh token; each copy may hold its own and Google accepts several",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
 			"line": 290,
 			"rule": "timer",
 			"symbol": "GmailMailbox.constructor",
@@ -1415,16 +1394,6 @@
 			"text": "const timer = setTimeout(() => controller.abort(), this.timeoutMs);",
 			"fix": "F-LEASE",
 			"reason": "abort timeout of one outbound request",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/adapters-payments/src/paypal/paypal-gateway.ts",
-			"line": 109,
-			"rule": "service-state",
-			"symbol": "PayPalPaymentGateway.#token",
-			"text": "#token: { value: string; expiresAt: number } | null = null;",
-			"fix": "F-SIGNAL",
-			"reason": "PayPal OAuth access token of this copy; PayPal accepts several at once",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
@@ -1556,16 +1525,6 @@
 			"symbol": "<module>",
 			"text": "await mkdir(out, { recursive: true });",
 			"fix": "P7",
-			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/email-templates/src/build.mjs",
-			"line": 15,
-			"rule": "module-state",
-			"symbol": "problems",
-			"text": "const problems = [];",
-			"fix": "F-SIGNAL",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},

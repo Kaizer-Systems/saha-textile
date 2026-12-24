@@ -34,6 +34,9 @@ vi.mock('../src/migrations/newsletter-confirm-template', () => ({
 vi.mock('../src/migrations/newsletter-confirm-template-id', () => ({
 	fillNewsletterConfirmTemplateId: step('fillNewsletterConfirmTemplateId'),
 }));
+vi.mock('../src/migrations/offer-sms-hours-settled', () => ({
+	settleOfferSmsHours: step('settleOfferSmsHours'),
+}));
 vi.mock('../src/migrations/order-number-format', () => ({
 	setOwnerOrderNumberFormat: step('setOwnerOrderNumberFormat'),
 }));
@@ -358,6 +361,7 @@ describe('the release data migrations list', () => {
 			'listAdvancesReadWrongly',
 			'remakeInsightsRows',
 			'listCountriesNotOnMsg91',
+			'settleOfferSmsHours',
 			'keepLastPricesPaid',
 			'linkTransferredPieces',
 			'moveStuckRecurringEntriesOn',

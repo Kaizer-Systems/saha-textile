@@ -14,3 +14,4 @@ export * from './reverse-charge-rules';
 export * from './law-packs';
 export * from './install-plan';
 export * from './promotional-hours';
+export * from './country-holidays';

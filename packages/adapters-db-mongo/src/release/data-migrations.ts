@@ -25,6 +25,7 @@ import { splitMessageTemplatesByChannel } from '../migrations/message-templates-
 import { fillMsg91SmsTemplateIds } from '../migrations/msg91-sms-template-ids';
 import { addNewsletterConfirmTemplate } from '../migrations/newsletter-confirm-template';
 import { fillNewsletterConfirmTemplateId } from '../migrations/newsletter-confirm-template-id';
+import { settleOfferSmsHours } from '../migrations/offer-sms-hours-settled';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
@@ -724,6 +725,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Countries we don’t offer (24 Dec 2026): MSG91’s allowed SMS list has no row for 19 of the shop’s 245 countries, so no SMS can reach them. This step puts the 19 on the new page Settings › Countries we don’t offer, each with its ISO code, its calling code and the note “Not on MSG91’s SMS country list”; the page leaves them out of every country and phone-code list of the shop and the admin. Saved addresses, accounts and orders are not touched. Safe to run twice: a row is written only where the country has none, and a country taken off the list keeps its row, so it never comes back',
 		half: 'expand',
 		up: () => listCountriesNotOnMsg91(),
+	},
+	{
+		id: '0110-offer-sms-hours-settled',
+		description:
+			'Offer SMS hours (owner, 24 Dec 2026: the stricter reading for all seven uncertain countries). The hours that decide when a sale or new collection SMS may go to each country were put in this morning. This step brings a database that holds them to what a new one starts with: customers in India get offer SMS from 10:00 to 21:00 instead of 09:00 to 21:00, and in Sri Lanka until 19:00 instead of 20:00, both from 25 December 2026 as new dated entries (the ones before end on the 24th); Saudi Arabia gets its Ramadan hours for 2027 (12:00 to 20:00, 7 February to 9 March); Israel, Kuwait, Mexico and Pakistan get an entry with the hours they already had; and the public holidays until the end of 2027 are added for the eight countries whose hours skip them, so offer SMS stop going out there on those days. Each entry also gets what Settings › Offer SMS hours shows of it: what the rules allow, on what basis, and from which source. An SMS already waiting goes by the new hours. An entry a person changed is left as it is, with its country, and named; nothing is sent by this step. Safe to run twice: an entry already brought up to date is left alone',
+		half: 'expand',
+		up: () => settleOfferSmsHours(),
 	},
 	{
 		id: '0111-last-prices-paid',

@@ -135,6 +135,8 @@ export const COLLECTION_NAMES = {
 	PromotionalSmsHours: 'promotionalSmsHours',
 	/** Each country's public holidays, dated, for the sending hours that allow nothing on them (24 Dec 2026). */
 	CountryHoliday: 'countryHolidays',
+	/** The promotional SMS a number got in the last 24 hours, where a country limits them (owner, 24 Dec 2026). */
+	PromotionalSmsCount: 'promotionalSmsCounts',
 	// --- Media and inventory -------------------------------------------------
 	MediaAsset: 'mediaAssets',
 	/** Editable size ladder (owner log § Media, `mediaRoles` locked 2026-08-23). */

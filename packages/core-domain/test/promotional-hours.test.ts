@@ -5,10 +5,14 @@ import {
 	PROMOTIONAL_SMS_HOURS,
 	PROMOTIONAL_WINDOW_SEARCH_DAYS,
 	ZoneClocks,
+	cutWindows,
 	nextPromotionalWindow,
 	promotionalHoursOn,
 	promotionalWindowOpen,
+	sendingWindowsOn,
+	stretchesOn,
 } from '../src/templates/promotional-hours';
+import { startingHours } from '../src/templates/promotional-hours-by-country';
 
 const at = (iso: string) => new Date(iso);
 const iso = (date: Date | null) => date?.toISOString() ?? null;
@@ -31,35 +35,44 @@ const US: SmsPlace = {
 };
 
 const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
-const rule = (patch: Partial<PromotionalSmsHoursRule>): PromotionalSmsHoursRule => ({
-	key: 'r',
-	country: null,
-	from: '2026-01-01',
-	to: null,
-	windows: [{ days: EVERY_DAY, startMinute: 9 * 60, endMinute: 21 * 60 }],
-	noPublicHolidays: false,
-	uncertain: false,
-	note: '',
-	source: 'test',
-	...patch,
-});
+const rule = (patch: Partial<PromotionalSmsHoursRule>): PromotionalSmsHoursRule =>
+	startingHours({
+		key: 'r',
+		country: null,
+		from: '2026-01-01',
+		windows: [{ days: EVERY_DAY, startMinute: 9 * 60, endMinute: 21 * 60 }],
+		note: '',
+		source: 'test',
+		...patch,
+	});
+/** A rule's windows with their weekdays Monday first. */
+const sorted = (windows: PromotionalSmsHoursRule['windows']) =>
+	windows.map((window) => ({ ...window, days: [...window.days].sort((a, b) => a - b) }));
 const byKey = (key: string) => RULES.find((one) => one.key === key) as PromotionalSmsHoursRule;
 
 describe('the starting sending hours (dated rule data)', () => {
-	it('are TRAI’s 09:00–21:00 for India since 2018, and 09:00–21:00 local for every other country since 24 Dec 2026', () => {
+	it('are 09:00–21:00 for India until 24 Dec 2026 and 10:00–21:00 from 25 Dec, and 09:00–21:00 local elsewhere', () => {
 		expect(byKey('IN-2018-07-19')).toMatchObject({
 			country: 'IN',
 			from: '2018-07-19',
-			to: null,
+			to: '2026-12-24',
 			windows: [{ days: EVERY_DAY, startMinute: 540, endMinute: 1260 }],
-			// Some vendors read 10:00; MSG91 and the owner say 09:00: kept, and marked for the owner to confirm.
-			uncertain: true,
+			locked: true,
 		});
+		// The owner's choice of 24 Dec 2026, until MSG91 answers what its DLT route enforces.
+		expect(byKey('IN-2026-12-25')).toMatchObject({
+			from: '2026-12-25',
+			to: null,
+			windows: [{ days: EVERY_DAY, startMinute: 600, endMinute: 1260 }],
+			locked: true,
+		});
+		expect(byKey('IN-2026-12-25').note).toMatch(/Owner's choice of 24 Dec 2026.*until MSG91 says/);
 		expect(byKey('default-2026-12-24')).toMatchObject({
 			country: null,
 			from: '2026-12-24',
 			windows: [{ days: EVERY_DAY, startMinute: 540, endMinute: 1260 }],
-			uncertain: false,
+			allowed: null,
+			basis: 'owner',
 		});
 	});
 
@@ -74,6 +87,7 @@ describe('the starting sending hours (dated rule data)', () => {
 			'CL',
 			'ZA',
 			'EG',
+			'SA',
 			'SA',
 			'AE',
 			'QA',
@@ -91,27 +105,33 @@ describe('the starting sending hours (dated rule data)', () => {
 			'KE',
 			'NG',
 			'LK',
+			'LK',
 			'BD',
 			'KH',
+			'IL',
+			'KW',
+			'MX',
+			'PK',
 		]);
-		expect(countries.every((one) => one.from === '2026-12-24' && one.key === `${one.country}-2026-12-24`)).toBe(
-			true,
-		);
-		expect(countries.every((one) => one.source.startsWith('Basis: ') && one.source.includes('http'))).toBe(true);
-		// Where sources conflict the stricter reading is used and the entry is marked.
-		expect(RULES.filter((one) => one.uncertain).map((one) => one.country)).toEqual([
-			'IN',
-			'CL',
-			'AE',
-			'QA',
-			'MY',
-			'CN',
-			'LK',
-		]);
+		const later = countries.filter((one) => one.key !== `${one.country}-2026-12-24`);
+		expect(later.map((one) => one.key)).toEqual(['SA-2027-ramadan', 'LK-2026-12-25']);
+		expect(countries.filter((one) => !later.includes(one)).every((one) => one.from === '2026-12-24')).toBe(true);
+		expect(countries.every((one) => one.source.includes('http') && one.sourceTitle && one.basis)).toBe(true);
+		// Each stored window is what we send by it: its rules cut to the default.
+		for (const one of countries) expect(sendingWindowsOn(one, one.from, RULES)).toEqual(sorted(one.windows));
+		// The owner chose the stricter reading of the seven uncertain countries on 24 Dec 2026, so none is uncertain.
+		expect(RULES.filter((one) => one.uncertain)).toEqual([]);
+		const chosen = RULES.filter((one) => one.note.startsWith("Owner's choice of 24 Dec 2026"));
+		expect(chosen.map((one) => one.country)).toEqual(['IN', 'CL', 'AE', 'QA', 'MY', 'CN', 'LK']);
 		expect(byKey('AE-2026-12-24').windows).toEqual([{ days: EVERY_DAY, startMinute: 540, endMinute: 1080 }]);
 		expect(byKey('CN-2026-12-24').windows).toEqual([{ days: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 1260 }]);
-		// No Ramadan row: no source gives its dates, so the note says what is missing.
-		expect(byKey('SA-2026-12-24').note).toContain('no Ramadan row is added');
+		expect(byKey('LK-2026-12-24').to).toBe('2026-12-24');
+		expect(byKey('LK-2026-12-25').windows).toEqual([{ days: EVERY_DAY, startMinute: 540, endMinute: 1140 }]);
+		// At most three promotional SMS a day, by the rules of these two.
+		expect(RULES.filter((one) => one.dailyLimit !== null).map((one) => [one.country, one.dailyLimit])).toEqual([
+			['VN', 3],
+			['BD', 3],
+		]);
 		expect(RULES.filter((one) => one.noPublicHolidays).map((one) => one.country)).toEqual([
 			'US',
 			'FR',
@@ -136,6 +156,28 @@ describe('the starting sending hours (dated rule data)', () => {
 		expect(promotionalHoursOn('GB', '2026-12-23', RULES)).toBeNull();
 	});
 
+	it('send only in the afternoon and evening in Saudi Arabia in Ramadan 2027, one day of margin on each side', () => {
+		const ramadan = byKey('SA-2027-ramadan');
+		expect(ramadan).toMatchObject({ from: '2027-02-07', to: '2027-03-09', season: 'Ramadan' });
+		const SA: SmsPlace = { country: 'SA', timeZones: ['Asia/Riyadh'] };
+		const open = (moment: string) => promotionalWindowOpen(SA, at(moment), RULES);
+		expect(open('2027-02-06T07:00:00Z')).toBe(true); // 10:00, the day before the margin
+		expect(open('2027-02-07T08:59:00Z')).toBe(false); // 11:59
+		expect(open('2027-02-07T09:00:00Z')).toBe(true); // 12:00
+		expect(open('2027-03-09T17:00:00Z')).toBe(false); // 20:00
+		expect(open('2027-03-10T06:00:00Z')).toBe(true); // 09:00, the year-round hours again
+	});
+
+	it('put a season before a year-round entry that started later', () => {
+		const rules = [
+			rule({ key: 'season', country: 'SA', from: '2027-02-01', to: '2027-03-31', season: '' }),
+			rule({ key: 'newer', country: 'SA', from: '2027-02-10' }),
+		];
+		expect(promotionalHoursOn('SA', '2027-02-10', rules)?.key).toBe('season');
+		expect(promotionalHoursOn('SA', '2027-02-10', [...rules].reverse())?.key).toBe('season');
+		expect(promotionalHoursOn('SA', '2027-04-01', rules)?.key).toBe('newer');
+	});
+
 	it('let a dated season override a country’s open-ended entry for its own dates (example dates)', () => {
 		const season = rule({
 			key: 'season',
@@ -158,7 +200,7 @@ describe('the starting sending hours (dated rule data)', () => {
 	});
 });
 
-describe('the window of an Indian mobile: 09:00–21:00 India time', () => {
+describe('the window of an Indian mobile: 09:00–21:00 India time until 24 Dec 2026, then 10:00–21:00', () => {
 	it('is open from 09:00 to 20:59 India time', () => {
 		expect(promotionalWindowOpen(INDIA, at('2026-12-23T03:29:00Z'), RULES)).toBe(false); // 08:59
 		expect(promotionalWindowOpen(INDIA, at('2026-12-23T03:30:00Z'), RULES)).toBe(true); // 09:00
@@ -177,6 +219,18 @@ describe('the window of an Indian mobile: 09:00–21:00 India time', () => {
 		);
 		expect(iso(nextPromotionalWindow(INDIA, at('2026-12-23T19:00:00Z'), RULES).at)).toBe(
 			'2026-12-24T03:30:00.000Z',
+		);
+	});
+
+	it('opens at 10:00 from 25 Dec 2026: shut at 09:59, open at 10:00, shut at 21:00', () => {
+		expect(promotionalWindowOpen(INDIA, at('2026-12-25T03:30:00Z'), RULES)).toBe(false); // 09:00
+		expect(promotionalWindowOpen(INDIA, at('2026-12-25T04:29:59Z'), RULES)).toBe(false); // 09:59:59
+		expect(promotionalWindowOpen(INDIA, at('2026-12-25T04:30:00Z'), RULES)).toBe(true); // 10:00
+		expect(promotionalWindowOpen(INDIA, at('2026-12-25T15:29:59Z'), RULES)).toBe(true); // 20:59:59
+		expect(promotionalWindowOpen(INDIA, at('2026-12-25T15:30:00Z'), RULES)).toBe(false); // 21:00
+		// A sale published in the evening of the 24th waits for 10:00 on the 25th.
+		expect(iso(nextPromotionalWindow(INDIA, at('2026-12-24T16:30:00Z'), RULES).at)).toBe(
+			'2026-12-25T04:30:00.000Z',
 		);
 	});
 });
@@ -321,5 +375,47 @@ describe('a zone’s clock', () => {
 		expect(iso(clocks.moment('2027-03-28', 9 * 60, 'Europe/London'))).toBe('2027-03-28T08:00:00.000Z');
 		// 01:30 does not exist that day in London: the moment read after the change is used.
 		expect(iso(clocks.moment('2027-03-28', 90, 'Europe/London'))).toBe('2027-03-28T01:30:00.000Z');
+	});
+});
+
+describe('what we send: a country’s rules inside the default', () => {
+	const daily = (startMinute: number, endMinute: number, days = EVERY_DAY) => ({ days, startMinute, endMinute });
+
+	it('is the hours both allow, weekday by weekday, with every break kept', () => {
+		expect(cutWindows([daily(420, 1140)], [daily(540, 1260)])).toEqual([daily(540, 1140)]);
+		// Colombia: weekdays 07:00–19:00, Saturday 08:00–15:00.
+		expect(cutWindows([daily(420, 1140, [1, 2, 3, 4, 5]), daily(480, 900, [6])], [daily(540, 1260)])).toEqual([
+			daily(540, 1140, [1, 2, 3, 4, 5]),
+			daily(540, 900, [6]),
+		]);
+		// Two stretches a day, against a default with a break of its own.
+		expect(cutWindows([daily(480, 750), daily(810, 1320)], [daily(540, 900), daily(960, 1260)])).toEqual([
+			daily(540, 750),
+			daily(810, 900),
+			daily(960, 1260),
+		]);
+		expect(cutWindows([daily(0, 480)], [daily(540, 1260)])).toEqual([]);
+		// Stretches that touch or overlap are one.
+		expect(stretchesOn([daily(600, 720), daily(540, 660), daily(720, 800), daily(560, 580)], 1)).toEqual([
+			[540, 800],
+		]);
+		expect(stretchesOn([daily(540, 700), daily(540, 600)], 1)).toEqual([[540, 700]]);
+	});
+
+	it('follows the default of the day itself; the default, a row set by law and an older row are used as written', () => {
+		const windows = [daily(480, 1320)];
+		const country = rule({ key: 'c', country: 'KZ', windows, allowed: windows });
+		const rules = [
+			rule({ key: 'd1', to: '2026-12-31' }),
+			rule({ key: 'd2', from: '2027-01-01', windows: [daily(600, 1200)] }),
+			country,
+		];
+		expect(sendingWindowsOn(country, '2026-12-31', rules)).toEqual([daily(540, 1260)]);
+		expect(sendingWindowsOn(country, '2027-01-01', rules)).toEqual([daily(600, 1200)]);
+		// No default in force that day: the country's own hours.
+		expect(sendingWindowsOn(country, '2025-12-31', rules)).toEqual(windows);
+		expect(sendingWindowsOn({ ...country, locked: true }, '2027-01-01', rules)).toEqual(windows);
+		expect(sendingWindowsOn({ ...country, allowed: null }, '2027-01-01', rules)).toEqual(windows);
+		expect(sendingWindowsOn(rules[1] as PromotionalSmsHoursRule, '2027-01-01', rules)).toEqual([daily(600, 1200)]);
 	});
 });

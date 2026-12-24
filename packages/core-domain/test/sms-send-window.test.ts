@@ -51,7 +51,7 @@ function zonesTable() {
 function holidayList() {
 	return {
 		holidaysOf: vi.fn(async (country: string) =>
-			country === 'FR' ? [{ country, date: '2026-12-25', name: 'Noël', source: 'test' }] : [],
+			country === 'FR' ? [{ country, date: '2026-12-25', name: 'Noël', source: 'test', expected: false }] : [],
 		),
 	};
 }
@@ -81,7 +81,7 @@ describe('one round of the offer SMS window', () => {
 		const publish = at('2026-12-24T16:30:00Z');
 		expect(round.isOpen(uk, publish)).toBe(true);
 		expect(round.batchFor(uk, publish)).toEqual({ dueAt: publish, skippedDays: [] });
-		expect(round.batchFor(india, publish)).toEqual({ dueAt: at('2026-12-25T03:30:00Z'), skippedDays: [] });
+		expect(round.batchFor(india, publish)).toEqual({ dueAt: at('2026-12-25T04:30:00Z'), skippedDays: [] });
 		expect(round.batchFor(await round.placeOf('+38344123456'), publish)).toEqual({ drop: 'no_time_zone' });
 		expect(round.batchFor(await round.placeOf('+99912345678'), publish)).toEqual({ drop: 'no_promotional_hours' });
 		// The same place and moment is worked out once.
@@ -125,5 +125,22 @@ describe('the offer SMS window', () => {
 			['TA', ['Atlantic/St_Helena']],
 		]);
 		expect(COUNTRY_TIME_ZONE_ADDITIONS.every((row) => row.source.includes('IANA'))).toBe(true);
+	});
+
+	it('says how many promotional SMS a number of a country may get in 24 hours, by the hours in force that day', async () => {
+		const round = new SmsWindowRound(
+			{ zones: zonesTable(), holidays: holidayList(), phones, hours: { list: vi.fn() } } as never,
+			PROMOTIONAL_SMS_HOURS,
+		);
+		const when = at('2026-12-25T06:00:00.000Z');
+		// Vietnam and Bangladesh: three; India and a country on the default: no such limit.
+		expect(round.dailyLimit({ country: 'VN', timeZones: ['Asia/Ho_Chi_Minh'] }, when)).toBe(3);
+		expect(round.dailyLimit({ country: 'BD', timeZones: ['Asia/Dhaka'] }, when)).toBe(3);
+		expect(round.dailyLimit({ country: 'IN', timeZones: ['Asia/Kolkata'] }, when)).toBeNull();
+		// No zone, a zone this copy does not know, or no hours at all: nothing to count by.
+		expect(round.dailyLimit({ country: 'VN', timeZones: [] }, when)).toBeNull();
+		expect(round.dailyLimit({ country: 'VN', timeZones: ['Mars/Olympus'] }, when)).toBeNull();
+		const bare = new SmsWindowRound({} as never, []);
+		expect(bare.dailyLimit({ country: 'VN', timeZones: ['Asia/Ho_Chi_Minh'] }, when)).toBeNull();
 	});
 });

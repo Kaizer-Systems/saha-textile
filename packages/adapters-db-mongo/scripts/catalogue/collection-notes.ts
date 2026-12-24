@@ -193,6 +193,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	productRelations: 'Typed product relations and automatic visibility pausing.',
 	products: 'Current product, price, merchandising, and variation scaffold.',
 	productVariants: 'One buyable version of a product: its options, SKU and price in rupees.',
+	promotionalSmsCounts: 'How many promotional SMS a number got in 24 hours, where its country limits them.',
 	promotionalSmsHours: 'One entry of the offer SMS sending hours for a country or the default, dated and sourced.',
 	promotions: 'Current promotion eligibility and coupon scaffold.',
 	purchaseInvoices: 'One supplier bill, with its status, payment status and lines.',

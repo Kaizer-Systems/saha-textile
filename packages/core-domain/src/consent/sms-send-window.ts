@@ -11,13 +11,15 @@ import {
 	type PromotionalWindowOpening,
 	ZoneClocks,
 	nextPromotionalWindow,
+	promotionalHoursOn,
 	promotionalWindowOpen,
 } from '../templates/promotional-hours';
 
 /**
  * Countries the tz data has no zone row for, with the zone their clocks keep (IANA `zone.tab` / `zone1970.tab`
  * comments). Copied into `countryTimeZones` at start-up as `added` rows, which no refresh of the tz data overwrites;
- * a country the tz data later lists keeps the row it already has.
+ * a country the tz data later lists keeps the row it already has. Settings › Offer SMS hours shows such a zone and can
+ * change it (owner, 24 Dec 2026, on Kosovo: "set it to some defaults based on research via your built page").
  */
 export const COUNTRY_TIME_ZONE_ADDITIONS: readonly AddedCountryTimeZones[] = [
 	{
@@ -106,6 +108,16 @@ export class SmsWindowRound {
 	}
 
 	/**
+	 * How many promotional SMS a number of this place may get in 24 hours at `at` (Vietnam, Bangladesh: 3), by the hours
+	 * in force there that day; null: no limit.
+	 */
+	dailyLimit(place: SmsPlace, at: Date): number | null {
+		const [zone] = place.timeZones;
+		const local = zone ? this.clocks.read(at, zone) : null;
+		return local ? (promotionalHoursOn(place.country, local.date, this.rules)?.dailyLimit ?? null) : null;
+	}
+
+	/**
 	 * The batch an offer SMS to this place goes in at `at`: due at once when its window is open, else at its next
 	 * opening; dropped when no zone is known for it, or its window opens on no day searched.
 	 */
@@ -117,10 +129,10 @@ export class SmsWindowRound {
 }
 
 /**
- * The offer SMS sending window (owner, 24 Dec 2026): India 09:00–21:00 India time (TRAI), every other country 09:00–
- * 21:00 local by default or its own hours and weekdays, each from the dated rule data in `promotionalSmsHours`; a
- * country with several zones only while it is inside the hours in all of them; the zones from `countryTimeZones`,
- * daylight saving from the tz data; the public holidays of an entry that allows nothing on them from `countryHolidays`.
+ * The offer SMS sending window (owner, 24 Dec 2026): each country's own hours and weekdays cut to the default, India's
+ * as set by law, every other country's by the default, all from the dated rule data in `promotionalSmsHours`; a country
+ * with several zones only while it is inside the hours in all of them; the zones from `countryTimeZones`, daylight
+ * saving from the tz data; the public holidays of an entry that allows nothing on them from `countryHolidays`.
  */
 export class SmsSendWindow {
 	constructor(

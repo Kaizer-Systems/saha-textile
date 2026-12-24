@@ -110,7 +110,7 @@ function setup(
 	} = {},
 ) {
 	const queue = [...(options.answers ?? [])];
-	const instance = { start: vi.fn(async () => undefined) };
+	const instance = { start: vi.fn(async () => undefined), alreadyMade: () => false };
 	const modals = {
 		open: vi.fn(() => {
 			const answer = queue.shift();
@@ -554,6 +554,7 @@ describe('the Take payment popup (P2)', () => {
 			buyer: { phone: '', name: '', address: '', gstin: '' },
 			expectedTotalINR: 4000,
 			salesmanEmployeeId: 'emp_sohini',
+			requestKey: 'counter-9b1c',
 		},
 		...patch,
 	});

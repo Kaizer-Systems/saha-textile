@@ -27,7 +27,10 @@ describe('counter contracts', () => {
 			payments: [{ method: 'cash', amountINR: 100 }],
 			expectedTotalINR: 100,
 			salesmanEmployeeId: 'emp_sohini',
+			requestKey: 'counter-9b1c',
 		});
+		// A bill with no key of its own could be made twice by a second press.
+		expect(CounterSaleWrite.safeParse({ ...sale, requestKey: undefined }).success).toBe(false);
 		expect(sale).toMatchObject({ print: 'roll80', cashHandedINR: 0, buyer: { gstin: '', address: '' } });
 		expect(CounterBuyerWrite.parse({ gstin: '19aaaaa0000a1z5' }).gstin).toBe('19AAAAA0000A1Z5');
 		expect(CounterBuyerWrite.safeParse({ gstin: 'nope' }).success).toBe(false);
@@ -39,7 +42,9 @@ describe('counter contracts', () => {
 			settle: 'cash',
 			expectedBackINR: 1250,
 			expectedOutINR: 650,
+			requestKey: 'counter-exchange-7f3a',
 		});
+		expect(CounterExchangeWrite.safeParse({ ...exchange, requestKey: undefined }).success).toBe(false);
 		expect([exchange.out, exchange.reason, exchange.salesmanEmployeeId]).toEqual([[], 'changed_mind', undefined]);
 		expect(CounterExchangeWrite.safeParse({ ...exchange, settle: 'store_credit' }).success).toBe(false);
 		expect(

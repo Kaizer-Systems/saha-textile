@@ -183,6 +183,7 @@ describe('an exchange at the counter (P3)', () => {
 			reference: '',
 			expectedBackINR: 1250,
 			expectedOutINR: 650,
+			requestKey: expect.stringMatching(/^counter-exchange-/),
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('counter_exchanged');
 		expect(opened).toHaveLength(1);

@@ -1700,6 +1700,7 @@ export const scenarios = [
 				cashHandedINR: 5000,
 				print: 'roll80',
 				expectedTotalINR: total,
+				requestKey: `counter-${crypto.randomUUID()}`,
 			});
 			const invoice = sale.invoice ?? sale;
 			check(

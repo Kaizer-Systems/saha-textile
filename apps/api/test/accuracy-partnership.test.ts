@@ -271,6 +271,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 					buyer: { name: 'Bulk buyer', address: '5 College Street, Kolkata' },
 					payments: [{ method: 'upi', amountINR: 472_500, reference: ref }],
 					expectedTotalINR: 472_500,
+					requestKey: key(),
 				}),
 				owner,
 				new Date(`${day}T07:00:00Z`),

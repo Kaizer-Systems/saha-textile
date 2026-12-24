@@ -109,8 +109,8 @@ function setup(
 				locationIds: options.scope ?? [],
 			}),
 		} as never,
-		{ create: vi.fn(async (order: unknown) => order) } as never,
-		{ save: vi.fn(async (payment: unknown) => void saved.push(payment)) } as never,
+		{ create: vi.fn(async (order: unknown) => order), findByIdempotencyKey: async () => null } as never,
+		{ save: vi.fn(async (payment: unknown) => void saved.push(payment)), listByOrder: async () => saved } as never,
 		{
 			findByPhone: async () =>
 				options.customer ? { id: 'cus_1', displayName: 'Shreya Ghosh', email: 's@example.test' } : null,
@@ -158,6 +158,7 @@ const sale = (patch: Record<string, unknown> = {}) =>
 		print: 'roll80',
 		expectedTotalINR: 1950,
 		salesmanEmployeeId: 'emp_sohini',
+		requestKey: 'counter-9b1c',
 		...patch,
 	}) as never;
 
@@ -325,7 +326,11 @@ describe('counter routes', () => {
 		const controller = new CounterController({ sell } as never, {} as never, {} as never, {} as never);
 		expect(await controller.sell(sale(), principal)).toBe('sold');
 		expect(sell).toHaveBeenCalledWith(sale(), principal);
-		expect(new Reflector().get(PERMISSIONS_KEY, CounterController.prototype.sell)).toEqual(['cash.count']);
+		// Selling makes an order: Create order as well as the cash sheet.
+		expect(new Reflector().get(PERMISSIONS_KEY, CounterController.prototype.sell)).toEqual([
+			'order.create',
+			'cash.count',
+		]);
 		expect(Reflect.getMetadata('providers', CounterModule)).toContain(CounterSalesService);
 	});
 });

@@ -101,6 +101,8 @@ export class CounterGateway {
 /** Refusals the counter words itself; the rest are the cash screens' own. */
 const COUNTER_CODES = new Set([
 	'counter_price_changed',
+	'counter_sale_already_made',
+	'counter_exchange_already_made',
 	'counter_exchange_refund_in_cash',
 	'counter_payments_dont_add_up',
 	'counter_address_needed',
@@ -141,7 +143,12 @@ export function counterProblemKey(
 	if (COUNTER_CODES.has(message))
 		return {
 			key: `counter_problem_${message}`,
-			params: typeof limit === 'number' ? { limit: rupeeWords(limit) } : {},
+			params: {
+				...(typeof limit === 'number' ? { limit: rupeeWords(limit) } : {}),
+				// A bill or an exchange an earlier press made: its numbers, so the person can look it up.
+				...(values['number'] ? { number: String(values['number']) } : {}),
+				...(values['invoice'] ? { invoice: String(values['invoice']) } : {}),
+			},
 		};
 	if (CASH_WORDED.has(message)) return { key: `cash_problem_${message}`, params: {} };
 	// The till can't hand back more than it holds: the cash screens' own words, with their figures.

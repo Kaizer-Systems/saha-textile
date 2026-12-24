@@ -284,6 +284,14 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	},
 	{ rule: 'one order per order number', collection: COLLECTION_NAMES.Order, key: { orderNumber: 1 } },
 	{
+		// `counter:<form key>`: the key the counter made for the bill. An exchange's own record sits on the first bill
+		// (`counterExchanges`), written over that bill's revision in the exchange's transaction.
+		rule: 'one order per order key: Create order, and a counter bill or the new bill of an exchange, pressed twice',
+		collection: COLLECTION_NAMES.Order,
+		key: { idempotencyKey: 1 },
+		partialFilterExpression: hasString('idempotencyKey'),
+	},
+	{
 		rule: 'one shop order per checkout, whatever its amount, until that order is cancelled (audit B-09)',
 		collection: CHECKOUT_ORDER_KEY.collection,
 		key: CHECKOUT_ORDER_KEY.key,

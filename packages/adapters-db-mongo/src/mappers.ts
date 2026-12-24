@@ -246,6 +246,8 @@ export function toOrder(doc: OrderDoc): Order {
 		// prints the name, a return finds whose commission to take back, and reports know who sold what. Orders not made
 		// at a counter, and counter bills from before salesmen were kept, have none.
 		...(row.salesman ? { salesman: row.salesman as Order['salesman'] } : {}),
+		// The exchanges made on a counter bill, each under the key its page sent.
+		...(row.counterExchanges ? { counterExchanges: row.counterExchanges as Order['counterExchanges'] } : {}),
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),
 		updatedAt: iso(doc.updatedAt),

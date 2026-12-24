@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
-import { CounterExchangeService, phoneOf } from '../src/counter/counter-exchange.service';
+import { CounterExchangeService } from '../src/counter/counter-exchange.service';
+import { phoneOf } from '../src/counter/counter-repeat';
 
 /** Exchange at the counter (accounts brief P3): a credit note for what comes back, a new sale for what goes out. */
 
@@ -17,7 +18,7 @@ const ORDERS: Record<string, unknown> = {
 		shipsFromLocationId: 'loc_gar',
 		totalINR: 1900,
 		buyer: { name: 'Shreya Ghosh', mobile: '+91 98311 22334', gstin: null },
-		addresses: { billing: { line1: 'Kolkata' } },
+		addresses: { billing: { line1: 'Kolkata' }, invoice: { needed: false } },
 	},
 	ord_gst: {
 		id: 'ord_gst',
@@ -30,7 +31,7 @@ const ORDERS: Record<string, unknown> = {
 			mobile: { countryCallingCode: '91', number: '9831122334' },
 			gstin: '19AAAAA0000A1Z5',
 		},
-		addresses: { billing: { line1: '5 Lake Rd' } },
+		addresses: { billing: { line1: '5 Lake Rd' }, invoice: { needed: false } },
 	},
 	ord_anon: {
 		id: 'ord_anon',
@@ -39,7 +40,7 @@ const ORDERS: Record<string, unknown> = {
 		shipsFromLocationId: 'loc_gar',
 		totalINR: 60_000,
 		buyer: { name: 'Counter sale', mobile: null, gstin: null },
-		addresses: {},
+		addresses: { invoice: { needed: false } },
 	},
 	ord_nobuyer: {
 		id: 'ord_nobuyer',
@@ -58,7 +59,7 @@ const ORDERS: Record<string, unknown> = {
 		totalINR: 1900,
 		createdAt: '2026-11-09T20:00:00.000Z',
 		buyer: { name: 'Rina Sen', mobile: '+91 98300 00001', gstin: null },
-		addresses: { billing: { line1: '9 Hindustan Park' } },
+		addresses: { billing: { line1: '9 Hindustan Park' }, invoice: { needed: false } },
 	},
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },
 };
@@ -97,6 +98,7 @@ function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: num
 		{
 			findById: async (id: string) => ORDERS[id] ?? null,
 			findByNumber: async (n: string) => (n === 'ST-2611-000009' ? ORDERS['ord_c'] : null),
+			update: async (order: unknown) => order,
 		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		{
@@ -123,6 +125,7 @@ const write = (patch: Record<string, unknown> = {}) =>
 		expectedBackINR: 1250,
 		expectedOutINR: 650,
 		salesmanEmployeeId: 'emp_1',
+		requestKey: 'counter-exchange-7f3a',
 		...patch,
 	}) as never;
 
@@ -314,8 +317,13 @@ describe('exchange routes', () => {
 		expect(exchanges.exchange).toHaveBeenCalledWith('ord_c', write(), principal);
 		expect(await controller.find({ number: 'ST-1' }, principal)).toBe('found');
 		expect(exchanges.find).toHaveBeenCalledWith('ST-1', principal);
-		for (const route of ['bill', 'exchange', 'find'] as const)
+		for (const route of ['bill', 'find'] as const)
 			expect(new Reflector().get(PERMISSIONS_KEY, CounterController.prototype[route])).toEqual(['cash.count']);
+		// An exchange is a return and a sale at the till: Returns and exchanges as well as the cash sheet.
+		expect(new Reflector().get(PERMISSIONS_KEY, CounterController.prototype.exchange)).toEqual([
+			'order.return',
+			'cash.count',
+		]);
 		expect(Reflect.getMetadata('providers', CounterModule)).toContain(CounterExchangeService);
 	});
 });

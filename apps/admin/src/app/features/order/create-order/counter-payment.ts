@@ -59,7 +59,8 @@ export function rupeesTyped(text: string): number | null {
 /**
  * Take payment (accounts brief P2): split between UPI, cash and card; the change is worked out from the cash handed
  * over; the invoice prints as an A4 tax invoice or on the 80 mm roll. Taking it sells, invoices, moves the stock, the
- * cash sheet and the books at once; a refusal stays here, in words.
+ * cash sheet and the books at once; a refusal stays here, in words. Every press sends the bill's own key (made by the
+ * counter), so a press after an answer that never came is answered with the bill the first one made.
  */
 @Component({
 	selector: 'app-counter-payment',
@@ -81,6 +82,8 @@ export class CounterPayment {
 	readonly print = signal<'a4' | 'roll80'>('roll80');
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
+	/** This bill was made by an earlier press, with other items, payments or buyer: there is nothing left to take here. */
+	readonly alreadyMade = signal(false);
 	readonly icons = PAYMENT_KIND_ICON;
 	/** The language the admin is shown in, for a method's printed name. */
 	get locale(): string {
@@ -151,7 +154,7 @@ export class CounterPayment {
 	readonly canTake = computed(() => {
 		const data = this.data();
 		const typed = this.amounts();
-		if (!data || !typed || this.busy()) return false;
+		if (!data || !typed || this.busy() || this.alreadyMade()) return false;
 		if (Math.abs(this.paidINR() - data.totalINR) > 0.005) return false;
 		if (!this.methodsReady()) return false;
 		return !typed.cash || (data.store.sheetOpen && typed.handed >= typed.cash);
@@ -237,7 +240,9 @@ export class CounterPayment {
 			);
 			this.modal.close(sold);
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
+			const code = apiProblem(error, 'cash_failed');
+			this.alreadyMade.set(code === 'counter_sale_already_made');
+			this.problem.set(counterProblemKey(code, apiIssueParams(error)));
 		} finally {
 			this.busy.set(false);
 		}

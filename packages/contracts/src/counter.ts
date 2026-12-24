@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Id } from './common';
-import { EnteredINR, PriceINR } from './common';
+import { EnteredINR, FormKey, PriceINR } from './common';
 import { AdminCartLine } from './order-admin';
 import { BundleChoice } from './product-bundle';
 import { IsoDate } from './purchasing';
@@ -72,6 +72,12 @@ export const CounterSaleWrite = z.object({
 	 * `counter_salesman_not_here`, each worded for the screen in both languages. The counter's Sold by card sends it.
 	 */
 	salesmanEmployeeId: Id,
+	/**
+	 * The bill's own key, made by the counter when the bill is first paid for and kept until it is sold, so a second
+	 * press, or a press after an answer that never came, is answered with the bill the first one made. The same key with
+	 * other items, payments or buyer is refused with `counter_sale_already_made`, naming that bill.
+	 */
+	requestKey: FormKey,
 });
 export type CounterSaleWrite = z.infer<typeof CounterSaleWrite>;
 
@@ -164,6 +170,11 @@ export const CounterExchangeWrite = z.object({
 	expectedOutINR: PriceINR.nonnegative(),
 	/** The new bill's salesman: the old bill's when not given, and it can be changed (Salesman and commission brief). */
 	salesmanEmployeeId: Id.nullable().optional(),
+	/**
+	 * The exchange's own key, made by the page and kept until the exchange is made: a repeat is answered with the first
+	 * one's credit note and bill; the same key with other pieces is refused with `counter_exchange_already_made`.
+	 */
+	requestKey: FormKey,
 });
 export type CounterExchangeWrite = z.infer<typeof CounterExchangeWrite>;
 

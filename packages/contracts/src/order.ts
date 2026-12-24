@@ -425,6 +425,11 @@ export const OrderBalance = z.object({
 	onItsWayINR: PriceINR.optional(),
 	heldINR: PriceINR.optional(),
 	/**
+	 * Of `onItsWayINR`, what the order's credit notes may give back now. Kept only while a credit note waits for its
+	 * refund, 0 included: at 0 the notes only lowered what the buyer owes, so none of them reads "refund due".
+	 */
+	notesDueINR: PriceINR.optional(),
+	/**
 	 * The whole-rupee rule (owner, 19 Dec 2026; Order to Invoice brief, pictures 25 to 28): the paise the rule added
 	 * (+) or took off (−) to bring what the order comes to now to a whole rupee: the Summary's "Round off" row. Left
 	 * out when nothing was rounded, and always on an order from before the rule. A copied value like the figures above.
@@ -481,6 +486,26 @@ export const OrderSalesman = z.object({
 });
 export type OrderSalesman = z.infer<typeof OrderSalesman>;
 
+/**
+ * An exchange made on a counter bill, kept on that bill under the key its page sent, so a repeat of the same press is
+ * answered with it. Copied values, kept as issued on purpose: the figures and numbers the first press answered with.
+ */
+export const OrderCounterExchange = z.object({
+	key: z.string().min(1),
+	at: IsoDateTime,
+	by: z.string().nullable(),
+	/** What came back, as the page sent it (line, how many, where it went). */
+	back: z.array(z.object({ lineId: z.string().min(1), quantity: z.number().int().positive(), goes: z.string() })),
+	creditNoteId: Id,
+	creditNoteNumber: z.string(),
+	backINR: z.number(),
+	outINR: z.number(),
+	differenceINR: z.number(),
+	/** The new bill's order; null for a plain return. */
+	saleOrderId: Id.nullable(),
+});
+export type OrderCounterExchange = z.infer<typeof OrderCounterExchange>;
+
 export const Order = z.object({
 	id: Id,
 	orderNumber: z.string().min(1),
@@ -507,6 +532,8 @@ export const Order = z.object({
 	createdBy: z.string().nullable().default(null),
 	/** A counter bill's salesman (kept as issued on purpose; see `OrderSalesman`). */
 	salesman: OrderSalesman.nullable().optional(),
+	/** The exchanges made on a counter bill, oldest first (see `OrderCounterExchange`); none on any other order. */
+	counterExchanges: z.array(OrderCounterExchange).optional(),
 	buyer: OrderBuyer.optional(),
 	addresses: OrderAddresses.optional(),
 	currencyRecord: OrderCurrencyRecord.optional(),

@@ -25,6 +25,12 @@ source_of_truth:
 
 A store sells over its counter from the Create order screen, switched to counter mode. A counter sale is handed over at once: its stock leaves the store, its tax invoice is issued, and each payment lands where it was taken, all in one transaction. An order number that is already given does not stop the sale: the whole sale was undone with its transaction, so it is made again under another number, up to five tries, and every paper of the sale is numbered in the try that is kept.
 
+## One bill, whatever the number of presses
+
+Every bill on the counter has a key of its own (`requestKey`), made with its first **Take payment** and sent with every press until the bill is sold, the pop-up closed and opened again included. The sale is saved under that key, one order per key. When a press goes through and its answer is lost on a slow line, the next press is answered with the bill already made: no second order, tax invoice, receipt or cash line. Two presses at the same moment end the same way, also for the last piece in the shop.
+
+The same key with other items, payments or buyer is refused with `counter_sale_already_made`, naming the bill and its tax invoice, so the person looks at that bill before taking payment again; what is taken next is another bill. An exchange works the same way: its record stays on the first bill under the page's key, a repeat is answered with the first one's credit note and new bill, and other pieces under the same key are refused with `counter_exchange_already_made`.
+
 ## Counter mode
 
 Create order shows the **Sold at the counter** switch on top only to a person who can count cash (`cash.count`) at a store in their reach with a day-sheet cash box. Switched on, Create order keeps its own screen and fills it with what the counter needs (`CounterDesk`, provided by Create order, so leaving the page clears the bill). The switch card then names the shop and says whether its cash sheet is open ("Hindustan Park shop · cash sheet open"; while it isn't, the sale takes UPI and card only), and "Only what this shop holds can be sold here." With the header chip on all locations and more than one such store, a store is picked on the same card.
@@ -107,6 +113,6 @@ Every route asks `cash.count` (Count cash), and the two that write ask for a sec
 
 ## Refusals
 
-`location_out_of_scope`, `location_unknown`, `counter_salesman_needed`, `counter_salesman_not_here`, `counter_price_changed`, `counter_payments_dont_add_up`, `counter_address_needed`, `counter_line_problem:<problem>:<sku>`, `invoice_problem:<problem>:<sku>`, `cash_receipt_over_limit`, `cash_handed_short`, `cash_sheet_not_open`, `voucher_problem:role_not_mapped:upi_card_clearing`, `tax_invoices_off`, `counter_code_unknown`, `counter_sale_not_found`, `counter_exchange_refund_in_cash`, `counter_exchange_money_back_not_allowed`, and the returns' own `return_*` codes for what comes back. Each is shown in words.
+`location_out_of_scope`, `location_unknown`, `counter_salesman_needed`, `counter_salesman_not_here`, `counter_price_changed`, `counter_payments_dont_add_up`, `counter_address_needed`, `counter_line_problem:<problem>:<sku>`, `invoice_problem:<problem>:<sku>`, `cash_receipt_over_limit`, `cash_handed_short`, `cash_sheet_not_open`, `voucher_problem:role_not_mapped:upi_card_clearing`, `tax_invoices_off`, `counter_code_unknown`, `counter_sale_not_found`, `counter_exchange_refund_in_cash`, `counter_exchange_money_back_not_allowed`, `counter_sale_already_made`, `counter_exchange_already_made`, and the returns' own `return_*` codes for what comes back. Each is shown in words.
 
 A refusal about a limit carries the limit in force as `limitINR` (`counter_address_needed` when a limit is in force, `cash_receipt_over_limit` always), and the screen's sentence takes the figure from it. No limit is written in the words: when the rule data changes, the sentence changes with it. `counter_address_needed` for a bill with a GSTIN and no limit in force is shown as the GSTIN's own sentence.

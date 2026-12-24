@@ -10,7 +10,14 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { COUNTER_KEYS, CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
-import { apiIssueParams, apiProblem, openPdf, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import {
+	apiIssueParams,
+	apiProblem,
+	openPdf,
+	requestKey,
+	shortDate,
+	StockQuantityPipe,
+} from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
@@ -117,6 +124,8 @@ export class CounterExchangePage {
 	readonly settle = signal<CounterPaymentMethod>('cash');
 	readonly reference = signal('');
 	readonly busy = signal(false);
+	/** The exchange's own key, sent with every press and kept until the exchange is made. */
+	private exchangeKey = requestKey('counter-exchange');
 	/** The new bill's salesman as picked here; `undefined` until someone is picked or cleared: the old bill's. */
 	readonly pickedSalesman = signal<CounterSalesman | null | undefined>(undefined);
 	readonly salesman = computed<CounterSalesman | null>(() => {
@@ -294,11 +303,13 @@ export class CounterExchangePage {
 			expectedBackINR: this.backINR(),
 			expectedOutINR: this.outINR(),
 			...(salesman ? { salesmanEmployeeId: salesman.employeeId } : {}),
+			requestKey: this.exchangeKey,
 		};
 		this.busy.set(true);
 		this.problem.set(null);
 		try {
 			const done = await firstValueFrom(this.gateway.exchange(orderId, write));
+			this.exchangeKey = requestKey('counter-exchange');
 			this.notifier.showSuccess(
 				this.transloco.translate('counter_exchanged', {
 					note: done.creditNoteNumber,
@@ -311,7 +322,14 @@ export class CounterExchangePage {
 			this.pickedSalesman.set(undefined);
 			await this.router.navigate(['/cash/exchange']);
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
+			const code = apiProblem(error, 'cash_failed');
+			// Told that an earlier press went through with other pieces: what is exchanged next is another exchange, from
+			// the bill as it stands now.
+			if (code === 'counter_exchange_already_made') {
+				this.exchangeKey = requestKey('counter-exchange');
+				void this.bill.refetch();
+			}
+			this.problem.set(counterProblemKey(code, apiIssueParams(error)));
 		} finally {
 			this.busy.set(false);
 		}

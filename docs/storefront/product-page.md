@@ -55,9 +55,10 @@ The buy box puts the decision first, so Buy now and Add to cart sit in the first
 - **Below the buttons** (`.st-after-cta`): the attribute chips and the option table, which describe rather than
   choose. The product pop-up (cards and cart Edit) keeps them above, with the choices.
 - **Total box**: shown only once an add-on adds to the price.
-- **Links under the buy box** (`ProductAction`): Size Chart when the product has a size guide, and Delivery & Return
-  and Ask a question when a buyer may return the product. The page's read carries that answer (`returnable`): the
-  product's own, else its main category's, worked out on every read (`productReturnable`). Delivery & Return opens
+- **Links under the buy box** (`ProductAction`): Size Chart when the product has a size guide, Delivery & Return when
+  a buyer may return the product, and Ask a question on every product. The page's read carries the answer on returns
+  (`returnable`): the product's own, else its main category's, worked out on every read (`productReturnable`); an
+  order line keeps the answer of the day it was sold. Delivery & Return opens
   the shop's Refund & Returns page ([Pages](../admin/pages.md)) in a pop-up, in the page language, so the two always
   say the same thing.
 

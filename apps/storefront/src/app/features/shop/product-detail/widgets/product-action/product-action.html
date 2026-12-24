@@ -37,7 +37,7 @@
 		</div>
 	</div>
 </div>
-} @if (product()?.size_guide || product()?.is_return) {
+} @if (product()) {
 <div class="size-delivery-info">
 	@if (product()?.size_guide; as guide) {
 	<a
@@ -60,7 +60,8 @@
 		<i class="ri-truck-line"></i>
 		{{ 'delivery_return' | transloco }}
 	</a>
-	} @if (product()?.is_return) {
+	}
+	<!-- On every product, returnable or not. -->
 	<a
 		href="javascript:void(0)"
 		role="button"
@@ -69,7 +70,6 @@
 		<i class="ri-questionnaire-line"></i>
 		{{ 'ask_a_question' | transloco }}
 	</a>
-	}
 </div>
 }
 

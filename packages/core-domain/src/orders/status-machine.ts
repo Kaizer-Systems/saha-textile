@@ -22,6 +22,8 @@ import type { AllowedNextStatus, OrderStatus, StatusBlockReason, StatusNeed } fr
  *   Packed (OD12, Processing = Accepted). OS-04 (owner: "after the invoice, always a credit note"): an order whose tax
  *   invoice stands is cancelled only together with its credit note (Cancel and refund), and that way it can still be
  *   cancelled once Packed, as long as no parcel has left. Pieces a stock-out note left out count for nothing here.
+ * - A payment dispute or chargeback holds the order from Packed on (A-46): while it is open, and once it is lost until
+ *   the order is paid again or staff let it go. A parcel already on its way still ends as it does.
  * - E-invoice / e-way bill before Shipped (`DEC-EDOCS-GATE`, block when required): the IRN on business
  *   orders while the e-invoice switch is on; the e-way bill for goods at or above the threshold.
  */
@@ -58,6 +60,8 @@ export interface StatusMachineOrder {
 	 * A parcel that came back or was lost is not on its way.
 	 */
 	undeliveredParcels?: number;
+	/** A-46: a payment dispute holds the order (`disputeHoldReason`): it is neither packed nor sent. */
+	disputeHold?: 'disputeOpen' | 'disputeLost' | null;
 }
 
 export interface StatusMachineSettings {
@@ -177,6 +181,7 @@ function blockFor(
 	if (!NEXT[from].includes(to)) return offListReason(to, from);
 	if (to === 'placed' && !order.placeable) return 'notPaid';
 	if (to === 'placed' && from === 'open' && order.lines.length === 0) return 'closeOpenOrderFirst';
+	if ((to === 'packed' || to === 'shipped') && order.disputeHold) return order.disputeHold;
 	if (to === 'packed' && order.invoiceAddressNeeded) return 'addInvoiceAddressFirst';
 	if (to === 'packed' && order.taxInvoicesOff) return 'taxInvoicesOff';
 	if (to === 'packed' && order.invoiceFirst) return 'invoiceFirst';

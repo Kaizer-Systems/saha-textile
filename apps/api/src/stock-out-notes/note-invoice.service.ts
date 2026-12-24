@@ -18,6 +18,7 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
+	disputeHoldReason,
 	invoicedPieces,
 	istDay,
 	type LineOutcome,
@@ -202,6 +203,8 @@ export class NoteInvoiceService {
 				// OS-05: only an order that is paid and not yet sent; never one already shipped, delivered or cancelled.
 				if (!DECIDABLE.includes(order.status))
 					throw new ConflictException(accountsRefusal('stock_out_order_not_open'));
+				// A-46: no tax invoice, no debt and nothing packed while a payment dispute holds the order.
+				if (disputeHoldReason(order)) throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 				if (how === 'invoice' && order.addresses?.invoice.needed)
 					throw new BadRequestException(accountsRefusal('invoice_problem:invoice_address_needed'));
 				const lineOf = (lineId: string) => order.lines.find((l) => l.lineId === lineId);

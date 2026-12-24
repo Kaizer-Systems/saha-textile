@@ -15,6 +15,7 @@ import {
 	type ChargebackRecoveryWrite,
 	type ChargebackWriteOffApprove,
 	type ChargebackWriteOffWrite,
+	type DisputeHoldReleaseWrite,
 	type CreditNote,
 	type CustomerOwedRow,
 	type CreditNoteRefund,
@@ -43,8 +44,11 @@ import {
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	disputedShareINR,
+	disputeHoldsAfter,
+	type DisputeHoldStep,
 	disputeLostPosting,
 	disputeOpenPosting,
+	disputeOwedINR,
 	disputeWonPosting,
 	istDay,
 	ledgerClass,
@@ -218,7 +222,17 @@ export class PaymentDisputesService {
 				updatedAt: at,
 			});
 			await this.insert(record, context);
-			await this.noteOnOrder(order, record, 'open', { heldINR: write.heldINR }, actorId, at, context);
+			await this.noteOnOrder(
+				order,
+				record,
+				'open',
+				{ heldINR: write.heldINR },
+				actorId,
+				at,
+				context,
+				null,
+				'recorded',
+			);
 			await this.log.append(actorId, 'paymentDispute.open', 'order', orderId, [], { caseId: write.caseId });
 			return record;
 		});
@@ -257,7 +271,7 @@ export class PaymentDisputesService {
 				updatedAt: at,
 			});
 			await this.insert(record, context);
-			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context);
+			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context, null, 'draft');
 			await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], { caseId: notice.caseId });
 			return record;
 		});
@@ -364,7 +378,17 @@ export class PaymentDisputesService {
 					context,
 				);
 				if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
-				await this.noteOnOrder(order, record, 'won', { backINR: write.backINR }, actorId, at, context);
+				await this.noteOnOrder(
+					order,
+					record,
+					'won',
+					{ backINR: write.backINR },
+					actorId,
+					at,
+					context,
+					null,
+					'won',
+				);
 				const close = {
 					...write,
 					voucherId: voucher,
@@ -410,6 +434,8 @@ export class PaymentDisputesService {
 				actorId,
 				at,
 				context,
+				null,
+				'lost',
 			).catch((error: unknown) => {
 				throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
 			});
@@ -549,7 +575,37 @@ export class PaymentDisputesService {
 				recovery.at,
 				context,
 			);
-			return this.save({ ...record, recoveries: [...record.recoveries, recovery] }, write.version, context);
+			const saved = await this.save(
+				{ ...record, recoveries: [...record.recoveries, recovery] },
+				write.version,
+				context,
+			);
+			// Copied value: the order's payment status counts what the buyer still owes on the case (A-46).
+			await this.orderMoney.moneyMoved(record.orderId, context, now);
+			return saved;
+		});
+	}
+
+	/**
+	 * A-46: staff let an order go although this dispute holds it, with why. Nothing is posted and the case goes on; the
+	 * hold comes off the order in one step over its revision, so of two presses one is refused.
+	 */
+	async letGo(id: string, write: DisputeHoldReleaseWrite, actorId: string | null, now = new Date()) {
+		const record = await this.get(id);
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const order = await this.order(record.orderId);
+			if (!order.disputeHolds?.some((hold) => hold.disputeId === id)) throw refuse('payment_dispute_no_hold');
+			await this.noteOnOrder(order, record, 'letGo', {}, actorId, at, context, write.reason, 'letGo').catch(
+				(error: unknown) => {
+					throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
+				},
+			);
+			await this.log.append(actorId, 'paymentDispute.letGo', 'order', record.orderId, [], {
+				caseId: record.caseId,
+				reason: write.reason,
+			});
+			return record;
 		});
 	}
 
@@ -846,11 +902,14 @@ export class PaymentDisputesService {
 				reason: writeOff.reason,
 				requestedBy: writeOff.requestedBy,
 			});
-			return this.save(
+			const saved = await this.save(
 				{ ...record, writeOff: { ...writeOff, approvedAt: at, approvedBy: by, on, voucherId: voucher } },
 				version,
 				context,
 			);
+			// Copied value: nothing is owed on the case any more, and the order's payment status says so (A-46).
+			await this.orderMoney.moneyMoved(record.orderId, context, new Date(at));
+			return saved;
 		});
 	}
 
@@ -863,12 +922,23 @@ export class PaymentDisputesService {
 	private async noteOnOrder(
 		order: Order,
 		record: PaymentDispute,
-		to: 'draft' | 'open' | 'won' | 'lost' | 'recovery' | 'writeOffAsked' | 'writtenOff' | 'writeOffDeclined',
+		to:
+			| 'draft'
+			| 'open'
+			| 'won'
+			| 'lost'
+			| 'recovery'
+			| 'writeOffAsked'
+			| 'writtenOff'
+			| 'writeOffDeclined'
+			| 'letGo',
 		detail: Record<string, number>,
 		by: string | null,
 		at: string,
 		context: TransactionContext,
 		comment: string | null = null,
+		/** A-46: what this step does to the order's hold; a step that does nothing to it leaves it as it is. */
+		hold: DisputeHoldStep | null = null,
 	): Promise<void> {
 		const entry: OrderHistoryEntry = {
 			at,
@@ -881,15 +951,15 @@ export class PaymentDisputesService {
 			messages: [],
 			detail: { caseId: record.caseId, kind: record.kind, ...detail },
 		};
-		await this.orders.update({ ...order, history: [...order.history, entry] }, order.revision, context);
+		// Copied value: the hold follows its dispute in this same transaction, and moves the order's revision, so a step
+		// that packs, invoices or sends from a copy read before it is refused.
+		const held = hold ? { disputeHolds: disputeHoldsAfter(order.disputeHolds, record, hold, at) } : {};
+		await this.orders.update({ ...order, ...held, history: [...order.history, entry] }, order.revision, context);
 	}
 
 	/** What a lost dispute still leaves the customer owing: the receivable less what came back and was written off. */
 	private owing(record: PaymentDispute): number {
-		if (record.status !== 'lost' || !record.close) return 0;
-		const back = record.recoveries.reduce((sum, r) => sum + Math.round(r.amountINR * 100), 0);
-		const off = record.writeOff?.approvedAt ? Math.round(record.writeOff.amountINR * 100) : 0;
-		return Math.max(0, Math.round(record.close.receivableINR * 100) - back - off) / 100;
+		return disputeOwedINR(record);
 	}
 
 	private blankClose() {

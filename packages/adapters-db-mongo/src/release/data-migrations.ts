@@ -27,6 +27,7 @@ import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
 import { keepWhatCreditNoteRefundsGaveBack } from '../migrations/credit-note-gave-back';
+import { holdOrdersOfOpenDisputes } from '../migrations/dispute-holds';
 import { bringAccountsToTheirOrdersMoney } from '../migrations/account-money-catch-up';
 import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
@@ -761,5 +762,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Search words (24 Dec 2026): one word for each English name. Each word saved before gets its English name as a key, oldest first. Two that already share a name both go on finding their products; the older keeps the name, and the newer is named here for a person to merge or rename, since its next save is refused. Safe to run twice: a word with its key is left alone',
 		half: 'expand',
 		up: () => fillSearchWordNameKeys(),
+	},
+	{
+		id: '0124-orders-held-by-open-disputes',
+		description:
+			'Payment disputes (24 Dec 2026): a dispute or chargeback holds its order, so nothing of it is checked on a stock-out note, invoiced, packed or sent while the case is open. Each order whose dispute was waiting to be confirmed or open before gets its hold here; staff can let one go on the order’s page, with the reason. No money, voucher, dispute, status or month changes. Safe to run twice: an order that has the hold is left alone',
+		half: 'expand',
+		up: () => holdOrdersOfOpenDisputes(),
 	},
 ];

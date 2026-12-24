@@ -300,12 +300,25 @@ export class Details {
 	/** Wallet brief W13–W17: the order's disputes, and whether the one looking may approve a write-off. */
 	readonly disputes = computed(() => this.moneyRows.data()?.disputes.disputes ?? []);
 	readonly canApproveWriteOff = computed(() => !!this.moneyRows.data()?.disputes.canApproveWriteOff);
-	/** W13/W15: a draft to confirm or an open case, said at the top of the order. */
+	/** A-46: the disputes that keep the order's pieces here now, as the server says. */
+	readonly heldByDisputes = computed(() =>
+		this.detail()?.disputeHold ? (this.order()?.disputeHolds ?? []).map((hold) => hold.disputeId) : [],
+	);
+
+	/** W13/W15: a draft to confirm or an open case, said at the top of the order; A-46: and a lost one that holds it. */
 	readonly disputeAlerts = computed(() => {
 		const name = this.order()?.buyer?.name ?? '';
+		const held = this.heldByDisputes();
 		return this.disputes()
-			.filter((dispute) => dispute.status === 'draft' || dispute.status === 'open')
+			.filter((dispute) => dispute.status === 'draft' || dispute.status === 'open' || held.includes(dispute.id))
 			.map((dispute) => {
+				if (dispute.status === 'lost')
+					return {
+						id: dispute.id,
+						open: true,
+						lead: this.t('dsp_alert_lost_lead', { what: this.t(`dsp_what_${dispute.kind}`) }),
+						text: this.t('dsp_alert_lost'),
+					};
 				const open = dispute.status === 'open';
 				const wallet = dispute.walletHeldINR > 0 ? rupees(dispute.walletHeldINR) : null;
 				return {
@@ -318,10 +331,13 @@ export class Details {
 								date: this.day(dispute.openedOn),
 							})
 						: this.t('dsp_alert_draft_lead'),
-					text: this.t(`dsp_alert_${open ? 'open' : 'draft'}${wallet ? '_wallet' : ''}`, {
-						amount: wallet,
-						name,
-					}),
+					text: [
+						this.t(`dsp_alert_${open ? 'open' : 'draft'}${wallet ? '_wallet' : ''}`, {
+							amount: wallet,
+							name,
+						}),
+						...(held.includes(dispute.id) ? [this.t('dsp_alert_held')] : []),
+					].join(' '),
 				};
 			});
 	});
@@ -1220,6 +1236,7 @@ export class Details {
 	/** W13–W18: what a dispute block asked for; a write-off approval needs no popup. */
 	async onDisputeAction(action: DisputeAction): Promise<void> {
 		if (action.kind === 'printReceipt') return this.printDisputeReceipt(action.dispute.id, action.index ?? 0);
+		if (action.kind === 'letGo') return this.letDisputeHoldGo(action.dispute);
 		if (action.kind !== 'approve') return this.disputePopup(action.kind, action.dispute);
 		this.busy.set('approve');
 		try {
@@ -1235,6 +1252,30 @@ export class Details {
 		} finally {
 			this.busy.set(null);
 		}
+	}
+
+	/** A-46: the order goes on although this dispute holds it; the reason stays in its History. */
+	private async letDisputeHoldGo(dispute: PaymentDispute): Promise<void> {
+		const done = await askReason(this.modals, {
+			title: 'dsp_let_go_title',
+			body: 'dsp_let_go_text',
+			params: { what: this.t(`dsp_what_${dispute.kind}`), caseId: dispute.caseId },
+			label: 'dsp_let_go_why',
+			confirm: 'dsp_let_go_button',
+			act: async (reason) => {
+				try {
+					return await firstValueFrom(this.gateway.letDisputeHoldGo(dispute.id, { reason }));
+				} catch (error) {
+					const { code } = orderRefusal(error);
+					if (!code.startsWith('payment_dispute_')) throw error;
+					// The reason pop-up shows a refusal's first issue: the same words, in the page's language.
+					const words = this.t(`ret_problem_${code}`);
+					throw Object.assign(new Error(words), { error: { issues: [{ code, message: words }] } });
+				}
+			},
+		});
+		if (done) await this.refresh('dsp_let_go_done');
+		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
 	/** Wallet brief v5 (Q21 A): a payment back's receipt opens as a payment's does. */

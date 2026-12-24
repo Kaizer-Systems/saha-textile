@@ -235,6 +235,8 @@ export function toOrder(doc: OrderDoc): Order {
 		// Order to Invoice brief: money left from pieces a stock-out note left out, and the parcel a new order made with
 		// it travels in; older orders have neither.
 		...(row.moneyLeft ? { moneyLeft: row.moneyLeft as Order['moneyLeft'] } : {}),
+		// A-46: the payment disputes that hold the order; an order that never had one has none.
+		...(row.disputeHolds ? { disputeHolds: row.disputeHolds as Order['disputeHolds'] } : {}),
 		// The whole-rupee rule (owner, 19 Dec 2026): set when the order was placed under it; older orders have none.
 		...(row.wholeRupees === true ? { wholeRupees: true } : {}),
 		...(row.sameParcelAs ? { sameParcelAs: row.sameParcelAs as Order['sameParcelAs'] } : {}),

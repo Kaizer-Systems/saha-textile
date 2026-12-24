@@ -644,6 +644,22 @@ export const Order = z.object({
 		.object({ orderId: Id, orderNumber: z.string().min(1).max(40) })
 		.nullable()
 		.optional(),
+	/**
+	 * Audit A-46: the payment disputes and chargebacks that hold the order. While one is open here nothing of the order is
+	 * checked on its stock-out note, invoiced, packed or sent; once one is lost the order waits until it is paid again.
+	 * Staff let one go with a reason. Copied value: written in the same transaction as every step of its dispute, over the
+	 * order's revision, so no copy of the API ships past it. Staff only: the buyer is never told of a dispute.
+	 */
+	disputeHolds: z
+		.array(
+			z.object({
+				disputeId: Id,
+				caseId: z.string().min(1).max(64),
+				state: z.enum(['open', 'lost']),
+				since: IsoDateTime,
+			}),
+		)
+		.optional(),
 	/** Raised on every change; a save with an older revision is refused. */
 	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime.optional(),

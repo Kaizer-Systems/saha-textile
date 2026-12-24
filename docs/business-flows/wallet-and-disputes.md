@@ -22,6 +22,7 @@ source_of_truth:
     - apps/api/src/disputes/dispute-check.ts
     - apps/api/src/disputes/paypal-dispute-notice.ts
     - packages/core-domain/src/disputes/dispute-rules.ts
+    - packages/core-domain/src/disputes/dispute-hold.ts
     - packages/contracts/src/payment-disputes.ts
     - packages/adapters-db-mongo/src/models/payment-dispute.model.ts
 ---
@@ -127,6 +128,14 @@ A draft belongs to the order whose payment the case names. Creating it holds the
 
 - **Won** takes `backINR` and any fee refunded out of the hold; the gap is Exchange gain or loss, and the wallet hold is released.
 - **Lost** turns the hold into the customer's refund, and settles what the customer was owed in this order: wallet money still held (recorded as `taken_back_dispute`), the payment still held as an advance when nothing is invoiced, an issued credit note that is still due (chosen with `creditNoteId`), and the rest as **Chargebacks due from customers** (`lostSplit`). `GET /admin/disputes/:id/lost-preview` shows the split before saving.
+
+**The order is held.** While a dispute is a draft or open, nothing of its order is checked on a stock-out note, turned into a tax invoice, packed or sent (`disputeHoldReason`). Each step of the dispute writes the hold on the order (`order.disputeHolds`) in its own transaction, over the order's revision, so a parcel sent from a copy read before it is refused, on any copy of the API. The hold is the same for every gateway. A parcel already on its way ends as it does, and the order can be cancelled.
+
+- **Won** ends the hold.
+- **Lost** makes the order not paid again: it reads Unpaid or Part paid (`derivePaymentStatus` counts what the case still leaves owing, which is collected on the dispute and never asked for twice), and stays held while money is waited for. Paid again, or with the amount paid back or written off, it goes on.
+- **Let the order go on** (`POST /admin/disputes/:id/let-go`, `accounts.post`) takes the hold off with a reason of 10 to 500 characters, which the order's History and the edit log keep. The dispute goes on as it was; if it is lost later, the order is held again.
+
+The order page says at the top that the order waits, and the status menu gives the reason (`disputeOpen`, `disputeLost`). A step refused elsewhere answers `order_held_by_dispute`.
 
 **What the customer still owes.** `GET /admin/customers/:id/owed` and `GET /admin/businesses/:id/owed` list each lost dispute's amount owed, paid back and left (the **Owed by the customer** card).
 

@@ -41,6 +41,7 @@ export interface OrderDoc {
 	giftCardIssueClaimUntil?: string | null;
 	/** Order to Invoice brief: money left from pieces a stock-out note left out. */
 	moneyLeft?: Record<string, unknown> | null;
+	disputeHolds?: Record<string, unknown>[];
 	/** How the order was placed (the contract's `Order.placedWith`). */
 	placedWith?: string | null;
 	createdAt?: Date;
@@ -115,6 +116,8 @@ const OrderSchema = new Schema<OrderDoc>(
 		 * declared so "Customer money we hold" (picture 20) can filter on it.
 		 */
 		moneyLeft: { type: Schema.Types.Mixed, default: undefined },
+		// A-46: the payment disputes that hold the order, written in each dispute step's own transaction.
+		disputeHolds: { type: Schema.Types.Mixed, default: undefined },
 		/**
 		 * How the order was placed (`onAccount`, `manual`, `keepOpen`, a payment link, cash on delivery; null for a shop
 		 * order): declared so a filter on it stays under strictQuery. Undeclared, "orders on account" read every order.

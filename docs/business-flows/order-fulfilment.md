@@ -80,6 +80,8 @@ A step the order cannot take is listed greyed with its reason (`StatusBlockReaso
 | `invoiceFirst`              | Tax invoices are on and a piece is neither on a tax invoice nor left out: Packed comes from the stock-out notes.   |
 | `taxInvoicesOff`            | The Tax invoices feature is off and a piece is neither on a tax invoice nor left out. Packed waits for the switch. |
 | `packListIncomplete`        | A piece is unticked on the Pack list the API still keeps. The running API never gives this reason: see below.      |
+| `disputeOpen`               | A payment dispute or chargeback is open on the order: neither Packed nor Shipped until it ends or staff let it go. |
+| `disputeLost`               | A dispute was lost and money is waited for again: neither Packed nor Shipped until the order is paid.              |
 | `packFirst`, `shipFirst`    | The order has to be Packed before Shipped, and Shipped before Delivered.                                           |
 | `eDocumentsMissing`         | Shipped needs the e-invoice IRN or the e-way bill number.                                                          |
 | `onlyFromCourier`           | Out for delivery is set only by a connected courier.                                                               |
@@ -143,7 +145,7 @@ A left-out piece is let go of by the order first, then held where it is, with th
 
 `POST …/stock-out-notes/:noteId/invoice` does all of this in one transaction:
 
-1. Reads the order, and refuses unless it is Placed, Processing or Packed.
+1. Reads the order, and refuses unless it is Placed, Processing or Packed, or while a [payment dispute holds it](./wallet-and-disputes.md#payment-disputes-and-chargebacks).
 2. Checks again that every swap still has a free spare.
 3. Holds the pieces that can't go (step 2's table).
 4. Takes the good pieces out of stock, costed from the oldest cost layers, on the invoice's day. They are sold and waiting to ship. A made-to-order piece marked Good is billed with them and moves no stock.

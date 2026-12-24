@@ -26,6 +26,7 @@ import type {
 	Currency,
 	CustomerBuyerOption,
 	CustomerOwedRow,
+	DisputeHoldReleaseWrite,
 	DisputeLostPreview,
 	EInvoiceWrite,
 	EWayBillWrite,
@@ -321,6 +322,11 @@ export class OrdersGateway {
 	/** Wallet brief v5 (Q21 A): a payment back's receipt voucher, as a PDF. */
 	disputeReceiptPdf(disputeId: string, index: number): Observable<Blob> {
 		return this.http.get(this.dispute(disputeId, `/recoveries/${index}/receipt`), { responseType: 'blob' });
+	}
+
+	/** A-46: the order goes on although this dispute holds it, with the reason. */
+	letDisputeHoldGo(disputeId: string, body: DisputeHoldReleaseWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/let-go'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	writeOffDispute(disputeId: string, body: ChargebackWriteOffWrite): Observable<PaymentDispute> {

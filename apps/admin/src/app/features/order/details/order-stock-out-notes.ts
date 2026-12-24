@@ -55,6 +55,7 @@ export const NOTE_ERRORS: Readonly<Record<string, string>> = {
 	stock_out_note_not_checked: 'sn_problem_stock_out_note_not_checked',
 	stock_out_note_has_good_pieces: 'sn_problem_stock_out_note_has_good_pieces',
 	stock_out_order_not_open: 'sn_problem_stock_out_order_not_open',
+	order_held_by_dispute: 'ord_problem_order_held_by_dispute',
 	stock_out_swap_no_spare: 'sn_problem_stock_out_swap_no_spare',
 	stock_out_swap_made_to_order: 'sn_problem_stock_out_swap_made_to_order',
 	order_not_found: 'sn_problem_order_not_found',

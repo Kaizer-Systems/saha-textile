@@ -4,6 +4,7 @@ import {
 	ChargebackRecoveryWrite,
 	ChargebackWriteOffApprove,
 	ChargebackWriteOffWrite,
+	DisputeHoldReleaseWrite,
 	DisputeLostPreviewQuery,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
@@ -126,6 +127,22 @@ export class PaymentDisputesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.disputes.close(id, body, principal?.userId ?? null);
+	}
+
+	@AtPlace('paymentDispute', 'act')
+	@Post('disputes/:id/let-go')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'letGoDisputeHold',
+		summary: 'Let an order go on although a dispute holds it, with why',
+	})
+	letGo(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DisputeHoldReleaseWrite)) body: DisputeHoldReleaseWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.letGo(id, body, principal?.userId ?? null);
 	}
 
 	@AtPlace('paymentDispute', 'act')

@@ -139,6 +139,7 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 	};
 	const gateway = {
 		approveDisputeWriteOff: vi.fn(() => of({})),
+		letDisputeHoldGo: vi.fn(() => of({})),
 		comment: vi.fn(() => of({})),
 		checkRequest: vi.fn(() => of({ recorded: false })),
 		packTick: vi.fn(() => of({})),
@@ -975,6 +976,52 @@ describe('the order page: actions', () => {
 			[],
 			0,
 		]);
+	});
+
+	it('says a dispute holds the order, and lets it go on with a reason (audit A-46)', async () => {
+		const draft = {
+			id: 'd1',
+			status: 'draft',
+			kind: 'chargeback',
+			caseId: 'CB-1',
+			walletHeldINR: 0,
+			recoveries: [],
+		};
+		const lost = { ...draft, id: 'd2', status: 'lost', close: { receivableINR: 0 }, writeOff: null };
+		const holds = ['d1', 'd2'].map((disputeId) => ({
+			disputeId,
+			caseId: 'CB-1',
+			state: disputeId === 'd1' ? ('open' as const) : ('lost' as const),
+			since: '2026-12-24T05:00:00.000Z',
+		}));
+		moneyRows.set({ walletEntries: [], paypalRefunds: [], disputes: { disputes: [draft, lost] } });
+		data.set(detail({ disputeHolds: holds }, { disputeHold: 'disputeOpen' }));
+		const { page, notifier, gateway } = render();
+		expect(page.heldByDisputes()).toEqual(['d1', 'd2']);
+		expect(page.disputeAlerts().map((alert) => [alert.id, alert.open, alert.text])).toEqual([
+			['d1', false, 'dsp_alert_draft(|) dsp_alert_held'],
+			['d2', true, 'dsp_alert_lost'],
+		]);
+		h.reason = 'The buyer is closing the case';
+		await page.onDisputeAction({ kind: 'letGo', dispute: draft as never });
+		expect(gateway.letDisputeHoldGo).toHaveBeenCalledWith('d1', { reason: 'The buyer is closing the case' });
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_let_go_done');
+		// Pressed again by someone else meanwhile: said in the page's language, inside the reason pop-up.
+		gateway.letDisputeHoldGo.mockReturnValueOnce(
+			throwError(() => ({ status: 409, error: { issues: [{ code: 'payment_dispute_no_hold', message: '' }] } })),
+		);
+		await expect(page.onDisputeAction({ kind: 'letGo', dispute: draft as never })).rejects.toThrow(
+			'ret_problem_payment_dispute_no_hold',
+		);
+		gateway.letDisputeHoldGo.mockReturnValueOnce(throwError(() => ({ status: 0 })));
+		await expect(page.onDisputeAction({ kind: 'letGo', dispute: draft as never })).rejects.toEqual({ status: 0 });
+		// Every piece has left: the server names no hold, so nothing of it is said and a lost case has no alert.
+		data.set(detail({ disputeHolds: holds }));
+		expect([page.heldByDisputes(), page.disputeAlerts().map((alert) => alert.text)]).toEqual([
+			[],
+			['dsp_alert_draft(|)'],
+		]);
+		h.reason = 'Called the buyer';
 	});
 
 	it('words each dispute stage in History (W15, W17)', () => {

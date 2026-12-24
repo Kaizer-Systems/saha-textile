@@ -629,6 +629,10 @@ export const StatusBlockReason = z.enum([
 	'cancelNeedsCreditNote',
 	/** NA-21: the order holds only gift cards: nothing to pack, and it is delivered when its last card has gone. */
 	'giftCardsOnly',
+	/** A-46: a payment dispute or chargeback is open on the order: nothing is packed or sent until it ends. */
+	'disputeOpen',
+	/** A-46: a dispute was lost and the order is not paid again: packed and sent once it is, or when staff let it go. */
+	'disputeLost',
 ]);
 export type StatusBlockReason = z.infer<typeof StatusBlockReason>;
 
@@ -889,6 +893,11 @@ export const AdminOrderDetail = z.object({
 	 * each request, never stored; absent while it is on.
 	 */
 	taxInvoicesOff: z.boolean().optional(),
+	/**
+	 * A-46: a payment dispute keeps the order's pieces here (`disputeOpen`: it is open; `disputeLost`: it was lost and the
+	 * order is not paid again). Absent when none does, and once nothing is left to pack or send.
+	 */
+	disputeHold: z.enum(['disputeOpen', 'disputeLost']).optional(),
 	payments: z.array(OrderPayment),
 	requests: z.array(PaymentRequest),
 	shipments: z.array(Shipment),

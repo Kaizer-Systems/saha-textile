@@ -20,6 +20,7 @@ import {
 import {
 	type AdminOrderRepository,
 	type AdminUserRepository,
+	disputeHoldReason,
 	invoicedPieces,
 	type LocationRepository,
 	noteCounts,
@@ -423,6 +424,9 @@ export class StockOutNotesService {
 		const row = note.rows.find((r) => r.rowId === rowId);
 		if (!row) throw new NotFoundException(accountsRefusal('stock_out_row_not_found'));
 		if (write.revision !== note.revision) throw new ConflictException(accountsRefusal('stock_out_note_changed'));
+		// A-46: nothing is made ready while a payment dispute holds the order. The invoice step asks again as it saves.
+		if (disputeHoldReason(await this.order(orderId)))
+			throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		const cantGo = write.check === 'cant_go';
 		const next: StockOutRow = {
 			...row,

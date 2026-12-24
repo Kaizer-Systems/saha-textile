@@ -53,7 +53,9 @@ import {
 	type CreditNoteRepository,
 	derivePaymentStatus,
 	dispatchWay,
+	disputeHoldReason,
 	disputeMoney,
+	disputeOwedINR,
 	giftCardUndoneOnCancel,
 	invoicedPieces,
 	invoiceMoney,
@@ -218,6 +220,9 @@ export interface MachineFacts {
 	irnMissing?: boolean;
 }
 
+/** Statuses in which every piece of an order is still with us (A-46: what a payment dispute can hold back). */
+const STILL_HERE: readonly Order['status'][] = ['open', 'awaiting_payment', 'placed', 'processing', 'packed'];
+
 /** The status machine's view of an order. */
 export function machineOrder(
 	order: Order,
@@ -249,6 +254,8 @@ export function machineOrder(
 		// OD11: pieces in no parcel yet. An order shipped before parcels were recorded has none, and is never held.
 		unshippedItems: shipments.length ? progress.orderItems - progress.shippedItems : 0,
 		undeliveredParcels: progress.undeliveredShipments,
+		// A-46: an open or lost payment dispute holds the order, read from the order itself.
+		disputeHold: disputeHoldReason(order),
 	};
 }
 
@@ -926,6 +933,9 @@ export class AdminOrdersService implements OnModuleInit {
 			activeRequest: requests.some((request) => isRequestActive(request, now)),
 			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
 		});
+		const parcels = parcelProgressOf(order, shipments);
+		// A-46: by the payment status worked out just above, as the steps themselves will read it once it is saved.
+		const held = disputeHoldReason({ ...order, ...live });
 		const invoicedINR = await this.invoicedTotal(id);
 		const payLinks = this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
 		return {
@@ -939,7 +949,7 @@ export class AdminOrdersService implements OnModuleInit {
 			// Each request with our link built again for the page's copy box; the stored request holds none.
 			requests: requests.map((request) => payLinks?.withLink(request) ?? request),
 			shipments,
-			parcels: parcelProgressOf(order, shipments),
+			parcels,
 			payouts: await this.payoutsOf(payments),
 			// Each step with the permission its route asks, so the pop-up greys a step the person may not make.
 			allowedNext: allowedNextStatuses(machine, rules).map((step) => ({
@@ -982,6 +992,7 @@ export class AdminOrdersService implements OnModuleInit {
 			// Picture 5: each line's rows (a line with pieces left out is two), from the one rule the buyer's page reads too.
 			lineTrail: lineTrail(order, facts.invoiced ?? new Map()),
 			...(facts.taxInvoicesOn === false ? { taxInvoicesOff: true } : {}),
+			...(held && (STILL_HERE.includes(order.status) || parcels.canAddParcel) ? { disputeHold: held } : {}),
 			...(moneyUsed.length
 				? {
 						replacedBy: replacedByOrders(order).map((other) =>
@@ -1088,6 +1099,7 @@ export class AdminOrdersService implements OnModuleInit {
 			creditNotes: notes.map((note) => noteMoney(note, !!order.buyer?.businessId)),
 			invoices: invoices.map(invoiceMoney),
 			disputesLost: disputes.flatMap(disputeMoney),
+			owedOnDisputesINR: disputes.map(disputeOwedINR),
 			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});
 		return { money, payments, vouchers };
@@ -1119,6 +1131,7 @@ export class AdminOrdersService implements OnModuleInit {
 							onAccount: !cancelled && order.placedWith === 'onAccount',
 							activeRequest: !cancelled && flags.activeRequest,
 							pendingAtBank: !cancelled && flags.pendingAtBank,
+							disputeOwedINR: money.disputeOwedINR,
 						}),
 			...(left && !left.settledAt ? { moneyLeft: { ...left, amountINR: money.heldINR } } : {}),
 		};
@@ -1668,6 +1681,9 @@ export class AdminOrdersService implements OnModuleInit {
 		now = new Date(),
 	): Promise<RaiseEDocumentResult> {
 		const order = await this.get(id);
+		// A-46: no tax invoice is made while a payment dispute holds the order; one made before still gets its IRN in time.
+		if (disputeHoldReason(order) && !(await this.issuedInvoice(id)))
+			throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		// The portal needs the tax invoice's number: on a packed order it is issued now (D1, EI5B).
 		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString());
 		const port = kind === 'eInvoice' ? this.eInvoice : this.eWayBill;
@@ -2365,6 +2381,8 @@ export class AdminOrdersService implements OnModuleInit {
 		if (!parcelProgressOf(order, existing).canAddParcel) {
 			throw new ConflictException(codedRefusal('parcel_not_now', 'No pieces are waiting for a parcel', 'id'));
 		}
+		// A-46: the order's other pieces wait too. The parcel is saved over this revision, which every dispute step moves.
+		if (disputeHoldReason(order)) throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		const pieces = parcelPieces(order.lines, existing, input.shipped);
 		this.refuseParcel(order, existing, pieces);
 		this.refuseShippedOn(order, input.shipped.shippedOn, now);

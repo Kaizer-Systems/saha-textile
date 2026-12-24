@@ -425,6 +425,7 @@
 						[payments]="d.payments"
 						[staff]="staffNames()"
 						[canApprove]="canApproveWriteOff()"
+						[holding]="heldByDisputes()"
 						(act)="onDisputeAction($event)"
 					/>
 					<!-- pl01–pl05: the gateway's own request, our link beside it, and what has happened so far. -->

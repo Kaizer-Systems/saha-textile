@@ -231,6 +231,10 @@ export const ChargebackWriteOffWrite = z.object({
 });
 export type ChargebackWriteOffWrite = z.infer<typeof ChargebackWriteOffWrite>;
 
+/** A-46: an order let go of its dispute's hold, with why (kept in the order's History). */
+export const DisputeHoldReleaseWrite = z.object({ reason: ChargebackWriteOff.shape.reason });
+export type DisputeHoldReleaseWrite = z.infer<typeof DisputeHoldReleaseWrite>;
+
 export const ChargebackWriteOffApprove = z.object({ version: z.number().int().nonnegative(), on: IsoDate });
 
 /**

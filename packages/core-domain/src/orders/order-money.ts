@@ -118,6 +118,8 @@ export interface OrderMoneyInput {
 	invoices?: readonly MoneyInvoice[];
 	/** Lost disputes: what the gateway took of each payment's advance, with no voucher (`close.advanceINR`). */
 	disputesLost?: readonly { paymentId: string; advanceINR: number }[];
+	/** What the buyer still owes on each lost dispute, for goods already invoiced (`disputeOwedINR`, A-46). */
+	owedOnDisputesINR?: readonly number[];
 	/** Held money used on the buyer's other orders (each a `heldMoney` payment there). */
 	heldUsedINR?: number;
 }
@@ -179,6 +181,11 @@ export interface OrderMoney {
 	toRefundINR: number;
 	/** What the buyer still owes. */
 	dueINR: number;
+	/**
+	 * A-46: owed on lost disputes, for invoiced goods whose payment the gateway took back. Collected on the dispute, never
+	 * by a payment on the order, so `dueINR` leaves it out; the order's payment status counts it.
+	 */
+	disputeOwedINR: number;
 	payments: PaymentMoney[];
 }
 
@@ -411,6 +418,7 @@ export function orderMoney(input: OrderMoneyInput): OrderMoney {
 		owedBackINR: fromPaise(owedBack),
 		toRefundINR: fromPaise(owedBack - onItsWay - held),
 		dueINR: fromPaise(Math.max(0, worth - (holding - goneUnsaid))),
+		disputeOwedINR: fromPaise((input.owedOnDisputesINR ?? []).reduce((sum, owed) => sum + toPaise(owed), 0)),
 		payments,
 	};
 }

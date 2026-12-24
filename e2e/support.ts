@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
 import { withDatabase } from './database';
@@ -63,6 +63,17 @@ export const test = base.extend<{ problems: Problems }>({
 });
 
 export { expect };
+
+/**
+ * For a case that reads what only a production build of the shop has (`sw.js` tells the two apart): a development
+ * server skips it, saying why. The stack says its builds are production ones, so there it is never skipped.
+ */
+export async function needsShopBuild(request: APIRequestContext, why: string): Promise<void> {
+	const worker = await request.get(`${SHOP}/sw.js`);
+	if (process.env['E2E_PRODUCTION_BUILDS'] === '1')
+		expect(worker.ok(), 'the production stack must serve its service worker').toBe(true);
+	else base.skip(!worker.ok(), `needs a production build: ${why}`);
+}
 
 /**
  * Waits until the one-time code asked for at `askedAt` or later is stored. The API answers a code's request before it

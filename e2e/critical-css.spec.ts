@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import { readsHome } from './home-lock';
-import { expect, test } from './support';
+import { expect, needsShopBuild, test } from './support';
 
 /**
  * Home's HTML once its critical CSS is inlined, or '' after three minutes; it answers as soon as Home is inlined. Right
@@ -47,7 +47,11 @@ test.describe('critical CSS on Home', () => {
 	// Home is loaded twice and compared, so nothing may change it in between.
 	readsHome();
 
-	test('is worked out once, then inlined, with the stylesheets loading without blocking', async ({ page }) => {
+	test('is worked out once, then inlined, with the stylesheets loading without blocking', async ({
+		page,
+		request,
+	}) => {
+		await needsShopBuild(request, 'a development server works out no critical CSS');
 		test.setTimeout(240_000);
 		expect(await openInlined(page, '/en/')).toBe('inlined');
 		await expect(page.locator('style[data-st-critical]')).toHaveCount(1);
@@ -87,6 +91,7 @@ test.describe('critical CSS on Home', () => {
 	});
 
 	test('in বাংলা too, the critical CSS starts no font download of its own', async ({ request }) => {
+		await needsShopBuild(request, 'a development server works out no critical CSS');
 		test.setTimeout(240_000);
 		const { html } = await inlinedHome(request, '/bn/');
 		const critical = /<style data-st-critical>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';

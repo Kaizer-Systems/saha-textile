@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, test } from './support';
+import { expect, needsShopBuild, test } from './support';
 
 /**
  * The installable shop. `sw.js` exists only in a production build, so these skip against
@@ -9,12 +9,7 @@ import { expect, test } from './support';
 // Server and browser behaviour, proven once (on the laptop project).
 test.describe('installable app', { tag: '@desktop-only' }, () => {
 	test.beforeEach(async ({ request }) => {
-		const worker = await request.get('/sw.js');
-		if (process.env['E2E_PRODUCTION_BUILDS'] === '1') {
-			expect(worker.ok(), 'the production stack must serve its service worker').toBe(true);
-		} else {
-			test.skip(!worker.ok(), 'needs a production build');
-		}
+		await needsShopBuild(request, 'a development server has no service worker');
 	});
 
 	test('the worker file can always be replaced, and has no fetch listener', async ({ request }) => {

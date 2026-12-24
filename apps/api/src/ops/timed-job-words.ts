@@ -33,7 +33,7 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	},
 	'credit-reminder-round': {
 		title: 'Payment reminders for invoices on credit',
-		about: 'Emails a reminder for a tax invoice on credit before it is due, on the day and after, while money is still due and the message is switched on',
+		about: 'Emails the payment reminders of a tax invoice on credit once it was sent to its buyer: weekly, before the due day, on it and past it, while money is still due and the message is switched on',
 	},
 	'undo-send': {
 		title: 'Emails waiting out Undo send',

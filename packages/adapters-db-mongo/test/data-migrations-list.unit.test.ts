@@ -242,6 +242,9 @@ vi.mock('../src/migrations/credit-note-gave-back', () => ({
 vi.mock('../src/migrations/account-money-catch-up', () => ({
 	bringAccountsToTheirOrdersMoney: step('bringAccountsToTheirOrdersMoney'),
 }));
+vi.mock('../src/migrations/search-word-name-keys', () => ({
+	fillSearchWordNameKeys: step('fillSearchWordNameKeys'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -337,6 +340,7 @@ describe('the release data migrations list', () => {
 			'cancelVouchersOfReversedPayments',
 			'keepWhatCreditNoteRefundsGaveBack',
 			'bringAccountsToTheirOrdersMoney',
+			'fillSearchWordNameKeys',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -2064,6 +2064,8 @@
 	"search_word_finds": "ক্যাটাগরি: {{categories}} · পণ্য: {{products}}",
 	"search_word_deleted": "খোঁজার শব্দটি মুছে ফেলা হয়েছে।",
 	"search_word_rejected": "খোঁজার শব্দটি সেভ হয়নি। আবার চেষ্টা করুন।",
+	"search_word_name_taken": "সেভ হয়নি। {{name}} নামে খোঁজার শব্দ আগে থেকেই আছে। সেটাতেই যোগ করুন, বা অন্য নাম দিন।",
+	"search_word_shared": "সেভ হয়েছে। অন্য একটা খোঁজার শব্দেও একই কথা আছে: {{words}}। এগুলোর কোনওটা লিখলে দুটোরই পণ্য দেখাবে।",
 	"search_word_bulk_live": "লাইভ খোঁজার শব্দ: {{count}}",
 	"search_word_bulk_taken_down": "দোকান থেকে সরানো খোঁজার শব্দ: {{count}}",
 	"search_word_gap_name": "নাম",

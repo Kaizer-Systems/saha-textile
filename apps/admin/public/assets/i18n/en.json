@@ -2064,6 +2064,8 @@
 	"search_word_finds": "Categories: {{categories}} · Products: {{products}}",
 	"search_word_deleted": "The search word is deleted.",
 	"search_word_rejected": "The search word was not saved. Please try again.",
+	"search_word_name_taken": "Not saved. There is already a search word called {{name}}. Add to that one, or choose another name.",
+	"search_word_shared": "Saved. Another search word has some of the same words: {{words}}. Typing one of them finds the products of both.",
 	"search_word_bulk_live": "Search words live: {{count}}",
 	"search_word_bulk_taken_down": "Search words taken off the shop: {{count}}",
 	"search_word_gap_name": "Name",

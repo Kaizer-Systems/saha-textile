@@ -86,6 +86,7 @@ import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-o
 import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
+import { fillSearchWordNameKeys } from '../migrations/search-word-name-keys';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
 import { preparePeopleForUsersAndRoles, prepareRolesForUsersAndRoles } from '../migrations/users-and-roles';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
@@ -737,5 +738,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Businesses on account (24 Dec 2026): only a payment typed on an order that was on account already lowered the business’s account. One made while the order was still open, through our payment link, from the wallet or from held money did not, so the account, its reminders and its statement asked for money already paid; and a payment taken back never came on again. This step reads every order of a business with its payments, refunds and lost disputes, and adds to the account only the difference between what they come to and the rows they have there. An order closed to account after a part payment held too little of the credit limit: while pieces still wait for their invoice, its hold is raised by what was paid before. The answer names each order with its amount, so an entry somebody made by hand to correct it can be taken back. Rows are only added: no payment, invoice, order, voucher in the books or month changes. Safe to run twice: a paper whose rows are right gets none',
 		half: 'expand',
 		up: () => bringAccountsToTheirOrdersMoney(),
+	},
+	{
+		id: '0121-search-word-name-keys',
+		description:
+			'Search words (24 Dec 2026): one word for each English name. Each word saved before gets its English name as a key, oldest first. Two that already share a name both go on finding their products; the older keeps the name, and the newer is named here for a person to merge or rename, since its next save is refused. Safe to run twice: a word with its key is left alone',
+		half: 'expand',
+		up: () => fillSearchWordNameKeys(),
 	},
 ];

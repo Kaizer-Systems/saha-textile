@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { SearchTerm } from '@saha-textile/contracts';
+import { searchTermNameKey, termWords } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -41,7 +42,27 @@ function setup(options: { audit?: boolean } = {}) {
 		listLive: vi.fn(async () => [...stored.values()].filter((term) => term.status === 'live')),
 		findById: vi.fn(async (id: string) => stored.get(id) ?? null),
 		findManyByIds: vi.fn(async (ids: readonly string[]) => ids.flatMap((id) => stored.get(id) ?? [])),
-		save: vi.fn(async (term: SearchTerm) => (stored.set(term.id, term), term)),
+		save: vi.fn(async (term: SearchTerm, onRevision: number | null) => {
+			const now = stored.get(term.id);
+			if (onRevision !== null && now?.revision !== onRevision) return { saved: false, reason: 'stale' };
+			const key = searchTermNameKey(term);
+			if ([...stored.values()].some((row) => row.id !== term.id && searchTermNameKey(row) === key))
+				return { saved: false, reason: 'name_taken' };
+			const next = { ...term, revision: (onRevision ?? 0) + 1 };
+			stored.set(term.id, next);
+			return { saved: true, term: next };
+		}),
+		setStatus: vi.fn(async (id: string, status: SearchTerm['status'], onRevision: number) => {
+			const now = stored.get(id);
+			if (now?.revision !== onRevision) return false;
+			stored.set(id, { ...now, status, revision: onRevision + 1 });
+			return true;
+		}),
+		listSharing: vi.fn(async (words: readonly string[], exceptId: string) =>
+			[...stored.values()].filter(
+				(row) => row.id !== exceptId && termWords(row).some((word) => words.includes(word)),
+			),
+		),
 		remove: vi.fn(async (id: string) => void stored.delete(id)),
 	};
 	const categories = { tree: vi.fn(async () => tree) };
@@ -109,6 +130,7 @@ const body = (over: Record<string, unknown> = {}) => ({
 	categoryIds: ['cat_red_white'],
 	productIds: [],
 	status: 'live' as const,
+	revision: 0,
 	...over,
 });
 
@@ -158,7 +180,7 @@ describe('search words', () => {
 	it('re-indexes the products a word used to tag as well as the new ones', async () => {
 		const { service, outbox } = setup();
 		const { id } = await service.save(null, body(), null);
-		await service.save(id, body({ categoryIds: [], productIds: ['prd_2'] }), null);
+		await service.save(id, body({ categoryIds: [], productIds: ['prd_2'], revision: 1 }), null);
 		expect(queued(outbox.request.mock.calls[1])).toEqual(['prd_1', 'prd_2']);
 	});
 
@@ -181,6 +203,39 @@ describe('search words', () => {
 		expect(stored.get(good.id)?.status).toBe('live');
 		expect(await service.setStatus([good.id], 'live', null)).toEqual({ updated: [], refused: [] });
 		expect((await service.setStatus([good.id], 'draft', null)).updated).toEqual([good.id]);
+	});
+
+	it('refuses a save made on an older version, and a second word of one name; nothing is lost (B-26)', async () => {
+		const { service, stored } = setup();
+		const { id } = await service.save(null, body(), null);
+		await service.save(id, body({ spellings: { en: ['pooja'] }, revision: 1 }), 'admin_1');
+		await expect(
+			service.save(id, body({ spellings: { en: ['poojo'] }, revision: 1 }), 'admin_2'),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'stale_revision' }] } });
+		expect(stored.get(id)?.spellings).toEqual({ en: ['pooja'] });
+		await expect(service.save(null, body({ name: { en: 'PUJA', bn: 'পুজা' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'search_word_name_taken', path: 'name', params: { name: 'PUJA' } }] },
+		});
+		expect(stored.size).toBe(1);
+	});
+
+	it('saves a spelling another word has too, and says which', async () => {
+		const { service } = setup();
+		await service.save(null, body(), null);
+		const other = await service.save(
+			null,
+			body({ name: { en: 'Durga', bn: 'দুর্গা' }, spellings: { en: ['Pujo', 'maa'] } }),
+			null,
+		);
+		expect(other.shared).toEqual([{ word: 'pujo', with: 'Puja' }]);
+	});
+
+	it('puts a bulk status on top of a save made at the same moment', async () => {
+		const { service, stored, terms } = setup();
+		const { id } = await service.save(null, body({ status: 'draft' }), null);
+		terms.findManyByIds.mockResolvedValueOnce([{ ...stored.get(id)!, revision: 0, spellings: {} }]);
+		expect((await service.setStatus([id], 'live', null)).updated).toEqual([id]);
+		expect(stored.get(id)).toMatchObject({ status: 'live', spellings: { en: ['pujo'] }, revision: 2 });
 	});
 
 	it('lists, shows a word with its products, and deletes it', async () => {

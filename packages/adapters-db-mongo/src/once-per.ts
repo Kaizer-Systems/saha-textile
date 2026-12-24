@@ -19,6 +19,7 @@ import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
 import { SUPPLIER_BILL_KEY, SUPPLIER_RETURN_NOTE_KEY } from './models/purchasing.model';
+import { SEARCH_TERM_NAME_KEY } from './models/search-dictionary.model';
 import { HAS_NUMBER, REGISTRATION_NUMBER_KEY } from './models/self-invoices.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
@@ -168,6 +169,12 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one message template per message and channel (templates brief question f, 23 Dec 2026)',
 		collection: COLLECTION_NAMES.NotificationTemplate,
 		key: MESSAGE_CHANNEL_KEY,
+	},
+	{
+		rule: 'one search word for each English name (B-26, 24 Dec 2026)',
+		collection: COLLECTION_NAMES.SearchTerm,
+		key: SEARCH_TERM_NAME_KEY.key,
+		partialFilterExpression: SEARCH_TERM_NAME_KEY.partialFilterExpression,
 	},
 	{
 		rule: 'one marketing consent record per customer (consent brief, 23 Dec 2026)',

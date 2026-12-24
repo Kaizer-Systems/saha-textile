@@ -20,6 +20,8 @@ export function injectSearchTermQuery(id: () => string | undefined) {
 	const service = inject(SearchTermService);
 	return injectQuery(() => ({
 		queryKey: ['search-term', id()],
+		// The form loads once: never from a copy kept since an earlier visit, whose save would be refused as old.
+		gcTime: 0,
 		enabled: !!id(),
 		queryFn: () => firstValueFrom(service.get(id() as string)),
 	}));

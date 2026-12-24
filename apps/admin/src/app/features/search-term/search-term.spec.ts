@@ -63,7 +63,7 @@ const translate = (key: string, params?: Record<string, unknown>) =>
 
 function render<T>(type: Type<T>, service: Partial<Record<keyof SearchTermService, unknown>>) {
 	const router = { navigateByUrl: vi.fn() };
-	const toasts = { showError: vi.fn(), showSuccess: vi.fn() };
+	const toasts = { showError: vi.fn(), showSuccess: vi.fn(), showWarning: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -89,6 +89,7 @@ const term = {
 	categoryIds: ['cat_1'],
 	productIds: ['prd_1'],
 	status: 'live' as const,
+	revision: 3,
 	updatedAt: '2026-11-08T10:00:00.000Z',
 };
 
@@ -164,7 +165,7 @@ describe('Search word form', () => {
 	});
 
 	it('loads a word in every language and saves one shared set of tags', () => {
-		const service = { save: vi.fn(() => of({ id: 'sterm_1' })) };
+		const service = { save: vi.fn(() => of({ id: 'sterm_1', shared: [] })) };
 		const { page, fixture, router, toasts } = render(FormSearchTerm, service);
 		fixture.componentRef.setInput('id', 'sterm_1');
 		vi.useFakeTimers();
@@ -195,6 +196,7 @@ describe('Search word form', () => {
 			categoryIds: ['cat_1', 'cat_2'],
 			productIds: ['prd_1'],
 			status: 'live',
+			revision: term.revision,
 		});
 		expect(toasts.showSuccess).toHaveBeenCalledWith('saved');
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/search-term');

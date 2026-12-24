@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	Logger,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	type AdminSearchTermDetail,
 	type AdminSearchTermListQuery,
@@ -9,6 +17,7 @@ import {
 	type GoLiveResult,
 	type Product,
 	SearchTerm,
+	type SearchTermSaveResult,
 	type SearchTermStatus,
 	type SearchTermWrite,
 	StorefrontSearchSettings,
@@ -16,6 +25,8 @@ import {
 import {
 	cleanSpellings,
 	searchTermGaps,
+	sharedWords,
+	termWords,
 	withDescendants,
 	type AuditLogRepository,
 	type CategoryRepository,
@@ -26,6 +37,7 @@ import {
 	type SiteSettingsRepository,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -43,6 +55,10 @@ import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { missingFilter } from '../languages/missing-filter';
 
 const PAGE = 200;
+/** The most shared words a save answers with; the notice names them. */
+const SHARED_SHOWN = 5;
+/** How often a bulk status change is tried again on a word someone else is saving at the same moment. */
+const STATUS_TRIES = 3;
 
 /** A Live save that would leave a gap: nothing is saved, and the gaps travel as field issues. */
 const gapRefusal = (gaps: GoLiveResult['gaps']): BadRequestException =>
@@ -111,7 +127,12 @@ export class SearchTermsService {
 		return { term, products: await this.productSummaries(term.productIds) };
 	}
 
-	async save(id: string | null, body: SearchTermWrite, actorUserId: string | null): Promise<{ id: string }> {
+	/**
+	 * Adds a word, or writes over the version the form was opened on. Someone else's newer save is never lost: the
+	 * older form is refused, and so is a second word of the same English name (a unique index). A name or spelling
+	 * another word has too is saved and answered with, since typing it then finds the products of both.
+	 */
+	async save(id: string | null, body: SearchTermWrite, actorUserId: string | null): Promise<SearchTermSaveResult> {
 		const existing = id ? await this.requireTerm(id) : null;
 		const name = cleanText(body.name);
 		if (!name['en']) throw new BadRequestException('A name in English is required');
@@ -128,13 +149,27 @@ export class SearchTermsService {
 			const gaps = searchTermGaps(term, this.languages.shop());
 			if (gaps.length) throw gapRefusal(gaps);
 		}
-		await this.terms.save(term);
+		const written = await this.terms.save(term, existing ? body.revision : null);
+		if (!written.saved)
+			throw new ConflictException(
+				written.reason === 'stale'
+					? codedRefusal('stale_revision', 'Someone else changed this search word first', 'revision')
+					: codedRefusal(
+							'search_word_name_taken',
+							`There is a search word "${term.name['en']}" already`,
+							'name',
+							{
+								name: term.name['en'] ?? '',
+							},
+						),
+			);
 		await this.record(actorUserId, 'catalog.search_term.save', term.id, {
 			name: term.name['en'],
 			status: term.status,
 		});
 		await this.refresh([existing, term]);
-		return { id: term.id };
+		const others = await this.terms.listSharing(termWords(term), term.id);
+		return { id: term.id, shared: sharedWords(term, others).slice(0, SHARED_SHOWN) };
 	}
 
 	/** The list's bulk switch. Each word that cannot go live comes back with its gaps; the rest change. */
@@ -146,16 +181,23 @@ export class SearchTermsService {
 		const found = await this.terms.findManyByIds(ids);
 		const updated: SearchTerm[] = [];
 		const refused: Array<{ id: string; gaps: GoLiveResult['gaps'] }> = [];
-		for (const term of found) {
-			if (term.status === status) continue;
-			const gaps = status === 'live' ? searchTermGaps(term, this.languages.shop()) : [];
-			if (gaps.length) {
-				refused.push({ id: term.id, gaps });
-				continue;
+		for (const row of found) {
+			let term: SearchTerm | null = row;
+			// Only the status is written, and only on the version just read: a save of the word at the same moment keeps
+			// its names, spellings and tags, and is read again here before the status goes on top of it.
+			for (let tries = 0; term && term.status !== status && tries < STATUS_TRIES; tries += 1) {
+				const gaps = status === 'live' ? searchTermGaps(term, this.languages.shop()) : [];
+				if (gaps.length) {
+					refused.push({ id: term.id, gaps });
+					break;
+				}
+				if (await this.terms.setStatus(term.id, status, term.revision)) {
+					await this.record(actorUserId, 'catalog.search_term.status', term.id, { status });
+					updated.push(term);
+					break;
+				}
+				term = await this.terms.findById(term.id);
 			}
-			await this.terms.save({ ...term, status });
-			await this.record(actorUserId, 'catalog.search_term.status', term.id, { status });
-			updated.push(term);
 		}
 		if (updated.length) await this.refresh(updated);
 		return { updated: updated.map((term) => term.id), refused };

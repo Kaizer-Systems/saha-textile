@@ -70,7 +70,7 @@ describe('the search word list edges', () => {
 
 describe('the search word form edges', () => {
 	it('starts with no categories or products, and saves a draft with none picked', () => {
-		const save = vi.fn(() => of({}));
+		const save = vi.fn(() => of({ shared: [] }));
 		const { page } = render(FormSearchTerm, { save });
 		expect(page.categories()).toEqual([]);
 		expect(page.productOptions()).toEqual([]);

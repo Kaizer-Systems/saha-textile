@@ -233,7 +233,7 @@ describe('Fleet’s events (D2.1) and release flags', () => {
 		expect(markAt([10], 10)).toBeNull();
 	});
 
-	it('names a server’s releases (live at their first start) and its backups', () => {
+	it('names a server’s releases (live at their first start), its backups and a restart not all came back from', () => {
 		const release = '20261202-091200-4b1c9e2a';
 		const a = frame([
 			box('api-1', { release, startedAt: iso(5000) }),
@@ -247,14 +247,21 @@ describe('Fleet’s events (D2.1) and release flags', () => {
 		const c = frame([box('redis', { release, startedAt: iso(20_000) })], {
 			server: 'db-2',
 			backup: { lastAt: null, failedAt: iso(30_000), reason: null },
+			boot: { failedAt: iso(20_000), reason: 'These parts did not come back: Redis.' },
 		});
 		expect(releaseOf(a)).toBe(release);
 		expect(releaseOf(frame([box('edge')]))).toBeNull();
 		// A deploy's release went live at its folder's own time (UTC), not when its containers last started.
-		expect(agentEvents([a, b, c]).map((e) => [e.at, e.tone, e.text])).toEqual([
+		const d = frame([box('edge', { release: null })], {
+			server: 'web-9',
+			boot: { failedAt: iso(10_000), reason: null },
+		});
+		expect(agentEvents([a, b, c, d]).map((e) => [e.at, e.tone, e.text])).toEqual([
 			[iso(3_600_000), 'g', 'backup done'],
 			[iso(60_000), 'r', 'backup failed · disk full'],
 			[iso(30_000), 'r', 'backup failed'],
+			[iso(20_000), 'r', 'These parts did not come back: Redis.'],
+			[iso(10_000), 'r', 'not every part came back after a restart'],
 			['2026-12-02T09:12:00.000Z', 'v', `release ${release} live`],
 		]);
 		// A folder of another name: when the first of its containers started; with no start read, no event.

@@ -100,6 +100,16 @@ export const agentBackupSchema = z.object({
 export type AgentBackup = z.infer<typeof agentBackupSchema>;
 
 /**
+ * Parts that did not come back after the server started, from /opt/saha-textile/status/last-boot-failed (bin/boot.sh):
+ * when that was found, and which parts, in one line. The server removes the file once every part is back. Time in UTC.
+ */
+export const agentBootSchema = z.object({
+	failedAt: z.string().max(40),
+	reason: z.string().max(240).nullable(),
+});
+export type AgentBoot = z.infer<typeof agentBootSchema>;
+
+/**
  * The server's clock as chrony keeps it (first-boot part F-TIME writes status/clock.json every minute): its offset from
  * true time in milliseconds, signed as `chronyc -c tracking` gives its System time (positive when the clock is slow,
  * negative when it is fast), its stratum and leap status, and when it was read. Nulls when chrony did not answer.
@@ -240,6 +250,8 @@ export const agentFrameSchema = z.object({
 	volumes: z.array(agentVolumeSchema).max(64).optional(),
 	/** The nightly backup's state, where the server keeps one (a server running MongoDB or Redis); none elsewhere. */
 	backup: agentBackupSchema.optional(),
+	/** Parts that did not come back after the server's last start; none when all did, and from older agents. */
+	boot: agentBootSchema.optional(),
 	/** The server's clock, from status/clock.json (F-TIME); none before the server writes it, and from older agents. */
 	clock: agentClockSchema.optional(),
 	/**

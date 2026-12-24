@@ -155,6 +155,7 @@ const KNOWN = new Set([
 	'expense_bill_no_gstin',
 	'expense_bill_composition_no_credit',
 	'expense_bill_reverse_charge_ask',
+	'expense_bill_reverse_charge_mixed',
 	'expense_bill_reverse_charge_two_rules',
 	'expense_bill_reverse_charge_rule_unknown',
 	'expense_bill_self_invoice_filed',

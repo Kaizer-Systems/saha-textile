@@ -131,9 +131,13 @@ export class GstLapsedCreditService {
 						]
 					: [];
 			}),
-			// An expense bill's claimable tax only: its blocked part was never credit (brief 25 EB2).
+			// An expense bill's claimable tax only: its blocked part was never credit (brief 25 EB2). Reverse-charge tax is
+			// claimed through its self-invoice, never through 2B, so no 2B can lose it (NB-09).
 			...expenseBills.flatMap((b) =>
-				places.here.has(b.locationId) && b.supplierGstin && b.igstINR + b.cgstINR + b.sgstINR > 0
+				places.here.has(b.locationId) &&
+				b.supplierGstin &&
+				!b.reverseCharge &&
+				b.igstINR + b.cgstINR + b.sgstINR > 0
 					? [
 							bill(
 								{

@@ -55,9 +55,9 @@ export const ExpenseBillLine = z
 			.nullable()
 			.optional(),
 		/**
-		 * Audit A-03: on a bill from a supplier in India with no GSTIN, what the person said of a line the reverse-charge
-		 * list may cover: the rule it falls under (`ruleKey`; we then pay the GST, and posting makes the self-invoice), or
-		 * that it falls under none, and why. Absent: not asked, or not answered yet.
+		 * Audit A-03, NB-09: on a bill from a supplier in India, what the person said of a line with no GST charged on it
+		 * that the reverse-charge list may cover: the rule it falls under (`ruleKey`; we then pay the GST, and posting
+		 * makes the self-invoice), or that it falls under none, and why. Absent: not asked, or not answered yet.
 		 */
 		reverseCharge: z
 			.object({ ruleKey: z.string().min(1).max(80).nullable(), reason: z.string().trim().max(200).default('') })
@@ -240,6 +240,8 @@ export const ReverseChargeRules = z.object({
 			ratePercent: z.number(),
 			/** The expense ledgers such a service is booked to: a line with no SAC is asked about by its ledger. */
 			ledgerIds: z.array(Id),
+			/** Also for a supplier registered for GST; false: only for one with no GSTIN. */
+			anySupplier: z.boolean().default(false),
 		}),
 	),
 });

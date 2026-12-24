@@ -1,4 +1,4 @@
-import type { GstTaxpayerKind, TaxRuleEntry } from '@saha-textile/contracts';
+import type { GstTaxpayerKind, RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
 
 /**
  * RS-RCM read for one buyer (audit A-03): whether an entry of the reverse-charge list makes a registered buyer of a kind
@@ -11,4 +11,47 @@ export function reverseChargeFallsOn(
 	buyer: GstTaxpayerKind | null,
 ): boolean {
 	return buyer !== null && !entry.reverseCharge?.exceptBuyers.includes(buyer);
+}
+
+/**
+ * An entry of the reverse-charge list as a form offers it and a self-invoice keeps it, with the set and version it came
+ * from; null for one with no expense ledger to post to.
+ */
+export function rcmChoiceOf(entry: TaxRuleEntry, set: { code: string; version: number }): RcmChoice | null {
+	if (!entry.expenseRole) return null;
+	const { supplier, registeredPaper } = entry.reverseCharge ?? {};
+	return {
+		templateCode: set.code,
+		templateVersion: set.version,
+		key: entry.key,
+		name: entry.name,
+		code: entry.code,
+		ratePercent: entry.ratePercent,
+		expenseRole: entry.expenseRole,
+		source: entry.source,
+		...(supplier ? { supplier } : {}),
+		...(registeredPaper ? { registeredPaper } : {}),
+	};
+}
+
+/**
+ * NB-09: whether a rule covers a supply from this supplier. One registered for GST (`gstin`) charges the tax on its own
+ * bill, except for the services the list puts on the buyer whoever supplies them (a goods transport agency, an
+ * advocate). A rule that does not say whose supplies it is for is not read as covering a registered one.
+ */
+export function reverseChargeCovers(rule: Pick<RcmChoice, 'supplier'>, gstin: string | null | undefined): boolean {
+	return !gstin || rule.supplier === 'any';
+}
+
+/** D6.4: whether the supplier's own bill stands in for our self-invoice: only a registered supplier's, by the rule. */
+export function supplierBillStandsIn(
+	rule: Pick<RcmChoice, 'registeredPaper'>,
+	gstin: string | null | undefined,
+): boolean {
+	return !!gstin && rule.registeredPaper === 'supplier_bill';
+}
+
+/** What a self-invoice is called: its own number, or the supplier's bill that stands in for one; null while a draft. */
+export function selfInvoiceName(invoice: Pick<SelfInvoice, 'number' | 'supplierBillNumber'>): string | null {
+	return invoice.number ?? invoice.supplierBillNumber ?? null;
 }

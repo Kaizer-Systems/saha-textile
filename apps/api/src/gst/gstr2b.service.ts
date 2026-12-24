@@ -137,7 +137,9 @@ export class Gstr2bService {
 	 * Our bills that may show in a 2B up to the month: posted with credit, from a supplier with a GSTIN, dated by the
 	 * month's end, as far back as credit may still be claimed. Each counts at the GSTIN of its location (audit V-02): a
 	 * purchase at the location it was received at (audit 2 A-04), an expense bill (brief 25 EB2) at the one it is billed
-	 * to, with its claimable tax only, so accepting one never claims the blocked part. A branch invoice another GSTIN of
+	 * to, with its claimable tax only, so accepting one never claims the blocked part. A bill under reverse charge is
+	 * looked for too, marked, with all the tax we pay on it: its line then finds it and claims nothing (NB-09; left out,
+	 * the line would ask for a bill we have). A branch invoice another GSTIN of
 	 * the company sent here counts once its goods arrived, with the tax on what arrived, as the receipt booked it (audit
 	 * V-16). Which of them a month may still claim, and which earlier months did, core `match2b` works out.
 	 */
@@ -157,18 +159,23 @@ export class Gstr2bService {
 					!!b.supplierGstin &&
 					b.cgstINR + b.sgstINR + b.igstINR + b.blockedTaxINR > 0,
 			)
-			.map((b) => ({
-				entryId: b.id,
-				entryNumber: b.number ?? '',
-				supplierGstin: (b.supplierGstin as string).toUpperCase(),
-				supplierName: b.supplierName,
-				billNumber: b.billNumber,
-				billDate: b.billDate,
-				taxable: paise(b.taxableINR),
-				igst: paise(b.igstINR),
-				cgst: paise(b.cgstINR),
-				sgst: paise(b.sgstINR),
-			}));
+			.map((b) => {
+				const blocked = b.reverseCharge ? paise(b.blockedTaxINR) : 0;
+				const half = b.interState ? 0 : Math.floor(blocked / 2);
+				return {
+					entryId: b.id,
+					entryNumber: b.number ?? '',
+					supplierGstin: (b.supplierGstin as string).toUpperCase(),
+					supplierName: b.supplierName,
+					billNumber: b.billNumber,
+					billDate: b.billDate,
+					taxable: paise(b.taxableINR),
+					igst: paise(b.igstINR) + (b.interState ? blocked : 0),
+					cgst: paise(b.cgstINR) + (b.interState ? 0 : blocked - half),
+					sgst: paise(b.sgstINR) + half,
+					...(b.reverseCharge ? { reverseCharge: true } : {}),
+				};
+			});
 		const purchases: BooksBill[] = entries
 			.filter((e) => places.here.has(e.locationId ?? stock ?? '') && e.itcClaimable && !!e.supplierGstin)
 			.map((e) => ({

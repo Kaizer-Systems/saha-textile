@@ -6,7 +6,7 @@
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
-				{{ v.number ?? ('si_supply_title' | transloco) }}
+				{{ v.number ?? v.supplierBillNumber ?? ('si_supply_title' | transloco) }}
 				<div
 					class="d-inline-block ms-2"
 					[class.status-pending]="v.status === 'draft'"
@@ -22,6 +22,7 @@
 			</small>
 		</div>
 		<div class="d-flex flex-wrap gap-2">
+			@if (!v.supplierBillNumber) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -32,7 +33,7 @@
 				<i class="ri-printer-line"></i>
 				{{ 'inv_print' | transloco }}
 			</button>
-			@if (canCancel()) {
+			} @if (canCancel()) {
 			<button
 				type="button"
 				class="btn btn-outline text-danger"
@@ -191,7 +192,7 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'ret_number' | transloco }}</b>
-								<span class="d-block">{{ v.number ?? '—' }}</span>
+								<span class="d-block">{{ v.number ?? v.supplierBillNumber ?? '—' }}</span>
 							</div>
 						</li>
 						<li class="d-flex border-bottom gap-2 py-2">

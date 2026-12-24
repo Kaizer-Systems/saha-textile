@@ -207,6 +207,7 @@ const CASH_CODES = new Set([
 	'petty_claim_needs_our_gstin_on_bill',
 	'petty_claim_needs_reason',
 	'petty_gst_needs_our_gstin',
+	'petty_reverse_charge_needs_bill',
 	'police_report_required',
 	'recount_doesnt_match',
 	'recount_required',

@@ -6,10 +6,11 @@ import { RoleKey, VoucherAttachment } from './ledger';
 import { CashOverLimit, CashOverLimitPick, IsoDate, PaymentMode, TdsOnPayment } from './purchasing';
 
 /**
- * Reverse charge (accounts brief D, Rules 47A and 52): something bought from a supplier without a GSTIN on which we pay
- * the GST ourselves. A self-invoice is made within 30 days of receiving it, and each payment to the supplier gets a
- * payment voucher. The "What" list is the reverse-charge rule set (template RS-RCM), filtered by the kind of company
- * and the day the supply was received; a self-invoice keeps a copy of the rule it was made with.
+ * Reverse charge (accounts brief D, Rules 47A and 52): something we bought on which we pay the GST ourselves: from a
+ * supplier without a GSTIN, or a service the list puts on the buyer whoever supplies it. A self-invoice is made within
+ * the days in force after receiving it, and each payment to the supplier gets a payment voucher. The "What" list is the
+ * reverse-charge rule set (template RS-RCM), filtered by the kind of company and the day the supply was received; a
+ * self-invoice keeps a copy of the rule it was made with.
  */
 
 export const SelfInvoiceStatus = z.enum(['draft', 'issued', 'cancelled']);
@@ -28,6 +29,10 @@ export const RcmChoice = z.object({
 	/** The role of the expense ledger it posts to. */
 	expenseRole: RoleKey,
 	source: z.string(),
+	/** Whose supplies the rule is for; absent: only a supplier with no GST registration. */
+	supplier: z.enum(['unregistered', 'any']).optional(),
+	/** D6.4: the paper a registered supplier's supply takes; absent: a self-invoice, as every other. */
+	registeredPaper: z.enum(['self_invoice', 'supplier_bill']).optional(),
 });
 export type RcmChoice = z.infer<typeof RcmChoice>;
 
@@ -35,11 +40,19 @@ export const SelfInvoice = z.object({
 	id: Id,
 	/** SI/26-27/000002 once issued. */
 	number: z.string().nullable(),
+	/**
+	 * D6.4, when the list says a registered supplier's own bill stands in for a self-invoice: that bill's number. The
+	 * record then only carries the tax to the GST returns: it takes no number in our series, is never late and is not
+	 * printed.
+	 */
+	supplierBillNumber: z.string().optional(),
 	status: SelfInvoiceStatus,
 	supplierId: Id,
 	supplierName: z.string(),
 	supplierAddress: z.string(),
 	supplierStateCode: z.string(),
+	/** The supplier's GSTIN on the day it was made, kept as issued on purpose; absent: not registered for GST. */
+	supplierGstin: z.string().nullish(),
 	rule: RcmChoice,
 	/** The month the supply is for (YYYY-MM). */
 	forMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
@@ -123,9 +136,12 @@ export type SelfInvoiceWrite = z.infer<typeof SelfInvoiceWrite>;
 export const SelfInvoiceFormQuery = z.object({ receivedOn: IsoDate, locationId: Id.optional() });
 export type SelfInvoiceFormQuery = z.infer<typeof SelfInvoiceFormQuery>;
 
-/** What the D2 form offers: suppliers without a GSTIN, and the reverse-charge list for the day received. */
+/** What the D2 form offers: the suppliers, and the reverse-charge list for the day received. */
 export const SelfInvoiceForm = z.object({
-	suppliers: z.array(z.object({ id: Id, name: z.string(), stateCode: z.string() })),
+	/** `registered`: it has a GSTIN, so only the rules for any supplier are for it. */
+	suppliers: z.array(
+		z.object({ id: Id, name: z.string(), stateCode: z.string(), registered: z.boolean().optional() }),
+	),
 	choices: z.array(RcmChoice),
 	/** Our State, for the place of supply. */
 	placeOfSupply: z.string(),

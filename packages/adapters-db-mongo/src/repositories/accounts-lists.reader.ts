@@ -244,7 +244,8 @@ const SOURCES: readonly Source[] = [
 		match: (from, to) => between('date', from, to),
 		chips: {
 			all: {},
-			reverse_charge: { 'against.kind': 'selfInvoice' },
+			// Paid against a self-invoice, or against an expense bill on which we pay the GST.
+			reverse_charge: { reverseChargeTaxINR: { $ne: null } },
 			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill'] } },
 			cancelled: { status: 'cancelled' },
 		},
@@ -436,7 +437,8 @@ const SOURCES: readonly Source[] = [
 		date: { $ifNull: ['$date', '$receivedOn'] },
 		row: (doc) => ({
 			...blank,
-			number: text(doc['number']),
+			// Where the supplier's own bill stands in for a self-invoice, its number.
+			number: text(doc['number']) ?? text(doc['supplierBillNumber']),
 			date: String(doc['date'] ?? doc['receivedOn']),
 			party: text(doc['supplierName']),
 			against: text(field(doc, 'rule.name')),

@@ -23,11 +23,15 @@ export const PAYMENT_MODE_WORDS: Record<PaymentMode, string> = {
 
 const state = (code: string) => `${gstStateName(code) ?? code} (${code})`;
 
-/** D2 print (Rule 47A): the supply on which we pay the tax ourselves, from the unregistered supplier. */
+/**
+ * D2 print (Rule 47A): the supply on which we pay the tax ourselves: from a supplier with no GST registration, or a
+ * service the list puts on the buyer whoever supplies it, whose supplier's GSTIN then prints (NB-09).
+ */
 export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; lines: string[] }): DocumentData {
 	const taxLabel = invoice.interState ? 'IGST' : 'CGST + SGST';
 	const number = invoice.number ?? 'Draft';
 	const date = longDate(invoice.date ?? invoice.receivedOn);
+	const gstin = invoice.supplierGstin ?? null;
 	return {
 		doc: 'selfInvoice',
 		title: 'Self-invoice',
@@ -38,13 +42,13 @@ export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; li
 			selfInvoiceNo: number,
 			date,
 			placeOfSupply: state(invoice.placeOfSupply),
-			rcmNote: 'Tax payable on reverse charge: Yes. Bought from an unregistered supplier.',
+			rcmNote: `Tax payable on reverse charge: Yes. ${gstin ? 'The buyer pays the tax on this service whoever supplies it.' : 'Bought from an unregistered supplier.'}`,
 			amountInWords: rupeesInWords(invoice.totalINR),
 		},
 		parties: {
 			supplier: {
-				heading: 'Supplier (unregistered)',
-				lines: [invoice.supplierName, invoice.supplierAddress].filter(Boolean),
+				heading: gstin ? 'Supplier' : 'Supplier (unregistered)',
+				lines: [invoice.supplierName, invoice.supplierAddress, gstin ? `GSTIN ${gstin}` : ''].filter(Boolean),
 			},
 		},
 		taxHeading: taxLabel,

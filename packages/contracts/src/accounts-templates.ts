@@ -269,11 +269,14 @@ export const TaxRuleEntry = z.object({
 	/**
 	 * RS-RCM (audit A-03): whose supplies the entry is for (`unregistered`: only a supplier with no GST registration;
 	 * `any`: whoever supplies it) and the kinds of registered buyer it leaves out. Absent on an older entry: not said.
+	 * `registeredPaper` (CA round 2, D6.4): the paper a supply from a supplier registered for GST takes: a self-invoice
+	 * of ours (also when absent), or the supplier's own bill alone. The tax is ours to pay either way.
 	 */
 	reverseCharge: z
 		.object({
 			supplier: z.enum(['unregistered', 'any']),
 			exceptBuyers: z.array(GstTaxpayerKind).max(4).default([]),
+			registeredPaper: z.enum(['self_invoice', 'supplier_bill']).optional(),
 		})
 		.optional(),
 });

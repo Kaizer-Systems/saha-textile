@@ -1,6 +1,7 @@
 import type { RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { addDays, daysBetween } from '../purchasing/fiscal-year';
+import { reverseChargeCovers, supplierBillStandsIn } from '../templates/reverse-charge-rules';
 import { entryInForce } from '../templates/rule-lookup';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
@@ -44,9 +45,10 @@ export function selfInvoiceTax(
 }
 
 /**
- * Why a reverse-charge supply can't be saved or issued: the supplier has a GSTIN (it charges the tax itself), the "What"
- * isn't on the list for that day and kind of company, or it was received in the future. Issuing late is allowed and
- * flagged, never refused.
+ * Why a reverse-charge supply can't be saved or issued: the supplier has a GSTIN and charges the tax on its own bill, for
+ * the "What" is not one the list puts on the buyer whoever supplies it (or its own bill stands in for a self-invoice);
+ * the "What" isn't on the list for that day and kind of company; or it was received in the future. Issuing late is
+ * allowed and flagged, never refused.
  */
 export function selfInvoiceProblems(input: {
 	supplierGstin: string | null;
@@ -55,7 +57,9 @@ export function selfInvoiceProblems(input: {
 	today: string;
 }): string[] {
 	const problems: string[] = [];
-	if (input.supplierGstin) problems.push('supplier_has_gstin');
+	const { supplierGstin: gstin, choice } = input;
+	if (gstin && (!choice || !reverseChargeCovers(choice, gstin) || supplierBillStandsIn(choice, gstin)))
+		problems.push('supplier_has_gstin');
 	if (!input.choice) problems.push('not_on_reverse_charge_list');
 	if (input.receivedOn > input.today) problems.push('received_in_future');
 	return problems;

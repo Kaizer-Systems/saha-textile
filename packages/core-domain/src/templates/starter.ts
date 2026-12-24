@@ -209,6 +209,28 @@ const RCM_ENTRIES_V2: TaxRuleEntry[] = RCM_ENTRIES.flatMap((entry): TaxRuleEntry
 	return [covers('any', entry.key === 'security_services' ? ['composition'] : [])];
 });
 
+/** The day renting a house or flat to a registered buyer came under reverse charge (Notification 05/2022-CT(Rate)). */
+const HOUSE_RENT_FROM = '2022-07-18';
+
+/**
+ * RS-RCM v3 (audit NB-09; CA round 4, Z1.7 and Z1.9): adds the rent of a house or flat taken for the business, whoever
+ * the landlord is; and says which paper a registered supplier's supply takes (round 2, D6.4): a self-invoice, like every
+ * other. If the CA answers that the supplier's own bill is enough, a later version says `supplier_bill`, and nothing
+ * else changes. Which services are here, from whom and at what rate waits for the CA.
+ */
+const RCM_ENTRIES_V3: TaxRuleEntry[] = [
+	...RCM_ENTRIES_V2,
+	{
+		...rcmEntry('house_rent', 'Rent of a house or flat for the business', '997211', 18, 'rent', HOUSE_RENT_FROM),
+		source: `${RCM_SOURCE}; added by Notification 05/2022-Central Tax (Rate)`,
+		reverseCharge: { supplier: 'any' as const, exceptBuyers: [] },
+	},
+].map((entry) =>
+	entry.reverseCharge?.supplier === 'any'
+		? { ...entry, reverseCharge: { ...entry.reverseCharge, registeredPaper: 'self_invoice' as const } }
+		: entry,
+);
+
 /**
  * The starter templates (accounts templates T2, D4): the starting chart of every kind of business, split into what all
  * kinds share (CH-COMMON) and what is each kind's own, and the reverse-charge list (RS-RCM). Every version is marked for
@@ -526,6 +548,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				2,
 				{ kind: 'taxRules', list: 'reverseCharge', entries: RCM_ENTRIES_V2 },
 				'Says whose supplies each entry is for and which registered buyers it leaves out (composition); no service, rate or first day changes. To be confirmed by the CA.',
+				'2026-12-24',
+			),
+			version(
+				3,
+				{ kind: 'taxRules', list: 'reverseCharge', entries: RCM_ENTRIES_V3 },
+				'Adds the rent of a house or flat for the business, and says a registered supplier’s supply takes a self-invoice too. Waits for the CA: which services, from whom, at what rate (round 4, Z1.7 and Z1.9) and which papers (round 2, D6.4).',
 				'2026-12-24',
 			),
 		]),

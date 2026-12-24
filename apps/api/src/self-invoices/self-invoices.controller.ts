@@ -1,4 +1,18 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
+import {
+	Body,
+	ConflictException,
+	Controller,
+	Delete,
+	Get,
+	Header,
+	HttpCode,
+	Inject,
+	Param,
+	Post,
+	Put,
+	Query,
+	Res,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	DocumentAttachmentsWrite,
@@ -19,6 +33,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
@@ -197,6 +212,8 @@ export class SelfInvoicesController {
 	@ApiOperation({ operationId: 'selfInvoicePdf', summary: 'A self-invoice as a PDF' })
 	async pdf(@Param('id') id: string, @Res() reply: FastifyReply, @Principal() principal?: AuthenticatedPrincipal) {
 		const invoice = await this.selfInvoices.get(id);
+		// D6.4: where the supplier's own bill is the paper, there is no self-invoice to print.
+		if (invoice.supplierBillNumber) throw new ConflictException(accountsRefusal('self_invoice_on_supplier_bill'));
 		// Locations brief §9b: the location the bill is booked at, and its GST registration.
 		const seller = await this.formats.sellerOf({
 			doc: 'selfInvoice',

@@ -219,29 +219,39 @@ export function reverseChargeUnanswered(
 ): ExpenseBillLine | null {
 	return (
 		lines.find(
-			(line) => !line.reverseCharge && line.taxableINR > 0 && reverseChargeRulesFor(line, rules).length > 0,
+			(line) =>
+				!line.reverseCharge &&
+				// The supplier charged GST on it: forward charge.
+				!line.gstRatePct &&
+				line.taxableINR > 0 &&
+				reverseChargeRulesFor(line, rules).length > 0,
 		) ?? null
 	);
 }
 
 /**
- * The lines of a bill from a supplier with no GSTIN, each at the rate of the rule it falls under and every other at
- * nothing (such a supplier charges no GST), with that rule. One bill falls under one rule, because one self-invoice
- * names one; a coded refusal when it names two, or one that is not on the list that day.
+ * The lines of a bill, each at the rate of the reverse-charge rule it falls under and every other as billed, with that
+ * rule. One bill falls under one rule, because one self-invoice names one; a coded refusal when it names two, or one
+ * that is not on the list that day. A supplier with no GSTIN charges no GST on its other lines; one registered for GST
+ * may, but not on the same bill, because the bill then owes tax to the supplier and to the Government at once.
  */
 export function underReverseCharge<T extends ReverseChargeRule>(
 	lines: readonly ExpenseBillLine[],
 	rules: readonly T[],
+	registered = false,
 ):
 	| { lines: ExpenseBillLine[]; rule: T | null }
 	| 'use_self_invoice'
+	| 'expense_bill_reverse_charge_mixed'
 	| 'expense_bill_reverse_charge_two_rules'
 	| 'expense_bill_reverse_charge_rule_unknown' {
 	const keys = [...new Set(lines.flatMap((line) => line.reverseCharge?.ruleKey ?? []))];
 	if (keys.length > 1) return 'expense_bill_reverse_charge_two_rules';
 	const rule = keys.length ? rules.find((each) => each.key === keys[0]) : null;
 	if (rule === undefined) return 'expense_bill_reverse_charge_rule_unknown';
-	if (lines.some((line) => !line.reverseCharge?.ruleKey && line.gstRatePct > 0)) return 'use_self_invoice';
+	const charged = lines.some((line) => !line.reverseCharge?.ruleKey && line.gstRatePct > 0);
+	if (charged && !registered) return 'use_self_invoice';
+	if (charged && rule) return 'expense_bill_reverse_charge_mixed';
 	return {
 		rule,
 		lines: lines.map((line) =>
@@ -313,6 +323,30 @@ export function advanceHeld(
 	const paid = advances.filter((a) => a.status !== 'cancelled').reduce((sum, a) => sum + paise(a.amountINR), 0);
 	const used = setOffs.reduce((sum, s) => sum + paise(s.amountINR), 0);
 	return Math.max(0, paid - used) / 100;
+}
+
+/**
+ * The days a bill was paid on through money given to its supplier ahead: advances are used oldest first, across all the
+ * supplier's bills in the order they were set off, so these are the days of the advances this bill's set-offs drew on.
+ */
+export function advanceDaysOf(
+	billId: string,
+	advances: readonly { date: string; amountINR: number }[],
+	setOffs: readonly { billId: string; date: string; amountINR: number }[],
+): string[] {
+	const byDay = (a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date);
+	const left = [...advances].sort(byDay).map((advance) => ({ day: advance.date, paise: paise(advance.amountINR) }));
+	const days = new Set<string>();
+	for (const use of [...setOffs].sort(byDay)) {
+		let need = paise(use.amountINR);
+		for (const advance of left) {
+			const taken = Math.min(need, advance.paise);
+			advance.paise -= taken;
+			need -= taken;
+			if (taken && use.billId === billId) days.add(advance.day);
+		}
+	}
+	return [...days];
 }
 
 /** H4: what is still owed on a bill: its total less what was paid (set-offs included) and what credit notes took off. */

@@ -131,6 +131,7 @@ export class SelfInvoicesGateway {
 
 const KNOWN = new Set([
 	'supplier_has_gstin',
+	'self_invoice_on_supplier_bill',
 	'not_on_reverse_charge_list',
 	'received_in_future',
 	'overpayment',

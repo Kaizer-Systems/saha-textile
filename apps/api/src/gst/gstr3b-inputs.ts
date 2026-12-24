@@ -253,7 +253,8 @@ export class Gstr3bInputs {
 	 * Rule 37 over bills whose unpaid limit (RS-GST `itc_unpaid_days`, by the bill's date) has ended by the month's last
 	 * day: purchase entries and expense bills (brief 25 EB2) at the GSTIN's locations, on their claimable tax. A bill is paid by what reached the supplier and the TDS
 	 * deducted from it (audit V-03, CA round 4 J1.1 (a): the TDS is paid to the Government on the supplier's behalf),
-	 * by an advance set against it, and lowered by the supplier's credit notes and our debit notes.
+	 * by an advance set against it, and lowered by the supplier's credit notes and our debit notes. A bill under reverse
+	 * charge is left out: its tax is paid to the Government by us, not owed to the supplier (second proviso to s.16(2)).
 	 */
 	private async rule37(month: string, last: string, bills: GstBills, law: readonly TaxRuleEntry[]) {
 		const dueBy = (billDate: string) => {
@@ -265,7 +266,8 @@ export class Gstr3bInputs {
 			return dueOn ? [{ e, dueOn }] : [];
 		});
 		const expense = bills.expense.flatMap((b) => {
-			const dueOn = b.supplierGstin && b.cgstINR + b.sgstINR + b.igstINR > 0 ? dueBy(b.billDate) : null;
+			const credit = b.supplierGstin && !b.reverseCharge ? b.cgstINR + b.sgstINR + b.igstINR : 0;
+			const dueOn = credit > 0 ? dueBy(b.billDate) : null;
 			return dueOn ? [{ b, dueOn }] : [];
 		});
 		const expenseBills: Rule37Bill[] = await Promise.all(
@@ -313,7 +315,7 @@ interface GstBills {
 /**
  * Audit V-04, table 5: the month's bills' lines with no GST, from the month's first day: a composition supplier's
  * purchase whole, purchase and expense lines at 0% (exempt, nil rated, or outside GST by their code, RS-GST
- * `non_gst_goods` on the bill's date). A bill from abroad is reverse charge, in 3.1(d), not here.
+ * `non_gst_goods` on the bill's date). A bill under reverse charge (from abroad, or on the list) is in 3.1(d), not here.
  */
 function inwardLines(bills: GstBills, places: GstPlaces, first: string, law: readonly TaxRuleEntry[]): InwardLine[] {
 	const stateOf = new Map(places.all.map((l) => [l.id, l.stateCode]));

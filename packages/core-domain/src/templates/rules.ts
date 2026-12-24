@@ -337,6 +337,7 @@ export function ruleSetChanges(before: TaxRuleSetContent | null, after: TaxRuleS
 			entry.tds ?? null,
 			entry.field ?? null,
 			entry.hsnRate ?? null,
+			entry.reverseCharge ?? null,
 		]);
 	const left = [...(before?.entries ?? [])];
 	const pairs: [TaxRuleEntry, TaxRuleEntry][] = [];

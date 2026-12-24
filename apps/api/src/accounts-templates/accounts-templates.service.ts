@@ -49,6 +49,7 @@ import {
 	installedByOf,
 	kindEffects,
 	precedingFinancialYear,
+	rcmChoiceOf,
 	ruleImpact,
 	ruleRef,
 	tdsSectionsFor,
@@ -530,21 +531,8 @@ export class AccountsTemplatesService {
 		const set = await this.installedRuleSet('RS-RCM');
 		if (!set) return [];
 		const kind = await this.kind();
-		return entriesOn(set.entries, kind, day).flatMap((entry) =>
-			entry.expenseRole
-				? [
-						{
-							templateCode: set.code,
-							templateVersion: set.version,
-							key: entry.key,
-							name: entry.name,
-							code: entry.code,
-							ratePercent: entry.ratePercent,
-							expenseRole: entry.expenseRole,
-							source: entry.source,
-						},
-					]
-				: [],
+		return entriesOn(set.entries, kind, day).flatMap(
+			(entry) => rcmChoiceOf(entry, { code: set.code, version: set.version }) ?? [],
 		);
 	}
 

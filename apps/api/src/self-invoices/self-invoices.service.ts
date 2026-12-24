@@ -22,6 +22,7 @@ import {
 	type SelfInvoiceWrite,
 	type SupplierPaymentWrite,
 	filingMonths,
+	type ExpenseBill,
 } from '@saha-textile/contracts';
 import {
 	advanceHeld,
@@ -30,7 +31,6 @@ import {
 	type ExpenseBillRepository,
 	type GstReturnRepository,
 	GST_LAW_SET,
-	GST_RETURNS_SET,
 	entryTestedOn,
 	istDay,
 	ledgerClass,
@@ -40,7 +40,9 @@ import {
 	paymentVoucherCancelProblems,
 	type PeriodLockRepository,
 	periodStateOf,
-	reverseChargeTaxDay,
+	reverseChargeCovers,
+	selfInvoiceName,
+	supplierBillStandsIn,
 	roundMoney,
 	selfInvoiceCancelProblems,
 	selfInvoiceDeadline,
@@ -80,6 +82,7 @@ import { TdsService } from '../ledger/tds.service';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseEntriesService } from '../purchasing/purchase-entries.service';
+import { followBillPayments, taxDayOf } from './reverse-charge-tax-day';
 
 const actorOf = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 const addressOf = (supplier: { address: { line: string; city: string; pin: string } }) =>
@@ -184,32 +187,12 @@ export class SelfInvoicesService {
 		};
 	}
 
-	/**
-	 * Audit C4-1.11: the day a self-invoice's tax counts on in the GST returns (core `reverseChargeTaxDay`): the rule is
-	 * the GST return rules' (RS-GST-RETURNS), and a month whose return is filed is never touched. The filings are read
-	 * inside the caller's transaction step, just before the day is written with the self-invoice.
-	 */
-	private async taxDay(
+	/** Audit C4-1.11: the day a self-invoice's tax counts on in the GST returns, from the days it was paid on. */
+	private taxDay(
 		invoice: Pick<SelfInvoice, 'gstRegistrationId'> & { date: string; taxOn: string },
 		paidOn: readonly string[],
 	): Promise<string> {
-		const rules = await this.templates.ruleSetEntries(GST_RETURNS_SET);
-		const filed = new Set(
-			(await this.filings.list())
-				.filter(
-					(f) =>
-						f.gstRegistrationId === invoice.gstRegistrationId &&
-						(f.returnType === 'GSTR-3B' || f.returnType === 'CMP-08'),
-				)
-				.flatMap(filingMonths),
-		);
-		return reverseChargeTaxDay({
-			issuedOn: invoice.date,
-			paidOn,
-			current: invoice.taxOn,
-			rules,
-			filed: (month) => filed.has(month),
-		});
+		return taxDayOf({ templates: this.templates, filings: this.filings }, invoice, paidOn);
 	}
 
 	/** The days a self-invoice's standing payments were made on, one left out when it is being cancelled. */
@@ -283,7 +266,11 @@ export class SelfInvoicesService {
 		return { locationId: named.id, gstRegistrationId: registration.id, state: registration.gstin.slice(0, 2) };
 	}
 
-	/** D2's choices: suppliers without a GSTIN, and the reverse-charge list for the day received. */
+	/**
+	 * D2's choices: the suppliers, and the reverse-charge list for the day received. A supplier registered for GST is
+	 * offered only while the list holds a service it takes a self-invoice for (whoever supplies it, and no bill of its
+	 * own standing in), and then only for those: the form reads `registered` and each choice's `supplier`.
+	 */
 	async form(
 		receivedOn: string,
 		principal: AuthenticatedPrincipal | undefined,
@@ -295,10 +282,18 @@ export class SelfInvoicesService {
 			this.templates.rcmChoices(receivedOn),
 			this.rule47A(),
 		]);
+		const offered = (gstin: string | null) =>
+			!gstin || choices.some((c) => reverseChargeCovers(c, gstin) && !supplierBillStandsIn(c, gstin));
 		return {
 			suppliers: page.items
-				.filter((s) => s.active && !s.gstin)
-				.map((s) => ({ id: s.id, name: s.legalName, stateCode: s.stateCode })),
+				.filter((s) => s.active && offered(s.gstin))
+				.map((s) => ({
+					id: s.id,
+					name: s.legalName,
+					// Where the supply is from, as the self-invoice is worked: a registered supplier's GSTIN says its State.
+					stateCode: s.gstin?.slice(0, 2) ?? s.stateCode,
+					...(s.gstin ? { registered: true } : {}),
+				})),
 			choices,
 			placeOfSupply: state,
 			dueBy: selfInvoiceDeadline(receivedOn, ruleOf(receivedOn)?.days ?? null),
@@ -324,7 +319,8 @@ export class SelfInvoicesService {
 			today: istDay(now),
 		});
 		if (problem || !choice) throw new BadRequestException(accountsRefusal(String(problem)));
-		const interState = supplier.stateCode !== where.state;
+		// A registered supplier supplies from the State of its GSTIN; any other from its own.
+		const interState = (supplier.gstin?.slice(0, 2) ?? supplier.stateCode) !== where.state;
 		const at = now.toISOString();
 		const actor = actorOf(principal);
 		return SelfInvoice.parse({
@@ -335,6 +331,8 @@ export class SelfInvoicesService {
 			supplierName: supplier.legalName,
 			supplierAddress: addressOf(supplier),
 			supplierStateCode: supplier.stateCode,
+			// Copied value: kept as issued on purpose; a draft takes it again at every save.
+			...(supplier.gstin ? { supplierGstin: supplier.gstin } : {}),
 			rule: choice,
 			forMonth: write.forMonth,
 			receivedOn: write.receivedOn,
@@ -442,7 +440,10 @@ export class SelfInvoicesService {
 			same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId));
 			if (same && !sameMonthReason)
 				throw new ConflictException(
-					accountsRefusal('self_invoice_same_month', { number: String(same.number), month: draft.forMonth }),
+					accountsRefusal('self_invoice_same_month', {
+						number: String(selfInvoiceName(same)),
+						month: draft.forMonth,
+					}),
 				);
 			// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
 			const number = await this.numbers.issue(
@@ -492,7 +493,7 @@ export class SelfInvoicesService {
 		await this.log.append(actor, 'selfInvoice.issue', 'selfInvoice', id, [], {
 			number: issued.number,
 			late: issued.late,
-			...(besides ? { besides: besides.number, reason: sameMonthReason } : {}),
+			...(besides ? { besides: selfInvoiceName(besides), reason: sameMonthReason } : {}),
 		});
 		return issued;
 	}
@@ -859,7 +860,7 @@ export class SelfInvoicesService {
 						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
 						if (voucher.against.kind === 'supplierAdvance') return next;
 						if (!invoice) {
-							await this.unpayExpenseBill(voucher, at, context);
+							await this.unpayExpenseBill(voucher, at, actor, context);
 							return next;
 						}
 						await this.saveOrConflict(
@@ -914,11 +915,17 @@ export class SelfInvoicesService {
 	}
 
 	/** Brief 25 EB: an expense bill's payment voucher cancelled, so the bill is owed that much again. */
-	private async unpayExpenseBill(voucher: PaymentVoucher, at: string, context: TransactionContext): Promise<void> {
+	private async unpayExpenseBill(
+		voucher: PaymentVoucher,
+		at: string,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<void> {
 		const bill = await this.expenseBills.get(voucher.against.id);
 		if (!bill) throw new NotFoundException(accountsRefusal('expense_bill_not_found'));
+		let saved: ExpenseBill;
 		try {
-			await this.expenseBills.save(
+			saved = await this.expenseBills.save(
 				{
 					...bill,
 					paidINR: roundMoney(bill.paidINR - voucher.amountINR - voucher.tdsINR),
@@ -933,6 +940,20 @@ export class SelfInvoicesService {
 				throw new ConflictException(accountsRefusal('expense_bill_changed'));
 			throw error;
 		}
+		// NB-09: under reverse charge, the day its tax counts on follows the payments left, in this same transaction.
+		await followBillPayments(
+			{
+				templates: this.templates,
+				filings: this.filings,
+				invoices: this.invoices,
+				vouchers: this.vouchers,
+				bills: this.expenseBills,
+			},
+			saved,
+			{ without: voucher.id },
+			{ at, by },
+			context,
+		);
 	}
 
 	/** Q11: every print is in the document's log. */

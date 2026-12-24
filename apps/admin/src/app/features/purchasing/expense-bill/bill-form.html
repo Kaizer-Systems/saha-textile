@@ -126,12 +126,12 @@
 	>
 		<i class="ri-file-list-3-line"></i>
 		<span>
-			{{ 'eb_self_invoice_made' | transloco }}
+			{{ (bill.data()?.selfInvoiceNumber ? 'eb_self_invoice_made' : 'eb_reverse_charge_booked') | transloco }}
 			<a
 				class="text-decoration-underline ms-1"
 				[routerLink]="['/accounts/self-invoices', si]"
 			>
-				{{ bill.data()?.selfInvoiceNumber }}
+				{{ bill.data()?.selfInvoiceNumber ?? bill.data()?.billNumber }}
 			</a>
 		</span>
 	</div>
@@ -159,7 +159,7 @@
 	>
 		<i class="ri-error-warning-line"></i>
 		<span>
-			{{ 'eb_use_self_invoice' | transloco }}
+			{{ (unregistered() ? 'eb_use_self_invoice' : 'eb_use_reverse_charge') | transloco }}
 			<a
 				class="text-decoration-underline ms-1"
 				routerLink="/accounts/self-invoices/new"
@@ -417,10 +417,24 @@
 								}
 							</td>
 							<td>
-								@if (unregistered()) {
-								<!-- A-03: such a supplier charges no GST; a listed service puts the GST on us. -->
+								@if (!unregistered()) {
 								<select
 									class="form-select"
+									[id]="'eb_rate_' + i"
+									[attr.aria-label]="'eb_gst' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="line.gstRatePct"
+									(ngModelChange)="setRate(i, +$event)"
+								>
+									@for (rate of rates(); track rate) {
+									<option [ngValue]="rate">{{ rate }}%</option>
+									}
+								</select>
+								} @if (unregistered() || showsReverseCharge(i)) {
+								<!-- A-03, NB-09: the supplier charges no GST on it; a listed service puts the GST on us. -->
+								<select
+									class="form-select"
+									[class.mt-1]="!unregistered()"
 									[id]="'eb_reverse_charge_' + i"
 									[attr.aria-label]="'eb_reverse_charge' | transloco"
 									[disabled]="readOnly() || !!line.asset"
@@ -448,20 +462,7 @@
 									[ngModel]="line.reverseCharge?.reason ?? ''"
 									(ngModelChange)="setReverseCharge(i, { reason: $event })"
 								/>
-								} } @else {
-								<select
-									class="form-select"
-									[id]="'eb_rate_' + i"
-									[attr.aria-label]="'eb_gst' | transloco"
-									[disabled]="readOnly()"
-									[ngModel]="line.gstRatePct"
-									(ngModelChange)="setLine(i, { gstRatePct: +$event })"
-								>
-									@for (rate of rates(); track rate) {
-									<option [ngValue]="rate">{{ rate }}%</option>
-									}
-								</select>
-								}
+								} }
 								<small class="text-muted d-block">{{ lineTax(i) }}</small>
 							</td>
 							<td>

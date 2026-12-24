@@ -41,7 +41,12 @@ export const SelfInvoiceModel: Model<AggregateDoc> =
  * registration; an SP number, which the company counts, is kept with no registration and so is unique in the company.
  */
 const PaymentVoucherSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, number: { type: String, required: true } },
+	{
+		_id: { type: String, required: true },
+		number: { type: String, required: true },
+		// The GST we pay ourselves on what the voucher pays; null when we pay none.
+		reverseChargeTaxINR: Number,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.PaymentVoucher },
 );
 PaymentVoucherSchema.index(REGISTRATION_NUMBER_KEY, { unique: true });

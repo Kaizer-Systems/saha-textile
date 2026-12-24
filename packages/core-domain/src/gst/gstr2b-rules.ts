@@ -17,6 +17,8 @@ import { financialYear } from './gst-calendar';
  * - A credit or debit note from a supplier changes credit by its own amount, or by the amount stated on the portal.
  * - An amended bill or note (2B's B2BA, CDNRA) takes the place of the one it amends: only the difference from what
  *   earlier returns already took counts, whichever way it goes.
+ * - A bill under reverse charge finds its line like any other and claims nothing through it: we pay its tax and claim it
+ *   through its self-invoice. The supplier marks such a line itself; one it did not mark claims nothing either.
  *
  * `match2b` works a month out from every 2B imported up to it, so a bill's credit counts once: in the month a line of it
  * was accepted. A line nobody recorded anything for, and that was not accepted by itself, is looked at again each month
@@ -72,7 +74,7 @@ export interface Gstr2bFile {
 	notRead: { section: string; count: number }[];
 }
 
-/** One of our posted purchase bills that claims credit. */
+/** One of our posted purchase bills that claims credit, or one from a registered supplier under reverse charge. */
 export interface BooksBill {
 	entryId: string;
 	entryNumber: string;
@@ -84,6 +86,8 @@ export interface BooksBill {
 	igst: number;
 	cgst: number;
 	sgst: number;
+	/** We pay the tax on it (NB-09): its credit comes from its self-invoice, never from a 2B line. */
+	reverseCharge?: boolean;
 }
 
 export type Gstr2bResult = 'matched' | 'different' | 'only_2b' | 'only_books' | 'note';
@@ -98,6 +102,7 @@ export interface Gstr2bRow {
 	supplierName: string;
 	number: string;
 	date: string;
+	/** The line or our bill is under reverse charge: it claims nothing. */
 	reverseCharge: boolean;
 	itcAvailable: boolean;
 	books: (TaxHeads & { taxable: number }) | null;
@@ -243,8 +248,12 @@ export function parseGstr2b(file: unknown): Gstr2bFile {
 	return { gstin, month, generatedOn: isoDay(root['gendt']), lines, notRead };
 }
 
-const within = (a: TaxHeads & { taxable: number }, b: TaxHeads & { taxable: number }) =>
-	(['taxable', 'igst', 'cgst', 'sgst'] as const).every((field) => Math.abs(a[field] - b[field]) <= TOLERANCE_PAISE);
+const AMOUNTS = ['taxable', 'igst', 'cgst', 'sgst'] as const;
+const within = (
+	a: TaxHeads & { taxable: number },
+	b: TaxHeads & { taxable: number },
+	fields: readonly (typeof AMOUNTS)[number][] = AMOUNTS,
+) => fields.every((field) => Math.abs(a[field] - b[field]) <= TOLERANCE_PAISE);
 
 /** The action a row starts with before anyone records what was done on the portal. */
 export function defaultAction(result: Gstr2bResult, itcAvailable: boolean): ImsAction {
@@ -360,9 +369,18 @@ export function reconcile2b(
 		if (bill) used.add(bill.entryId);
 		const twoB = { taxable: line.taxable, igst: line.igst, cgst: line.cgst, sgst: line.sgst };
 		const books = bill ? { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst } : null;
+		const reverseCharge = line.reverseCharge || !!bill?.reverseCharge;
+		// Both under reverse charge: the tax is ours to pay and is not the supplier's to state, so the value settles it.
+		const compared = line.reverseCharge && bill?.reverseCharge ? (['taxable'] as const) : AMOUNTS;
 		const result: Gstr2bResult =
-			line.kind !== 'invoice' ? 'note' : !books ? 'only_2b' : within(books, twoB) ? 'matched' : 'different';
-		const counts = line.itcAvailable && !line.reverseCharge;
+			line.kind !== 'invoice'
+				? 'note'
+				: !books
+					? 'only_2b'
+					: within(books, twoB, compared)
+						? 'matched'
+						: 'different';
+		const counts = line.itcAvailable && !reverseCharge;
 		const ownNote = noteKey(line.supplierGstin, line.number, line.date, law);
 		const amendedNote = amends === null ? ownNote : noteKey(line.supplierGstin, amends, amendsOn, law);
 		const onBill =
@@ -424,7 +442,7 @@ export function reconcile2b(
 			supplierName: line.supplierName || bill?.supplierName || '',
 			number: line.number,
 			date: line.date,
-			reverseCharge: line.reverseCharge,
+			reverseCharge,
 			itcAvailable: line.itcAvailable,
 			books,
 			twoB,
@@ -439,7 +457,8 @@ export function reconcile2b(
 			giveBack,
 		});
 	}
-	for (const bill of bills)
+	// A reverse-charge bill waits for no supplier: its credit is not held until one files.
+	for (const bill of bills.filter((one) => !one.reverseCharge))
 		if (!used.has(bill.entryId) && !soFar.claimed.has(bill.entryId) && soFar.claimable(bill.billDate))
 			rows.push({
 				key: `books|${bill.entryId}`,
@@ -551,7 +570,7 @@ export function match2b(input: Match2bInput): Match2b {
 		];
 		for (const { line, month, again } of read) {
 			const row = byKey.get(line.key) as Gstr2bRow;
-			const counts = line.itcAvailable && !line.reverseCharge;
+			const counts = row.itcAvailable && !row.reverseCharge;
 			if (row.entryId && row.action === 'accept' && counts && !claimedIn.has(row.entryId))
 				claimedIn.set(row.entryId, doc.month);
 			// A line of this 2B recorded as pending comes again from the portal; one carried here does not.

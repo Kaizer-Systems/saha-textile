@@ -252,7 +252,7 @@ describe('what a kind opens (AT1)', () => {
 			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 3 },
 		]);
 		expect(opens.taxRules).toEqual([
-			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 2, entries: 4 },
+			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 3, entries: 5 },
 			// A proprietor deducts as an individual: each section's individual entry, no 194T (MC-01).
 			{ code: 'RS-TDS', name: 'TDS sections', version: 3, entries: 18 },
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
@@ -284,7 +284,7 @@ describe('what a kind opens (AT1)', () => {
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-NCE-PL', 'RP-NCE-BS-PROP', 'RP-NCE-BS']);
 		// RS-CARO is for companies only, RS-PARTNERS for firms and LLPs.
 		expect(opens.locked).toBe(12);
-		expect(whatOpens(templates, 'private_limited', '2026-11-24').taxRules[0]?.entries).toBe(6);
+		expect(whatOpens(templates, 'private_limited', '2026-11-24').taxRules[0]?.entries).toBe(7);
 	});
 });
 

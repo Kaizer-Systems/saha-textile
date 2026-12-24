@@ -214,6 +214,9 @@ vi.mock('../src/migrations/coupon-uses-follow-orders', () => ({
 vi.mock('../src/migrations/books-start-with-import', () => ({
 	compareBooksStartWithImport: step('compareBooksStartWithImport'),
 }));
+vi.mock('../src/migrations/reverse-charge-bills-to-check', () => ({
+	listReverseChargeBillsToCheck: step('listReverseChargeBillsToCheck'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -298,6 +301,7 @@ describe('the release data migrations list', () => {
 			'approveEmailsMsg91Approved',
 			'keepCheckoutKeyAndCouponUsesInStep',
 			'compareBooksStartWithImport',
+			'listReverseChargeBillsToCheck',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

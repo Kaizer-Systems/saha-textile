@@ -34,8 +34,9 @@ const daysFrom = (from: string, to: string) =>
 	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /**
- * D2 "Record a reverse-charge supply", as drawn: the 30-day banner (Rule 47A), only suppliers without a GSTIN, "What"
- * from the reverse-charge list for the day received, the tax we pay worked out as typed, and what Issue changes.
+ * D2 "Record a reverse-charge supply", as drawn: the 30-day banner (Rule 47A), suppliers without a GSTIN and, for the
+ * services we pay the GST on whoever supplies them (NB-09), those with one; "What" from the reverse-charge list for the
+ * day received, the tax we pay worked out as typed, and what Issue changes.
  *
  * "Received at" (Users and Roles round 3; audit A-02): the location that received the service, one the person works
  * at. Its GST registration is the one the self-invoice is made under, so the place of supply and the tax shown follow
@@ -108,8 +109,14 @@ export class SelfInvoiceFormPage {
 		this.version.set(draft.version);
 	}
 
-	readonly choice = computed(() => this.options.data()?.choices.find((c) => c.key === this.ruleKey()) ?? null);
 	readonly supplier = computed(() => this.options.data()?.suppliers.find((s) => s.id === this.supplierId()) ?? null);
+	/** NB-09: what a supplier registered for GST can supply here: the services we pay the GST on whoever supplies them. */
+	readonly choices = computed(() =>
+		(this.options.data()?.choices ?? []).filter(
+			(c) => !this.supplier()?.registered || (c.supplier === 'any' && c.registeredPaper !== 'supplier_bill'),
+		),
+	);
+	readonly choice = computed(() => this.choices().find((c) => c.key === this.ruleKey()) ?? null);
 	readonly placeOfSupply = computed(() => this.options.data()?.placeOfSupply ?? '');
 	readonly placeName = computed(() => {
 		const code = this.placeOfSupply();
@@ -141,6 +148,12 @@ export class SelfInvoiceFormPage {
 			!!this.forMonth() &&
 			this.receivedOn() <= this.today,
 	);
+
+	/** A service the supplier chosen can't supply here is picked again. */
+	chooseSupplier(id: string): void {
+		this.supplierId.set(id);
+		if (!this.choice()) this.ruleKey.set('');
+	}
 
 	pickLocation(event: Select2UpdateEvent): void {
 		this.pickedLocation.set(typeof event.value === 'string' && event.value ? event.value : null);

@@ -83,7 +83,9 @@
 			<tbody>
 				@for (v of list.data()?.items ?? []; track v.id) { @let c = clock(v);
 				<tr>
-					<td class="text-nowrap">{{ v.number ?? ('si_status_draft' | transloco) }}</td>
+					<td class="text-nowrap">
+						{{ v.number ?? v.supplierBillNumber ?? ('si_status_draft' | transloco) }}
+					</td>
 					<td class="text-nowrap">{{ v.date ? day(v.date) : '—' }}</td>
 					<td>{{ v.supplierName }}</td>
 					<td>{{ v.rule.name }}</td>

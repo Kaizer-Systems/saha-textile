@@ -64,8 +64,8 @@ export interface ExpenseFormLine {
 	/** Revision 10, H5: the line is equipment, a fixed asset of a kind, put to use on a day (null: an expense). */
 	asset?: { categoryKey: string; putToUseOn: string; locationId: string } | null;
 	/**
-	 * Audit A-03, on a bill from a supplier with no GSTIN: the reverse-charge rule picked, `none` with the reason why it
-	 * falls under no rule, or left out while nobody has said.
+	 * Audit A-03, NB-09, on a line the supplier charged no GST on: the reverse-charge rule picked, `none` with the reason
+	 * why it falls under no rule, or left out while nobody has said.
 	 */
 	reverseCharge?: { pick: string; reason: string };
 }
@@ -166,7 +166,8 @@ export function expenseLineWrite(
  * claimed or blocked (s.17(5)). The tax is worked out as typed: CGST and SGST within the State, IGST from another;
  * blocked tax joins the expense. A supplier with no GSTIN charges no GST; a line the reverse-charge list may cover
  * (shop rent, an advocate) asks which rule it falls under, or why it falls under none, and posting then makes the
- * self-invoice (audit A-03). Save draft keeps it; Post numbers it (EB) and books it. A posted bill is read-only here,
+ * self-invoice (audit A-03). A line at 0% from a supplier with a GSTIN asks the same, for the services we pay the GST on
+ * whoever supplies them (NB-09). Save draft keeps it; Post numbers it (EB) and books it. A posted bill is read-only here,
  * with Cancel, which books the opposite.
  */
 @Component({
@@ -305,7 +306,8 @@ export class ExpenseBillFormPage {
 				what: line.what,
 				sac: line.sac,
 				taxable: String(foreign ? (line.foreignAmount ?? 0) : line.taxableINR),
-				gstRatePct: line.gstRatePct,
+				// Under a rule the saved rate is the rule's; what the supplier charged is none.
+				gstRatePct: bill.status === 'draft' && line.reverseCharge?.ruleKey ? 0 : line.gstRatePct,
 				credit: line.credit,
 				blockedClause: line.blockedClause,
 				...(line.asset
@@ -359,24 +361,25 @@ export class ExpenseBillFormPage {
 	private readonly rulesQuery = injectQuery(() => ({
 		queryKey: EXPENSE_BILL_KEYS.reverseCharge(this.billDate(), this.locationId()),
 		queryFn: () => firstValueFrom(this.gateway.reverseChargeRules(this.billDate(), this.locationId())),
-		enabled: this.unregistered() && !this.readOnly() && !!this.billDate() && !!this.locationId(),
+		enabled: !!this.supplier() && !this.abroad() && !this.readOnly() && !!this.billDate() && !!this.locationId(),
 	}));
-	readonly reverseChargeRules = computed(() => this.rulesQuery.data()?.rules ?? []);
+	/** The list as it falls on this supplier: one registered for GST, only the services the buyer pays on from anyone. */
+	readonly reverseChargeRules = computed(() =>
+		(this.rulesQuery.data()?.rules ?? []).filter((rule) => this.unregistered() || rule.anySupplier),
+	);
 	readonly underReverseCharge = computed(
 		() =>
-			this.unregistered() &&
+			!this.abroad() &&
 			this.lines().some((line) => !!line.reverseCharge?.pick && line.reverseCharge.pick !== NO_REVERSE_CHARGE),
 	);
-	/** A line of an unregistered supplier carries no rate of its own: the rule's when it falls under one, else none. */
+	/** A line under a rule is worked at the rule's rate; an unregistered supplier's other lines carry none. */
 	private readonly atRuleRates = computed(() =>
-		this.unregistered()
-			? this.lines().map((line) => ({
-					...line,
-					gstRatePct:
-						this.reverseChargeRules().find((rule) => rule.key === line.reverseCharge?.pick)?.ratePercent ??
-						(this.readOnly() ? line.gstRatePct : 0),
-				}))
-			: this.lines(),
+		this.lines().map((line) => ({
+			...line,
+			gstRatePct:
+				this.reverseChargeRules().find((rule) => rule.key === line.reverseCharge?.pick)?.ratePercent ??
+				(this.unregistered() && !this.readOnly() ? 0 : line.gstRatePct),
+		})),
 	);
 	readonly writeLines = computed(() =>
 		this.atRuleRates().map((line) =>
@@ -391,9 +394,18 @@ export class ExpenseBillFormPage {
 		const line = this.writeLines()[index];
 		return !!line && reverseChargeRulesFor(line, this.reverseChargeRules()).length > 0;
 	}
+	/** NB-09: a line at 0% from a registered supplier shows the reverse-charge pick beside its rate when a rule may cover it. */
+	showsReverseCharge(index: number): boolean {
+		const line = this.lines()[index];
+		return !!line && (!!line.reverseCharge?.pick || (line.gstRatePct === 0 && this.asksReverseCharge(index)));
+	}
+	/** The rate the supplier charged; one above 0% is their GST, so nothing on that line is ours to pay. */
+	setRate(index: number, gstRatePct: number): void {
+		this.setLine(index, { gstRatePct, ...(gstRatePct ? { reverseCharge: undefined } : {}) });
+	}
 	/** A line is still to be answered for: a draft may wait, posting may not. */
 	readonly reverseChargeOpen = computed(
-		() => this.unregistered() && !!reverseChargeUnanswered(this.writeLines(), this.reverseChargeRules()),
+		() => !this.abroad() && !!reverseChargeUnanswered(this.writeLines(), this.reverseChargeRules()),
 	);
 	setReverseCharge(index: number, change: { pick?: string; reason?: string }): void {
 		const now = this.lines()[index]?.reverseCharge ?? { pick: '', reason: '' };
@@ -450,7 +462,10 @@ export class ExpenseBillFormPage {
 		const tax = (line.taxableINR * line.gstRatePct) / 100;
 		if (this.abroad())
 			return `${line.gstRatePct}%: IGST ${this.inr(tax)} ${this.transloco.translate('eb_under_reverse_charge')}`;
-		const ours = this.underReverseCharge() ? ` ${this.transloco.translate('eb_under_reverse_charge')}` : '';
+		const ours =
+			this.underReverseCharge() && this.lines()[index]?.reverseCharge?.pick
+				? ` ${this.transloco.translate('eb_under_reverse_charge')}`
+				: '';
 		if (this.interState()) return `${line.gstRatePct}%: IGST ${this.inr(tax)}${ours}`;
 		return `${line.gstRatePct}%: CGST ${this.inr(tax / 2)} · SGST ${this.inr(tax / 2)}${ours}`;
 	}

@@ -6,7 +6,7 @@ import type {
 	JournalVoucher,
 	TaxRuleEntry,
 } from '@saha-textile/contracts';
-import { CASH_EXCEPTIONS, GST_LAW, LAW_YEARS, entriesInForce } from '@saha-textile/core-domain';
+import { CASH_EXCEPTIONS, GST_LAW, LAW_YEARS, entriesInForce, starterTemplates } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cashGroup, groupPlays, isBank, personName, stateOf } from '../src/cash/cash-books';
@@ -102,7 +102,13 @@ class MemoryMoves {
 }
 
 function setup(
-	options: { limit?: number | null; banks?: boolean; moves?: boolean; law?: readonly TaxRuleEntry[] } = {},
+	options: {
+		limit?: number | null;
+		banks?: boolean;
+		moves?: boolean;
+		law?: readonly TaxRuleEntry[];
+		reverseCharge?: readonly TaxRuleEntry[];
+	} = {},
 ) {
 	const repo = new MemoryCash();
 	const moveStore = new MemoryMoves();
@@ -157,7 +163,9 @@ function setup(
 		// RS-GST and RS-YEARS: a bill's GST rate must be one in force on its date (owner lock).
 		ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries],
 		rulesOn: async (setCode: string, day: string) =>
-			entriesInForce(CASH_EXCEPTIONS.entries, day).map((entry) => ({ entry, ref: { setCode, version: 1 } })),
+			entriesInForce(setCode === 'RS-RCM' ? (options.reverseCharge ?? []) : CASH_EXCEPTIONS.entries, day).map(
+				(entry) => ({ entry, ref: { setCode, version: 1 } }),
+			),
 	};
 	const payments = new CashPayments(
 		repo,
@@ -167,7 +175,10 @@ function setup(
 		cash,
 	);
 	const company = {
-		getRegistration: async (id: string) => (id === 'reg_wb' ? { gstin: '19ABCDE1234F1Z5' } : null),
+		getRegistration: async (id: string) =>
+			id === 'reg_wb'
+				? { gstin: '19ABCDE1234F1Z5', terms: [{ from: '2026-04-01', kind: 'regular', scheme: 'monthly' }] }
+				: null,
 	};
 	const media = {
 		findManyByIds: async (ids: string[]) =>
@@ -1351,6 +1362,44 @@ describe('petty expenses and refills (O4, O13)', () => {
 		const unlimited = setup({ limit: null });
 		const u = await withBoxes(unlimited);
 		expect((await unlimited.petty.check(u.till.id, 'x', 99_999_999, cashier, DAY)).withinLimit).toBe(true);
+	});
+
+	it('sends a bill with no GST on it, for a service we pay the GST on from anyone, to Expense bills (NB-09)', async () => {
+		const list = starterTemplates('2026-12-24T00:00:00.000Z')
+			.find((t) => t.code === 'RS-RCM')
+			?.versions.at(-1);
+		if (list?.content.kind !== 'taxRules') throw new Error('no reverse-charge list');
+		const transport = list.content.entries.find((entry) => entry.key === 'goods_transport') as TaxRuleEntry;
+		// The till's Conveyance head, given the role the transporter's entry posts to.
+		const s = setup({ reverseCharge: [transport] });
+		const head = s.ledger.chartNow.ledgers.find((ledger) => ledger.id === 'led_conv') as { roles?: string[] };
+		const { till } = await withBoxes(s);
+		await s.cash.open({ boxId: till.id, count: notes(4), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
+		const paid = (ratePercent: number) =>
+			s.petty.pay(
+				pay(till.id, {
+					amountPaise: 10_500,
+					gst: {
+						supplierGstin: '19AAAAA0000A1Z5',
+						supplierName: 'Kolkata Carriers',
+						billNumber: `KC/${ratePercent}`,
+						billDate: '2026-11-23',
+						ratePercent,
+						showsOurGstin: true,
+						credit: 'claim',
+						creditReason: '',
+					},
+				}),
+				cashier,
+				DAY,
+			);
+		// The head holds no service on the list: an exempt bill goes on.
+		expect((await paid(0)).gst).toMatchObject({ ratePercent: 0, cgstPaise: 0 });
+		head.roles = ['freight_inward'];
+		await expect(paid(0)).rejects.toMatchObject({ response: { message: 'petty_reverse_charge_needs_bill' } });
+		// The transporter charged the GST: theirs to pay.
+		expect((await paid(5)).gst).toMatchObject({ taxablePaise: 10_000, cgstPaise: 250, sgstPaise: 250 });
 	});
 
 	it('takes input GST from a GST bill with our GSTIN, within the State or across', async () => {

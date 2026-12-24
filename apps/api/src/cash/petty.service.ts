@@ -20,6 +20,9 @@ import {
 	rateNotInForce,
 	rateNotInForceWords,
 	refillOf,
+	reverseChargeFallsOn,
+	rolesOf,
+	termsOn,
 	usuallyBlocked,
 	withinCashLimit,
 	type CashRepository,
@@ -255,6 +258,9 @@ export class PettyService {
 	 * A GST bill: the tax inside the amount, split by whether the supplier is in our State, and whether it is claimed. The
 	 * law allows credit only on a bill naming our GSTIN, at a place with a registration to claim it, and usually none on
 	 * a marked head (food and drink), where a claim says why (audit A-71). Tax not claimed stays in the expense.
+	 *
+	 * NB-09: a bill with no GST on it, on a head that holds a service we pay the GST on whoever supplies it, is entered as
+	 * an expense bill, where that tax is booked with its self-invoice; petty cash books none.
 	 */
 	private async gstOf(
 		bill: NonNullable<PettyExpenseWrite['gst']>,
@@ -277,6 +283,19 @@ export class PettyService {
 			);
 		const ourState = registration ? stateOf(registration.gstin) : location?.stateCode;
 		const interState = stateOf(bill.supplierGstin) !== ourState;
+		if (!bill.ratePercent && registration) {
+			const buyer = termsOn(registration, bill.billDate)?.kind ?? null;
+			const head = (await this.ledger.chart()).ledgers.find((l) => l.id === headLedgerId);
+			const onUs = (await this.templates.rulesOn('RS-RCM', bill.billDate)).find(
+				({ entry }) =>
+					entry.reverseCharge?.supplier === 'any' &&
+					reverseChargeFallsOn(entry, buyer) &&
+					!!head &&
+					!!entry.expenseRole &&
+					rolesOf(head).includes(entry.expenseRole),
+			);
+			if (onUs) throw refuse('petty_reverse_charge_needs_bill');
+		}
 		return { ...bill, ...gstInside(amountPaise, bill.ratePercent, interState) };
 	}
 

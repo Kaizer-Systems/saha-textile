@@ -41,6 +41,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { BillTaxDay } from '../self-invoices/reverse-charge-tax-day';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -71,6 +72,8 @@ export class SupplierPrepaymentsService {
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** A-70: the income-tax limit on cash to one person in a day; without it an advance in cash is refused. */
 		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'answerFor'> | null = null,
+		/** NB-09: the day a reverse-charge bill's tax counts on follows an advance set against it; without it, refused. */
+		@Inject(BillTaxDay) private readonly billTaxDay: Pick<BillTaxDay, 'follow'> | null = null,
 	) {}
 
 	/** A supplier's advance or prepaid use has no store of its own: it is booked where stock is kept by default. */
@@ -235,6 +238,9 @@ export class SupplierPrepaymentsService {
 		if (write.amountINR > advanceHeldINR + 0.005) throw refuse('expense_bill_advance_short');
 		const by = principal?.userId ?? null;
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
+		const { billTaxDay } = this;
+		if (bill.selfInvoiceId && !billTaxDay) throw refuse('self_invoices_unavailable');
+		const at = now.toISOString();
 		const saved = await this.transactions.withTransaction(async (context) => {
 			const posted = await this.ledger.post(
 				{
@@ -251,7 +257,7 @@ export class SupplierPrepaymentsService {
 				context,
 				by,
 			);
-			return this.bills.save(
+			const kept = await this.bills.save(
 				{
 					...bill,
 					paidINR: round2(bill.paidINR + write.amountINR),
@@ -259,11 +265,13 @@ export class SupplierPrepaymentsService {
 						...(bill.setOffs ?? []),
 						{ date: write.date, amountINR: write.amountINR, journalVoucherId: posted.id },
 					],
-					updatedAt: now.toISOString(),
+					updatedAt: at,
 				},
 				bill.version,
 				context,
 			);
+			await billTaxDay?.follow(kept, {}, { at, by }, context);
+			return kept;
 		});
 		await this.log.append(by, 'expenseBill.setOff', 'expenseBill', bill.id, [], {
 			number: bill.number,

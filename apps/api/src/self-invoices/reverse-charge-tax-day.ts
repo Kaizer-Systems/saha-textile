@@ -1,0 +1,150 @@
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { type ExpenseBill, filingMonths, type SelfInvoice } from '@saha-textile/contracts';
+import {
+	advanceDaysOf,
+	type ExpenseBillRepository,
+	GST_RETURNS_SET,
+	type GstReturnRepository,
+	type PaymentVoucherRepository,
+	reverseChargeTaxDay,
+	type SelfInvoiceRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
+
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import {
+	EXPENSE_BILL_REPOSITORY,
+	GST_RETURN_REPOSITORY,
+	PAYMENT_VOUCHER_REPOSITORY,
+	SELF_INVOICE_REPOSITORY,
+} from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+
+/** What the day is worked out from: the GST return rules and the returns filed. */
+export interface TaxDaySources {
+	templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>;
+	filings: Pick<GstReturnRepository, 'list'>;
+}
+
+/** And, for a bill's self-invoice, the bill's payments and the money its supplier was paid ahead. */
+export interface BillTaxDaySources extends TaxDaySources {
+	invoices: Pick<SelfInvoiceRepository, 'get' | 'save'>;
+	vouchers: Pick<PaymentVoucherRepository, 'forDocument' | 'forSupplier'>;
+	bills: Partial<Pick<ExpenseBillRepository, 'list'>>;
+}
+
+/** The months whose return holding reverse-charge tax (GSTR-3B, or CMP-08) is filed for a registration. */
+async function filedMonths(from: TaxDaySources, gstRegistrationId: string | null): Promise<Set<string>> {
+	return new Set(
+		(await from.filings.list())
+			.filter(
+				(f) =>
+					f.gstRegistrationId === gstRegistrationId &&
+					(f.returnType === 'GSTR-3B' || f.returnType === 'CMP-08'),
+			)
+			.flatMap(filingMonths),
+	);
+}
+
+/**
+ * Audit C4-1.11: the day a self-invoice's tax counts on in the GST returns (core `reverseChargeTaxDay`): the rule is the
+ * GST return rules' (RS-GST-RETURNS), and a month whose return is filed is never touched. The filings are read inside
+ * the caller's transaction step, just before the day is written with the self-invoice.
+ */
+export async function taxDayOf(
+	from: TaxDaySources,
+	invoice: Pick<SelfInvoice, 'gstRegistrationId'> & { date: string; taxOn: string },
+	paidOn: readonly string[],
+): Promise<string> {
+	const rules = await from.templates.ruleSetEntries(GST_RETURNS_SET);
+	const filed = await filedMonths(from, invoice.gstRegistrationId);
+	return reverseChargeTaxDay({
+		issuedOn: invoice.date,
+		paidOn,
+		current: invoice.taxOn,
+		rules,
+		filed: (month) => filed.has(month),
+	});
+}
+
+/** What just happened to a bill's payments, in the transaction the reads below cannot see into. */
+export interface BillPaymentChange {
+	/** The day of the payment just made. */
+	paidOn?: string;
+	/** The payment voucher just cancelled. */
+	without?: string;
+}
+
+/**
+ * NB-09: a bill under reverse charge is paid through the bill, so its self-invoice's tax follows the bill's payments: the
+ * days of its payment vouchers and of the advances set against it. Copied value: the day is written with the payment, in
+ * the same transaction, until the return holding it is filed. `bill`: as the transaction has just saved it.
+ */
+export async function followBillPayments(
+	from: BillTaxDaySources,
+	bill: ExpenseBill,
+	change: BillPaymentChange,
+	save: { at: string; by: string | null },
+	context: TransactionContext,
+): Promise<void> {
+	if (!bill.selfInvoiceId) return;
+	const invoice = await from.invoices.get(bill.selfInvoiceId, context);
+	if (invoice?.status !== 'issued' || !invoice.date) return;
+	const paidOn = (await from.vouchers.forDocument('expenseBill', bill.id))
+		.filter((voucher) => voucher.status === 'paid' && voucher.id !== change.without)
+		.map((voucher) => voucher.date);
+	if (change.paidOn) paidOn.push(change.paidOn);
+	if (bill.setOffs?.length && from.bills.list) {
+		const advances = (await from.vouchers.forSupplier(bill.supplierId)).filter(
+			(voucher) => voucher.against.kind === 'supplierAdvance' && voucher.status === 'paid',
+		);
+		const others = (await from.bills.list({ supplierId: bill.supplierId, status: 'posted' })).filter(
+			(other) => other.id !== bill.id,
+		);
+		const setOffs = [...others, bill].flatMap(({ id, setOffs: rows }) =>
+			(rows ?? []).map(({ date, amountINR }) => ({ billId: id, date, amountINR })),
+		);
+		paidOn.push(...advanceDaysOf(bill.id, advances, setOffs));
+	}
+	const current = invoice.taxOn ?? invoice.date;
+	const taxOn = await taxDayOf(from, { ...invoice, date: invoice.date, taxOn: current }, paidOn);
+	if (taxOn === current) return;
+	await from.invoices
+		.save({ ...invoice, taxOn, updatedAt: save.at, updatedBy: save.by }, invoice.version, context)
+		.catch((error: Error) => {
+			throw new ConflictException(accountsRefusal(error.message));
+		});
+}
+
+/** The same for a service that pays bills: the day its self-invoice's tax counts on, kept in step. */
+@Injectable()
+export class BillTaxDay {
+	private readonly from: BillTaxDaySources;
+
+	constructor(
+		@Inject(SELF_INVOICE_REPOSITORY) invoices: Pick<SelfInvoiceRepository, 'get' | 'save'>,
+		@Inject(PAYMENT_VOUCHER_REPOSITORY) vouchers: Pick<PaymentVoucherRepository, 'forDocument' | 'forSupplier'>,
+		@Inject(EXPENSE_BILL_REPOSITORY) bills: Pick<ExpenseBillRepository, 'list'>,
+		@Inject(GST_RETURN_REPOSITORY) filings: Pick<GstReturnRepository, 'list'>,
+		@Inject(AccountsTemplatesService) templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+	) {
+		this.from = { invoices, vouchers, bills, filings, templates };
+	}
+
+	follow(
+		bill: ExpenseBill,
+		change: BillPaymentChange,
+		save: { at: string; by: string | null },
+		context: TransactionContext,
+	): Promise<void> {
+		return followBillPayments(this.from, bill, change, save, context);
+	}
+
+	/** Whether the return that holds a bill's reverse-charge tax is filed: such a bill keeps it. */
+	async inFiledReturn(bill: Pick<ExpenseBill, 'selfInvoiceId'>): Promise<boolean> {
+		const invoice = bill.selfInvoiceId ? await this.from.invoices.get(bill.selfInvoiceId) : null;
+		const day = invoice?.taxOn ?? invoice?.date;
+		if (!invoice || !day) return false;
+		return (await filedMonths(this.from, invoice.gstRegistrationId)).has(day.slice(0, 7));
+	}
+}

@@ -353,7 +353,8 @@ export class GstSchemesService {
 					sgst: paise(e.totals.sgstINR),
 				})),
 			...rcm.map((r) => ({
-				supplierGstin: null,
+				// Table 4B for a registered supplier's reverse charge, 4C for any other.
+				supplierGstin: r.supplierGstin ?? null,
 				reverseCharge: true,
 				taxable: paise(r.taxableINR),
 				igst: paise(r.igstINR),
@@ -437,7 +438,8 @@ export class GstSchemesService {
 		// Bills as far back as their credit may still be claimed (s.16(4), RS-GST).
 		const from = oldestOpenYearStart(monthEnd(write.month), await gstLaw(this.templates));
 		const booked = (await this.expenseBills.list({ status: 'posted', from, to: monthEnd(write.month) }))
-			.filter((bill) => here.has(bill.locationId) && !!bill.supplierGstin)
+			// Tax we pay under reverse charge is not credit an ISD received (NB-09).
+			.filter((bill) => here.has(bill.locationId) && !!bill.supplierGstin && !bill.reverseCharge)
 			.map((bill) => ({
 				supplierGstin: bill.supplierGstin as string,
 				billNumber: bill.billNumber,

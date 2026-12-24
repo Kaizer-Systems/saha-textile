@@ -184,7 +184,7 @@ export class MongoPaymentVoucherRepository implements PaymentVoucherRepository {
 		}
 		const chips: Record<PaymentVoucherListFilter, Record<string, unknown>> = {
 			all: {},
-			reverse_charge: { 'against.kind': 'selfInvoice' },
+			reverse_charge: { reverseChargeTaxINR: { $ne: null } },
 			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill'] } },
 			cancelled: { status: 'cancelled' },
 		};

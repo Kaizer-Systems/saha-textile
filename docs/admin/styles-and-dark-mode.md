@@ -53,13 +53,13 @@ Every admin text reaches WCAG AA against what is behind it (4.5 : 1, or 3 : 1 fo
 | `--admin-bad`          | `#b42318`                    | `#ff9b93`                    | Failed, out of stock, cancelled; `.text-danger`                |
 | `--admin-info`         | `#0369a1`                    | `#7dc4f0`                    | In progress; Bootstrap's blue outline buttons in dark mode     |
 | `--admin-on-yellow`    | `#3d2a00`                    | same                         | Text on yellow badges                                          |
-| `--admin-alert`        | `#d92d20`                    | same                         | The bell's unread count                                        |
+| `--admin-alert`        | `#d92d20`                    | same                         | The bell's unread count; the red buttons (`.btn-danger`)       |
 
 Light values are in `utils/_admin-colours.scss`, part of the main stylesheet. Dark values are in `themes/_dark-colours.scss` under `body.dark-only`, so they ship in the dark file. The theme colour ones are worked out from `--theme-color`, so a Brand Kit colour change keeps them right. The bright theme colour itself stays for icons, lines and progress bars, which need only 3 : 1.
 
 `--theme-deep` is the theme colour deep enough for white words at every strength the admin draws them, down to a toast's 80% "Who can fix it" line. The rule is in `core/brand/theme-shades.ts` (`deepShade`): the lightest mix of the theme colour with black, in whole-percent steps, on which white words at 80% strength still reach 4.5 : 1. A fixed ratio cannot promise that for every Brand Kit colour, so the app works the shade out and sets it beside `--theme-color` whenever the colour is set (`applyThemeColor`, `restoreThemeColor`). Until then the stylesheet's own value applies: 67% theme colour + 33% black, the rule's answer for the default `#0da487` (`#096e5a`).
 
-In Sass, `tc-fill($color)` and `tc-ink($color)` (in `utils/_theme-color.scss`, beside `tc()`) return `var(--theme-strong)` and `var(--theme-ink)` for the theme colour and leave any other colour as it is; the theme's button loop uses them.
+In Sass, `tc-fill($color)` and `tc-ink($color)` (in `utils/_theme-color.scss`, beside `tc()`) return `var(--theme-strong)` and `var(--theme-ink)` for the theme colour and leave any other colour as it is. The theme's button loop uses them, except for the red buttons: Delete, Discard and Cancel order take `--admin-alert` as their fill, and as their words on white when pointed at (4.8 : 1).
 
 Where the contrast rules live:
 

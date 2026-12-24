@@ -1,5 +1,5 @@
 import type { PurchaseEntry, PurchaseReturn, PurchaseReturnPaper, Supplier } from '@saha-textile/contracts';
-import { formatQuantity, formatRupees } from '@saha-textile/core-domain';
+import { type PartyOnPaper, formatQuantity, formatRupees, partyOnPaper } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
@@ -23,7 +23,11 @@ export const RETURN_PAPER_TITLES: Readonly<Record<PurchaseReturnPaper | 'deliver
 	deliveryChallan: 'Delivery challan',
 };
 
-function supplierBox(name: string, supplier: Supplier | null, heading: string) {
+/**
+ * The supplier's box: the party as the paper was issued to them (C-04, the block kept on a posted entry or a sent
+ * return), else their record as it is today (a paper not issued yet), else only the name the paper keeps.
+ */
+function supplierBox(name: string, supplier: PartyOnPaper | null, heading: string) {
 	return {
 		heading,
 		lines: [
@@ -62,7 +66,7 @@ export function goodsReceiptData(
 			receivedOn: longDate(entry.goodsReceivedOn),
 			...(entry.purchaseOrderNumber ? { poNo: entry.purchaseOrderNumber } : {}),
 		},
-		parties: { supplier: supplierBox(entry.supplierName, supplier, 'From') },
+		parties: { supplier: supplierBox(entry.supplierName, partyOnPaper(entry.supplierOnPaper, supplier), 'From') },
 		rows: entry.lines.map((line, at) => {
 			const short = [
 				line.damaged ? `${formatQuantity(line.damaged, line.soldBy)} damaged` : '',
@@ -164,7 +168,9 @@ export function purchaseReturnData(
 					? { transport: [doc.courier, doc.docket ? `docket ${doc.docket}` : ''].filter(Boolean).join(', ') }
 					: {}),
 			},
-			parties: { consignee: supplierBox(doc.supplierName, supplier, 'Consignee') },
+			parties: {
+				consignee: supplierBox(doc.supplierName, partyOnPaper(doc.supplierOnPaper, supplier), 'Consignee'),
+			},
 			rows,
 			totals: {
 				totals: [
@@ -186,7 +192,7 @@ export function purchaseReturnData(
 			date,
 			seller,
 			values: { noteNo: number, noteDate: date, originalInvoiceNo: against, reason: note },
-			parties: { party: supplierBox(doc.supplierName, supplier, 'To') },
+			parties: { party: supplierBox(doc.supplierName, partyOnPaper(doc.supplierOnPaper, supplier), 'To') },
 			taxHeading,
 			rows,
 			totals: { totals: [{ label: 'Total', value: formatRupees(doc.totalINR) }] },
@@ -206,7 +212,7 @@ export function purchaseReturnData(
 			...(entry ? { billNo: entry.billNumber, billDate: longDate(entry.billDate) } : {}),
 			reason: note,
 		},
-		parties: { supplier: supplierBox(doc.supplierName, supplier, 'To') },
+		parties: { supplier: supplierBox(doc.supplierName, partyOnPaper(doc.supplierOnPaper, supplier), 'To') },
 		taxHeading,
 		rows,
 		totals: {

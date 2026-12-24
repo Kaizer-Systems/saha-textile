@@ -26,6 +26,7 @@ import {
 	purchaseOrderLate,
 	purchaseOrderStatusOf,
 	roundPaise,
+	supplierOnPaper,
 	toPaise,
 } from '@saha-textile/core-domain';
 
@@ -474,6 +475,12 @@ export class PurchaseOrdersService {
 		if (!order.shopSnapshot) {
 			const brand = await this.document.brandFacts();
 			order.shopSnapshot = shopOnDocument(await this.support.shopDetails(), brand.shopName);
+		}
+		// C-04: the supplier as the order goes to them, kept the same way: a re-send and every later print show it.
+		// Copied value: kept as issued on purpose (never refreshed from the supplier record).
+		if (!order.supplierOnPaper) {
+			const supplier = await this.suppliers.findById(order.supplierId);
+			if (supplier) order.supplierOnPaper = supplierOnPaper(supplier, 'atIssue');
 		}
 		if (body.via === 'email') {
 			if (!this.inbox) throw refuse('mailbox_unavailable', 'Mailboxes are not set up on this server.');

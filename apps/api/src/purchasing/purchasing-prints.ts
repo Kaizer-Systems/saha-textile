@@ -23,6 +23,8 @@ import {
 	formatQuantity,
 	formatRupees,
 	labelSlots,
+	partyOnPaper,
+	type PartyOnPaper,
 	sheetsNeeded,
 } from '@saha-textile/core-domain';
 
@@ -49,7 +51,8 @@ function ourBlock(details: ShopDetails, brand: Brand): { name: string; html: str
 	return { name: shop.legalName, html: shopLines(shop, shop.legalName) };
 }
 
-function theirBlock(name: string, supplier: Supplier | null): string {
+/** The supplier as the paper was issued to them (C-04), else their record as it is today, else the paper's name. */
+function theirBlock(name: string, supplier: PartyOnPaper | null): string {
 	return [
 		`<li class="theme-color">To : <span class="text-content">${escapeHtml(supplier?.legalName ?? name)}</span></li>`,
 		supplier
@@ -136,7 +139,7 @@ export class PurchasingPrints {
 				]),
 			)
 			.join('');
-		const body = `<div class="top-sec"><div class="details-box"><div class="address-box"><ul>${ours.html}</ul></div><div class="address-box"><ul>${theirBlock(entry.supplierName, supplier)}</ul></div></div></div>
+		const body = `<div class="top-sec"><div class="details-box"><div class="address-box"><ul>${ours.html}</ul></div><div class="address-box"><ul>${theirBlock(entry.supplierName, partyOnPaper(entry.supplierOnPaper, supplier))}</ul></div></div></div>
 <div class="invoice-table"><table class="table"><thead><tr><th>Entry no.</th><th>Their bill</th><th>Bill date</th><th>Goods received</th></tr></thead>
 <tbody>${row([escapeHtml(entry.number ?? 'Not posted yet'), escapeHtml(entry.billNumber), escapeHtml(longDate(entry.billDate)), escapeHtml(longDate(entry.goodsReceivedOn))])}</tbody></table></div>
 <div class="invoice-table-2"><table class="table"><thead><tr><th>No.</th><th class="text-start">Item</th><th>On the bill</th><th>Good</th><th>Damaged</th><th>Missing</th></tr></thead><tbody>${lines}</tbody></table></div>
@@ -157,11 +160,13 @@ export class PurchasingPrints {
 					goodsReceiptData(
 						entry,
 						supplier,
-						// Locations brief §9b: our side is where the goods were received, kept from its first print.
+						// Locations brief §9b: our side is where the goods were received, as it was when the entry was
+						// posted (NA-13), kept from its first print.
 						await this.formats.sellerOf({
 							doc: 'purchaseEntry',
 							id: entry.id,
 							locationId: entry.locationId ?? null,
+							issuedAt: entry.postedAt,
 						}),
 					),
 				)
@@ -221,7 +226,7 @@ export class PurchasingPrints {
 		]
 			.filter(Boolean)
 			.join('. ');
-		const body = `<div class="top-sec"><div class="details-box"><div class="address-box"><ul>${ours.html}</ul></div><div class="address-box"><ul>${theirBlock(doc.supplierName, supplier)}</ul></div></div></div>
+		const body = `<div class="top-sec"><div class="details-box"><div class="address-box"><ul>${ours.html}</ul></div><div class="address-box"><ul>${theirBlock(doc.supplierName, partyOnPaper(doc.supplierOnPaper, supplier))}</ul></div></div></div>
 <div class="invoice-table"><table class="table"><thead><tr><th>${escapeHtml(heading)} no.</th><th>Date</th><th>Reason</th><th>Tax</th></tr></thead>
 <tbody>${row([escapeHtml(number ?? ''), escapeHtml(doc.sentAt ? longDate(doc.sentAt.slice(0, 10)) : ''), escapeHtml(reason), escapeHtml(taxHead)])}</tbody></table></div>
 <div class="invoice-table-2"><table class="table"><thead><tr><th>No.</th><th class="text-start">Item</th><th>Qty</th><th>Rate</th><th>Taxable</th><th>${escapeHtml(taxHead)}</th><th>Total</th></tr></thead><tbody>${lines}</tbody></table></div>
@@ -255,8 +260,14 @@ export class PurchasingPrints {
 						doc,
 						entry,
 						supplier,
-						// §9b: our side is the location the goods were sent from.
-						await this.formats.sellerOf({ doc: paper, id: doc.id, locationId: doc.locationId ?? null }),
+						// §9b: our side is the location the goods were sent from, as it was when the return was sent
+						// (NA-13), kept from its first print.
+						await this.formats.sellerOf({
+							doc: paper,
+							id: doc.id,
+							locationId: doc.locationId ?? null,
+							issuedAt: doc.sentAt,
+						}),
 					),
 				)
 			: await this.print((brand, shop) => ({

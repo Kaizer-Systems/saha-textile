@@ -36,6 +36,7 @@ import {
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
+	type SupplierRepository,
 	addDays,
 	booksClosedProblem,
 	computeReturnTotals,
@@ -47,6 +48,7 @@ import {
 	goodsCheckProblems,
 	purchaseOrderStatusOf,
 	samePersonProblem,
+	supplierOnPaper,
 	voidBlockers,
 	linesNeedingReason,
 	supplierItemName,
@@ -67,6 +69,7 @@ import {
 	STOCK_READ_REPOSITORY,
 	SUPPLIER_ITEM_CODE_REPOSITORY,
 	SUPPLIER_PAYMENT_REPOSITORY,
+	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -146,7 +149,17 @@ export class PurchaseEntriesService {
 		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
 		/** A-21: the entry's vouchers, read for where a late entry was booked (a service built by hand shows none). */
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'voucherByKey'> | null = null,
+		/**
+		 * C-04: the supplier as the entry is posted, kept on it for its goods receipt. Not optional to the API (a
+		 * missing provider stops the start); only a service built by hand can lack it, and posting then refuses.
+		 */
+		@Inject(SUPPLIER_REPOSITORY) private readonly supplierStore: Pick<SupplierRepository, 'findById'> | null = null,
 	) {}
+
+	private get suppliers(): Pick<SupplierRepository, 'findById'> {
+		if (!this.supplierStore) throw refuse('supplier_store_unavailable', 'Suppliers are not available.');
+		return this.supplierStore;
+	}
 
 	private get register(): BillRegister {
 		if (!this.billRegister) throw refuse('bill_register_unavailable', 'The bill register is not available.');
@@ -749,8 +762,12 @@ export class PurchaseEntriesService {
 				const drafts = this.goodsCheckDrafts({ ...built.entry, lines: postedLines }, built.math, number, actor);
 				for (const draft of drafts) await this.returns.save(draft, null, context);
 
+				// C-04: the supplier as the entry is posted, read in this transaction. Copied value: kept as issued on
+				// purpose; the goods receipt prints it from now on, whatever the supplier record says later.
+				const supplier = await this.suppliers.findById(entry.supplierId, context);
 				const next: PurchaseEntry = {
 					...built.entry,
+					supplierOnPaper: supplier ? supplierOnPaper(supplier, 'atIssue') : null,
 					lines: postedLines,
 					status: 'posted',
 					number,

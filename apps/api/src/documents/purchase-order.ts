@@ -1,5 +1,5 @@
 import type { PurchaseOrder, Supplier } from '@saha-textile/contracts';
-import { billedUnits, formatQuantity, formatRupees, roundMoney } from '@saha-textile/core-domain';
+import { billedUnits, formatQuantity, formatRupees, partyOnPaper, roundMoney } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
@@ -11,9 +11,11 @@ import type { DocumentData } from './document-data';
  */
 export function purchaseOrderData(
 	order: PurchaseOrder,
-	supplier: Supplier | null,
+	record: Supplier | null,
 	seller: DocumentData['seller'],
 ): DocumentData {
+	// C-04: the supplier as the order was first sent to them; a draft prints their record as it is today.
+	const supplier = partyOnPaper(order.supplierOnPaper, record);
 	const supplierLines = [
 		supplier?.legalName ?? order.supplierName,
 		...(supplier

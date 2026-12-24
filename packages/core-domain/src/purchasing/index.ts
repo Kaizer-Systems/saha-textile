@@ -8,3 +8,4 @@ export * from './supplier-account';
 export * from './labels';
 export * from './supplier-side';
 export * from './bill-register';
+export * from './supplier-on-paper';

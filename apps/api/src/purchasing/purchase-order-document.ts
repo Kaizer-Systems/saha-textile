@@ -15,6 +15,8 @@ import {
 	billedUnits,
 	formatQuantity,
 	formatRupees,
+	type PartyOnPaper,
+	partyOnPaper,
 	roundMoney,
 } from '@saha-textile/core-domain';
 
@@ -131,7 +133,7 @@ export class PurchaseOrderDocument {
 
 	html(
 		order: PurchaseOrder,
-		supplier: Supplier | null,
+		supplier: PartyOnPaper | null,
 		shop: ShopOnDocument,
 		brand: { hasLogo: boolean; shopName: string; themeColor: string | null },
 	): string {
@@ -196,7 +198,8 @@ export class PurchaseOrderDocument {
 		const [assets, logo] = await Promise.all([this.loadStatic(), this.logo()]);
 		const shop = order.shopSnapshot ?? shopOnDocument(details, logo.shopName);
 		return {
-			html: this.html(order, supplier, shop, {
+			// C-04: the supplier as the order was first sent to them; a draft prints their record as it is today.
+			html: this.html(order, partyOnPaper(order.supplierOnPaper, supplier), shop, {
 				hasLogo: Boolean(logo.asset),
 				shopName: logo.shopName,
 				themeColor: logo.themeColor,

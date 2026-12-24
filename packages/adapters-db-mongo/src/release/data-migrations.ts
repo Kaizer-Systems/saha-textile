@@ -39,6 +39,7 @@ import {
 import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { fillSupplierBillRegister } from '../migrations/supplier-bill-keys';
 import { listSuppliersToComplete } from '../migrations/suppliers-to-complete';
+import { keepSuppliersOnPapers } from '../migrations/suppliers-on-papers';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { addReceiptTdsRowsLeftOut } from '../migrations/receipt-tds-rows-left-out';
@@ -564,6 +565,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Supplier papers (24 Dec 2026): a supplier’s bill, a supplier’s credit note and a bill photo are each held once in a register of supplier papers, so the same paper cannot stand as two documents, whichever kind they are (a purchase entry, an expense bill, a GST bill paid from petty cash, a staff claim). Documents written before the register hold no key. This step gives each of them its keys, oldest first: live purchase entries, expense bills that are not cancelled with the credit notes that stand on them, petty cash bills and photos, and the photos of claims that are not rejected. A document whose paper an older one already holds is a paper entered twice: it gets no key and is listed with the document it repeats, for staff to cancel through its own Cancel, Void or undo. Only register rows are written: no document, amount, number, voucher or month changes. Safe to run twice: a document that holds its keys is left as it is, and the papers entered twice are listed again',
 		half: 'expand',
 		up: () => fillSupplierBillRegister(),
+	},
+	{
+		id: '0079-suppliers-kept-on-purchase-papers',
+		description:
+			'Purchase papers (24 Dec 2026): a purchase entry keeps the supplier as it was posted, a purchase return as it was sent and a purchase order as it was first sent (legal name, GSTIN and State, address, phone, email), and their goods receipt, return note, challan and order print it, whatever the supplier record says later; our own side prints as it was on the day the paper was issued. Papers issued before printed the supplier record as it is today. This step gives each of them the supplier block from the record as it stands on the day it runs, marked as copied then, and lists the papers whose supplier was changed after they were issued, for staff to compare with the copy the supplier holds. Only that block is written, and only on a paper without one: no amount, number, line, status, voucher or month changes, and a block written at issue is never replaced. Safe to run twice: a paper with its block is left as it is, and the papers to compare are listed again',
+		half: 'expand',
+		up: () => keepSuppliersOnPapers(),
 	},
 	{
 		id: '0087-msg91-sms-template-ids',

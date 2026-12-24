@@ -392,6 +392,25 @@ export const PurchaseOrderLine = z.object({
 });
 export type PurchaseOrderLine = z.infer<typeof PurchaseOrderLine>;
 
+/**
+ * C-04: the supplier as a purchase paper was issued to them (legal name, GSTIN and State, address, phone, email).
+ * Copied value: kept as issued on purpose. It is written in the transaction that posts or sends the paper (a purchase
+ * order on its first send) and never refreshed from the supplier record, so a re-print shows the party the paper went
+ * to. `copied` is `atIssue` for one written then, `atMigration` for one release step 0079 wrote later from the supplier
+ * record as it stood on that day (a paper issued before the block existed).
+ */
+export const SupplierOnPaper = z.object({
+	legalName: z.string(),
+	gstin: z.string().nullable(),
+	stateCode: z.string(),
+	stateName: z.string(),
+	address: z.object({ line: z.string(), city: z.string(), pin: z.string() }),
+	phone: z.string().nullable(),
+	email: z.string().nullable(),
+	copied: z.enum(['atIssue', 'atMigration']),
+});
+export type SupplierOnPaper = z.infer<typeof SupplierOnPaper>;
+
 export const PurchaseOrder = z.object({
 	id: Id,
 	number: z.string(),
@@ -417,6 +436,8 @@ export const PurchaseOrder = z.object({
 	sentBy: Id.nullable(),
 	/** The shop details printed when it was sent (R3-1): its PDF always shows these. */
 	shopSnapshot: ShopOnDocument.nullable().default(null),
+	/** C-04: the supplier as the order was first sent to them; a re-send and every later print show it. */
+	supplierOnPaper: SupplierOnPaper.nullable().optional(),
 	closedAt: IsoDateTime.nullable(),
 	closedReason: z.string().nullable(),
 	linkedEntryIds: z.array(Id),
@@ -605,6 +626,8 @@ export const PurchaseEntry = z.object({
 	supplierGstin: z.string().nullable(),
 	supplierStateCode: z.string(),
 	supplierKind: SupplierKind,
+	/** C-04: the supplier as the entry was posted; its goods receipt prints it. Absent before posting. */
+	supplierOnPaper: SupplierOnPaper.nullable().optional(),
 	taxType: PurchaseTaxType,
 	purchaseOrderId: Id.nullable(),
 	purchaseOrderNumber: z.string().nullable(),
@@ -993,6 +1016,8 @@ export const PurchaseReturn = z.object({
 	purchaseEntryNumber: z.string().nullable(),
 	supplierId: Id,
 	supplierName: z.string(),
+	/** C-04: the supplier as the return was sent; its note and challan print it. Absent on a draft. */
+	supplierOnPaper: SupplierOnPaper.nullable().optional(),
 	/** Sent from (§1, approved 2026-12-07): the pieces leave this location. Null only on returns made before it. */
 	locationId: Id.nullable().default(null),
 	taxType: PurchaseTaxType,

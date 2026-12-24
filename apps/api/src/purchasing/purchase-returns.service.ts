@@ -20,6 +20,7 @@ import {
 	type StockMovementPort,
 	StockMovementRefusedError,
 	type StockReadRepository,
+	type SupplierRepository,
 	booksClosedProblem,
 	computeReturnTotals,
 	describeUnits,
@@ -29,6 +30,7 @@ import {
 	freeToReturn,
 	returnsCredit,
 	settlementOpen,
+	supplierOnPaper,
 } from '@saha-textile/core-domain';
 
 import {
@@ -38,6 +40,7 @@ import {
 	STOCK_HOLD_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
+	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -95,7 +98,17 @@ export class PurchaseReturnsService {
 		 */
 		@Inject(DocumentNumbersService) private readonly documentNumbers: Pick<DocumentNumbersService, 'issue'>,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
+		/**
+		 * C-04: the supplier as the return is sent, kept on it for its note and challan. Not optional to the API (a
+		 * missing provider stops the start); only a service built by hand can lack it, and sending then refuses.
+		 */
+		@Inject(SUPPLIER_REPOSITORY) private readonly supplierStore: Pick<SupplierRepository, 'findById'> | null = null,
 	) {}
+
+	private get suppliers(): Pick<SupplierRepository, 'findById'> {
+		if (!this.supplierStore) throw refuse('supplier_store_unavailable', 'Suppliers are not available.');
+		return this.supplierStore;
+	}
 
 	private async load(id: string): Promise<PurchaseReturn> {
 		const doc = await this.returns.findById(id);
@@ -498,8 +511,12 @@ export class PurchaseReturnsService {
 							);
 						}
 					}
+					// C-04: the supplier as the return is sent, read in this transaction. Copied value: kept as issued on
+					// purpose; the note and the challan print it from now on, whatever the supplier record says later.
+					const supplier = await this.suppliers.findById(doc.supplierId, context);
 					const next: PurchaseReturn = {
 						...fresh,
+						supplierOnPaper: supplier ? supplierOnPaper(supplier, 'atIssue') : null,
 						status: 'sent',
 						number,
 						// Copied values: the paper and the challan's registration are kept as issued on purpose.

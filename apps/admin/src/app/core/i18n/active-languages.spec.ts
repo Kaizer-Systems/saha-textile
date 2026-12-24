@@ -2,11 +2,19 @@ import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { loadRuntimeConfig, runtimeConfig } from '@core/config/runtime-config';
 
-import { ActiveLanguages, provideActiveLanguages, savedLanguageLists, savedLanguages } from './active-languages';
+import {
+	ActiveLanguages,
+	CHOSEN_LANGUAGE_KEY,
+	chosenLanguage,
+	provideActiveLanguages,
+	savedLanguageLists,
+	savedLanguages,
+} from './active-languages';
 
 const KEY = 'st_admin_languages';
 const answer = (body: unknown, ok = true) =>
@@ -116,6 +124,8 @@ describe('ActiveLanguages', () => {
 			shop: ['en'],
 			states: { hi: 'draft' },
 		});
+		localStorage.setItem(KEY, JSON.stringify({ content: ['en', 'bn'], admin: ['en', 'bn'] }));
+		expect(savedLanguageLists()).toEqual({ content: ['en', 'bn'], admin: ['en', 'bn'], shop: ['en'], states: {} });
 		localStorage.setItem(KEY, JSON.stringify({ content: 'en' }));
 		expect(savedLanguageLists().content).toEqual(['en']);
 	});
@@ -142,14 +152,72 @@ describe('ActiveLanguages', () => {
 		await languages.load();
 		expect(languages.list()).toContain('ta');
 	});
+});
 
-	it('loads before the app starts and tells Transloco which languages exist', async () => {
-		answer({ default: 'en', active: ['en', 'bn', 'hi'], admin: ['en', 'bn'] });
-		const transloco = { setAvailableLangs: vi.fn() };
+describe('chosenLanguage', () => {
+	it('is the one saved in this browser while the admin offers it, else English', () => {
+		localStorage.removeItem(CHOSEN_LANGUAGE_KEY);
+		expect(chosenLanguage(['en', 'bn'])).toBe('en');
+		localStorage.setItem(CHOSEN_LANGUAGE_KEY, JSON.stringify({ code: 'bn' }));
+		expect(chosenLanguage(['en', 'bn'])).toBe('bn');
+		expect(chosenLanguage(['en', 'hi'])).toBe('en');
+		expect(chosenLanguage([])).toBe('en');
+		localStorage.setItem(CHOSEN_LANGUAGE_KEY, '{not json');
+		expect(chosenLanguage(['en', 'bn'])).toBe('en');
+		localStorage.removeItem(CHOSEN_LANGUAGE_KEY);
+	});
+});
+
+describe('provideActiveLanguages', () => {
+	/** Starts the app's own start-up step with a Transloco that answers `load` as given. */
+	const start = (load: (code: string) => unknown) => {
+		const transloco = { setAvailableLangs: vi.fn(), load: vi.fn(load) };
 		TestBed.configureTestingModule({
 			providers: [provideActiveLanguages(), { provide: TranslocoService, useValue: transloco }],
 		});
-		await TestBed.inject(ApplicationInitStatus).donePromise;
+		return { transloco, status: TestBed.inject(ApplicationInitStatus) };
+	};
+
+	afterEach(() => localStorage.removeItem(CHOSEN_LANGUAGE_KEY));
+
+	it('loads before the app starts and tells Transloco which languages exist', async () => {
+		answer({ default: 'en', active: ['en', 'bn', 'hi'], admin: ['en', 'bn'] });
+		const { transloco, status } = start(() => of({}));
+		await status.donePromise;
 		expect(transloco.setAvailableLangs).toHaveBeenCalledWith(['en', 'bn']);
+	});
+
+	it('holds the first screen until the words of the chosen language are here', async () => {
+		localStorage.setItem(KEY, JSON.stringify(['en', 'bn']));
+		localStorage.setItem(CHOSEN_LANGUAGE_KEY, JSON.stringify({ code: 'bn' }));
+		answer({ default: 'en', active: ['en', 'bn'], admin: ['en', 'bn'] });
+		const file = new Subject<unknown>();
+		const { transloco, status } = start(() => file);
+		await vi.waitFor(() => expect(transloco.setAvailableLangs).toHaveBeenCalled());
+		expect(status.done).toBe(false);
+		expect(transloco.load).toHaveBeenCalledExactlyOnceWith('bn');
+		transloco.load.mockReturnValue(of({}));
+		file.next({});
+		await status.donePromise;
+		expect(status.done).toBe(true);
+	});
+
+	it('asks for the language the new list brings back', async () => {
+		localStorage.setItem(KEY, JSON.stringify(['en']));
+		localStorage.setItem(CHOSEN_LANGUAGE_KEY, JSON.stringify({ code: 'bn' }));
+		answer({ default: 'en', active: ['en', 'bn'], admin: ['en', 'bn'] });
+		const { transloco, status } = start(() => of({}));
+		await status.donePromise;
+		expect(transloco.load.mock.calls).toEqual([['en'], ['bn']]);
+	});
+
+	it('still opens when the words can’t be read', async () => {
+		answer({ default: 'en', active: ['en'] });
+		for (const load of [() => throwError(() => new Error('offline')), () => EMPTY]) {
+			TestBed.resetTestingModule();
+			const { status } = start(load);
+			await status.donePromise;
+			expect(status.done).toBe(true);
+		}
 	});
 });

@@ -12,7 +12,7 @@ import {
 	cashInShare,
 	indiaDayStart,
 	payeeKey,
-	type CashDay,
+	type CashDays,
 	type CashMatch,
 	type CashPage,
 	type CashReceived,
@@ -123,38 +123,29 @@ export class MongoCashRepository implements CashRepository {
 		ledgerId: string,
 		from: string,
 		context?: TransactionContext,
-	): Promise<{ beforePaise: number; days: CashDay[] }> {
-		const rows = await JournalLineModel.aggregate<{ _id: string; paise: number }>([
+	): Promise<{ booked: CashDays; own: CashDays }> {
+		const rows = await JournalLineModel.aggregate<{ _id: { date: string; own: string }; paise: number }>([
 			{ $match: { ledgerId } },
 			{
 				$group: {
-					_id: { $cond: [{ $lt: ['$date', from] }, '', '$date'] },
+					_id: { date: '$date', own: { $ifNull: ['$ownDate', '$date'] } },
 					paise: { $sum: { $subtract: [{ $ifNull: ['$debitPaise', 0] }, { $ifNull: ['$creditPaise', 0] }] } },
 				},
 			},
-			{ $sort: { _id: 1 } },
 		])
 			.session(session(context))
 			.exec();
-		return {
-			beforePaise: rows.find((row) => row._id === '')?.paise ?? 0,
-			days: rows.filter((row) => row._id !== '').map((row) => ({ date: row._id, paise: row.paise })),
+		const daysBy = (day: 'date' | 'own'): CashDays => {
+			const days = new Map<string, number>();
+			let beforePaise = 0;
+			for (const row of rows) {
+				const on = row._id[day];
+				if (on < from) beforePaise += row.paise;
+				else days.set(on, (days.get(on) ?? 0) + row.paise);
+			}
+			return { beforePaise, days: [...days].map(([date, paise]) => ({ date, paise })) };
 		};
-	}
-
-	async linesOfNumber(
-		number: string,
-		ledgerIds: readonly string[],
-		context?: TransactionContext,
-	): Promise<{ ledgerId: string; date: string }[]> {
-		const docs = await JournalLineModel.find(
-			{ number, ledgerId: { $in: [...ledgerIds] } },
-			{ ledgerId: 1, date: 1 },
-		)
-			.session(session(context))
-			.lean<Array<{ ledgerId: string; date: string }>>()
-			.exec();
-		return docs.map(({ ledgerId, date }) => ({ ledgerId, date }));
+		return { booked: daysBy('date'), own: daysBy('own') };
 	}
 
 	async cashReceivedOn(day: string, context?: TransactionContext): Promise<CashReceived[]> {

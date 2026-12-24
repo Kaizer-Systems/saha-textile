@@ -28,6 +28,7 @@ import { CashMovesService } from '../src/cash/cash-moves.service';
 import { CashReceiptLimit } from '../src/cash/cash-receipt-limit';
 import { CashService } from '../src/cash/cash.service';
 import { PettyService } from '../src/cash/petty.service';
+import type { LedgerService } from '../src/ledger/ledger.service';
 
 import { cashChart } from './cash-memory';
 
@@ -39,6 +40,7 @@ import { cashChart } from './cash-memory';
  * - two deposits that each fit a box and together do not: one is approved, the other is told what the box holds;
  * - one deposit approved twice (a double press): one voucher, the other told it was answered;
  * - two refunds out of one till that together pass what it holds: one is posted;
+ * - two bills paid out of Cash, a ledger with no box, that together pass what it holds: one is posted;
  * - two petty payments to one person, from two boxes, that together pass the day's limit: one is paid;
  * - two tills taking cash from one buyer that together reach the income-tax limit: one takes it.
  *
@@ -95,19 +97,29 @@ interface Posting {
 	lines: readonly Line[];
 	source: { type: string; id: string; number?: string | null };
 	idempotencyKey: string;
+	/** The document's own day, when the books took its entry on a later one. */
+	ownDate?: string;
 }
+
+type Listener = Parameters<LedgerService['onPosted']>[0];
+const CASH = 'led_cash';
 
 let numbered = 0;
 
 /** The part of the books cash posts through: one voucher per key in the real store, and its listeners told inside it. */
 class Books {
 	private readonly store = new MongoGeneralLedgerRepository();
-	private listener: (voucher: JournalVoucher, context: TransactionContext) => Promise<void> = async () => undefined;
-	onPosted(listener: (voucher: JournalVoucher, context: TransactionContext) => Promise<void>) {
+	private listener: Listener = async () => undefined;
+	onPosted(listener: Listener) {
 		this.listener = listener;
 	}
 	async chart() {
-		return cashChart();
+		const chart = cashChart();
+		// "Cash", the ledger a bill is paid from when no box is named.
+		return {
+			...chart,
+			ledgers: [...chart.ledgers, { ...chart.ledgers[0]!, id: CASH, name: 'Cash', groupId: 'g_cash' }],
+		};
 	}
 	async isSuperAdmin() {
 		return false;
@@ -121,6 +133,7 @@ class Books {
 			number: `JV/${n}`,
 			kind: request.kind ?? 'document',
 			date: request.date,
+			...(request.ownDate ? { ownDate: request.ownDate } : {}),
 			narration: request.narration,
 			lines: request.lines.map((line) => ({
 				ledgerId: 'id' in line.ledger ? line.ledger.id : `role_${line.ledger.role}`,
@@ -135,7 +148,7 @@ class Books {
 			createdAt: NOW.toISOString(),
 		});
 		await this.store.insertVoucher(voucher, context);
-		await this.listener(voucher, context);
+		await this.listener(voucher, context, undefined);
 		return voucher;
 	}
 }
@@ -208,8 +221,8 @@ async function race(count: number, call: (index: number) => Promise<unknown>) {
 describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the replica set', () => {
 	const first = copy();
 	const balance = async (ledgerId: string) => {
-		const { beforePaise, days } = await first.repo.ledgerDays(ledgerId, '');
-		return days.reduce((sum, day) => sum + day.paise, beforePaise);
+		const { booked } = await first.repo.ledgerDays(ledgerId, '');
+		return booked.days.reduce((sum, day) => sum + day.paise, booked.beforePaise);
 	};
 	const cashIn = (into: CashBox, paise: number) =>
 		first.tx.withTransaction((context) =>
@@ -333,6 +346,54 @@ describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the 
 		});
 		expect([won, lost]).toEqual([1, ['cash_box_below_zero']]);
 		expect(await balance(TILL.ledgerId)).toBe(40_000);
+	});
+
+	/** One entry on Cash of an API copy of its own: cash in when `paise` is above nothing, out when below. */
+	const onCash = (id: string, paise: number, days: { date: string; ownDate?: string } = { date: TODAY }) => {
+		const mine = copy();
+		return mine.tx.withTransaction((context) =>
+			mine.books.post(
+				{
+					kind: paise > 0 ? 'receipt' : 'payment',
+					...days,
+					narration: id,
+					lines: [
+						{
+							ledger: { id: CASH },
+							locationId: 'loc_gar',
+							...(paise > 0 ? { debitPaise: paise } : { creditPaise: -paise }),
+						},
+						{
+							ledger: { id: 'led_debtors' },
+							locationId: 'loc_gar',
+							...(paise > 0 ? { creditPaise: paise } : { debitPaise: -paise }),
+						},
+					],
+					source: { type: 'paymentVoucher', id },
+					idempotencyKey: `on-cash:${id}`,
+				},
+				context,
+			),
+		);
+	};
+
+	it('posts one of two bills that together pass what Cash holds, a ledger with no box', async () => {
+		await onCash('in', 100_000);
+		const { won, lost } = await race(2, (index) => onCash(`bill_${index}`, -60_000));
+		expect([won, lost]).toEqual([1, ['cash_box_below_zero']]);
+		expect(await balance(CASH)).toBe(40_000);
+	});
+
+	it('judges a payment typed late by its own day, though the books take it on a later one', async () => {
+		// ₹1,000 came in on the 20th; a payment of the 10th, booked on the 20th because its month was shut.
+		await onCash('in', 100_000);
+		await expect(onCash('late', -60_000, { date: TODAY, ownDate: '2031-04-10' })).rejects.toMatchObject({
+			response: {
+				message: 'cash_box_below_zero',
+				issues: [{ params: { box: 'Cash', day: '2031-04-10', shortINR: 600 } }],
+			},
+		});
+		expect(await balance(CASH)).toBe(100_000);
 	});
 
 	it('pays one of two petty payments to one person that together pass the day’s limit, from two boxes', async () => {

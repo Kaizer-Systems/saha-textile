@@ -148,7 +148,9 @@ export class WorklistService {
 		/** Brief 26 B4, B5: cash above a limit, deposits and moves to approve, cash arriving. */
 		@Optional()
 		@Inject(CashMovesService)
-		private readonly cashMoves: Pick<CashMovesService, 'rows' | 'mine' | 'decide'> | null = null,
+		private readonly cashMoves:
+			| (Pick<CashMovesService, 'rows' | 'mine' | 'decide'> & Partial<Pick<CashMovesService, 'bankRows'>>)
+			| null = null,
 		/** Brief 26 N2: page layouts asked for review or waiting to go live (the Content tab). */
 		@Optional()
 		@Inject(PageGoLiveService)
@@ -452,6 +454,14 @@ export class WorklistService {
 		if (may('setting.edit') && this.setup) out.push(...(await this.setup.rows(now)));
 		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
 			out.push(...(await this.cashMoves.rows(principal, now)));
+		// V-10: left out when the books can't be read, never the whole worklist and the bell's count.
+		if (may('accounts.post') && this.cashMoves?.bankRows)
+			out.push(
+				...(await this.cashMoves.bankRows().catch((error: unknown) => {
+					this.logger.warn(`Bank rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
 		out.push(...(await this.layoutRows(principal)), ...(await this.releaseRows(principal)));
 		// W20: each row checks its own permission (posting to the books, or a super admin). A dispute read that fails
 		// leaves its rows out, never the whole worklist and the bell's count.

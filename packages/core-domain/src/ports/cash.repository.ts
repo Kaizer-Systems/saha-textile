@@ -8,7 +8,7 @@ import type {
 	PettyExpense,
 } from '@saha-textile/contracts';
 
-import type { CashDay, CashReceived } from '../cash/cash-limits';
+import type { CashDays, CashReceived } from '../cash/cash-limits';
 import type { TransactionContext } from './transaction-manager.port';
 
 /** O11 and the claims list: one page and the count behind every chip, over the same period and search. */
@@ -36,18 +36,16 @@ export interface CashRepository {
 	 * only for that day, and its row removes itself some days later; null keeps it.
 	 */
 	takeTurns(turns: readonly string[], day: string | null, context: TransactionContext): Promise<void>;
-	/** A ledger's balance before a day, and its cash in less cash out on each later day, this transaction's included. */
+	/**
+	 * A ledger's balance before a day, and its cash in less cash out on each later day, this transaction's included:
+	 * `booked` by the day the books took each entry, `own` by the day its document has, which is earlier for a document
+	 * whose month was shut (`JournalVoucher.ownDate`).
+	 */
 	ledgerDays(
 		ledgerId: string,
 		from: string,
 		context?: TransactionContext,
-	): Promise<{ beforePaise: number; days: CashDay[] }>;
-	/** The lines every version of one voucher number, and their reversals, put on these ledgers. */
-	linesOfNumber(
-		number: string,
-		ledgerIds: readonly string[],
-		context?: TransactionContext,
-	): Promise<{ ledgerId: string; date: string }[]>;
+	): Promise<{ booked: CashDays; own: CashDays }>;
 	/**
 	 * Cash taken from buyers on a day at every place: at a counter, by our own staff on delivery, on a business's
 	 * account, or paid back after a lost card dispute. A payment or a receipt taken back as entered wrongly was never received, so it is not among them.

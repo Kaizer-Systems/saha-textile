@@ -34,17 +34,19 @@ import {
 	type OpenSheetWrite,
 	type TodaysSheet,
 	type VoucherSourceType,
+	type WorklistRow,
 } from '@saha-textile/contracts';
 import {
 	banksAt,
-	boxesPaidFrom,
+	belowSince,
 	cashMovePosting,
 	cashRank,
+	cashTakenOut,
 	closeOutcome,
 	countOf,
 	countingOrder,
 	expectedInBox,
-	firstDayBelowZero,
+	firstCashShort,
 	freeInBox,
 	istDay,
 	lineKindOf,
@@ -118,8 +120,8 @@ export interface CashAccess {
 	mayPostWhenClosed: boolean;
 }
 
-/** The turn every payment out of a box takes (`CashRepository.takeTurns`). */
-const boxTurn = (ledgerId: string) => `ledger:${ledgerId}`;
+/** The turn every payment out of a box or another cash ledger takes (`CashRepository.takeTurns`). */
+const ledgerTurn = (ledgerId: string) => `ledger:${ledgerId}`;
 
 /**
  * Cash (accounts brief O1–O11, O14; owner-approved 2026-11-23): Settings › Cash boxes, each box's sheet opened by
@@ -168,7 +170,7 @@ export class CashService implements OnModuleInit {
 	 * `cash-suspense` lease (safe to repeat all the same: one key each).
 	 */
 	onModuleInit(): void {
-		this.ledger.onPosted((voucher, context) => this.voucherPosted(voucher, context));
+		this.ledger.onPosted((voucher, context, undone) => this.voucherPosted(voucher, context, undone));
 		this.jobs?.register(
 			defineJob({
 				name: 'cash-suspense',
@@ -263,11 +265,11 @@ export class CashService implements OnModuleInit {
 		context: TransactionContext,
 		moves: { waiting: boolean; except?: string } = { waiting: false },
 	): Promise<void> {
-		await this.repo.takeTurns([boxTurn(box.ledgerId)], null, context);
-		const { beforePaise, days } = await this.repo.ledgerDays(box.ledgerId, '', context);
+		await this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
+		const { booked } = await this.repo.ledgerDays(box.ledgerId, '', context);
 		const unsettled = await this.repo.unsettled(box.id, context);
 		const expected = expectedInBox(
-			days.reduce((sum, day) => sum + day.paise, beforePaise),
+			booked.days.reduce((sum, day) => sum + day.paise, booked.beforePaise),
 			unsettled.map((s) => ({ sheetId: s.id, date: s.date, differencePaise: s.differencePaise as number })),
 		);
 		const open = (await this.moveStore?.list({ statuses: ['waiting', 'approved'], boxIds: [box.id] })) ?? [];
@@ -747,12 +749,12 @@ export class CashService implements OnModuleInit {
 
 	/**
 	 * Each box a voucher touches gets one line: on the sheet settled (a settlement), the open sheet, or none yet. And a
-	 * voucher that would leave a box holding less than nothing on any day is refused, whatever posted it, as is one that
-	 * brings in cash from one person at the income-tax limit or above.
+	 * voucher that would leave less than no cash in a box or on another cash ledger on any day is refused, whatever
+	 * posted it, as is one that brings in cash from one person at the income-tax limit or above.
 	 */
-	async voucherPosted(voucher: JournalVoucher, context: TransactionContext): Promise<void> {
+	async voucherPosted(voucher: JournalVoucher, context: TransactionContext, undone?: JournalVoucher): Promise<void> {
 		const boxes = new Map((await this.repo.boxes()).map((b) => [b.ledgerId, b]));
-		await this.keepBoxesAboveZero(voucher, boxes, context);
+		await this.keepCashAboveZero(voucher, undone, boxes, context);
 		await this.refuseCashAtTheLimit(voucher, context);
 		const touched = new Map<string, { box: CashBox; inPaise: number; outPaise: number }>();
 		for (const line of voucher.lines) {
@@ -788,38 +790,96 @@ export class CashService implements OnModuleInit {
 	}
 
 	/**
-	 * A-67: a cash box cannot hold less than nothing. This is the one rule every voucher passes, so each way cash can
-	 * leave a box is covered: petty cash, claims, deposits, moves, refunds, salaries, a voucher typed by hand, and the
-	 * undoing of cash that came in. It takes the box's turn, then reads the box's day-end balances in the voucher's own
-	 * transaction from the voucher's day on; the refusal names the box and the day, never an amount, because the person
-	 * may be counting that box blind.
+	 * A-67, V-10 (owner, 24 Dec 2026): cash cannot be less than nothing, in a box or on any other ledger of cash in
+	 * hand. This is the one rule every voucher passes, so each way cash can leave is covered: petty cash, claims,
+	 * deposits, moves, refunds, salaries, a bill, a voucher typed by hand, and the undoing of cash that came in. It takes
+	 * the ledger's turn, then reads its day-end balances in the voucher's own transaction from the voucher's day on.
 	 *
-	 * An edited voucher is a reversal of its last version and then a new one, in one transaction: the reversal alone may
-	 * pass below nothing for a moment, so it is judged with the new version, on every box and from the first day any of
-	 * its versions touched. Opening balances and imported books are taken as they were kept.
+	 * It is judged twice: by the day the books take each entry, and by the day each document has. An entry whose month
+	 * was shut is booked on the first open day; judged by that day alone, a payment typed late would hide the day it
+	 * really left the cash short.
+	 *
+	 * The refusal names the cash, the first day it falls short and by how much. A box whose sheet is open is still to be
+	 * counted, blind, so for it the amount is left out. An edited voucher is judged with the reversal of the version it
+	 * replaces, by what the edit itself changes. Opening balances and imported books are taken as they were kept.
 	 */
-	private async keepBoxesAboveZero(
+	private async keepCashAboveZero(
 		voucher: JournalVoucher,
+		undone: JournalVoucher | undefined,
 		boxes: ReadonlyMap<string, CashBox>,
 		context: TransactionContext,
 	): Promise<void> {
 		if (voucher.kind === 'opening' || AS_KEPT.has(voucher.source?.type ?? '')) return;
+		// An edit's reversal of the version it replaces: judged with the new version, which comes next.
 		if (voucher.replaced && voucher.reversalOfId) return;
-		const versions =
-			voucher.version > 1 ? await this.repo.linesOfNumber(voucher.number, [...boxes.keys()], context) : [];
-		const paidFrom = boxesPaidFrom(voucher.lines, new Set(boxes.keys()));
-		const ledgers = [...new Set([...paidFrom, ...versions.map((line) => line.ledgerId)])].sort();
+		const chart = await this.ledger.chart();
+		const names = new Map(
+			chart.ledgers
+				.filter((ledger) => groupPlays(chart.groups, ledger.groupId, 'cash_in_hand'))
+				.map((ledger) => [ledger.id, ledger.name]),
+		);
+		for (const box of boxes.values()) names.set(box.ledgerId, box.name);
+		const cash = new Set(names.keys());
+		const entries = undone ? [undone, voucher] : [voucher];
+		const byDayBooked = new Map(cashTakenOut(entries, cash));
+		const byOwnDay = new Map(
+			cashTakenOut(
+				entries.map((entry) => ({ date: entry.ownDate ?? entry.date, lines: entry.lines })),
+				cash,
+			),
+		);
+		const ledgers = [...new Set([...byDayBooked.keys(), ...byOwnDay.keys()])].sort();
 		if (!ledgers.length) return;
-		const from = versions.reduce((first, line) => (line.date < first ? line.date : first), voucher.date);
-		await this.repo.takeTurns(ledgers.map(boxTurn), null, context);
+		const from = entries
+			.map((entry) => entry.ownDate ?? entry.date)
+			.reduce((first, day) => (day < first ? day : first));
+		await this.repo.takeTurns(ledgers.map(ledgerTurn), null, context);
 		for (const ledgerId of ledgers) {
-			const { beforePaise, days } = await this.repo.ledgerDays(ledgerId, from, context);
-			const day = firstDayBelowZero(beforePaise, days);
-			if (day)
-				throw new ConflictException(
-					accountsRefusal('cash_box_below_zero', { box: (boxes.get(ledgerId) as CashBox).name, day }),
-				);
+			const { booked, own } = await this.repo.ledgerDays(ledgerId, from, context);
+			const short =
+				firstCashShort(own, byOwnDay.get(ledgerId) ?? []) ??
+				firstCashShort(booked, byDayBooked.get(ledgerId) ?? []);
+			if (!short) continue;
+			const box = boxes.get(ledgerId);
+			const counting = box ? await this.repo.openSheet(box.id, context) : null;
+			throw new ConflictException(
+				accountsRefusal('cash_box_below_zero', {
+					box: names.get(ledgerId) as string,
+					day: short.date,
+					...(counting ? {} : { shortINR: short.shortPaise / 100 }),
+				}),
+			);
 		}
+	}
+
+	/**
+	 * V-10: a bank account the books show below what it may hold only warns (a transfer may be on its way, or a receipt
+	 * not entered yet): one worklist row for each, with since when and by how much. An overdraft or a cash credit may go
+	 * down to its sanctioned limit, and so may a company card; one with no limit kept is not judged.
+	 */
+	async bankRows(): Promise<WorklistRow[]> {
+		const rows: WorklistRow[] = [];
+		for (const account of (await this.banks?.list()) ?? []) {
+			const mayOwe =
+				account.kind === 'overdraft' || account.kind === 'cash_credit' || account.kind === 'credit_card';
+			if (!account.active || (mayOwe && account.limitINR === null)) continue;
+			const limitINR = mayOwe ? Number(account.limitINR) : 0;
+			const { booked } = await this.repo.ledgerDays(account.ledgerId, '');
+			const below = belowSince(booked.days, limitINR ? -Math.round(limitINR * 100) : 0);
+			if (!below) continue;
+			rows.push({
+				id: `bank_below_zero:${account.id}`,
+				kind: 'bank_below_zero',
+				needs: 'check',
+				area: 'accounts',
+				params: { bank: account.shortName, day: below.since, short: below.shortPaise / 100, limit: limitINR },
+				askedBy: null,
+				since: below.since,
+				open: { path: ['/accounts/banks', account.id], query: {} },
+				answerable: false,
+			});
+		}
+		return rows;
 	}
 
 	/** A-65: a receipt from someone who is no buyer of ours, judged by itself (`RECEIVED_ALONE`), undoing it whole. */

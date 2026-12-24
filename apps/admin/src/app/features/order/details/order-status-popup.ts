@@ -7,6 +7,7 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { cashShortWords } from '@core/accounts/books-refusal';
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { giftCardBound, type RefundRowChoice, rupeeChosen } from '@core/accounts/refund-choice';
@@ -1225,7 +1226,7 @@ export class OrderStatusPopup {
 					? this.transloco.translate(problem.key, problem.params)
 					: refusal
 						? this.transloco.translate(refusal)
-						: message,
+						: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
 			);
 		} finally {
 			this.busy.set(false);

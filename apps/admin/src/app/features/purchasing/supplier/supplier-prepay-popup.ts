@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
@@ -251,7 +251,7 @@ export class SupplierPrepayPopup {
 			this.modal.close(done);
 		} catch (error) {
 			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			const known = expenseBillProblemKey(message);
+			const known = expenseBillProblemKey(message, apiIssueParams(error));
 			this.error.set(known ? this.transloco.translate(known.key, known.params) : message);
 		} finally {
 			this.busy.set(false);

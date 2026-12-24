@@ -7,7 +7,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblemKey } from '@core/cash/cash.gateway';
-import { apiIssueParams, apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WORKLIST_KEYS, WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
@@ -152,6 +152,19 @@ export class WorklistPage {
 						? this.transloco.translate('unit_metres', { value: (short / 10).toFixed(1) })
 						: short,
 			});
+		}
+		// V-10: a bank account below what it may hold, since which day and by how much; past its limit when it has one.
+		if (r.kind === 'bank_below_zero') {
+			const amount = (key: string) => rupees(Number(r.params[key]));
+			return this.transloco.translate(
+				r.params['limit'] ? 'wl_what_bank_below_limit' : 'wl_what_bank_below_zero',
+				{
+					...r.params,
+					day: shortDate(String(r.params['day'])),
+					short: amount('short'),
+					limit: amount('limit'),
+				},
+			);
 		}
 		// A-67: cash asked for from a box shows the person approving it what the box should hold.
 		if (this.isCashOut(r) && r.params['holds'] !== undefined) {

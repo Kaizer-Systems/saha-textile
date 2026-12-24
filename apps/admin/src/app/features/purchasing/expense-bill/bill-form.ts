@@ -601,7 +601,7 @@ export class ExpenseBillFormPage {
 		// A day offered and declined: why the payment's own month could not take it.
 		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
 		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-		const known = expenseBillProblemKey(message);
+		const known = expenseBillProblemKey(message, apiIssueParams(error));
 		return known ? this.transloco.translate(known.key, { ...apiIssueParams(error), ...known.params }) : message;
 	}
 

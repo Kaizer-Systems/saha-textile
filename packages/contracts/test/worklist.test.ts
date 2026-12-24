@@ -54,6 +54,7 @@ describe('the worklist', () => {
 			'invoice_not_sent',
 			'stock_below_zero',
 			'refund_waiting',
+			'bank_below_zero',
 		]);
 	});
 

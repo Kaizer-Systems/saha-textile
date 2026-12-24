@@ -154,6 +154,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 				...(voucher.source?.type === 'yearClose' ? { closing: true } : {}),
 				// E1: an edit's reversal of the version it replaces stays out of the statements, as that version does.
 				...(voucher.replaced ? { replaced: true } : {}),
+				...(voucher.ownDate ? { ownDate: voucher.ownDate } : {}),
 				...line,
 			})),
 			{ session, ordered: true },

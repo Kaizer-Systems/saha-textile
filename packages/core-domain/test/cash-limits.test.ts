@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { cashInShare, cashReceiptProblem, type CashBuyer, type CashReceived } from '../src';
+import {
+	belowSince,
+	cashInShare,
+	cashReceiptProblem,
+	cashTakenOut,
+	firstCashShort,
+	type CashBuyer,
+	type CashDay,
+	type CashReceived,
+} from '../src';
 
 /**
  * The money truth table of the limit on cash from one person. The limit here is ₹2,00,000 (rule data in the app). The
@@ -157,5 +166,147 @@ describe('the limit on cash from one person', () => {
 		[0, 0, 0, 0],
 	])('a share of %d paise of a receipt of %d with %d of TDS holds %d of cash', (share, receipt, tds, cash) => {
 		expect(cashInShare(share, receipt, tds)).toBe(cash);
+	});
+});
+
+/** V-10: cash cannot be less than nothing, on the day it goes out or on any day since. Rupees here, paise in the rule. */
+const days = (rows: Record<string, number>): CashDay[] =>
+	Object.entries(rows).map(([day, rupees]) => ({ date: `2026-12-${day}`, paise: rupees * 100 }));
+
+describe('cash that would be less than nothing', () => {
+	it.each<
+		[
+			string,
+			{ before: number; held: Record<string, number>; entry: Record<string, number> },
+			[string, number] | null,
+		]
+	>([
+		// `held` has the entry in it already, as the ledger does when it is judged.
+		['all that is held is paid out', { before: 500, held: { 10: -500 }, entry: { 10: -500 } }, null],
+		['a rupee more than is held', { before: 500, held: { 10: -501 }, entry: { 10: -501 } }, ['10', 1]],
+		['nothing held at all', { before: 0, held: { 10: -300 }, entry: { 10: -300 } }, ['10', 300]],
+		['cash that came in the same day counts', { before: 0, held: { 10: 0 }, entry: { 10: -300 } }, null],
+		[
+			'cash that came in the day after does not',
+			{ before: 0, held: { 10: -300, 11: 300 }, entry: { 10: -300 } },
+			['10', 300],
+		],
+		[
+			'dated back, it fits its own day and leaves a later one short',
+			// ₹1,000 held, ₹900 paid on the 15th; ₹200 more is dated the 10th.
+			{ before: 1000, held: { 10: -200, 15: -900 }, entry: { 10: -200 } },
+			['15', 100],
+		],
+		[
+			'a receipt taken back leaves the days since it short',
+			{ before: 0, held: { 10: 0, 12: -400 }, entry: { 10: -500 } },
+			['12', 400],
+		],
+		[
+			'a day already below nothing is not the entry’s fault when it makes it no worse',
+			// ₹500 short since the 5th; a receipt of ₹200 dated the 10th leaves ₹300 short.
+			{ before: -500, held: { 10: 200 }, entry: { 10: 200 } },
+			null,
+		],
+		[
+			'an edit from ₹800 to ₹900 is judged by what it adds',
+			// ₹800 held and paid out; the version's reversal and the new version together take ₹100 more.
+			{ before: 800, held: { 10: -900 }, entry: { 10: -100 } },
+			['10', 100],
+		],
+	])('%s', (_name, { before, held, entry }, expected) => {
+		const short = firstCashShort({ beforePaise: before * 100, days: days(held) }, days(entry));
+		expect(short).toEqual(expected && { date: `2026-12-${expected[0]}`, shortPaise: expected[1] * 100 });
+	});
+
+	it('counts only the cash ledgers an entry leaves with less, an edit and what it replaces together', () => {
+		const entry = (date: string, lines: [string, number][]) => ({
+			date,
+			lines: lines.map(([ledgerId, paise]) => ({
+				ledgerId,
+				debitPaise: Math.max(paise, 0),
+				creditPaise: Math.max(-paise, 0),
+			})),
+		});
+		const cash = new Set(['till', 'cash']);
+		expect(
+			cashTakenOut(
+				[
+					entry('2026-12-10', [
+						['till', -500],
+						['bank', 500],
+					]),
+				],
+				cash,
+			),
+		).toEqual([['till', [{ date: '2026-12-10', paise: -500 }]]]);
+		// Cash in, and money that moved between two bank ledgers.
+		expect(
+			cashTakenOut(
+				[
+					entry('2026-12-10', [
+						['cash', 500],
+						['bank', -500],
+					]),
+				],
+				cash,
+			),
+		).toEqual([]);
+		// Between two of our own: only the one it left.
+		expect(
+			cashTakenOut(
+				[
+					entry('2026-12-10', [
+						['cash', 500],
+						['till', -500],
+					]),
+				],
+				cash,
+			),
+		).toEqual([['till', [{ date: '2026-12-10', paise: -500 }]]]);
+		// An edit that changes only the words takes nothing out.
+		const paid = entry('2026-12-10', [
+			['till', -500],
+			['expense', 500],
+		]);
+		const undone = entry('2026-12-10', [
+			['till', 500],
+			['expense', -500],
+		]);
+		expect(cashTakenOut([undone, paid], cash)).toEqual([]);
+		// An edit to an earlier day takes the cash out sooner.
+		expect(
+			cashTakenOut(
+				[
+					undone,
+					entry('2026-12-05', [
+						['till', -500],
+						['expense', 500],
+					]),
+				],
+				cash,
+			),
+		).toEqual([
+			[
+				'till',
+				[
+					{ date: '2026-12-05', paise: -500 },
+					{ date: '2026-12-10', paise: 500 },
+				],
+			],
+		]);
+	});
+
+	it.each<[string, Record<string, number>, number, [string, number] | null]>([
+		['a current account at nothing', { 10: 500, 11: -500 }, 0, null],
+		['below nothing since the 11th, by what it is short today', { 10: 500, 11: -700, 14: -100 }, 0, ['11', 300]],
+		['back above nothing', { 10: -200, 12: 900 }, 0, null],
+		['below again: since the second time', { 10: -200, 12: 900, 15: -800 }, 0, ['15', 100]],
+		['an overdraft within its limit', { 10: -4000 }, -5000, null],
+		['an overdraft past its limit', { 10: -4000, 12: -1500 }, -5000, ['12', 500]],
+	])('a bank account, %s', (_name, rows, floor, expected) => {
+		expect(belowSince(days(rows), floor * 100)).toEqual(
+			expected && { since: `2026-12-${expected[0]}`, shortPaise: expected[1] * 100 },
+		);
 	});
 });

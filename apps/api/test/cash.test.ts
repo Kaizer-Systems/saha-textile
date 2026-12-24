@@ -815,21 +815,21 @@ describe('moving cash on the sheet', () => {
 				{} as never,
 				'adm_priya',
 			);
-		const below = (day: string) => ({
-			response: { message: 'cash_box_below_zero', issues: [{ params: { box: 'Counter till', day } }] },
+		const below = (day: string, shortINR: number) => ({
+			response: { message: 'cash_box_below_zero', issues: [{ params: { box: 'Counter till', day, shortINR } }] },
 		});
 		// ₹500 came in on 23 November.
 		await sale(s, till, 50_000);
 		await pay('2026-11-23', 50_000);
 		s.ledger.vouchers.pop();
-		await expect(pay('2026-11-23', 50_100)).rejects.toMatchObject(below('2026-11-23'));
+		await expect(pay('2026-11-23', 50_100)).rejects.toMatchObject(below('2026-11-23', 1));
 		s.ledger.vouchers.pop();
 		// Dated the day before, the cash was not there yet.
-		await expect(pay('2026-11-22', 100)).rejects.toMatchObject(below('2026-11-22'));
+		await expect(pay('2026-11-22', 100)).rejects.toMatchObject(below('2026-11-22', 1));
 		s.ledger.vouchers.pop();
 		// ₹400 left on the 25th: ₹200 dated back to the 23rd fits that day, and not the 25th.
 		await pay('2026-11-25', 40_000);
-		await expect(pay('2026-11-23', 20_000)).rejects.toMatchObject(below('2026-11-25'));
+		await expect(pay('2026-11-23', 20_000)).rejects.toMatchObject(below('2026-11-25', 100));
 		s.ledger.vouchers.pop();
 		// Imported books are taken as they were kept.
 		await expect(pay('2026-11-26', 90_000, { source: { type: 'import', id: 'imp1' } })).resolves.toBeTruthy();

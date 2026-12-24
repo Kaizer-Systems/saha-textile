@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { cashShortWords } from '@core/accounts/books-refusal';
 import { REFUND_VOUCHER_KEYS, RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { dateWords } from '@core/i18n/date-language';
@@ -160,7 +161,11 @@ export class RefundVoucherPage {
 		} catch (error) {
 			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
 			const refusal = refundProblemKey(message);
-			this.notifier.showError(refusal ? this.transloco.translate(refusal) : message);
+			this.notifier.showError(
+				refusal
+					? this.transloco.translate(refusal)
+					: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
+			);
 		} finally {
 			this.busy.set(false);
 		}

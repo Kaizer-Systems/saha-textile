@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { cashShortWords } from '@core/accounts/books-refusal';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
@@ -77,7 +78,11 @@ export class ReturnPage {
 		} catch (error) {
 			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
 			const problem = returnProblemKey(message);
-			this.notifier.showError(problem ? this.transloco.translate(problem.key, problem.params) : message);
+			this.notifier.showError(
+				problem
+					? this.transloco.translate(problem.key, problem.params)
+					: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
+			);
 		} finally {
 			this.busy.set(false);
 		}

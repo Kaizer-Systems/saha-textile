@@ -10,6 +10,7 @@ import { gstStateName } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { cashShortWords } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { choiceFromPlan, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
@@ -402,7 +403,7 @@ export class CreditNotePage {
 					? this.transloco.translate(problem.key, problem.params)
 					: refusal
 						? this.transloco.translate(refusal)
-						: message,
+						: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
 			);
 		} finally {
 			this.busy.set(false);

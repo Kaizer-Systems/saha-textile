@@ -50,6 +50,8 @@ export const WorklistKind = z.enum([
 	'stock_below_zero',
 	// Audit L-09 (built 23 Dec 2026): a refund whose gateway has given no answer for the set number of days.
 	'refund_waiting',
+	// Audit V-10 (owner, 24 Dec 2026): a bank account the books show below nothing, or past its overdraft limit.
+	'bank_below_zero',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

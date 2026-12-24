@@ -10,10 +10,11 @@ import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
 import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -188,7 +189,7 @@ export class SelfInvoicePage {
 		// A day offered and declined: why the payment's own month could not take it.
 		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
 		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-		const known = selfInvoiceProblemKey(message);
+		const known = selfInvoiceProblemKey(message) ?? booksRefusalKey(message, apiIssueParams(error));
 		return known ? this.transloco.translate(known.key, known.params) : message;
 	}
 

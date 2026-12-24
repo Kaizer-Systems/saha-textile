@@ -64,6 +64,8 @@ const JournalLineSchema = new Schema<AggregateDoc>(
 		ledgerId: { type: String, required: true },
 		locationId: { type: String, required: true },
 		date: { type: String, required: true },
+		// Copied value: the voucher's own `ownDate`, written with it in the same transaction and never changed after.
+		ownDate: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.JournalLine },
 );

@@ -208,6 +208,11 @@ export class CashMovesService {
 		return saved;
 	}
 
+	/** V-10: the bank accounts the books show below what they may hold, for the worklist. */
+	bankRows(): Promise<WorklistRow[]> {
+		return this.cash.bankRows();
+	}
+
 	/** The worklist rows: cash above a limit, deposits and moves this person may approve, cash arriving at theirs. */
 	async rows(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<WorklistRow[]> {
 		const access = await this.cash.access(principal);

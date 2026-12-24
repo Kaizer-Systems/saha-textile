@@ -1,9 +1,10 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { billSeenKey } from '@core/purchasing/bill-seen';
-import { rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 
 import type {
 	CashChoices,
@@ -210,7 +211,7 @@ const CASH_CODES = new Set([
 
 /**
  * The words for a cash refusal. `values`: the plain figures the API sent with it (`apiIssueParams`): what the box should
- * hold, for a manager only, or the box and the day that would end below zero.
+ * hold, for a manager only, or the cash, the day it would end below zero and by how much.
  */
 export function cashProblemKey(
 	message: string,
@@ -224,11 +225,7 @@ export function cashProblemKey(
 			params: { holds: rupees(Number(values['holdsINR'] ?? 0)), asked: rupees(asked) },
 		};
 	}
-	if (message === 'cash_box_below_zero')
-		return {
-			key: 'cash_problem_cash_box_below_zero',
-			params: { box: String(values['box'] ?? ''), day: shortDate(String(values['day'] ?? '')) },
-		};
+	if (message === 'cash_box_below_zero') return booksRefusalKey(message, values) as ReturnType<typeof cashProblemKey>;
 	// The supplier bill or the bill photo is already in the books as another document, named in the words.
 	const seen = billSeenKey(message);
 	if (seen) return seen;

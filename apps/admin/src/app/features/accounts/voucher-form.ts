@@ -14,6 +14,7 @@ import {
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { cashShortWords } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { apiIssueParams, shortDate } from '@core/purchasing/purchasing-format';
@@ -533,12 +534,13 @@ export class VoucherFormPage {
 				location_out_of_scope: 'accounts_location_out_of_scope',
 			};
 			this.notifier.showError(
-				this.transloco.translate(
-					known[code] ??
-						(code.startsWith('voucher_problem:')
-							? `accounts_problem_${code.split(':')[1]}`
-							: 'accounts_post_failed'),
-				),
+				cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ??
+					this.transloco.translate(
+						known[code] ??
+							(code.startsWith('voucher_problem:')
+								? `accounts_problem_${code.split(':')[1]}`
+								: 'accounts_post_failed'),
+					),
 			);
 		} finally {
 			this.posting.set(false);
@@ -561,13 +563,14 @@ export class VoucherFormPage {
 				draft_not_found: 'accounts_draft_not_found',
 			};
 			this.notifier.showError(
-				this.transloco.translate(
-					draftGone[code] ??
-						(code.startsWith('voucher_problem:')
-							? `accounts_problem_${code.split(':')[1]}`
-							: 'accounts_post_failed'),
-					apiIssueParams(error),
-				),
+				cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ??
+					this.transloco.translate(
+						draftGone[code] ??
+							(code.startsWith('voucher_problem:')
+								? `accounts_problem_${code.split(':')[1]}`
+								: 'accounts_post_failed'),
+						apiIssueParams(error),
+					),
 			);
 		} finally {
 			this.posting.set(false);

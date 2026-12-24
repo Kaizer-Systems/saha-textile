@@ -73,11 +73,15 @@ A location can have a cash limit (Settings › Locations › **Cash limit**; non
 
 ## What a box can give
 
-A cash box cannot hold less than nothing, so cash leaves it only while it should hold that much.
+Cash cannot be less than nothing, in a box or on any other ledger under Cash in hand, so cash leaves only while the books hold that much.
 
 - **Before a payment or a request**: a petty expense, a claim paid back from a box, a deposit and a move are compared with what the box should hold, less what is already asked for from it. A request counts the deposits and moves still waiting; a payment and an approval count the moves approved and on their way. Above that, a manager is told what the box should hold and how much of it is asked for (`cash_box_short_by`). A cashier, who counts blind, is told only that it is too much (`cash_box_short`).
-- **At every voucher**: whatever takes cash out of a box (a refund at the counter, a salary, a voucher typed by hand, cash that came in being taken back) is refused when it would leave the box below nothing at the end of its own day or of any later day (`cash_box_below_zero`, with the box and the day). An edited voucher is judged with its new version. Opening balances and imported books are taken as they were kept.
-- **Two payments at once**: each takes the box's turn in `cashTurns` inside its own transaction before it reads the balance, so the second is judged on what the first left, whichever person or API copy sent it.
+- **At every voucher**: whatever takes cash out (a bill, a refund at the counter, a salary, a voucher typed by hand, cash that came in being taken back) is refused when it would leave the ledger below nothing at the end of its own day or of any later day. The refusal (`cash_box_below_zero`) names the box or ledger, the first day it falls short and by how much. While a box's sheet is open the amount is left out, because the box is still to be counted blind.
+- **A day typed late**: an entry the books take on a later open day, because its own month was shut, keeps the document's day as `ownDate`. It is judged by both days, so a late payment cannot hide the day the cash was short.
+- **An edited voucher** is judged with the reversal of the version it replaces, by what the edit itself changes. A day already below nothing that an entry makes no worse does not refuse it, so an accountant can put such a day right. Opening balances and imported books are taken as they were kept.
+- **Two payments at once**: each takes the ledger's turn in `cashTurns` inside its own transaction before it reads the balance, so the second is judged on what the first left, whichever person or API copy sent it.
+
+A bank account may stand below zero in the books while a transfer is on its way, so it is never refused: a `bank_below_zero` row on the [worklist](../admin/worklist.md) says since when and by how much. An overdraft, a cash credit and a company card are measured against their own limit; one with no limit kept is not judged.
 
 A box that is short in the books and not in the drawer has cash that came in and was never recorded: a sale, cash from the bank, or cash from another box. Record that first, or count the box and settle the difference. The worklist row of a deposit or a move names what the box should hold beside the amount, for the person approving it.
 

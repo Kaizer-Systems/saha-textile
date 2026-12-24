@@ -16,6 +16,8 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import type { LedgerService } from '../src/ledger/ledger.service';
+
 /**
  * Cash in memory for the API tests (accounts brief O): the repository, a chart with cash, bank, petty heads and every
  * role cash posts to, and a stand-in ledger that numbers vouchers, keeps balances and tells its listeners, as the
@@ -42,25 +44,20 @@ export class MemoryCash implements CashRepository {
 		this.turns.push(...turns);
 	}
 	async ledgerDays(ledgerId: string, from: string) {
-		const byDay = new Map<string, number>();
-		let beforePaise = 0;
-		for (const voucher of this.posted())
-			for (const line of voucher.lines) {
-				if (line.ledgerId !== ledgerId) continue;
-				const paise = line.debitPaise - line.creditPaise;
-				if (voucher.date < from) beforePaise += paise;
-				else byDay.set(voucher.date, (byDay.get(voucher.date) ?? 0) + paise);
-			}
-		return { beforePaise, days: [...byDay].map(([date, paise]) => ({ date, paise })) };
-	}
-	async linesOfNumber(number: string, ledgerIds: readonly string[]) {
-		return this.posted()
-			.filter((voucher) => voucher.number === number)
-			.flatMap((voucher) =>
-				voucher.lines
-					.filter((line) => ledgerIds.includes(line.ledgerId))
-					.map((line) => ({ ledgerId: line.ledgerId, date: voucher.date })),
-			);
+		const daysBy = (dayOf: (voucher: JournalVoucher) => string) => {
+			const byDay = new Map<string, number>();
+			let beforePaise = 0;
+			for (const voucher of this.posted())
+				for (const line of voucher.lines) {
+					if (line.ledgerId !== ledgerId) continue;
+					const paise = line.debitPaise - line.creditPaise;
+					const day = dayOf(voucher);
+					if (day < from) beforePaise += paise;
+					else byDay.set(day, (byDay.get(day) ?? 0) + paise);
+				}
+			return { beforePaise, days: [...byDay].map(([date, paise]) => ({ date, paise })) };
+		};
+		return { booked: daysBy((voucher) => voucher.date), own: daysBy((voucher) => voucher.ownDate ?? voucher.date) };
 	}
 	async cashReceivedOn(day: string) {
 		return this.received.filter((row) => row.day === day);
@@ -286,7 +283,7 @@ export function cashChart(): ChartOfAccounts {
 	} as unknown as ChartOfAccounts;
 }
 
-type Listener = (voucher: JournalVoucher, context: TransactionContext) => Promise<void>;
+type Listener = Parameters<LedgerService['onPosted']>[0];
 interface PostLine {
 	ledger: { id: string } | { role: string };
 	locationId: string;
@@ -331,6 +328,8 @@ export class MemoryLedger {
 			lines: readonly PostLine[];
 			source: { type: string; id: string; number?: string | null };
 			idempotencyKey: string;
+			/** The document's own day, when the books took its entry on a later one. */
+			ownDate?: string;
 		},
 		context: TransactionContext,
 		by: string | null = null,
@@ -356,6 +355,7 @@ export class MemoryLedger {
 			number: `JV/26-27/${String(this.vouchers.length + 1).padStart(6, '0')}`,
 			kind: request.kind ?? 'document',
 			date: request.date,
+			...(request.ownDate ? { ownDate: request.ownDate } : {}),
 			narration: request.narration,
 			lines,
 			source: { number: null, ...request.source },
@@ -363,7 +363,7 @@ export class MemoryLedger {
 			createdAt: AT,
 		} as unknown as JournalVoucher;
 		this.vouchers.push(voucher);
-		for (const listener of this.listeners) await listener(voucher, context);
+		for (const listener of this.listeners) await listener(voucher, context, undefined);
 		return voucher;
 	}
 	/** Debit less credit of a ledger over every voucher. */

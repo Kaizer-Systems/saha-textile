@@ -191,6 +191,11 @@ export const JournalVoucher = z.object({
 	kind: VoucherKind,
 	/** The day it counts in (India), which decides its period and lock. */
 	date: IsoDate,
+	/**
+	 * The document's own day, on an entry the books took on a later open day because that day's month was shut (the
+	 * late-document rule): the day the cash really moved. Absent when the two are one.
+	 */
+	ownDate: IsoDate.optional(),
 	narration: z.string().trim().max(500).default(''),
 	lines: z.array(JournalLine).min(2).max(500),
 	/** The document that posted it (tax invoice, receipt, set-off…), when not typed by hand. */

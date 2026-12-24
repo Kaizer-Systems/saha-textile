@@ -252,9 +252,9 @@ export class BooksCatchUpService implements OnModuleInit {
 		return waiting;
 	}
 
-	/** Every document with no voucher yet, oldest first. */
+	/** Every document with no voucher yet, oldest first; on one day what came in first, for cash paid out of it. */
 	private async waiting(): Promise<Waiting[]> {
-		const found = [...(await this.receipts()), ...(await this.purchases()), ...(await this.businessReceipts())];
+		const found = [...(await this.receipts()), ...(await this.businessReceipts()), ...(await this.purchases())];
 		const posted = await Promise.all(found.map((row) => this.ledger.voucherByKey(row.key)));
 		return found.filter((_row, index) => !posted[index]).sort((a, b) => a.date.localeCompare(b.date));
 	}

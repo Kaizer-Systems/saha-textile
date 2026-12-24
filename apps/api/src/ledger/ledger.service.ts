@@ -217,6 +217,13 @@ const claimNarration = (narration: string, trueDay: string, month: string): stri
 /** A page that stops reporting in for this long lets its lock go (D10: report-ins every 20 seconds). */
 const LOCK_IDLE_MS = 2 * 60_000;
 
+/** Told of a voucher just posted, in its transaction; for an edit's new version, with the reversal it goes with. */
+type PostedListener = (
+	voucher: JournalVoucher,
+	context: TransactionContext,
+	undone: JournalVoucher | undefined,
+) => Promise<void>;
+
 /**
  * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). Every voucher is checked by the core
  * rules, numbered from the journal series and written with its lines in one transaction; the same idempotency
@@ -226,7 +233,7 @@ const LOCK_IDLE_MS = 2 * 60_000;
 export class LedgerService {
 	private seeding: Promise<void> | null = null;
 	/** Others told of every voucher, in its own transaction (cash sheets write their lines, accounts brief O3). */
-	private readonly listeners: ((voucher: JournalVoucher, context: TransactionContext) => Promise<void>)[] = [];
+	private readonly listeners: PostedListener[] = [];
 
 	constructor(
 		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly books: GeneralLedgerRepository,
@@ -590,6 +597,10 @@ export class LedgerService {
 			firstVersionId?: string | null;
 			replaced?: boolean;
 			editReason?: string | null;
+			/** The document's own day, when the books take its entry on a later one. */
+			ownDate?: string;
+			/** An edit's new version: the reversal of the version it replaces, posted just before it. */
+			undone?: JournalVoucher;
 		},
 		check: {
 			byHand: boolean;
@@ -673,6 +684,7 @@ export class LedgerService {
 			firstVersionId: input.firstVersionId ?? null,
 			replaced: !!input.replaced,
 			editReason: input.editReason ?? null,
+			...(input.ownDate ? { ownDate: input.ownDate } : {}),
 		});
 		await this.books.insertVoucher(voucher, context);
 		await this.log(
@@ -684,12 +696,15 @@ export class LedgerService {
 			{ number: voucher.number, kind: voucher.kind, totalPaise: voucher.totalPaise },
 			context,
 		);
-		for (const listener of this.listeners) await listener(voucher, context);
+		for (const listener of this.listeners) await listener(voucher, context, input.undone);
 		return voucher;
 	}
 
-	/** Hears of every voucher posted, inside its transaction: a listener that fails undoes the voucher. */
-	onPosted(listener: (voucher: JournalVoucher, context: TransactionContext) => Promise<void>): void {
+	/**
+	 * Hears of every voucher posted, inside its transaction: a listener that fails undoes the voucher. An edit's new
+	 * version comes with the reversal of the version it replaces, so what the edit itself changes can be told.
+	 */
+	onPosted(listener: PostedListener): void {
 		this.listeners.push(listener);
 	}
 
@@ -744,7 +759,14 @@ export class LedgerService {
 			return this.insert({ ...voucher, kind, lines: stamped }, check, by, context);
 		const placed = await this.lateDocument(request, kind, stamped, chart, mayPostWhenClosed, by);
 		const posted = await this.insert(
-			{ ...voucher, kind, date: placed.postOn, narration: placed.narration, lines: placed.lines },
+			{
+				...voucher,
+				kind,
+				date: placed.postOn,
+				narration: placed.narration,
+				lines: placed.lines,
+				...(placed.postOn === request.date ? {} : { ownDate: request.date }),
+			},
 			check,
 			by,
 			context,
@@ -988,6 +1010,7 @@ export class LedgerService {
 						idempotencyKey: `edit-reverse:${previous.id}`,
 						number: previous.number,
 						replaced: true,
+						ownDate: previous.ownDate,
 					},
 					{ byHand: false, mayPostWhenClosed },
 					by,
@@ -1010,6 +1033,7 @@ export class LedgerService {
 						version: previous.version + 1,
 						firstVersionId: first,
 						editReason: write.reason,
+						undone: reversal,
 					},
 					{ byHand: true, mayPostWhenClosed, workedOutLedgers },
 					by,

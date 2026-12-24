@@ -1,7 +1,7 @@
 /**
- * What may leave a cash box, and how much cash may be taken from one buyer. Pure rules: the store takes a turn on the
- * box, the payee or the buyer inside the transaction and reads the figures there, so two payments or two receipts at
- * once are judged one after the other.
+ * What may leave a cash box or any other cash ledger, and how much cash may be taken from one buyer. Pure rules: the
+ * store takes a turn on the ledger, the payee or the buyer inside the transaction and reads the figures there, so two
+ * payments or two receipts at once are judged one after the other.
  */
 
 /* ------------------------------------------------------------------ cash leaving a box */
@@ -11,38 +11,84 @@ export function freeInBox(expectedPaise: number, asked: readonly { amountPaise: 
 	return asked.reduce((left, move) => left - move.amountPaise, expectedPaise);
 }
 
-/** The boxes a voucher takes cash out of: those whose ledger it credits by more than it debits, in one fixed order. */
-export function boxesPaidFrom(
-	lines: readonly { ledgerId: string; debitPaise: number; creditPaise: number }[],
-	boxLedgerIds: ReadonlySet<string>,
-): string[] {
-	const net = new Map<string, number>();
-	for (const line of lines)
-		if (boxLedgerIds.has(line.ledgerId))
-			net.set(line.ledgerId, (net.get(line.ledgerId) ?? 0) + line.debitPaise - line.creditPaise);
-	return [...net]
-		.filter(([, paise]) => paise < 0)
-		.map(([ledgerId]) => ledgerId)
-		.sort();
-}
-
 /** One day's cash in less cash out on a ledger. */
 export interface CashDay {
 	date: string;
 	paise: number;
 }
 
+/** A ledger's cash before a day, and each day's from it on. */
+export interface CashDays {
+	beforePaise: number;
+	days: CashDay[];
+}
+
+type DatedLines = {
+	date: string;
+	lines: readonly { ledgerId: string; debitPaise: number; creditPaise: number }[];
+};
+
+const byDay = (days: readonly CashDay[]): CashDay[] => [...days].sort((a, b) => a.date.localeCompare(b.date));
+
 /**
- * The first day from the one asked on that ends with less than nothing in the box; null when none does. A payment
- * dated back is judged on its own day and on every day since, because the cash it takes was in each of their counts.
+ * What entries posted together change on each cash ledger, day by day: one voucher, or an edited voucher's new version
+ * with the reversal of the version it replaces, which alone would show cash leaving that never left. Only the ledgers
+ * they take cash out of, in one fixed order: a day must end with less on it than without them.
  */
-export function firstDayBelowZero(beforePaise: number, days: readonly CashDay[]): string | null {
+export function cashTakenOut(
+	entries: readonly DatedLines[],
+	cashLedgerIds: ReadonlySet<string>,
+): [string, CashDay[]][] {
+	const changes = new Map<string, Map<string, number>>();
+	for (const entry of entries)
+		for (const line of entry.lines) {
+			if (!cashLedgerIds.has(line.ledgerId)) continue;
+			const days = changes.get(line.ledgerId) ?? new Map<string, number>();
+			changes.set(line.ledgerId, days);
+			days.set(entry.date, (days.get(entry.date) ?? 0) + line.debitPaise - line.creditPaise);
+		}
+	return [...changes]
+		.map(([ledgerId, days]): [string, CashDay[]] => [
+			ledgerId,
+			byDay([...days].map(([date, paise]) => ({ date, paise }))),
+		])
+		.filter(([, change]) => {
+			let less = 0;
+			return change.some((day) => (less += day.paise) < 0);
+		})
+		.sort(([a], [b]) => a.localeCompare(b));
+}
+
+/**
+ * The first day an entry leaves short of cash, and by how much; null when none is. `days` are the ledger's days from
+ * the entry's first day on, the entry among them, and `change` what the entry itself puts on each. A payment dated back
+ * is judged on its own day and on every day since, because the cash it takes was in each of their counts. A day already
+ * below nothing that the entry does not make worse is not its fault: an accountant can put such a day right.
+ */
+export function firstCashShort(
+	{ beforePaise, days }: CashDays,
+	change: readonly CashDay[],
+): { date: string; shortPaise: number } | null {
+	const changed = new Map(change.map((day) => [day.date, day.paise]));
 	let held = beforePaise;
-	for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+	let byEntry = 0;
+	for (const day of byDay(days)) {
 		held += day.paise;
-		if (held < 0) return day.date;
+		byEntry += changed.get(day.date) ?? 0;
+		if (held < 0 && byEntry < 0) return { date: day.date, shortPaise: -held };
 	}
 	return null;
+}
+
+/** Since when a bank account has stood below what it may, and by how much now; null when it does not. */
+export function belowSince(days: readonly CashDay[], floorPaise: number): { since: string; shortPaise: number } | null {
+	let held = 0;
+	let since: string | null = null;
+	for (const day of byDay(days)) {
+		held += day.paise;
+		since = held < floorPaise ? (since ?? day.date) : null;
+	}
+	return since === null ? null : { since, shortPaise: floorPaise - held };
 }
 
 /* ------------------------------------------------------------------ cash taken from one buyer */

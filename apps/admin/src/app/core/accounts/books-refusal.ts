@@ -1,4 +1,4 @@
-import { rupees } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 
 /**
  * A step refused because the books can't take its posting (Postings and Convert brief AP2): the code the API sends,
@@ -11,7 +11,9 @@ import { rupees } from '@core/purchasing/purchasing-format';
  * - `payment_method_…`, `payment_instrument_…`, `payment_place_…` → Settings › Payment methods' own words (revisions 9
  *   and 11: a machine no longer there, a store that isn't yours);
  * - `cash_receipt_over_limit` → the income-tax limit on cash from one person, with the limit, what they paid already and
- *   on which test (a day, one order), from the figures the API sent with it (`values`, `apiIssueParams`).
+ *   on which test (a day, one order), from the figures the API sent with it (`values`, `apiIssueParams`);
+ * - `cash_box_below_zero` → a cash box or another cash ledger that would hold less than nothing: which, the first day,
+ *   and by how much (left out for a box still to be counted blind).
  */
 export function booksRefusalKey(
 	message: string,
@@ -26,6 +28,17 @@ export function booksRefusalKey(
 			params: { limit: rupees(Number(values['limitINR'] ?? 0)), taken: rupees(taken) },
 		};
 	}
+	if (message === 'cash_box_below_zero') {
+		const short = Number(values['shortINR'] ?? 0);
+		return {
+			key: short ? 'cash_problem_cash_box_below_zero_by' : 'cash_problem_cash_box_below_zero',
+			params: {
+				box: String(values['box'] ?? ''),
+				day: shortDate(String(values['day'] ?? '')),
+				short: rupees(short),
+			},
+		};
+	}
 	const role = /^voucher_problem:role_(not_mapped|ambiguous):(.+)$/.exec(message);
 	if (role) return { key: `books_role_${String(role[1])}`, params: { role: String(role[2]) } };
 	const problem = /^voucher_problem:([a-z_]+)$/.exec(message);
@@ -36,6 +49,18 @@ export function booksRefusalKey(
 	if (/^payment_(method|instrument|place)_[a-z_]+$/.test(message))
 		return { key: `pm_refused_${message}`, params: {} };
 	return null;
+}
+
+/**
+ * A payment refused because the cash it takes is not there (V-10), in words: for the screens whose other refusals have
+ * words of their own. Null for any other refusal.
+ */
+export function cashShortWords(
+	error: unknown,
+	translate: (key: string, params: Record<string, string>) => string,
+): string | null {
+	const message = apiProblem(error, '');
+	return message === 'cash_box_below_zero' ? booksWords(message, translate, apiIssueParams(error)) : null;
 }
 
 /** The message in words when it is a books refusal; any other message unchanged. */

@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { cashShortWords } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
@@ -204,7 +205,7 @@ export class PayrollRunPage {
 			this.notifier.showSuccess(this.transloco.translate('payroll_bonus_paid'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 		}
@@ -230,6 +231,14 @@ export class PayrollRunPage {
 		return shortDate(iso.slice(0, 10));
 	}
 
+	/** Why a step was refused, in words; cash that is not there names its day and by how much. */
+	private refusal(error: unknown): string {
+		return (
+			cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ??
+			this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`)
+		);
+	}
+
 	private async act(call: () => Promise<PayrollRun>, saved: string): Promise<void> {
 		this.busy.set(true);
 		try {
@@ -237,7 +246,7 @@ export class PayrollRunPage {
 			this.notifier.showSuccess(this.transloco.translate(saved));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 		}

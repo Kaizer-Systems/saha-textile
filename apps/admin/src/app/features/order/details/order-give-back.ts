@@ -6,6 +6,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { cashShortWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { type OwnWay, ownChoice, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
@@ -160,7 +161,9 @@ export class OrderGiveBack {
 			this.modal.close(true);
 		} catch (error) {
 			const code = apiIssues(error)[0]?.code ?? '';
-			const words = this.t(refundProblemKey(code) ?? GIVE_BACK_ERRORS[code] ?? 'gb_failed');
+			const words =
+				cashShortWords(error, (key, values) => this.t(key, values)) ??
+				this.t(refundProblemKey(code) ?? GIVE_BACK_ERRORS[code] ?? 'gb_failed');
 			if (STALE.includes(code) && !(await this.readAgain(detail.order.id))) {
 				// Nothing is held any more: the page, already read again, shows the order as it is.
 				this.notifier.showError(this.t('gb_none'));

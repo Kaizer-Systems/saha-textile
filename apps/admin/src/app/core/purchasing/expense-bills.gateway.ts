@@ -198,8 +198,11 @@ const KNOWN = new Set([
  * A refusal as a word key: the bill's own (`eb_problem_<code>`), or the books' (a locked month, a missing ledger) as
  * every posting screen words them. Null for anything else, which is shown as it came.
  */
-export function expenseBillProblemKey(message: string): { key: string; params: Record<string, string> } | null {
+export function expenseBillProblemKey(
+	message: string,
+	values: Readonly<Record<string, string | number>> = {},
+): { key: string; params: Record<string, string> } | null {
 	if (KNOWN.has(message)) return { key: `eb_problem_${message}`, params: {} };
 	// The supplier bill (or their credit note) is already in the books as another document, named in the words.
-	return billSeenKey(message) ?? booksRefusalKey(message);
+	return billSeenKey(message) ?? booksRefusalKey(message, values);
 }

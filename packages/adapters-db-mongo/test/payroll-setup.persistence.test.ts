@@ -249,6 +249,8 @@ describe.skipIf(!hasMongoEnv())('payroll setup stores (integration, rs0)', () =>
 			const all = (await repo.list()).filter((a) => a.id.startsWith('adv_dbtest_'));
 			expect(all.map((a) => a.givenOn)).toEqual(['2099-09-03', '2099-10-01', '2099-11-03']);
 			expect(all[0]).toEqual(advance('a', 'emp_dbtest_priya', '2099-09-03'));
+			expect(await repo.onVoucher('jv_a')).toEqual(all[0]);
+			expect(await repo.onVoucher('jv_none_dbtest')).toBeNull();
 		});
 	});
 });

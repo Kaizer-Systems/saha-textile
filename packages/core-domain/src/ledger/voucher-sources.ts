@@ -93,6 +93,9 @@ const ownPosting = (
  *   (assets/assets.service.ts); a correction made by mistake is put right by adding the asset again
  * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing); import: undone (ledger/books-import.ts)
  *
+ * By hand, but not every entry: a `cashSettlement` that recovered a shortage from a staff member made an advance in their
+ * name, so its Edit and Reverse are refused while that advance is there (ledger/ledger.service.ts refuseOwedByStaff).
+ *
  * Never undone, corrected by the next document (`next_document`):
  * - taxInvoice: a credit note against it (returns/returns.service.ts)
  * - creditNoteCancel, creditNoteInputTaxCancel: a credit note cancelled by mistake is issued again as a new one

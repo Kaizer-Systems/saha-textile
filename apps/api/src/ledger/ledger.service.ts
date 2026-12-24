@@ -64,6 +64,8 @@ import {
 	hsnRateOn,
 	type TransferRepository,
 	type FixedAssetRepository,
+	type EmployeeRepository,
+	type PayrollAdvanceRepository,
 	type PayrollRunRepository,
 	type CompanyRepository,
 	type DocumentLockRepository,
@@ -144,6 +146,8 @@ import {
 	CASH_REPOSITORY,
 	TRANSFER_REPOSITORY,
 	FIXED_ASSET_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	PAYROLL_ADVANCE_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	COMPANY_REPOSITORY,
 	DOCUMENT_LOCK_REPOSITORY,
@@ -322,6 +326,14 @@ export class LedgerService {
 		@Optional()
 		@Inject(GST_RETURN_DRAFT_REPOSITORY)
 		private readonly gstDrafts: Pick<GstReturnDraftRepository, 'find' | 'listForRegistration'> | null = null,
+		/**
+		 * The staff advance an entry made, and whose it is: such an entry is not changed by itself. The app always wires
+		 * them (a missing one stops the start-up instead of silently letting the entry go).
+		 */
+		@Inject(PAYROLL_ADVANCE_REPOSITORY)
+		private readonly staffAdvances: Pick<PayrollAdvanceRepository, 'onVoucher'> | null = null,
+		@Inject(EMPLOYEE_REPOSITORY)
+		private readonly employees: Pick<EmployeeRepository, 'get'> | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -1010,6 +1022,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseOwedByStaff(previous);
 		const workedOutLedgers = await this.editTax(previous, write);
 		const lines = await this.stampLines(write.lines);
 		if (await this.cashSheetClosed(previous, lines))
@@ -1218,7 +1231,27 @@ export class LedgerService {
 			throw new BadRequestException(
 				accountsRefusal('voucher_posted_by_document', { document: original.source?.type ?? '' }),
 			);
+		if (original && !original.reversedById) await this.refuseOwedByStaff(original);
 		return this.reverse(id, write, principal);
+	}
+
+	/**
+	 * A cash shortage recovered from a staff member is an advance in their name, resting on the settlement's entry. Turned
+	 * round or edited by itself, the entry would take the debt off the books while the person's record keeps it and the
+	 * next payroll takes it, so both are refused while that advance is there. An advance has no undo: the refusal says how
+	 * the debt is settled in the books and on the person's record together.
+	 */
+	private async refuseOwedByStaff(voucher: JournalVoucher): Promise<void> {
+		if (voucher.source?.type !== 'cashSettlement') return;
+		const advance = await this.staffAdvances?.onVoucher(voucher.firstVersionId ?? voucher.id);
+		if (!advance) return;
+		const owedBy = await this.employees?.get(advance.employeeId);
+		throw new BadRequestException(
+			accountsRefusal('voucher_is_staff_advance', {
+				name: owedBy?.name ?? advance.employeeId,
+				owedINR: advance.amountPaise / 100,
+			}),
+		);
 	}
 
 	/**

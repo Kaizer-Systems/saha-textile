@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
+import { MongoPayrollAdvanceRepository } from '@saha-textile/adapters-db-mongo';
 
 import { APP_CONFIG } from '../config/app-config';
-import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
+import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
@@ -71,6 +72,8 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		YearEndStockService,
 		// B13 note 5: the year close asks who was employed in March (the same store payroll provides).
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
+		// A cash shortage taken from a staff member is an advance: its entry is not reversed or edited by itself.
+		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 		BooksImportService,
 		TdsService,
 		PaymentMethodsService,

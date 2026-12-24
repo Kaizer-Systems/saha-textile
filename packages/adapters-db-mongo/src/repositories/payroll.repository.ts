@@ -515,6 +515,13 @@ export class MongoPayrollAdvanceRepository implements PayrollAdvanceRepository {
 		return docs.map(({ _id, ...rest }) => PayrollAdvance.parse({ ...rest, id: _id }));
 	}
 
+	async onVoucher(voucherId: string): Promise<PayrollAdvance | null> {
+		const doc = await PayrollAdvanceModel.findOne({ voucherId }).lean<AggregateDoc>().exec();
+		if (!doc) return null;
+		const { _id, ...rest } = doc;
+		return PayrollAdvance.parse({ ...rest, id: _id });
+	}
+
 	async insert(advance: PayrollAdvance, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = advance;
 		await PayrollAdvanceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) ?? null });

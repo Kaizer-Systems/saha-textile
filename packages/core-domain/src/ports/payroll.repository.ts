@@ -159,5 +159,7 @@ export interface StatutoryFilingRepository {
 /** S9: advances given to employees. */
 export interface PayrollAdvanceRepository {
 	list(employeeId?: string): Promise<PayrollAdvance[]>;
+	/** The advance that rests on an entry in the books; null when none does. */
+	onVoucher(voucherId: string): Promise<PayrollAdvance | null>;
 	insert(advance: PayrollAdvance, context?: TransactionContext): Promise<void>;
 }

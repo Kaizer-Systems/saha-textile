@@ -75,6 +75,8 @@ type Options = {
 	log?: Record<string, EditLogEntry[]> | null;
 	/** GST returns marked filed (B7-ED5's day check reads them). */
 	filings?: unknown[];
+	/** The staff advance resting on an entry, by the entry's id. */
+	advances?: Record<string, { employeeId: string; amountPaise: number }>;
 };
 const setup = (options: Options = {}) => {
 	const books = new MemoryBooks();
@@ -156,6 +158,12 @@ const setup = (options: Options = {}) => {
 		(options.log === null
 			? null
 			: { entries: async (_type: string, id: string) => options.log?.[id] ?? [] }) as never,
+		null as never,
+		null as never,
+		null as never,
+		null as never,
+		{ onVoucher: async (id: string) => options.advances?.[id] ?? null } as never,
+		{ get: async (id: string) => (id === 'emp_rahul' ? { id, name: 'Rahul Das' } : null) } as never,
 	);
 	return { service, books, audit, saved };
 };
@@ -285,6 +293,37 @@ describe('an entry a document posted changes only through its document (E3)', ()
 		);
 		// A document undoing its own entry (year close, an import undone) still reverses it.
 		expect((await service.reverse(fromRefund.id, undo('undo-doc-0001'), owner)).reversalOfId).toBe(fromRefund.id);
+	});
+
+	it('refuses to reverse or edit a cash shortage a staff member owes as an advance, and names them', async () => {
+		const advances: NonNullable<Options['advances']> = {};
+		const { service, books } = setup({ advances });
+		const short = async (idempotencyKey: string) => {
+			const voucher = await service.postByHand(rentPaid({ idempotencyKey }), owner);
+			Object.assign(books.vouchers.at(-1) as JournalVoucher, {
+				source: { type: 'cashSettlement', id: 'cs_1', number: null },
+			});
+			return voucher;
+		};
+		const taken = await short('cash-short-0001');
+		advances[taken.id] = { employeeId: 'emp_rahul', amountPaise: 1_500_000 };
+		const refusal = {
+			response: {
+				message: 'voucher_is_staff_advance',
+				issues: [{ params: { name: 'Rahul Das', owedINR: 15_000 } }],
+			},
+		};
+		await expect(service.reverseEntry(taken.id, undo('undo-short-01'), owner)).rejects.toMatchObject(refusal);
+		await expect(
+			service.edit(taken.id, toRepairs({ idempotencyKey: 'short-v2-0001' }), owner),
+		).rejects.toMatchObject(refusal);
+		expect(books.vouchers).toHaveLength(1);
+		expect(books.vouchers[0]).toMatchObject({ reversedById: null, supersededById: null });
+		// A shortage written off made no advance: its entry is still turned round here.
+		const writtenOff = await short('cash-short-0002');
+		expect((await service.reverseEntry(writtenOff.id, undo('undo-short-02'), owner)).reversalOfId).toBe(
+			writtenOff.id,
+		);
 	});
 
 	it('keeps Reverse for documents with no undo of their own, and refuses it for a tax invoice, credit note and refund voucher', async () => {

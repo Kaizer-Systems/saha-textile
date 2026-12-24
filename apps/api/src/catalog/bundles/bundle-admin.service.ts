@@ -23,6 +23,7 @@ import {
 import {
 	bundleChecks,
 	hsnRateOn,
+	hsnSoldUnder,
 	istDay,
 	productGallery,
 	type BundlePriceMethodRepository,
@@ -183,13 +184,14 @@ export class BundleAdminService {
 		bundle: ProductBundle,
 		now = new Date(),
 	): Promise<BundleCheckView[]> {
+		const soldUnder = await this.hsnOf([...resolved.levels.flatMap((level) => level.items), ...resolved.extras]);
 		const item = (row: ResolvedItem) => ({
 			key: row.key,
 			live: row.live,
 			isBundle: row.isBundle,
 			inStock: row.capacity >= 1,
 			// B2.9: a piece whose GST band (RS-HSN-RATES, by its HSN) differs at its share of the set price is named.
-			hsn: row.product.hsnCode ?? null,
+			hsn: soldUnder.get(row.key) ?? null,
 		});
 		const rates = await hsnRates(this.templates);
 		const today = istDay(now);
@@ -216,6 +218,19 @@ export class BundleAdminService {
 			totalINR: check.totalINR ?? null,
 			separatelyINR: check.separatelyINR ?? null,
 		}));
+	}
+
+	/** The HSN each piece is sold under. A category is read only for a piece with no code on its variant or product. */
+	private async hsnOf(items: readonly ResolvedItem[]): Promise<Map<string, string | null>> {
+		const out = new Map<string, string | null>();
+		for (const { key, product, variantHsn } of items) {
+			const main =
+				variantHsn || product.hsnCode || !product.categoryIds.length
+					? null
+					: await this.catalog.mainCategoryOf(product);
+			out.set(key, hsnSoldUnder(variantHsn, product.hsnCode, main?.hsnCode));
+		}
+		return out;
 	}
 
 	/** The styled photo first, then each level's included pieces' main photos, in level order (A5). */

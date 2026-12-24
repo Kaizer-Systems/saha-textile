@@ -11,6 +11,7 @@ import {
 	OrderPayment,
 	PaymentMethodNode,
 	PayrollRulesVersion,
+	PromotionalSmsHoursRule,
 	ShareLink,
 } from '@saha-textile/contracts';
 import * as contracts from '@saha-textile/contracts';
@@ -90,6 +91,7 @@ const READ_WITH: Readonly<Record<string, readonly ZodNode[]>> = {
 	PaymentMethod: [node(PaymentMethodNode)],
 	PayrollAttendance: [node(Attendance)],
 	PayrollRules: [node(PayrollRulesVersion)],
+	PromotionalSmsHours: [node(PromotionalSmsHoursRule)],
 };
 
 /**
@@ -125,6 +127,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'PostalPlace',
 	// A bundle builder preview code's hash, target and expiry: read only inside the page layout repository.
 	'PreviewCode',
+	// Offer SMS counted per number in 24 hours, for the countries that limit them: read only inside its repository.
+	'PromotionalSmsCount',
 	'PurchaseInvoice',
 	'ReleaseMarker',
 	'ReleaseMigration',

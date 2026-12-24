@@ -333,7 +333,7 @@ describe('Settings › Offer SMS hours: new hours', () => {
 
 	it('says someone else changed the hours first when two people save at once, and hides no other failure', async () => {
 		const h = setup();
-		h.hours.save.mockRejectedValueOnce(new StaleRevisionError('changed'));
+		h.hours.save.mockRejectedValueOnce(new StaleRevisionError('offer SMS hours', 'NP-2026-12-25'));
 		const stale = await refusalOf(h.service.add(write(), MANAGER, NOW));
 		expect(stale).toMatchObject({ code: 'row_gone' });
 		expect(stale.error).toBeInstanceOf(ConflictException);

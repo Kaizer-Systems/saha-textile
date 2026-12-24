@@ -309,6 +309,9 @@ export class Gstr3bPage {
 		() =>
 			this.changeReason().trim().length > 0 &&
 			(!this.needsGround() || !!this.changeGround()) &&
+			// Credit claimed again is only ever added.
+			(this.changeTable() !== '4D1' ||
+				[this.changeIgst(), this.changeCgst(), this.changeSgst()].every((v) => signedPaise(v) >= 0)) &&
 			[this.changeIgst(), this.changeCgst(), this.changeSgst()].some((v) => signedPaise(v) !== 0),
 	);
 

@@ -95,6 +95,10 @@ export const Gstr3bAdjustment = GstTaxHeads.extend({
 	table: z.enum(['3.1d', '4A', '4B', '4D1', '5.1']),
 	reason: z.string().trim().min(1).max(200),
 	reversal: z.string().trim().max(20).nullish(),
+}).refine((a) => a.table !== '4D1' || (a.igst >= 0 && a.cgst >= 0 && a.sgst >= 0), {
+	// Credit claimed again is only ever added; a claim typed by mistake is taken off the return.
+	message: 'reclaim_amount',
+	path: ['table'],
 });
 export type Gstr3bAdjustment = z.infer<typeof Gstr3bAdjustment>;
 

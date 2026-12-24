@@ -406,14 +406,23 @@ describe('provider sign-in', () => {
 		expect(h.oauth.verify).toHaveBeenCalledWith({ provider: 'google', stateId: 's', credential: 'c', nonce: 'n' });
 	});
 
-	it('copes with a known subject whose state is gone', async () => {
+	it('opens nothing and shows nothing for a known subject whose account is gone or off', async () => {
 		h.oauth.signInCustomerIdFor.mockResolvedValue('cus_1');
-		h.repo.findAuthStateById.mockResolvedValue(null);
-		await h.controller.verifyGoogle({ stateId: 's', credential: 'c' } as never, request(), reply() as never);
+		for (const state of [null, { status: 'disabled' }, { status: 'pending' }, { status: 'deleted' }]) {
+			h.repo.findAuthStateById.mockResolvedValue(state);
+			expect(
+				await code(
+					h.controller.verifyFacebook(
+						{ stateId: 's', accessToken: 'c' } as never,
+						request(),
+						reply() as never,
+					),
+				),
+			).toContain('account_not_accessible');
+		}
 		expect(h.oauth.verify).toHaveBeenCalledWith(expect.objectContaining({ nonce: null }));
-		expect(h.sessions.establish).toHaveBeenCalledWith(
-			expect.objectContaining({ user: expect.objectContaining({ tokenVersion: 0 }) }),
-		);
+		expect(h.sessions.establish).not.toHaveBeenCalled();
+		expect(h.auth.publicCustomer).not.toHaveBeenCalled();
 	});
 
 	it('offers a code when a verified address has an account', async () => {
@@ -745,6 +754,7 @@ describe('session and password routes', () => {
 
 	it('completes a reset, signing everyone out', async () => {
 		await h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never);
+		expect(h.auth.completePasswordReset).toHaveBeenCalledWith('t', 'n', 'storefront');
 		expect(h.sessions.revokeAllForUser).toHaveBeenCalledTimes(1);
 		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
 	});

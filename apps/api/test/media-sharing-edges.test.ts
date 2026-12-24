@@ -21,7 +21,18 @@ function harness() {
 		findById: async (id: string) => links.get(id) ?? null,
 		findByCodeHash: async (hash: string) => [...links.values()].find((row) => row.codeHash === hash) ?? null,
 		listForAsset: async (assetId: string) => [...links.values()].filter((row) => row.assetId === assetId),
-		save: async (link: ShareLink) => (links.set(link.id, link), link),
+		stop: async (id: string, at: string) => {
+			const link = links.get(id) as ShareLink;
+			if (link.stoppedAt) return false;
+			links.set(id, { ...link, stoppedAt: at, stoppedBecause: 'stopped' });
+			return true;
+		},
+		setExpiry: async (id: string, expiresAt: string | null) => {
+			const link = links.get(id) as ShareLink;
+			if (link.stoppedAt) return false;
+			links.set(id, { ...link, expiresAt });
+			return true;
+		},
 		countOpen: async (id: string, at: string) => {
 			const link = links.get(id) as ShareLink;
 			links.set(id, { ...link, opens: link.opens + 1, lastOpenedAt: at });
@@ -46,6 +57,14 @@ function harness() {
 		}),
 		recordRateLimitFailure: async (_action: string, scopes: { identifier?: string }) =>
 			void failures.set(scopes.identifier ?? '', (failures.get(scopes.identifier ?? '') ?? 0) + 1),
+		reserveRateLimitAttempt: async (_action: string, linkId: string) => {
+			const used = failures.get(linkId) ?? 0;
+			if (used >= 10) return false;
+			failures.set(linkId, used + 1);
+			return true;
+		},
+		returnRateLimitAttempt: async (_action: string, linkId: string) =>
+			void failures.set(linkId, (failures.get(linkId) ?? 1) - 1),
 	};
 	const auditRepo = { append: async (entry: AuditLog) => (audit.unshift(entry), entry) };
 	const service = new MediaSharingService(

@@ -139,12 +139,11 @@ describe('AuthService.completePasswordReset audience binding', () => {
 		expect(resets.consume).toHaveBeenCalledTimes(1);
 	});
 
-	it('stays backward compatible when no audience is required', async () => {
-		const { service, customerAuth } = buildService(ADMIN, { ...ADMIN_TOKEN_ROW, audience: 'storefront' });
-		await expect(service.completePasswordReset('tok', 'a-long-enough-password')).resolves.toEqual({
-			userId: 'user_admin',
-		});
-		expect(customerAuth.setPasswordHash).toHaveBeenCalled();
+	it('refuses a staff link on the shop’s page, so the PIN is never left usable by it', async () => {
+		const { service, adminAuth, customerAuth } = buildService(ADMIN, ADMIN_TOKEN_ROW);
+		await expect(service.completePasswordReset('tok', 'a-long-enough-password', 'storefront')).resolves.toBeNull();
+		expect(adminAuth.setPasswordHash).not.toHaveBeenCalled();
+		expect(customerAuth.setPasswordHash).not.toHaveBeenCalled();
 	});
 });
 

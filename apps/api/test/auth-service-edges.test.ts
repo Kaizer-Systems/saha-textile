@@ -340,14 +340,14 @@ describe('password reset', () => {
 	});
 
 	it('refuses a token it cannot use', async () => {
-		expect(await h.service.completePasswordReset('t', ok)).toBeNull();
+		expect(await h.service.completePasswordReset('t', ok, 'storefront')).toBeNull();
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		expect(await h.service.completePasswordReset('t', ok, 'admin')).toBeNull();
 	});
 
 	it('sets the password for the right kind of account', async () => {
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
-		await h.service.completePasswordReset('t', ok);
+		await h.service.completePasswordReset('t', ok, 'storefront');
 		expect(h.customerAuth.setPasswordHash).toHaveBeenCalledTimes(1);
 		h.resets.consume.mockResolvedValue({ userId: 'adm_1', audience: 'admin' });
 		await h.service.completePasswordReset('t', ok, 'admin');
@@ -374,17 +374,21 @@ describe('activation', () => {
 	const ok = 'Strong-Pass-123!';
 	const token = () => h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 
-	it('refuses a bad token or a deleted or missing account', async () => {
+	it('refuses a bad token, and an account that is missing, deleted, switched off or locked', async () => {
 		expect(await h.service.activateCustomer('t', ok)).toBeNull();
 		token();
 		expect(await h.service.activateCustomer('t', ok)).toBeNull();
-		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'deleted' });
-		expect(await h.service.activateCustomer('t', ok)).toBeNull();
+		for (const status of ['deleted', 'disabled', 'locked']) {
+			h.customerAuth.findAuthStateById.mockResolvedValue({ status, email: 'a@example.test' });
+			expect(await h.service.activateCustomer('t', ok)).toBeNull();
+		}
+		expect(h.customerAuth.setStatus).not.toHaveBeenCalled();
+		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 
-	it.each(['pending', 'disabled'])('activates a %s account and verifies its email', async (status) => {
+	it('activates a pending account and verifies its email', async () => {
 		token();
-		h.customerAuth.findAuthStateById.mockResolvedValue({ status, email: 'A@Example.test' });
+		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'pending', email: 'A@Example.test' });
 		expect(await h.service.activateCustomer('t', ok)).toEqual({ userId: 'cus_1' });
 		expect(h.customerAuth.setStatus).toHaveBeenCalledWith('cus_1', 'active');
 		expect(h.customerAuth.markEmailVerified).toHaveBeenCalledWith('cus_1', 'a@example.test');

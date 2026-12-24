@@ -1,5 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import type { AdminInvite, AuditLog } from '@saha-textile/contracts';
+import { AccountAlreadyExistsError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminInviteService } from '../src/auth/admin-invite.service';
@@ -233,5 +234,21 @@ describe('AdminInviteService.accept', () => {
 		const service = buildService({ consume: async () => invite });
 		await service.accept({ token: 'tok', password: 'CorrectHorse12' });
 		expect(captured.audits.at(-1)?.action).toBe('admin.invite.accept');
+	});
+
+	it('says so when the address got an account since the invitation was sent', async () => {
+		const service = buildService();
+		Object.assign(service, {
+			invites: { findByTokenHash: async () => ({ id: 'inv_1' }) },
+			transactions: {
+				withTransaction: async () => {
+					throw new AccountAlreadyExistsError();
+				},
+			},
+		});
+		const refused = await service
+			.accept({ token: 'tok', password: 'a-perfectly-adequate-passphrase' } as never)
+			.catch((caught: unknown) => caught);
+		expect((refused as BadRequestException).getResponse()).toMatchObject({ issues: [{ code: 'account_exists' }] });
 	});
 });

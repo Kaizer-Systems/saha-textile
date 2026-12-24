@@ -146,23 +146,24 @@ export class MediaSharingService {
 		return { ...this.view(link, now), code };
 	}
 
-	/** Stops a link for good, or gives a live link a new end (B: “its date changed”). */
+	/**
+	 * Stops a link for good, or gives a live link a new end (B: “its date changed”). Each writes its own field only, and
+	 * the date only while the link is not stopped, so a stop sent by a colleague at the same moment always holds. What
+	 * is recorded is what this call did.
+	 */
 	async update(actor: string, linkId: string, body: ShareLinkUpdate, now = new Date()): Promise<ShareLinkView> {
 		const link = await this.links.findById(linkId);
 		if (!link) throw new NotFoundException('No such link');
-		let next = link;
 		if (body.stop) {
-			if (!link.stoppedAt) next = { ...link, stoppedAt: now.toISOString(), stoppedBecause: 'stopped' };
-			await this.record(actor, 'media.share.stop', link.assetId, { linkId });
+			if (await this.links.stop(linkId, now.toISOString()))
+				await this.record(actor, 'media.share.stop', link.assetId, { linkId });
 		} else if (body.expiry) {
-			if (link.stoppedAt) throw refuse('link_stopped');
 			const expires = shareExpiresAt(body.expiry, now, body.expiresAt);
 			if (!expires.ok) throw refuse(expires.reason);
-			next = { ...link, expiresAt: expires.expiresAt };
+			if (!(await this.links.setExpiry(linkId, expires.expiresAt))) throw refuse('link_stopped');
 			await this.record(actor, 'media.share.expiry', link.assetId, { linkId, expiresAt: expires.expiresAt });
 		}
-		if (next !== link) await this.links.save(next);
-		return this.view(next, now);
+		return this.view((await this.links.findById(linkId)) ?? link, now);
 	}
 
 	/**

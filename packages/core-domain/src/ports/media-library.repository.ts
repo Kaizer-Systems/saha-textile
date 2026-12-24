@@ -37,7 +37,13 @@ export interface ShareLinkRepository {
 	findById(id: string): Promise<ShareLink | null>;
 	findByCodeHash(codeHash: string): Promise<ShareLink | null>;
 	listForAsset(assetId: string): Promise<ShareLink[]>;
-	save(link: ShareLink): Promise<ShareLink>;
+	/** Stops a link for good. False when it was stopped already, by anybody: the first stop is kept. */
+	stop(id: string, at: string): Promise<boolean>;
+	/**
+	 * Gives a link a new end, in one write that applies only while it is not stopped, so a change of date sent at the
+	 * same moment as a stop never opens the link again. False when it is stopped.
+	 */
+	setExpiry(id: string, expiresAt: string | null): Promise<boolean>;
 	/** Counts one open (approximate: chat apps and mail scanners open links too). */
 	countOpen(id: string, at: string): Promise<void>;
 	/** Stops every active link of these files: they went to Trash. */

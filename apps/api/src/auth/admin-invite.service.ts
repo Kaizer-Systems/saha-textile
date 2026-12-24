@@ -21,6 +21,7 @@ import {
 	type Role,
 } from '@saha-textile/contracts';
 import {
+	AccountAlreadyExistsError,
 	type AdminInviteRepository,
 	type AdminUserAuthRepository,
 	type AdminUserExtraPermissionRepository,
@@ -66,6 +67,8 @@ const INVITE_TTL_HOURS = 24 * 7;
 
 /** What an invitation that can no longer be used answers. One message for every reason it became void. */
 const VOID_INVITATION = 'This invitation can no longer be used. Ask for a new one.';
+
+const ACCOUNT_EXISTS = 'An account already exists for that address';
 
 /** Thrown inside the acceptance transaction so everything it did, the link's use included, is rolled back. */
 class InvitationVoid extends Error {
@@ -135,10 +138,7 @@ export class AdminInviteService {
 		// An existing operator account is not re-invited: changing an established user's role
 		// is a different, separately audited operation.
 		const existing = await this.authUsers.findAuthStateByIdentifier(emailNormalized);
-		if (existing)
-			throw new BadRequestException(
-				codedRefusal('account_exists', 'An account already exists for that address', 'email'),
-			);
+		if (existing) throw new BadRequestException(codedRefusal('account_exists', ACCOUNT_EXISTS, 'email'));
 
 		// Checked before the ID is claimed, so a refused invitation does not use a number up; checked again inside
 		// the transaction, on what is true at that moment.
@@ -322,6 +322,9 @@ export class AdminInviteService {
 				this.acceptWithin(request, { passwordHash, pinHash }, context),
 			);
 		} catch (error) {
+			// The address got an account since the invitation was sent. Said in words: only somebody holding the link sent
+			// to that mailbox reads this. The invitation is not used up; whoever sent it can withdraw it.
+			if (error instanceof AccountAlreadyExistsError) throw domainRefusal('account_exists', ACCOUNT_EXISTS);
 			if (!(error instanceof InvitationVoid)) throw error;
 			// Everything the transaction did was rolled back, the link's use included. The invitation is withdrawn here so
 			// it stops waiting: one conditional write, and its audit row only when that write withdrew it.

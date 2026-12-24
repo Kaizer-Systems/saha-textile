@@ -575,7 +575,7 @@ export class AuthService {
 	async completePasswordReset(
 		token: string,
 		newPassword: string,
-		expectedAudience?: SessionAudience,
+		expectedAudience: SessionAudience,
 	): Promise<{ userId: string } | null> {
 		/**
 		 * Strength BEFORE the token is consumed.
@@ -597,7 +597,7 @@ export class AuthService {
 		// token is consumed either way — it is single-use by construction, and returning it
 		// to the pool after an audience mismatch would let it be retried against the right
 		// surface.
-		if (expectedAudience && consumed.audience !== expectedAudience) return null;
+		if (consumed.audience !== expectedAudience) return null;
 
 		// The link proves the mailbox it was sent to. Once the account's email is another one, whoever reads the
 		// old mailbox may not set its password.
@@ -622,16 +622,17 @@ export class AuthService {
 	 * Completes admin-minted customer activation (CRM).
 	 *
 	 * Reuses `passwordResetTokens` (same hash/TTL/consume path as password reset), then
-	 * promotes `pending` → `active` and marks email verified when an address is present.
+	 * promotes `pending` → `active` and marks email verified when an address is present. An account the shop
+	 * switched off, locked or deleted is refused: a link is no way round that.
 	 */
 	async activateCustomer(token: string, newPassword: string): Promise<{ userId: string } | null> {
 		const result = await this.completePasswordReset(token, newPassword, 'storefront');
 		if (!result) return null;
 
 		const state = await this.customerAuth.findAuthStateById(result.userId);
-		if (!state || state.status === 'deleted') return null;
+		if (!state || (state.status !== 'pending' && state.status !== 'active')) return null;
 
-		if (state.status === 'pending' || state.status === 'disabled') {
+		if (state.status === 'pending') {
 			await this.customerAuth.setStatus(result.userId, 'active');
 		}
 		if (state.email) {

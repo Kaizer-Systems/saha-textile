@@ -656,8 +656,13 @@ export class StorefrontAuthController {
 
 			if (customerId) {
 				const state = await this.auth.customerAuthRepository.findAuthStateById(customerId);
+				// The provider proved who this is, so they may be told; an account that is off opens no session and shows
+				// none of its details, as with every other way of signing in.
+				if (state?.status !== 'active') {
+					throw domainRefusal('account_not_accessible', 'That account cannot be used');
+				}
 				const { session } = await this.sessions.establish({
-					user: { id: customerId, role: null, tokenVersion: state?.tokenVersion ?? 0, permissionsVersion: 0 },
+					user: { id: customerId, role: null, tokenVersion: state.tokenVersion, permissionsVersion: 0 },
 					audience: 'storefront',
 					request,
 					reply,
@@ -1110,7 +1115,7 @@ export class StorefrontAuthController {
 		@Body(new ZodValidationPipe(PasswordResetRequest)) body: PasswordResetRequest,
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
-		const result = await this.auth.completePasswordReset(body.token, body.newPassword);
+		const result = await this.auth.completePasswordReset(body.token, body.newPassword, 'storefront');
 		if (!result) throw new UnauthorizedException('Invalid or expired reset token');
 
 		// A reset answers a suspected compromise: every other signed-in device is signed out.

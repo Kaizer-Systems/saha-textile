@@ -245,6 +245,11 @@ export class SessionGuard implements CanActivate {
 			throw new SessionRefusal('permissions_changed', 'Permissions changed; re-authentication required');
 		}
 
+		// A public route answers whoever asks, so nothing below refuses it: behind the lock screen nobody is signed in
+		// for it either, and what it keeps for staff (a share link for admins only) stays closed until the unlock.
+		const locked = audience === 'admin' && isAdminSessionLocked(session);
+		if (isPublic && locked) return true;
+
 		// The person's permissions are their role plus their extras, worked out by the one core function for EVERY admin
 		// request, whether or not the route asks for a permission. A handler that reads `principal.permissions` (an
 		// ownership check, the bell, the worklist) therefore reads the same answer a permission mark is checked
@@ -264,7 +269,7 @@ export class SessionGuard implements CanActivate {
 
 		// The 15-minute lock is the server's, so a reload or a new tab cannot skip it. A lock that
 		// came from inactivity alone is written down, so the next activity signal cannot undo it.
-		if (audience === 'admin' && isAdminSessionLocked(session)) {
+		if (locked) {
 			const allowWhileLocked = this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_WHILE_LOCKED_KEY, [
 				context.getHandler(),
 				context.getClass(),

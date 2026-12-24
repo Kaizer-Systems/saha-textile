@@ -120,16 +120,14 @@ describe('AcceptInvite', () => {
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/auth/login');
 	});
 
-	it('sends a name and a PIN, with the chosen login method', async () => {
+	it('sends a PIN, with the chosen login method', async () => {
 		const { page, gateway } = filled();
-		page.form.patchValue({ displayName: ' Asha ' });
 		page.pin.set('123456');
 		page.confirmPin.set('123456');
 		await page.submit();
 		expect(gateway.acceptInvite).toHaveBeenCalledWith({
 			token: 't1',
 			password,
-			displayName: 'Asha',
 			pin: '123456',
 			preferredLoginMethod: 'password',
 		});
@@ -145,6 +143,12 @@ describe('AcceptInvite', () => {
 
 	it.each([
 		['an issue', 422, { error: { issues: [{ message: 'Too weak' }] } }, 'Too weak'],
+		[
+			'an address that has an account by now',
+			400,
+			{ error: { issues: [{ code: 'account_exists', message: 'x' }] } },
+			'ur_refused_account_exists',
+		],
 		['a 400 message', 400, { error: { message: 'Bad token' } }, 'Bad token'],
 		['a 400 with no message', 400, {}, 'something_went_wrong_please_try_again'],
 		['a 401', 401, null, 'invalid_or_expired_invitation_link'],

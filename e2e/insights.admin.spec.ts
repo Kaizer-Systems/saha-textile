@@ -1,11 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { ADMIN } from './support';
+import { AdminApi, ensureShopTakesUpi } from './business-setup';
+import { placeOrder } from './order-steps';
+import { ADMIN, ADMIN_STATE } from './support';
 
 /**
  * Admin › Insights (Business Insights brief): the tabs, filter bar, cards, right-click menu, builder,
  * boards, pivot and Settings › Insights, in light and dark mode and on a phone. Figures depend on the
- * database, so each card is checked to draw a picture or say plainly why it cannot.
+ * database, so each card is checked to draw a picture or say plainly why it cannot. The cases that work on a drawn
+ * card sell one saree first.
  */
 
 async function signIn(page: Page): Promise<void> {
@@ -73,35 +76,6 @@ test.describe('Business Insights', () => {
 		expect(await cardsSettle(page)).toBe(33);
 	});
 
-	test('the keyboard layer opens the right-click menu, and the menu filters the whole page', async ({ page }) => {
-		await page.locator('#ins_tab_sales').click();
-		await cardsSettle(page);
-		const card = page.locator('#ins_e3');
-		test.skip((await card.locator('.ins-blank').count()) > 0, 'no sales in this database');
-		const chart = card.locator('.ins-chart');
-		await chart.focus();
-		await chart.press('ArrowRight');
-		await chart.press('Shift+F10');
-		await expect(page.locator('.ins-ctx')).toBeVisible();
-		await page.locator('#ins_menu_filter').click();
-		await expect(page.locator('.ins-chip-filter')).toHaveCount(1);
-		await expect(page).toHaveURL(/product=/);
-		await page.locator('.ins-chip-filter button').click();
-		await expect(page.locator('.ins-chip-filter')).toHaveCount(0);
-	});
-
-	test('a card turns into its table and goes full screen', async ({ page }) => {
-		await cardsSettle(page);
-		const card = page.locator('#ins_e2');
-		test.skip((await card.locator('.ins-blank').count()) > 0, 'no sales in this database');
-		await card.locator('#ins_table_toggle').click();
-		await expect(card.locator('table.ins-table')).toBeVisible();
-		await card.locator('#ins_full').click();
-		await expect(card).toHaveClass(/ins-card-full/);
-		await card.locator('#ins_full').click();
-		await expect(card).not.toHaveClass(/ins-card-full/);
-	});
-
 	test('the chart builder recommends a chart and greys out the misleading ones', async ({ page }) => {
 		await page.goto(`${ADMIN}/insights/builder`);
 		await expect(page.locator('#ins_type_area')).toHaveAttribute('aria-pressed', 'true');
@@ -130,24 +104,83 @@ test.describe('Business Insights', () => {
 		await expect(page.locator('#ins_board_options')).toHaveCount(0);
 	});
 
-	test('Reports: a pivot with heat colours, and kinds that open into types', async ({ page }) => {
-		await page.locator('#ins_tab_reports').click();
-		const pivot = page.locator('#ins_pivot');
-		const empty = page.getByText('Nothing was sold in these dates.');
-		await expect(pivot.or(empty)).toBeVisible();
-		test.skip(await empty.isVisible(), 'no sales in this database');
-		await page.locator('#ins_pivot_plain').click();
-		await page.locator('#ins_pivot_heat').click();
-		const open = page.locator('button.ins-open').first();
-		await open.click();
-		await expect(open).toHaveAttribute('aria-expanded', 'true');
-	});
-
 	test('Settings › Insights opens with its sections', async ({ page }) => {
 		await page.goto(`${ADMIN}/setting/insights`);
 		await expect(page.locator('#ins_settings_form')).toBeVisible();
 		await expect(page.locator('#ins_role_colour')).toBeVisible();
 		await expect(page.locator('#ins_kind_level')).toBeVisible();
+	});
+
+	test('a phone gets one row of filters and no sideways scroll', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await page.goto(`${ADMIN}/insights/overview`);
+		await cardsSettle(page);
+		await expect(page.locator('#ins_phone_dates')).toBeVisible();
+		await expect(page.locator('#ins_preset_today')).toBeHidden();
+		const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+		expect(sideways).toBe(false);
+	});
+});
+
+test.describe('Business Insights, once something is sold', () => {
+	// One worker takes them all, so the sale is made and counted once.
+	test.describe.configure({ mode: 'default' });
+
+	test.beforeAll(async ({ browser }) => {
+		const context = await browser.newContext({ storageState: ADMIN_STATE });
+		const api = new AdminApi(context.request);
+		await ensureShopTakesUpi(api);
+		await placeOrder(api, {
+			buyer: { kind: 'person', customerId: 'cus_seed_059' },
+			savedAddressId: 'addr_seed_059',
+			productId: 'prd_1026',
+		});
+		// Insights reads its daily summaries, which another case may have opened, and so written, a moment ago.
+		await api.ok('POST', '/admin/insights/rebuild');
+		await context.close();
+	});
+
+	test.beforeEach(async ({ page }) => {
+		await signIn(page);
+	});
+
+	test('the keyboard layer opens the right-click menu, and the menu filters the whole page', async ({ page }) => {
+		await page.locator('#ins_tab_sales').click();
+		await cardsSettle(page);
+		const card = page.locator('#ins_e3');
+		await expect(card.locator('.ins-blank')).toHaveCount(0);
+		const chart = card.locator('.ins-chart');
+		await chart.focus();
+		await chart.press('ArrowRight');
+		await chart.press('Shift+F10');
+		await expect(page.locator('.ins-ctx')).toBeVisible();
+		await page.locator('#ins_menu_filter').click();
+		await expect(page.locator('.ins-chip-filter')).toHaveCount(1);
+		await expect(page).toHaveURL(/product=/);
+		await page.locator('.ins-chip-filter button').click();
+		await expect(page.locator('.ins-chip-filter')).toHaveCount(0);
+	});
+
+	test('a card turns into its table and goes full screen', async ({ page }) => {
+		await cardsSettle(page);
+		const card = page.locator('#ins_e2');
+		await expect(card.locator('.ins-blank')).toHaveCount(0);
+		await card.locator('#ins_table_toggle').click();
+		await expect(card.locator('table.ins-table')).toBeVisible();
+		await card.locator('#ins_full').click();
+		await expect(card).toHaveClass(/ins-card-full/);
+		await card.locator('#ins_full').click();
+		await expect(card).not.toHaveClass(/ins-card-full/);
+	});
+
+	test('Reports: a pivot with heat colours, and kinds that open into types', async ({ page }) => {
+		await page.locator('#ins_tab_reports').click();
+		await expect(page.locator('#ins_pivot')).toBeVisible();
+		await page.locator('#ins_pivot_plain').click();
+		await page.locator('#ins_pivot_heat').click();
+		const open = page.locator('button.ins-open').first();
+		await open.click();
+		await expect(open).toHaveAttribute('aria-expanded', 'true');
 	});
 
 	test('Best sellers plays month by month, kinds show their share of each month, What sells draws rings, and the builder names filters a source ignores', async ({
@@ -156,7 +189,7 @@ test.describe('Business Insights', () => {
 		await page.goto(`${ADMIN}/insights/sales?preset=this_fy`);
 		await cardsSettle(page);
 		const best = page.locator('#ins_e3');
-		test.skip((await best.locator('.ins-blank').count()) > 0, 'no sales in this database');
+		await expect(best.locator('.ins-blank')).toHaveCount(0);
 		await best.locator('#ins_race_play').click();
 		await expect(best.locator('#ins_race_pause')).toBeVisible();
 		// The race steps once a second and stops on its last month: with the two months a test database holds it ends
@@ -181,15 +214,5 @@ test.describe('Business Insights', () => {
 		await expect(page.locator('#ins_builder_hint')).toContainText("Filters that don't apply here: State");
 		await page.locator('#ins_source_returns').click();
 		await expect(page.locator('#ins_builder_hint')).not.toContainText("don't apply");
-	});
-
-	test('a phone gets one row of filters and no sideways scroll', async ({ page }) => {
-		await page.setViewportSize({ width: 375, height: 812 });
-		await page.goto(`${ADMIN}/insights/overview`);
-		await cardsSettle(page);
-		await expect(page.locator('#ins_phone_dates')).toBeVisible();
-		await expect(page.locator('#ins_preset_today')).toBeHidden();
-		const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-		expect(sideways).toBe(false);
 	});
 });

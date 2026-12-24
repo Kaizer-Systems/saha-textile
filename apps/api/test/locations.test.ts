@@ -222,10 +222,18 @@ describe('the default stock location with many API copies (N-12)', () => {
 	it('is kept no longer than its declared age without a signal', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		try {
-			const locations = { list: vi.fn(async () => [] as Location[]) };
-			const moves = new LocationStockMovement({} as never, locations);
-			expect(await moves.defaultLocation()).toBeNull();
-			expect(await moves.defaultLocation()).toBeNull();
+			const warehouse = {
+				id: 'loc_1',
+				active: true,
+				warehouse: true,
+				shipsOnline: true,
+				createdAt: '2026-11-23',
+			};
+			const locations = { list: vi.fn(async () => [warehouse] as Location[]) };
+			const inner = { placeUnlocatedStock: async () => ({ variants: 0, ledgerRows: 0, layers: 0 }) };
+			const moves = new LocationStockMovement(inner as never, locations);
+			expect(await moves.defaultLocation()).toBe('loc_1');
+			expect(await moves.defaultLocation()).toBe('loc_1');
 			expect(locations.list).toHaveBeenCalledTimes(1);
 			vi.setSystemTime(Date.now() + DEFAULT_STOCK_LOCATION_MAX_AGE_MS);
 			await moves.defaultLocation();

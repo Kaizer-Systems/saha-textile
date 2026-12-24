@@ -32,6 +32,7 @@ import { NOW, checkoutCopy, request, shopper, type World } from './checkout-copy
  * - the same when every order waits for a manager, so the order has no place yet;
  * - two places that ship with one piece each, two shoppers at once: two orders, one from each place, none refused, and
  *   the same when the other sale lands at the very moment between reading the stock and keeping the piece;
+ * - the first order after the shop's first warehouse is made goes from it: pieces counted in before had no place;
  * - a hold that ended, kept again: where the order was, or from another place that ships once its own has run out; two
  *   late payments for one last piece end with one order keeping it;
  * - a location with more kept for orders than it has is a row on the Worklist until it has enough again.
@@ -268,6 +269,60 @@ describe.skipIf(!hasMongoEnv())('the shop sells what the website may sell, from 
 			expect(codeOf(late)).toBe('out_of_stock');
 		},
 	);
+
+	/** Stock counted in before the shop had a warehouse: the item has pieces, and no place has a row for them. */
+	const unplaced = async (pieces: number) => {
+		await fill({ [NORTH.id]: pieces });
+		await LocationStockModel.deleteMany({});
+	};
+
+	it(
+		'sends the very first order after the first warehouse is made from that warehouse',
+		{ timeout: 120_000 },
+		async () => {
+			await unplaced(3);
+
+			const made = await (await pay('cus_asma'))();
+
+			expect((await orders.findById(made.orderId))?.shipsFromLocationId).toBe(NORTH.id);
+			expect(await reserved()).toEqual({ [NORTH.id]: 1 });
+		},
+	);
+
+	it('does so on an API copy that took an order before there was a warehouse', { timeout: 120_000 }, async () => {
+		await unplaced(3);
+		// That order's move found no warehouse. The warehouse is made next, and the word of it has not come yet.
+		let made: typeof PLACES = [];
+		const moves = new LocationStockMovement(new MongoStockMovement(), { list: async () => made } as never);
+		expect(await moves.defaultLocation()).toBeNull();
+		made = PLACES;
+
+		const first = await (await pay('cus_asma', moves))();
+
+		expect((await orders.findById(first.orderId))?.shipsFromLocationId).toBe(NORTH.id);
+		expect(await reserved()).toEqual({ [NORTH.id]: 1 });
+	});
+
+	it('shows the warehouse in the plan before any order is made', { timeout: 120_000 }, async () => {
+		await unplaced(3);
+		const line = { lineId: 'l1', productId: PRODUCT, variationId: VARIANT, sku: 'KS-1', quantity: 1 };
+
+		const { plan } = await stock().planNow({ lines: [line], addresses: null } as never);
+
+		expect(plan?.places).toEqual([NORTH.id]);
+		expect(await reserved()).toEqual({ [NORTH.id]: 0 });
+	});
+
+	it('does the same for two first orders at once, on two copies of the API', { timeout: 120_000 }, async () => {
+		await unplaced(2);
+
+		const two = await twoAtOnce();
+
+		expect(two.filter((result) => !result.ok)).toEqual([]);
+		const made = await OrderModel.find({}).lean<Array<{ shipsFromLocationId?: string }>>().exec();
+		expect(made.map((order) => order.shipsFromLocationId)).toEqual([NORTH.id, NORTH.id]);
+		expect(await reserved()).toEqual({ [NORTH.id]: 2 });
+	});
 
 	it('gives one last piece to one of two payments that land late together', { timeout: 120_000 }, async () => {
 		await fill({ [NORTH.id]: 1, [STORE.id]: 1 });

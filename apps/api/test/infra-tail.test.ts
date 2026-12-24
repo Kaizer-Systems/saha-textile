@@ -115,13 +115,15 @@ describe('stock moves by location: the last cases', () => {
 		expect(port.placeUnlocatedStock).toHaveBeenCalledTimes(2);
 	});
 
-	it('passes layers, per-location stock and placing straight through', async () => {
+	it('passes layers and placing straight through, and places stock before its split is read', async () => {
 		const port = inner();
+		port.placeUnlocatedStock.mockResolvedValue({});
 		const moves = new LocationStockMovement(port as never, warehouse as never);
 		// Audit V-11: the books' day of the draw passes through too.
 		await moves.consumeLayer('lay_1', 2, { session: 's' } as never, '2026-03-31');
 		expect(port.consumeLayer).toHaveBeenCalledWith('lay_1', 2, { session: 's' }, '2026-03-31');
 		expect(await moves.locationStock(['var_1'])).toEqual([{ variantId: 'var_1', locationId: 'loc_1', onHand: 2 }]);
+		expect(port.placeUnlocatedStock).toHaveBeenCalledWith('loc_1');
 		await moves.placeUnlocatedStock('loc_2');
 		expect(port.placeUnlocatedStock).toHaveBeenCalledWith('loc_2');
 	});

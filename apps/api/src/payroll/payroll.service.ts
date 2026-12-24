@@ -31,6 +31,7 @@ import {
 import {
 	advanceAskedElsewhere,
 	advanceAskedOf,
+	advanceFromPay,
 	ageBand,
 	arrearsDue,
 	extraDayPaise,
@@ -139,8 +140,8 @@ const daysIn = (month: string) => {
 };
 const monthEnd = (month: string) => `${month}-${String(daysIn(month)).padStart(2, '0')}`;
 /**
- * The approved run that would take more of a person's advance than `duePaise` when it is posted, with what it takes:
- * what is due is not lowered below that until the run is posted.
+ * The approved run that would take more of a person's advance than `duePaise` (what a payroll may take of it) when it
+ * is posted, with what it takes: what is due is not lowered below that until the run is posted.
  */
 export async function approvedRunAsking(
 	runs: Pick<PayrollRunRepository, 'list'>,
@@ -539,7 +540,9 @@ export class PayrollService {
 		const { version, ...write } = edit;
 		await this.loginFree(write.userId, id);
 		await this.openingPay?.check(current, write, principal);
-		await this.advanceKept(current, write.advanceDueINR);
+		// The part to be repaid in cash is the server's own; it is never more than what is due.
+		const repayInCashINR = Math.min(current.repayInCashINR ?? 0, write.advanceDueINR);
+		await this.advanceKept(current, { advanceDueINR: write.advanceDueINR, repayInCashINR });
 		const keep = (sent: string, stored: string) => (sent.startsWith('••••') ? stored : sent);
 		const ptState = await this.stateOfWork(write.locationId, write.ptState ?? current.ptState);
 		const saved = await this.keyed(() =>
@@ -547,6 +550,7 @@ export class PayrollService {
 				{
 					...current,
 					...write,
+					repayInCashINR,
 					ptState,
 					aadhaar: keep(write.aadhaar, current.aadhaar),
 					bankAccount: keep(write.bankAccount, current.bankAccount),
@@ -561,9 +565,13 @@ export class PayrollService {
 	}
 
 	/** An advance is not lowered by hand below what an approved run is about to take off it. */
-	private async advanceKept(current: Employee, dueINR: number): Promise<void> {
-		if (dueINR >= current.advanceDueINR) return;
-		const run = await approvedRunAsking(this.runs, current.id, paise(dueINR));
+	private async advanceKept(
+		current: Employee,
+		owed: Pick<Employee, 'advanceDueINR' | 'repayInCashINR'>,
+	): Promise<void> {
+		const leftPaise = advanceFromPay(owed);
+		if (leftPaise >= advanceFromPay(current)) return;
+		const run = await approvedRunAsking(this.runs, current.id, leftPaise);
 		if (run) throw refuseAdvanceInRun(run);
 	}
 
@@ -876,7 +884,7 @@ export class PayrollService {
 		for (const row of rows) {
 			const e = await this.employees.get(row.employeeId);
 			if (!e) continue;
-			const duePaise = paise(e.advanceDueINR) - advanceAskedElsewhere(e.id, run.month, approved);
+			const duePaise = advanceFromPay(e) - advanceAskedElsewhere(e.id, run.month, approved);
 			if (row.advancePaise > duePaise) throw advanceOver(row.name, row.advancePaise, Math.max(0, duePaise));
 			await this.employees.save(e, e.version, context);
 		}
@@ -1042,7 +1050,7 @@ export class PayrollService {
 					leftOn: e.leftOn ?? null,
 					perMonthPaise: paise(e.advancePerMonthINR),
 					// What an earlier month's draft or an approved run already asks for is not asked for twice.
-					duePaise: Math.max(0, paise(e.advanceDueINR) - advanceAskedElsewhere(e.id, month, allRuns)),
+					duePaise: Math.max(0, advanceFromPay(e) - advanceAskedElsewhere(e.id, month, allRuns)),
 				}),
 				rules,
 				ptFor: (gross: number) =>
@@ -1559,8 +1567,8 @@ export class PayrollService {
 						const e = await this.employees.get(row.employeeId);
 						if (!e) continue;
 						// The approval made sure of it; an advance is never recorded as recovered beyond what was due.
-						if (row.advancePaise > paise(e.advanceDueINR))
-							throw advanceOver(row.name, row.advancePaise, paise(e.advanceDueINR));
+						if (row.advancePaise > advanceFromPay(e))
+							throw advanceOver(row.name, row.advancePaise, advanceFromPay(e));
 						await this.employees.save(
 							{
 								...e,

@@ -30,6 +30,7 @@ import {
 	type CashSheetView,
 	type CashCountWrite,
 	type CloseCountResult,
+	type Employee,
 	type JournalVoucher,
 	type OpenSheetWrite,
 	type TodaysSheet,
@@ -48,6 +49,7 @@ import {
 	expectedInBox,
 	firstCashShort,
 	freeInBox,
+	hasLeft,
 	istDay,
 	lineKindOf,
 	settlementPosting,
@@ -85,6 +87,7 @@ import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { cashGroup, groupPlays, ledgersUnder, personName } from './cash-books';
 import { CashReceiptLimit } from './cash-receipt-limit';
+import { StaffOwed } from './staff-owed';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
@@ -147,6 +150,11 @@ export class CashService implements OnModuleInit {
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
 		@Inject(CashReceiptLimit) private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/**
+		 * The payroll's side of a shortage recovered from a staff member. The app always wires it; a service built by
+		 * hand without it refuses that settlement instead of leaving the money unrecovered.
+		 */
+		@Inject(StaffOwed) private readonly staffOwed: Pick<StaffOwed, 'employeeOf' | 'shortage'> | null = null,
 	) {}
 
 	/** B7: the bank ledgers a box's location may deposit into; none means deposits and moves are off there. */
@@ -1036,6 +1044,17 @@ export class CashService implements OnModuleInit {
 		};
 	}
 
+	/**
+	 * The employee a shortage is recovered from. Through the payroll only from someone who is still paid: nothing is
+	 * taken from the pay of someone who has left, who repays in cash.
+	 */
+	private async whoOwes(write: CashSettleWrite, today: string): Promise<Employee> {
+		const employee = (await this.staffOwed?.employeeOf(write.staffUserId as string)) ?? null;
+		if (!employee) throw refuse('staff_has_no_employee');
+		if (write.repayBy === 'payroll' && hasLeft(employee, today)) throw refuse('staff_has_left');
+		return employee;
+	}
+
 	async settle(
 		id: string,
 		write: CashSettleWrite,
@@ -1072,6 +1091,8 @@ export class CashService implements OnModuleInit {
 		};
 		const problem = settlementProblem(input);
 		if (problem) throw refuse(problem);
+		// Recovered from a staff member: it is kept with their advances, so the login must be an employee's.
+		const owedBy = write.how === 'recover_from_staff' ? await this.whoOwes(write, today) : null;
 		const settled = await this.tx.withTransaction(async (context) => {
 			const posting = settlementPosting(input);
 			const voucher = posting
@@ -1085,6 +1106,26 @@ export class CashService implements OnModuleInit {
 						mayPostWhenClosed: mayPostWhenClosed(principal),
 					})
 				: null;
+			if (owedBy && voucher)
+				await this.staffOwed
+					?.shortage(
+						{
+							employeeId: owedBy.id,
+							sheet,
+							box,
+							amountPaise: Math.abs(sheet.differencePaise as number),
+							repayBy: write.repayBy as 'cash' | 'payroll',
+							voucherId: voucher.id,
+							on: today,
+							by: access.userId,
+							now,
+						},
+						context,
+					)
+					.catch((error: unknown) => {
+						if ((error as Error).message === 'employee_changed') throw conflict('employee_changed');
+						throw error;
+					});
 			const next: CashSheet = {
 				...sheet,
 				status: 'settled',

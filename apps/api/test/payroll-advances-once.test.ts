@@ -1,5 +1,5 @@
 import type { Employee } from '@saha-textile/contracts';
-import { advanceAskedElsewhere } from '@saha-textile/core-domain';
+import { advanceAskedElsewhere, advanceFromPay, advanceSchedule } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { HEAD, NOW, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
@@ -76,6 +76,53 @@ describe('two months prepared before the first is posted', () => {
 		expect(await asked('2026-11')).toBe(0);
 		await step(payroll, '2026-11', 'approved');
 		await step(payroll, '2026-10', 'approved');
+	});
+});
+
+describe('a part to be repaid in cash', () => {
+	it.each([
+		// due, of it in cash, a payroll may take
+		[1_000, undefined, 100_000],
+		[1_000, 0, 100_000],
+		[1_000, 400, 60_000],
+		[1_000, 1_000, 0],
+		[1_500.5, 500.25, 100_025],
+	])('of ₹%f due with ₹%f in cash, a payroll may take %i paise', (advanceDueINR, repayInCashINR, paise) => {
+		expect(advanceFromPay({ advanceDueINR, repayInCashINR })).toBe(paise);
+	});
+
+	it('is never asked for by a run, in the month they leave either, and stays due', async () => {
+		const { payroll, asked, due } = desk({
+			advanceDueINR: 1_500,
+			repayInCashINR: 600,
+			advancePerMonthINR: 500,
+			leftOn: '2026-11-30',
+		});
+		for (const month of ['2026-10', '2026-11']) await payroll.prepare(month, NOW);
+		expect([await asked('2026-10'), await asked('2026-11')]).toEqual([50_000, 40_000]);
+		for (const month of ['2026-10', '2026-11']) {
+			await step(payroll, month, 'approved');
+			await step(payroll, month, 'posted');
+		}
+		expect(await due()).toBe(600);
+	});
+
+	it('the schedule plans what a payroll takes, after what was received back', () => {
+		const rows = advanceSchedule({
+			given: [{ month: '2026-10', paise: 300_000 }],
+			recovered: { '2026-10': 50_000 },
+			postedThrough: '2026-10',
+			perMonthPaise: 50_000,
+			// Received back ₹400; ₹2,100 left, ₹1,300 of it in cash.
+			settledPaise: 40_000,
+			inCashPaise: 130_000,
+		});
+		expect(rows.map((r) => [r.month, r.recoveredPaise, r.leftPaise, r.how])).toEqual([
+			['2026-10', 50_000, 250_000, 'payroll'],
+			['2026-11', 50_000, 160_000, 'planned'],
+			['2026-12', 30_000, 130_000, 'planned'],
+			['2027-01', 0, 130_000, 'none'],
+		]);
 	});
 });
 

@@ -56,6 +56,11 @@ export function employedOn(day: string, roll: { joinedOn: string; leftOn: string
 	return day >= roll.joinedOn && (!roll.leftOn || day <= roll.leftOn);
 }
 
+/** Whether a person has left by a day: their last day is behind it. Someone working their notice has not. */
+export function hasLeft(person: { leftOn?: string | null }, today: string): boolean {
+	return !!person.leftOn && person.leftOn < today;
+}
+
 /**
  * F-20: the days of a month a person was employed, joining to leaving. No more days can be paid in that month (Code on
  * Wages: wages are for the days employed).

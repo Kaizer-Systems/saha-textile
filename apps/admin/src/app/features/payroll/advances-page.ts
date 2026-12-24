@@ -9,6 +9,8 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
+import { hasLeft } from '@saha-textile/core-domain';
+
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
@@ -45,7 +47,8 @@ export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering
  * actual from posted payrolls and planned after). Giving one pays it from cash or bank to Staff advance. Paid over
  * lists everyone a month already run paid for more days than they were employed: the money is recorded for recovery
  * (the payroll takes it back like an advance). What someone who has left still owes, of either, is received back or
- * written off: the last pay takes the whole balance within the limit on deductions, and nothing follows it.
+ * written off: the last pay takes the whole balance within the limit on deductions, and nothing follows it. So is a
+ * cash shortage someone on the roll repays in cash, which no payroll takes.
  */
 @Component({
 	selector: 'app-advances-page',
@@ -88,7 +91,7 @@ export class AdvancesPage {
 		const chart = this.chart.data();
 		return chart ? payingFrom(chart) : [];
 	});
-	readonly staff = computed(() => (this.employees.data() ?? []).filter((e) => !e.leftOn));
+	readonly staff = computed(() => (this.employees.data() ?? []).filter((e) => !hasLeft(e, istToday())));
 
 	/** The list's two tabs: advances given, and money paid over for months already run. */
 	readonly tab = signal<'advances' | 'paid_over'>('advances');
@@ -99,7 +102,7 @@ export class AdvancesPage {
 	}));
 	readonly recording = signal<PayrollOverpayment | null>(null);
 	readonly record = signal({ amountINR: 0, perMonthINR: 0, note: '' });
-	readonly settling = signal<Pick<PayrollOverpayment, 'employeeId' | 'name'> | null>(null);
+	readonly settling = signal<{ employeeId: string; name: string; left: boolean } | null>(null);
 	readonly settle = signal({
 		how: 'collected' as 'collected' | 'written_off',
 		amountINR: 0,
@@ -121,10 +124,22 @@ export class AdvancesPage {
 		return this.employees.data()?.find((e) => e.id === employeeId) ?? null;
 	}
 
+	/** Whether a person's last day is behind them; someone working their notice is paid and recovered from as before. */
+	gone(employeeId: string): boolean {
+		const e = this.person(employeeId);
+		return !!e && hasLeft(e, istToday());
+	}
+
 	/** What someone who has left still owes (an advance, a loan or money paid over): received back or written off. */
 	owedAfterLeaving(employeeId: string): number {
 		const e = this.person(employeeId);
-		return e?.leftOn ? Math.round(e.advanceDueINR * 100) : 0;
+		return e && this.gone(employeeId) ? Math.round(e.advanceDueINR * 100) : 0;
+	}
+
+	/** What someone on the roll is to repay in cash (a cash shortage): received back or written off here as well. */
+	owedInCash(employeeId: string): number {
+		const e = this.person(employeeId);
+		return e && !this.gone(employeeId) ? Math.round((e.repayInCashINR ?? 0) * 100) : 0;
 	}
 
 	/** The same for a row of money paid over, once it is recorded. */
@@ -147,8 +162,9 @@ export class AdvancesPage {
 	}
 
 	openSettle(template: TemplateRef<unknown>, o: Pick<PayrollOverpayment, 'employeeId' | 'name'>): void {
-		this.settling.set(o);
-		const amountINR = this.owedAfterLeaving(o.employeeId) / 100;
+		const left = this.owedAfterLeaving(o.employeeId);
+		this.settling.set({ employeeId: o.employeeId, name: o.name, left: left > 0 });
+		const amountINR = (left || this.owedInCash(o.employeeId)) / 100;
 		this.settle.set({ how: 'collected', amountINR, on: istToday(), ledgerId: '', reason: '' });
 		this.modal = this.modals.open(template, { centered: true });
 	}

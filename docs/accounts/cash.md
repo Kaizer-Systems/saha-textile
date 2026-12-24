@@ -60,6 +60,11 @@ A cashier closes only a sheet they opened; a manager may close anyone's. Locking
 
 A box reviewed by the Administrator role is settled only by the Administrator role.
 
+**Recover from a staff member** keeps the shortage with that person's advances, in the settlement's own transaction and on its one entry (`StaffOwed`, `apps/api/src/cash/staff-owed.ts`). The login chosen must be linked to an employee (`staff_has_no_employee`).
+
+- **Through payroll**, with their written consent: the next payrolls recover it at the monthly amount already agreed for their advances, or all of it when there is none. Someone who has left is refused (`staff_has_left`).
+- **In cash**: no payroll takes it. It is received back, or written off with a reason, under Payroll › Advances and loans ([Employees and pay](../payroll/employees-and-pay.md#advances-and-loans)).
+
 ## Deposits and moves
 
 Deposits and moves are only offered once the location has a bank account linked to it, and a deposit goes only to a bank still linked to the box's location. On the sheet, **What** is Deposit to the bank, Cash from the bank or Move to another box (to any active box, at this location or another).

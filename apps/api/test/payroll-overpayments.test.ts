@@ -265,6 +265,48 @@ describe('settling what someone who has left owes (F-20)', () => {
 		expect(people.get('emp_e003')?.advanceDueINR).toBe(0);
 	});
 
+	it('receives back what someone on the roll is to repay in cash, and only that part', async () => {
+		const short = person('emp_on', 'On roll', { advanceDueINR: 900, repayInCashINR: 400 });
+		const write = {
+			how: 'collected' as const,
+			amountINR: 150,
+			on: '2027-04-08',
+			ledgerId: 'led_till',
+			reason: 'Paid at the counter',
+			version: 2,
+		};
+		const { service, people, ledger } = build({ employees: [short] });
+		const schedule = await service.settleOverpayment('emp_on', write, ca, now);
+		expect(people.get('emp_on')).toMatchObject({ advanceDueINR: 750, repayInCashINR: 250 });
+		expect([schedule.leftPaise, schedule.inCashPaise]).toEqual([75_000, 25_000]);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			narration: 'On roll: owed in cash, received back · Paid at the counter',
+		});
+		const over = await build({ employees: [short] })
+			.service.settleOverpayment('emp_on', { ...write, amountINR: 400.02 }, ca, now)
+			.catch((e: unknown) => code(e));
+		expect(over).toBe('payroll_overpayment_over_due');
+	});
+
+	it('counts someone as gone only once their last day is behind them', async () => {
+		const settle = (leftOn: string) =>
+			build({ employees: [{ ...owing, leftOn }] })
+				.service.settleOverpayment(
+					'emp_e003',
+					{ how: 'written_off', amountINR: 1, on: '2027-04-08', ledgerId: null, reason: 'Kept', version: 2 },
+					ca,
+					now,
+				)
+				.then(() => 'settled')
+				.catch((e: unknown) => code(e));
+		// `now` is 10 April 2027 in India.
+		expect(await Promise.all(['2027-04-09', '2027-04-10', '2027-05-31'].map(settle))).toEqual([
+			'settled',
+			'payroll_overpayment_on_roll',
+			'payroll_overpayment_on_roll',
+		]);
+	});
+
 	it('refuses someone still on the roll, more than is owed, a day ahead, a stale person, a ledger not money, no books', async () => {
 		const write = {
 			how: 'collected' as const,

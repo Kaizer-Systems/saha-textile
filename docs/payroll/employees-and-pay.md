@@ -242,7 +242,7 @@ Payroll › Advances and loans lists everyone who was given an advance, with wha
 2. Keeps the advance (`payrollAdvances`).
 3. Adds the amount to what the person owes (`advanceDueINR`) and sets the monthly recovery (`advancePerMonthINR`).
 
-A person who has left is refused (`employee_has_left`). The ledger paid from must be a bank or overdraft account or cash in hand (`pay_from_cash_or_bank`), and the day given may not be after today (`paid_in_future`). Books without a Staff advance ledger refuse with `books_not_set_up`. Each is checked before anything is posted.
+A person whose last day is behind them is refused (`employee_has_left`); someone working their notice can still be given one. The ledger paid from must be a bank or overdraft account or cash in hand (`pay_from_cash_or_bank`), and the day given may not be after today (`paid_in_future`). Books without a Staff advance ledger refuse with `books_not_set_up`. Each is checked before anything is posted.
 
 The person is saved over the version the form read, inside the payment's transaction. A second press of the same form finds the version moved on and gives nothing (`employee_changed`, 409); of two presses at the same moment one advance stands and the other's payment is rolled back with that refusal.
 
@@ -252,6 +252,8 @@ One amount is recovered by one run. A month's run is asked for what is due less 
 
 **The schedule** (`GET /admin/payroll/advances/:employeeId`) lists each month from the first advance: what was given, what was recovered and what is left. A month with a posted run shows the actual recovery (`payroll`); later months show the monthly amount as `planned`, until nothing is left or for five years at most, or until the month the person leaves. A payslip names the recovery as "Advance recovery (2 of 6)".
 
+**A cash shortage.** When a cash box is short and the difference is recovered from a staff member ([Cash](../accounts/cash.md)), the amount is kept here as an advance in their name. Recovered through payroll, it is asked for by the month, at the monthly amount already agreed, or all of it when there is none. Repaid in cash, it is kept apart (`repayInCashINR`): no payroll takes it, the person's schedule says how much is to be repaid so, and **Receive back or write off** settles it.
+
 ### Money paid over for a month already run
 
 A month already run is never worked out again. When a joining or leaving day is entered after a month was posted, the person may have been paid for days they were not employed.
@@ -259,15 +261,15 @@ A month already run is never worked out again. When a joining or leaving day is 
 Payroll › Advances and loans has a second tab, **Paid over**, that lists them: the person, the month, the days paid and the days employed, the net paid and what is recorded for recovery.
 
 - **Record for recovery** (`payroll.post`) on a row with nothing recorded takes the amount paid over, what each later month recovers, and a note. The form opens on the month's net pay for the days paid beyond the days employed, to the whole rupee; the real figure is typed over it. For someone who has left there is no monthly recovery to set.
-- **Receive back or write off** (`payroll.post`) appears here and on the person's own schedule for someone who has left and still owes, whether it was an advance or money paid over: **Received back** with the day and the cash or bank account it came into, or **Written off**, each with its reason.
+- **Receive back or write off** (`payroll.post`) appears here and on the person's own schedule for someone who has left and still owes, whether it was an advance or money paid over, and on the schedule of someone on the roll with a cash shortage to repay in cash: **Received back** with the day and the cash or bank account it came into, or **Written off**, each with its reason.
 
 | Route                                                 | Permission      | What it does                                                                                                                                                                             |
 | ----------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /admin/payroll/overpayments`                     | `payroll.index` | Everyone a posted or paid run paid for more days than they were employed, newest month first: days paid and employed, the month's net, gross and TDS, what is already recorded           |
 | `POST /admin/payroll/overpayments/:month/:employeeId` | `payroll.post`  | Records the money once, at most the month's net pay: Staff advance Dr, Salaries and wages Cr on the day recorded, at the location the run paid the person. Later runs recover it monthly |
-| `POST /admin/payroll/overpayments/settle/:employeeId` | `payroll.post`  | For someone who has left: received back into a bank or cash ledger, or written off with its reason to **Salary overpaid, written off**                                                   |
+| `POST /admin/payroll/overpayments/settle/:employeeId` | `payroll.post`  | For someone who has left, or a cash shortage to be repaid in cash: received back into a bank or cash ledger, or written off with its reason to **Salary overpaid, written off**          |
 
-Someone still on the roll repays through the payroll (`payroll_overpayment_on_roll`). A settlement is never more than is owed (`payroll_overpayment_over_due`) and never dated after today (`paid_in_future`). The month's gross and TDS are listed as the run posted them, for the accountant to decide any revision of the TDS return.
+Someone still on the roll repays everything else through the payroll (`payroll_overpayment_on_roll`). A settlement is never more than is owed (`payroll_overpayment_over_due`) and never dated after today (`paid_in_future`). The month's gross and TDS are listed as the run posted them, for the accountant to decide any revision of the TDS return.
 
 ## API
 

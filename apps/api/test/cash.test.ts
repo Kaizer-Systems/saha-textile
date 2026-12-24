@@ -4,6 +4,7 @@ import type {
 	CashSettingsWrite,
 	CashSheet,
 	JournalVoucher,
+	PayrollAdvance,
 	TaxRuleEntry,
 } from '@saha-textile/contracts';
 import { CASH_EXCEPTIONS, GST_LAW, LAW_YEARS, entriesInForce, starterTemplates } from '@saha-textile/core-domain';
@@ -17,7 +18,9 @@ import { CASH_SWEEP_MS, CashService } from '../src/cash/cash.service';
 import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 import { ClaimsService } from '../src/cash/claims.service';
 import { PettyService } from '../src/cash/petty.service';
+import { StaffOwed } from '../src/cash/staff-owed';
 import { AT, MemoryCash, MemoryLedger, cashChart } from './cash-memory';
+import { memoryStores, person } from './payroll-desk';
 
 /** Cash (accounts brief O1–O14) through its services, with the books and storage in memory. */
 
@@ -130,6 +133,16 @@ function setup(
 	};
 	const tx = { withTransaction: <T>(work: (context: never) => Promise<T>) => work({} as never) };
 	const books = { balanceBefore: async (id: string) => ledger.balance(id) };
+	// On the payroll: Rahul, already repaying ₹300 a month of ₹1,000; Priya, owing nothing; Meera, who has left.
+	const staff = memoryStores(
+		[
+			person('emp_rahul', { userId: 'adm_rahul', advanceDueINR: 1_000, advancePerMonthINR: 300 }),
+			person('emp_priya', { userId: 'adm_priya' }),
+			person('emp_meera', { userId: 'adm_meera', leftOn: '2026-11-20' }),
+		],
+		[],
+	);
+	const advances: PayrollAdvance[] = [];
 	const cash = new CashService(
 		repo,
 		tx as never,
@@ -143,6 +156,7 @@ function setup(
 		options.moves === false ? undefined : (moveStore as never),
 		null,
 		new CashReceiptLimit(repo, { limitOn: async () => 200_000 }),
+		new StaffOwed(staff.employees, { insert: async (advance) => void advances.push(advance) }),
 	);
 	cash.onModuleInit();
 	const moves = new CashMovesService(
@@ -219,7 +233,7 @@ function setup(
 		log as never,
 		register as never,
 	);
-	return { repo, ledger, logged, cash, petty, claims, moves, moveStore };
+	return { repo, ledger, logged, cash, petty, claims, moves, moveStore, staff, advances };
 }
 
 const rules = { billPhotoOverPaise: 50_000, suspenseDays: 30, autoAcceptUpToPaise: 0 };
@@ -1216,6 +1230,56 @@ describe('settling a difference (O8)', () => {
 		);
 		expect(settled.sheet.settlement).toMatchObject({ staffName: 'Rahul Das', repayBy: 'cash' });
 		expect(s.ledger.balance('led_staff')).toBe(50_000);
+	});
+
+	it.each([
+		// The ₹500 short: who, how they repay it, then what they owe, the part repaid in cash and the monthly amount.
+		['adm_rahul', 'payroll', { advanceDueINR: 1_500, repayInCashINR: 0, advancePerMonthINR: 300 }],
+		['adm_rahul', 'cash', { advanceDueINR: 1_500, repayInCashINR: 500, advancePerMonthINR: 300 }],
+		['adm_priya', 'payroll', { advanceDueINR: 500, repayInCashINR: 0, advancePerMonthINR: 500 }],
+		['adm_priya', 'cash', { advanceDueINR: 500, repayInCashINR: 500, advancePerMonthINR: 0 }],
+		['adm_meera', 'cash', { advanceDueINR: 500, repayInCashINR: 500, advancePerMonthINR: 0 }],
+	] as const)('puts a shortage %s repays by %s with their advances, once', async (staffUserId, repayBy, owed) => {
+		const s = setup();
+		const { till, sheet } = await short(s);
+		const asked = write({ how: 'recover_from_staff', staffUserId, repayBy, consent: repayBy === 'payroll' });
+		await s.cash.settle(sheet.id, asked, manager, NEXT);
+		// Pressed twice: the sheet is settled already, and nothing is owed a second time.
+		await expect(s.cash.settle(sheet.id, asked, manager, NEXT)).rejects.toMatchObject({
+			response: { message: 'cash_nothing_to_settle' },
+		});
+		const id = staffUserId.replace('adm_', 'emp_');
+		expect(await s.staff.employees.get(id)).toMatchObject(owed);
+		expect(s.ledger.balance('led_staff')).toBe(50_000);
+		expect(s.advances).toEqual([
+			expect.objectContaining({
+				id: `adv_short_${sheet.id}`,
+				employeeId: id,
+				amountPaise: 50_000,
+				givenOn: '2026-11-24',
+				ledgerId: till.ledgerId,
+				voucherId: s.ledger.vouchers.at(-1)?.id,
+			}),
+		]);
+	});
+
+	it('refuses to recover from a login that is no employee’s, or from the pay of someone who has left', async () => {
+		const s = setup();
+		const { sheet } = await short(s);
+		const from = (staffUserId: string, repayBy: 'cash' | 'payroll') =>
+			s.cash.settle(
+				sheet.id,
+				write({ how: 'recover_from_staff', staffUserId, repayBy, consent: true }),
+				manager,
+				NEXT,
+			);
+		for (const repayBy of ['cash', 'payroll'] as const)
+			await expect(from('adm_far', repayBy)).rejects.toMatchObject({
+				response: { message: 'staff_has_no_employee' },
+			});
+		await expect(from('adm_meera', 'payroll')).rejects.toMatchObject({ response: { message: 'staff_has_left' } });
+		expect(s.advances).toEqual([]);
+		expect(s.ledger.balance('led_staff')).toBe(0);
 	});
 
 	it('needs a bank for a deposit nobody recorded, and the owner for a box the owner reviews', async () => {

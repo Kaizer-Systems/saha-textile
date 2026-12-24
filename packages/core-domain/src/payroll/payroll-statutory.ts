@@ -346,6 +346,11 @@ export function advanceAskedOf(
 	return last ? person.duePaise : Math.min(person.perMonthPaise, person.duePaise);
 }
 
+/** What a payroll may take of what a person owes, in paise: all that is due less the part to be repaid in cash. */
+export function advanceFromPay(person: { advanceDueINR: number; repayInCashINR?: number }): number {
+	return Math.max(0, Math.round((person.advanceDueINR - (person.repayInCashINR ?? 0)) * 100));
+}
+
 /**
  * What other months' runs already ask of a person's advance and have not yet taken off it (posting takes it off): an
  * approved run's recovery, whichever its month, and a draft's of an earlier month, which is approved first. A month's
@@ -371,7 +376,8 @@ export function advanceAskedElsewhere(
 /**
  * S9: an advance's schedule from the month it was first given: actual recoveries for months with a posted payroll,
  * then the monthly amount planned until nothing is left (at most five years ahead), or until the month the person
- * leaves, which is asked for the whole of it.
+ * leaves, which is asked for the whole of it. What was received back or written off comes off before the plan, and
+ * the part to be repaid in cash stays in what is left: no payroll takes it.
  */
 export function advanceSchedule(input: {
 	given: readonly { month: string; paise: number }[];
@@ -380,6 +386,10 @@ export function advanceSchedule(input: {
 	postedThrough: string | null;
 	perMonthPaise: number;
 	leftOn?: string | null;
+	/** Received back or written off so far, outside any payroll. */
+	settledPaise?: number;
+	/** The part of what is left to be repaid in cash. */
+	inCashPaise?: number;
 }): AdvanceMonth[] {
 	if (!input.given.length) return [];
 	const leftOn = input.leftOn ?? null;
@@ -390,12 +400,17 @@ export function advanceSchedule(input: {
 			: Math.max(0, advanceAskedOf(month, { leftOn, perMonthPaise: input.perMonthPaise, duePaise }));
 	const out: AdvanceMonth[] = [];
 	let left = 0;
+	let settledPaise = input.settledPaise ?? 0;
 	let month = input.given.map((g) => g.month).sort()[0] as string;
 	for (let i = 0; i < 60; i++) {
 		const givenPaise = input.given.filter((g) => g.month === month).reduce((sum, g) => sum + g.paise, 0);
 		left += givenPaise;
 		const posted = input.postedThrough !== null && month <= input.postedThrough;
-		const recoveredPaise = posted ? (input.recovered[month] ?? 0) : planned(month, left);
+		if (!posted) {
+			left -= settledPaise;
+			settledPaise = 0;
+		}
+		const recoveredPaise = posted ? (input.recovered[month] ?? 0) : planned(month, left - (input.inCashPaise ?? 0));
 		left -= recoveredPaise;
 		const how = !recoveredPaise ? 'none' : posted ? 'payroll' : 'planned';
 		out.push({ month, givenPaise, recoveredPaise, leftPaise: left, how });

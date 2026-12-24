@@ -34,7 +34,17 @@
 			>
 				{{ 'payroll_paid_over_settle' | transloco }}
 			</button>
-			} @else if (!person(a.employeeId)?.leftOn) {
+			} @else if (!gone(a.employeeId)) { @if (owedInCash(a.employeeId) > 0) {
+			<button
+				*hasPermission="'payroll.post'"
+				type="button"
+				class="btn btn-outline"
+				id="adv_receive"
+				(click)="openSettle(settleModal, a)"
+			>
+				{{ 'payroll_paid_over_settle' | transloco }}
+			</button>
+			}
 			<button
 				*hasPermission="'payroll.post'"
 				type="button"
@@ -53,6 +63,13 @@
 	>
 		{{ 'payroll_left_owing' | transloco: { name: a.name, date: day(person(a.employeeId)?.leftOn ?? ''), amount:
 		money(owed) } }}
+	</div>
+	} @else if (owedInCash(a.employeeId); as owed) {
+	<div
+		class="alert alert-warning"
+		id="adv_in_cash"
+	>
+		{{ 'payroll_advance_in_cash' | transloco: { amount: money(owed) } }}
 	</div>
 	}
 	<div class="table-responsive datatable-wrapper border-table">
@@ -217,6 +234,10 @@
 						</span>
 						@if (owedAfterLeaving(a.employeeId)) {
 						<small class="d-block text-muted">{{ 'payroll_paid_over_has_left' | transloco }}</small>
+						} @else if (owedInCash(a.employeeId); as owed) {
+						<small class="d-block text-muted">
+							{{ 'payroll_advance_in_cash_short' | transloco: { amount: money(owed) } }}
+						</small>
 						}
 					</td>
 				</tr>
@@ -333,7 +354,10 @@
 	>
 		@let s = settle();
 		<div class="modal-header">
-			<h5 class="modal-title">{{ 'payroll_paid_over_settle_title' | transloco: { name: settling()?.name } }}</h5>
+			<h5 class="modal-title">
+				{{ (settling()?.left ? 'payroll_paid_over_settle_title' : 'payroll_receive_title') | transloco: { name:
+				settling()?.name } }}
+			</h5>
 			<button
 				type="button"
 				class="btn-close"

@@ -273,6 +273,11 @@ export const Employee = EmployeeWrite.extend({
 	ptState: z.string().regex(/^\d{2}$/),
 	/** Brief 26 WL2: leave types whose opening carried forward above the cap was accepted on the worklist. */
 	openingLeaveAccepted: z.array(z.string()).max(20).optional(),
+	/**
+	 * The part of `advanceDueINR` to be repaid in cash (a cash shortage they agreed to repay so): no payroll takes it,
+	 * it is received back or written off under Advances and loans. Kept by the server, never typed.
+	 */
+	repayInCashINR: z.number().nonnegative().optional(),
 	/** SR2: the dated salaries before the one in `structure` (oldest first); none before revisions began. */
 	salaryHistory: z.array(SalaryVersion).max(200).optional(),
 	id: Id,
@@ -1735,6 +1740,8 @@ export const AdvanceSchedule = z.object({
 	name: z.string(),
 	perMonthPaise: z.number().int(),
 	leftPaise: z.number().int(),
+	/** The part of what is left that is repaid in cash, never through a payroll. */
+	inCashPaise: z.number().int(),
 	given: z.array(PayrollAdvance),
 	rows: z.array(
 		z.object({

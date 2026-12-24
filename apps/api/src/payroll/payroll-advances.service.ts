@@ -11,8 +11,10 @@ import type {
 	PayrollOverpayment,
 } from '@saha-textile/contracts';
 import {
+	advanceFromPay,
 	advanceSchedule,
 	daysOnRoll,
+	hasLeft,
 	incomeTaxDeducted,
 	istDay,
 	resolveRole,
@@ -86,18 +88,25 @@ export class PayrollAdvancesService {
 				.map((r) => r.month)
 				.sort()
 				.at(-1) ?? null;
+		const leftPaise = paise(employee.advanceDueINR);
+		const inCashPaise = leftPaise - advanceFromPay(employee);
+		const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
 		const rows = advanceSchedule({
 			given: given.map((g) => ({ month: g.givenOn.slice(0, 7), paise: g.amountPaise })),
 			recovered,
 			postedThrough,
 			perMonthPaise: paise(employee.advancePerMonthINR),
 			leftOn: employee.leftOn ?? null,
+			// Money received back or written off lowers what is due and nothing else: it is what the rest leaves over.
+			settledPaise: Math.max(0, sum(given.map((g) => g.amountPaise)) - sum(Object.values(recovered)) - leftPaise),
+			inCashPaise,
 		});
 		return {
 			employeeId: employee.id,
 			name: employee.name,
 			perMonthPaise: paise(employee.advancePerMonthINR),
-			leftPaise: paise(employee.advanceDueINR),
+			leftPaise,
+			inCashPaise,
 			given,
 			rows,
 		};
@@ -124,12 +133,12 @@ export class PayrollAdvancesService {
 	 * after its first day or left before its last and paid beyond). A month run is never worked out again: the money paid
 	 * over is recorded for recovery (`recordOverpayment`). Newest month first.
 	 */
-	async overpayments(): Promise<PayrollOverpayment[]> {
-		return (await this.overpaid()).map(({ locationId: _, ...row }) => row);
+	async overpayments(now = new Date()): Promise<PayrollOverpayment[]> {
+		return (await this.overpaid(istDay(now))).map(({ locationId: _, ...row }) => row);
 	}
 
 	/** F-20: the overpaid rows, each with the location the run paid the person at (where the recovery is booked). */
-	private async overpaid(): Promise<(PayrollOverpayment & { locationId: string })[]> {
+	private async overpaid(today: string): Promise<(PayrollOverpayment & { locationId: string })[]> {
 		const [runs, people, given] = await Promise.all([
 			this.runs.list(),
 			this.employees.list(),
@@ -156,7 +165,8 @@ export class PayrollAdvancesService {
 									grossPaise: row.grossPaise,
 									tdsPaise: incomeTaxDeducted(row),
 									recordedPaise: recorded.get(overpaymentId(run.month, e.id)) ?? null,
-									hasLeft: !!e.leftOn && e.leftOn.slice(0, 7) <= run.month,
+									// Paid in no month to come: gone, or that month was their last.
+									hasLeft: hasLeft(e, today) || e.leftOn?.slice(0, 7) === run.month,
 									locationId: row.locationId,
 								},
 							]
@@ -180,7 +190,7 @@ export class PayrollAdvancesService {
 	): Promise<AdvanceSchedule> {
 		const employee = await this.employee(employeeId);
 		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
-		const found = (await this.overpaid()).find((o) => o.month === month && o.employeeId === employeeId);
+		const found = (await this.overpaid(istDay(now))).find((o) => o.month === month && o.employeeId === employeeId);
 		if (!found) throw new NotFoundException(accountsRefusal('payroll_overpayment_not_found'));
 		if (found.recordedPaise !== null) throw new ConflictException(accountsRefusal('payroll_overpayment_recorded'));
 		const amount = paise(write.amountINR);
@@ -195,7 +205,6 @@ export class PayrollAdvancesService {
 		const by = principal?.userId ?? null;
 		const salaries = await payrollLedger(this.ledger, 'salaries', by);
 		const id = overpaymentId(month, employeeId);
-		const left = !!employee.leftOn;
 		await this.inOne(() =>
 			this.transactions.withTransaction(async (context) => {
 				const voucher = await this.ledger.post(
@@ -233,7 +242,7 @@ export class PayrollAdvancesService {
 						...employee,
 						advanceDueINR: employee.advanceDueINR + write.amountINR,
 						// Someone who has left is not paid again: nothing is recovered from pay; it stays due from them.
-						advancePerMonthINR: left ? employee.advancePerMonthINR : write.perMonthINR,
+						advancePerMonthINR: found.hasLeft ? employee.advancePerMonthINR : write.perMonthINR,
 						updatedAt: now.toISOString(),
 					},
 					employee.version,
@@ -245,10 +254,10 @@ export class PayrollAdvancesService {
 	}
 
 	/**
-	 * F-20: what someone who has left still owes (money paid over, or an advance their last pay did not cover), settled:
-	 * received back into a bank or cash, or written off with its reason to "Salary overpaid, written off" (made at
-	 * first use). Someone still on the roll repays through the payroll
-	 * instead (`payroll_overpayment_on_roll`); never more than they still owe.
+	 * F-20: what someone who has left still owes (money paid over, or an advance their last pay did not cover), or what
+	 * someone on the roll is to repay in cash (a cash shortage), settled: received back into a bank or cash, or written
+	 * off with its reason to "Salary overpaid, written off" (made at first use). The rest of what someone on the roll
+	 * owes is repaid through the payroll instead (`payroll_overpayment_on_roll`); never more than they still owe so.
 	 */
 	async settleOverpayment(
 		employeeId: string,
@@ -258,12 +267,18 @@ export class PayrollAdvancesService {
 	): Promise<AdvanceSchedule> {
 		const employee = await this.employee(employeeId);
 		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
-		if (!employee.leftOn) throw refuse('payroll_overpayment_on_roll');
-		if (write.amountINR > employee.advanceDueINR + 0.005) throw refuse('payroll_overpayment_over_due');
+		const inCashINR = employee.repayInCashINR ?? 0;
+		const gone = hasLeft(employee, istDay(now));
+		if (!gone && !inCashINR) throw refuse('payroll_overpayment_on_roll');
+		if (write.amountINR > (gone ? employee.advanceDueINR : inCashINR) + 0.005)
+			throw refuse('payroll_overpayment_over_due');
 		if (write.on > istDay(now)) throw refuse('paid_in_future');
-		// What their last pay is about to take is not settled as well.
-		const leftPaise = paise(employee.advanceDueINR) - paise(write.amountINR);
-		const run = await approvedRunAsking(this.runs, employeeId, leftPaise);
+		// What was to be repaid in cash goes first; what an approved run is about to take is not settled as well.
+		const owed = {
+			advanceDueINR: roundMoney(employee.advanceDueINR - write.amountINR),
+			repayInCashINR: roundMoney(Math.max(0, inCashINR - write.amountINR)),
+		};
+		const run = await approvedRunAsking(this.runs, employeeId, advanceFromPay(owed));
 		if (run) throw refuseAdvanceInRun(run);
 		const chart = await this.ledger.chart();
 		let staffAdvance: string;
@@ -284,7 +299,7 @@ export class PayrollAdvancesService {
 					{
 						kind: money ? 'receipt' : 'journal',
 						date: write.on,
-						narration: `${employee.name}: owed after leaving, ${money ? 'received back' : 'written off'} · ${write.reason}`,
+						narration: `${employee.name}: ${gone ? 'owed after leaving' : 'owed in cash'}, ${money ? 'received back' : 'written off'} · ${write.reason}`,
 						source: { type: 'payrollOverpaymentSettle', id, number: null },
 						idempotencyKey: `payrollOverpaymentSettle:${id}`,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
@@ -299,7 +314,7 @@ export class PayrollAdvancesService {
 				await this.employees.save(
 					{
 						...employee,
-						advanceDueINR: roundMoney(employee.advanceDueINR - write.amountINR),
+						...owed,
 						updatedAt: now.toISOString(),
 					},
 					employee.version,
@@ -325,7 +340,8 @@ export class PayrollAdvancesService {
 	): Promise<AdvanceSchedule> {
 		const employee = await this.employee(employeeId);
 		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
-		if (employee.leftOn) throw refuse('employee_has_left');
+		// Someone working their notice is still paid, and their last pay recovers it.
+		if (hasLeft(employee, istDay(now))) throw refuse('employee_has_left');
 		if (write.givenOn > istDay(now)) throw refuse('paid_in_future');
 		const chart = await this.ledger.chart();
 		if (!isCashOrBank(chart, write.ledgerId)) throw refuse('pay_from_cash_or_bank');

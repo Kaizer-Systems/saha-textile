@@ -418,6 +418,7 @@ describe('credit taken back in the books (s.17(5)(h))', () => {
 	it('names the postings that take credit back and undo it', () => {
 		expect(ITC_REVERSAL_SOURCES).toEqual([
 			'stockAdjustment',
+			'purchaseItcReversal',
 			'creditNoteInputTax',
 			'creditNoteInputTaxCancel',
 			'debitNoteInputTax',
@@ -435,6 +436,8 @@ describe('credit taken back in the books (s.17(5)(h))', () => {
 						line('led_input_cgst', 0, 450),
 					],
 				},
+				// A year-end count's shortage: its input tax is a voucher of its own.
+				{ source: { type: 'purchaseItcReversal' }, lines: [line('led_input_cgst', 0, 75)] },
 				{ source: { type: 'creditNoteInputTaxCancel' }, lines: [line('led_input_cgst', 150, 0)] },
 				{ source: { type: 'debitNoteInputTax' }, lines: [line('led_input_sgst', 0, 450, 'loc_mumbai')] },
 				{ source: { type: 'purchaseEntry' }, lines: [line('led_input_igst', 0, 9_999)] },
@@ -444,7 +447,7 @@ describe('credit taken back in the books (s.17(5)(h))', () => {
 			ledgers,
 			new Set(['loc_kolkata', 'loc_barasat']),
 		);
-		expect(reversed).toEqual(heads(1_800, 300, 0));
+		expect(reversed).toEqual(heads(1_800, 375, 0));
 	});
 });
 

@@ -1,4 +1,4 @@
-import type { TaxRuleEntry } from '@saha-textile/contracts';
+import type { TaxRuleEntry, VoucherSourceType } from '@saha-textile/contracts';
 
 import { entriesInForce } from '../templates/rule-lookup';
 
@@ -546,10 +546,12 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 
 /**
  * The postings that take input credit back in the books, and their undoing: goods lost, stolen, destroyed or written
- * off (s.17(5)(h)), from stock adjustments and written-off returned pieces.
+ * off (s.17(5)(h)), from stock adjustments, a year-end count's differences (whose input tax is a voucher of its own, in
+ * the first open GST month) and written-off returned pieces.
  */
-export const ITC_REVERSAL_SOURCES: readonly string[] = [
+export const ITC_REVERSAL_SOURCES: readonly VoucherSourceType[] = [
 	'stockAdjustment',
+	'purchaseItcReversal',
 	'creditNoteInputTax',
 	'creditNoteInputTaxCancel',
 	'debitNoteInputTax',
@@ -568,7 +570,7 @@ export function reversedInBooks(
 ): TaxHeads {
 	const reversed = zero();
 	for (const voucher of vouchers) {
-		if (!voucher.source || !ITC_REVERSAL_SOURCES.includes(voucher.source.type)) continue;
+		if (!ITC_REVERSAL_SOURCES.some((type) => type === voucher.source?.type)) continue;
 		for (const line of voucher.lines) {
 			if (!locationIds.has(line.locationId)) continue;
 			for (const head of HEADS)

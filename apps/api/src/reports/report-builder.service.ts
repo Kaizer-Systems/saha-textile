@@ -21,6 +21,7 @@ import {
 	type ReportTable,
 } from '@saha-textile/contracts';
 import {
+	AUDIT_REPORT_SHOPPER_ACTIONS,
 	AUDIT_REPORT_TEMPLATES,
 	INSIGHT_REPORT_DATASETS,
 	type InsightReportDataset,
@@ -357,24 +358,30 @@ export class ReportBuilderService {
 
 	/**
 	 * Brief 26 AU2: the admin's audit records in the period (up to 5,000, newest first), one row per field changed,
-	 * India's date and time, the module (the action's first part), and a numeric change's size in %.
+	 * India's date and time, the module (the action's first part), and a numeric change's size in %. Of what shoppers
+	 * do it holds only the refused tries to prove an account is theirs (`AUDIT_REPORT_SHOPPER_ACTIONS`).
 	 */
 	private async auditLines(from: string, to: string): Promise<ReportRow[]> {
 		if (!this.audit) return [];
 		const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 		const names = new Map<string, string>();
 		const entries: AuditLogEntry[] = [];
-		for (let page = 1; page <= 25; page++) {
-			const found = await this.audit.list({
-				audience: 'admin',
-				from: new Date(`${from}T00:00:00+05:30`).toISOString(),
-				to: new Date(`${to}T23:59:59+05:30`).toISOString(),
-				page,
-				pageSize: 200,
-			});
-			entries.push(...found.items);
-			if (page * 200 >= found.total) break;
-		}
+		const wanted = [
+			{ audience: 'admin' as const },
+			...AUDIT_REPORT_SHOPPER_ACTIONS.map((action) => ({ audience: 'storefront' as const, action })),
+		];
+		for (const which of wanted)
+			for (let page = 1; page <= 25; page++) {
+				const found = await this.audit.list({
+					...which,
+					from: new Date(`${from}T00:00:00+05:30`).toISOString(),
+					to: new Date(`${to}T23:59:59+05:30`).toISOString(),
+					page,
+					pageSize: 200,
+				});
+				entries.push(...found.items);
+				if (page * 200 >= found.total) break;
+			}
 		const saleLive = saleTimeline(entries);
 		const rows: ReportRow[] = [];
 		for (const e of entries) {

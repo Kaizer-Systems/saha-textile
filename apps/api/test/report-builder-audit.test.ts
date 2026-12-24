@@ -1,6 +1,10 @@
-import { REPORT_DATASETS } from '@saha-textile/core-domain';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { AUDIT_REPORT_TEMPLATES, REPORT_DATASETS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { SignInEvent } from '../src/auth/sign-in-audit';
 import { ReportBuilderService, auditTemplates } from '../src/reports/report-builder.service';
 
 /** Brief 26 AU2: the audit trail as a report builder source, one row per field changed. */
@@ -22,8 +26,12 @@ const PEOPLE: Record<string, { displayName?: string; username?: string; email?: 
 	adm_user: { displayName: '', username: 'mitali' },
 	adm_mail: { email: 'owner@saha-textile.test' },
 };
-function build(pages: unknown[][], audit = true, stored: unknown[] = []) {
-	const list = vi.fn(async (q: { page: number }) => ({ items: pages[q.page - 1] ?? [], total: pages.flat().length }));
+function build(pages: unknown[][], audit = true, stored: unknown[] = [], shoppers: Array<{ action: string }> = []) {
+	const list = vi.fn(async (q: { page: number; audience?: string; action?: string }) => {
+		if (q.audience === 'admin') return { items: pages[q.page - 1] ?? [], total: pages.flat().length };
+		const items = shoppers.filter((row) => row.action === q.action);
+		return { items, total: items.length };
+	});
 	const findById = vi.fn(async (id: string) => {
 		if (id === 'adm_broken') throw new Error('down');
 		return PEOPLE[id] ?? null;
@@ -98,8 +106,58 @@ describe('the audit trail as a report source (AU2)', () => {
 		const full = Array.from({ length: 200 }, (_, i) => entry(`p${i}`));
 		const { rows: read, list } = build([full, [entry('last')]]);
 		expect(await read('auditLines', '2026-11-01', '2026-11-30', new Map())).toHaveLength(201);
-		expect(list).toHaveBeenCalledTimes(2);
+		expect(list.mock.calls.filter(([query]) => query.audience === 'admin')).toHaveLength(2);
 		expect(await build([], false).rows('auditLines', '2026-11-01', '2026-11-30', new Map())).toEqual([]);
+	});
+});
+
+describe('refused tries in the audit source and its reports', () => {
+	it('holds a shopper’s refused proof beside the admin’s records, and nothing else a shopper does', async () => {
+		const shopper = (action: string) =>
+			entry(action, { actorUserId: 'cus_1', entityType: 'customer', entityId: 'cus_1', action });
+		const { rows: read } = build([[entry('a', { action: 'admin.security.password.refused' })]], true, [], [
+			{ ...shopper('customer.step_up.refused'), metadata: { reason: 'wrong_code' } },
+			shopper('customer.contact.email.change'),
+		] as never);
+		const found = (await read('auditLines', '2026-11-01', '2026-11-30', new Map())) as Record<string, unknown>[];
+		expect(found.map((row) => [row['action'], row['who'], row['record'], row['reason']])).toEqual([
+			['admin.security.password.refused', 'Asha Das', 'payrollRun pay_1', ''],
+			['customer.step_up.refused', 'cus_1', 'customer cus_1', 'wrong_code'],
+		]);
+	});
+
+	/** Written to the trail, and in none of the starting reports on purpose. */
+	const NOT_REPORTED: Record<string, string> = {
+		'admin.user.name.change': 'a name is no permission; the audit trail shows it',
+		'admin.user.staff_id.give': 'a staff number is no permission; the audit trail shows it',
+		'purchase.settings.refused': 'a try to change settings without the right to; nothing changed, so it is not among Settings changed',
+		'shop_details.refused': 'a try to change shop details without the right to; nothing changed',
+	};
+
+	it('names every action on people, sign-ins and refused tries that the API writes', () => {
+		const source = join(import.meta.dirname, '../src');
+		const written = new Set<string>();
+		for (const file of readdirSync(source, { recursive: true, encoding: 'utf8' })) {
+			if (!file.endsWith('.ts')) continue;
+			for (const [, action] of readFileSync(join(source, file), 'utf8').matchAll(
+				/'(admin(?:\.[a-z_]+){2,}|[a-z_]+(?:\.[a-z_]+)*\.(?:refused|locked|failed))'/g,
+			))
+				written.add(action as string);
+		}
+		// Sign-ins are written as `signin.` and the event's name.
+		const signIns: Record<SignInEvent, true> = { success: true, failed: true, locked: true, signout: true };
+		for (const event of Object.keys(signIns)) written.add(`signin.${event}`);
+		expect(written).toContain('admin.security.password.refused');
+		expect(written).toContain('customer.step_up.refused');
+
+		const named = AUDIT_REPORT_TEMPLATES.flatMap((report) => report.filters)
+			.filter((filter) => filter.field === 'action' && filter.op !== 'contains')
+			.flatMap((filter) => filter.values);
+		// A new one goes into the report it belongs to (`audit-templates.ts`), or above with the reason it is in none.
+		expect([...written].filter((action) => !named.includes(action) && !(action in NOT_REPORTED))).toEqual([]);
+		expect(Object.keys(NOT_REPORTED).filter((action) => !written.has(action) || named.includes(action))).toEqual(
+			[],
+		);
 	});
 });
 

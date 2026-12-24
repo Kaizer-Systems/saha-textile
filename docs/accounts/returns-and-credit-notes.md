@@ -115,7 +115,7 @@ because the buyer asked" with **How the buyer asked** and **Their words**.
 - The credit note prints "Refunded to your shop wallet at your request" under Refund to; its page lists the request in
   What it changed. The return note prints "₹… to your shop wallet, at your request".
 
-**How much can go back.** A credit note first lowers what its order owes, so Refund now gives back at most what the order holds above its worth (`noteRefundableINR`), less what another note of the same order is sending at a gateway. Every refund works it out again in the transaction that saves it (`credit_note_refund_money_moved` when the amount is no longer there). The same limit holds for a set-off against the business's other invoices: with nothing received it is refused (`credit_note_refund_nothing_received`), and it is not ticked in the pop-up. When nothing can go back, the note's page has no Refund now and says that the note lowered what the buyer owes. **Waiting for buyer** on Accounts › Credit notes lists a note only while its order has money to give back.
+**How much can go back.** A credit note first lowers what its order owes, so Refund now gives back at most what the order holds above its worth (`noteRefundableINR`), less what another note of the same order is sending at a gateway. Every refund works it out again in the transaction that saves it (`credit_note_refund_money_moved` when less than the amount is left). The same limit holds for a set-off against the business's other invoices: with nothing received it is refused (`credit_note_refund_nothing_received`), and it is not ticked in the pop-up. When nothing can go back, the note's page has no Refund now and says that the note lowered what the buyer owes. **Waiting for buyer** on Accounts › Credit notes lists a note only while its order has money to give back.
 
 A business buyer's own account (Customers › the business) gets an entry for each step: the credit note (the total off), the refund, a debit note or a Cancel (the total back on). Shoppers without a business account have none; their credit sits in Sundry debtors.
 
@@ -124,7 +124,7 @@ A business buyer's own account (Customers › the business) gets an entry for ea
 - **Cancel**: a super admin only, while the note's month isn't marked filed for its GSTIN, its books are open, and no refund has been paid. Everything is reversed (pieces out, their cost layer and hold, the opposite posting on the note's date) and the return goes back to Checked. The number stays, marked cancelled.
 - **Debit note**: once the month is filed or closed, a `DN/` note in the current month undoes it: the opposite posting, and the pieces out of stock again. Money already given back on the note is owed again: the order shows it as due, and the pop-up says so first.
 
-Either way the pieces come out of the place the note put them back at. When they are no longer free there (sold, kept for an order, moved or set aside), the undo is refused by name (`credit_note_pieces_gone`).
+Either way the pieces come out of the place the note put them back at. When they are not free there (sold, kept for an order, moved or set aside), the undo is refused by name (`credit_note_pieces_gone`).
 
 ## Reversing a refund
 

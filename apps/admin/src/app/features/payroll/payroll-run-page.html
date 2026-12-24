@@ -377,24 +377,50 @@
 					<p class="small mb-2">
 						{{ 'payroll_bonus_totals' | transloco: { provided: money(b.providedPaise), due:
 						money(b.duePaise) } }}
+						<span
+							class="d-block"
+							id="run_bonus_rest"
+						>
+							{{ 'payroll_bonus_rest' | transloco: { paid: money(b.paidPaise), rest: money(b.restPaise) }
+							}}
+						</span>
 					</p>
 					@for (s of bonusShort(); track s.employeeId) {
 					<small class="d-block text-warning">
 						{{ 'payroll_bonus_short' | transloco: { name: s.name, provided: money(s.providedPaise), due:
 						money(s.duePaise) } }}
 					</small>
-					} @if (b.paidVoucherId) {
-					<a
-						class="d-block small mt-2"
-						[routerLink]="['/accounts/vouchers', b.paidVoucherId]"
-					>
-						{{ 'payroll_bonus_view' | transloco }}
-					</a>
-					} @else {
+					} @for (p of b.payments; track p.paymentId) {
+					<div class="d-flex align-items-center small mt-2 flex-wrap gap-2">
+						<a [routerLink]="['/accounts/vouchers', p.voucherId]">
+							{{ 'payroll_bonus_payment' | transloco: { amount: money(p.paise), day: dayText(p.paidOn), n:
+							p.people } }}
+						</a>
+						<button
+							*hasPermission="'payroll.post'"
+							type="button"
+							class="btn btn-sm p-0"
+							[id]="'run_bonus_undo_' + p.paymentId"
+							[title]="'undo' | transloco"
+							[disabled]="busy()"
+							(click)="undoBonus(p)"
+						>
+							<i class="ri-arrow-go-back-line"></i>
+						</button>
+					</div>
+					} @if (b.toPay) {
 					<div
 						*hasPermission="'payroll.post'"
 						class="mt-2"
 					>
+						@if (b.lastMonthOpen; as last) {
+						<small
+							class="d-block text-warning mb-2"
+							id="run_bonus_open"
+						>
+							{{ 'payroll_bonus_year_open' | transloco: { month: monthName(last) } }}
+						</small>
+						}
 						<select
 							class="form-select form-select-sm mb-2"
 							id="run_bonus_bank"
@@ -423,7 +449,7 @@
 							class="btn btn-sm btn-theme"
 							id="run_bonus_pay"
 							[disabled]="busy() || !bonusBank() || !bonusPaidOn()"
-							(click)="payBonus()"
+							(click)="payBonus(b.restPaise)"
 						>
 							{{ 'payroll_bonus_pay' | transloco }}
 						</button>

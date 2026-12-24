@@ -99,7 +99,7 @@ describe('the part of the books a source belongs to (one table, no name patterns
 			'refundVoucher',
 			'taxInvoice',
 		]);
-		expect(of('owed')).toEqual(['bonus', 'gstLapsedCredit', 'purchaseItcReversal']);
+		expect(of('owed')).toEqual(['gstLapsedCredit']);
 		// A-31: a receipt and an order payment change only through "Cheque bounced" and "Receipt entered wrongly".
 		expect(
 			[VOUCHER_SOURCES.orderPayment, VOUCHER_SOURCES.businessReceipt].map((rule) => [rule.undo, rule.way]),

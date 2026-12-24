@@ -88,8 +88,9 @@ counts as bonus wages (₹7,000 or the State's minimum wage, the higher, as ente
 person is covered (₹21,000 a month), the least bonus a year (₹100), and whether it is provided each month. Once the
 headcount reaches the bonus figure, each run keeps each covered person's bonus wages (basic and DA earned, at most the
 ceiling for the days paid) and, provided monthly, posts Bonus to Bonus payable. Payroll › Payroll runs shows the year:
-what was provided and what the Act asks; Pay bonus (`POST /admin/payroll/bonus/:year/pay`) pays it once from a bank,
-the provision coming off the payable and any difference to the year's bonus expense.
+what was provided, what the Act asks and what was paid; Pay bonus (`POST /admin/payroll/bonus/:year/pay`) pays what is
+left, all at once or in parts through the year, the provision coming off the payable and any difference to the year's
+bonus expense ([Statutory bonus](../payroll/statutory-returns-and-tax.md#statutory-bonus)).
 
 All four Labour Codes took effect on 21 Nov 2025, and the Code on Wages 2019 (Chapter IV) replaced the Payment of
 Bonus Act. A version's bonus therefore also names its law (`law`), what bonus wages are (`wageBasis`: `code`, the

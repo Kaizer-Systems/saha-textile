@@ -35,6 +35,8 @@ const person = (employeeId: string, name: string, providedPaise: number, duePais
 	wagesPaise: 84_000_00,
 	providedPaise,
 	duePaise,
+	paidPaise: 0,
+	restPaise: duePaise,
 });
 const BONUS = {
 	year: '2026-27',
@@ -42,7 +44,11 @@ const BONUS = {
 	rows: [person('e1', 'Asha Das', 7_000_00, 7_000_00), person('e2', 'Rafiq Ali', 4_200_00, 5_831_00)],
 	providedPaise: 11_200_00,
 	duePaise: 12_831_00,
-	paidVoucherId: null,
+	paidPaise: 0,
+	restPaise: 12_831_00,
+	lastMonthOpen: null as string | null,
+	toPay: true,
+	payments: [],
 };
 const at = '2026-01-01T00:00:00.000Z';
 const CHART = {
@@ -72,7 +78,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ALL) {
 		),
 		attendance: vi.fn(() => of({ lockedAt: '2026-12-01T05:30:00.000Z' })),
 		bonusYear: vi.fn(() => of(BONUS)),
-		payBonus: vi.fn(() => of({ ...BONUS, paidVoucherId: 'bv1' })),
+		payBonus: vi.fn(() => of({ ...BONUS, restPaise: 0, toPay: false })),
 		...gateway,
 	};
 	TestBed.configureTestingModule({
@@ -155,8 +161,10 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 		pay().click();
 		await settle(fixture);
 		expect(calls.payBonus).toHaveBeenCalledWith(yearOf(currentMonth()), {
+			requestKey: expect.stringMatching(/^bonus-/),
 			bankLedgerId: 'hdfc',
 			paidOn: '2027-04-07',
+			restPaise: 12_831_00,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_bonus_paid');
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['payroll'] });
@@ -169,9 +177,9 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 			.mockReturnValueOnce(throwError(() => refusal('payroll_bonus_paid_already')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await opened({ payBonus });
-		await page.payBonus();
+		await page.payBonus(12_831_00);
 		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_bonus_paid_already');
-		await page.payBonus();
+		await page.payBonus(12_831_00);
 		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
 		expect(page.busy()).toBe(false);
 	});
@@ -179,14 +187,34 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 	it('links to the payment once paid, with nobody short', async () => {
 		const paid = {
 			...BONUS,
-			rows: [person('e1', 'Asha Das', 7_000_00, 7_000_00)],
-			paidVoucherId: 'bv1',
+			rows: [{ ...person('e1', 'Asha Das', 7_000_00, 7_000_00), paidPaise: 7_000_00, restPaise: 0 }],
+			restPaise: 0,
+			toPay: false,
+			payments: [
+				{ paymentId: 'bonus-form-1', paidOn: '2027-04-07', people: 1, paise: 7_000_00, voucherId: 'bv1' },
+			],
 		};
 		const { fixture, page } = await opened({ bonusYear: vi.fn(() => of(paid)) });
-		expect(el(fixture, '#run_bonus a[href="/accounts/vouchers/bv1"]')?.textContent).toContain('payroll_bonus_view');
+		expect(el(fixture, '#run_bonus a[href="/accounts/vouchers/bv1"]')?.textContent).toContain(
+			'payroll_bonus_payment',
+		);
 		expect(el(fixture, '#run_bonus_bank')).toBeNull();
 		expect(page.bonusShort()).toEqual([]);
 		expect(el(fixture, '#run_bonus small.text-warning')).toBeNull();
+	});
+
+	it('says the year is not over before a part of the bonus is paid, and offers the rest after it', async () => {
+		const part = {
+			...BONUS,
+			lastMonthOpen: '2027-03',
+			payments: [
+				{ paymentId: 'bonus-form-1', paidOn: '2026-10-10', people: 2, paise: 5_000_00, voucherId: 'bv1' },
+			],
+		};
+		const { fixture } = await opened({ bonusYear: vi.fn(() => of(part)) });
+		expect(el(fixture, '#run_bonus_open')?.textContent).toContain('payroll_bonus_year_open');
+		expect(el(fixture, '#run_bonus_undo_bonus-form-1')).not.toBeNull();
+		expect(el(fixture, '#run_bonus_pay')).not.toBeNull();
 	});
 
 	it('offers paying only to someone who may post', async () => {

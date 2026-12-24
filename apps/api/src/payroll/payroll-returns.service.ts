@@ -21,6 +21,7 @@ import type {
 import {
 	SALARY_HEADS,
 	GST_STATES,
+	bonusPaidIn,
 	broughtInMonths,
 	csvText,
 	ecrFile,
@@ -479,8 +480,9 @@ export class PayrollReturnsService {
 							r.name,
 							run.month,
 							run.paidOn ?? '',
-							// Salary as the month's rules count it (Sales commission only when they say so).
-							whole(grossFor('tds', r)),
+							// Salary as the month's rules count it (Sales commission only when they say so), with the
+							// bonus the person was paid in the month.
+							whole(grossFor('tds', r) + bonusPaidIn(who(r) ?? {}, run.month, run.month)),
 							whole(incomeTaxDeducted(r)),
 						]),
 				);

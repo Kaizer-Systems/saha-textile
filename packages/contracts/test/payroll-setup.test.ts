@@ -592,6 +592,7 @@ describe('advances', () => {
 			name: 'Priya Sen',
 			perMonthPaise: 100_000,
 			leftPaise: 300_000,
+			inCashPaise: 0,
 			given: [advance],
 			rows: [
 				{ month: '2026-09', givenPaise: 500_000, recoveredPaise: 0, leftPaise: 500_000, how: 'none' },
@@ -900,6 +901,8 @@ describe('statutory bonus in the rules, on the run and for the year (brief 25 BN
 		wagesPaise: 84_000_00,
 		providedPaise: 6_997_20,
 		duePaise: 6_997_20,
+		paidPaise: 0,
+		restPaise: 6_997_20,
 		daysWorked: 365,
 	};
 
@@ -916,19 +919,31 @@ describe('statutory bonus in the rules, on the run and for the year (brief 25 BN
 					wagesPaise: 1_000_00,
 					providedPaise: 83_30,
 					duePaise: 100_00,
+					restPaise: 100_00,
 					daysWorked: 30,
 				},
 			],
 			providedPaise: 7_080_50,
 			duePaise: 7_097_20,
-			paidVoucherId: null,
+			paidPaise: 0,
+			restPaise: 7_097_20,
+			lastMonthOpen: '2027-03',
+			toPay: true,
+			payments: [],
 		};
 		expect(BonusYear.parse(year)).toEqual(year);
-		expect(BonusYear.parse({ ...year, paidVoucherId: 'vch_bonus_2627' }).paidVoucherId).toBe('vch_bonus_2627');
+		const paid = {
+			paymentId: 'bonus-form-1',
+			paidOn: '2026-10-10',
+			people: 2,
+			paise: 7_097_20,
+			voucherId: 'vch_bonus_2627',
+		};
+		expect(BonusYear.parse({ ...year, payments: [paid] }).payments).toEqual([paid]);
 		expect(BonusYearRow.parse(priya)).toEqual(priya);
 		refused(BonusYearRow.safeParse({ ...priya, employeeId: '' }).success);
 		refused(BonusYearRow.safeParse({ ...priya, duePaise: 0.5 }).success);
-		refused(BonusYear.safeParse({ ...year, paidVoucherId: undefined }).success);
+		refused(BonusYear.safeParse({ ...year, payments: undefined }).success);
 		refused(BonusYear.safeParse({ ...year, providedPaise: 1.5 }).success);
 	});
 
@@ -944,8 +959,15 @@ describe('statutory bonus in the rules, on the run and for the year (brief 25 BN
 	});
 
 	it('pays the bonus from a bank ledger on a day', () => {
-		const pay = { bankLedgerId: 'led_hdfc', paidOn: '2027-10-30' };
+		const pay = {
+			requestKey: 'bonus-form-1',
+			bankLedgerId: 'led_hdfc',
+			paidOn: '2027-10-30',
+			restPaise: 7_097_20,
+		};
 		expect(BonusPay.parse(pay)).toEqual(pay);
+		refused(BonusPay.safeParse({ ...pay, requestKey: undefined }).success);
+		refused(BonusPay.safeParse({ ...pay, restPaise: -1 }).success);
 		refused(BonusPay.safeParse({ ...pay, bankLedgerId: '' }).success);
 		refused(BonusPay.safeParse({ ...pay, paidOn: '30-10-2027' }).success);
 	});

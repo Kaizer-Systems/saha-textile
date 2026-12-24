@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AttendanceWrite,
 	BonusPay,
+	BonusUndo,
 	EmployeeEdit,
 	EmployeeWrite,
 	FinancialYear,
@@ -81,13 +82,24 @@ export class PayrollController {
 
 	@Post('bonus/:year/pay')
 	@RequirePermissions('payroll.post')
-	@ApiOperation({ operationId: 'payrollBonusPay', summary: 'Pay the year’s statutory bonus' })
+	@ApiOperation({ operationId: 'payrollBonusPay', summary: 'Pay what is left of a year’s statutory bonus' })
 	payBonus(
 		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
 		@Body(new ZodValidationPipe(BonusPay)) body: BonusPay,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.payroll.payBonus(year, body, principal);
+	}
+
+	@Post('bonus/:year/undo')
+	@RequirePermissions('payroll.post')
+	@ApiOperation({ operationId: 'payrollBonusUndo', summary: 'Undo one payment of a year’s bonus, with a reason' })
+	undoBonus(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Body(new ZodValidationPipe(BonusUndo)) body: BonusUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.undoBonus(year, body, principal);
 	}
 
 	@Get('attendance/:month')

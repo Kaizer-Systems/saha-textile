@@ -58,7 +58,13 @@ describe('the payroll gateway’s refusals (payfix bug 5)', () => {
 			() => gateway.editPayslip('2026-11', 'e1', { heads: {}, added: [], deductions: {}, reasons: {} }),
 			() => gateway.prepare('2026-11'),
 			() => gateway.step('2026-11', { to: 'approved', version: 1 } as never),
-			() => gateway.payBonus('2026-27', { bankLedgerId: 'l1', paidOn: '2026-12-01' } as never),
+			() =>
+				gateway.payBonus('2026-27', {
+					requestKey: 'bonus-form-1',
+					bankLedgerId: 'l1',
+					paidOn: '2026-12-01',
+					restPaise: 700_000,
+				}),
 		];
 		for (const call of calls) {
 			call().subscribe();

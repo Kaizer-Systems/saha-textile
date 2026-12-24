@@ -12,7 +12,7 @@ import { claimsOn } from '@saha-textile/core-domain';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { apiProblem, requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -28,6 +28,7 @@ import { monthLabel, payrollRefusal } from './payroll-format';
 import { inForce, stateName } from './payroll-rules-page';
 
 import type {
+	BonusYear,
 	ChartOfAccounts,
 	PayrollRow,
 	PayrollRun,
@@ -191,7 +192,12 @@ export class PayrollRunPage {
 	}));
 	readonly bonusBank = signal('');
 	readonly bonusPaidOn = signal(istToday());
-	readonly bonusShort = computed(() => (this.bonus.data()?.rows ?? []).filter((r) => r.providedPaise < r.duePaise));
+	/** People whose rest is more than what the runs set aside for them: the difference is this payment's expense. */
+	readonly bonusShort = computed(() =>
+		(this.bonus.data()?.rows ?? []).filter((r) => r.restPaise > 0 && r.providedPaise < r.duePaise),
+	);
+	/** The payment's key: made once and sent with every press, so a double press or a retry pays once. */
+	private bonusKey = requestKey('bonus');
 
 	/** PS4: every payslip of the run in one PDF, each on its own page, on the active payslip format. */
 	async printPayslips(): Promise<void> {
@@ -202,22 +208,40 @@ export class PayrollRunPage {
 		}
 	}
 
-	async payBonus(): Promise<void> {
+	async payBonus(restPaise: number): Promise<void> {
 		this.busy.set(true);
 		try {
 			await firstValueFrom(
 				this.gateway.payBonus(this.bonusYearLabel(), {
+					requestKey: this.bonusKey,
 					bankLedgerId: this.bonusBank(),
 					paidOn: this.bonusPaidOn(),
+					restPaise,
 				}),
 			);
+			this.bonusKey = requestKey('bonus');
 			this.notifier.showSuccess(this.transloco.translate('payroll_bonus_paid'));
-			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
 			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
+			// Read again after a refusal as well: what is left may be another amount by now.
+			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		}
+	}
+
+	/** Undoes one payment of the year's bonus, with a reason: what it paid is left to pay again. */
+	async undoBonus(payment: BonusYear['payments'][number]): Promise<void> {
+		const year = this.bonusYearLabel();
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'payroll_bonus_undo_title',
+			body: 'payroll_bonus_undo_body',
+			params: { amount: this.money(payment.paise), day: this.dayText(payment.paidOn) },
+			act: (reason) => firstValueFrom(this.gateway.undoBonus(year, { paymentId: payment.paymentId, reason })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	/** The schemes the law applies this month that are switched off, by their Features names, in a list. */

@@ -10,6 +10,7 @@ import type {
 	Attendance,
 	AttendanceWrite,
 	BonusPay,
+	BonusUndo,
 	BonusYear,
 	EmployeeLoginChoice,
 	LateContribution,
@@ -228,6 +229,10 @@ export class PayrollGateway {
 
 	payBonus(year: string, write: BonusPay): Observable<BonusYear> {
 		return this.http.post<BonusYear>(this.api(`bonus/${year}/pay`), write, QUIET);
+	}
+
+	undoBonus(year: string, write: BonusUndo): Observable<BonusYear> {
+		return this.http.post<BonusYear>(this.api(`bonus/${year}/undo`), write, QUIET);
 	}
 
 	/** TX1: an employee's year of income tax worked both ways, as saved. */

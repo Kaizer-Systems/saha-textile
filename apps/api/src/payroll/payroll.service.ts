@@ -17,7 +17,9 @@ import {
 	type EmployeeEdit,
 	type EmployeeView,
 	type EmployeeWrite,
+	type BonusPaid,
 	type BonusPay,
+	type BonusUndo,
 	type BonusYear,
 	type BonusYearRow,
 	type IncomeTaxView,
@@ -43,6 +45,9 @@ import {
 	BASIC_DA_HEADS,
 	bonusDue,
 	bonusOn,
+	bonusPaidIn,
+	bonusPaymentOf,
+	bonusPayments,
 	bonusWages,
 	broughtInMonths,
 	claimsForMonth,
@@ -54,6 +59,7 @@ import {
 	daysOfMonth,
 	daysOnRoll,
 	employedOn,
+	financialYearMonths,
 	financialYearOf,
 	gratuityProvision,
 	grossFor,
@@ -240,6 +246,9 @@ export async function payrollLedger(
 const between = (months: readonly BroughtInMonth[], from: string, before: string) =>
 	months.filter((m) => m.month >= from && m.month < before);
 
+/** A payment of a year's bonus, posted once: its form's key names it. */
+const bonusKey = (year: string, paymentId: string) => `bonusPay:${year}:${paymentId}`;
+
 /** One person's pay so far in the financial year, from the runs before this month (TX). */
 export interface YearToDate {
 	grossPaise: number;
@@ -270,6 +279,17 @@ export function yearToDate(
 	}
 	return out;
 }
+
+/**
+ * The year so far with the bonus a person was paid in it, up to a month: salary of the month it was paid, which that
+ * month's run taxes (one paid after its month's run is taxed by the next).
+ */
+export const withBonus = (
+	ytd: YearToDate,
+	person: Pick<Employee, 'bonusPaid'>,
+	month: string,
+	from = `${financialYearOf(month).slice(0, 4)}-04`,
+): YearToDate => ({ ...ytd, grossPaise: ytd.grossPaise + bonusPaidIn(person, from, month) });
 
 /**
  * TX1: the year's tax for one person and this month's share. The year is what was paid in the earlier months, this
@@ -696,7 +716,11 @@ export class PayrollService {
 		const fyStart = `${financialYearOf(month).slice(0, 4)}-04`;
 		const allRuns = await this.runs.list();
 		const earlier = allRuns.filter((r) => r.month >= fyStart && r.month < month);
-		const ytd = yearToDate(earlier, e.id, between(broughtInMonths(e, allRuns), fyStart, month));
+		const ytd = withBonus(
+			yearToDate(earlier, e.id, between(broughtInMonths(e, allRuns), fyStart, month)),
+			e,
+			month,
+		);
 		const stateOf = new Map((await this.locations.list()).map((l) => [l.id, l.stateCode]));
 		const stateRules = stateRulesFor(states, stateOf.get(e.locationId) ?? e.ptState);
 		const structure = {
@@ -775,7 +799,7 @@ export class PayrollService {
 	async bonusYear(year: string): Promise<BonusYear> {
 		const paidRows = await this.bonusRows(year);
 		const { bonus } = await this.rules.forMonth(`${Number(year.slice(0, 4)) + 1}-03`);
-		const people = new Map<string, BonusYearRow>();
+		const people = new Map<string, Omit<BonusYearRow, 'paidPaise' | 'restPaise'>>();
 		for (const { row } of paidRows) {
 			const one = people.get(row.employeeId) ?? {
 				employeeId: row.employeeId,
@@ -790,23 +814,60 @@ export class PayrollService {
 			one.daysWorked += row.paidDays;
 			people.set(row.employeeId, one);
 		}
+		const records = new Map((await this.employees.list()).map((e) => [e.id, e]));
+		const paidOf = (id: string) => bonusPayments(records.get(id) ?? {}).filter((p) => p.year === year);
+		const total = (pick: (r: BonusYearRow) => number) => rows.reduce((sum, r) => sum + pick(r), 0);
 		const rows = [...people.values()]
 			.filter((r) => r.wagesPaise > 0)
-			.map((r) => ({ ...r, duePaise: bonusDue(r.wagesPaise, bonus, r.daysWorked) }));
-		const paid = await this.ledger.voucherByKey(`bonusPay:${year}`);
+			.map((r) => {
+				const duePaise = bonusDue(r.wagesPaise, bonus, r.daysWorked);
+				const paidPaise = paidOf(r.employeeId).reduce((sum, p) => sum + p.paise, 0);
+				return { ...r, duePaise, paidPaise, restPaise: Math.max(0, duePaise - paidPaise) };
+			});
+		const lastMonth = financialYearMonths(year).at(-1) as string;
+		const lastMonthOpen = paidRows.some((r) => r.month === lastMonth) ? null : lastMonth;
+		const toPay = rows.some((r) => {
+			const part = bonusPaymentOf({ ...r, paid: paidOf(r.employeeId), yearOver: !lastMonthOpen });
+			return part.paise > 0 || part.fromPayablePaise > 0;
+		});
+		const payments = new Map<string, Omit<BonusYear['payments'][number], 'voucherId'>>();
+		for (const e of records.values())
+			for (const { paymentId, paidOn, paise: amount } of paidOf(e.id)) {
+				const one = payments.get(paymentId) ?? { paymentId, paidOn, people: 0, paise: 0 };
+				payments.set(paymentId, {
+					...one,
+					people: one.people + (amount ? 1 : 0),
+					paise: one.paise + amount,
+				});
+			}
 		return {
 			year,
 			ratePct: bonus.ratePct,
 			rows,
-			providedPaise: rows.reduce((s, r) => s + r.providedPaise, 0),
-			duePaise: rows.reduce((s, r) => s + r.duePaise, 0),
-			paidVoucherId: paid?.id ?? null,
+			providedPaise: total((r) => r.providedPaise),
+			duePaise: total((r) => r.duePaise),
+			paidPaise: total((r) => r.paidPaise),
+			restPaise: total((r) => r.restPaise),
+			lastMonthOpen,
+			toPay,
+			payments: await Promise.all(
+				[...payments.values()]
+					.sort((a, b) => a.paidOn.localeCompare(b.paidOn))
+					.map(async (p) => ({
+						...p,
+						voucherId: (await this.ledger.voucherByKey(bonusKey(year, p.paymentId)))?.id ?? null,
+					})),
+			),
 		};
 	}
 
 	/**
-	 * BN1 Pay bonus: once a year, each covered person's bonus as the Act asks; what was provided comes off the payable,
-	 * anything more is the year's bonus expense; paid from a bank at each person's last location.
+	 * Pays what is left of a year's bonus: each covered person's bonus on the months posted so far, less what they were
+	 * paid of it before. A part can be paid before the year is over (at Puja, say), and the rest later. What the runs
+	 * set aside comes off the payable, anything more is the year's bonus expense, at each person's last location.
+	 *
+	 * Each person's record keeps their payment, saved over the version read in the posting's own transaction, so of two
+	 * presses at once one is refused, and a press sent again with its key finds the payment made.
 	 */
 	async payBonus(
 		year: string,
@@ -814,9 +875,23 @@ export class PayrollService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<BonusYear> {
+		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
+		if ([...people.values()].some((e) => e.bonusPaid?.some((p) => p.paymentId === write.requestKey)))
+			return this.bonusYear(year);
 		const view = await this.bonusYear(year);
-		if (view.paidVoucherId) throw new ConflictException(accountsRefusal('bonus_paid'));
 		if (!view.rows.length) throw refuse('bonus_nothing');
+		const lastMonth = financialYearMonths(year).at(-1) as string;
+		const yearOver = !view.lastMonthOpen || write.paidOn > monthEnd(lastMonth);
+		const parts = view.rows.flatMap((r) => {
+			// Everyone a run paid is on the list: a person's record is never deleted.
+			const e = people.get(r.employeeId) as Employee;
+			const paid = bonusPayments(e).filter((p) => p.year === year);
+			const part = bonusPaymentOf({ ...r, paid, yearOver });
+			return part.paise || part.fromPayablePaise ? [{ e, ...part }] : [];
+		});
+		if (!parts.length) throw new ConflictException(accountsRefusal('bonus_paid'));
+		if (parts.reduce((sum, p) => sum + p.paise, 0) !== write.restPaise)
+			throw new ConflictException(accountsRefusal('bonus_changed'));
 		await this.paidFrom(write.bankLedgerId, write.paidOn, now);
 		const by = principal?.userId ?? null;
 		// Each person's last location in the year's rows, as the year's bonus reads them.
@@ -824,34 +899,103 @@ export class PayrollService {
 		const oldestFirst = (await this.bonusRows(year)).sort((a, b) => a.month.localeCompare(b.month));
 		for (const { row } of oldestFirst) lastAt.set(row.employeeId, row.locationId);
 		const [expense, payable] = [await this.ledgerFor('bonus', by), await this.ledgerFor('bonusPayable', by)];
-		const lines = view.rows.flatMap((r) => {
-			const locationId = lastAt.get(r.employeeId) as string;
-			const more = r.duePaise - r.providedPaise;
+		const lines = parts.flatMap((p) => {
+			const locationId = lastAt.get(p.e.id) as string;
 			return [
-				{ ledger: { id: payable }, locationId, debitPaise: Math.min(r.providedPaise, r.duePaise) },
-				{ ledger: { id: expense }, locationId, debitPaise: Math.max(0, more) },
-				// Provided beyond what is due (a rate lowered after months were provided) goes back.
-				{ ledger: { id: payable }, locationId, debitPaise: Math.max(0, -more) },
-				{ ledger: { id: expense }, locationId, creditPaise: Math.max(0, -more) },
-				{ ledger: { id: write.bankLedgerId }, locationId, creditPaise: r.duePaise },
+				{ ledger: { id: payable }, locationId, debitPaise: p.fromPayablePaise },
+				{ ledger: { id: expense }, locationId, debitPaise: Math.max(0, p.expensePaise) },
+				{ ledger: { id: expense }, locationId, creditPaise: Math.max(0, -p.expensePaise) },
+				{ ledger: { id: write.bankLedgerId }, locationId, creditPaise: p.paise },
 			].filter((l) => ((l.debitPaise ?? l.creditPaise) as number) > 0);
 		});
-		await this.transactions.withTransaction((context) =>
-			this.ledger.post(
-				{
-					kind: 'journal',
-					date: write.paidOn,
-					narration: `Bonus for ${year}`,
-					source: { type: 'bonus', id: year, number: null },
-					// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
-					late: 'automatic',
-					idempotencyKey: `bonusPay:${year}`,
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-					lines,
-				},
-				context,
-				by,
-			),
+		await this.keyed(() =>
+			this.transactions.withTransaction(async (context) => {
+				for (const { e, paise: amount, fromPayablePaise } of parts)
+					await this.employees.save(
+						{
+							...e,
+							bonusPaid: [
+								...(e.bonusPaid ?? []),
+								{
+									paymentId: write.requestKey,
+									year,
+									paidOn: write.paidOn,
+									paise: amount,
+									fromPayablePaise,
+								},
+							],
+							updatedAt: now.toISOString(),
+						},
+						e.version,
+						context,
+					);
+				await this.ledger.post(
+					{
+						kind: 'journal',
+						date: write.paidOn,
+						narration: `Bonus for ${year}`,
+						source: { type: 'bonus', id: year, number: null },
+						// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
+						late: 'automatic',
+						idempotencyKey: bonusKey(year, write.requestKey),
+						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						lines,
+					},
+					context,
+					by,
+				);
+			}),
+		);
+		return this.bonusYear(year);
+	}
+
+	/**
+	 * Undoes one payment of a year's bonus, with a reason: its entry is turned round and each person's payment is kept
+	 * as undone, in one transaction, so what it paid is left to pay again and leaves the year's tax at the next run.
+	 */
+	async undoBonus(
+		year: string,
+		write: BonusUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<BonusYear> {
+		const of = (p: BonusPaid) => p.year === year && p.paymentId === write.paymentId;
+		const paid = (await this.employees.list()).filter((e) => e.bonusPaid?.some(of));
+		if (!paid.length) throw new NotFoundException(accountsRefusal('bonus_payment_not_found'));
+		const standing = paid.filter((e) => bonusPayments(e).some(of));
+		if (!standing.length) return this.bonusYear(year);
+		const by = principal?.userId ?? null;
+		const key = bonusKey(year, write.paymentId);
+		const on = write.on ?? istDay(now);
+		const hold = await this.ledger.undoHold([key], on, istDay(now));
+		if (hold) throw refuse(hold);
+		await this.keyed(() =>
+			this.transactions.withTransaction(async (context) => {
+				const reversal = await this.ledger.undoByKeys(
+					[key],
+					{ on, reason: `Bonus for ${year} undone: ${write.reason}` },
+					context,
+					by,
+					!!principal?.permissions.includes('accounts.lock'),
+				);
+				const undone = {
+					on,
+					reason: write.reason,
+					at: now.toISOString(),
+					by,
+					voucherId: reversal?.id ?? null,
+				};
+				for (const e of standing)
+					await this.employees.save(
+						{
+							...e,
+							bonusPaid: e.bonusPaid?.map((p) => (of(p) ? { ...p, undone } : p)),
+							updatedAt: now.toISOString(),
+						},
+						e.version,
+						context,
+					);
+			}),
 		);
 		return this.bonusYear(year);
 	}
@@ -1134,7 +1278,7 @@ export class PayrollService {
 			const tax = taxWorkingFor({
 				employee: e,
 				month,
-				ytd: yearToDate(earlier, e.id, between(before, fyStart, month)),
+				ytd: withBonus(yearToDate(earlier, e.id, between(before, fyStart, month)), e, month),
 				thisMonth,
 				fullMonth: figures(attendance.daysInMonth),
 				rules: incomeTax,

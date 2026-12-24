@@ -163,7 +163,7 @@ The admin's screens work figures out the same way as the server by importing the
 
 - Every record that changes is saved over the version read. A second writer is refused with a `…_changed` code (409) and reloads: `employee_changed`, `attendance_changed`, `attendance_day_changed`, `penalty_month_changed`, `calendar_day_changed`, `payroll_run_changed`, `salary_template_changed`.
 - One run per month is a unique index, listed in `packages/adapters-db-mongo/src/once-per.ts`.
-- Every voucher carries a key, so a second press posts nothing: `payroll:<month>`, `payrollPay:<month>`, `bonusPay:<year>`, `payrollAdvance:<id>`, `payrollOverpayment:<id>`, `statutoryPayment:<return>:<challan>`.
+- Every voucher carries a key, so a second press posts nothing: `payroll:<month>`, `payrollPay:<month>`, `bonusPay:<year>:<payment>`, `payrollAdvance:<id>`, `payrollOverpayment:<id>`, `statutoryPayment:<return>:<challan>`.
 - The draft job runs under the lease `payroll-drafts`, one API copy at a time ([Many copies of the API](../backend/many-copies.md#timed-jobs-in-the-api)).
 - Sales commission is claimed inside the approval's transaction, each entry over its own version, so an entry reaches one run.
 

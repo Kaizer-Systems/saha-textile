@@ -74,6 +74,7 @@ const ownPosting = (
  * - stockTransfer: cancelled in transit (transfers/transfers.service.ts undo)
  * - payroll: Undo posting, while the run is not paid and nothing stands on it (payroll/payroll.service.ts
  *   undoPosting): no later run, no statutory return of the month filed or paid, no challan for its salary TDS
+ * - bonus: Undo one payment of a year's bonus, on the payroll run's page (payroll/payroll.service.ts undoBonus)
  * - statutoryPayment: Undo this payment (payroll/statutory-payments.ts undoPayment)
  * - gstSetOff, gstChallan, compositionTax, isdDistribution: Undo the postings, until the return is marked filed and
  *   while no later return used what it paid in (gst/gst-set-off.service.ts undo); once filed, the next return
@@ -97,7 +98,7 @@ const ownPosting = (
  * - payrollPay: salaries that left the bank are put right in the next run
  *
  * Not built yet (`owed`), locked all the same:
- * - bonus (payroll/payroll.service.ts); gstLapsedCredit (gst/gst-lapsed-credit.service.ts)
+ * - gstLapsedCredit (gst/gst-lapsed-credit.service.ts)
  */
 export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRule>> = {
 	// Sales: what GSTR-1 reports.
@@ -141,7 +142,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	payrollAdvance: byHand('payroll'),
 	payrollOverpayment: byHand('payroll'),
 	payrollOverpaymentSettle: byHand('payroll'),
-	bonus: document('payroll', 'owed'),
+	bonus: document('payroll'),
 	statutoryPayment: document('payroll'),
 	// Bank
 	bankAccount: byHand('bank'),

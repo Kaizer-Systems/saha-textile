@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime } from './common';
 import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { BiometricColumns } from './locations';
 import { IsoDate } from './purchasing';
@@ -269,6 +269,24 @@ export const EmployeeWrite = z.object({
 export type EmployeeWrite = z.infer<typeof EmployeeWrite>;
 export type EmployeeWriteInput = z.input<typeof EmployeeWrite>;
 
+/**
+ * A payment of a year's bonus to one person, kept on their record: a later payment pays only the rest, and the amount
+ * is salary of the month it was paid for income tax.
+ */
+export const BonusPaid = z.object({
+	/** The payment, by its form's key: everyone paid with one press shares it. */
+	paymentId: FormKey,
+	/** The financial year whose bonus it is ("2026-27"). */
+	year: z.string().regex(/^\d{4}-\d{2}$/),
+	paidOn: IsoDate,
+	paise: z.number().int().nonnegative(),
+	/** What it took off Bonus payable, which the runs had set aside; the rest was booked as the year's expense. */
+	fromPayablePaise: z.number().int().nonnegative(),
+	/** Undone with its reason: it counts nowhere, and stays on the record. */
+	undone: DocumentUndone.optional(),
+});
+export type BonusPaid = z.infer<typeof BonusPaid>;
+
 export const Employee = EmployeeWrite.extend({
 	ptState: z.string().regex(/^\d{2}$/),
 	/** Brief 26 WL2: leave types whose opening carried forward above the cap was accepted on the worklist. */
@@ -278,6 +296,8 @@ export const Employee = EmployeeWrite.extend({
 	 * it is received back or written off under Advances and loans. Kept by the server, never typed.
 	 */
 	repayInCashINR: z.number().nonnegative().optional(),
+	/** R4-10: what they were paid of each year's bonus, written with each payment; never typed. */
+	bonusPaid: z.array(BonusPaid).max(200).optional(),
 	/** SR2: the dated salaries before the one in `structure` (oldest first); none before revisions began. */
 	salaryHistory: z.array(SalaryVersion).max(200).optional(),
 	id: Id,
@@ -1345,8 +1365,11 @@ export const BonusYearRow = z.object({
 	providedPaise: z.number().int(),
 	/** Days paid in the year's runs; under 30 earns no bonus (s.8). */
 	daysWorked: z.number().nonnegative().default(0),
-	/** What the Act asks for: the rate on the wages, at least the minimum. */
+	/** What the Act asks for on the months posted so far: the rate on the wages, at least the minimum. */
 	duePaise: z.number().int(),
+	/** Paid already, over every payment of the year's bonus, and what is left to pay. */
+	paidPaise: z.number().int(),
+	restPaise: z.number().int(),
 });
 export type BonusYearRow = z.infer<typeof BonusYearRow>;
 
@@ -1356,12 +1379,37 @@ export const BonusYear = z.object({
 	rows: z.array(BonusYearRow),
 	providedPaise: z.number().int(),
 	duePaise: z.number().int(),
-	paidVoucherId: Id.nullable(),
+	paidPaise: z.number().int(),
+	restPaise: z.number().int(),
+	/** The year's last month while its payroll is not posted: the bonus is not worked out in full yet. */
+	lastMonthOpen: YearMonth.nullable(),
+	/** Something is left for Pay bonus to post: a rest to pay, or, once the year is over, money set aside beyond it. */
+	toPay: z.boolean(),
+	/** The payments that stand, oldest first, each with its entry. */
+	payments: z.array(
+		z.object({
+			paymentId: FormKey,
+			paidOn: IsoDate,
+			people: z.number().int(),
+			paise: z.number().int(),
+			voucherId: Id.nullable(),
+		}),
+	),
 });
 export type BonusYear = z.infer<typeof BonusYear>;
 
-export const BonusPay = z.object({ bankLedgerId: Id, paidOn: IsoDate });
+/** Pays what is left of a year's bonus: `restPaise` is the total the page showed, refused when it is another by now. */
+export const BonusPay = z.object({
+	requestKey: FormKey,
+	bankLedgerId: Id,
+	paidOn: IsoDate,
+	restPaise: z.number().int().nonnegative(),
+});
 export type BonusPay = z.infer<typeof BonusPay>;
+
+/** Undoes one payment of a year's bonus, with a reason. */
+export const BonusUndo = DocumentUndo.extend({ paymentId: FormKey });
+export type BonusUndo = z.infer<typeof BonusUndo>;
 
 /** TX1: one regime's working for a year (paise). */
 export const IncomeTaxWorking = z.object({

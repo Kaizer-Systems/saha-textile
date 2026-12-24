@@ -13,6 +13,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Employee, Form16Year, PayrollRow } from '@saha-textile/contracts';
 import {
 	TDS_DUE_RULE_SET,
+	bonusPaidIn,
 	broughtInMonths,
 	daysOfMonth,
 	financialYearMonths,
@@ -122,21 +123,24 @@ export class Form16Service {
 			hraPaise: heads['hra'] ?? 0,
 			basicDaPaise: (heads['basic'] ?? 0) + (heads['da'] ?? 0),
 		};
+		const months = financialYearMonths(year);
+		const before = yearToDate(
+			[],
+			e.id,
+			paid.filter((r) => r.month < ready.lastMonth),
+		);
+		// A bonus paid in the year is salary of the year, one paid after the person left as well.
+		const bonusPaise = bonusPaidIn(e, months[0] as string, months.at(-1) as string);
 		const tax = taxWorkingFor({
 			employee: e,
 			month: ready.lastMonth,
-			ytd: yearToDate(
-				[],
-				e.id,
-				paid.filter((r) => r.month < ready.lastMonth),
-			),
+			ytd: { ...before, grossPaise: before.grossPaise + bonusPaise },
 			thisMonth: month,
 			fullMonth: month,
 			rules: (await this.rules.forMonth(ready.lastMonth)).incomeTax,
 			regime: ready.regime,
 		});
 		// The year's TDS by return period, as the TDS return rules in force for the year split it.
-		const months = financialYearMonths(year);
 		const periods = tdsReturnPeriods(await this.templates.ruleSetEntries(TDS_DUE_RULE_SET), months);
 		if (!periods) throw new BadRequestException(accountsRefusal('tds_due_dates_not_installed'));
 		const quarters = periods.map((q) => ({

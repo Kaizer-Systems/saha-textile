@@ -9,6 +9,7 @@ source_of_truth:
     - apps/admin/src/app/features/worklist
     - apps/admin/src/app/core/worklist/worklist.gateway.ts
     - apps/api/src/payroll/worklist.ts
+    - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/payroll/setup-checks.ts
     - apps/api/src/cash/cash-moves.service.ts
     - apps/api/src/cash/cash.service.ts
@@ -70,6 +71,7 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `write_off_to_approve`                                         | Accounts   | Approve | A super admin                               | Yes                                                                    |
 | `refund_waiting`                                               | Accounts   | Check   | `refund.action`                             | No (opens the refund voucher)                                          |
 | `bank_below_zero`                                              | Accounts   | Check   | `accounts.post`                             | No (opens the bank account)                                            |
+| `reversal_waiting`                                             | Accounts   | Fix     | `accounts.post`                             | No (opens the voucher)                                                 |
 
 A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, missing PF and ESI numbers on the last payroll, the go-live question on document numbers left unanswered (it opens [Settings › Document numbering](./document-numbering.md)), or Tax invoices switched off in a shop that has an active GST registration (it opens Settings › Features; until it is on, no order can be invoiced or packed and the counter cannot sell).
 
@@ -79,7 +81,9 @@ The Accounts rows come from the 100 oldest of each kind: disputes PayPal reporte
 
 A `bank_below_zero` row is an active bank account the books show below zero, or an overdraft, cash credit or company card past its limit, with the day it went there and by how much now ([Cash](../accounts/cash.md#what-a-box-can-give)). It goes when the money that came in is recorded.
 
-A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock and template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
+A `reversal_waiting` row is a voucher whose **Reverse on** day has gone by and whose reversal the books have not taken ([General ledger](../accounts/general-ledger.md#vouchers)): no month up to today's takes it, or a ledger or location on it is switched off, or the cash box does not hold the money. It is shown to someone who may see every location on the voucher, and goes once the reversal is posted, by itself or by hand.
+
+A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock, bank, reversal and template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
 
 ## API
 

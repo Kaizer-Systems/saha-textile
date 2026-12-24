@@ -19,6 +19,7 @@ import { ConvertController, ConvertService } from './convert';
 import { DocumentLockAsksController, EditLogService } from './edit-log';
 import { DocumentLocksController, LedgerController } from './ledger.controller';
 import { LedgerService } from './ledger.service';
+import { VoucherReversalsService } from './voucher-reversals';
 import { MoneyLandingController, MoneyLandingService } from './money-landing';
 import { ReportPreviewController, ReportPreviewService } from './report-preview';
 import { RolesController, RolesService } from './roles';
@@ -54,6 +55,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 	],
 	providers: [
 		LedgerService,
+		VoucherReversalsService,
 		EditLogService,
 		MoneyLandingService,
 		BooksPostingService,

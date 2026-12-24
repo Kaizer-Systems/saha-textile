@@ -56,7 +56,12 @@ export function form16Data(input: Form16Input): DocumentData {
 	const tds = input.quarters.reduce((sum, q) => sum + q.paise, 0) + input.previousTdsPaise;
 	const balance = w.taxPaise - tds;
 	const rows: Row[] = [
-		{ cells: { label: 'Employed here', value: `${dayWords(input.employed.from)} to ${dayWords(input.employed.to)}` } },
+		{
+			cells: {
+				label: 'Employed here',
+				value: `${dayWords(input.employed.from)} to ${dayWords(input.employed.to)}`,
+			},
+		},
 		row('Gross salary', w.salaryPaise),
 		...(input.previousSalaryPaise ? [row('of which, from an earlier employer', input.previousSalaryPaise)] : []),
 		...less('house rent allowance exempt', w.hraExemptPaise),

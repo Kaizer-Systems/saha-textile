@@ -52,6 +52,8 @@ export const WorklistKind = z.enum([
 	'refund_waiting',
 	// Audit V-10 (owner, 24 Dec 2026): a bank account the books show below nothing, or past its overdraft limit.
 	'bank_below_zero',
+	// Audit IB-3: a voucher whose "Reverse on" day has gone by and whose reversal the books have not taken.
+	'reversal_waiting',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

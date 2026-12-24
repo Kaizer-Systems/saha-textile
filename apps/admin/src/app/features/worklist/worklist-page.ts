@@ -166,6 +166,12 @@ export class WorklistPage {
 				},
 			);
 		}
+		// IB-3: a voucher whose planned reversal the books have not taken, with the day it was due.
+		if (r.kind === 'reversal_waiting')
+			return this.transloco.translate(`wl_what_reversal_waiting_${String(r.params['why'])}`, {
+				...r.params,
+				day: shortDate(String(r.params['day'])),
+			});
 		// A-67: cash asked for from a box shows the person approving it what the box should hold.
 		if (this.isCashOut(r) && r.params['holds'] !== undefined) {
 			const amount = (key: string) => Number(r.params[key]).toLocaleString('en-IN');

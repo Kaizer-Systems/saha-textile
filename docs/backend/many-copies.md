@@ -133,6 +133,7 @@ item.
 | `cash-suspense`           | every hour      | 10 min | every run                   |
 | `paypal-disputes`         | every hour      | 10 min | every run                   |
 | `payroll-drafts`          | every 15 min    | 10 min | every run                   |
+| `voucher-reversals`       | every hour      | 10 min | only when it did something  |
 | `undo-send`               | every 2 seconds | 1 min  | only when it sent something |
 | `refund-reask-round`      | every 5 minutes | 15 min | only when it did something  |
 | `credit-reminder-round`   | every hour      | 20 min | only when it sent something |

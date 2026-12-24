@@ -63,6 +63,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Recurring entries',
 		about: 'Makes the draft of each rent or repeating entry on its day',
 	},
+	'voucher-reversals': {
+		title: 'Planned reversals',
+		about: 'Posts the opposite entry of each voucher with a “Reverse on” day once that day has come',
+	},
 	'cash-suspense': {
 		title: 'Cash in suspense',
 		about: 'Moves extra cash nobody claimed to other income once its days are over',

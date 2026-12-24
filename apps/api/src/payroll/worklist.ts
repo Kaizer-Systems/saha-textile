@@ -62,6 +62,7 @@ import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
+import { LedgerService } from '../ledger/ledger.service';
 import { listReach } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 import { WithinReach } from '../locations/place.decorator';
@@ -184,6 +185,10 @@ export class WorklistService {
 		/** A-13: items short at a location the person works at (the Stock tab). */
 		@Optional() @Inject(LOCATION_USE) private readonly stockAt: Pick<LocationUsePort, 'belowZero'> | null = null,
 		@Optional() @Inject(LocationsService) private readonly reach: Pick<LocationsService, 'scope'> | null = null,
+		/** IB-3: vouchers whose planned reversal the books have not taken (the Accounts tab). */
+		@Optional()
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'reversalsWaiting'> | null = null,
 	) {}
 
 	/**
@@ -263,6 +268,22 @@ export class WorklistService {
 					]
 				: [],
 		);
+	}
+
+	/** IB-3: each voucher whose "Reverse on" day has gone by with no reversal, opened to be reversed or put right. */
+	private async reversalRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
+		const waiting = (await this.ledger?.reversalsWaiting(principal, today)) ?? [];
+		return waiting.map((v) => ({
+			id: `reversal_waiting:${v.id}`,
+			kind: 'reversal_waiting',
+			needs: 'fix',
+			area: 'accounts',
+			params: { number: v.number, day: v.day, why: v.why },
+			askedBy: null,
+			since: v.day,
+			open: { path: ['/accounts/vouchers', v.id], query: {} },
+			answerable: false,
+		}));
 	}
 
 	/** N2: a wide period for lists that page by dates. */
@@ -459,6 +480,13 @@ export class WorklistService {
 			out.push(
 				...(await this.cashMoves.bankRows().catch((error: unknown) => {
 					this.logger.warn(`Bank rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('accounts.post') && this.ledger)
+			out.push(
+				...(await this.reversalRows(principal, today).catch((error: unknown) => {
+					this.logger.warn(`Reversal rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

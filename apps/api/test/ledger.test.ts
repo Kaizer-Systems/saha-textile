@@ -403,9 +403,79 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-01' }),
 			owner,
 		);
-		expect(await service.runDueReversals('2026-11-30')).toBe(0);
-		expect(await service.runDueReversals('2026-12-01')).toBe(1);
+		expect(await service.runDueReversals('2026-11-30')).toEqual({ done: 0, refused: [] });
+		expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 1, refused: [] });
+		expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 0, refused: [] });
 		expect(books.vouchers).toHaveLength(2);
+		expect(books.vouchers[1]).toMatchObject({
+			date: '2026-12-01',
+			narration: `Automatic reversal of ${books.vouchers[0]?.number}`,
+		});
+		expect(books.vouchers[1]?.ownDate).toBeUndefined();
+	});
+
+	it('reverses a voucher whose planned month is locked on the first open day, and keeps on past one it can’t', async () => {
+		const december: PeriodLock = {
+			month: '2026-12',
+			part: 'journal',
+			state: 'locked',
+			reason: 'Closed',
+			by: 'adm_owner',
+			at: '2026-12-02T00:00:00.000Z',
+			reopenedOn: null,
+		};
+		const { service, books } = setup({ locks: [december] });
+		const accrual = await service.postByHand(
+			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-02' }),
+			owner,
+		);
+		const broken = await service.postByHand(
+			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-03' }),
+			owner,
+		);
+		books.vouchers = [broken, accrual];
+		(broken.lines[0] as { locationId: string }).locationId = 'loc_gone';
+		// No later month yet: both stay due, and once the day has gone by the person at the location is told.
+		expect(await service.runDueReversals('2026-12-01')).toEqual({
+			done: 0,
+			refused: [
+				{ number: broken.number, why: 'voucher_problem:location_unknown' },
+				{ number: accrual.number, why: 'voucher_problem:period_locked' },
+			],
+		});
+		expect(await service.reversalsWaiting(manager, '2026-12-01')).toEqual([]);
+		expect(await service.reversalsWaiting(manager, '2026-12-02')).toEqual([
+			{ id: accrual.id, number: accrual.number, day: '2026-12-01', why: 'no_open_month' },
+		]);
+		// January is open: the one that can be is reversed on its first day, its own day kept, whoever comes first in line.
+		const { done, refused } = await service.runDueReversals('2027-01-04');
+		expect([done, refused.map((r) => r.number)]).toEqual([1, [broken.number]]);
+		const reversal = books.vouchers.find((v) => v.reversalOfId === accrual.id);
+		expect(reversal).toMatchObject({
+			date: '2027-01-01',
+			ownDate: '2026-12-01',
+			narration: `Automatic reversal of ${accrual.number} · dated 2026-12-01, booked on the first open day`,
+		});
+		expect(await service.reversalsWaiting(owner, '2027-01-04')).toEqual([
+			{ id: broken.id, number: broken.number, day: '2026-12-01', why: 'refused' },
+		]);
+	});
+
+	it('takes a reversal another copy or a person made at the same moment as done, and stops when told to', async () => {
+		const { service, books } = setup();
+		await service.postByHand(
+			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-04' }),
+			owner,
+		);
+		const stop = new AbortController();
+		stop.abort();
+		expect(await service.runDueReversals('2026-12-01', stop.signal)).toEqual({ done: 0, refused: [] });
+		for (const met of ['duplicate_voucher_key', 'already_reversed']) {
+			const spy = vi.spyOn(books, 'markReversed').mockRejectedValueOnce(new Error(met));
+			expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 0, refused: [] });
+			spy.mockRestore();
+			books.vouchers.splice(1);
+		}
 	});
 
 	it('locks months part by part; reopening needs a super admin', async () => {
@@ -693,7 +763,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		).rejects.toThrow('reverse_on_before_date');
 		books.vouchers.push({ ...rent, id: 'jv_due', idempotencyKey: 'due-key-0001', reverseOn: null });
 		books.dueReversals = async () => books.vouchers.filter((v) => v.id === 'jv_due');
-		expect(await service.runDueReversals('2026-11-30')).toBe(1);
+		expect(await service.runDueReversals('2026-11-30')).toEqual({ done: 1, refused: [] });
 		expect(await service.periodChecks('2026-11')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ key: 'stock_counts' })]),
 		);

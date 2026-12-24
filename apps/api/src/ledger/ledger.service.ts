@@ -90,6 +90,7 @@ import {
 	earlierUnfiledPeriod,
 	periodStateOf,
 	lateDocumentPlan,
+	plannedReversalDay,
 	lockChangeRefusal,
 	gstFiledFor,
 	yearStanding,
@@ -1550,31 +1551,107 @@ export class LedgerService {
 		);
 	}
 
-	/** Q3 reversal dates: undo every voucher due by today (run by the daily job and on demand). */
-	async runDueReversals(today = istDay(new Date())): Promise<number> {
-		let done = 0;
-		for (const voucher of await this.books.dueReversals(today)) {
-			await this.tx.withTransaction(async (context) => {
-				const reversal = await this.insert(
-					{
-						kind: voucher.kind,
-						date: voucher.reverseOn ?? today,
-						narration: `Automatic reversal of ${voucher.number}`,
-						lines: reversalLines(voucher),
-						source: voucher.source,
-						reversalOfId: voucher.id,
-						idempotencyKey: `auto-reverse:${voucher.id}`,
-					},
-					{ byHand: false, mayPostWhenClosed: true },
-					null,
-					context,
-				);
-				await this.books.markReversed(voucher.id, reversal.id, context);
-				await this.reversedStep(null, voucher, reversal, { automatic: true }, context);
+	/** IB-3: where each planned reversal goes (core `plannedReversalDay`), on one read of the chart, locks and filings. */
+	private async reversalDays(today: string): Promise<(voucher: JournalVoucher) => string | null> {
+		const [chart, locks, filings] = await Promise.all([this.chart(), this.periods.list(), this.gstReturns.list()]);
+		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
+		const filedGst = filedGstMonths(filings);
+		return (voucher) => {
+			const lines = reversalLines(voucher);
+			const classes = lines.map((line) => {
+				const ledger = ledgers.get(line.ledgerId);
+				return ledger ? ledgerClass(ledger, chart.groups) : 'other';
 			});
-			done += 1;
+			return plannedReversalDay({
+				day: voucher.reverseOn ?? today,
+				today,
+				part: bookPartOf(voucher.kind, classes, voucher.source?.type),
+				lines,
+				ledgers,
+				locks,
+				filedGst,
+				mayPostWhenClosed: true,
+				sourceType: voucher.source?.type,
+			});
+		};
+	}
+
+	/**
+	 * Q3 reversal dates, IB-3: undoes every voucher due by today (the timed job `voucher-reversals`), each in its own
+	 * transaction and once by its key, on the day planned, or on the first open day when that day's month is locked or
+	 * its return filed (the planned day stays in the words and on the entry). One the books refuse stays due and is
+	 * answered with why; it never holds up the rest, and `reversalsWaiting` puts it on the worklist.
+	 */
+	async runDueReversals(
+		today = istDay(new Date()),
+		signal?: AbortSignal,
+	): Promise<{ done: number; refused: { number: string; why: string }[] }> {
+		const due = await this.books.dueReversals(today);
+		const refused: { number: string; why: string }[] = [];
+		if (!due.length) return { done: 0, refused };
+		const dayOf = await this.reversalDays(today);
+		let done = 0;
+		for (const voucher of due) {
+			if (signal?.aborted) break;
+			const planned = voucher.reverseOn ?? today;
+			// With no month to go to, the checks refuse the planned day and say why.
+			const date = dayOf(voucher) ?? planned;
+			const words = `Automatic reversal of ${voucher.number}`;
+			try {
+				await this.tx.withTransaction(async (context) => {
+					const reversal = await this.insert(
+						{
+							kind: voucher.kind,
+							date,
+							narration: date === planned ? words : lateNarration(words, planned),
+							lines: reversalLines(voucher),
+							source: voucher.source,
+							reversalOfId: voucher.id,
+							undoes: voucher.date,
+							idempotencyKey: `auto-reverse:${voucher.id}`,
+							...(date === planned ? {} : { ownDate: planned }),
+						},
+						{ byHand: false, mayPostWhenClosed: true },
+						null,
+						context,
+					);
+					await this.books.markReversed(voucher.id, reversal.id, context);
+					await this.reversedStep(null, voucher, reversal, { automatic: true }, context);
+				});
+				done += 1;
+			} catch (error) {
+				const why = error instanceof Error ? error.message : String(error);
+				// Another copy, or a person, reversed it at the same moment: it is done, and nothing was posted here.
+				if (why !== 'duplicate_voucher_key' && why !== 'already_reversed')
+					refused.push({ number: voucher.number, why });
+			}
 		}
-		return done;
+		return { done, refused };
+	}
+
+	/**
+	 * IB-3: vouchers whose planned reversal day has gone by with no reversal, for the worklist: no month up to today's
+	 * takes it, or the books refused it for something else (a ledger or location switched off, cash the box does not
+	 * hold). The day itself is left to the timed job. Only those at locations the person may see.
+	 */
+	async reversalsWaiting(
+		principal: AuthenticatedPrincipal | undefined,
+		today = istDay(new Date()),
+	): Promise<{ id: string; number: string; day: string; why: 'no_open_month' | 'refused' }[]> {
+		const [due, scope] = await Promise.all([this.books.dueReversals(today), this.locations.scope(principal)]);
+		const late = due.filter(
+			(v) =>
+				(v.reverseOn ?? today) < today &&
+				v.lines.every((line) => scope.all || scope.ids.includes(line.locationId)),
+		);
+		if (!late.length) return [];
+		const dayOf = await this.reversalDays(today);
+		return late.map((v) => ({
+			id: v.id,
+			number: v.number,
+			day: v.reverseOn ?? today,
+			why: dayOf(v) ? 'refused' : 'no_open_month',
+		}));
 	}
 
 	async vouchers(query: {

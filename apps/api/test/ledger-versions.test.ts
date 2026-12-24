@@ -516,7 +516,7 @@ describe('editing a posted entry makes its next version (E1, E1b, E2, E8)', () =
 		expect(await service.voucher(v1.id)).toMatchObject({ versionCount: 2, latestId: v2.id });
 		expect(await service.voucher(v2.id)).toMatchObject({ versionCount: 2, latestId: null });
 		// A reversal date follows the latest version: only version 2 is undone on the day.
-		expect(await service.runDueReversals('2026-12-01')).toBe(1);
+		expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 1, refused: [] });
 		expect(books.vouchers.find((v) => v.reversalOfId === v2.id)?.narration).toBe(
 			`Automatic reversal of ${v1.number}`,
 		);

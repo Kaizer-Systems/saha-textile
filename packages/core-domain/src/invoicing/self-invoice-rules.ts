@@ -106,6 +106,28 @@ export function selfInvoicePaymentDayProblem(input: {
 	return input.paidOn < input.receivedOn ? 'paid_before_received' : null;
 }
 
+/**
+ * A self-invoice has no supplier's bill number to know it by, so the same supply is known by its supplier, its
+ * reverse-charge rule and the month it is for: the issued self-invoice that already has all three, or null. It is a
+ * warning and never a bar: one landlord can rent out two shops, so a person may go on with a reason. A cancelled one
+ * and a draft don't count.
+ */
+export function sameSupplySelfInvoice(
+	draft: Pick<SelfInvoice, 'id' | 'supplierId' | 'rule' | 'forMonth'>,
+	others: readonly SelfInvoice[],
+): SelfInvoice | null {
+	return (
+		others.find(
+			(other) =>
+				other.status === 'issued' &&
+				other.id !== draft.id &&
+				other.supplierId === draft.supplierId &&
+				other.rule.key === draft.rule.key &&
+				other.forMonth === draft.forMonth,
+		) ?? null
+	);
+}
+
 type PostingRow = { role: string; debitPaise?: number; creditPaise?: number };
 
 /**

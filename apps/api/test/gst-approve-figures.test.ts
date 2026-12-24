@@ -16,7 +16,7 @@ const at = '2026-12-19T06:00:00.000Z';
 const now = new Date(at);
 const GSTIN = '19DBYPS6736R1ZZ';
 const accountant = { userId: 'adm_acc', permissions: ['accounts.post'] } as never;
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'gst_return.approve'] } as never;
 const terms = (from: string, over: Record<string, unknown> = {}) => ({
 	from,
 	kind: 'regular',

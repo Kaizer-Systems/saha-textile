@@ -6,7 +6,7 @@ import { gstr1 } from '../src/gst/gstr1-rules';
 import { gstr3b, isdCreditInBooks, setOff, setOffPostings, type Gstr3bInput } from '../src/gst/gstr3b-rules';
 import { buildInvoiceLines } from '../src/invoicing/tax-invoice-rules';
 import { DUE_DATES_V2 } from '../src/templates/starter-packs';
-import { GST_LAW, HSN_RATES } from '../src/templates/law-packs';
+import { GST_LAW, GSTR1_DOCUMENT_ROWS, HSN_RATES } from '../src/templates/law-packs';
 
 import type { CreditNote, TaxInvoice } from '@saha-textile/contracts';
 
@@ -154,8 +154,15 @@ describe('a quarter’s GSTR-1 after IFF', () => {
 	const run = (reportedInIff?: ReadonlySet<string>) =>
 		gstr1({
 			law: GST_LAW.entries,
-			issued: [],
-			documentRows: [],
+			issued: [i1, i2, credit].map((doc, at) => ({
+				series: doc === credit ? 'creditNote' : 'taxInvoice',
+				year: '2026-27',
+				count: at + 1,
+				number: doc.number ?? '',
+				day: doc.date ?? '',
+				cancelled: false,
+			})),
+			documentRows: GSTR1_DOCUMENT_ROWS.entries,
 			gstin: RANG,
 			month: '2026-12',
 			invoices: [i1, i2],

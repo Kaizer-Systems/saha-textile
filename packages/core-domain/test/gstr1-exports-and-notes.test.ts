@@ -4,7 +4,7 @@ import { annualRows, annualSupplies } from '../src/gst/gst-annual';
 import { exportType, gstr1 } from '../src/gst/gstr1-rules';
 import { extraChargeLine } from '../src/invoicing/credit-note-rules';
 import { saleFromTaxInvoice } from '../src/invoicing/invoice-edoc';
-import { GST_LAW } from '../src/templates/law-packs';
+import { GST_LAW, GSTR1_DOCUMENT_ROWS } from '../src/templates/law-packs';
 
 import type { CreditNote, CreditNoteLine, DebitNote, TaxInvoice } from '@saha-textile/contracts';
 
@@ -206,8 +206,15 @@ const notes = {
 
 const month = gstr1({
 	law: GST_LAW.entries,
-	issued: [],
-	documentRows: [],
+	issued: notes.creditNotes.map((note, at) => ({
+		series: 'creditNote',
+		year: '2026-27',
+		count: at + 1,
+		number: note.number ?? '',
+		day: note.date ?? '',
+		cancelled: note.status === 'cancelled',
+	})),
+	documentRows: GSTR1_DOCUMENT_ROWS.entries,
 	gstin: SELLER,
 	month: '2026-11',
 	invoices: [e1, e2, e3, d1],

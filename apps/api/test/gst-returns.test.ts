@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { AssetSales } from '../src/gst/asset-sales';
 import { GstByMonthController } from '../src/gst/gst-by-month.controller';
 import { GstByMonthService } from '../src/gst/gst-by-month.service';
 import { GstLocations } from '../src/gst/gst-locations';
@@ -17,6 +18,8 @@ import { GstModule } from '../src/gst/gst.module';
 import { Gstr2bController } from '../src/gst/gstr2b.controller';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
+import { IssuedPapers } from '../src/gst/issued-papers';
+import { LateInputClaims } from '../src/gst/late-input-claims';
 import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
 
 /** GST returns from the books (accounts brief G3, G4): prepare GSTR-1, check, approve, and the returns calendar. */
@@ -25,7 +28,7 @@ const at = '2026-11-28T06:00:00.000Z';
 const now = new Date(at);
 const GSTIN = '19DBYPS6736R1ZZ';
 const accountant = { userId: 'adm_acc', permissions: ['accounts.post'] } as never;
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'gst_return.approve'] } as never;
 const refusal = (code: string) => ({ response: { message: code } });
 
 const terms = (from: string, over: Record<string, unknown> = {}) => ({
@@ -262,7 +265,7 @@ const ADMINS: Record<string, unknown> = {
 	adm_rina: { displayName: null, email: null, username: 'rina' },
 	adm_blank: { displayName: '', email: '', username: '' },
 };
-const person = (userId: string, permissions: string[] = ['accounts.post', 'accounts.lock']) =>
+const person = (userId: string, permissions: string[] = ['accounts.post', 'gst_return.approve']) =>
 	({ userId, permissions }) as never;
 
 /** An entry of the due-date rule set, as the CA adds one. */
@@ -625,7 +628,7 @@ describe('checking and approving a return (G4)', () => {
 		);
 	});
 
-	it('approves only a checked draft, only by someone who may lock the books, and only with nothing to fix', async () => {
+	it('approves only a checked draft, only by someone who may approve returns, and only with nothing to fix', async () => {
 		const prepared = build({ drafts: [draft('gsr_1')] });
 		await expect(prepared.service.step('gsr_1', { to: 'approved', version: 0 }, ca, now)).rejects.toMatchObject(
 			refusal('gst_return_wrong_step'),
@@ -838,9 +841,12 @@ describe('the GST return routes', () => {
 			GstSchemesService,
 			Gstr2bService,
 			Gstr3bInputs,
+			LateInputClaims,
 			GstByMonthService,
 			OpeningGstCredit,
 			GstLocations,
+			IssuedPapers,
+			AssetSales,
 		]);
 		expect(Reflect.getMetadata('controllers', GstModule)).toEqual([
 			GstReturnsController,

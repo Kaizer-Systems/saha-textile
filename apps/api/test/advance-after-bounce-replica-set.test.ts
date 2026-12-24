@@ -1,0 +1,213 @@
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+	DATA_MIGRATIONS,
+	JournalVoucherModel,
+	MongoAdminOrderRepository,
+	MongoOrderPaymentRepository,
+} from '@saha-textile/adapters-db-mongo';
+import { ManualPaymentWrite, MoneyLandingWrite, Order, ReceiptBounced } from '@saha-textile/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
+import { CompanyService } from '../src/company/company.service';
+import { InvoicesService } from '../src/invoicing/invoices.service';
+import { BooksPostingService } from '../src/ledger/books-posting';
+import { MoneyLandingService } from '../src/ledger/money-landing';
+import { bootOn, type Books, canRun, OWNER_ID, owner, rs, service, shutDown } from './accuracy/boot';
+import { oneStore } from './accuracy/one-store';
+
+/**
+ * An order's advance after its receipt is taken back (R2-06), on the real books: ₹10,500 received, taken back with
+ * "Cheque bounced" or "Payment entered wrongly", then invoiced on credit. The invoice must leave the customer owing
+ * ₹10,500 in Customers (the debtors' ledger). Release step 0105 names an invoice the old code posted from the money that had gone back, and
+ * changes nothing.
+ *
+ *   node scripts/secrets/test-login.mjs run saha_textile_advance_after_bounce_test -- pnpm --filter @saha-textile/api exec vitest run test/advance-after-bounce-replica-set.test.ts
+ */
+const DATABASE = 'saha_textile_advance_after_bounce_test';
+const DAY = '2026-11-10';
+const ACTOR = { id: OWNER_ID, name: 'Owner' } as never;
+const address = {
+	fullName: 'Priya Sharma',
+	line1: '10 Sample Street',
+	city: 'Kolkata',
+	state: 'West Bengal',
+	stateCode: '19',
+	postalCode: '700016',
+	country: 'IN',
+};
+const step = async () => (await DATA_MIGRATIONS.find((row) => row.id.startsWith('0105'))?.up()) as string;
+
+describe.skipIf(!canRun())('an order’s advance once its receipt is taken back', () => {
+	let app: NestFastifyApplication;
+	let books: Books;
+	let storeId = '';
+	const orders = new MongoAdminOrderRepository();
+
+	beforeAll(async () => {
+		app = await bootOn(DATABASE);
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(`${DAY}T06:00:00.000Z`));
+		const made = await oneStore(app, '2026-04-01');
+		({ books, storeId } = made);
+		await service(app, CompanyService).saveFeatures({ tax_invoices: true }, OWNER_ID, true, null);
+		await service(app, MoneyLandingService).save(
+			MoneyLandingWrite.parse({ receivedByBank: made.bankId }),
+			OWNER_ID,
+		);
+	}, 240_000);
+	afterAll(async () => {
+		vi.useRealTimers();
+		await shutDown(app);
+	});
+
+	const minute = () => vi.setSystemTime(new Date(Date.now() + 60_000));
+	/** An order of one ₹10,500 saree, packed and ready for its invoice. */
+	const placed = async (id: string) => {
+		await orders.create(
+			Order.parse({
+				id,
+				orderNumber: `ST-${id}`,
+				currency: 'INR',
+				lines: [
+					{
+						lineId: `${id}_1`,
+						productId: 'p_1',
+						variationId: 'v_1',
+						title: { en: 'Tant Saree' },
+						sku: 'ST-1',
+						quantity: 1,
+						unitPriceINR: 10_500,
+						unitPricePaid: 10_500,
+						lineTotalINR: 10_500,
+						lineTotalPaid: 10_500,
+						held: true,
+						fromLocationId: storeId,
+						tax: { hsn: '520852' },
+					},
+				],
+				subtotalINR: 10_500,
+				subtotalPaid: 10_500,
+				totalINR: 10_500,
+				totalPaid: 10_500,
+				status: 'packed',
+				paymentStatus: 'unpaid',
+				channel: 'admin',
+				shipsFromLocationId: storeId,
+				buyer: { kind: 'person', customerId: 'cus_1', name: 'Priya Sharma' },
+				addresses: { billing: address, delivery: address },
+				createdAt: `${DAY}T05:00:00.000Z`,
+			}),
+			null,
+		);
+	};
+	const pay = async (id: string) => {
+		minute();
+		const order = (await orders.findById(id)) as Order;
+		await service(app, AdminOrdersService).recordPayment(
+			id,
+			ManualPaymentWrite.parse({
+				method: 'bankTransfer',
+				amountINR: 10_500,
+				reference: `CHQ ${id}`,
+				receivedOn: DAY,
+				revision: order.revision,
+			}),
+			ACTOR,
+		);
+	};
+	const paymentId = async (id: string) =>
+		(await new MongoOrderPaymentRepository().listByOrder(id)).at(-1)?.id as string;
+	const invoice = async (id: string) => {
+		minute();
+		return service(app, InvoicesService).issueBeforeDispatch((await orders.findById(id)) as Order, OWNER_ID);
+	};
+	const held = (id: string) => service(app, BooksPostingService).advanceHeldINR(id);
+	const owed = async () => {
+		const trial = await books.trial(DAY);
+		return [trial['Customer advances'] ?? 0, trial['Customers'] ?? 0];
+	};
+
+	it('leaves the customer owing the invoice after a bounced cheque, and the next receipt clears it', async () => {
+		await placed('bounced');
+		await pay('bounced');
+		expect([await held('bounced'), await owed()]).toEqual([10_500, [rs(-10_500), 0]]);
+		minute();
+		await service(app, ReceiptUndoService).paymentBounced(
+			'bounced',
+			await paymentId('bounced'),
+			ReceiptBounced.parse({ returnedOn: DAY, reason: 'Funds insufficient' }),
+			owner,
+			ACTOR,
+		);
+		expect([await held('bounced'), await owed()]).toEqual([0, [0, 0]]);
+		await invoice('bounced');
+		expect(await owed()).toEqual([0, rs(10_500)]);
+		await pay('bounced');
+		expect(await owed()).toEqual([0, 0]);
+		expect(await step()).toBe(
+			'no invoice, debit note or receipt used an advance whose receipt had been taken back',
+		);
+	});
+
+	it('and after a payment entered wrongly', async () => {
+		await placed('wrong');
+		await pay('wrong');
+		minute();
+		await service(app, ReceiptUndoService).paymentEnteredWrongly(
+			'wrong',
+			await paymentId('wrong'),
+			{ reason: 'Typed on the wrong order' },
+			owner,
+			ACTOR,
+		);
+		expect(await held('wrong')).toBe(0);
+		await invoice('wrong');
+		expect(await owed()).toEqual([0, rs(10_500)]);
+	});
+
+	it('names an invoice the old code posted from money that had gone back, and changes nothing', async () => {
+		// What was posted before the fix: the debt on Customer advances instead of Customers.
+		const [made] = await service(app, InvoicesService).listForOrder('wrong');
+		const lines = (await JournalVoucherModel.findOne({ idempotencyKey: `taxInvoice:${made?.id}` }).lean())
+			?.lines as { ledgerId: string }[];
+		await JournalVoucherModel.updateOne(
+			{ idempotencyKey: `taxInvoice:${made?.id}` },
+			{
+				$set: {
+					lines: lines.map((line) =>
+						line.ledgerId === books.ledgerId('Customers')
+							? { ...line, ledgerId: books.ledgerId('Customer advances') }
+							: line,
+					),
+				},
+			},
+		);
+		const before = await JournalVoucherModel.find().sort({ _id: 1 }).lean();
+		const said = await step();
+		expect(said).toContain('order ST-wrong: ');
+		expect(said).toContain('by ₹10500.00; Customer advances is short by ₹10500.00 for it now');
+		expect(said).not.toContain('ST-bounced');
+		expect(await step()).toBe(said);
+		expect(await JournalVoucherModel.find().sort({ _id: 1 }).lean()).toEqual(before);
+	});
+
+	it('shows what a bounce after the invoice leaves: the debt waits on Customer advances until it is paid', async () => {
+		const [advances, debtors] = await owed();
+		await placed('later');
+		await pay('later');
+		await invoice('later');
+		minute();
+		await service(app, ReceiptUndoService).paymentBounced(
+			'later',
+			await paymentId('later'),
+			ReceiptBounced.parse({ returnedOn: DAY, reason: 'Funds insufficient' }),
+			owner,
+			ACTOR,
+		);
+		expect(await owed()).toEqual([(advances as number) + rs(10_500), debtors]);
+		await pay('later');
+		expect(await owed()).toEqual([advances, debtors]);
+	});
+});

@@ -3,7 +3,6 @@ import type {
 	AdjustmentOutcome,
 	BusinessReceiptWrite,
 	InventoryReasonCode,
-	JournalVoucher,
 	MoneyLanding,
 	Order,
 	OrderPayment,
@@ -16,6 +15,7 @@ import { PaymentRoutingSettings } from '@saha-textile/contracts';
 import {
 	tdsDeductedPosting,
 	GATEWAY_CLEARING,
+	advanceStanding,
 	bankLanding,
 	billTotals,
 	defaultStockLocation,
@@ -27,6 +27,7 @@ import {
 	firstOpenGstMonth,
 	istDay,
 	lastDayOfMonth,
+	orderAdvanceKeys,
 	purchaseEntryPosting,
 	purchaseReturnPosting,
 	receiptLanding,
@@ -735,62 +736,35 @@ export class BooksPostingService {
 
 	/**
 	 * An order's Customer advance in the books, in paise: its receipts' credits less what its invoices and refund
-	 * vouchers took. Below zero when an invoice took an advance whose receipt was never posted (saved before the books).
+	 * vouchers took. An entry counts while it stands: a receipt voided, bounced or entered wrongly is reversed, and leaves
+	 * nothing (`advanceStanding`). Below zero when an invoice took an advance whose receipt was never posted (saved before
+	 * the books) or was reversed afterwards.
 	 */
 	private async advanceBalancePaise(orderId: string): Promise<number> {
 		const advances = await this.advancesLedger();
 		if (!advances) return 0;
 		// One read after the other: this runs inside a posting's transaction, and these reads join its session, which
 		// takes one operation at a time (MC-04).
-		const all = await this.payments.listByOrder(orderId);
-		// Picture 4: held money moved between two orders of the buyer stays in Customer advances (one voucher, a debit and
-		// a credit there), so it is counted apart below.
-		const payments = all.filter((p) => p.method !== 'heldMoney');
-		const invoices = await this.invoices.listForOrder(orderId);
-		const refunds = await this.refunds.listForOrder(orderId);
-		const disputes = (await this.disputes?.listForOrder(orderId)) ?? [];
-		const debitNotes = (await this.debitNotes?.listForOrder(orderId)) ?? [];
-		const cards = (await this.giftCards?.cardsForOrder(orderId)) ?? [];
-		const keys = [
-			...payments.flatMap((p) => [`receipt:${p.id}`, `receipt:${p.id}:void`]),
-			...invoices.map((i) => `taxInvoice:${i.id}`),
-			...refunds.map((r) => `refundVoucher:${r.id}`),
-			// A refund made in PayPal for a cancelled order still holding its payment, and a lost dispute settled from the
-			// advance (orders chat, 30 Nov): both take the advance off, so a later invoice never uses it again.
-			`paypalRefund:cancellation:${orderId}`,
-			...disputes.map((d) => `paymentDispute:${d.id}:lost`),
-			// An extra charge's debit note takes the advance as an invoice does (orders Q1 case B, 30 Nov).
-			...debitNotes.map((d) => `debitNote:${d.id}`),
-			// A gift card sold on the order moves its money to Gift cards outstanding, and back if its buyer has it refunded.
-			...cards.flatMap((card) => [`giftCardSale:${card.id}`, `giftCardSale:${card.id}:undone`]),
-		];
-		const vouchers: Array<JournalVoucher | null> = [];
-		for (const key of keys) vouchers.push(await this.ledger.voucherByKey(key));
-		const own = vouchers
-			.flatMap((voucher) => voucher?.lines ?? [])
-			.filter((line) => line.ledgerId === advances)
-			.reduce((sum, line) => sum + line.creditPaise - line.debitPaise, 0);
-		return own + (await this.movedPaise(orderId, all, advances));
-	}
-
-	/**
-	 * Held money moved between two orders of the buyer (picture 4): the order it came to counts the voucher's credit, the
-	 * order it left counts its debit; a void turns both round.
-	 */
-	private async movedPaise(orderId: string, payments: readonly OrderPayment[], advances: string): Promise<number> {
-		const side = async (key: string, take: 'creditPaise' | 'debitPaise') =>
-			((await this.ledger.voucherByKey(key))?.lines ?? [])
-				.filter((line) => line.ledgerId === advances)
-				.reduce((sum, line) => sum + line[take], 0);
+		const ids = (rows: readonly { id: string }[] | undefined) => (rows ?? []).map((row) => row.id);
+		const keys = orderAdvanceKeys({
+			orderId,
+			payments: await this.payments.listByOrder(orderId),
+			usedOnPaymentIds: ((await this.orders?.findById(orderId))?.moneyLeft?.usedOn ?? []).map(
+				(use) => use.paymentId,
+			),
+			invoiceIds: ids(await this.invoices.listForOrder(orderId)),
+			refundIds: ids(await this.refunds.listForOrder(orderId)),
+			disputeIds: ids(await this.disputes?.listForOrder(orderId)),
+			debitNoteIds: ids(await this.debitNotes?.listForOrder(orderId)),
+			giftCardIds: ids(await this.giftCards?.cardsForOrder(orderId)),
+		});
 		let paise = 0;
-		for (const p of payments.filter((row) => row.method === 'heldMoney'))
-			paise +=
-				(await side(`receipt:${p.id}`, 'creditPaise')) - (await side(`receipt:${p.id}:void`, 'debitPaise'));
-		const usedOn = (await this.orders?.findById(orderId))?.moneyLeft?.usedOn ?? [];
-		for (const use of usedOn)
-			paise +=
-				(await side(`receipt:${use.paymentId}:void`, 'creditPaise')) -
-				(await side(`receipt:${use.paymentId}`, 'debitPaise'));
+		for (const { key, counts, undoneApart } of keys) {
+			const entry = await this.ledger.voucherByKey(key);
+			const apart =
+				entry && !entry.reversedById && undoneApart ? await this.ledger.voucherByKey(undoneApart) : null;
+			paise += advanceStanding(entry, apart, counts, advances);
+		}
 		return paise;
 	}
 

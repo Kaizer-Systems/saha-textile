@@ -359,7 +359,7 @@
 			"text": "private readonly last = new Map<string, SignInOutcome>();",
 			"fix": "F-SIGNAL",
 			"reason": "how a provider answered this copy's own last sign-in, shown on this copy's own /health/ready; every copy signs in for itself, so another copy's answer would be wrong here; nothing decides by it",
-			"acceptedBy": "proposed 24 Dec 2026, waiting for the lead"
+			"acceptedBy": "lead, 24 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/infra/structured-logger.ts",

@@ -179,6 +179,9 @@ export function totalsOf(sums: InsightSums, returns: number, cost: boolean): Ins
 	};
 }
 
+/** The expense heads couriers are paid from: their bills, and parcels paid for from petty cash. */
+export const COURIER_HEADS = ['courier_charges', 'courier_postage'];
+
 /** Figures for the Overview, Sales, Customers and Money tabs, and the Deep dive groups A, D, E, F and G. */
 @Injectable()
 export class InsightsSalesService {
@@ -658,10 +661,10 @@ export class InsightsSalesService {
 			lines
 				.filter((line) => line.systemKey !== null && keys.includes(line.systemKey))
 				.reduce((total, line) => total + line.amount, 0);
-		const named = ['cost_of_goods_sold', 'courier_charges', 'gateway_charges', 'bank_charges'];
+		const named = ['cost_of_goods_sold', ...COURIER_HEADS, 'gateway_charges', 'bank_charges'];
 		return {
 			lines,
-			courier: sum(['courier_charges']),
+			courier: sum(COURIER_HEADS),
 			fees: sum(['gateway_charges', 'bank_charges']),
 			running: lines
 				.filter((line) => line.systemKey === null || !named.includes(line.systemKey))
@@ -677,13 +680,21 @@ export class InsightsSalesService {
 		this.ctx.need(viewer, 'stock.cost');
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
-		const [market, all, books] = await Promise.all([
-			this.total({ range, filters: { market: query.market } }),
+		const slice: InsightSlice = { range, filters: { market: query.market } };
+		const seesBooks = viewer.permissions.has('accounts.index');
+		const [market, all, books, parcels] = await Promise.all([
+			this.total(slice),
 			this.total({ range, filters: {} }),
 			this.books(range, viewer),
+			seesBooks ? this.repo.courierBilled(slice) : { orders: 0, amount: 0 },
 		]);
 		const per = (value: number) => (market.orders ? value / market.orders : 0);
-		const courier = all.orders ? books.courier / all.orders : 0;
+		// India and abroad cost very different amounts to send to, so each takes its own parcels' bills, over the orders
+		// those bills name. Bills that name no parcel say only what all orders cost together.
+		const average = all.orders ? books.courier / all.orders : 0;
+		const courier = parcels.orders ? parcels.amount / parcels.orders : average;
+		const courierFrom = !seesBooks ? 'hidden' : parcels.orders ? 'parcels' : average ? 'average' : 'none';
+		const delivery = per(market.shipping - market.shippingGst);
 		const bill = per(market.sales);
 		const gst = per(market.gst);
 		const cost = per(market.cost);
@@ -699,11 +710,13 @@ export class InsightsSalesService {
 			bill: tidy(bill),
 			gst: tidy(gst),
 			cost: tidy(cost),
+			delivery: tidy(delivery),
 			courier: tidy(courier),
+			courierFrom,
 			fees: tidy(fees),
 			packing: tidy(packing),
 			markup: tidy(markup),
-			left: tidy(bill - gst - cost - courier - fees - packing + markup),
+			left: tidy(bill - gst - cost + delivery - courier - fees - packing + markup),
 		};
 	}
 
@@ -728,6 +741,7 @@ export class InsightsSalesService {
 			gst: sums.gst,
 			cost: sums.cost,
 			credits,
+			delivery: sums.shipping - sums.shippingGst,
 			couriers: filtered ? 0 : books.courier,
 			fees: (filtered ? 0 : books.fees) || sums.fees,
 			packing: viewer.settings.packingPerOrder * sums.orders,
@@ -744,6 +758,7 @@ export class InsightsSalesService {
 			undelivered: tidy(steps.undelivered),
 			gst: tidy(steps.gst),
 			cost: tidy(steps.cost),
+			delivery: tidy(steps.delivery),
 			couriers: tidy(steps.couriers),
 			fees: tidy(steps.fees),
 			packing: tidy(steps.packing),

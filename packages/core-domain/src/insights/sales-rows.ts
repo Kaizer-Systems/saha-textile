@@ -76,7 +76,9 @@ export interface InsightSalesMetrics {
 	measured: number;
 	cost: number;
 	costKnown: number;
+	/** The line's share of the delivery charged, GST included, and the GST inside it. */
 	shipping: number;
+	shippingGst: number;
 	fees: number;
 	markup: number;
 }
@@ -216,7 +218,7 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 	const markupPercent = order.currency !== 'INR' ? (order.currencyRecord?.markupPercent ?? 0) : 0;
 	const shippingINR = order.shipping?.chargeINR ?? 0;
 
-	return lines.map((line, index) => {
+	const rows = lines.map((line, index): InsightSalesRow => {
 		const net = nets[index] as number;
 		const share = orderNet > 0 ? net / orderNet : 1 / lines.length;
 		const product = ctx.product(line.productId);
@@ -298,9 +300,14 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				cost: unitCost * quantity,
 				costKnown: knownCost === null ? 0 : 1,
 				shipping: shippingINR * share,
+				shippingGst: 0,
 				fees: ctx.payment.feesINR * share,
 				markup: (net * markupPercent) / 100,
 			},
 		};
 	});
+	// Delivery is taxed as the invoice taxes it: at the highest rate among the goods it carries.
+	const rate = Math.max(0, ...rows.map(({ metrics }) => (metrics.taxable > 0 ? metrics.gst / metrics.taxable : 0)));
+	for (const { metrics } of rows) metrics.shippingGst = (metrics.shipping * rate) / (1 + rate);
+	return rows;
 }

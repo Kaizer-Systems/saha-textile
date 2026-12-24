@@ -25,7 +25,9 @@ export interface InsightSums {
 	pieces: number;
 	measured: number;
 	cost: number;
+	/** Delivery charged, GST included, and the GST inside it. */
 	shipping: number;
+	shippingGst: number;
 	fees: number;
 	markup: number;
 	orders: number;
@@ -44,6 +46,7 @@ export function emptySums(): InsightSums {
 		measured: 0,
 		cost: 0,
 		shipping: 0,
+		shippingGst: 0,
 		fees: 0,
 		markup: 0,
 		orders: 0,

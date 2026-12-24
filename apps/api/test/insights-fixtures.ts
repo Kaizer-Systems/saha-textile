@@ -88,6 +88,7 @@ export function fakeRepo(over: Partial<FakeRepo> = {}): FakeRepo {
 		searchMisses: vi.fn(async () => ({ daily: true, rows: [] })),
 		events: vi.fn(async () => []),
 		expenses: vi.fn(async () => []),
+		courierBilled: vi.fn(async () => ({ orders: 0, amount: 0 })),
 		settings: vi.fn(async () => SETTINGS),
 		saveSettings: vi.fn(async (input: object) => ({ ...SETTINGS, ...input, revision: 4 })),
 		notes: vi.fn(async () => []),

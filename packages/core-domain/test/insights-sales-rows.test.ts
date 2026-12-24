@@ -131,6 +131,8 @@ describe('buildSalesRows', () => {
 			cost: 5200,
 			costKnown: 0,
 			shipping: 100,
+			// ₹100 of delivery, taxed at the saree's 5%.
+			shippingGst: expect.closeTo((100 * 5) / 105),
 			fees: 200,
 			markup: 0,
 		});
@@ -243,6 +245,23 @@ describe('buildSalesRows', () => {
 		expect(abroad('standardExport', null)).toBeCloseTo((9500 * 5) / 105);
 		expect(abroad('standardExport', { ...inForce, validTill: '2026-11-27' })).toBeCloseTo((9500 * 5) / 105);
 		expect(abroad('exportOffIndianInvoice', inForce)).toBeCloseTo((9500 * 5) / 105);
+	});
+
+	it('takes the GST out of the delivery charged at the highest rate among the goods it carries', () => {
+		// ₹118 of delivery on a saree at 5% (₹3,150) and a kurta at 18% (₹1,180): the whole of it is taxed at 18%.
+		const rows = buildSalesRows(
+			order({
+				shipping: { chargeINR: 118, deliveryCountry: 'IN' },
+				lines: [
+					line({ lineId: 'a', lineTotalINR: 3150, couponINR: 0, tax: { taxINR: null, ratePercent: 5 } }),
+					line({ lineId: 'b', lineTotalINR: 1180, couponINR: 0, tax: { taxINR: null, ratePercent: 18 } }),
+				],
+			}),
+			ctx(),
+		);
+		const total = (field: 'shipping' | 'shippingGst') => rows.reduce((sum, row) => sum + row.metrics[field], 0);
+		expect(total('shipping')).toBeCloseTo(118);
+		expect(total('shippingGst')).toBeCloseTo(18);
 	});
 
 	it('leaves out a set line, splits shipping by value and counts a metre line as one piece', () => {

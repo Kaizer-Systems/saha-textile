@@ -573,7 +573,16 @@ describe('E, money', () => {
 				day(
 					null,
 					slice.filters.market
-						? { sales: 2000, gst: 100, cost: 800, fees: 20, markup: 60, orders: 2 }
+						? {
+								sales: 2000,
+								gst: 100,
+								cost: 800,
+								shipping: 2100,
+								shippingGst: 100,
+								fees: 20,
+								markup: 60,
+								orders: 2,
+							}
 						: { orders: 4 },
 				),
 			]),
@@ -584,23 +593,44 @@ describe('E, money', () => {
 			compare: 'none',
 			market: 'abroad',
 		} as never);
+		// No bill names a parcel: ₹200 of courier bills over all four orders, and the answer says it is that average.
+		// 1,000 − 50 − 400 + (2,100 − 100) ÷ 2 of delivery − 50 − 10 − 20 + 30
 		expect(out).toMatchObject({
 			orders: 2,
 			bill: 1000,
 			gst: 50,
 			cost: 400,
+			delivery: 1000,
 			courier: 50,
+			courierFrom: 'average',
 			fees: 10,
 			packing: 20,
 			markup: 30,
-			left: 500,
+			left: 1500,
 		});
+		// The bills name the parcels of one of the two orders abroad, ₹3,000: that is what sending one abroad costs.
+		const billed = vi.fn(async () => ({ orders: 1, amount: 3000 }));
+		const own = await service(fakeRepo({ ...repo, courierBilled: billed })).sales.unitEconomics(OWNER, {
+			preset: 'this_month',
+			compare: 'none',
+			market: 'abroad',
+		} as never);
+		expect(own).toMatchObject({ courier: 3000, courierFrom: 'parcels', left: -1450 });
+		expect(billed).toHaveBeenCalledWith({ range: out.range, filters: { market: 'abroad' } });
 		const empty = await service(fakeRepo()).sales.unitEconomics(principal(['insights.index', 'stock.cost']), {
 			preset: 'this_month',
 			compare: 'none',
 			market: 'india',
 		} as never);
-		expect(empty).toMatchObject({ orders: 0, bill: 0, courier: 0 });
+		// Without Accounts the courier's cost is not worked out, and the answer says so.
+		expect(empty).toMatchObject({ orders: 0, bill: 0, courier: 0, courierFrom: 'hidden' });
+		expect(
+			await service(fakeRepo()).sales.unitEconomics(OWNER, {
+				preset: 'this_month',
+				compare: 'none',
+				market: 'india',
+			} as never),
+		).toMatchObject({ courier: 0, courierFrom: 'none' });
 		await expect(
 			service().sales.unitEconomics(NO_COST, { preset: 'this_month', compare: 'none', market: 'india' } as never),
 		).rejects.toBeInstanceOf(ForbiddenException);
@@ -608,12 +638,22 @@ describe('E, money', () => {
 
 	it('walks from what was paid down to profit, using the books', async () => {
 		const repo = fakeRepo({
-			grouped: vi.fn(async () => [day(null, { sales: 10000, gst: 500, cost: 4000, fees: 77, orders: 10 })]),
+			grouped: vi.fn(async () => [
+				day(null, {
+					sales: 10000,
+					gst: 500,
+					cost: 4000,
+					shipping: 315,
+					shippingGst: 15,
+					fees: 77,
+					orders: 10,
+				}),
+			]),
 			// Credit notes of the dates: a saree back on the shelf, a price cut, and a lost parcel the courier paid 100 for.
 			creditsByPart: vi.fn(async () => [
-				{ part: 'returned', credited: 420, gst: 20, cost: 150, claims: 0 },
-				{ part: 'price_cut', credited: 105, gst: 5, cost: 0, claims: 0 },
-				{ part: 'undelivered', credited: 315, gst: 15, cost: 0, claims: 100 },
+				{ part: 'returned', credited: 420, gst: 20, cost: 150, claims: 0, delivery: 0 },
+				{ part: 'price_cut', credited: 105, gst: 5, cost: 0, claims: 0, delivery: 0 },
+				{ part: 'undelivered', credited: 315, gst: 15, cost: 0, claims: 100, delivery: 50 },
 			]),
 			expenses: vi.fn(async () => books),
 		});
@@ -626,23 +666,25 @@ describe('E, money', () => {
 			// 500 less the 40 of GST given back; 4,000 less the 150 of cost back on the shelf.
 			gst: 460,
 			cost: 3850,
+			// ₹300 of delivery before GST, less the 50 given back with the lost parcel.
+			delivery: 250,
 			couriers: 200,
 			fees: 50,
 			packing: 200,
 			running: 1025,
-			// 10,000 − 420 − 105 − 215 − 460 − 3,850 − 200 − 50 − 200 − 1,025
-			profit: 3475,
+			// 10,000 − 420 − 105 − 215 − 460 − 3,850 + 250 − 200 − 50 − 200 − 1,025
+			profit: 3725,
 			filtered: false,
 		});
 		// One filter: the shop's couriers (200) and running costs (1,025) stay out, and the charges are the payments' own 77.
-		// 10,000 − 420 − 105 − 215 − 460 − 3,850 − 77 − 200
+		// 10,000 − 420 − 105 − 215 − 460 − 3,850 + 250 − 77 − 200
 		expect(await service(repo).sales.profit(OWNER, q({ market: 'abroad' }))).toMatchObject({
 			filtered: true,
 			couriers: 0,
 			running: 0,
 			fees: 77,
 			packing: 200,
-			profit: 4673,
+			profit: 4923,
 		});
 		const noBooks = await service(
 			fakeRepo({ grouped: vi.fn(async () => [day(null, { sales: 100, fees: 7 })]) }),

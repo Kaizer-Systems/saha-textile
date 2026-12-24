@@ -18,6 +18,7 @@ import {
 	calendar,
 	cohorts,
 	costs,
+	courierWords,
 	cover,
 	delivery,
 	demand,
@@ -1136,6 +1137,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		needs: 'cost',
 		toggles: [{ key: 'market', options: ['india', 'abroad'] }],
 		params: ({ local }) => ({ market: local['market'] }),
+		subtitle: ({ w }, d) => courierWords(w, d),
 		option: ({ t, w }, d) => waterfall(t, w, unitSteps(w, d), 'd25'),
 		table: ({ w }, d) => ({
 			columns: [col(w, 'ins_step'), col(w, 'ins_amount', 'money')],

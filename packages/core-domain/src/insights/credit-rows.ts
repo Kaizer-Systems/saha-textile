@@ -12,7 +12,7 @@ import type { InsightSalesDims, InsightSalesRow } from './sales-rows';
  * cancelled note and a note a debit note undid give no row, so they net off by themselves. A note for pieces cancelled
  * before they left ("not sent", or a price adjustment that cancels pieces) gives no row either: those pieces have left
  * the order's lines already, so the sales rows no longer hold them and taking them off here would count them twice.
- * The delivery share line is left out, as delivery charged is left out of sales.
+ * Delivery given back is kept apart from the goods (`delivery`), as delivery charged is kept apart from sales.
  */
 
 /** What the money went back for. */
@@ -43,6 +43,8 @@ export interface InsightCreditMetrics {
 	cost: number;
 	/** What the courier paid for a parcel it lost or damaged. */
 	claims: number;
+	/** Delivery charge given back, before GST. */
+	delivery: number;
 }
 
 export interface InsightCreditRow {
@@ -80,8 +82,12 @@ export function buildCreditRows(
 		const part = creditPartOf(note);
 		if (!part) continue;
 		let first: InsightSalesRow | null = null;
+		let delivery = 0;
 		for (const line of note.lines) {
-			if (line.delivery) continue;
+			if (line.delivery) {
+				delivery += line.totalINR - line.cgstINR - line.sgstINR - line.igstINR;
+				continue;
+			}
 			const sale = sales.get(`${note.orderId}:${line.lineId}`);
 			if (!sale) continue;
 			first ??= sale;
@@ -95,16 +101,25 @@ export function buildCreditRows(
 					gst: line.cgstINR + line.sgstINR + line.igstINR,
 					cost: back ? (line.unitCostINR ?? costEach(sale)) * line.quantity : 0,
 					claims: 0,
+					delivery: 0,
 				},
 			});
 		}
+		// Delivery given back sits beside the note's first line, on the note's own day.
+		if (delivery && first)
+			rows.push({
+				key: `${note.id}:delivery`,
+				date: note.date,
+				dims: { ...first.dims, part },
+				metrics: { credited: 0, gst: 0, cost: 0, claims: 0, delivery },
+			});
 		// The courier's payment for the parcel sits beside the note's first line, on the day it came in.
 		if (note.courierClaim && first)
 			rows.push({
 				key: `${note.id}:claim`,
 				date: note.courierClaim.receivedOn,
 				dims: { ...first.dims, part },
-				metrics: { credited: 0, gst: 0, cost: 0, claims: note.courierClaim.amountINR },
+				metrics: { credited: 0, gst: 0, cost: 0, claims: note.courierClaim.amountINR, delivery: 0 },
 			});
 	}
 	return rows;
@@ -117,6 +132,7 @@ export interface InsightCreditSums {
 	gst: number;
 	cost: number;
 	claims: number;
+	delivery: number;
 }
 
 /** What the profit steps are worked out from. */
@@ -128,6 +144,8 @@ export interface InsightProfitInput {
 	/** Cost of the pieces sold. */
 	cost: number;
 	credits: readonly InsightCreditSums[];
+	/** Delivery charged to customers, before GST. */
+	delivery: number;
 	couriers: number;
 	fees: number;
 	packing: number;
@@ -146,6 +164,8 @@ export interface InsightProfitSteps {
 	gst: number;
 	/** Cost of the pieces sold, less the cost of pieces that came back. */
 	cost: number;
+	/** Delivery customers paid for, before GST, less what was given back. The one step that adds. */
+	delivery: number;
 	couriers: number;
 	fees: number;
 	packing: number;
@@ -155,13 +175,14 @@ export interface InsightProfitSteps {
 
 /**
  * Profit, step by step: what customers paid, less everything given back (each credit note once, with the GST and the
- * cost that went back with it), less GST, cost and the running of the shop. The steps add up to the profit exactly:
- * `paid − returns − priceCuts − undelivered − gst − cost − couriers − fees − packing − running`.
+ * cost that went back with it), less GST, cost and the running of the shop, and the delivery they paid for beside what
+ * couriers charged. The steps add up to the profit exactly:
+ * `paid − returns − priceCuts − undelivered − gst − cost + delivery − couriers − fees − packing − running`.
  */
 export function insightProfit(input: InsightProfitInput): InsightProfitSteps {
 	const of = (part: InsightCreditPart) =>
 		input.credits.filter((row) => row.part === part).reduce((sum, row) => sum + row.credited - row.claims, 0);
-	const total = (field: 'gst' | 'cost') => input.credits.reduce((sum, row) => sum + row[field], 0);
+	const total = (field: 'gst' | 'cost' | 'delivery') => input.credits.reduce((sum, row) => sum + row[field], 0);
 	const steps = {
 		paid: input.sales,
 		returns: of('returned'),
@@ -169,6 +190,7 @@ export function insightProfit(input: InsightProfitInput): InsightProfitSteps {
 		undelivered: of('undelivered'),
 		gst: input.gst - total('gst'),
 		cost: input.cost - total('cost'),
+		delivery: input.delivery - total('delivery'),
 		couriers: input.couriers,
 		fees: input.fees,
 		packing: input.packing,
@@ -182,7 +204,8 @@ export function insightProfit(input: InsightProfitInput): InsightProfitSteps {
 			steps.priceCuts -
 			steps.undelivered -
 			steps.gst -
-			steps.cost -
+			steps.cost +
+			steps.delivery -
 			steps.couriers -
 			steps.fees -
 			steps.packing -

@@ -1302,22 +1302,33 @@ export function abroadCountries(t: ChartTokens, w: Words, d: InsightAbroadRespon
 /* ================================================= E · where the money goes ==== */
 
 /** D25: one average order from the bill down to what is left. */
+/** What D25 says beside its title when the courier cost is not this market's own bills, or is not there at all. */
+export function courierWords(w: Words, d: InsightUnitEconomicsResponse): string | null {
+	return d.courierFrom === 'parcels' ? null : w(`ins_d25_courier_${d.courierFrom}`);
+}
+
 export function unitSteps(w: Words, d: InsightUnitEconomicsResponse): Step[] {
 	const abroad = d.market === 'abroad';
+	const hidden = d.courierFrom === 'hidden';
 	const steps: Step[] = [
 		{ name: w('ins_d25_bill'), value: d.bill, total: true },
 		{ name: w('ins_d25_gst'), value: -d.gst },
 		{ name: w('ins_d25_cost'), value: -d.cost },
-		{
-			name: w('ins_d25_courier'),
-			value: -d.courier,
-			note: w(abroad ? 'ins_d25_courier_abroad' : 'ins_d25_courier_india'),
-		},
+		...(d.delivery ? [{ name: w('ins_step_delivery'), value: d.delivery, note: w('ins_d25_delivery_note') }] : []),
+		...(hidden
+			? []
+			: [
+					{
+						name: w('ins_d25_courier'),
+						value: -d.courier,
+						note: courierWords(w, d) ?? w(abroad ? 'ins_d25_courier_abroad' : 'ins_d25_courier_india'),
+					},
+				]),
 		{ name: w('ins_d25_fees'), value: -d.fees, note: w(abroad ? 'ins_d25_fees_abroad' : 'ins_d25_fees_india') },
 		{ name: w('ins_d25_packing'), value: -d.packing },
 	];
 	if (abroad) steps.push({ name: w('ins_d25_markup'), value: d.markup, note: w('ins_d25_markup_note') });
-	steps.push({ name: w('ins_d25_left'), value: d.left, total: true });
+	steps.push({ name: w(hidden ? 'ins_d25_left_hidden' : 'ins_d25_left'), value: d.left, total: true });
 	return steps;
 }
 

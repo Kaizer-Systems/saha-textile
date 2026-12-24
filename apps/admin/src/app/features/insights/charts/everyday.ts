@@ -923,6 +923,9 @@ export function profitSteps(w: Words, data: InsightProfitResponse): Step[] {
 		...some(data.undelivered, 'ins_step_undelivered'),
 		{ name: w('ins_step_gst'), value: -data.gst, note: w('ins_step_gst_note') },
 		{ name: w('ins_step_cost'), value: -data.cost, note: w('ins_step_cost_note') },
+		...(data.delivery
+			? [{ name: w('ins_step_delivery'), value: data.delivery, note: w('ins_step_delivery_note') }]
+			: []),
 		...(data.filtered ? [] : [{ name: w('ins_step_couriers'), value: -data.couriers }]),
 		{ name: w('ins_step_fees'), value: -data.fees, note: w('ins_step_fees_note') },
 		{ name: w('ins_step_packing'), value: -data.packing },

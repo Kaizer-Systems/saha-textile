@@ -88,7 +88,7 @@ describe('buildCreditRows', () => {
 				key: 'cn1:l1',
 				date: '2031-03-20',
 				dims: { ...sale().dims, part: 'returned' },
-				metrics: { credited: 5250, gst: 250, cost: 2600, claims: 0 },
+				metrics: { credited: 5250, gst: 250, cost: 2600, claims: 0, delivery: 0 },
 			},
 		]);
 	});
@@ -119,10 +119,10 @@ describe('buildCreditRows', () => {
 		});
 		const [row] = buildCreditRows([note({ kind: 'price_adjustment', lines: [lower] })], sales);
 		expect(row?.dims.part).toBe('price_cut');
-		expect(row?.metrics).toEqual({ credited: 420, gst: 20, cost: 0, claims: 0 });
+		expect(row?.metrics).toEqual({ credited: 420, gst: 20, cost: 0, claims: 0, delivery: 0 });
 	});
 
-	it('a parcel that came back undelivered: both sarees, with their cost, and the delivery line left out', () => {
+	it('a parcel that came back undelivered: both sarees, with their cost, and the delivery given back on its own', () => {
 		const rows = buildCreditRows(
 			[
 				note({
@@ -136,14 +136,25 @@ describe('buildCreditRows', () => {
 							igstINR: 500,
 							totalINR: 10500,
 						}),
-						noteLine({ lineId: 'delivery', delivery: true, outcome: null, totalINR: 118 }),
+						// ₹105 of delivery at 5%: ₹100 was the shop's.
+						noteLine({
+							lineId: 'delivery',
+							delivery: true,
+							outcome: null,
+							cgstINR: 0,
+							sgstINR: 0,
+							igstINR: 5,
+							totalINR: 105,
+						}),
 					],
 				}),
 			],
 			sales,
 		);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.metrics).toEqual({ credited: 10500, gst: 500, cost: 5200, claims: 0 });
+		expect(rows.map((row) => [row.key, row.date, row.metrics])).toEqual([
+			['cn1:l1', '2031-03-20', { credited: 10500, gst: 500, cost: 5200, claims: 0, delivery: 0 }],
+			['cn1:delivery', '2031-03-20', { credited: 0, gst: 0, cost: 0, claims: 0, delivery: 100 }],
+		]);
 	});
 
 	it('a parcel the courier lost: no cost comes back, and its payment is a row of its own on the day it came', () => {
@@ -166,8 +177,8 @@ describe('buildCreditRows', () => {
 			sales,
 		);
 		expect(rows.map((row) => [row.key, row.date, row.metrics])).toEqual([
-			['cn1:l1', '2031-03-20', { credited: 5250, gst: 250, cost: 0, claims: 0 }],
-			['cn1:claim', '2031-04-05', { credited: 0, gst: 0, cost: 0, claims: 2000 }],
+			['cn1:l1', '2031-03-20', { credited: 5250, gst: 250, cost: 0, claims: 0, delivery: 0 }],
+			['cn1:claim', '2031-04-05', { credited: 0, gst: 0, cost: 0, claims: 2000, delivery: 0 }],
 		]);
 	});
 
@@ -193,6 +204,7 @@ describe('insightProfit', () => {
 		gst: 500,
 		cost: 5200,
 		credits,
+		delivery: 200,
 		couriers: 150,
 		fees: 210,
 		packing: 40,
@@ -204,7 +216,8 @@ describe('insightProfit', () => {
 		steps.priceCuts -
 		steps.undelivered -
 		steps.gst -
-		steps.cost -
+		steps.cost +
+		steps.delivery -
 		steps.couriers -
 		steps.fees -
 		steps.packing -
@@ -212,36 +225,36 @@ describe('insightProfit', () => {
 
 	it('nothing given back: sales less GST, cost and the running of the shop', () => {
 		const steps = insightProfit(input([]));
-		// 10,500 − 500 − 5,200 − 150 − 210 − 40 − 1,000
-		expect(steps).toMatchObject({ returns: 0, priceCuts: 0, undelivered: 0, gst: 500, cost: 5200, profit: 3400 });
+		// 10,500 − 500 − 5,200 + 200 of delivery − 150 − 210 − 40 − 1,000
+		expect(steps).toMatchObject({ returns: 0, priceCuts: 0, undelivered: 0, gst: 500, cost: 5200, profit: 3600 });
 	});
 
 	it.each([
 		// One saree back on the shelf: 5,250 back, 250 of GST and 2,600 of cost with it. Profit falls by 2,400.
 		[
 			'a saree returned to the shelf',
-			[{ part: 'returned', credited: 5250, gst: 250, cost: 2600, claims: 0 }],
-			1000,
+			[{ part: 'returned', credited: 5250, gst: 250, cost: 2600, claims: 0, delivery: 0 }],
+			1200,
 		],
 		// The same saree written off: its cost stays spent. Profit falls by 5,000.
 		[
 			'a saree returned and written off',
-			[{ part: 'returned', credited: 5250, gst: 250, cost: 0, claims: 0 }],
-			-1600,
+			[{ part: 'returned', credited: 5250, gst: 250, cost: 0, claims: 0, delivery: 0 }],
+			-1400,
 		],
 		// ₹420 off the price: 400 of it was the shop's.
-		['a price cut', [{ part: 'price_cut', credited: 420, gst: 20, cost: 0, claims: 0 }], 3000],
+		['a price cut', [{ part: 'price_cut', credited: 420, gst: 20, cost: 0, claims: 0, delivery: 0 }], 3200],
 		// The whole parcel back undelivered: only the shop's running costs are left.
 		[
 			'a parcel back undelivered',
-			[{ part: 'undelivered', credited: 10500, gst: 500, cost: 5200, claims: 0 }],
-			-1400,
+			[{ part: 'undelivered', credited: 10500, gst: 500, cost: 5200, claims: 0, delivery: 0 }],
+			-1200,
 		],
 		// One saree lost, the courier paid ₹2,000 for it.
 		[
 			'a lost parcel with its claim',
-			[{ part: 'undelivered', credited: 5250, gst: 250, cost: 0, claims: 2000 }],
-			400,
+			[{ part: 'undelivered', credited: 5250, gst: 250, cost: 0, claims: 2000, delivery: 0 }],
+			600,
 		],
 	] as const)('%s', (_name, credits, profit) => {
 		const steps = insightProfit(input(credits.map((row) => ({ ...row }))));
@@ -252,9 +265,9 @@ describe('insightProfit', () => {
 	it('each part lands in its own step, and GST and cost come off once for all of them', () => {
 		const steps = insightProfit(
 			input([
-				{ part: 'returned', credited: 5250, gst: 250, cost: 2600, claims: 0 },
-				{ part: 'price_cut', credited: 420, gst: 20, cost: 0, claims: 0 },
-				{ part: 'undelivered', credited: 1050, gst: 50, cost: 0, claims: 300 },
+				{ part: 'returned', credited: 5250, gst: 250, cost: 2600, claims: 0, delivery: 0 },
+				{ part: 'price_cut', credited: 420, gst: 20, cost: 0, claims: 0, delivery: 0 },
+				{ part: 'undelivered', credited: 1050, gst: 50, cost: 0, claims: 300, delivery: 60 },
 			]),
 		);
 		expect(steps).toEqual({
@@ -264,12 +277,14 @@ describe('insightProfit', () => {
 			undelivered: 750,
 			gst: 180,
 			cost: 2600,
+			// ₹200 charged, 60 of it given back.
+			delivery: 140,
 			couriers: 150,
 			fees: 210,
 			packing: 40,
 			running: 1000,
-			// 10,500 − 5,250 − 420 − 750 − 180 − 2,600 − 150 − 210 − 40 − 1,000
-			profit: -100,
+			// 10,500 − 5,250 − 420 − 750 − 180 − 2,600 + 140 − 150 − 210 − 40 − 1,000
+			profit: 40,
 		});
 		expect(added(steps)).toBe(steps.profit);
 	});

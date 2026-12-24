@@ -331,11 +331,13 @@ const SAMPLE: InsightReads = {
 		bill: 3_800,
 		gst: 180,
 		cost: 2_000,
+		delivery: 90,
 		courier: 120,
+		courierFrom: 'parcels',
 		fees: 70,
 		packing: 40,
 		markup: 0,
-		left: 1_390,
+		left: 1_480,
 	},
 	'money/profit': {
 		...frame,
@@ -346,12 +348,13 @@ const SAMPLE: InsightReads = {
 		undelivered: 3_000,
 		gst: 22_000,
 		cost: 240_000,
+		delivery: 6_000,
 		couriers: 14_000,
 		fees: 8_000,
 		packing: 4_800,
 		running: 60_000,
-		// 460,000 less every step above it
-		profit: 97_200,
+		// 460,000 less every step above it, and the delivery paid for added
+		profit: 103_200,
 	},
 	'money/costs': {
 		...frame,
@@ -940,16 +943,16 @@ describe('Layer 1 · Everyday', () => {
 			460_000,
 		]);
 		const rows = table('E14').rows;
-		expect(rows).toHaveLength(11);
+		expect(rows).toHaveLength(12);
 		// Money given back for a lower price and for parcels that never arrived: steps of their own, after the returns.
 		expect(rows.slice(1, 4)).toEqual([
 			['ins_step_returns', -9_000],
 			['ins_step_price_cuts', -2_000],
 			['ins_step_undelivered', -3_000],
 		]);
-		expect(rows.at(-1)).toEqual(['ins_step_profit', 97_200]);
+		expect(rows.at(-1)).toEqual(['ins_step_profit', 103_200]);
 		// The steps add up to the profit.
-		expect(rows.slice(0, -1).reduce((sum, [, value]) => sum + Number(value), 0)).toBe(97_200);
+		expect(rows.slice(0, -1).reduce((sum, [, value]) => sum + Number(value), 0)).toBe(103_200);
 	});
 
 	it('E15 kinds, month by month: the months split by kind, in rupees, pieces or each kind’s share of its month', () => {
@@ -1177,6 +1180,12 @@ describe('Layer 2 · Deep dive', () => {
 	it('D25 per order, D26 margin by month and D27 costs', () => {
 		expect(params('D25', ctx({ local: { market: 'abroad' } }))).toEqual({ market: 'abroad' });
 		expect(table('D25').rows.length).toBeGreaterThan(0);
+		// It says so when the courier cost is not this market's own bills.
+		const unit = SAMPLE['money/unit-economics'];
+		expect(widget('D25').subtitle?.(ctx(), unit as never)).toBeNull();
+		expect(widget('D25').subtitle?.(ctx(), { ...unit, courierFrom: 'average' } as never)).toBe(
+			'ins_d25_courier_average',
+		);
 		expect(params('D26')).toEqual({ dim: 'kind', split: 'month', measure: 'marginPct', top: 8 });
 		expect(table('D26')).toEqual({
 			columns: [

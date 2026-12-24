@@ -220,6 +220,11 @@ export interface InsightsRepository {
 
 	events(): Promise<InsightEventFacts[]>;
 	expenses(range: InsightRange): Promise<InsightExpenseLine[]>;
+	/**
+	 * What couriers' posted bills charge, before GST, for the parcels of the slice's orders, and how many of those orders
+	 * the bills name. A bill kept as one sum names none.
+	 */
+	courierBilled(slice: InsightSlice): Promise<{ orders: number; amount: number }>;
 
 	settings(): Promise<InsightSettings>;
 	/** Refuses with `stale_revision` when someone saved first. */

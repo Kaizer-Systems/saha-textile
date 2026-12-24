@@ -876,7 +876,15 @@ export const InsightUnitEconomicsResponse = InsightFrame.extend({
 	bill: z.number(),
 	gst: z.number(),
 	cost: z.number(),
+	/** Delivery the customer paid for, before GST. */
+	delivery: z.number(),
 	courier: z.number(),
+	/**
+	 * Where `courier` comes from: the couriers' bills for this market's own `parcels`; one `average` over all orders,
+	 * when no bill names a parcel of this market; `none` in the books for these dates; or `hidden` from a person who
+	 * can't see Accounts. In the last two it is 0.
+	 */
+	courierFrom: z.enum(['parcels', 'average', 'none', 'hidden']),
 	fees: z.number(),
 	packing: z.number(),
 	markup: z.number(),
@@ -901,6 +909,8 @@ export const InsightProfitResponse = InsightFrame.extend({
 	undelivered: z.number(),
 	gst: z.number(),
 	cost: z.number(),
+	/** Delivery customers paid for, before GST, less what was given back: the one step that adds. */
+	delivery: z.number(),
 	couriers: z.number(),
 	fees: z.number(),
 	packing: z.number(),

@@ -230,10 +230,10 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		await refresh();
 		const credits = await rowsOf('credits', 'o1');
 		expect(credits.map((row) => [row._id, row.metrics])).toEqual([
-			[`2031-05-21:credits:${P}cn1:l1`, { credited: 5250, gst: 250, cost: 2600, claims: 0 }],
+			[`2031-05-21:credits:${P}cn1:l1`, { credited: 5250, gst: 250, cost: 2600, claims: 0, delivery: 0 }],
 		]);
 		expect(await repo.creditsByPart({ range: { from: '2031-05-01', to: '2031-05-31' }, filters: {} })).toEqual([
-			{ part: 'returned', credited: 5250, gst: 250, cost: 2600, claims: 0 },
+			{ part: 'returned', credited: 5250, gst: 250, cost: 2600, claims: 0, delivery: 0 },
 		]);
 
 		// Cancelled: the note nets off by leaving, on the refresh after the save that cancelled it.

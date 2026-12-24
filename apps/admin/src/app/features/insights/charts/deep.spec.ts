@@ -10,6 +10,7 @@ import {
 	calendar,
 	cohorts,
 	costs,
+	courierWords,
 	cover,
 	delivery,
 	demand,
@@ -1167,7 +1168,9 @@ describe('unitSteps (D25)', () => {
 		bill: 3000,
 		gst: 150,
 		cost: 1500,
+		delivery: 0,
 		courier: 100,
+		courierFrom: 'parcels',
 		fees: 60,
 		packing: 20,
 		markup: 0,
@@ -1184,6 +1187,19 @@ describe('unitSteps (D25)', () => {
 			{ name: 'ins_d25_packing', value: -20 },
 			{ name: 'ins_d25_left', value: 1170, total: true },
 		]);
+	});
+
+	it('adds the delivery paid for, and says where the courier cost comes from or that it is hidden', () => {
+		const paid = unitSteps(w, { ...india, delivery: 80, courierFrom: 'average', left: 1250 });
+		expect(paid.slice(3, 5)).toEqual([
+			{ name: 'ins_step_delivery', value: 80, note: 'ins_d25_delivery_note' },
+			{ name: 'ins_d25_courier', value: -100, note: 'ins_d25_courier_average' },
+		]);
+		const hidden = unitSteps(w, { ...india, courier: 0, courierFrom: 'hidden', left: 1270 });
+		expect(hidden.map((step) => step.name)).not.toContain('ins_d25_courier');
+		expect(hidden.at(-1)).toEqual({ name: 'ins_d25_left_hidden', value: 1270, total: true });
+		expect(courierWords(w, india)).toBeNull();
+		expect(courierWords(w, { ...india, courierFrom: 'none' })).toBe('ins_d25_courier_none');
 	});
 
 	it('adds the markup kept on a foreign order', () => {

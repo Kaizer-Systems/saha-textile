@@ -180,8 +180,31 @@ export class Gstr2bPage {
 		if (await this.decide(row, 'accept', giveBack)) this.backModal?.close();
 	}
 
-	/** Records what was done on the portal (IMS) for a line, with how much credit it takes back when that was stated. */
-	decide(row: Gstr2bRow, action: 'accept' | 'reject' | 'pending', giveBack?: GstTaxHeads): Promise<boolean> {
+	/** The bill a supplier's note is on, as its list shows it: the bill, `none` of ours, or nothing said yet. */
+	noteBill(tie: NonNullable<Gstr2bRow['tie']>): string {
+		return tie.how ? (tie.billId ?? 'none') : '';
+	}
+
+	/** The number of the bill a supplier's note was set against, when it is one the note can be on. */
+	noteBillNumber(tie: NonNullable<Gstr2bRow['tie']>): string | null {
+		return tie.choices.find(({ billId }) => billId === tie.billId)?.number ?? null;
+	}
+
+	/** Says which bill a supplier's note is on; the note then counts as accepted, as the portal takes it. */
+	sayNoteBill(row: Gstr2bRow, billId: string): Promise<boolean> {
+		return this.decide(row, 'accept', undefined, billId === 'none' ? null : billId);
+	}
+
+	/**
+	 * Records what was done on the portal (IMS) for a line, with how much credit it takes back when that was stated and
+	 * the bill a supplier's note is on when that was said.
+	 */
+	decide(
+		row: Gstr2bRow,
+		action: 'accept' | 'reject' | 'pending',
+		giveBack?: GstTaxHeads,
+		onBill?: string | null,
+	): Promise<boolean> {
 		return this.run(
 			() =>
 				firstValueFrom(
@@ -191,6 +214,7 @@ export class Gstr2bPage {
 						key: row.key,
 						action,
 						...(giveBack ? { giveBack } : {}),
+						...(onBill !== undefined ? { onBill } : {}),
 						version: this.view.data()?.version ?? 0,
 					}),
 				),

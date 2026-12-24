@@ -8,10 +8,11 @@ import { reversalGrounds } from './gstr3b-rules';
 /**
  * The credit list of a GSTR-3B approved before returns kept one (release step 0103): worked out again from the bills as
  * they stood when it was approved, with the rules of that day, and compared with the figures the return holds. Pure;
- * amounts are paise. Those rules differ from today's in two places, so that the list says what was really filed:
+ * amounts are paise. Those rules differ from today's in three places, so that the list says what was really filed:
  *
  * - a bill booked after its month's return was claimed whole in the return of the month its claim voucher is dated;
- * - rule 37 took back, and gave again on payment, the credit of every unpaid bill, claimed or not.
+ * - rule 37 took back, and gave again on payment, the credit of every unpaid bill, claimed or not;
+ * - a supplier's note tied to no bill counted as accepted, and was not asked about.
  */
 
 const add = (a: TaxHeads, b: TaxHeads, sign: 1 | -1 = 1): TaxHeads => eachHead((head) => a[head] + sign * b[head]);
@@ -107,6 +108,7 @@ export function creditOfApprovedReturn(
 			imports: input.imports.filter((one) => one.month <= month),
 			month,
 			returns: [...earlier, ...done],
+			tieNotes: false,
 		}).credit;
 		const credit = found.filter((one) => one.why === 'note' || !lateIds.has(one.billId ?? ''));
 		for (const claim of late) {

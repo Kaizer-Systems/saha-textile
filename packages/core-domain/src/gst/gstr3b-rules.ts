@@ -224,6 +224,8 @@ export interface Gstr3bInput {
 	itc2b: TaxHeads;
 	/** How many lines are accepted on the portal but not yet entered in our books. */
 	acceptedNotInBooks: number;
+	/** How many suppliers' notes are tied to no bill of ours and wait for a person to say which bill each is on. */
+	notesAsked?: number;
 	/** Credit taken back in the books this month: goods lost, stolen or written off (s.17(5)(h), 4B(1)). */
 	reversedInBooks: TaxHeads;
 	/**
@@ -445,6 +447,8 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	if (!input.twoBImported) problems.push({ table: '4A', problem: 'gstr2b_missing', document: input.month });
 	if (input.acceptedNotInBooks > 0)
 		problems.push({ table: '4A', problem: 'accepted_not_in_books', document: String(input.acceptedNotInBooks) });
+	if (input.notesAsked)
+		problems.push({ table: '4A', problem: 'supplier_note_without_bill', document: String(input.notesAsked) });
 	if (HEADS.some((head) => adjusted4A[head] > 0))
 		problems.push({ table: '4A', problem: 'credit_over_2b', document: '' });
 	for (const a of input.adjustments) {

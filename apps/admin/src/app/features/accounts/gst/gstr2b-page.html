@@ -110,6 +110,30 @@
 						</small>
 						@if (pair.ourNote) {
 						<small class="d-block">{{ 'gstr2b_pair_ours' | transloco: { number: pair.ourNote } }}</small>
+						} } @if (row.tie; as tie) { @if (v.locked || !canEdit()) { @if (noteBillNumber(tie); as bill) {
+						<small class="d-block">{{ 'gstr2b_note_on' | transloco: { bill } }}</small>
+						} } @else {
+						<select
+							class="form-select form-select-sm w-auto"
+							[attr.aria-label]="'gstr2b_note_bill' | transloco"
+							[disabled]="busy()"
+							[ngModel]="noteBill(tie)"
+							(ngModelChange)="sayNoteBill(row, $event)"
+						>
+							<option
+								value=""
+								disabled
+							>
+								{{ 'gstr2b_note_bill' | transloco }}
+							</option>
+							@for (one of tie.choices; track one.billId) {
+							<option [value]="one.billId">
+								{{ one.number }} · {{ day(one.date) }}{{ one.gone ? ' · ' + ('gstr2b_note_voided' |
+								transloco) : '' }}
+							</option>
+							}
+							<option value="none">{{ 'gstr2b_note_none' | transloco }}</option>
+						</select>
 						} }
 					</td>
 					<td class="text-nowrap">{{ side(row.books) }}</td>
@@ -156,6 +180,10 @@
 						</small>
 						} @else {
 						<small class="text-danger d-block">{{ 'gstr2b_pair_unclaimed' | transloco }}</small>
+						} } @if (row.tie; as tie) { @if (tie.asks) {
+						<small class="text-danger d-block text-wrap">{{ 'gstr2b_note_ask' | transloco }}</small>
+						} @else if (tie.how === 'only') {
+						<small class="text-muted d-block text-wrap">{{ 'gstr2b_note_only' | transloco }}</small>
 						} } @if (row.mostBack && row.action === 'accept') {
 						<small class="d-block">
 							{{ 'gstr2b_gives_back' | transloco: { amount: credit(row.giveBack ?? row.mostBack) } }} @if

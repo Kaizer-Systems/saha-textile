@@ -245,6 +245,47 @@ describe('the GSTR-2B page (G5)', () => {
 		expect(harness.page.busy()).toBe(false);
 	});
 
+	it('asks which bill a supplier’s note is on, and records the answer with the note as accepted', async () => {
+		const choices = [
+			{ billId: 'pe_1', number: 'RM/9', date: '2026-09-02', gone: true },
+			{ billId: 'pe_2', number: 'RM/10', date: '2026-09-04', gone: false },
+		];
+		const tie = { billId: null, how: null, asks: true, choices };
+		const note = (over: Record<string, unknown>) =>
+			line('k5', { result: 'note', kind: 'credit', number: 'CN/7', action: 'pending', tie, ...over });
+		const decide2b = vi.fn(() => of(view()));
+		const shown = async (row: unknown, locked = false) => {
+			const harness = mount({ twoB: vi.fn(() => of(view({ rows: [row], locked }))), decide2b });
+			await onOctober(harness);
+			return harness;
+		};
+		const asked = await shown(note({}));
+		const [bills] = all(asked.fixture, 'tbody select') as HTMLSelectElement[];
+		expect([...(bills?.options ?? [])].map((one) => one.value)).toEqual(['', 'pe_1', 'pe_2', 'none']);
+		expect(bills?.textContent).toContain('gstr2b_note_voided');
+		expect(asked.fixture.nativeElement.textContent).toContain('gstr2b_note_ask');
+		for (const [picked, onBill] of [
+			['pe_1', 'pe_1'],
+			['none', null],
+		] as const) {
+			(bills as HTMLSelectElement).value = picked;
+			bills?.dispatchEvent(new Event('change'));
+			await settle(asked.fixture);
+			expect(decide2b).toHaveBeenLastCalledWith(
+				expect.objectContaining({ key: 'k5', action: 'accept', onBill, version: 3 }),
+			);
+		}
+		// Set by itself against the voided entry: shown, and open to change until the month is filed.
+		const only = { ...tie, billId: 'pe_1', how: 'only', asks: false };
+		const set = await shown(note({ action: 'accept', tie: only }));
+		expect((all(set.fixture, 'tbody select')[0] as HTMLSelectElement).value).toBe('pe_1');
+		expect(set.fixture.nativeElement.textContent).toContain('gstr2b_note_only');
+		const filed = await shown(note({ action: 'accept', tie: only }), true);
+		expect(all(filed.fixture, 'tbody select')).toHaveLength(0);
+		expect(filed.fixture.nativeElement.textContent).toContain('gstr2b_note_on');
+		expect(set.page.noteBill({ ...tie, how: 'said', asks: false })).toBe('none');
+	});
+
 	it('sends version 0 when no month has been read', async () => {
 		const decide2b = vi.fn(() => of(view()));
 		const harness = mount({ twoB: vi.fn(() => of(view())), decide2b }, { registrations: [] });

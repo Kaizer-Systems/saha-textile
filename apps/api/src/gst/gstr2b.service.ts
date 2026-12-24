@@ -358,6 +358,7 @@ export class Gstr2bService {
 			notRead: parsed.notRead,
 			decisions: kept(existing?.decisions),
 			giveBacks: kept(existing?.giveBacks),
+			noteBills: kept(existing?.noteBills),
 			importedBy: principal?.userId ?? null,
 			importedByName: await this.nameOf(principal),
 			importedAt: now.toISOString(),
@@ -371,7 +372,9 @@ export class Gstr2bService {
 	 * What was done on the portal (IMS) for a line: one of the month's 2B, or one an earlier 2B left undecided. With
 	 * accept, a line that takes credit back may say how much (audit C-15), from the return period the portal allows it
 	 * (RS-GST-RETURNS `ims_give_back`) and never more than the line itself takes. A supplier's credit note stays pending
-	 * only for as many of the GSTIN's own return periods as the portal keeps it (`ims_pending_periods`).
+	 * only for as many of the GSTIN's own return periods as the portal keeps it (`ims_pending_periods`). A note our books
+	 * tie to no bill is accepted only with the bill it is on, or that it is on none of ours: the credit of a bill whose
+	 * entry was voided goes back with the void already.
 	 */
 	async decide(write: Gstr2bDecision): Promise<Gstr2bView> {
 		const registration = await this.registration(write.gstRegistrationId);
@@ -387,6 +390,13 @@ export class Gstr2bService {
 			if (!mayStayPending(matched.pendingSince.get(write.key) ?? null, write.month, rules, apart))
 				throw refuse('gstr2b_note_pending_over');
 		}
+		const noteBills = { ...doc.noteBills };
+		if (write.onBill !== undefined) {
+			if (!row.tie || (write.onBill && !row.tie.choices.some(({ billId }) => billId === write.onBill)))
+				throw refuse('gstr2b_note_bill_unknown');
+			noteBills[write.key] = write.onBill;
+		} else if (write.action === 'accept' && row.tie?.how === null && row.tie.choices.length)
+			throw refuse('gstr2b_note_which_bill');
 		const giveBacks = { ...doc.giveBacks };
 		delete giveBacks[write.key];
 		const stated = write.giveBack;
@@ -398,7 +408,7 @@ export class Gstr2bService {
 			giveBacks[write.key] = stated;
 		}
 		await this.save(
-			{ ...doc, decisions: { ...doc.decisions, [write.key]: write.action }, giveBacks },
+			{ ...doc, decisions: { ...doc.decisions, [write.key]: write.action }, giveBacks, noteBills },
 			write.version,
 		);
 		return this.view({ gstRegistrationId: registration.id, month: write.month, chip: 'all' });

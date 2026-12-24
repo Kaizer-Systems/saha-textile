@@ -214,6 +214,20 @@ rules (`RS-GST-RETURNS`), read by the return's own period:
 
 Whatever is recorded for a note stays.
 
+**A note our books tie to no bill** (`supplier-note-ties.ts`). A supplier's credit note and the void of the entry it
+cancels are one event, so the credit claimed on the bill goes back once:
+
+- A credit note is set against a claimed bill whose entry was voided, or entered again with less tax, when its amount is
+  the credit the books dropped and no bill still posted is of that amount, or when it can be on nothing else (a part of a
+  bill included). The void then gives back only what the note does not. A note that comes after the void takes back
+  nothing more.
+- Any other note waits: the page asks **Which bill is this note on?**, with the supplier's bills it can be on and **None
+  of these bills**. Until someone answers, or rejects it or keeps it pending on the portal, it changes no credit, it is
+  carried to the next month, and the GSTR-3B can't be approved (`supplier_note_without_bill`).
+- The answer is kept with the month's 2B (`noteBills`), and the approved return keeps the bill on the note's line of its
+  credit list. A bill voided later gives back what the note left on it.
+- A note on several bills is answered **None of these bills**, with how much it takes back: nothing for a voided entry.
+
 ### What books input tax
 
 One list feeds the 2B match, 4(A)(5), GSTR-9's table 6 and the lost-credit list (`InputTaxDocuments`):
@@ -251,7 +265,8 @@ filed returns (`CreditReturns`), never from what is posted.
 | `unpaid`  | Took back the credit on the unpaid part of a bill (rule 37)                                           | 4(B)(2)          |
 | `paid`    | Claimed it again once the bill was paid                                                               | 4(A)(5), 4(D)(1) |
 
-- **A bill cancelled after it was claimed** gives its credit back once, in the next return worked out. The cancel (and
+- **A bill cancelled after it was claimed** gives its credit back once, in the next return worked out, less what a
+  supplier's credit note on it took back. The cancel (and
   a purchase entry's void) says so before it is done: the return that claimed the bill and the tax
   (`GET /admin/accounts/gst/bill-credit/:kind/:id`). It is told, not refused.
 - **A bill entered again under the same supplier, number and year** is the same document: only the difference moves.
@@ -496,8 +511,6 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 
 - Table 5.1's interest is a suggestion on the whole of rule 37's reversals; how much of the credit was used (rule
   88B) is not worked out. A late claim found in the lost-credit list is not reversed in a GSTR-3B by itself.
-- A supplier's credit note that none of our notes to the supplier and no expense bill names is not tied to a bill; check
-  it by hand.
 - Credit taken back in 4(B) for unpaid bills or by a typed line, and its claim again, is in the return and not posted in
   the books: the input ledgers hold it until the ledgers it goes to are decided. Goods lost, written off or given away
   are posted with their own documents.

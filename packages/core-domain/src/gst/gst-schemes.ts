@@ -167,6 +167,8 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			itc2b: addHeads(sum.itc2b, m.itc2b),
 			changed: addHeads(sum.changed, m.changed ?? zero()),
 			acceptedNotInBooks: sum.acceptedNotInBooks + m.acceptedNotInBooks,
+			// A note nobody answered for is carried to the next month, so the last month's count is the quarter's.
+			notesAsked: m.notesAsked ?? 0,
 			reversedInBooks: addHeads(sum.reversedInBooks, m.reversedInBooks),
 			blockedReverseCharge: addHeads(sum.blockedReverseCharge, m.blockedReverseCharge ?? zero()),
 			rule37: addHeads(sum.rule37, m.rule37),

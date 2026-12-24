@@ -145,6 +145,7 @@ const KEY = {
 	note: `${RANG}|credit|${normalizeBillNumber('CN-9')}`,
 };
 
+const NADIA_NOTE = `${NADIA}|credit|${normalizeBillNumber('NW/5')}`;
 /** October's 2B: Nadia's NW/4 was in it; a note and a later month's file never hide a bill. */
 const october: Gstr2bImport = {
 	id: 'g2b_oct',
@@ -189,7 +190,9 @@ const october: Gstr2bImport = {
 		},
 	],
 	notRead: [],
-	decisions: {},
+	// Its note was accepted and is on none of our bills: answered, so no later month asks about it.
+	decisions: { [NADIA_NOTE]: 'accept' },
+	noteBills: { [NADIA_NOTE]: null },
 	importedBy: null,
 	importedByName: '',
 	importedAt: '2026-11-15T06:00:00.000Z',
@@ -482,11 +485,11 @@ describe('the month’s 2B against our bills (G5)', () => {
 			[KEY.rang, 'matched', 'accept'],
 			[KEY.bose, 'different', 'pending'],
 			[KEY.bose80, 'only_2b', 'pending'],
-			[KEY.note, 'note', 'accept'],
+			[KEY.note, 'note', 'pending'],
 			['books|pe_books', 'only_books', 'held'],
 		]);
-		// The matched bill's credit less the supplier's credit note.
-		expect(view.claim).toEqual({ igst: 400, cgst: 0, sgst: 0 });
+		// The matched bill's credit; the supplier's note is on no bill our books name, so it waits for an answer.
+		expect(view.claim).toEqual({ igst: 500, cgst: 0, sgst: 0 });
 		const different = await service.view(query({ chip: 'different' }));
 		expect(different.rows.map((r) => r.key)).toEqual([KEY.bose]);
 		expect(different.counts.all).toBe(5);
@@ -684,7 +687,7 @@ describe('a supplier’s credit note on a bill whose credit was never claimed (a
 				itcAvailable: false,
 			},
 		],
-		decisions: { [NADIA_BILL]: 'reject' as const },
+		decisions: { ...october.decisions, [NADIA_BILL]: 'reject' as const },
 	};
 	const returns = {
 		// A debit note on a bill outside the months read: never looked at.
@@ -717,9 +720,9 @@ describe('a supplier’s credit note on a bill whose credit was never claimed (a
 		const action = (number: string) => view.rows.find((r) => r.number === number)?.action;
 		// NCN-1 settled our debit note on the rejected NW/4; CN-9 is on RM/7, whose credit 2B never made available.
 		expect([action('NCN-1'), action('CN-9')]).toEqual(['reject', 'reject']);
-		// NCN-2 is tied to no bill: it starts accepted, as IMS deems it.
-		expect(action('NCN-2')).toBe('accept');
-		expect(view.claim).toEqual({ igst: -300, cgst: 0, sgst: 0 });
+		// NCN-2 is tied to no bill: it waits until someone says which one it is on.
+		expect(action('NCN-2')).toBe('pending');
+		expect(view.claim).toEqual({ igst: 0, cgst: 0, sgst: 0 });
 		// What someone recorded for a note stays.
 		const decided = await service.decide({
 			gstRegistrationId: 'reg_wb',
@@ -738,7 +741,39 @@ describe('a supplier’s credit note on a bill whose credit was never claimed (a
 		expect(view.rows.filter((r) => r.result === 'note').map((r) => [r.number, r.action])).toEqual([
 			['CN-9', 'reject'],
 			['NCN-1', 'accept'],
-			['NCN-2', 'accept'],
+			['NCN-2', 'pending'],
 		]);
+	});
+
+	it('accepts a note on no bill our books name only with its bill, and keeps the answer when the file comes again', async () => {
+		const { service, imports } = build();
+		const month = { gstRegistrationId: 'reg_wb', month: '2026-11' };
+		const first = await service.import({ gstRegistrationId: 'reg_wb', file: file() }, person('adm_acc'), now);
+		const key = `${NADIA}|credit|${normalizeBillNumber('NCN-2')}`;
+		const answer = (over: Record<string, unknown>, version: number) =>
+			service.decide({ ...month, key, action: 'accept', version, ...over } as never);
+		const row = (view: { rows: { number: string }[] }, number = 'NCN-2') =>
+			view.rows.find((one) => one.number === number);
+		// Nadia's NW/4 of ₹5 of tax was claimed in October; NW/5 bears CGST and SGST, not this note's IGST.
+		expect(row(first)).toMatchObject({
+			tie: { billId: null, how: null, asks: true, choices: [{ billId: 'pe_seen', number: 'NW/4', gone: false }] },
+		});
+		await expect(answer({}, first.version)).rejects.toMatchObject(refusal('gstr2b_note_which_bill'));
+		await expect(answer({ onBill: 'pe_match' }, first.version)).rejects.toMatchObject(
+			refusal('gstr2b_note_bill_unknown'),
+		);
+		const matched = { ...month, key: KEY.rang, action: 'accept', version: first.version, onBill: null };
+		await expect(service.decide(matched as never)).rejects.toMatchObject(refusal('gstr2b_line_unknown'));
+		const said = await answer({ onBill: 'pe_seen' }, first.version);
+		expect(row(said)).toMatchObject({ action: 'accept', tie: { billId: 'pe_seen', how: 'said', asks: false } });
+		expect(said.claim).toEqual({ igst: -300, cgst: 0, sgst: 0 });
+		expect(imports.save).toHaveBeenLastCalledWith(
+			expect.objectContaining({ noteBills: { [key]: 'pe_seen' } }),
+			first.version,
+		);
+		const again = await service.import({ gstRegistrationId: 'reg_wb', file: file() }, person('adm_acc'), now);
+		expect(row(again)).toMatchObject({ action: 'accept', tie: { billId: 'pe_seen', how: 'said' } });
+		const none = await answer({ onBill: null }, again.version);
+		expect(row(none)).toMatchObject({ action: 'accept', tie: { billId: null, how: 'said', asks: false } });
 	});
 });

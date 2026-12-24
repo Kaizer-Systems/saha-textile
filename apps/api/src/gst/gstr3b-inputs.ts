@@ -135,6 +135,7 @@ export class Gstr3bInputs {
 			// Audit C-16 (NB-17), 4(D)(2): credit the month's 2B marks as not available.
 			restricted: restrictedIn2b(rows),
 			acceptedNotInBooks: rows.filter((r) => r.result === 'only_2b' && r.action === 'accept').length,
+			notesAsked: rows.filter((r) => r.tie?.asks).length,
 			reversedInBooks: books.reversed,
 			changed: totals.changed,
 			rule37: totals.unpaid,

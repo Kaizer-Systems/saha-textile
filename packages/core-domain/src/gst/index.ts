@@ -9,6 +9,7 @@ export {
 	type Rule37Bill,
 	type Rule37Reversal,
 } from './credit-moves';
+export type { NoteBill, NoteTie } from './supplier-note-ties';
 export * from './supplier-bills';
 export * from './provider-bills';
 export * from './input-tax-sources';

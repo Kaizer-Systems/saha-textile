@@ -575,6 +575,8 @@ export const Gstr2bImport = z.object({
 	 * back, by line key, as stated on the portal; a line with none here takes back its whole tax.
 	 */
 	giveBacks: z.record(z.string(), GstTaxHeads).optional(),
+	/** The bill of ours a person said a supplier's note is on, by line key; null for none of ours. */
+	noteBills: z.record(z.string(), Id.nullable()).optional(),
 	importedBy: Id.nullable(),
 	importedByName: z.string(),
 	importedAt: IsoDateTime,
@@ -632,6 +634,27 @@ export const Gstr2bRow = z.object({
 			claimed: GstTaxHeads.nullable(),
 		})
 		.nullish(),
+	/**
+	 * A supplier's note nothing in our books ties to a bill: the bill it is on as a person said (`said`; null: none of
+	 * ours) or as the only one it fits (`only`: its entry was voided), and the bills it can be on. `asks`: nobody has
+	 * answered yet, and the month's GSTR-3B waits for it.
+	 */
+	tie: z
+		.object({
+			billId: Id.nullable(),
+			how: z.enum(['said', 'only']).nullable(),
+			asks: z.boolean(),
+			choices: z.array(
+				z.object({
+					billId: Id,
+					number: z.string(),
+					date: z.string(),
+					/** Its entry was voided or cancelled after a return claimed it. */
+					gone: z.boolean(),
+				}),
+			),
+		})
+		.nullish(),
 });
 export type Gstr2bRow = z.infer<typeof Gstr2bRow>;
 
@@ -668,6 +691,8 @@ export const Gstr2bDecision = z.object({
 			sgst: z.number().int().nonnegative(),
 		})
 		.optional(),
+	/** For a supplier's note our books tie to no bill: the bill it is on, one of the row's `choices`; null for none. */
+	onBill: Id.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type Gstr2bDecision = z.infer<typeof Gstr2bDecision>;

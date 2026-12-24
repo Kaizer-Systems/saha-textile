@@ -147,6 +147,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			selfInvoices: [{ taxable: 10_000, igst: 0, cgst: 900, sgst: 900 }],
 			itc2b: heads(1_000, 200, 200),
 			acceptedNotInBooks: 1,
+			notesAsked: 2,
 			reversedInBooks: heads(0, 10, 10),
 			rule37: heads(5),
 			reclaimed: heads(2),
@@ -156,6 +157,8 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 		});
 		const november = month({ itc2b: heads(500, 100, 100), twoBImported: false });
 		const december = month({
+			// One of October's two notes was answered since; the other is carried here.
+			notesAsked: 1,
 			selfInvoices: [{ taxable: 5_000, igst: 900, cgst: 0, sgst: 0 }],
 			isdCredit: heads(0, 10, 10),
 			blockedReverseCharge: heads(90),
@@ -169,6 +172,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			twoBImported: false,
 			itc2b: heads(1_500, 300, 300),
 			acceptedNotInBooks: 1,
+			notesAsked: 1,
 			reversedInBooks: heads(0, 10, 10),
 			rule37: heads(5),
 			reclaimed: heads(2),

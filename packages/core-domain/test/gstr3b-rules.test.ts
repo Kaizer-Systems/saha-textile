@@ -285,9 +285,10 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 	};
 
 	it('stops approval without a 2B for the month, or with lines accepted on the portal but not in our books', () => {
-		expect(gstr3b({ ...bare, twoBImported: false, acceptedNotInBooks: 3 }).problems).toEqual([
+		expect(gstr3b({ ...bare, twoBImported: false, acceptedNotInBooks: 3, notesAsked: 2 }).problems).toEqual([
 			{ table: '4A', problem: 'gstr2b_missing', document: '2026-11' },
 			{ table: '4A', problem: 'accepted_not_in_books', document: '3' },
+			{ table: '4A', problem: 'supplier_note_without_bill', document: '2' },
 		]);
 	});
 

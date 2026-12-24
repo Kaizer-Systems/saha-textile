@@ -333,6 +333,7 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			// The matched bill; the one accepted before it is entered and the one nobody decided claim nothing.
 			itc2b: { igst: 500, cgst: 0, sgst: 0 },
 			acceptedNotInBooks: 1,
+			notesAsked: 0,
 			restricted: { igst: 0, cgst: 0, sgst: 0 },
 			reversedInBooks: { igst: 300, cgst: 0, sgst: 50 },
 			// No bill claimed earlier was cancelled or changed.
@@ -623,6 +624,26 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			changed: { igst: 18_000, cgst: 0, sgst: 0 },
 			credit: [{ why: 'changed', billId: 'pe_gone', tax: { igst: -18_000, cgst: 0, sgst: 0 } }],
 		});
+	});
+
+	it('gives a bill’s credit back once when its supplier credits it and our entry is voided', async () => {
+		const returns = [claimedIn('2026-09', entry('pe_gone', { billNumber: 'RM/9', billDate: '2026-09-02' }))];
+		const note = (igst: number) =>
+			line2b('CN/9', { key: `${RANG}|credit|CN9`, kind: 'credit', date: '2026-10-03', igst });
+		const october = (lines: unknown[], entries: unknown[] = []) =>
+			wide({ entries, returns, imports: [import2b('2026-10', lines)] }).inputs.collect('reg_wb', '2026-10');
+		const back = ({ itc2b, changed }: { itc2b: { igst: number }; changed?: { igst: number } }) => [
+			itc2b.igst,
+			changed?.igst,
+		];
+		const whole = await october([note(18_000)]);
+		expect([back(whole), whole.notesAsked]).toEqual([[-18_000, 0], 0]);
+		expect(whole.credit).toMatchObject([{ why: 'note', number: 'CN/9', billId: 'pe_gone' }]);
+		expect(back(await october([note(5_000)]))).toEqual([-5_000, 13_000]);
+		// Its supplier has another bill in our books: a part of a bill can be on either, so the return waits.
+		const other = entry('pe_other', { billNumber: 'RM/10', billDate: '2026-09-04' });
+		const asked = await october([note(5_000)], [other]);
+		expect([back(asked), asked.notesAsked]).toEqual([[0, 18_000], 1]);
 	});
 
 	it('lists a bill booked late until a 2B gives its credit, and claims it then (R2-07)', async () => {

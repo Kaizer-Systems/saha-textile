@@ -112,7 +112,8 @@ export function settleDocument(input: {
 
 /**
  * What the approved returns' lists leave standing on one bill, all heads together, and the return that first claimed it:
- * what cancelling the bill gives back in the next return. Null when nothing stands.
+ * what cancelling the bill gives back in the next return, less what a supplier's note set against it took back already.
+ * Null when nothing stands.
  */
 export function claimedOnBill(
 	returns: readonly { months: readonly string[]; credit: readonly GstReturnCredit[] }[],
@@ -120,7 +121,7 @@ export function claimedOnBill(
 ): { month: string; tax: number } | null {
 	const rows = returns.flatMap(({ months, credit }) =>
 		credit
-			.filter((one) => one.billId === billId && one.why !== 'note')
+			.filter((one) => one.billId === billId)
 			.map((one) => ({ month: [...months].sort().at(-1) as string, tax: one.tax, why: one.why })),
 	);
 	const tax = rows.reduce((sum, row) => sum + row.tax.igst + row.tax.cgst + row.tax.sgst, 0);

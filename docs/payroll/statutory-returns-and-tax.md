@@ -277,7 +277,7 @@ The returns list then shows, per monthly return, what its challans paid so far (
 
 ### Undoing a payment
 
-A payment recorded wrongly is undone on **Statutory returns**: **Undo** beside "Paid: <reference>", with a reason (`POST /admin/payroll/statutory/:kind/:period/paid/undo` with `{ reference, stateCode, reason }`, `payroll.post`). The payment's entry is turned round; the payment leaves the payments that count and is kept with its mark; and the filing the payment itself made by being recorded goes back with it, while a return marked filed by hand stays filed. The same challan can then be recorded again: its entry posts under the next key (`statutoryPayment:<key>:1`). It is refused while a bank line is matched to the payment (`undo_bank_matched`).
+A payment recorded wrongly is undone on **Statutory returns**: **Undo** beside `Paid: <reference>`, with a reason (`POST /admin/payroll/statutory/:kind/:period/paid/undo` with `{ reference, stateCode, reason }`, `payroll.post`). The payment's entry is turned round; the payment leaves the payments that count and is kept with its mark; and the filing the payment itself made by being recorded goes back with it, while a return marked filed by hand stays filed. The same challan can then be recorded again: its entry posts under the next key (`statutoryPayment:<key>:1`). It is refused while a bank line is matched to the payment (`undo_bank_matched`).
 
 ### Employees' contributions paid late
 

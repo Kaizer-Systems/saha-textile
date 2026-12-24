@@ -60,10 +60,13 @@ describe('overview and series', () => {
 			grouped: vi.fn(async (slice: { range: { from: string } }, dim: string | null) =>
 				dim === 'day'
 					? [
-							day('2026-11-02', { sales: 1000, orders: 2, pieces: 3, newCustomers: 1 }),
-							day('2026-11-03', { sales: 500, orders: 1 }),
+							day('2026-11-02', { sales: 1000, orders: 2, pieces: 3, newCustomers: 1, customers: 2 }),
+							day('2026-11-03', { sales: 500, orders: 1, customers: 1 }),
 						]
-					: [day(null, { sales: 800, orders: 2 })],
+					: slice.range.from.startsWith('2026')
+						? // One of the first day's two customers bought again on the second: two customers, not three.
+							[day(null, { sales: 1500, orders: 3, pieces: 3, newCustomers: 1, customers: 2 })]
+						: [day(null, { sales: 800, orders: 2, customers: 2 })],
 			),
 			returnsByDay: vi.fn(async (slice: { range: { from: string } }) =>
 				slice.range.from === '2026-11-01'
@@ -73,8 +76,9 @@ describe('overview and series', () => {
 		});
 		const { sales } = service(repo);
 		const out = await sales.overview(OWNER, q());
-		expect(out.totals).toMatchObject({ sales: 1500, orders: 3, returns: 100, margin: 0 });
-		expect(out.compareTotals).toMatchObject({ sales: 800, returns: 50 });
+		expect(out.totals).toMatchObject({ sales: 1500, orders: 3, customers: 2, newCustomers: 1, returns: 100 });
+		expect(out.totals.margin).toBe(0);
+		expect(out.compareTotals).toMatchObject({ sales: 800, customers: 2, returns: 50 });
 		expect(out.granularity).toBe('day');
 		expect(out.spark.find((point) => point.start === '2026-11-03')).toMatchObject({ sales: 500, returns: 100 });
 		expect(out.spark.find((point) => point.start === '2026-11-10')).toMatchObject({ sales: 0, returns: 0 });
@@ -130,6 +134,46 @@ describe('overview and series', () => {
 		);
 		expect(plain.comparePoints).toEqual([]);
 		expect(plain.granularity).toBe('month');
+	});
+
+	it('counts a customer once in each week, however many days they bought on', async () => {
+		const repo = fakeRepo({
+			// Both days of the week of 7 September hold the same customer: the days add up to three.
+			grouped: vi.fn(async () => [
+				day('2026-09-08', { sales: 10, orders: 1, customers: 1 }),
+				day('2026-09-10', { sales: 20, orders: 2, customers: 2 }),
+			]),
+			customerOrders: vi.fn(async (slice: { range: { from: string } }) =>
+				slice.range.from.startsWith('2026')
+					? [
+							{
+								customerId: 'c1',
+								orders: [
+									{ day: '2026-09-08', sales: 10 },
+									{ day: '2026-09-10', sales: 15 },
+								],
+							},
+							{ customerId: 'c2', orders: [{ day: '2026-09-10', sales: 5 }] },
+						]
+					: [{ customerId: 'c1', orders: [{ day: '2025-09-02', sales: 5 }] }],
+			),
+		});
+		const out = await service(repo).sales.series(
+			OWNER,
+			q({ preset: 'custom', from: '2026-09-02', to: '2026-11-28', measure: 'customers', granularity: 'week' }),
+		);
+		expect(out.points.slice(0, 3)).toEqual([
+			{ start: '2026-09-02', value: 0 },
+			{ start: '2026-09-07', value: 2 },
+			{ start: '2026-09-14', value: 0 },
+		]);
+		// Last year's days sit on this year's dates; one before the first full week stays in the first bucket.
+		expect(out.comparePoints[0]).toEqual({ start: '2026-09-02', value: 1 });
+		const alone = await service(repo).sales.series(
+			OWNER,
+			q({ preset: 'last_30_days', compare: 'none', measure: 'customers' }),
+		);
+		expect(alone.comparePoints).toEqual([]);
 	});
 
 	it('refuses a cost figure without stock.cost', async () => {

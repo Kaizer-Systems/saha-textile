@@ -107,6 +107,28 @@ function clampedBuckets(map: Map<string, InsightSums>, range: InsightRange): Map
 }
 
 /**
+ * Different customers in each bucket. A customer who bought on two days of a week is one customer of that week, so this
+ * count can't be added up from the days.
+ */
+export function customersPerBucket(
+	customers: ReadonlyArray<{ orders: ReadonlyArray<{ day: string }> }>,
+	granularity: InsightGranularity,
+	range: InsightRange,
+	shift = 0,
+): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const customer of customers) {
+		const starts = new Set<string>();
+		for (const { day } of customer.orders) {
+			const start = bucketStart(addDays(day, shift), granularity);
+			starts.add(start < range.from ? range.from : start);
+		}
+		for (const start of starts) out.set(start, (out.get(start) ?? 0) + 1);
+	}
+	return out;
+}
+
+/**
  * A breakdown's groups ranked by their own figure (all splits together) and cut to the top, each group's splits
  * beside it. Time groups keep every group, in time order; hours and weekdays are numbers, so "2" comes before "10".
  */
@@ -216,13 +238,14 @@ export class InsightsSalesService {
 		const slice = this.ctx.slice(range, query);
 		const cost = viewer.permissions.has('stock.cost');
 		const granularity = granularityFor(range);
-		const [days, returns, compareSums, compareReturns] = await Promise.all([
+		// The totals are asked for whole: a customer who bought on two days is one customer, not one of each day.
+		const [sums, days, returns, compareSums, compareReturns] = await Promise.all([
+			this.total(slice),
 			this.repo.grouped(slice, 'day', null),
 			this.repo.returnsByDay(slice),
 			compareRange ? this.total({ ...slice, range: compareRange }) : null,
 			compareRange ? this.repo.returnsByDay({ ...slice, range: compareRange }) : [],
 		]);
-		const sums = days.reduce((total, row) => addSums(total, row.sums), emptySums());
 		const buckets = clampedBuckets(bucketSums(days, granularity), range);
 		const returnBuckets = new Map<string, number>();
 		for (const row of returns) {
@@ -283,22 +306,27 @@ export class InsightsSalesService {
 		const shift = compareRange ? daysFrom(compareRange.from, range.from) : 0;
 		const compare = clampedBuckets(bucketSums(compareDays, granularity, shift), range);
 		const starts = bucketStarts(range, granularity);
+		const people = query.measure === 'customers';
+		const [buyers, compareBuyers] = await Promise.all([
+			people ? this.repo.customerOrders(slice) : [],
+			people && compareRange ? this.repo.customerOrders({ ...slice, range: compareRange }) : [],
+		]);
+		const buyersIn = customersPerBucket(buyers, granularity, range);
+		const compareBuyersIn = customersPerBucket(compareBuyers, granularity, range, shift);
+		const point = (start: string, sums: Map<string, InsightSums>, counted: Map<string, number>) => ({
+			start,
+			value: people
+				? (counted.get(start) ?? 0)
+				: tidy(measureValue(query.measure, sums.get(start) ?? emptySums())),
+		});
 		return {
 			range,
 			compareRange,
 			refreshedAt,
 			measure: query.measure,
 			granularity,
-			points: starts.map((start) => ({
-				start,
-				value: tidy(measureValue(query.measure, current.get(start) ?? emptySums())),
-			})),
-			comparePoints: compareRange
-				? starts.map((start) => ({
-						start,
-						value: tidy(measureValue(query.measure, compare.get(start) ?? emptySums())),
-					}))
-				: [],
+			points: starts.map((start) => point(start, current, buyersIn)),
+			comparePoints: compareRange ? starts.map((start) => point(start, compare, compareBuyersIn)) : [],
 			seasons: seasonsWithin(range, viewer.settings.seasons),
 			notes: notes.map(({ createdById, ...note }) => ({ ...note, mine: createdById === viewer.userId })),
 		};

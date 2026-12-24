@@ -12354,6 +12354,7 @@
 	"tr_problem_location_unknown": "এই লোকেশন চালু নেই।",
 	"tr_problem_cannot_dispatch": "এখনও পাঠানো যাচ্ছে না: চেকলিস্টের পাশের চেকগুলো দেখুন।",
 	"tr_problem_transfer_not_enough_stock": "পাঠানোর লোকেশনে {{sku}}-এর যথেষ্ট খালি স্টক নেই।",
+	"tr_problem_transfer_not_enough_here": "{{place}}-এ এখন {{sku}} খালি আছে {{free}}: হাতে {{onHand}}, সরিয়ে রাখা {{held}}, অর্ডার আর ট্রান্সফারের জন্য রাখা {{reserved}}। কিছুই বদলানো হয়নি।",
 	"tr_problem_cost_layers_missing": "{{sku}}-এর কিছু পিসের খরচ নথিভুক্ত নেই, তাই পাঠানো যাবে না।",
 	"tr_problem_transfer_hsn_missing": "{{sku}}-এর HSN কোড নেই, তাই এর GST হিসাব করা যাচ্ছে না (ব্রাঞ্চ ইনভয়েসের জন্য, বা পথে হারানো পিসের জন্য)। প্রোডাক্টে যোগ করুন।",
 	"tr_problem_transfer_sender_unregistered": "পাঠানোর লোকেশন অন্য রাজ্যে, আর সেখানে তার GST রেজিস্ট্রেশন নেই। আগে সেটিংস › লোকেশনে রেজিস্ট্রেশন যোগ করুন।",

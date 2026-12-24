@@ -14,8 +14,9 @@ import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { Gstr3bPage, gstr3bRows, setOffRows, signedPaise, tableKey } from './gstr3b-page';
+import { Gstr3bPage, gstr3bRows, setOffRows, tableKey } from './gstr3b-page';
 import { MarkFiledPopup } from './mark-filed-popup';
+import { signedPaise } from './typed-amount';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
@@ -75,7 +76,7 @@ const draft = (over: Record<string, unknown> = {}) => ({
 	arn: null,
 	filedOn: null,
 	// Nothing stops it being marked filed, and no filing to take back.
-	filing: { waits: null, canTakeBack: false },
+	filing: { waits: null, canTakeBack: false, canRecordOutside: false },
 	version: 4,
 	setOff: SET_OFF,
 	adjustments: CHANGES,

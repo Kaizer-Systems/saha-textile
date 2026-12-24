@@ -65,7 +65,7 @@ const draft = (returnType: string, status: string, over: Record<string, unknown>
 	arn: null,
 	filedOn: null,
 	// Nothing stops it being marked filed, and no filing to take back.
-	filing: { waits: null, canTakeBack: false },
+	filing: { waits: null, canTakeBack: false, canRecordOutside: false },
 	version: 5,
 	setOff: null,
 	adjustments: [],

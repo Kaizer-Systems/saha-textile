@@ -19,6 +19,8 @@ const registration = {
 function build(
 	filed: { gstRegistrationId: string; returnType: string; month: string; months: string[] }[],
 	scheme: 'monthly' | 'qrmp' = 'monthly',
+	/** Where each return's draft stands; approved unless given. */
+	status: (month: string) => 'prepared' | 'checked' | 'approved' | null = () => 'approved',
 ) {
 	const rows = filed.map((f) => ({ arn: 'AA1911261234567', at: `${f.month}-28T10:00:00.000Z`, ...f }));
 	const gstReturns = {
@@ -56,6 +58,21 @@ function build(
 		none,
 		none,
 		none,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		{
+			find: async (_id: string, _returnType: string, month: string) =>
+				status(month) ? { status: status(month) } : null,
+		} as never,
 	);
 	return { service, gstReturns, audit };
 }
@@ -110,6 +127,25 @@ describe('marking a GST return filed in period order (C-18)', () => {
 		expect(await refusal('2026-11', { returnType: 'CMP-08', filedOn: '2026-12-01' })).toBe(
 			'gst_return_not_for_this_gstin',
 		);
+	});
+
+	it('asks for the approved return whose figures the next one starts from (R2-05)', async () => {
+		const april = [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-04', months: [] }];
+		for (const status of ['prepared', 'checked', null] as const) {
+			const { service, gstReturns } = build(april, 'monthly', () => status);
+			await expect(service.markFiled(write('2026-05'), owner, NOW)).rejects.toMatchObject({
+				response: { message: 'gst_return_not_approved' },
+			});
+			expect(gstReturns.insert).not.toHaveBeenCalled();
+		}
+		// A PMT-06 is a payment of its own: no return is worked out from its approval.
+		const quarterly = build([], 'qrmp', () => null);
+		await quarterly.service.markFiled(
+			write('2026-07', { returnType: 'PMT-06', filedOn: '2026-08-20' }),
+			owner,
+			NOW,
+		);
+		expect(quarterly.gstReturns.insert).toHaveBeenCalledTimes(1);
 	});
 
 	it('marks a quarterly return under its quarter’s last month, once the quarter is over', async () => {

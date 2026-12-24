@@ -111,6 +111,47 @@ export type GstReversalGroundsQuery = z.infer<typeof GstReversalGroundsQuery>;
 export const GstReversalGrounds = z.object({ grounds: z.array(GstReversalGround) });
 export type GstReversalGrounds = z.infer<typeof GstReversalGrounds>;
 
+/** Tax by head as a filed return shows it: never below nil. In paise. */
+const FiledHeads = z.object({
+	igst: z.number().int().nonnegative(),
+	cgst: z.number().int().nonnegative(),
+	sgst: z.number().int().nonnegative(),
+});
+
+/**
+ * What a return filed outside the app says, read off it, in paise. A GSTR-1 gives its totals, in which notes may beat
+ * the supplies; a GSTR-3B its tables by head; a CMP-08 its turnover and tax.
+ */
+export const GstFiledFigures = z.discriminatedUnion('returnType', [
+	z.object({ returnType: z.literal('GSTR-1'), taxable: z.number().int(), tax: GstTaxHeads }),
+	z.object({
+		returnType: z.literal('GSTR-3B'),
+		/** 3.1(a) and (b): the value of the taxed supplies and exports, and their tax. */
+		taxable: z.number().int().nonnegative(),
+		outputTax: FiledHeads,
+		/** 3.1(d): reverse charge. */
+		reverseCharge: FiledHeads,
+		/** 4(A), 4(B)(1), 4(B)(2) and 4(D)(1). */
+		credit: FiledHeads,
+		reversedForGood: FiledHeads,
+		reversedMayReturn: FiledHeads,
+		reclaimed: FiledHeads,
+		/** 6.1: tax paid in cash, reverse charge and interest apart; 5.1: interest. */
+		cash: FiledHeads,
+		interest: FiledHeads,
+		/** The electronic credit ledger's balance after the return. */
+		carried: FiledHeads,
+	}),
+	z.object({
+		returnType: z.literal('CMP-08'),
+		turnover: z.number().int().nonnegative(),
+		cgst: z.number().int().nonnegative(),
+		sgst: z.number().int().nonnegative(),
+		reverseCharge: FiledHeads,
+	}),
+]);
+export type GstFiledFigures = z.infer<typeof GstFiledFigures>;
+
 /** The challan a GSTR-3B's cash was paid with. */
 export const GstChallan = z.object({
 	number: z.string(),
@@ -155,6 +196,11 @@ export const GstReturnDraft = z.object({
 	 * before it existed: read as false.
 	 */
 	nothingToSetOff: z.boolean().optional(),
+	/**
+	 * The return was filed outside the app (GSTR-1, GSTR-3B and CMP-08): its figures as filed, typed by the person in
+	 * `approvedBy`; the tables, portal file and set-off are worked out from them. Missing on a return worked out here.
+	 */
+	filedOutside: GstFiledFigures.optional(),
 	/** GSTR-3B only: the set-off journal and the challan's payment, once posted (Q7 Post the set-off). */
 	setOffVoucherId: Id.nullable().default(null),
 	challanVoucherId: Id.nullable().default(null),
@@ -197,6 +243,8 @@ export const GstReturnView = GstReturnDraft.extend({
 		waits: z.string().nullable(),
 		/** Filed, and nothing filed since stands on it: an Administrator can take the filing back. */
 		canTakeBack: z.boolean(),
+		/** It can be recorded as filed outside the app now, with the figures that were filed (`GstReturnFiledOutside`). */
+		canRecordOutside: z.boolean(),
 	}),
 });
 export type GstReturnView = z.infer<typeof GstReturnView>;
@@ -238,6 +286,19 @@ export const GstReturnPrepare = z.object({
 });
 export type GstReturnPrepare = z.infer<typeof GstReturnPrepare>;
 export type GstReturnPrepareInput = z.input<typeof GstReturnPrepare>;
+
+/**
+ * A return filed outside the app (on the portal's own forms, by another program), recorded with its figures. It becomes
+ * the period's approved return, so the next one starts from the credit it left.
+ */
+export const GstReturnFiledOutside = z.object({
+	gstRegistrationId: Id,
+	month: YearMonth,
+	filed: GstFiledFigures,
+});
+export type GstReturnFiledOutside = z.infer<typeof GstReturnFiledOutside>;
+/** The returns another one stands on, so marking them filed asks for their figures: approved here, or filed outside. */
+export const GST_FIGURES_NEEDED = ['GSTR-1', 'GSTR-3B', 'CMP-08'] as const satisfies readonly GstDraftType[];
 
 /**
  * Copy check 6, brief round 4 G4a (owner, 19 Dec 2026): a document of the return's period issued or cancelled after the

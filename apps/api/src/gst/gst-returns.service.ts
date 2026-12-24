@@ -8,14 +8,16 @@ import {
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
-import type {
-	GstRegistration,
+import {
+	GST_FIGURES_NEEDED,
+	type GstRegistration,
 	GstCalendar,
 	GstCalendarQuery,
 	GstCalendarRow,
 	GstReturnChange,
 	GstReturnChanges,
 	GstReturnDraft,
+	GstReturnFiledOutside,
 	GstReturnPrepare,
 	GstReturnStep,
 	GstReturnView,
@@ -30,15 +32,17 @@ import type {
 	TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	cmp08FiledOutside,
 	dueFromRules,
-	earlierUnfiledPeriod,
 	filingHeldBy,
 	gstRatesOn,
 	financialYear,
 	HSN_RATE_SET,
 	returnsFor,
 	gstr1,
+	gstr1FiledOutside,
 	gstr3b,
+	gstr3bFiledOutside,
 	istDay,
 	markFiledProblem,
 	quarterOf,
@@ -73,7 +77,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { AssetSales } from './asset-sales';
 import { gstLaw, gstReturnRules, hsnRates } from './gst-law-entries';
-import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
+import { cashOnly, GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
 import { IssuedPapers } from './issued-papers';
@@ -128,7 +132,10 @@ export class GstReturnsService {
 		@Inject(Gstr3bInputs) private readonly inputs: Pick<Gstr3bInputs, 'collect'>,
 		/** QRMP, composition and ISD returns (G1–G3, G7). */
 		@Inject(GstSchemesService)
-		private readonly schemes: Pick<GstSchemesService, 'work' | 'quarterGstr1' | 'quarterGstr3b'>,
+		private readonly schemes: Pick<
+			GstSchemesService,
+			'work' | 'quarterGstr1' | 'quarterGstr3b' | 'quarterDeposits' | 'compositionRate'
+		>,
 		/** REQUEST-37: branch invoices of stock sent to another GSTIN of the company, B2B supplies in GSTR-1. */
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesFrom'>,
 		/** Audit V-01: the credit the first 3B worked out here starts from. */
@@ -275,13 +282,7 @@ export class GstReturnsService {
 			string,
 			unknown
 		>;
-		const quarterly = termsOn(registration, `${write.month}-01`)?.scheme === 'qrmp';
-		const before = await this.gstr3bsBefore(registration.id, write.month);
-		const earlier = before[0];
-		// Audit V-01: the GSTIN's first 3B here starts from the credit ledger recorded from the portal.
-		const first = earlier
-			? null
-			: await this.opening.forFirst(registration.id, quarterly ? quarterOf(write.month).months : [write.month]);
+		const { quarterly, before, earlier, first, missing } = await this.carriedInto(registration, write.month);
 		const dueRules = await this.templates.ruleSetEntries('RS-DUE');
 		const law = await gstLaw(this.templates);
 		const carry = {
@@ -300,6 +301,7 @@ export class GstReturnsService {
 			// Brief 26 B13: the credit the last approved or filed 3B carried forward is used before cash.
 			carriedIn: earlier ? heads(earlier.setOff.carried) : first?.carriedIn,
 			opening: first?.opening ?? null,
+			earlierWithoutFigures: missing,
 			// Audit C-16: each reversal's row of table 4(B), and what earlier returns took back that may be claimed again.
 			returnRules: await gstReturnRules(this.templates),
 			toReclaim: reclaimBalance(
@@ -324,17 +326,45 @@ export class GstReturnsService {
 		};
 	}
 
-	/** The approved or filed GSTR-3Bs before a month, with their set-offs, latest first. */
-	private async gstr3bsBefore(gstRegistrationId: string, month: string) {
-		return (await this.drafts.listForRegistration(gstRegistrationId))
+	/**
+	 * The approved or filed GSTR-3Bs before a month, with their set-offs, latest first. A period marked filed counts
+	 * whatever its draft's own step says; `missing` is the latest one marked filed with no figures here at all, when
+	 * nothing after it says what the credit ledger stood at.
+	 */
+	private async gstr3bsBefore(registration: GstRegistration, month: string) {
+		const [drafts, filings] = await Promise.all([
+			this.drafts.listForRegistration(registration.id),
+			this.filings.list(),
+		]);
+		const filed = new Set(
+			filings
+				.filter((f) => f.gstRegistrationId === registration.id && f.returnType === 'GSTR-3B')
+				.map((f) => f.month),
+		);
+		const before = drafts
 			.filter(
 				(d): d is GstReturnDraft & { setOff: NonNullable<GstReturnDraft['setOff']> } =>
 					d.returnType === 'GSTR-3B' &&
 					d.month < month &&
 					d.setOff !== null &&
-					(d.status === 'approved' || d.status === 'filed'),
+					(d.status === 'approved' || d.status === 'filed' || filed.has(d.month)),
 			)
 			.sort((a, b) => b.month.localeCompare(a.month));
+		const known = [before[0]?.month ?? '', registration.openingCredit?.lastPeriod ?? ''].sort()[1] as string;
+		const missing = [...filed].filter((m) => m < month && m > known).sort();
+		return { before, missing: missing.at(-1) ?? null };
+	}
+
+	/** What a GSTR-3B starts from: the one before it, or, for the GSTIN's first here, the credit ledger as recorded. */
+	private async carriedInto(registration: GstRegistration, month: string) {
+		const quarterly = termsOn(registration, `${month}-01`)?.scheme === 'qrmp';
+		const { before, missing } = await this.gstr3bsBefore(registration, month);
+		const earlier = before[0];
+		// Audit V-01: the GSTIN's first 3B here starts from the credit ledger recorded from the portal.
+		const first = earlier
+			? null
+			: await this.opening.forFirst(registration.id, quarterly ? quarterOf(month).months : [month]);
+		return { quarterly, before, earlier, first, missing };
 	}
 
 	/** Audit C-16: the grounds credit can be taken back on in a return of a month, for the change pop-up's list. */
@@ -385,8 +415,7 @@ export class GstReturnsService {
 		const registration = await this.registration(write.gstRegistrationId);
 		if (await this.filed(registration.id, write.returnType, write.month)) throw refuse('gst_return_filed');
 		const existing = await this.drafts.find(registration.id, write.returnType, write.month);
-		if (existing && existing.status !== 'prepared' && existing.status !== 'checked')
-			throw refuse('gst_return_approved');
+		if (existing && !(await this.replaceable(existing))) throw refuse('gst_return_approved');
 		const result = await this.work(registration, write, existing);
 		const draft: GstReturnDraft = {
 			id: existing?.id ?? `gsr_${randomUUID()}`,
@@ -416,9 +445,166 @@ export class GstReturnsService {
 			challanVoucherId: null,
 			inward6a: result.inward6a,
 			isdShares: result.isdShares,
+			...this.keptRuns(existing),
 			version: existing?.version ?? 0,
 		};
 		return this.save(draft, existing ? existing.version : null);
+	}
+
+	/** What a draft written afresh keeps of its postings undone before (NB-01), so a new posting takes new keys. */
+	private keptRuns(existing: GstReturnDraft | null): Pick<GstReturnDraft, 'postingRun' | 'postingsUndone'> {
+		return {
+			...(existing?.postingRun ? { postingRun: existing.postingRun } : {}),
+			...(existing?.postingsUndone ? { postingsUndone: existing.postingsUndone } : {}),
+		};
+	}
+
+	/**
+	 * Whether a draft's figures can still be replaced: one not yet approved, or one recorded as filed outside whose
+	 * postings are not in the books and which no approved or filed return was worked out from.
+	 */
+	private async replaceable(draft: GstReturnDraft): Promise<boolean> {
+		if (draft.status === 'prepared' || draft.status === 'checked') return true;
+		if (!draft.filedOutside || draft.setOffVoucherId || draft.challanVoucherId || draft.expenseVoucherId)
+			return false;
+		return !filingHeldBy(draft, await this.donePeriods(draft.gstRegistrationId));
+	}
+
+	/** A GSTIN's periods marked filed, and those whose return is approved here. */
+	private async donePeriods(gstRegistrationId: string) {
+		const [filings, drafts] = await Promise.all([
+			this.filings.list(),
+			this.drafts.listForRegistration(gstRegistrationId),
+		]);
+		return [
+			...filings.filter((f) => f.gstRegistrationId === gstRegistrationId),
+			...drafts
+				.filter((d) => d.status === 'approved')
+				.map((d) => ({ returnType: d.returnType, month: d.month, months: [] as string[] })),
+		];
+	}
+
+	/** Why a period can't be approved, or recorded as filed outside, now: not over, or an earlier one still open. */
+	private async notReady(registration: GstRegistration, returnType: string, month: string, now: Date) {
+		const today = istDay(now);
+		const [profile, done] = await Promise.all([this.company.getProfile(), this.donePeriods(registration.id)]);
+		const problem = markFiledProblem({
+			returnType,
+			month,
+			filedOn: today,
+			today,
+			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			termsOn: (m) => termsOn(registration, `${m}-01`),
+			filings: done,
+		});
+		return problem?.replace('gst_earlier_period_unfiled', 'gst_earlier_period_unapproved') ?? null;
+	}
+
+	/**
+	 * A return filed outside the app: its figures as filed, recorded by someone who may approve returns. They become the
+	 * period's approved return (core `gstr1FiledOutside`, `gstr3bFiledOutside`, `cmp08FiledOutside`), so the next period
+	 * starts from the credit it left, its set-off can be posted and the year counts it; it is then marked filed with its
+	 * ARN like any other. In period order, for a period that is over. A GSTR-3B whose credit, cash and tax don't add up
+	 * is refused: those are not the figures filed. A draft worked out here is replaced; an approved one never is.
+	 */
+	async filedOutside(
+		write: GstReturnFiledOutside,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<GstReturnDraft> {
+		const { month, filed } = write;
+		if (!principal?.permissions.includes('gst_return.approve')) throw refuse('gst_return_approver_only');
+		const registration = await this.registration(write.gstRegistrationId);
+		if (await this.filed(registration.id, filed.returnType, month)) throw refuse('gst_return_filed');
+		const problem = await this.notReady(registration, filed.returnType, month, now);
+		if (problem) throw refuse(problem);
+		const existing = await this.drafts.find(registration.id, filed.returnType, month);
+		if (existing && !(await this.replaceable(existing))) throw refuse('gst_return_approved');
+		const work = await this.outsideWork(registration, month, filed);
+		const name = await this.nameOf(principal);
+		const at = now.toISOString();
+		return this.save(
+			{
+				id: existing?.id ?? `gsr_${randomUUID()}`,
+				gstRegistrationId: registration.id,
+				gstin: registration.gstin,
+				returnType: filed.returnType,
+				month,
+				status: 'approved',
+				...work,
+				problems: [],
+				preparedBy: principal.userId,
+				preparedAt: at,
+				preparedByName: name,
+				checkedBy: principal.userId,
+				checkedAt: at,
+				checkedByName: name,
+				approvedBy: principal.userId,
+				approvedAt: at,
+				approvedByName: name,
+				filedOutside: filed,
+				arn: null,
+				filedOn: null,
+				nothingToSetOff: !!work.setOff && setOffPostsNothing(work.setOff),
+				adjustments: [],
+				setOffVoucherId: null,
+				challanVoucherId: null,
+				...this.keptRuns(existing),
+				version: existing?.version ?? 0,
+			},
+			existing ? existing.version : null,
+		);
+	}
+
+	/** The tables, portal file and set-off of a return filed outside, from the figures that were filed. */
+	private async outsideWork(
+		registration: GstRegistration,
+		month: string,
+		filed: GstReturnFiledOutside['filed'],
+	): Promise<Pick<GstReturnDraft, 'summary' | 'portal' | 'setOff'>> {
+		if (filed.returnType === 'GSTR-1') {
+			const worked = await this.gstr1For(registration, month);
+			const { summary, portal } = gstr1FiledOutside(
+				{ summary: worked.summary, portal: worked.portal as unknown as Record<string, unknown> },
+				filed,
+			);
+			return { summary, portal, setOff: null };
+		}
+		if (filed.returnType === 'CMP-08') {
+			const ratePercent = await this.schemes.compositionRate(registration, month);
+			const { summary, portal, tax } = cmp08FiledOutside({
+				gstin: registration.gstin,
+				quarterEnd: month,
+				ratePercent,
+				filed,
+			});
+			return { summary, portal, setOff: cashOnly(tax, filed.reverseCharge) };
+		}
+		const { quarterly, earlier, first, missing } = await this.carriedInto(registration, month);
+		if (missing) throw refuse(`gst_earlier_figures_missing:${missing}`);
+		if (first?.opening === 'unanswered') throw refuse('gst_opening_credit_first');
+		if (first?.opening === 'filed_elsewhere') throw refuse(`gst_opening_covers_month:${month}`);
+		const none = { igst: 0, cgst: 0, sgst: 0 };
+		const worked = gstr3bFiledOutside({
+			gstin: registration.gstin,
+			month,
+			filed,
+			carriedIn: earlier ? heads(earlier.setOff.carried) : (first?.carriedIn ?? none),
+			negativeIn: earlier?.setOff.negativeCarried ?? null,
+		});
+		if (worked.problem !== null)
+			throw new BadRequestException(
+				accountsRefusal(`gst_filed_${worked.problem}`, { used: worked.used, paid: worked.paid }),
+			);
+		return {
+			summary: worked.summary,
+			portal: worked.portal,
+			setOff: {
+				...worked.setOff,
+				reverseChargeCash: worked.reverseChargeCash,
+				deposited: quarterly ? await this.schemes.quarterDeposits(registration.id, month) : null,
+			},
+		};
 	}
 
 	/** A draft as it stands: once its ARN is entered it reads filed, with the ARN and day. */
@@ -438,24 +624,32 @@ export class GstReturnsService {
 			this.company.getProfile(),
 		]);
 		const own = filings.filter((f) => f.gstRegistrationId === registration.id);
+		if (draft.status === 'filed')
+			return {
+				...draft,
+				filing: { waits: null, canTakeBack: !filingHeldBy(draft, own), canRecordOutside: false },
+			};
 		const today = istDay(now);
+		const figuresNeeded = GST_FIGURES_NEEDED.some((type) => type === draft.returnType);
 		return {
 			...draft,
-			filing:
-				draft.status === 'filed'
-					? { waits: null, canTakeBack: !filingHeldBy(draft, own) }
-					: {
-							waits: markFiledProblem({
-								returnType: draft.returnType,
-								month: draft.month,
-								filedOn: today,
-								today,
-								booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
-								termsOn: (month) => termsOn(registration, `${month}-01`),
-								filings: own,
-							}),
-							canTakeBack: false,
-						},
+			filing: {
+				waits:
+					markFiledProblem({
+						returnType: draft.returnType,
+						month: draft.month,
+						filedOn: today,
+						today,
+						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+						termsOn: (month) => termsOn(registration, `${month}-01`),
+						filings: own,
+					}) ?? (figuresNeeded && draft.status !== 'approved' ? 'gst_return_not_approved' : null),
+				canTakeBack: false,
+				canRecordOutside:
+					figuresNeeded &&
+					!(await this.notReady(registration, draft.returnType, draft.month, now)) &&
+					(await this.replaceable(draft)),
+			},
 		};
 	}
 
@@ -483,10 +677,15 @@ export class GstReturnsService {
 		// Owner, 23 Dec 2026 (audit A-14): approving a return is its own permission, apart from closing and locking months.
 		if (!principal?.permissions.includes('gst_return.approve')) throw refuse('gst_return_approver_only');
 		if (draft.problems.length) throw refuse('gst_return_has_problems');
-		// An approved return's figures no longer change: one of a running period would miss the rest of it.
-		if (istDay(now) <= monthEnd(draft.month)) throw refuse(`gst_period_not_over:${draft.month}`);
-		const earlier = await this.earlierUnapproved(draft);
-		if (earlier) throw refuse(`gst_earlier_period_unapproved:${earlier}`);
+		// An approved return's figures no longer change: one of a running period would miss the rest of it. And in period
+		// order (audit 2 C-18), never while an earlier period of the return is neither approved nor marked filed.
+		const problem = await this.notReady(
+			await this.registration(draft.gstRegistrationId),
+			draft.returnType,
+			draft.month,
+			now,
+		);
+		if (problem) throw refuse(problem);
 		// Copy check 6 (owner, C1, 19 Dec 2026): the draft's figures are a copy of the books as they stood at Prepare;
 		// they never follow a later change by themselves, so Approve works the return out again and refuses when they
 		// no longer agree (prepare it again). Last, as it costs a whole Prepare.
@@ -592,33 +791,6 @@ export class GstReturnsService {
 		const assets = await this.assetSales?.between(registration, from, to, await gstLaw(this.templates));
 		for (const paper of assets?.documents ?? []) add(paper.kind, paper.number, paper.issuedAt, paper.cancelledAt);
 		return documents.sort((a, b) => a.at.localeCompare(b.at));
-	}
-
-	/**
-	 * Audit 2 C-18: a return is approved in period order — never while an earlier period of the same return for the same
-	 * GSTIN is neither approved nor marked filed, from the month the books start (core `earlierUnfiledPeriod`, the rule
-	 * Mark filed follows). Drafts can always be prepared and checked.
-	 */
-	private async earlierUnapproved(draft: GstReturnDraft): Promise<string | null> {
-		const [registration, profile, filings, drafts] = await Promise.all([
-			this.registration(draft.gstRegistrationId),
-			this.company.getProfile(),
-			this.filings.list(),
-			this.drafts.listForRegistration(draft.gstRegistrationId),
-		]);
-		const done = [
-			...filings.filter((f) => f.gstRegistrationId === registration.id),
-			...drafts
-				.filter((d) => d.returnType === draft.returnType && d.status === 'approved')
-				.map((d) => ({ returnType: d.returnType, month: d.month, months: [] })),
-		];
-		return earlierUnfiledPeriod({
-			returnType: draft.returnType,
-			month: draft.month,
-			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
-			termsOn: (month) => termsOn(registration, `${month}-01`),
-			filings: done,
-		});
 	}
 
 	private async save(draft: GstReturnDraft, expectedVersion: number | null) {

@@ -248,7 +248,9 @@ It is kept with the GST registration (`openingCredit`) as typed, with who record
 portal afterwards. Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
 books and can't be approved (`opening_credit_unanswered`): those balances still hold the last outside month's credit when
 the opening trial balance was taken before that month's set-off, and the page shows them beside the figure to record. A
-return for a month recorded as filed elsewhere can't be approved either (`opening_filed_elsewhere`). Once a GSTR-3B of the
+return for a month recorded as filed elsewhere can't be approved either (`opening_filed_elsewhere`): the last month filed
+goes back to the one before it, and that month is recorded as [filed outside the app](#a-return-filed-outside-the-app).
+Once a GSTR-3B of the
 GSTIN is approved the record can't change (`gst_opening_used`), as every later return carries on from the one before.
 
 Recording it posts nothing: the opening balances in the books stay as they were brought in.
@@ -326,13 +328,41 @@ order (`gst_earlier_period_unfiled:<month>`).
 A return is approved and marked filed only once its period is over (`gst_period_not_over:<month>`): an approved return
 keeps its figures, so one approved while its month runs would miss the rest of it. A filing marked by mistake is taken
 back by an Administrator, the latest first ([Periods and locks](./periods-and-locks.md#taking-back-a-filing-marked-by-mistake)).
-The return's page asks `GET /admin/accounts/gst/returns/:id`, whose `filing` says why it can't be marked now (`waits`) and
-whether its filing can be taken back (`canTakeBack`).
+The return's page asks `GET /admin/accounts/gst/returns/:id`, whose `filing` says why it can't be marked now (`waits`),
+whether its filing can be taken back (`canTakeBack`) and whether it can be recorded as filed outside
+(`canRecordOutside`).
+
+Marking GSTR-1, GSTR-3B or CMP-08 filed asks for its approved return (`gst_return_not_approved`; `GST_FIGURES_NEEDED` in
+the contracts), since other returns are worked out from it. A period marked filed counts as filed for the next one
+whatever its own draft's step says; one marked filed with no figures at all is named on the next GSTR-3B
+(`earlier_figures_missing`), which can't be approved until they are recorded.
 
 The return pages, the returns list and the Mark filed pop-up say both refusals in words: the earlier period is named by
 its month, with what to do next (open that return, finish it, then come back to this one). `gstProblem` in
 `gst-returns-page.ts` holds the refusals that have their own words; `gstProblemWords` writes the sentence. A refusal
 outside that list reads "That didn't go through. Try again."
+
+## A return filed outside the app
+
+A return filed on the portal's own forms, or by another program, is recorded with the figures that were filed, under
+**Filed outside this app?** on the return's page (`POST /admin/accounts/gst/returns/filed-outside`, `accounts.post` with
+`gst_return.approve`). They become the period's approved return, and it is then marked filed with its ARN like any
+other. The typed figures stay on the draft as `filedOutside`; its tables, portal file and set-off are worked out from
+them by `filed-outside.ts` in core:
+
+| Return  | What is typed                                                                                         | What follows from it                                                                                    |
+| ------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| GSTR-1  | The taxable value of all supplies, notes netted in, and their tax by head                             | The books' own tables, with the difference as a line of its own; GSTR-3B's 3.1(a) starts from the total |
+| GSTR-3B | 3.1(a) and (b), 3.1(d), 4(A), 4(B)(1), 4(B)(2), 4(D)(1), 5.1, 6.1 in cash, and the credit ledger left | The set-off with the credit each head gave, its posting and challan, and the credit the next one uses   |
+| CMP-08  | The quarter's turnover, its CGST and SGST, and reverse charge                                         | The payment to post, and GSTR-4                                                                         |
+
+A GSTR-3B's figures have to add up with the credit the return before it left: the tax due less the cash is the credit
+used, to the paisa or with each head's tax rounded to the rupee as the portal's payment table has it (section 170).
+Otherwise the figures are not what was filed, and are refused: `gst_filed_credit_does_not_add_up`,
+`gst_filed_cash_over_tax`, `gst_filed_tax_does_not_add_up` or `gst_filed_credit_used_across`. A return recorded this way
+follows the period order, for a period that is over. It can be typed again, or prepared from the books after all, until
+it is marked filed, its set-off is posted or a later return is approved on it; an approved return worked out here is
+never replaced. It has no file to download, as the portal has it already.
 
 ## Approving on today's books
 
@@ -437,6 +467,7 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 | POST   | `/admin/accounts/gst/returns`                  | Prepare (or prepare again) a return; `pmt06Method`, `inward6a` where they apply        |
 | GET    | `/admin/accounts/gst/returns/:id`              | One return                                                                             |
 | POST   | `/admin/accounts/gst/returns/:id/step`         | Mark checked, or approve                                                               |
+| POST   | `/admin/accounts/gst/returns/filed-outside`    | Record a return filed outside the app with its figures (`gst_return.approve`)          |
 | POST   | `/admin/accounts/gst/returns/:id/set-off`      | Post GSTR-3B's set-off and challan, PMT-06's deposit or CMP-08's tax and payment       |
 | POST   | `/admin/accounts/gst/returns/:id/distribute`   | Post an approved GSTR-6's distribution                                                 |
 | GET    | `/admin/accounts/gst/returns/reversal-grounds` | The grounds credit can be taken back on in a month's return, each with its row of 4(B) |

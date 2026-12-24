@@ -18,6 +18,7 @@ import {
 	type BookPart,
 	type ChartOfAccounts,
 	type DocumentLock,
+	GST_FIGURES_NEEDED,
 	GST_RETURN_LOCKS,
 	HAND_VOUCHER_KINDS,
 	filingMonths,
@@ -69,6 +70,7 @@ import {
 	dayAfter,
 	financialYearOfDay,
 	type GeneralLedgerRepository,
+	type GstReturnDraftRepository,
 	type GstReturnRepository,
 	istDay,
 	ledgerStatement,
@@ -146,6 +148,7 @@ import {
 	COMPANY_REPOSITORY,
 	DOCUMENT_LOCK_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	GST_RETURN_DRAFT_REPOSITORY,
 	GST_RETURN_REPOSITORY,
 	LOCATION_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
@@ -315,6 +318,10 @@ export class LedgerService {
 		@Optional()
 		@Inject(YEAR_CLOSE_REPOSITORY)
 		private readonly yearCloses: Pick<YearCloseRepository, 'list'> | null = null,
+		/** Marking GSTR-1, GSTR-3B or CMP-08 filed asks for its approved return; without them none is approved. */
+		@Optional()
+		@Inject(GST_RETURN_DRAFT_REPOSITORY)
+		private readonly gstDrafts: Pick<GstReturnDraftRepository, 'find' | 'listForRegistration'> | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -1826,26 +1833,32 @@ export class LedgerService {
 			this.gstReturns.list(),
 			this.company.listRegistrations(),
 		]);
-		// The GSTR-3B column offers only what the server would accept today.
-		const gstr3bToFile = registrations
-			.filter((registration) => registration.active)
-			.flatMap((registration) =>
-				months
-					.filter((month) => {
-						const own = filings.filter((f) => f.gstRegistrationId === registration.id);
-						if (own.some((f) => f.returnType === 'GSTR-3B' && f.month === month)) return false;
-						return !markFiledProblem({
-							returnType: 'GSTR-3B',
-							month,
-							filedOn: today,
-							today,
-							booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
-							termsOn: (m) => termsOn(registration, `${m}-01`),
-							filings: own,
-						});
-					})
-					.map((month) => ({ gstRegistrationId: registration.id, month })),
-			);
+		const active = registrations.filter((registration) => registration.active);
+		const approved = new Set(
+			(await Promise.all(active.map(({ id }) => this.gstDrafts?.listForRegistration(id) ?? [])))
+				.flat()
+				.filter((draft) => draft.returnType === 'GSTR-3B' && draft.status === 'approved')
+				.map((draft) => `${draft.gstRegistrationId}:${draft.month}`),
+		);
+		// The GSTR-3B column offers only what the server would accept today: an approved return, in order.
+		const gstr3bToFile = active.flatMap((registration) =>
+			months
+				.filter((month) => {
+					const own = filings.filter((f) => f.gstRegistrationId === registration.id);
+					if (own.some((f) => f.returnType === 'GSTR-3B' && f.month === month)) return false;
+					if (!approved.has(`${registration.id}:${month}`)) return false;
+					return !markFiledProblem({
+						returnType: 'GSTR-3B',
+						month,
+						filedOn: today,
+						today,
+						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+						termsOn: (m) => termsOn(registration, `${m}-01`),
+						filings: own,
+					});
+				})
+				.map((month) => ({ gstRegistrationId: registration.id, month })),
+		);
 		const gstr3bToTakeBack = filings
 			.filter(
 				(filing) =>
@@ -2028,7 +2041,9 @@ export class LedgerService {
 	/**
 	 * G8 Mark filed: a return filed on the GST portal, entered with its ARN. From then on that month locks for that
 	 * GSTIN in the parts the return covers (GSTR-1: sales; GSTR-3B: sales and purchases). Logged with the ARN. Only for a
-	 * period that is over, in order, with a filing day between its end and today (core `markFiledProblem`).
+	 * period that is over, in order, with a filing day between its end and today (core `markFiledProblem`). A return
+	 * others are worked out from (`GST_FIGURES_NEEDED`) needs its figures first: approved here, or recorded as filed
+	 * outside; without them the next period would start from the wrong credit.
 	 */
 	async markFiled(
 		write: GstReturnFilingWrite,
@@ -2048,6 +2063,11 @@ export class LedgerService {
 			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
 		});
 		if (problem) throw new BadRequestException(accountsRefusal(problem));
+		const figuresOf = GST_FIGURES_NEEDED.find((type) => type === write.returnType);
+		if (figuresOf) {
+			const draft = await this.gstDrafts?.find(registration.id, figuresOf, write.month);
+			if (draft?.status !== 'approved') throw new BadRequestException(accountsRefusal('gst_return_not_approved'));
+		}
 		const filing = GstReturnFiling.parse({
 			...write,
 			months: coveredMonths(

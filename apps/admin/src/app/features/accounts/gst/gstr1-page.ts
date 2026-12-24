@@ -21,6 +21,7 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
+import { openFiledOutside } from './filed-outside-popup';
 import {
 	FIGURES_CHANGED,
 	GST_STATUS_PILL,
@@ -283,6 +284,11 @@ export class Gstr1Page {
 			() => firstValueFrom(this.gateway.distribute(draft.id, { version: draft.version })),
 			'gst_distribution_posted',
 		);
+	}
+
+	/** The figures of a return filed outside the app, typed from it. */
+	openOutside(draft: GstReturnDraft): void {
+		openFiledOutside(this.modals, draft, this.monthName());
 	}
 
 	/** G8: the Mark filed pop-up, as on Periods and locks. */

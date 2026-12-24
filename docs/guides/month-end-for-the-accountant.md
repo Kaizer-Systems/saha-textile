@@ -188,7 +188,7 @@ Every change of state is written to the audit trail with the reason and the stat
 
 ### The GSTR-3B column
 
-The last column of the table says whether the month's GSTR-3B is **Filed** or **Not filed**, or how many of several GSTINs have filed. A return filed on the GST portal is entered from the return's own page ([GST returns step by step](./gst-returns-step-by-step.md)) or here: click **Not filed**, choose the **GSTIN** where there are several, type the **ARN** and **Filed on**, add the acknowledgement with **Add a file**, and press **Mark filed and lock**. From then on the month's sales and purchases under that GSTIN cannot be posted or changed. **Not filed** can be clicked only on a month that is over, the next one in order. If a month was marked by mistake, an Administrator clicks **Take back the filing** under it and gives a reason; the month opens again.
+The last column of the table says whether the month's GSTR-3B is **Filed** or **Not filed**, or how many of several GSTINs have filed. A return filed on the GST portal is entered from the return's own page ([GST returns step by step](./gst-returns-step-by-step.md)) or here: click **Not filed**, choose the **GSTIN** where there are several, type the **ARN** and **Filed on**, add the acknowledgement with **Add a file**, and press **Mark filed and lock**. From then on the month's sales and purchases under that GSTIN cannot be posted or changed. **Not filed** can be clicked only on a month that is over, the next one in order, whose GSTR-3B is approved or has its filed figures recorded in **Accounts › GST returns**. If a month was marked by mistake, an Administrator clicks **Take back the filing** under it and gives a reason; the month opens again.
 
 ### Reopen a month
 

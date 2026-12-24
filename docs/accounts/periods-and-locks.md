@@ -136,6 +136,8 @@ Returns are marked filed in period order. A GSTIN's GSTR-1, GSTR-3B, CMP-08 or G
 
 A period is marked filed only once it is over: the month, or the whole quarter for a quarterly return, which is filed under its quarter's last month. The filing day is after the period's last day and never after today; a PMT-06 is a payment, so its day may fall inside its month. `markFiledProblem` in `gst-filing-order.ts` holds these rules. The grid and each return's page read it too, so **Not filed** is a link only on a period the server would accept today.
 
+GSTR-1, GSTR-3B and CMP-08 are marked filed only with their figures: the return approved here, or recorded as [filed outside the app](./gst-returns.md#a-return-filed-outside-the-app) (`gst_return_not_approved`). The next return starts from the credit they left.
+
 The pop-up that marks a return filed, here and on the GST return pages, says each refusal in words. For a period out of order it names the earlier period by its month and says what to do: open that return from Accounts › GST returns, mark it filed with its ARN, then mark this one. A person who does not work at every location is told the step covers the whole company.
 
 ## Late documents
@@ -248,7 +250,7 @@ The rules are `lockChangeRefusal` in the core:
 
 ## Marking GSTR-3B filed
 
-1. In the **GSTR-3B** column, click **Not filed** on the month.
+1. In the **GSTR-3B** column, click **Not filed** on the month. It is a link once the month's GSTR-3B is approved, or its filed figures are recorded, in Accounts › GST returns.
 2. Choose the GSTIN when the company has several, and type the ARN and **Filed on**.
 3. Attach the portal's **Acknowledgement** from the file manager, if you have it.
 4. Read **What this changes**: the month's sales and purchases under that GSTIN lock.
@@ -292,6 +294,7 @@ The grid holds no figure and opens with its permission alone. The other three co
 | `gst_registration_unknown`                | 400    | The GSTIN does not exist                                           |
 | `gst_earlier_period_unfiled:<month>`      | 400    | An earlier period of the same return is not marked filed           |
 | `gst_already_filed`                       | 409    | The return is already marked filed for the period                  |
+| `gst_return_not_approved`                 | 400    | The GSTR-1, GSTR-3B or CMP-08 has no approved return here          |
 | `gst_period_not_over:<month>`             | 400    | The month, or the quarter that ends with it, still runs            |
 | `gst_filing_quarter_month:<month>`        | 400    | A quarterly return is filed under its quarter's last month         |
 | `gst_filed_before_period_end`             | 400    | The filing day is not after the period's last day                  |

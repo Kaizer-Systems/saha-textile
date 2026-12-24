@@ -215,10 +215,32 @@ const setup = (
 		templates.service,
 		(options.cash ?? null) as never,
 		(options.transfers ?? null) as never,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		// The GSTIN's returns approved here: September's GSTR-1, and GSTR-3B of September and October.
+		{
+			find: async (registrationId: string, returnType: string, month: string) =>
+				approvedReturns.find(
+					(d) => d.gstRegistrationId === registrationId && d.returnType === returnType && d.month === month,
+				) ?? null,
+			listForRegistration: async () => approvedReturns,
+		} as never,
 	);
 	return { service, books, audit, gst, templates, getLocks: () => locks };
 };
 
+const approvedReturns = [
+	{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-1', month: '2026-09', status: 'approved' },
+	{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-09', status: 'approved' },
+	{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-10', status: 'approved' },
+];
 const owner = {
 	userId: 'adm_owner',
 	sessionId: 's',

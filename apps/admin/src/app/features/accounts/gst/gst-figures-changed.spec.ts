@@ -69,7 +69,7 @@ const draft = (returnType: string, status = 'checked') => ({
 	setOff: null,
 	adjustments: [],
 	// Nothing stops it being marked filed, and no filing to take back.
-	filing: { waits: null, canTakeBack: false },
+	filing: { waits: null, canTakeBack: false, canRecordOutside: false },
 	version: 1,
 });
 

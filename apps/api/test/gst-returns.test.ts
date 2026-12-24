@@ -221,6 +221,8 @@ function build(
 			reverseChargeCash: heads(),
 			deposited: heads(100),
 		})),
+		quarterDeposits: vi.fn(async () => heads(100)),
+		compositionRate: vi.fn(async () => 1),
 	};
 	const branches = { branchInvoicesFrom: vi.fn(async () => options.branches ?? []) };
 	const service = new GstReturnsService(
@@ -549,6 +551,161 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 			now,
 		);
 		expect(late.returnType).toBe('GSTR-3B');
+	});
+});
+
+describe('a return filed outside the app (R2-05)', () => {
+	const NIL = { igst: 0, cgst: 0, sgst: 0 };
+	const each = (rupees: number) => ({ igst: 0, cgst: rupees * 100, sgst: rupees * 100 });
+	const setOffOf = (carried: typeof NIL) => ({
+		liability: NIL,
+		credit: carried,
+		igstUsed: NIL,
+		cgstUsed: { cgst: 0, igst: 0 },
+		sgstUsed: { sgst: 0, igst: 0 },
+		cash: NIL,
+		carried,
+		reverseChargeCash: NIL,
+	});
+	const filing = (returnType: string, month: string) => ({ gstRegistrationId: 'reg_wb', returnType, month });
+	const three = (id: string, month: string, over: Partial<GstReturnDraft> = {}) =>
+		draft(id, { returnType: 'GSTR-3B', month, status: 'approved', setOff: setOffOf(NIL) as never, ...over });
+	const typed = (over: Record<string, unknown> = {}) => ({
+		returnType: 'GSTR-3B' as const,
+		taxable: 1_000_00,
+		outputTax: each(25),
+		reverseCharge: NIL,
+		credit: each(32),
+		reversedForGood: NIL,
+		reversedMayReturn: NIL,
+		reclaimed: NIL,
+		cash: NIL,
+		interest: NIL,
+		carried: each(10),
+		...over,
+	});
+	const october = (over: Record<string, unknown> = {}) =>
+		({ gstRegistrationId: 'reg_wb', month: '2026-10', filed: typed(over) }) as never;
+	const profile = { booksStartOn: '2026-09-01' };
+
+	it('is where the next return starts from, whatever its draft’s own step says', async () => {
+		// The finding: September carried ₹3 a head, October ₹10 but only "checked" when it was marked filed.
+		const { service } = build({
+			drafts: [
+				three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never }),
+				three('gsr_oct', '2026-10', { status: 'checked', setOff: setOffOf(each(10)) as never }),
+			],
+			filings: [filing('GSTR-3B', '2026-09'), filing('GSTR-3B', '2026-10'), filing('GSTR-1', '2026-11')],
+			invoices: [invoice('ti_1', 'TI/26-27/000001')],
+			books: { ...NO_BOOKS, twoBImported: true },
+		});
+		const november = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
+		// ₹25 a head less October's ₹10: ₹15 in cash, not ₹22.
+		expect(november.setOff).toMatchObject({ credit: each(10), cash: each(15) });
+		expect(november.problems).toEqual([]);
+	});
+
+	it('is a problem on the next return while nobody recorded its figures', async () => {
+		const { service } = build({
+			drafts: [three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never })],
+			filings: [filing('GSTR-3B', '2026-09'), filing('GSTR-3B', '2026-10'), filing('GSTR-1', '2026-11')],
+			books: { ...NO_BOOKS, twoBImported: true },
+		});
+		const november = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
+		expect(november.problems).toEqual([{ table: '4A', problem: 'earlier_figures_missing', document: '2026-10' }]);
+	});
+
+	it('is recorded with the figures that were filed, over the draft worked out here, as the period’s approved return', async () => {
+		const { service, store } = build({
+			drafts: [
+				three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never }),
+				three('gsr_oct', '2026-10', { status: 'checked' }),
+			],
+			profile,
+		});
+		expect((await service.view('gsr_oct', now)).filing).toEqual({
+			waits: 'gst_earlier_period_unfiled:2026-09',
+			canTakeBack: false,
+			canRecordOutside: true,
+		});
+		await expect(service.filedOutside(october(), accountant, now)).rejects.toMatchObject(
+			refusal('gst_return_approver_only'),
+		);
+		expect(await service.filedOutside(october(), ca, now)).toMatchObject({
+			id: 'gsr_oct',
+			status: 'approved',
+			filedOutside: typed(),
+			approvedBy: 'adm_ca',
+			setOff: { liability: each(25), credit: each(35), carried: each(10), cash: NIL },
+		});
+		// A wrong figure is typed again while nothing stands on it.
+		expect(
+			await service.filedOutside(october({ carried: each(9), cash: NIL, credit: each(31) }), ca, now),
+		).toMatchObject({ id: 'gsr_oct', setOff: { carried: each(9) } });
+		expect(store.size).toBe(2);
+		// Once November is approved on it, or its set-off is in the books, it stays.
+		store.set('gsr_nov', three('gsr_nov', '2026-11'));
+		await expect(service.filedOutside(october(), ca, now)).rejects.toMatchObject(refusal('gst_return_approved'));
+		store.delete('gsr_nov');
+		store.set('gsr_oct', { ...(store.get('gsr_oct') as GstReturnDraft), setOffVoucherId: 'jv_1' });
+		await expect(service.filedOutside(october(), ca, now)).rejects.toMatchObject(refusal('gst_return_approved'));
+	});
+
+	it('is refused for a running month, out of order, already filed, approved here, or with figures that don’t add up', async () => {
+		const september = three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never });
+		const ask = async (options: Parameters<typeof build>[0], body = october()) =>
+			build({ profile, ...options })
+				.service.filedOutside(body, ca, now)
+				.then(
+					() => null,
+					(error: { response: { message: string } }) => error.response.message,
+				);
+		const november = { gstRegistrationId: 'reg_wb', month: '2026-11', filed: typed() } as never;
+		expect(await ask({ drafts: [september] }, november)).toBe('gst_period_not_over:2026-11');
+		expect(await ask({})).toBe('gst_earlier_period_unapproved:2026-09');
+		expect(await ask({ drafts: [september], filings: [filing('GSTR-3B', '2026-10')] })).toBe('gst_return_filed');
+		expect(await ask({ drafts: [september, three('gsr_oct', '2026-10')] })).toBe('gst_return_approved');
+		expect(await ask({ drafts: [september] }, october({ credit: each(20) }))).toBe('gst_filed_tax_does_not_add_up');
+		expect(await ask({ drafts: [september] })).toBeNull();
+	});
+
+	it('is saved once when two people press at the same moment', async () => {
+		const { service, store } = build({
+			drafts: [
+				three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never }),
+				three('gsr_oct', '2026-10', { status: 'checked' }),
+			],
+			profile,
+		});
+		const done = await Promise.allSettled([
+			service.filedOutside(october(), ca, now),
+			service.filedOutside(october({ carried: each(9), credit: each(31) }), ca, now),
+		]);
+		expect(done.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(store.get('gsr_oct')?.version).toBe(1);
+	});
+
+	it('takes a GSTR-1’s totals as filed, which the month’s GSTR-3B then starts from', async () => {
+		const filings: unknown[] = [];
+		const { service } = build({
+			filings,
+			invoices: [invoice('ti_1', 'TI/26-27/000001')],
+			books: { ...NO_BOOKS, twoBImported: true },
+			profile: { booksStartOn: '2026-11-01' },
+		});
+		const gstr1 = await service.filedOutside(
+			{
+				gstRegistrationId: 'reg_wb',
+				month: '2026-11',
+				filed: { returnType: 'GSTR-1', taxable: 1_200_00, tax: each(30) },
+			},
+			ca,
+			afterMonth,
+		);
+		expect(gstr1.summary.at(-1)).toMatchObject({ table: 'filed_difference', taxable: 200, tax: 10 });
+		filings.push(filing('GSTR-1', '2026-11'));
+		const gstr3b = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
+		expect(gstr3b.setOff).toMatchObject({ liability: each(30) });
 	});
 });
 

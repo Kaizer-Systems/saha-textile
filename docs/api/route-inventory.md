@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1329 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1330 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1297,8 +1297,8 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/accounts/assets/recurring`                | `accounts.index`                          | Rent and recurring entries                                                 |
 | `POST`   | `/admin/accounts/assets/recurring`                | `accounts.edit`                           | Add a recurring entry                                                      |
 | `PUT`    | `/admin/accounts/assets/recurring/:id`            | `accounts.edit`                           | Change a recurring entry                                                   |
-| `DELETE` | `/admin/accounts/assets/recurring/:id`            | `accounts.edit`                           | Remove a recurring entry                                                   |
 | `POST`   | `/admin/accounts/assets/recurring/:id/missed`     | `accounts.edit`                           | Make the draft of a day a recurring entry missed, or let the day go        |
+| `DELETE` | `/admin/accounts/assets/recurring/:id`            | `accounts.edit`                           | Remove a recurring entry                                                   |
 | `GET`    | `/admin/accounts/assets`                          | `accounts.index`                          | The fixed asset register                                                   |
 | `GET`    | `/admin/accounts/assets/categories`               | `accounts.index` or `expense_bill.create` | Kinds of asset with their presets                                          |
 | `GET`    | `/admin/accounts/assets/ledger-tie`               | `accounts.index`                          | The register against the ledgers under Fixed assets on a day               |
@@ -1395,6 +1395,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`  | `/admin/accounts/gst/hsn-rates`                 | `purchase.index` or `accounts.index`   | GST rates by HSN and price band on a day (RS-HSN-RATES)                                      |
 | `GET`  | `/admin/accounts/gst/returns/calendar`          | `accounts.index`                       | A GSTIN’s returns with due dates and status                                                  |
 | `POST` | `/admin/accounts/gst/returns`                   | `accounts.edit`                        | Prepare a return from the books                                                              |
+| `POST` | `/admin/accounts/gst/returns/filed-outside`     | `accounts.post`                        | Record a return filed outside the app with the figures that were filed                       |
 | `GET`  | `/admin/accounts/gst/returns/reversal-grounds`  | `accounts.index`                       | The grounds input credit can be taken back on                                                |
 | `GET`  | `/admin/accounts/gst/returns/:id`               | `accounts.index`                       | A prepared return with its tables and checks                                                 |
 | `GET`  | `/admin/accounts/gst/returns/:id/changes`       | `accounts.index`                       | What changed in the books since a draft                                                      |

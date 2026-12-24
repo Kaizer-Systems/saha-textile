@@ -23,6 +23,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
+import { openFiledOutside } from './filed-outside-popup';
 import {
 	FIGURES_CHANGED,
 	GST_STATUS_PILL,
@@ -33,6 +34,7 @@ import {
 } from './gst-returns-page';
 import { GST_STEPS, signedRupees, stepIcon } from './gstr1-page';
 import { MarkFiledPopup, askTakeBackFiling } from './mark-filed-popup';
+import { signedPaise } from './typed-amount';
 
 import type {
 	GstOpeningCredit,
@@ -43,12 +45,6 @@ import type {
 } from '@saha-textile/contracts';
 
 type Adjustable = Gstr3bAdjustment['table'];
-
-/** An amount typed for a change, in paise; a change can lower a figure, so "−1,500" or "-1500" is kept negative. */
-export function signedPaise(value: string): number {
-	const n = Number(value.replace(/[,₹\s]/g, '').replace('−', '-'));
-	return Number.isFinite(n) ? Math.round(n * 100) : 0;
-}
 
 /** A table's words key: dots would read as nesting, so "3.1a" is "31a". */
 export const tableKey = (table: string): string => table.replace('.', '');
@@ -378,6 +374,11 @@ export class Gstr3bPage {
 		return !!t && (t.igst > 0 || t.cgst > 0 || t.sgst > 0);
 	}
 
+	/** What a check is about: a document's number as it is, a month in words. */
+	problemDocument(document: string): string {
+		return /^\d{4}-\d{2}$/.test(document) ? this.monthWords(document) : document;
+	}
+
 	monthWords(month: string): string {
 		return monthLabel(month, this.transloco.getActiveLang());
 	}
@@ -500,6 +501,11 @@ export class Gstr3bPage {
 			'gstr3b_set_off_posted',
 		);
 		if (ok) this.postModal?.close();
+	}
+
+	/** The figures of a return filed outside the app, typed from it. */
+	openOutside(draft: GstReturnDraft): void {
+		openFiledOutside(this.modals, draft, this.monthName());
 	}
 
 	/** G8 Mark filed, the shared pop-up. */

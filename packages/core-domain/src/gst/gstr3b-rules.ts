@@ -141,6 +141,12 @@ export function outwardFromGstr1(portal: Readonly<Record<string, unknown>>): Out
 		if (note['typ'] === 'EXPWOP' || note['typ'] === 'EXPWP') intoZero(note, sign);
 		else intoTaxable(note, sign, note['pos']);
 	}
+	// A GSTR-1 filed outside the app, whose totals differ from the books' working (`gstr1FiledOutside`).
+	const filed = isRecord(portal['filed_difference']) ? portal['filed_difference'] : {};
+	taxable.taxable += paise(filed['txval']);
+	taxable.igst += paise(filed['iamt']);
+	taxable.cgst += paise(filed['camt']);
+	taxable.sgst += paise(filed['samt']);
 	return {
 		taxable,
 		zeroRated,
@@ -260,6 +266,8 @@ export interface Gstr3bInput {
 	 * (`unanswered`), or for a period recorded as filed elsewhere (`filed_elsewhere`): it can't be approved.
 	 */
 	opening?: 'unanswered' | 'filed_elsewhere' | null;
+	/** The latest earlier period marked filed whose figures nobody recorded, so what it carried isn't known, or null. */
+	earlierWithoutFigures?: string | null;
 	/** Credit an input service distributor passed to this GSTIN in the period (4A(4)). */
 	isdCredit?: TaxHeads;
 	/**
@@ -436,6 +444,8 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		problems.push({ table: '4A', problem: 'opening_credit_unanswered', document: input.month });
 	if (input.opening === 'filed_elsewhere')
 		problems.push({ table: '4A', problem: 'opening_filed_elsewhere', document: input.month });
+	if (input.earlierWithoutFigures)
+		problems.push({ table: '4A', problem: 'earlier_figures_missing', document: input.earlierWithoutFigures });
 	if (!input.twoBImported) problems.push({ table: '4A', problem: 'gstr2b_missing', document: input.month });
 	if (input.acceptedNotInBooks > 0)
 		problems.push({ table: '4A', problem: 'accepted_not_in_books', document: String(input.acceptedNotInBooks) });

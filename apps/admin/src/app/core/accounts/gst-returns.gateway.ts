@@ -12,6 +12,7 @@ import type {
 	GstCalendarQuery,
 	GstReturnChanges,
 	GstReturnDraft,
+	GstReturnFiledOutside,
 	GstReturnView,
 	GstReturnPrepareInput,
 	GstReversalGrounds,
@@ -61,6 +62,11 @@ export class GstReturnsGateway {
 
 	prepare(write: GstReturnPrepareInput): Observable<GstReturnDraft> {
 		return this.http.post<GstReturnDraft>(this.api(), write);
+	}
+
+	/** A return filed outside the app, with the figures that were filed; the pop-up gives a refusal in its own words. */
+	filedOutside(write: GstReturnFiledOutside): Observable<GstReturnDraft> {
+		return this.http.post<GstReturnDraft>(this.api('/filed-outside'), write, QUIET);
 	}
 
 	one(id: string): Observable<GstReturnView> {

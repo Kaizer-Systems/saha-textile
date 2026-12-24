@@ -9,8 +9,9 @@ import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -73,6 +74,14 @@ const GST_PROBLEMS = new Set([
 	'gst_filed_in_future',
 	'gst_filed_before_period_end',
 	'gst_registration_not_in_force',
+	'gst_return_not_approved',
+	'gst_earlier_figures_missing',
+	'gst_opening_credit_first',
+	'gst_opening_covers_month',
+	'gst_filed_credit_does_not_add_up',
+	'gst_filed_cash_over_tax',
+	'gst_filed_tax_does_not_add_up',
+	'gst_filed_credit_used_across',
 	'gst_year_not_in_rules',
 	'composition_rate_missing',
 	'gst_opening_used',
@@ -124,25 +133,30 @@ export function gstProblem(error: unknown): string {
 
 /**
  * A failed GST call in the reader's words. A refusal that names a period ("April 2026 comes first") has the month
- * written out in the reader's language.
+ * written out in the reader's language; one about figures that don't add up names both amounts (sent in paise).
  */
 export function gstProblemWords(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
-	return gstRefusalWords(apiProblem(error, ''), transloco);
+	const { used, paid } = apiIssueParams(error);
+	return gstRefusalWords(apiProblem(error, ''), transloco, {
+		...(typeof used === 'number' ? { used: rupees(used) } : {}),
+		...(typeof paid === 'number' ? { paid: rupees(paid) } : {}),
+	});
 }
 
 /** A refusal's code in words, also one the server gives before anything is asked (why a return can't be filed yet). */
 export function gstRefusalWords(
 	refusal: string,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
+	amounts: Record<string, string> = {},
 ): string {
 	const { code, month } = refusalParts(refusal);
-	return transloco.translate(
-		problemKey(code),
-		/^\d{4}-\d{2}$/.test(month) ? { month: monthLabel(month, transloco.getActiveLang()) } : {},
-	);
+	return transloco.translate(problemKey(code), {
+		...amounts,
+		...(/^\d{4}-\d{2}$/.test(month) ? { month: monthLabel(month, transloco.getActiveLang()) } : {}),
+	});
 }
 
 /**

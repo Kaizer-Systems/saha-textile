@@ -19,6 +19,8 @@
 			</small>
 		</div>
 		<div class="d-flex flex-wrap gap-2">
+			<!-- The portal has a return filed outside already: there is no file to give it. -->
+			@if (!d.filedOutside) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -28,7 +30,7 @@
 				<i class="ri-download-2-line"></i>
 				{{ 'gst_download' | transloco }}
 			</button>
-			@if ((d.status === 'prepared' || d.status === 'checked') && d.returnType === 'PMT-06') {
+			} @if ((d.status === 'prepared' || d.status === 'checked') && d.returnType === 'PMT-06') {
 			<select
 				class="form-select w-auto"
 				id="gst_pmt06_method"
@@ -175,6 +177,31 @@
 						<h5>{{ 'gst_after_filing' | transloco }}</h5>
 					</div>
 					<ul class="list-unstyled small mb-0">
+						@if (d.filedOutside || d.filing.canRecordOutside) {
+						<li class="border-bottom py-2">
+							<i class="ri-external-link-line me-1"></i>
+							<b>{{ 'gst_outside' | transloco }}</b>
+							<div
+								class="text-muted"
+								id="gst_outside_note"
+							>
+								@if (d.filedOutside) { {{ 'gst_outside_recorded' | transloco: { name: d.approvedByName
+								|| '—', date: day(d.approvedAt ?? '') } }} } @else { {{ 'gst_outside_body' | transloco
+								}} }
+							</div>
+							@if (d.filing.canRecordOutside) {
+							<button
+								*hasPermission="['gst_return.approve', 'accounts.post']"
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_outside_open"
+								(click)="openOutside(d)"
+							>
+								{{ (d.filedOutside ? 'gst_outside_change' : 'gst_outside_record') | transloco }}
+							</button>
+							}
+						</li>
+						}
 						<li class="border-bottom py-2">
 							<i class="ri-checkbox-circle-line text-success me-1"></i>
 							<b>{{ 'gst_enter_arn' | transloco }}</b>

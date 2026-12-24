@@ -129,7 +129,10 @@ describe('recording it', () => {
 		credit: portal,
 		toReclaim,
 	};
-	function opening(drafts: { month: string; status: string }[] = [], over: Partial<GstRegistration> = {}) {
+	function opening(
+		drafts: { month: string; status: string; setOff?: object }[] = [],
+		over: Partial<GstRegistration> = {},
+	) {
 		let kept = {
 			...WB,
 			terms: [{ from: '2025-04-01', kind: 'regular', scheme: 'monthly' }],
@@ -151,10 +154,13 @@ describe('recording it', () => {
 					kept = next;
 				},
 			} as never,
-			{ listForRegistration: async () => drafts.map((d) => ({ ...d, returnType: 'GSTR-3B' })) } as never,
+			{
+				listForRegistration: async () => drafts.map((d) => ({ setOff: null, ...d, returnType: 'GSTR-3B' })),
+			} as never,
 			{ forMonth: async () => ({ credit: EVE, on: '2025-03-31' }) } as never,
 			{ findById: async () => ({ displayName: 'Asha' }) } as never,
 			{ append } as never,
+			{ list: async () => [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04' }] } as never,
 		);
 		return { service, append, kept: () => kept };
 	}
@@ -184,6 +190,13 @@ describe('recording it', () => {
 		expect(done.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
 		expect(append).toHaveBeenCalledOnce();
 		expect(kept().openingCredit?.credit).toEqual(portal);
+		// One marked filed keeps what it carried whatever its own step says, so the next starts from that.
+		expect(
+			await opening([{ month: '2025-04', status: 'checked', setOff: {} }]).service.view({
+				gstRegistrationId: 'reg_wb',
+				month: '2025-05',
+			}),
+		).toMatchObject({ first: false, used: true });
 		const used = opening([{ month: '2025-04', status: 'approved' }]);
 		await expect(used.service.record(write, by)).rejects.toMatchObject({
 			response: { message: 'gst_opening_used' },

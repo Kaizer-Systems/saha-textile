@@ -60,6 +60,16 @@ Every return page shows the same path as five steps: **Prepared**, **Accountant 
 
 A GSTIN's returns of one kind are approved and marked filed in period order, once the period is over. An earlier period that is still open holds the later one. A return marked filed by mistake is taken back by an Administrator with **Take back the filing** on its page, the latest first.
 
+### A return filed on the portal without this app
+
+1. Prepare the return as usual, so that its page opens.
+2. Under **Filed outside this app?** press **Record the filed figures**. It shows to a person who may approve returns, once the period is over and the ones before it are done.
+3. Type each figure as it stands on the filed return, and leave empty what is nil. For a GSTR-3B, also type the credit ledger's balance after it.
+4. Press **Record them**. The figures replace the ones worked out from the books and count as the approved return.
+5. Press **Enter the ARN and date** and mark it filed.
+
+The next return starts from the credit you typed. **Change the filed figures** corrects a slip until the return is marked filed.
+
 ## Step 1: GSTR-1, the month's sales
 
 1. On the calendar find the month's **GSTR-1** row and press **Prepare from the books**.
@@ -165,6 +175,8 @@ The calendar lists exactly the returns each GSTIN files, from the terms on **Set
 | "The CA has approved it, so it can't be prepared again."                                                | An approved return's figures are fixed.                                                                      | File it. Correct a mistake in a later period.                                                 |
 | "The same return for (the month) comes first: it is not approved or filed yet. …" on **Approve (CA)**   | An earlier period of the same return is neither approved nor marked filed. The sentence names that period.   | Open it from **Accounts › GST returns**, have it checked and approved, then approve this one. |
 | "The same return for (the month) comes first: it is not marked filed yet. …" on **Mark filed and lock** | An earlier period of the same return has no ARN recorded. The sentence names that period.                    | Open it from **Accounts › GST returns**, mark it filed with its ARN, then mark this one.      |
+| "Its figures are needed first. …"                                                                       | The return is neither approved nor recorded as filed outside the app.                                        | Have it approved, or **Record the filed figures** on its page.                                |
+| "These can't be the figures filed: …"                                                                   | The typed credit, cash and tax don't add up with the credit the return before left.                          | Check each figure against the filed return.                                                   |
 | "A GST return covers the whole company, so this needs someone who works at every location."             | You do not work at every location.                                                                           | Ask a person who does.                                                                        |
 | "This GSTIN's registration was not in force in that month." on **Prepare**                              | The GSTIN's dates do not cover the month.                                                                    | Check the dates on **Settings › GST registrations**.                                          |
 | "That didn't go through. Try again."                                                                    | The request failed.                                                                                          | Reload the page and press again.                                                              |

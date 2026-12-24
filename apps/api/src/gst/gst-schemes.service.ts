@@ -86,7 +86,7 @@ export interface SchemeWork {
 }
 
 /** A set-off with only cash to pay (PMT-06's deposit, CMP-08's tax): nothing set against credit. */
-const cashOnly = (cash: TaxHeads, reverseChargeCash: TaxHeads): GstSetOff => ({
+export const cashOnly = (cash: TaxHeads, reverseChargeCash: TaxHeads): GstSetOff => ({
 	liability: cash,
 	credit: zero(),
 	igstUsed: zero(),
@@ -156,7 +156,16 @@ export class GstSchemesService {
 		write: GstReturnPrepare,
 		gstr1Portal: Record<string, unknown>,
 		carry: Partial<
-			Pick<Gstr3bInput, 'carriedIn' | 'negativeIn' | 'interest' | 'opening' | 'returnRules' | 'toReclaim'>
+			Pick<
+				Gstr3bInput,
+				| 'carriedIn'
+				| 'negativeIn'
+				| 'interest'
+				| 'opening'
+				| 'returnRules'
+				| 'toReclaim'
+				| 'earlierWithoutFigures'
+			>
 		> = {},
 	) {
 		if (!isQuarterEnd(write.month)) throw refuse('gst_return_quarter_end_only');
@@ -172,12 +181,26 @@ export class GstSchemesService {
 			adjustments: write.adjustments,
 			...carry,
 		});
+		return { ...result, deposited: await this.quarterDeposits(registration.id, write.month) };
+	}
+
+	/** What the PMT-06 payments of a quarter's first two months put in the GST cash ledger, as posted. */
+	async quarterDeposits(gstRegistrationId: string, quarterEnd: string): Promise<TaxHeads> {
 		let deposited = zero();
-		for (const m of quarter.months.slice(0, 2)) {
-			const paid = await this.drafts.find(registration.id, 'PMT-06', m);
+		for (const m of quarterOf(quarterEnd).months.slice(0, 2)) {
+			const paid = await this.drafts.find(gstRegistrationId, 'PMT-06', m);
 			if (paid?.challanVoucherId && paid.setOff) deposited = add(deposited, paid.setOff.cash);
 		}
-		return { ...result, deposited };
+		return deposited;
+	}
+
+	/** Composition's rate for a quarter: the registration's own, else RS-GST's trader rate in force (owner lock). */
+	async compositionRate(registration: GstRegistration, month: string): Promise<number> {
+		const rate =
+			this.terms(registration, month).compositionRatePercent ??
+			gstPercent('composition_default_rate', `${month}-01`, await gstLaw(this.templates));
+		if (rate === null) throw refuse('composition_rate_missing');
+		return rate;
 	}
 
 	async work(
@@ -214,12 +237,7 @@ export class GstSchemesService {
 				return this.pmt06(registration, write, between);
 			case 'CMP-08': {
 				if (terms.kind !== 'composition') throw refuse('gst_return_not_for_this_gstin');
-				// The registration's own rate, else RS-GST's trader rate in force for the quarter (owner lock).
-				const rate =
-					terms.compositionRatePercent ??
-					gstPercent('composition_default_rate', `${write.month}-01`, await gstLaw(this.templates));
-				if (rate === null) throw refuse('composition_rate_missing');
-				return this.cmp08(registration, write.month, rate);
+				return this.cmp08(registration, write.month, await this.compositionRate(registration, write.month));
 			}
 			case 'GSTR-4': {
 				// GSTR-4 is prepared for the GST year's last month (RS-YEARS).

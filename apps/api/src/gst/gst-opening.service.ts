@@ -7,10 +7,16 @@ import {
 	type AdminUserRepository,
 	type CompanyRepository,
 	type GstReturnDraftRepository,
+	type GstReturnRepository,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { ADMIN_USER_REPOSITORY, COMPANY_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY } from '../infra/tokens';
+import {
+	ADMIN_USER_REPOSITORY,
+	COMPANY_REPOSITORY,
+	GST_RETURN_DRAFT_REPOSITORY,
+	GST_RETURN_REPOSITORY,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { OpeningGstCredit } from './opening-gst-credit';
@@ -30,6 +36,7 @@ export class GstOpeningService {
 		@Inject(OpeningGstCredit) private readonly opening: Pick<OpeningGstCredit, 'forMonth'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 	) {}
 
 	private async registration(id: string) {
@@ -38,10 +45,19 @@ export class GstOpeningService {
 		return registration;
 	}
 
-	/** The GSTIN's GSTR-3Bs approved or filed from here. */
+	/** The GSTIN's GSTR-3Bs approved here, and those marked filed whose figures are kept, as the next one reads them. */
 	private async approved(gstRegistrationId: string): Promise<string[]> {
+		const filed = new Set(
+			(await this.filings.list())
+				.filter((f) => f.gstRegistrationId === gstRegistrationId && f.returnType === 'GSTR-3B')
+				.map((f) => f.month),
+		);
 		return (await this.drafts.listForRegistration(gstRegistrationId))
-			.filter((d) => d.returnType === 'GSTR-3B' && (d.status === 'approved' || d.status === 'filed'))
+			.filter(
+				(d) =>
+					d.returnType === 'GSTR-3B' &&
+					(d.status === 'approved' || d.status === 'filed' || (d.setOff !== null && filed.has(d.month))),
+			)
 			.map((d) => d.month);
 	}
 

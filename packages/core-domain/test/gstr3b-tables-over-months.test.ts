@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { claimFrom2b, match2b, restrictedIn2b, type BooksBill, type Gstr2bLine } from '../src/gst/gstr2b-rules';
+import {
+	claimFrom2b,
+	match2b,
+	restrictedIn2b,
+	type BooksBill,
+	type Gstr2bLine,
+	type Gstr2bMonth,
+} from '../src/gst/gstr2b-rules';
 import {
 	gstr3b,
 	reclaimBalance,
@@ -92,8 +99,8 @@ const line = (each: number, over: Partial<Gstr2bLine> = {}): Gstr2bLine => ({
 });
 
 describe('a bill pending in April, claimed in May', () => {
-	const imports = [
-		{ month: '2026-04', lines: [line(25_000)], decisions: { [`${RANG}|invoice|B1`]: 'pending' as const } },
+	const imports: Gstr2bMonth[] = [
+		{ month: '2026-04', lines: [line(25_000)], decisions: { [`${RANG}|invoice|B1`]: 'pending' } },
 		{ month: '2026-05', lines: [line(25_000)], decisions: {} },
 	];
 	const itc = (month: string) => claimFrom2b(match2b({ month, imports, bills: [bill], law: LAW, rules: RULES }).rows);
@@ -121,8 +128,8 @@ describe('a bill pending in April, claimed in May', () => {
 
 describe('an amended supplier bill: ₹200 claimed in April, amended to ₹250 in May and to ₹50 in June', () => {
 	const again = (each: number) => line(each, { key: `${RANG}|amended|B1`, amends: 'B1' });
-	const imports = [
-		{ month: '2026-04', lines: [line(20_000)], decisions: { [`${RANG}|invoice|B1`]: 'accept' as const } },
+	const imports: Gstr2bMonth[] = [
+		{ month: '2026-04', lines: [line(20_000)], decisions: { [`${RANG}|invoice|B1`]: 'accept' } },
 		{ month: '2026-05', lines: [again(25_000)], decisions: {} },
 		{ month: '2026-06', lines: [again(5_000)], decisions: {} },
 	];

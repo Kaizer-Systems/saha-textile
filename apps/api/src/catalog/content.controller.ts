@@ -6,7 +6,13 @@ import { AdminQuestionListQuery, AnswerWrite, FaqEntry, FaqWrite, QuestionWrite 
 import type { FastifyRequest } from 'fastify';
 
 import { Principal } from '../auth/ownership';
-import { Audience, Public, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	Audience,
+	BindsToPerson,
+	Public,
+	RequirePermissions,
+	type AuthenticatedPrincipal,
+} from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogRateLimit } from './catalog-rate-limit';
@@ -85,6 +91,7 @@ export class QuestionsController {
 	}
 
 	@Public()
+	@BindsToPerson()
 	@Post()
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({ operationId: 'askProductQuestion', summary: 'Ask a product question' })

@@ -220,6 +220,14 @@ export interface AuthRateLimitRepository {
 	 * `max`, on any number of API copies. A window that has run out starts again with this call.
 	 */
 	take(key: string, max: number, windowSeconds: number, now: string): Promise<{ allowed: boolean; count: number }>;
+	/**
+	 * Gives back one that `take` counted, in ONE atomic step, for a limit that counts wrong tries on something many
+	 * people share (a share link's password). The try is taken before the password is looked at, so tries sent together
+	 * get the limit between them; a right password then gives its one back, and no more, so a person who knows the
+	 * password never wipes what a guesser has used (`reset` would). Nothing is given back once the window has run out,
+	 * and the count never goes below nought.
+	 */
+	giveBack(key: string, now: string): Promise<void>;
 }
 
 /**

@@ -52,6 +52,20 @@ export const AllowWhileLocked = () => SetMetadata(ALLOW_WHILE_LOCKED_KEY, true);
  */
 export const IdentityProbe = () => SetMetadata(IDENTITY_PROBE_KEY, true);
 
+export const BINDS_TO_PERSON_KEY = 'auth:binds-to-person';
+/**
+ * A route anyone may use that binds what it reads or writes to the signed-in person when there is one: the bag, the
+ * cookie choices, a product question, the newsletter box. Put it beside `@Public()`.
+ *
+ * Without it, a signed-in shopper whose short-lived access token has run out is let through as a guest: what they add
+ * goes to a guest bag they cannot see, while checkout charges the account's bag. With it, a request that carries a
+ * refresh cookie but no usable access token is refused as `session_expired`, exactly as a protected route would
+ * refuse it, so the browser rotates the session and asks again as the person. A visitor with no refresh cookie is a
+ * guest and passes, as before; so does one whose session has really ended (revoked, account off), because the API
+ * clears a dead session's cookies when its rotation is refused.
+ */
+export const BindsToPerson = () => SetMetadata(BINDS_TO_PERSON_KEY, true);
+
 /** Restricts a route to one browser audience. Admin cookies must never drive storefront flows. */
 export const Audience = (audience: SessionAudience) => SetMetadata(AUDIENCE_KEY, audience);
 
@@ -155,9 +169,21 @@ export class SessionGuard implements CanActivate {
 			context.getClass(),
 		]);
 
+		// A public route that binds to the signed-in person must not treat a lapsed access token as "a guest" while the
+		// browser still holds a refresh cookie: it answers "expired", and the browser rotates and asks again.
+		const lapsedIsExpired =
+			Boolean(request.cookies?.[names.refresh]) &&
+			Boolean(
+				this.reflector.getAllAndOverride<boolean | undefined>(BINDS_TO_PERSON_KEY, [
+					context.getHandler(),
+					context.getClass(),
+				]),
+			);
+
 		// Public routes remain reachable anonymously, but when an access cookie IS present
 		// we still resolve the principal so ownership checks (cart, consent) can bind to it.
 		if (!token) {
+			if (lapsedIsExpired) throw new SessionRefusal('session_expired', 'Invalid or expired session');
 			if (isPublic) return true;
 			if (isIdentityProbe && !request.cookies?.[names.refresh]) return true;
 			throw new SessionRefusal(
@@ -170,7 +196,7 @@ export class SessionGuard implements CanActivate {
 		try {
 			claims = (await this.auth.verifyToken(token)) as unknown as Record<string, unknown>;
 		} catch {
-			if (isPublic) return true;
+			if (isPublic && !lapsedIsExpired) return true;
 			throw new SessionRefusal('session_expired', 'Invalid or expired session');
 		}
 

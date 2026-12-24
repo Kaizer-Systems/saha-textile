@@ -24,7 +24,7 @@ import type { ConsentRepository } from '@saha-textile/core-domain';
 import type { FastifyRequest } from 'fastify';
 
 import { Principal } from '../auth/ownership';
-import { type AuthenticatedPrincipal, Public } from '../auth/session.guard';
+import { type AuthenticatedPrincipal, BindsToPerson, Public } from '../auth/session.guard';
 import { cookieNames } from '../common/cookies';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -72,6 +72,7 @@ export class PrivacyController {
 
 	@Get('consent')
 	@Public()
+	@BindsToPerson()
 	@ApiOperation({ operationId: 'getConsent', summary: 'Current effective consent for the caller (user or guest)' })
 	async getConsent(
 		@Req() request: FastifyRequest,
@@ -91,6 +92,7 @@ export class PrivacyController {
 
 	@Post('consent')
 	@Public()
+	@BindsToPerson()
 	@HttpCode(HttpStatus.CREATED)
 	@ApiOperation({ operationId: 'updateConsent', summary: 'Record a consent decision (append-only)' })
 	async updateConsent(

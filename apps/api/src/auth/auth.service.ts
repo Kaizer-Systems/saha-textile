@@ -194,6 +194,16 @@ export class AuthService {
 		return taken.allowed;
 	}
 
+	/**
+	 * Gives back the one attempt `reserveRateLimitAttempt` took, in one atomic step, when the check it was reserved for
+	 * passed. For a secret many people share (a share link's password), where `clearRateLimitIdentifier` would be
+	 * wrong: one person opening the link with the right password would wipe every wrong guess counted against it.
+	 */
+	async returnRateLimitAttempt(action: AuthRateLimitAction, identifier: string): Promise<void> {
+		if (!AUTH_RATE_LIMIT_POLICY[action].identifier) return;
+		await this.rateLimits.giveBack(this.rateLimitKey('identifier', action, identifier), new Date().toISOString());
+	}
+
 	/** Records a refused credential attempt against both scopes. */
 	async recordRateLimitFailure(action: AuthRateLimitAction, scopes: RateLimitScopes): Promise<void> {
 		await this.recordRateLimitEvent(action, scopes);
@@ -314,6 +324,30 @@ export class AuthService {
 		if (!consumed) return null;
 
 		return { userId: challenge.userId };
+	}
+
+	/**
+	 * Sends a sign-in or sign-up code after the request has been answered.
+	 *
+	 * The request does the same work for every address: it takes from the limiter, hands the rest over and answers.
+	 * Whether an account answers to the address is looked up afterwards, with the code's making and its sending, so
+	 * neither the answer nor how long it took says whether the address has an account. A sign-in code goes only to an
+	 * account that may sign in; a sign-up code goes to the address typed, which is the thing being proved.
+	 *
+	 * The code follows what the person typed: an email gets an email, a number gets an SMS. Sending an email code to
+	 * somebody who typed a phone number would tell them an address exists on the account.
+	 */
+	queueSignInCode(identifier: string, purpose: Extract<OtpPurpose, 'login' | 'register'>): void {
+		this.afterAnswering('sign-in code', async () => {
+			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+			if (purpose === 'login' && (!user || user.status !== 'active')) return;
+			await this.issueOtp({
+				identifier,
+				purpose,
+				channel: identifier.includes('@') ? 'email' : 'sms',
+				userId: user?.id ?? null,
+			});
+		});
 	}
 
 	/**

@@ -866,11 +866,16 @@ export class AdminAuthController {
 		} else {
 			const limit = await this.auth.checkRateLimit('admin_login', { ip: request.ip });
 			if (!limit.allowed) throw tooManyRequests(limit, reply);
-			const ok = await this.auth.verifyPassword(user, body.password);
+			// The account's own budget, the one password sign-in counts against, reserved before the password is
+			// checked in one atomic step: a locked session is no way to guess the password past it from many
+			// addresses at once. A spent budget answers as a wrong password does; a right one gives the budget back.
+			const reserved = await this.auth.reserveRateLimitAttempt('admin_login', user.id);
+			const ok = (await this.auth.verifyPassword(user, body.password)) && reserved;
 			if (!ok) {
 				await this.auth.recordRateLimitFailure('admin_login', { ip: request.ip });
 				throw new UnauthorizedException('Invalid credentials');
 			}
+			await this.auth.clearRateLimitIdentifier('admin_login', user.id);
 		}
 
 		// Presence is proven: the lock comes down first, so the rotation below counts from now.

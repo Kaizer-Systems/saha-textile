@@ -856,6 +856,17 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 			return { allowed: false, count: max };
 		}
 	}
+
+	/**
+	 * One conditional write: the row is matched only while its window is still running and it holds a count, and the
+	 * same write takes one off. A window that has run out is left for the next `take` to start again.
+	 */
+	async giveBack(key: string, now: string): Promise<void> {
+		await AuthRateLimitModel.updateOne(
+			{ _id: key, count: { $gt: 0 }, expiresAt: { $gt: new Date(now) } },
+			{ $inc: { count: -1 } },
+		).exec();
+	}
 }
 
 type CustomerAuthLean = {

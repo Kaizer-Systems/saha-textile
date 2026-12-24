@@ -886,32 +886,34 @@ export class StorefrontAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<AuthSessionResponse> {
 		const identifier = this.identifierOf(body);
-		const scopes = { identifier, ip: request.ip };
-		const limit = await this.auth.checkRateLimit('storefront_login', scopes);
-		if (!limit.allowed) {
-			// An address-scoped refusal is about the network, so it may be stated plainly. An
-			// identifier-scoped one keeps the generic credential failure, so an attacker
-			// cannot read the response to learn when their budget resets.
-			if (limit.scope === 'ip') throw tooManyRequests(limit, reply);
-			throw new UnauthorizedException('Invalid credentials');
-		}
+		// An address-scoped refusal is about the network, so it may be stated plainly.
+		const limit = await this.auth.checkRateLimit('storefront_login', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
 
 		const user = await this.auth.findCustomerByIdentifier(identifier);
-		const valid = await this.auth.verifyPassword(user, body.password);
+		// Counted per ACCOUNT, not per name typed: an account has one budget whether its email or its mobile number is
+		// used. An address no account answers to is counted under what was typed. The attempt is reserved before the
+		// password is looked at, in one atomic step, so guesses sent together get the limit between them on any number
+		// of API copies; a correct password gives the whole budget back below. A spent budget answers as a wrong
+		// password does, so the response never says when it resets.
+		const counted = user?.id ?? identifier.toLowerCase();
+		const reserved = await this.auth.reserveRateLimitAttempt('storefront_login', counted);
+		// Spent or not, one password hash is computed, so the answer takes as long either way.
+		const valid = (await this.auth.verifyPassword(user, body.password)) && reserved;
 
 		// One message for every failure mode: unknown address, wrong password,
 		// non-active account, and operator-only address (population-scoped lookup never
 		// resolves adminUsers here — `DEC-ACCOUNT-SEPARATION` D1 / storefront rejection).
 		if (!user || !valid || user.status !== 'active') {
-			// Only failures are counted, so a signed-in customer never spends budget they
+			// Only failures are counted against the address, so a signed-in customer never spends budget they
 			// share with thousands of others behind the same carrier-grade NAT address.
-			await this.auth.recordRateLimitFailure('storefront_login', scopes);
+			await this.auth.recordRateLimitFailure('storefront_login', { ip: request.ip });
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
 		// Success clears this account's budget — never the shared address budget, which an
 		// attacker could otherwise wipe by logging into an account they control.
-		await this.auth.clearRateLimitIdentifier('storefront_login', identifier);
+		await this.auth.clearRateLimitIdentifier('storefront_login', counted);
 
 		// A storefront password login must never mint an admin session.
 		await this.auth.customerAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
@@ -957,19 +959,9 @@ export class StorefrontAuthController {
 		// addresses have been asked for recently, which is the enumeration this endpoint
 		// exists to avoid.
 		const limit = await this.auth.consumeRateLimit('otp_request', { identifier, ip: request.ip });
-		if (!limit.allowed) return ACCEPTED;
-
-		const user = await this.auth.findCustomerByIdentifier(identifier);
-		if (body.purpose === 'login' && (!user || user.status !== 'active')) return ACCEPTED;
-
-		await this.auth.issueOtp({
-			identifier,
-			purpose: body.purpose,
-			// The code follows the identifier the person actually gave. Sending an email code to
-			// somebody who typed a phone number would tell them an address exists on the account.
-			channel: identifier.includes('@') ? 'email' : 'sms',
-			userId: user?.id ?? null,
-		});
+		// The account is looked up, and the code made and sent, after this request is answered: the request does the
+		// same work for an address with an account and one without, so its timing says nothing either.
+		if (limit.allowed) this.auth.queueSignInCode(identifier, body.purpose);
 		return ACCEPTED;
 	}
 
@@ -983,16 +975,16 @@ export class StorefrontAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<AuthSessionResponse> {
 		const identifier = this.identifierOf(body);
-		const scopes = { identifier, ip: request.ip };
-		const limit = await this.auth.checkRateLimit('otp_verify', scopes);
-		if (!limit.allowed) {
-			if (limit.scope === 'ip') throw tooManyRequests(limit, reply);
-			throw new UnauthorizedException('Invalid or expired code');
-		}
+		const limit = await this.auth.checkRateLimit('otp_verify', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
 
-		const result = await this.auth.verifyOtp({ identifier, purpose: 'login', code: body.code });
+		// The try is reserved against the address or number before the code is looked at, in one atomic step: tries
+		// sent together get the limit between them across every code sent to it, on any number of API copies. A right
+		// code gives the budget back below; a spent one answers as a wrong code does and the code is not tried.
+		const reserved = await this.auth.reserveRateLimitAttempt('otp_verify', identifier);
+		const result = reserved ? await this.auth.verifyOtp({ identifier, purpose: 'login', code: body.code }) : null;
 		if (!result?.userId) {
-			await this.auth.recordRateLimitFailure('otp_verify', scopes);
+			await this.auth.recordRateLimitFailure('otp_verify', { ip: request.ip });
 			throw new UnauthorizedException('Invalid or expired code');
 		}
 		await this.auth.clearRateLimitIdentifier('otp_verify', identifier);
@@ -1038,6 +1030,10 @@ export class StorefrontAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<AuthSessionResponse> {
 		const { session } = await this.sessions.refresh({ request, reply, audience: 'storefront' });
+		// A guest bag this browser still carries joins the account's bag as it does at sign-in: whatever was added
+		// while the browser was not known as the person is never left in a bag they cannot see. The join is claimed
+		// in the store, so two tabs or two API copies rotating together add its lines once.
+		await this.adoptGuestCart(session.userId, request, reply);
 		return {
 			user: await this.auth.publicCustomer(session.userId),
 			session: {

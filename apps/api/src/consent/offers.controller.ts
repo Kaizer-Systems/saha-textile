@@ -16,7 +16,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 
 import { Principal } from '../auth/ownership';
-import { type AuthenticatedPrincipal, Public } from '../auth/session.guard';
+import { type AuthenticatedPrincipal, BindsToPerson, Public } from '../auth/session.guard';
 import { CatalogRateLimit } from '../catalog/catalog-rate-limit';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
@@ -118,6 +118,7 @@ export class NewsletterController {
 
 	@Post('subscribe')
 	@Public()
+	@BindsToPerson()
 	@HttpCode(HttpStatus.OK)
 	@ApiOperation({ operationId: 'subscribeNewsletter', summary: 'Join the newsletter (a guest gets a confirm link)' })
 	async subscribe(

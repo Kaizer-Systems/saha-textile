@@ -190,10 +190,14 @@ export class MediaSharingService {
 		const asksPassword =
 			!!link?.passwordHash && link.who === 'anyone' && fileAvailable && shareLinkState(link, now) === 'active';
 		if (asksPassword && input.password !== undefined && link?.passwordHash) {
-			const scopes = { identifier: link.id, ip: input.ip };
-			this.enforce(await this.limits.checkRateLimit('share_password', scopes));
+			this.enforce(await this.limits.checkRateLimit('share_password', { ip: input.ip }));
+			// The try is taken against the link before the password is looked at, in one atomic step, so tries sent
+			// together get the limit between them on any number of API copies. A right password gives its one back
+			// and no more: the password is shared, so a person who knows it must not wipe a guesser's count.
+			this.enforce({ allowed: await this.limits.reserveRateLimitAttempt('share_password', link.id) });
 			passwordOk = await this.passwords.verifyPassword(input.password, link.passwordHash);
-			if (!passwordOk) await this.limits.recordRateLimitFailure('share_password', scopes);
+			if (passwordOk) await this.limits.returnRateLimitAttempt('share_password', link.id);
+			else await this.limits.recordRateLimitFailure('share_password', { ip: input.ip });
 		}
 
 		const state = shareOpenState({ link, fileAvailable, now, signedInAdmin: input.signedInAdmin, passwordOk });

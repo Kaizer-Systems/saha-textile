@@ -7,13 +7,17 @@ import seoFiles from './middleware/seo-files';
 
 const h3 = vi.hoisted(() => ({
 	getCookie: vi.fn(() => undefined as string | undefined),
-	createError: vi.fn((input: { statusCode: number }) => Object.assign(new Error('h3'), input)),
 	getQuery: vi.fn((): Record<string, unknown> => ({})),
-	getRequestURL: vi.fn(() => ({ protocol: 'https:', origin: 'https://origin.test' })),
+	getRequestURL: vi.fn(() => ({
+		protocol: 'https:',
+		origin: 'https://origin.test',
+		href: 'https://origin.test/en/__preview/home',
+	})),
 	send: vi.fn(async () => undefined),
 	sendRedirect: vi.fn(async () => undefined),
 	setCookie: vi.fn(),
 	setResponseHeaders: vi.fn(),
+	setResponseStatus: vi.fn(),
 }));
 
 const address = vi.hoisted(() => ({
@@ -78,9 +82,8 @@ describe('preview middleware: the remaining cases', () => {
 			'fetch',
 			vi.fn(async () => Promise.reject(new Error('down'))),
 		);
-		await expect(run(event('/index.html', { originalUrl: '/en/__preview/home' }))).rejects.toMatchObject({
-			statusCode: 404,
-		});
+		expect(await run(event('/index.html', { originalUrl: '/en/__preview/home' }))).toBe(true);
+		expect(h3.setResponseStatus).toHaveBeenCalledWith(expect.anything(), 404, 'No such preview');
 		expect(h3.setResponseHeaders).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ 'Content-Security-Policy': "frame-ancestors 'none'" }),

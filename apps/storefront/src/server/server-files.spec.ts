@@ -11,13 +11,17 @@ import { hiddenFromSearch } from './search-visibility';
 
 const h3 = vi.hoisted(() => ({
 	getCookie: vi.fn(() => undefined as string | undefined),
-	createError: vi.fn((input: { statusCode: number }) => Object.assign(new Error('h3'), input)),
 	getQuery: vi.fn((): Record<string, unknown> => ({})),
-	getRequestURL: vi.fn(() => ({ protocol: 'https:', origin: 'https://origin.test' })),
+	getRequestURL: vi.fn(() => ({
+		protocol: 'https:',
+		origin: 'https://origin.test',
+		href: 'https://origin.test/en/__preview/home',
+	})),
 	send: vi.fn(async () => undefined),
 	sendRedirect: vi.fn(async () => undefined),
 	setCookie: vi.fn(),
 	setResponseHeaders: vi.fn(),
+	setResponseStatus: vi.fn(),
 }));
 
 const address = vi.hoisted(() => ({
@@ -462,10 +466,30 @@ describe('preview middleware (Page Builder step 6)', () => {
 			'fetch',
 			vi.fn(async () => ({ ok: false })),
 		);
-		await expect(run(event('/en/__preview/home'))).rejects.toMatchObject({ statusCode: 404 });
+		// Sent and handled, never thrown: the development server stops on what a middleware throws.
+		expect(await run(event('/en/__preview/home'))).toBe(true);
 		h3.getQuery.mockReturnValue({});
-		await expect(run(event('/en/__preview/home'))).rejects.toMatchObject({ statusCode: 404 });
+		expect(await run(event('/en/__preview/home'))).toBe(true);
 		expect(h3.setCookie).not.toHaveBeenCalled();
+		expect(h3.setResponseStatus.mock.calls.map((call) => call.slice(1))).toEqual([
+			[404, 'No such preview'],
+			[404, 'No such preview'],
+		]);
+		// The words of the built server's own 404, which nobody may frame.
+		const [, body, type] = h3.send.mock.lastCall as unknown as [unknown, string, string];
+		expect(type).toBe('application/json');
+		expect(JSON.parse(body)).toEqual({
+			error: true,
+			url: 'https://origin.test/en/__preview/home',
+			statusCode: 404,
+			statusMessage: 'No such preview',
+			message: 'No such preview',
+		});
+		expect(h3.setResponseHeaders).toHaveBeenLastCalledWith(expect.anything(), {
+			'X-Content-Type-Options': 'nosniff',
+			'X-Frame-Options': 'DENY',
+			'Content-Security-Policy': "script-src 'none'; frame-ancestors 'none';",
+		});
 	});
 
 	it('passes a visit with a session on to the page', async () => {

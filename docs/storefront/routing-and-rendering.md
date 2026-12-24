@@ -123,7 +123,9 @@ A tap on a link inside the shop swaps the page without a reload. When the next p
 
 ### Preview address
 
-`/<locale>/__preview/<page type>` is the Page Builder's preview. `server/middleware/preview.ts` swaps the builder's one-time code (`?code=`) with the API for a session, keeps it in an `st_preview` cookie for an hour (httpOnly, limited to that language's preview path), and redirects to the same address without the code. Without a live session the answer is `404`. Every preview answer sends `noindex, nofollow`, no cache and no referrer, and only the admin may frame it.
+`/<locale>/__preview/<page type>` is the Page Builder's preview. `server/middleware/preview.ts` swaps the builder's one-time code (`?code=`) with the API for a session, keeps it in an `st_preview` cookie for an hour (httpOnly, limited to that language's preview path), and redirects to the same address without the code. Without a live session the answer is a `404` that runs no script and that no page may frame. Every preview answer sends `noindex, nofollow`, no cache and no referrer, and only the admin may frame a preview.
+
+The middleware sends that `404` itself. A server middleware never throws one: the built server turns an error into an answer, but the development server does not catch it and stops.
 
 ## Locale URLs
 

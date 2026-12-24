@@ -53,7 +53,7 @@ Tally writes a debit as a negative amount; `tallyAmountPaise` turns it round, so
 You need `accounts.post` and every location.
 
 1. Open Accounts › **Import**. The page is titled **Bring your books in** and has four steps.
-2. **Source and start.** Choose **From**, the **Start** (at a year start, or on a date you choose), **Books start on**, the location the **Balances sit at**, and the **File**.
+2. **Source and start.** Choose **From**, the **Start** (at a year start, or on a date you choose), **Books start on**, the location the **Balances sit at**, and the **File**. The day in **Books start on** is the company's own books start day: an import sets it when Settings › Company has none, and is refused, naming the day set, when the two differ.
 3. Press **Next**. **Match ledgers** lists every ledger in the file with its group, where it goes here, how it was matched and its balance. **Only those to check** narrows the list.
 4. For each row marked **You choose**, pick **An existing ledger** or **A new ledger in** a group. Change any other row the same way.
 5. Press **Next**. **Check** shows the two checks and what the import does.
@@ -181,6 +181,7 @@ A request that is still too large (a file full of characters that JSON writes at
 | `import_not_found`          | No such import (404)                                                                            |
 | `import_undone`             | The import is already undone                                                                    |
 | `import_books_in_use`       | Entries have been posted since the import                                                       |
+| `import_start_differs`      | The start day typed is not the books start day the company has, which the refusal names (409)   |
 | `import_already_brought_in` | The same balances already stand for the start day and location (409)                            |
 | `export_too_large`          | The period holds more than 20,000 vouchers, or more audit entries than the edit log reads whole |
 | `report_period_backwards`   | The period ends before it starts                                                                |

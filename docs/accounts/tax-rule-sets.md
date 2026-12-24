@@ -56,15 +56,15 @@ The company uses one installed version of each rule set (`templateInstalls`). Th
 
 ### What a rule set lists
 
-| `list`           | Holds                                                           | Rule sets                                                                                                                        |
-| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                         |
-| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                         |
-| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                      |
-| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                           |
-| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS` |
-| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                  |
-| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                   |
+| `list`           | Holds                                                           | Rule sets                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                           |
+| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                           |
+| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                        |
+| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                             |
+| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED` |
+| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                    |
+| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                     |
 
 ### An entry's fields
 
@@ -198,6 +198,7 @@ The library ships these rule sets as starter templates (`starterTemplates` in `p
 | `RS-DOC-FIELDS`      | Document lines                      | every kind                             | Document formats and prints                                                                       |
 | `RS-GSTR1-DOCS`      | GSTR-1 documents issued             | every kind                             | GSTR-1's table of documents issued                                                                |
 | `RS-GST-RETURNS`     | GST return rules                    | every kind                             | GSTR-3B's tables 4(B) and 4(D), the input credit check, the return a self-invoice's tax counts in |
+| `RS-ITC-BLOCKED`     | Input tax credit usually blocked    | every kind                             | Petty cash GST bills                                                                              |
 
 The sections below list each set's keys. Rates, limits and dates are in the entries themselves: open the set on Settings › Accounts templates to read the entry in force on a day.
 
@@ -321,6 +322,10 @@ What the returns read of the form and of the portal, each entry by the return's 
 | `ims_pending_periods` | For how many of the GSTIN's return periods a supplier's credit note may stay pending (`count`, `return_periods`)  | the return period          |
 | `ims_unclaimed_note`  | What a credit note on a bill never claimed starts as (`code`: `reject`, `pending`, or `accept` with nothing back) | the return period          |
 | `rcm_tax_period`      | The day that puts a self-invoice's tax in a return (`code`: `self_invoice` or `earliest`)                         | the self-invoice's own day |
+
+### RS-ITC-BLOCKED: heads whose credit is usually blocked
+
+One key, `itc_usually_blocked`, with an entry per expense head the law usually allows no input tax credit on: `code` is the head (`refreshments`, `customer_hospitality`), `name` what the clause covers, and `source` the clause. An entry is read by the bill's own date. The mark is a starting point, not a refusal: the credit can still be claimed with a reason ([Cash](./cash.md#petty-expenses-and-refills)).
 
 ## Worked example: a rate that changes on a date
 

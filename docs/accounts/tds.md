@@ -78,6 +78,8 @@ The pop-up then asks the API what the payment's TDS is and shows one of two line
 - "TDS at 2% on ₹40,000.00: ₹800.00", with a second line when the payment crosses the section's yearly or monthly limit, and "No PAN on the supplier" with the rate used when the higher rate applies.
 - "Under the section's limits (paid ₹… so far this year): no TDS on this payment." Nothing is deducted.
 
+What was paid so far is counted before GST, as the TDS is: each earlier payment counts its share of its bill before GST. It is counted for the person, not the record: payments under every supplier record with the payee's PAN are added up. When a payment crosses the yearly limit and earlier payments of the year carried no TDS, the block also says how much they came to and what the TDS on the whole would be. It takes nothing by itself; the accountant can type that amount.
+
 Under the first line the block adds what the quote says about the company:
 
 | Line                                   | Shown when                                                                                                                                                                                                                         |

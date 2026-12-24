@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AddressesModule } from '../addresses/addresses.module';
 import { APP_CONFIG } from '../config/app-config';
 import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
@@ -26,6 +27,8 @@ import { RolesService } from './roles.service';
  * privilege-editing routes beside the login routes would blur that.
  */
 @Module({
+	// The address book's checks, for the older add and change routes of `admin/customers/:customerId/addresses`.
+	imports: [AddressesModule],
 	controllers: [
 		RolesController,
 		AdminUsersController,

@@ -211,8 +211,8 @@ These routes take the customer id from the session. A caller cannot name another
 | `GET`    | `/storefront/account/offers`                  | Storefront session | The account’s offer switches, email and SMS                        |
 | `PUT`    | `/storefront/account/offers`                  | Storefront session | Turn one offer switch on or off, saved at once                     |
 | `GET`    | `/storefront/account/addresses`               | Storefront session | The signed-in customer's saved addresses                           |
-| `POST`   | `/storefront/account/addresses`               | Storefront session | Save a new address on the current account                          |
-| `PATCH`  | `/storefront/account/addresses/:addressId`    | Storefront session | Patch one of the current account’s addresses                       |
+| `POST`   | `/storefront/account/addresses`               | Storefront session | Save a new address on the current account, checked                 |
+| `PATCH`  | `/storefront/account/addresses/:addressId`    | Storefront session | Change one of the current account’s addresses, checked again       |
 | `DELETE` | `/storefront/account/addresses/:addressId`    | Storefront session | Remove one of the current account’s addresses                      |
 | `GET`    | `/storefront/account/contact`                 | Storefront session | The email or phone change in flight on the current account, if any |
 | `POST`   | `/storefront/account/contact/email`           | Storefront session | Start changing the account email; sends a code to the new address  |
@@ -363,12 +363,12 @@ A restore returns the customer to the previous status. It does not re-attach pro
 | `POST`   | `/admin/customers`                                     | `customer.create`               | Create a customer without password; mint activation on selected channels                              |
 | `GET`    | `/admin/customers/:customerId`                         | `customer.index`                | Customer detail                                                                                       |
 | `GET`    | `/admin/customers/:customerId/orders`                  | `customer.index`                | List orders for a specific customer                                                                   |
-| `PATCH`  | `/admin/customers/:customerId`                         | `customer.update`               | Patch customer profile fields                                                                         |
+| `PATCH`  | `/admin/customers/:customerId`                         | `customer.update`               | Patch customer profile fields; a changed sign-in email or mobile is its own audited step              |
 | `DELETE` | `/admin/customers/:customerId`                         | `customer.destroy`              | Soft-delete a customer: ends sessions, revokes links and codes, releases Google/Facebook (audited)    |
 | `POST`   | `/admin/customers/:customerId/restore`                 | `customer.restore`              | Restore a soft-deleted customer to its previous status; refused if the email/phone is taken (audited) |
 | `POST`   | `/admin/customers/:customerId/activation/resend`       | `customer.update`               | Remint activation token and send on selected channels                                                 |
-| `POST`   | `/admin/customers/:customerId/addresses`               | `customer.update`               | Add a saved address                                                                                   |
-| `PATCH`  | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Patch a saved address                                                                                 |
+| `POST`   | `/admin/customers/:customerId/addresses`               | `customer.update`               | Add a saved address, checked against the country rules                                                |
+| `PATCH`  | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Change some fields of a saved address; the whole address is checked again                             |
 | `DELETE` | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Remove a saved address                                                                                |
 | `GET`    | `/admin/customers/:id/money-held`                      | `customer.index`, `order.index` | A customer’s orders holding money for them                                                            |
 | `GET`    | `/admin/customers/:customerId/offers`                  | `customer.index`                | A customer’s offer switches and their history                                                         |

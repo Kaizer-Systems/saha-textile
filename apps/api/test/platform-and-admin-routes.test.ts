@@ -39,7 +39,8 @@ describe('admin customer routes', () => {
 		restore: vi.fn(async () => 'restored'),
 		changeSignInAddress: vi.fn(async () => 'address'),
 	};
-	const controller = new AdminCustomersController(customers as never, lifecycle as never);
+	const book = { add: vi.fn(async () => 'added'), patch: vi.fn(async () => 'changed') };
+	const controller = new AdminCustomersController(customers as never, lifecycle as never, book as never);
 
 	it('hands every route to the service', async () => {
 		expect(await controller.list({} as never)).toBe('list');

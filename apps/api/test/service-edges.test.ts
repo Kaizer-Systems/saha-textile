@@ -24,6 +24,7 @@ import { ResilientListing } from '../src/catalog/resilient-listing';
 import { PersistenceModule } from '../src/infra/persistence.module';
 import { AUTH_PORT, LISTING_PORT, SEARCH_PORT } from '../src/infra/tokens';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
+import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 
@@ -495,7 +496,10 @@ describe('storefront controllers', () => {
 
 	it('refuses addresses for an account that is gone', async () => {
 		const customers = { findById: vi.fn(async () => null), addAddress: vi.fn(async () => null) };
-		const controller = new StorefrontAddressesController(customers as never);
+		const controller = new StorefrontAddressesController(
+			customers as never,
+			new AddressBookService({} as never, customers as never),
+		);
 		await expect(controller.list(principal)).rejects.toBeInstanceOf(UnauthorizedException);
 		await expect(controller.add({} as never, principal)).rejects.toBeInstanceOf(UnauthorizedException);
 	});

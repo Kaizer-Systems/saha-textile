@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	formatPhoneNumber,
+	SavedAddressWrite,
 	type Address,
 	type AddressProblem,
 	type Customer,
 	type PostalAddressInput,
-	type SavedAddressWrite,
+	type SavedAddressPatch,
 } from '@saha-textile/contracts';
 import { checkAddress, type CustomerRepository, type GeoDataPort } from '@saha-textile/core-domain';
 
@@ -81,6 +82,28 @@ export class AddressBookService {
 		return updated;
 	}
 
+	/**
+	 * Changes some fields of one saved address: the fields sent are laid over the saved row and the WHOLE result is
+	 * checked as a new address is, then written as `replace` writes. A row saved before the country rules (no country
+	 * code, no mobile, no name) is refused with the fields it lacks, so it is corrected through the address form and
+	 * never carried forward unchecked.
+	 */
+	async patch(customerId: string, addressId: string, patch: SavedAddressPatch): Promise<Customer> {
+		const customer = await this.customers.findById(customerId);
+		const row =
+			customer?.status === 'deleted' ? undefined : customer?.addresses.find((one) => one.id === addressId);
+		if (!row) throw new NotFoundException('Address not found');
+		const sent = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+		const whole = SavedAddressWrite.safeParse({ ...savedAsWritten(row), ...sent });
+		if (!whole.success) {
+			throw new BadRequestException({
+				message: 'Validation failed',
+				issues: whole.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+			});
+		}
+		return this.replace(customerId, addressId, whole.data);
+	}
+
 	/** Replaces every field of one saved address (an emptied field is cleared, not kept). */
 	async replace(customerId: string, addressId: string, input: SavedAddressWrite): Promise<Customer> {
 		const checked = await this.check(input);
@@ -95,4 +118,26 @@ export class AddressBookService {
 		}
 		return updated;
 	}
+}
+
+/**
+ * A saved row in the shape the address form sends, so a patch can be laid over it. Only what the row holds is
+ * carried; a field an older row never had stays missing, and the check of the whole names it.
+ */
+function savedAsWritten(row: Address): Record<string, unknown> {
+	return {
+		fullName: row.fullName,
+		line1: row.line1,
+		...(row.line2 ? { line2: row.line2 } : {}),
+		...(row.landmark ? { landmark: row.landmark } : {}),
+		city: row.city,
+		...(row.state ? { state: row.state } : {}),
+		...(row.subdivisionCode ? { subdivisionCode: row.subdivisionCode } : {}),
+		postalCode: row.postalCode,
+		...(row.countryCode ? { countryCode: row.countryCode } : {}),
+		...(row.mobile ? { mobile: row.mobile } : {}),
+		altMobile: row.altMobile ?? null,
+		...(row.label ? { label: row.label } : {}),
+		isDefault: row.isDefault,
+	};
 }

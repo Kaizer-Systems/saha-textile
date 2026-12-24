@@ -51,6 +51,7 @@ import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
+import { listSavedAddressesToCorrect } from '../migrations/saved-addresses-to-correct';
 import { followFirstSendForPaymentReminders } from '../migrations/payment-reminder-schedule';
 import { keepPayPalFeeAndExchangeApart } from '../migrations/paypal-fee-and-exchange';
 import { keepOneOrderPerCheckout } from '../migrations/checkout-order-key';
@@ -526,6 +527,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payment links (24 Dec 2026): a payment request stored its whole link, sahatextile.com/pay/ and a token, beside the hash of that token, so whoever could read the database or a backup could open an order’s pay page. The link is no longer stored: the app works its token out from the request’s id with a server key and keeps only the hash. This step blanks the link on every request that still holds one and says how many, and how many of them are on a request still open. Only that field is written: the hash, amount, status and history of a request stay, so a link a customer already holds opens until it ends. A request written before cannot have its link built again; it gets a new one the first time staff send it again, and the stored one stops opening then. A release rolled back after this step shows no link of ours on those requests and sends none until payment is requested again. Safe to run twice: only a request that still holds a link is written',
 		half: 'contract',
 		up: () => blankStoredPayLinks(),
+	},
+	{
+		id: '0074-saved-addresses-to-correct',
+		description:
+			'Saved addresses (24 Dec 2026): every write of a saved address is checked against the country data, the older add and change routes included, and checkout checks a saved address again when it is used. Addresses saved before those checks may hold only a typed State name and one phone string, with no country code and no mobile; checkout refuses them until they are corrected through the address form. This step lists the live customers holding such addresses, by id with how many addresses, and writes nothing: a State is never worked out from a typed name, so each address is corrected on use, by the shopper under My Addresses or by staff on the customer’s page. No customer, order, invoice or month changes. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listSavedAddressesToCorrect(),
 	},
 	{
 		id: '0075-paypal-fee-and-exchange',

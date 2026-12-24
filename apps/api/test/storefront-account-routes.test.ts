@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Address, Customer } from '@saha-textile/contracts';
 
 import { AUDIENCE_KEY } from '../src/auth/session.guard';
+import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 
@@ -124,7 +125,10 @@ function harness(): Harness {
 		},
 	};
 
-	result.addresses = new StorefrontAddressesController(customers as never);
+	result.addresses = new StorefrontAddressesController(
+		customers as never,
+		new AddressBookService({} as never, customers as never),
+	);
 	result.profile = new StorefrontProfileController(customers as never);
 	return result as Harness;
 }

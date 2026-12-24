@@ -1,20 +1,12 @@
 import { createHmac, hkdfSync } from 'node:crypto';
 
-import type { BrowserContext, Page } from '@playwright/test';
+import { devices, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
+import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
+import { routeGatewaysToSimulator } from '../packages/gateway-simulator/src/gateway-hosts';
 import { AdminApi, type Json } from './business-setup';
 import { withDatabase } from './database';
-import { ADMIN, API_URL, SHOP, expect, openDropdown, test } from './support';
-import {
-	addressIfNeeded,
-	emptyBag,
-	gatewayTakesPayments,
-	NEEDS_SIMULATOR,
-	payAtTestGateway,
-	shopperBrowser,
-	signIn,
-	SIMULATOR,
-} from './test-gateway';
+import { ADMIN, API_URL, SHOP, expect, signInWithCode, test } from './support';
 
 /**
  * A gift card from start to end (brief "Gift cards", approved 7 Dec 2026; the card face, 11 Dec), on the shop and the
@@ -39,12 +31,84 @@ import {
 const BUYER = { email: 'harsh.sharma.031@example.com', name: 'Harsh' };
 const RECIPIENT = { email: 'megha.sharma.032@example.com', name: 'Megha', mobile: '9830012345' };
 const STOLE = 'handwoven-cotton-stole';
+/**
+ * The test gateway, the one place this spec knows how a payment is taken in a browser test: today the gateway simulator
+ * at `E2E_GATEWAY_SIMULATOR_URL`, whose payment page has one button per outcome. The shop sends the browser to CCAvenue's
+ * own billing page, which the shopper's browser routes to the simulator (`testGatewayRoutes`). A change to how the
+ * simulator is reached changes only these.
+ */
+const TEST_GATEWAY = process.env['E2E_GATEWAY_SIMULATOR_URL'] ?? '';
+const SIMULATOR = !!TEST_GATEWAY;
+const NEEDS_SIMULATOR =
+	'waits for the gateway simulator: start the API on its settings with its redirect and set E2E_GATEWAY_SIMULATOR_URL (pnpm e2e:stack does, in its gateway round)';
+
+/**
+ * A shopper's browser sends CCAvenue's pages to the simulator. The return comes back to the API's https address; an API
+ * on plain http (a copy on its own ports) is reached there through the same routing.
+ */
+async function testGatewayRoutes(context: BrowserContext): Promise<void> {
+	if (!SIMULATOR) return;
+	const plain = API_URL.startsWith('http:');
+	await routeGatewaysToSimulator(context, {
+		simulator: TEST_GATEWAY,
+		origins: plain ? { [new URL(API_URL.replace(/^http:/, 'https:')).origin]: API_URL } : {},
+	});
+}
+
+/** Pays on the test gateway's page the shop sent the browser to; the browser then comes back to the shop. */
+async function payAtTestGateway(page: Page): Promise<void> {
+	await expect(page).toHaveURL(/^https:\/\/[a-z]+\.ccavenue\.com\//);
+	await page.getByRole('button', { name: 'Pay', exact: true }).click();
+}
+
 const run = Date.now().toString(36);
 /** Names take English letters only, so the run's tag is spelt in letters (3 → d). */
 const word = (text: string) => text.replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'x');
 const OCCASION = `Anniversary ${word(run)}`;
 /** The big card beside the form (the design tiles below it are small cards too). */
 const CARD = '#gc_preview .gc-preview-box app-gift-card-preview';
+
+/** The shop's newest cookie answer, as `support.ts` gives its own pages, for the shoppers' own browsers. */
+const CONSENT = {
+	name: 'st_consent',
+	value: encodeURIComponent(
+		JSON.stringify({
+			id: '3f0e8f6e-7f1b-4c55-9a55-1d9f6e1a0031',
+			version: COOKIE_POLICY_VERSION,
+			savedAt: '2026-11-07T00:00:00.000Z',
+			categories: { functional: true, analytics: false, targeting: false, marketing: false, promotional: false },
+		}),
+	),
+	domain: 'localhost',
+	path: '/',
+};
+
+/** A shopper's own browser: no admin session, the cookie box answered, the newsletter seen. */
+async function shopperBrowser(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
+	const context = await browser.newContext({ ...devices['Desktop Chrome'], ignoreHTTPSErrors: true });
+	await context.addCookies([CONSENT, { name: 'st_newsletter', value: 'never', domain: 'localhost', path: '/' }]);
+	await context.addInitScript(() => sessionStorage.setItem('st_newsletter_shown', '1'));
+	await testGatewayRoutes(context);
+	return { context, page: await context.newPage() };
+}
+
+/** Signs in with the one-time code (the local stack's fixed 123456), from wherever the shop sent the shopper. */
+async function signIn(page: Page, email: string, from = `${SHOP}/en/auth/login`): Promise<void> {
+	if (!page.url().includes('/auth/login')) await page.goto(from);
+	await signInWithCode(page, email);
+	await expect(page).not.toHaveURL(/auth\/login/);
+}
+
+/** Empties the signed-in shopper's bag, so an earlier run's lines don't change the totals. */
+async function emptyBag(page: Page): Promise<void> {
+	const csrf = await page.request.get(`${API_URL}/auth/csrf`);
+	const token = ((await csrf.json()) as { csrfToken: string }).csrfToken;
+	const cart = (await (await page.request.get(`${API_URL}/cart/current`)).json()) as {
+		lines?: { id: string }[];
+	} | null;
+	for (const line of cart?.lines ?? [])
+		await page.request.delete(`${API_URL}/cart/current/lines/${line.id}`, { headers: { 'x-csrf-token': token } });
+}
 
 /** The signed-in shopper's gift card balance, as the API holds it. */
 async function balanceOf(page: Page): Promise<number> {
@@ -64,9 +128,55 @@ const words = async (page: Page, selector: string) =>
 		.replace(/\s+/g, ' ')
 		.trim();
 
-/** What a payment needs when the simulator runs (`gatewayTakesPayments`); an occasion with a live design always. */
+/** Today in India, as the API dates a gateway's bank. */
+const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** Books, a shipping warehouse, a bank and CCAvenue on when the simulator runs; an occasion with a live design always. */
 async function setUp(admin: AdminApi): Promise<void> {
-	if (SIMULATOR) await gatewayTakesPayments(admin);
+	if (SIMULATOR) {
+		const chart = await admin.ok<{ groups: unknown[] }>('GET', '/admin/accounts/chart');
+		if (!chart.groups.length) {
+			const books = await admin.try('POST', '/admin/accounts/templates/set-up-books');
+			expect([200, 409], JSON.stringify(books.body)).toContain(books.status);
+		}
+		// A refund voucher is booked at a location: the warehouse online orders ship from. It holds no stock of its own
+		// here, so what the website sells is unchanged.
+		const places = await admin.ok<Json[] | { items: Json[] }>('GET', '/admin/locations');
+		if (!(Array.isArray(places) ? places : places.items).some((row) => row['warehouse'] && row['shipsOnline']))
+			await admin.ok('POST', '/admin/locations', {
+				name: 'Warehouse e2e',
+				shortCode: 'WHE2E',
+				warehouse: true,
+				shipsOnline: true,
+				address: '29 KB Basu Road, Barasat',
+				city: 'Kolkata',
+				pin: '700124',
+				stateCode: '19',
+			});
+		const banks = await admin.ok<Json[] | { items: Json[] }>('GET', '/admin/accounts/banks');
+		const list = Array.isArray(banks) ? banks : banks.items;
+		const bank: Json =
+			list.find((row) => row['shortName'] === 'Gateway bank e2e') ??
+			(await admin.ok<Json>('POST', '/admin/accounts/banks', {
+				kind: 'current',
+				ifsc: 'HDFC0001234',
+				bankName: 'HDFC Bank',
+				holder: 'K.R. Marketing',
+				number: '50200012345678',
+				shortName: 'Gateway bank e2e',
+			}));
+		const routing = await admin.ok<{ settings: Json & { paysInto: Record<string, unknown[]>; revision: number } }>(
+			'GET',
+			'/admin/payments/routing',
+		);
+		const { updatedAt: _at, updatedBy: _by, ...settings } = routing.settings;
+		if (settings['activeInrGateway'] !== 'ccavenue' || !settings.paysInto['ccavenue']?.length)
+			await admin.ok('POST', '/admin/payments/routing', {
+				...settings,
+				activeInrGateway: 'ccavenue',
+				paysInto: { ...settings.paysInto, ccavenue: [{ bankAccountId: bank.id, from: indianToday() }] },
+			});
+	}
 	const occasion = await admin.ok('POST', '/admin/gift-card-designs/occasions', {
 		name: { en: OCCASION, bn: `বিবাহবার্ষিকী ${word(run)}` },
 		kind: 'any_time',
@@ -131,6 +241,17 @@ function linkOf(cardId: string): string {
 	const key = Buffer.from(hkdfSync('sha256', tokenKey, 'saha-textile-gift-card', 'gift card code sealing', 32));
 	const signature = createHmac('sha256', key).update(`gift-card-link:${cardId}`).digest('base64url').slice(0, 32);
 	return `${cardId}.${signature}`;
+}
+
+/** Fills the delivery address when the shopper has none saved (a saved one is chosen by default). */
+async function addressIfNeeded(page: Page, name: string): Promise<void> {
+	if (!(await page.locator('#chk_delivery_name').isVisible())) return;
+	await page.locator('#chk_delivery_name').fill(name);
+	await page.locator('#chk_delivery_mobile').fill('9830012345');
+	await page.locator('#chk_delivery_postal').fill('700029');
+	await expect(page.locator('#chk_delivery_city')).toHaveValue(/Kolkata/i);
+	await page.locator('#chk_delivery_line1').fill('3 Southern Avenue');
+	if (await page.locator('#chk_delivery_label').isVisible()) await page.locator('#chk_delivery_label').fill('Home');
 }
 
 test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gift cards")', () => {
@@ -353,7 +474,7 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		const popup = page.locator('.modal-content');
 		// The steps are the theme dropdown, read afresh as the pop-up opens (owner, 23 Dec 2026); its list opens over
 		// the page, outside the pop-up.
-		await openDropdown(popup.locator('#order_status_to'));
+		await popup.locator('#order_status_to .select2-selection').click();
 		const cancelled = page.locator('.select2-results__option', { hasText: /^\s*Cancelled/ });
 		await expect(cancelled).not.toHaveAttribute('aria-disabled', 'true');
 		await cancelled.click();

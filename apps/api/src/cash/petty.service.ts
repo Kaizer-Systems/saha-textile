@@ -13,6 +13,7 @@ import type {
 import {
 	gstInside,
 	istDay,
+	payeeKey,
 	pettyPosting,
 	rateNotInForce,
 	rateNotInForceWords,
@@ -118,6 +119,8 @@ export class PettyService {
 		// The supplier's bill (a GST bill names its GSTIN, number and date) and the bill's photo are held in the bill
 		// register by this expense: the same bill or photo cannot be paid again from petty cash, nor stand as a
 		// purchase entry, an expense bill or a staff claim. Checked here in words; claimed in the payment's transaction.
+		const photoKeys = await this.register.photoKeys(write.billMediaId);
+		if (write.billMediaId && !photoKeys.length) throw refuse('bill_not_found');
 		const billKeys = [
 			...(gst
 				? await this.register.paperKeys({
@@ -128,13 +131,19 @@ export class PettyService {
 						date: gst.billDate,
 					})
 				: []),
-			...(await this.register.photoKeys(write.billMediaId)),
+			...photoKeys,
 		];
 		await this.register.refuseIfSeen(billKeys, null);
 		const paying = this.tx.withTransaction(async (context) => {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
 			if (!sheet) throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
+			// A-67: the box holds it. A-70: the payee's cash of the day is added up again here, in the payee's turn, so
+			// two payments to one person at once (two tills, two API copies) cannot both pass under the limit.
+			await this.cash.takeFromBox(box, write.amountPaise, access, context);
+			await this.repo.takeTurns([`payee:${today}:${payeeKey(write.paidTo)}`], today, context);
+			const paidToday = await this.repo.pettyPaidOn(today, write.paidTo, context);
+			if (!withinCashLimit(paidToday, write.amountPaise, checks.limitPaise)) throw refuse('cash_limit_exceeded');
 			const number = await this.numbers.issue(
 				'pettyExpense',
 				{ date: now, holder: { kind: 'pettyExpense', id }, by: access.userId },

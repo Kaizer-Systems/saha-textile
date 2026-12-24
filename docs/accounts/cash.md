@@ -3,11 +3,12 @@ title: Cash
 description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff petty expense refill expense claim reimbursement 40A(3) cash limit
 source_of_truth:
     - packages/contracts/src/cash.ts
     - packages/core-domain/src/cash/cash-rules.ts
+    - packages/core-domain/src/cash/cash-limits.ts
     - packages/core-domain/src/ports/cash.repository.ts
     - packages/adapters-db-mongo/src/repositories/cash.repository.ts
     - apps/api/src/cash
@@ -36,7 +37,7 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled.
 2. **Lines arrive by themselves**: every voucher that touches the box's ledger writes its line on the open sheet in the same transaction, whether a counter sale, a cash refund, cash handed in by delivery staff, or a petty expense. Cash from the bank is typed on the sheet and posts a contra at once. A bank deposit or a move to another box is a request that waits for a second person (see below). A line written while no sheet is open joins the next one.
 3. **Blind while open**: a cashier sees what happened, its reference and who did it, never an amount, a total or the expected balance. Managers see amounts and the expected after each line.
-4. **Close**: the cashier counts the till. A count that matches closes the sheet. The first that doesn't asks for a count again, without an amount or a direction. After that the cashier may count again or, with a tick, submit with a difference and close; a manager settles it. A difference within the auto-accept limit is written off to Cash short and over by itself.
+4. **Close**: the cashier counts the till. A count that matches closes the sheet. The first that doesn't asks for a count again, without an amount or a direction. After that the cashier may count again or, with a tick, submit with a difference and close; a manager settles it. A difference within the auto-accept limit is written off to Cash short and over by itself. When the month that write-off falls in is closed for staff, a person who may close and lock months closes the sheet; anyone else is refused in words.
 
 A cashier closes only a sheet they opened; a manager may close anyone's. Locking a month lists the month's sheets still open or waiting for a manager.
 
@@ -70,13 +71,27 @@ Deposits and moves are only offered once the location has a bank account linked 
 
 A location can have a cash limit (Settings › Locations › **Cash limit**; none means no limit). When the cash in its boxes is above it, **Deposit to bank** appears on the worklist, read from the books each time. Who sees it follows the location's setting: its own accountants first (and the whole business's), or only the whole business's.
 
+## What a box can give
+
+A cash box cannot hold less than nothing, so cash leaves it only while it should hold that much.
+
+- **Before a payment or a request**: a petty expense, a claim paid back from a box, a deposit and a move are compared with what the box should hold, less what is already asked for from it. A request counts the deposits and moves still waiting; a payment and an approval count the moves approved and on their way. Above that, a manager is told what the box should hold and how much of it is asked for (`cash_box_short_by`). A cashier, who counts blind, is told only that it is too much (`cash_box_short`).
+- **At every voucher**: whatever takes cash out of a box (a refund at the counter, a salary, a voucher typed by hand, cash that came in being taken back) is refused when it would leave the box below nothing at the end of its own day or of any later day (`cash_box_below_zero`, with the box and the day). An edited voucher is judged with its new version. Opening balances and imported books are taken as they were kept.
+- **Two payments at once**: each takes the box's turn in `cashTurns` inside its own transaction before it reads the balance, so the second is judged on what the first left, whichever person or API copy sent it.
+
+A box that is short in the books and not in the drawer has cash that came in and was never recorded: a sale, cash from the bank, or cash from another box. Record that first, or count the box and settle the difference. The worklist row of a deposit or a move names what the box should hold beside the amount, for the person approving it.
+
+## Cash from one buyer
+
+Cash of the income-tax limit or more from one person is not taken (`cash_receipt_one_person` in the limits rule set, read by the receipt's own day). A counter sale adds its cash to what the same buyer paid in cash that day at every location, whether at a counter or to staff on delivery, and to earlier cash for the same order. The buyer is known by the PAN inside a GSTIN, the customer account, the business account and the mobile, whichever are given. The refusal (`cash_receipt_over_limit`) says what the buyer has paid in cash already. A walk-in buyer who gives none of these is judged on the bill alone. At an exchange only the cash handed over counts, not the credit note's money that goes round the till. Cash collected by a courier is not counted.
+
 ## Petty expenses and refills
 
 A petty expense is paid from a box with its sheet open. It is numbered from the petty cash series (`PC/26-27/000001`), posted to its head (a ledger under the Petty expenses group, editable on Accounts › Ledgers) against the box, and checked before it is paid:
 
-- **Cash to one payee in a day** against the limits rule set (`cash_payment_one_person`, Income-tax s.40A(3)); above it, it is refused.
+- **Cash to one payee in a day** against the limits rule set (`cash_payment_one_person`, Income-tax s.40A(3)); above it, it is refused. The day's total is added up again as the payment is saved, so two payments to one person at once cannot both pass.
 - **An open sheet** for the box.
-- **A bill** above the amount set.
+- **A bill** above the amount set: a photo in the media library (`bill_not_found` for one that isn't there).
 - **A GST bill with our GSTIN**: the supplier's GSTIN, bill number, date and rate; the tax inside the amount is split CGST and SGST within the State or IGST across, and posted as input GST. The rate must be one RS-GST puts in force on the bill's date (`gst_rate_not_in_force` names the rates that work); the contract keeps only a technical bound.
 
 A fixed float is refilled from a bank back to its float: the refill shows what was spent since the last one by head, posts Box Dr · Bank Cr, and marks those expenses refilled.
@@ -118,4 +133,4 @@ Cash follows the person's locations through [the place guard](../backend/securit
 
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, payee's day and buyer's day, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).

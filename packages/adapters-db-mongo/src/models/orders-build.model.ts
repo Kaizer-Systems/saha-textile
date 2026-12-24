@@ -38,10 +38,14 @@ const PaymentSchema = new Schema<OrdersBuildDoc>(
 		refundedINR: { type: Number },
 		/** The proof picture of a manual payment; declared so a photo's "used by" count asks only for its own id. */
 		proofMediaId: { type: String },
+		/** The day the money came in and, for cash on delivery, who collected it: the cash taken from one buyer in a day. */
+		receivedOn: { type: String },
+		collector: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Payment },
 );
 PaymentSchema.index({ orderId: 1, recordedAt: 1 });
+PaymentSchema.index({ receivedOn: 1 });
 PaymentSchema.index({ gatewayKey: 1 }, { unique: true, partialFilterExpression: { gatewayKey: { $type: 'string' } } });
 PaymentSchema.index({ referenceKey: 1 });
 // A-31: a business receipt's shares are found by its number when the receipt is taken back.

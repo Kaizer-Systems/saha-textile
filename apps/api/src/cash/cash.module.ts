@@ -6,6 +6,7 @@ import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { BillRegisterModule } from '../purchasing/bill-register';
 import { CashMovesService } from './cash-moves.service';
+import { CashReceiptLimit } from './cash-receipt-limit';
 import { CashController } from './cash.controller';
 import { CashService } from './cash.service';
 import { ClaimsService } from './claims.service';
@@ -15,7 +16,7 @@ import { PettyService } from './petty.service';
 @Module({
 	imports: [AccountsTemplatesModule, LedgerModule, LocationsModule, OrdersSetupModule, BillRegisterModule],
 	controllers: [CashController],
-	providers: [CashService, PettyService, ClaimsService, CashMovesService],
-	exports: [CashService, ClaimsService, CashMovesService],
+	providers: [CashService, PettyService, ClaimsService, CashMovesService, CashReceiptLimit],
+	exports: [CashService, ClaimsService, CashMovesService, CashReceiptLimit],
 })
 export class CashModule {}

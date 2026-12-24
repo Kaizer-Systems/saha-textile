@@ -216,6 +216,8 @@ export const COLLECTION_NAMES = {
 	CashSheet: 'cashSheets',
 	/** Brief 26 B5: deposits and cash moves waiting for a second person. */
 	CashMoveRequest: 'cashMoveRequests',
+	/** Turns taken by the cash rules, so two payments at once are judged one after the other (machinery). */
+	CashTurn: 'cashTurns',
 	/** Brief 26 B2, B3: TDS deducted on payments, and the challans that paid it. */
 	TdsDeduction: 'tdsDeductions',
 	TdsChallan: 'tdsChallans',
@@ -409,6 +411,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'searchOutbox',
 	'searchChecks',
 	'insightOrderChanges',
+	'cashTurns',
 	'releaseMarkers',
 	'storageReservations',
 	'mailboxOutbox',

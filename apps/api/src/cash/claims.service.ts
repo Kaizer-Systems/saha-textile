@@ -209,7 +209,7 @@ export class ClaimsService {
 					write.version,
 					context,
 				);
-			const from = await this.payFrom(write, chart, access, context);
+			const from = await this.payFrom(write, claim.amountPaise, chart, access, context);
 			const payment = await this.ledger.post(
 				{
 					kind: 'payment',
@@ -249,6 +249,7 @@ export class ClaimsService {
 	/** Where a claim is paid back from: a box with its sheet open, or a bank. */
 	private async payFrom(
 		write: Extract<ClaimDecisionWrite, { decision: 'approve' }>,
+		amountPaise: number,
 		chart: Awaited<ReturnType<LedgerService['chart']>>,
 		access: CashAccess,
 		context: TransactionContext,
@@ -258,6 +259,8 @@ export class ClaimsService {
 			const box = await this.cash.boxIn(write.payBoxId, access, context);
 			if (!(await this.repo.openSheet(box.id, context)))
 				throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
+			// A-67: paid back only from a box that holds it.
+			await this.cash.takeFromBox(box, amountPaise, access, context);
 			return { ledgerId: box.ledgerId, boxId: box.id, locationId: box.locationId };
 		}
 		if (!write.bankLedgerId || !isBank(chart, write.bankLedgerId)) throw refuse('cash_move_needs_bank');

@@ -65,6 +65,30 @@ ExpenseClaimSchema.index({ number: 1 }, { unique: true });
 ExpenseClaimSchema.index({ status: 1, spentOn: -1 });
 export const ExpenseClaimModel = reuse('ExpenseClaim', ExpenseClaimSchema);
 
+/** One turn on a cash box, a payee's day or a buyer's day (`cashTurns`), as `MongoCashRepository.takeTurns` writes it. */
+export interface CashTurnDoc {
+	_id: string;
+	turns: number;
+	expiresAt: Date | null;
+}
+
+/**
+ * Machinery, not data: a rule that reads a total and then adds to it (cash in a box, cash paid to one person in a day,
+ * cash taken from one buyer in a day) first raises its row here in the same transaction, so two of them at once, in
+ * one copy or two, run one after the other. A row for one day removes itself some days later.
+ */
+const CashTurnSchema = new Schema<CashTurnDoc>(
+	{
+		_id: { type: String, required: true },
+		turns: { type: Number, required: true },
+		expiresAt: { type: Date, default: null },
+	},
+	{ versionKey: false, timestamps: false, collection: COLLECTION_NAMES.CashTurn },
+);
+CashTurnSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const CashTurnModel: Model<CashTurnDoc> =
+	(models.CashTurn as Model<CashTurnDoc>) ?? model<CashTurnDoc>('CashTurn', CashTurnSchema);
+
 /** Brief 26 B5: deposits and cash moves made by one person, waiting for a second. */
 const CashMoveRequestSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, boxId: { type: String, required: true } },

@@ -9,7 +9,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem, escapeHtml } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, escapeHtml } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -152,7 +152,7 @@ export class CashPettyListPage {
 	}
 
 	private fail(error: unknown): void {
-		const problem = cashProblemKey(apiProblem(error, 'cash_failed'));
+		const problem = cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error));
 		this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 	}
 }

@@ -6,7 +6,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { paiseOf } from './cash-format';
@@ -72,7 +72,7 @@ export class CashMovePopup {
 			};
 			this.modal.close(await firstValueFrom(this.gateway.move(this.sheetId(), write)));
 		} catch (error) {
-			this.problem.set(cashProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
 		} finally {
 			this.busy.set(false);
 		}

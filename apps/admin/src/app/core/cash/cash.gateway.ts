@@ -3,6 +3,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { billSeenKey } from '@core/purchasing/bill-seen';
+import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 
 import type {
 	CashChoices,
@@ -148,6 +149,7 @@ const CASH_CODES = new Set([
 	'bill_photo_required',
 	'cash_box_has_open_sheet',
 	'cash_box_none_here',
+	'cash_box_short',
 	'cash_box_not_found',
 	'cash_box_switched_off',
 	'cash_close_another',
@@ -198,8 +200,27 @@ const CASH_CODES = new Set([
 	'staff_unknown',
 ]);
 
-export function cashProblemKey(message: string): { key: string; params: Record<string, string> } {
+/**
+ * The words for a cash refusal. `values`: the plain figures the API sent with it (`apiIssueParams`): what the box should
+ * hold, for a manager only, or the box and the day that would end below zero.
+ */
+export function cashProblemKey(
+	message: string,
+	values: Readonly<Record<string, string | number>> = {},
+): { key: string; params: Record<string, string> } {
 	if (CASH_CODES.has(message)) return { key: `cash_problem_${message}`, params: {} };
+	if (message === 'cash_box_short_by') {
+		const asked = Number(values['askedINR'] ?? 0);
+		return {
+			key: asked ? 'cash_problem_cash_box_short_asked' : 'cash_problem_cash_box_short_by',
+			params: { holds: rupees(Number(values['holdsINR'] ?? 0)), asked: rupees(asked) },
+		};
+	}
+	if (message === 'cash_box_below_zero')
+		return {
+			key: 'cash_problem_cash_box_below_zero',
+			params: { box: String(values['box'] ?? ''), day: shortDate(String(values['day'] ?? '')) },
+		};
 	// The supplier bill or the bill photo is already in the books as another document, named in the words.
 	const seen = billSeenKey(message);
 	if (seen) return seen;

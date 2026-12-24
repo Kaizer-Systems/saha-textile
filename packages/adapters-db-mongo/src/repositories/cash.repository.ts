@@ -9,8 +9,11 @@ import {
 } from '@saha-textile/contracts';
 import {
 	payeeKey,
+	type CashBuyer,
+	type CashDay,
 	type CashMatch,
 	type CashPage,
+	type CashReceived,
 	type CashRepository,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
@@ -20,9 +23,11 @@ import {
 	CashSettingModel,
 	CashSheetLineModel,
 	CashSheetModel,
+	CashTurnModel,
 	ExpenseClaimModel,
 	PettyExpenseModel,
 } from '../models/cash.model';
+import { CreditNoteModel, JournalLineModel, OrderModel, PaymentModel } from '../models/index';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
@@ -74,8 +79,130 @@ async function paged<C extends string>(
 const matchOf = (match: CashMatch | null): Record<string, unknown> =>
 	match ? { $or: [{ boxId: { $in: match.boxIds ?? [] } }, { openedBy: { $in: match.people ?? [] } }] } : {};
 
+const DAY_MS = 86_400_000;
+/** A day's turns are kept this long after it, well past any payment or receipt still being saved for that day. */
+const TURN_KEPT_DAYS = 7;
+
+/** Money a buyer handed over in cash: at a counter, or to our own staff on delivery. What a courier took is not here. */
+const IN_CASH = {
+	$or: [{ method: 'cash' }, { method: 'cashOnDelivery', collector: 'staff' }],
+	state: { $in: ['received', 'partRefunded', 'refunded'] },
+};
+
 /** Cash (accounts brief O1–O14) in MongoDB. */
 export class MongoCashRepository implements CashRepository {
+	async takeTurns(turns: readonly string[], day: string | null, context: TransactionContext): Promise<void> {
+		const expiresAt = day ? new Date(Date.parse(`${day}T00:00:00Z`) + TURN_KEPT_DAYS * DAY_MS) : null;
+		// One after the other and always in the same order, so two transactions never each hold what the other wants.
+		for (const turn of [...new Set(turns)].sort())
+			await CashTurnModel.updateOne(
+				{ _id: turn },
+				{ $inc: { turns: 1 }, $set: { expiresAt } },
+				{ upsert: true, session: sessionFrom(context) },
+			).exec();
+	}
+
+	async ledgerDays(
+		ledgerId: string,
+		from: string,
+		context?: TransactionContext,
+	): Promise<{ beforePaise: number; days: CashDay[] }> {
+		const rows = await JournalLineModel.aggregate<{ _id: string; paise: number }>([
+			{ $match: { ledgerId } },
+			{
+				$group: {
+					_id: { $cond: [{ $lt: ['$date', from] }, '', '$date'] },
+					paise: { $sum: { $subtract: [{ $ifNull: ['$debitPaise', 0] }, { $ifNull: ['$creditPaise', 0] }] } },
+				},
+			},
+			{ $sort: { _id: 1 } },
+		])
+			.session(session(context))
+			.exec();
+		return {
+			beforePaise: rows.find((row) => row._id === '')?.paise ?? 0,
+			days: rows.filter((row) => row._id !== '').map((row) => ({ date: row._id, paise: row.paise })),
+		};
+	}
+
+	async linesOfNumber(
+		number: string,
+		ledgerIds: readonly string[],
+		context?: TransactionContext,
+	): Promise<{ ledgerId: string; date: string }[]> {
+		const docs = await JournalLineModel.find(
+			{ number, ledgerId: { $in: [...ledgerIds] } },
+			{ ledgerId: 1, date: 1 },
+		)
+			.session(session(context))
+			.lean<Array<{ ledgerId: string; date: string }>>()
+			.exec();
+		return docs.map(({ ledgerId, date }) => ({ ledgerId, date }));
+	}
+
+	async cashReceivedOn(day: string, context?: TransactionContext): Promise<CashReceived[]> {
+		return this.cashReceived({ receivedOn: day }, context);
+	}
+
+	async cashReceivedFor(orderId: string, context?: TransactionContext): Promise<CashReceived[]> {
+		return this.cashReceived({ orderId }, context);
+	}
+
+	private async cashReceived(which: Record<string, unknown>, context?: TransactionContext): Promise<CashReceived[]> {
+		const payments = await PaymentModel.find({ ...which, ...IN_CASH }, { orderId: 1, amountINR: 1 })
+			.session(session(context))
+			.lean<Array<{ orderId: string; amountINR?: number }>>()
+			.exec();
+		const orders = await OrderModel.find(
+			{ _id: { $in: [...new Set(payments.map((payment) => payment.orderId))] } },
+			{ buyer: 1, userId: 1, 'history.detail.creditNoteId': 1 },
+		)
+			.session(session(context))
+			.lean<
+				Array<{
+					_id: string;
+					userId?: string | null;
+					buyer?: Partial<CashBuyer> | null;
+					history?: Array<{ detail?: { creditNoteId?: string } }>;
+				}>
+			>()
+			.exec();
+		// An exchange's new bill is paid first with its credit note's money, which goes round the till: only the rest was
+		// handed over by the buyer.
+		const exchanged = new Map(
+			orders.flatMap((order) => {
+				const noteId = order.history?.find((entry) => entry.detail?.creditNoteId)?.detail?.creditNoteId;
+				return noteId ? [[order._id, noteId] as const] : [];
+			}),
+		);
+		const notes = exchanged.size
+			? await CreditNoteModel.find({ _id: { $in: [...exchanged.values()] } }, { totalINR: 1 })
+					.session(session(context))
+					.lean<Array<{ _id: string; totalINR?: number }>>()
+					.exec()
+			: [];
+		const credit = new Map(notes.map((note) => [note._id, Math.round((note.totalINR ?? 0) * 100)]));
+		const buyers = new Map(
+			orders.map((order) => [
+				order._id,
+				{
+					customerId: order.buyer?.customerId ?? order.userId ?? null,
+					businessId: order.buyer?.businessId ?? null,
+					gstin: order.buyer?.gstin ?? null,
+					mobile: order.buyer?.mobile ?? null,
+				},
+			]),
+		);
+		return payments.map((payment) => ({
+			orderId: payment.orderId,
+			paise: Math.max(
+				0,
+				Math.round((payment.amountINR ?? 0) * 100) - (credit.get(exchanged.get(payment.orderId) ?? '') ?? 0),
+			),
+			buyer: buyers.get(payment.orderId) ?? { customerId: null, businessId: null, gstin: null, mobile: null },
+		}));
+	}
+
 	async settings(): Promise<CashSettings | null> {
 		const doc = await CashSettingModel.findById('cash').lean<AggregateDoc>().exec();
 		return doc ? CashSettings.parse(strip(doc)) : null;
@@ -225,11 +352,13 @@ export class MongoCashRepository implements CashRepository {
 		}).catch((error: unknown) => duplicate(error, 'duplicate_petty_expense'));
 	}
 
-	async pettyPaidOn(date: string, paidTo: string): Promise<number> {
+	async pettyPaidOn(date: string, paidTo: string, context?: TransactionContext): Promise<number> {
 		const [row] = await PettyExpenseModel.aggregate<{ paise: number }>([
 			{ $match: { date, paidToKey: payeeKey(paidTo) } },
 			{ $group: { _id: null, paise: { $sum: '$amountPaise' } } },
-		]).exec();
+		])
+			.session(session(context))
+			.exec();
 		return row?.paise ?? 0;
 	}
 

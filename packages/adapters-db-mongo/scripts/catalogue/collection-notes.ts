@@ -42,6 +42,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	cashSettings: 'The cash settings, kept as one document.',
 	cashSheetLines: 'One line on a cash sheet, for a voucher and box.',
 	cashSheets: 'One cash sheet for a box and day, open or closed.',
+	cashTurns: 'One turn on a cash box, a payee’s day or a buyer’s day, so two cash payments at once are judged in turn.',
 	categories: 'Current category hierarchy and presentation metadata.',
 	categoryFacetConfigs: 'Category-scoped storefront facet configuration.',
 	categoryPlacements: 'Category placement paths, canonical placement, and visibility.',

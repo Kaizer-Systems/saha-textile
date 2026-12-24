@@ -105,6 +105,7 @@ function setup(
 	const repo = new MemoryCash();
 	const moveStore = new MemoryMoves();
 	const ledger = new MemoryLedger();
+	repo.posted = () => ledger.vouchers;
 	const logged: unknown[][] = [];
 	const log = { append: async (...args: unknown[]) => void logged.push(args) };
 	const admins = {
@@ -159,6 +160,17 @@ function setup(
 		findManyByIds: async (ids: string[]) =>
 			ids.includes('med_bill') ? [{ id: 'med_bill', slug: 'auto-receipt' }] : [],
 	};
+	/** The register of supplier papers, holding a photo by its id; its own rules are tested with it. */
+	const register = {
+		photoKeys: async (id: string | null) => (id && id !== 'med_gone' ? [`photo:${id}`] : []),
+		paperKeys: async () => [],
+		refuseIfSeen: async () => undefined,
+		hold: async () => undefined,
+		release: async () => undefined,
+		rethrow: () => (error: unknown) => {
+			throw error;
+		},
+	};
 	const petty = new PettyService(
 		repo,
 		tx as never,
@@ -169,6 +181,7 @@ function setup(
 		templates as never,
 		numbers as never,
 		log as never,
+		register as never,
 	);
 	const claims = new ClaimsService(
 		repo,
@@ -179,6 +192,7 @@ function setup(
 		ledger as never,
 		numbers as never,
 		log as never,
+		register as never,
 	);
 	return { repo, ledger, logged, cash, petty, claims, moves, moveStore };
 }
@@ -647,6 +661,7 @@ describe('moving cash on the sheet', () => {
 		const s = setup();
 		const { till } = await withBoxes(s);
 		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, owner, DAY);
+		await sale(s, till, 1_000);
 		const deposit = (amountPaise: number) =>
 			s.cash.move(
 				opened.sheet.id,
@@ -677,6 +692,107 @@ describe('moving cash on the sheet', () => {
 		await expect(s.moves.decide(second.id, true, '', manager, DAY)).rejects.toMatchObject({
 			response: { message: 'cash_bank_not_linked_here' },
 		});
+	});
+
+	it('lets no cash leave a box beyond what it should hold, asked-for cash included, and tells only a manager how much (A-67)', async () => {
+		const s = setup();
+		const { till, barasat } = await withBoxes(s);
+		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
+		const ask = (kind: 'bank_deposit' | 'box_move', amountPaise: number, by: typeof cashier) =>
+			s.cash.move(
+				opened.sheet.id,
+				{ kind, amountPaise, toId: kind === 'box_move' ? barasat.id : 'led_hdfc', slip: '', note: '' },
+				by,
+				DAY,
+			);
+		await expect(ask('bank_deposit', 100_100, cashier)).rejects.toMatchObject({
+			response: { message: 'cash_box_short', issues: [{ code: 'cash_box_short' }] },
+		});
+		await ask('bank_deposit', 60_000, cashier);
+		// ₹1,000 in the box, ₹600 of it asked for: a move of ₹500 is refused, one of ₹400 is taken.
+		await expect(ask('box_move', 50_000, manager)).rejects.toMatchObject({
+			response: { message: 'cash_box_short_by', issues: [{ params: { holdsINR: 1000, askedINR: 600 } }] },
+		});
+		await ask('box_move', 40_000, cashier);
+		const [deposit, move] = [...s.moveStore.items.values()] as [CashMoveRequest, CashMoveRequest];
+		// The approved move is still in the books and no longer in the box: petty cash cannot spend it.
+		await s.moves.decide(move.id, true, '', manager, DAY);
+		await expect(
+			s.petty.pay(
+				{
+					boxId: till.id,
+					headLedgerId: 'led_conv',
+					amountPaise: 60_100,
+					paidTo: 'Rider',
+					whatFor: 'Delivery',
+					billMediaId: 'med_bill',
+					gst: null,
+				} as never,
+				cashier,
+				DAY,
+			),
+		).rejects.toMatchObject({ response: { message: 'cash_box_short' } });
+		// Someone paid out of the till meanwhile: what fitted when it was asked for no longer does when it is approved.
+		await s.ledger.post(
+			{
+				kind: 'payment',
+				date: '2026-11-23',
+				narration: 'Refund',
+				lines: [
+					{ ledger: { id: 'led_debtors' }, locationId: 'loc_gar', debitPaise: 10_000 },
+					{ ledger: { id: till.ledgerId }, locationId: 'loc_gar', creditPaise: 10_000 },
+				],
+				source: { type: 'creditNoteRefund', id: 'cn1' },
+				idempotencyKey: 'refund:cn1',
+			},
+			{} as never,
+			'adm_priya',
+		);
+		await expect(s.moves.decide(deposit.id, true, '', manager, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_box_short_by', issues: [{ params: { holdsINR: 900, askedINR: 400 } }] },
+		});
+		expect(s.moveStore.items.get(deposit.id)?.status).toBe('waiting');
+	});
+
+	it('refuses any voucher that would leave a box below nothing on its day or a later one (A-67)', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		const pay = (date: string, creditPaise: number, over: object = {}) =>
+			s.ledger.post(
+				{
+					kind: 'payment',
+					date,
+					narration: 'Paid from the till',
+					lines: [
+						{ ledger: { id: 'led_debtors' }, locationId: 'loc_gar', debitPaise: creditPaise },
+						{ ledger: { id: till.ledgerId }, locationId: 'loc_gar', creditPaise },
+					],
+					source: { type: 'creditNoteRefund', id: 'cn1' },
+					idempotencyKey: `pay:${date}:${creditPaise}`,
+					...over,
+				},
+				{} as never,
+				'adm_priya',
+			);
+		const below = (day: string) => ({
+			response: { message: 'cash_box_below_zero', issues: [{ params: { box: 'Counter till', day } }] },
+		});
+		// ₹500 came in on 23 November.
+		await sale(s, till, 50_000);
+		await pay('2026-11-23', 50_000);
+		s.ledger.vouchers.pop();
+		await expect(pay('2026-11-23', 50_100)).rejects.toMatchObject(below('2026-11-23'));
+		s.ledger.vouchers.pop();
+		// Dated the day before, the cash was not there yet.
+		await expect(pay('2026-11-22', 100)).rejects.toMatchObject(below('2026-11-22'));
+		s.ledger.vouchers.pop();
+		// ₹400 left on the 25th: ₹200 dated back to the 23rd fits that day, and not the 25th.
+		await pay('2026-11-25', 40_000);
+		await expect(pay('2026-11-23', 20_000)).rejects.toMatchObject(below('2026-11-25'));
+		s.ledger.vouchers.pop();
+		// Imported books are taken as they were kept.
+		await expect(pay('2026-11-26', 90_000, { source: { type: 'import', id: 'imp1' } })).resolves.toBeTruthy();
 	});
 
 	it('moves cash to another location: approved, then counted where it arrives, a shortfall to cash short and over (brief 26 B5)', async () => {
@@ -1147,8 +1263,15 @@ describe('petty expenses and refills (O4, O13)', () => {
 			response: { message: 'cash_sheet_not_open' },
 		});
 		await s.cash.open({ boxId: till.id, count: notes(4), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
 		await expect(s.petty.pay(pay(till.id, { amountPaise: 60_000 }), cashier, DAY)).rejects.toMatchObject({
 			response: { message: 'bill_photo_required' },
+		});
+		// A photo that isn't in the media library is no bill.
+		await expect(
+			s.petty.pay(pay(till.id, { amountPaise: 60_000, billMediaId: 'med_gone' }), cashier, DAY),
+		).rejects.toMatchObject({
+			response: { message: 'bill_not_found' },
 		});
 		await expect(
 			s.petty.pay(pay(till.id, { amountPaise: 1_000_100, billMediaId: 'med_bill' }), cashier, DAY),
@@ -1176,6 +1299,7 @@ describe('petty expenses and refills (O4, O13)', () => {
 		const s = setup();
 		const { till, barasat } = await withBoxes(s);
 		await s.cash.open({ boxId: till.id, count: notes(4), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
 		const bill = (gstin: string) => ({
 			supplierGstin: gstin,
 			supplierName: 'Paper House',
@@ -1232,6 +1356,8 @@ describe('petty expenses and refills (O4, O13)', () => {
 		const s = setup();
 		const { till, barasat } = await withBoxes(s);
 		await s.cash.open({ boxId: till.id, count: notes(4), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
+		await sale(s, barasat, 100_000);
 		await s.cash.open({ boxId: barasat.id, count: notes(1), carryDifference: false }, far, DAY);
 		await s.petty.pay(pay(till.id), cashier, DAY);
 		await s.petty.pay(pay(barasat.id), far, DAY);
@@ -1364,6 +1490,7 @@ describe('expense claims (O12)', () => {
 			response: { message: 'cash_sheet_not_open' },
 		});
 		await s.cash.open({ boxId: petty.id, count: notes(0), carryDifference: false }, manager, DAY);
+		await sale(s, petty, 45_000, 'pettyRefill');
 		const paid = await s.claims.decide(two.id, decide({ payBack: 'petty', payBoxId: petty.id }), manager, DAY);
 		expect(paid).toMatchObject({ status: 'paid', payBoxId: petty.id, bankLedgerId: null });
 		expect(s.repo.lines.at(-1)).toMatchObject({ kind: 'claim_paid', outPaise: 45_000 });

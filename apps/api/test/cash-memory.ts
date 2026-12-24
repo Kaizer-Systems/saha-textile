@@ -8,7 +8,13 @@ import type {
 	JournalVoucher,
 	PettyExpense,
 } from '@saha-textile/contracts';
-import { payeeKey, rolesOf, type CashRepository, type TransactionContext } from '@saha-textile/core-domain';
+import {
+	payeeKey,
+	rolesOf,
+	type CashReceived,
+	type CashRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 
 /**
  * Cash in memory for the API tests (accounts brief O): the repository, a chart with cash, bank, petty heads and every
@@ -25,6 +31,43 @@ export class MemoryCash implements CashRepository {
 	lines: CashSheetLine[] = [];
 	pettyRows: PettyExpense[] = [];
 	claimMap = new Map<string, ExpenseClaim>();
+	/** The vouchers posted so far, the test's ledger's own: a box's day-end balances are read from them. */
+	posted: () => readonly JournalVoucher[] = () => [];
+	/** Every turn taken, in order. */
+	turns: string[] = [];
+	/** Cash taken from buyers, with its day. */
+	received: (CashReceived & { day: string })[] = [];
+
+	async takeTurns(turns: readonly string[]) {
+		this.turns.push(...turns);
+	}
+	async ledgerDays(ledgerId: string, from: string) {
+		const byDay = new Map<string, number>();
+		let beforePaise = 0;
+		for (const voucher of this.posted())
+			for (const line of voucher.lines) {
+				if (line.ledgerId !== ledgerId) continue;
+				const paise = line.debitPaise - line.creditPaise;
+				if (voucher.date < from) beforePaise += paise;
+				else byDay.set(voucher.date, (byDay.get(voucher.date) ?? 0) + paise);
+			}
+		return { beforePaise, days: [...byDay].map(([date, paise]) => ({ date, paise })) };
+	}
+	async linesOfNumber(number: string, ledgerIds: readonly string[]) {
+		return this.posted()
+			.filter((voucher) => voucher.number === number)
+			.flatMap((voucher) =>
+				voucher.lines
+					.filter((line) => ledgerIds.includes(line.ledgerId))
+					.map((line) => ({ ledgerId: line.ledgerId, date: voucher.date })),
+			);
+	}
+	async cashReceivedOn(day: string) {
+		return this.received.filter((row) => row.day === day);
+	}
+	async cashReceivedFor(orderId: string) {
+		return this.received.filter((row) => row.orderId === orderId);
+	}
 
 	async settings() {
 		return this.stored;

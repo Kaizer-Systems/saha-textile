@@ -6,7 +6,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { cashProblemKey } from '@core/cash/cash.gateway';
+import { apiIssueParams, apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WORKLIST_KEYS, WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
@@ -141,6 +142,15 @@ export class WorklistPage {
 				...r.params,
 				dueOn: shortDate(String(r.params['dueOn'])),
 			});
+		// A-67: cash asked for from a box shows the person approving it what the box should hold.
+		if (this.isCashOut(r) && r.params['holds'] !== undefined) {
+			const amount = (key: string) => Number(r.params[key]).toLocaleString('en-IN');
+			return this.transloco.translate(`wl_what_${r.kind}_holds`, {
+				...r.params,
+				amount: amount('amount'),
+				holds: amount('holds'),
+			});
+		}
 		// Brief 26 B7: a setup row names its own missing step.
 		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
@@ -167,6 +177,11 @@ export class WorklistPage {
 		return this.transloco.translate(`wl_what_${r.kind}`, params);
 	}
 
+	/** A bank deposit or a move out of a cash box. */
+	private isCashOut(r: WorklistRow): boolean {
+		return r.kind === 'cash_deposit' || r.kind === 'cash_move';
+	}
+
 	/** ✓ approves at once. */
 	async approve(r: WorklistRow): Promise<void> {
 		this.busy.set(r.id);
@@ -175,7 +190,11 @@ export class WorklistPage {
 			this.notifier.showSuccess(this.transloco.translate('wl_approved'));
 			await this.queries.invalidateQueries({ queryKey: WORKLIST_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			const code = apiProblem(error, 'failed');
+			const problem = this.isCashOut(r)
+				? cashProblemKey(code, apiIssueParams(error))
+				: { key: `payroll_problem_${code}`, params: {} };
+			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 		} finally {
 			this.busy.set('');
 		}

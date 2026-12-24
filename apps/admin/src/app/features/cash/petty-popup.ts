@@ -7,7 +7,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -130,7 +130,7 @@ export class CashPettyPopup {
 		try {
 			this.modal.close(await firstValueFrom(this.gateway.pay(write)));
 		} catch (error) {
-			this.problem.set(cashProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
 		} finally {
 			this.busy.set(false);
 		}

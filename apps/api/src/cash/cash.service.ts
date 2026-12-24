@@ -37,12 +37,15 @@ import {
 } from '@saha-textile/contracts';
 import {
 	banksAt,
+	boxesPaidFrom,
 	cashMovePosting,
 	cashRank,
 	closeOutcome,
 	countOf,
 	countingOrder,
 	expectedInBox,
+	firstDayBelowZero,
+	freeInBox,
 	istDay,
 	lineKindOf,
 	settlementPosting,
@@ -83,6 +86,9 @@ import { cashGroup, ledgersUnder, personName } from './cash-books';
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
 
+/** Vouchers that bring in balances and entries kept elsewhere, taken as they were kept. */
+const AS_KEPT: ReadonlySet<string> = new Set<VoucherSourceType>(['import', 'convert']);
+
 /** How often an excess nobody could explain is checked for leaving suspense. */
 export const CASH_SWEEP_MS = 60 * 60_000;
 
@@ -95,7 +101,12 @@ export interface CashAccess {
 	superAdmin: boolean;
 	/** Brief 26 B5: 0 staff, 1 manager, 2 accountant, 3 super admin, for approving deposits and moves. */
 	rank: number;
+	/** The person may post into a month closed for staff: a sheet closed at its count, after its month was. */
+	mayPostWhenClosed: boolean;
 }
+
+/** The turn every payment out of a box takes (`CashRepository.takeTurns`). */
+const boxTurn = (ledgerId: string) => `ledger:${ledgerId}`;
 
 /**
  * Cash (accounts brief O1–O11, O14; owner-approved 2026-11-23): Settings › Cash boxes, each box's sheet opened by
@@ -167,6 +178,7 @@ export class CashService implements OnModuleInit {
 			manager: superAdmin || !!principal?.permissions.includes('cash.manage'),
 			superAdmin,
 			rank: cashRank({ superAdmin, permissions: principal?.permissions }),
+			mayPostWhenClosed: mayPostWhenClosed(principal),
 		};
 	}
 
@@ -220,6 +232,43 @@ export class CashService implements OnModuleInit {
 			differencePaise: s.differencePaise as number,
 		}));
 		return { expected: expectedInBox(book, carried), carried };
+	}
+
+	/**
+	 * A-67: cash may leave a box only while the box should hold it: what is expected in it now, less the deposits and
+	 * moves already asked for that still wait (and, for a payment that leaves at once, those approved and on their
+	 * way). Called first in the transaction that pays: it takes the box's turn, so two payments at once, from two
+	 * people or two API copies, are judged one after the other. A cashier with a blind count is told only that it is
+	 * too much; a manager sees the figures.
+	 */
+	async takeFromBox(
+		box: CashBox,
+		amountPaise: number,
+		access: CashAccess,
+		context: TransactionContext,
+		moves: { waiting: boolean; except?: string } = { waiting: false },
+	): Promise<void> {
+		await this.repo.takeTurns([boxTurn(box.ledgerId)], null, context);
+		const { beforePaise, days } = await this.repo.ledgerDays(box.ledgerId, '', context);
+		const unsettled = await this.repo.unsettled(box.id, context);
+		const expected = expectedInBox(
+			days.reduce((sum, day) => sum + day.paise, beforePaise),
+			unsettled.map((s) => ({ sheetId: s.id, date: s.date, differencePaise: s.differencePaise as number })),
+		);
+		const open = (await this.moveStore?.list({ statuses: ['waiting', 'approved'], boxIds: [box.id] })) ?? [];
+		// An approved deposit has left the books already; an approved move leaves them when the other box confirms it.
+		const asked = open.filter(
+			(r) =>
+				r.boxId === box.id &&
+				r.id !== moves.except &&
+				(r.status === 'waiting' ? moves.waiting : r.kind === 'box_move'),
+		);
+		const free = freeInBox(expected, asked);
+		if (amountPaise <= free) return;
+		if (!access.manager) throw conflict('cash_box_short');
+		throw new ConflictException(
+			accountsRefusal('cash_box_short_by', { holdsINR: expected / 100, askedINR: (expected - free) / 100 }),
+		);
 	}
 
 	/** What the cash screens choose from, limited to where the person works. */
@@ -496,6 +545,7 @@ export class CashService implements OnModuleInit {
 			kind: 'journal',
 			by: access.userId,
 			context,
+			mayPostWhenClosed: access.mayPostWhenClosed,
 		});
 		return {
 			...closed,
@@ -628,7 +678,11 @@ export class CashService implements OnModuleInit {
 			makerRank: access.rank,
 			madeAt: now.toISOString(),
 		});
-		await this.moveStore.insert(request);
+		const store = this.moveStore;
+		await this.tx.withTransaction(async (context) => {
+			await this.takeFromBox(box, request.amountPaise, access, context, { waiting: true });
+			await store.insert(request, context);
+		});
 		await this.log.append(access.userId, 'cash.move.request', 'cashMove', request.id, [
 			{ field: 'amount', before: null, after: request.amountPaise / 100 },
 			{ field: 'to', before: null, after: request.toName },
@@ -676,9 +730,13 @@ export class CashService implements OnModuleInit {
 
 	/* ------------------------------------------------------------------ the books write the sheet */
 
-	/** Each box a voucher touches gets one line: on the sheet settled (a settlement), the open sheet, or none yet. */
+	/**
+	 * Each box a voucher touches gets one line: on the sheet settled (a settlement), the open sheet, or none yet. And a
+	 * voucher that would leave a box holding less than nothing on any day is refused, whatever posted it.
+	 */
 	async voucherPosted(voucher: JournalVoucher, context: TransactionContext): Promise<void> {
 		const boxes = new Map((await this.repo.boxes()).map((b) => [b.ledgerId, b]));
+		await this.keepBoxesAboveZero(voucher, boxes, context);
 		const touched = new Map<string, { box: CashBox; inPaise: number; outPaise: number }>();
 		for (const line of voucher.lines) {
 			const box = boxes.get(line.ledgerId);
@@ -709,6 +767,41 @@ export class CashService implements OnModuleInit {
 				}),
 				context,
 			);
+		}
+	}
+
+	/**
+	 * A-67: a cash box cannot hold less than nothing. This is the one rule every voucher passes, so each way cash can
+	 * leave a box is covered: petty cash, claims, deposits, moves, refunds, salaries, a voucher typed by hand, and the
+	 * undoing of cash that came in. It takes the box's turn, then reads the box's day-end balances in the voucher's own
+	 * transaction from the voucher's day on; the refusal names the box and the day, never an amount, because the person
+	 * may be counting that box blind.
+	 *
+	 * An edited voucher is a reversal of its last version and then a new one, in one transaction: the reversal alone may
+	 * pass below nothing for a moment, so it is judged with the new version, on every box and from the first day any of
+	 * its versions touched. Opening balances and imported books are taken as they were kept.
+	 */
+	private async keepBoxesAboveZero(
+		voucher: JournalVoucher,
+		boxes: ReadonlyMap<string, CashBox>,
+		context: TransactionContext,
+	): Promise<void> {
+		if (voucher.kind === 'opening' || AS_KEPT.has(voucher.source?.type ?? '')) return;
+		if (voucher.replaced && voucher.reversalOfId) return;
+		const versions =
+			voucher.version > 1 ? await this.repo.linesOfNumber(voucher.number, [...boxes.keys()], context) : [];
+		const paidFrom = boxesPaidFrom(voucher.lines, new Set(boxes.keys()));
+		const ledgers = [...new Set([...paidFrom, ...versions.map((line) => line.ledgerId)])].sort();
+		if (!ledgers.length) return;
+		const from = versions.reduce((first, line) => (line.date < first ? line.date : first), voucher.date);
+		await this.repo.takeTurns(ledgers.map(boxTurn), null, context);
+		for (const ledgerId of ledgers) {
+			const { beforePaise, days } = await this.repo.ledgerDays(ledgerId, from, context);
+			const day = firstDayBelowZero(beforePaise, days);
+			if (day)
+				throw new ConflictException(
+					accountsRefusal('cash_box_below_zero', { box: (boxes.get(ledgerId) as CashBox).name, day }),
+				);
 		}
 	}
 

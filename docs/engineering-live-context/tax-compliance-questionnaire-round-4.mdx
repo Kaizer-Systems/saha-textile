@@ -4,7 +4,7 @@ description: 'Questions for the CA from the FY 2025-26 trial year: GST credit in
 audience: [engineering, product, operator, agent]
 document_role: canonical
 last_verified: '2026-12-24'
-search_keywords: 'invoice before dispatch stock-out note delivery challan rule 55(5) lots e-way bill credit note cancellation extra delivery year end cut-off lost in transit rounding round off whole rupee paypal foreign currency gst tax compliance clarifications round 4 ca accountant input tax reversal rule 37 tds 15ca 15cb depreciation assets wallet refund 206aa section 393 non-gst credit note 34(2) gst rates 28% e-invoice e-way bill rule 46 composition small company caro stock count bonus code on wages adolescent sales commission counter staff salesman 43b wages add-back deduction from wages cash limit 269st 40a(3) rule 6dd tax audit 44ab presumptive gstr-3b negative figure ims invoice management system gstr-9 table 6 table 5 unregistered reverse charge self-invoice rule 47a document numbers series gstr-1 table 13 receipt voucher payment voucher purchase return note rule 37a section 16(4) time limit interest rule 88b opening gst supplier credit note discount rule 40(2) rule 44(6) asset sale opening stock cheque bounce paypal fee exchange difference tds threshold tan quarterly statement turnover aggregate 2500 garment line delivery sac 996812 section 14 rate change gift card coupon nil value financial year stock in transit two gst numbers salary paid in excess gratuity leave provision tds interest 201(1A) salary tds 392 challan excess payslip tax adjustment exempt allowance deduction before tax earned leave days worked credit note goods not sent credit note cancelled by mistake employee benefits expense commission advance reverse charge payment voucher money receipt supplier payment input tax corrected after filing'
+search_keywords: 'invoice before dispatch stock-out note delivery challan rule 55(5) lots e-way bill credit note cancellation extra delivery year end cut-off lost in transit rounding round off whole rupee paypal foreign currency gst tax compliance clarifications round 4 ca accountant input tax reversal rule 37 tds 15ca 15cb depreciation assets wallet refund 206aa section 393 non-gst credit note 34(2) gst rates 28% e-invoice e-way bill rule 46 composition small company caro stock count bonus code on wages adolescent sales commission counter staff salesman 43b wages add-back deduction from wages cash limit 269st 40a(3) rule 6dd tax audit 44ab presumptive gstr-3b negative figure ims invoice management system gstr-9 table 6 table 5 unregistered reverse charge self-invoice rule 47a document numbers series gstr-1 table 13 receipt voucher payment voucher purchase return note rule 37a section 16(4) time limit interest rule 88b opening gst supplier credit note discount rule 40(2) rule 44(6) asset sale opening stock cheque bounce paypal fee exchange difference tds threshold tan quarterly statement turnover aggregate 2500 garment line delivery sac 996812 section 14 rate change gift card coupon nil value financial year stock in transit two gst numbers salary paid in excess gratuity leave provision tds interest 201(1A) salary tds 392 challan excess payslip tax adjustment exempt allowance deduction before tax earned leave days worked credit note goods not sent credit note cancelled by mistake employee benefits expense commission advance reverse charge payment voucher money receipt supplier payment input tax corrected after filing supplier bill rate change earlier rate registered supplier reverse charge goods transport agency advocate security services'
 ---
 
 {/* Sent as one live page (developer, 23 Dec 2026): rounds 2, 3 and 4 go to the owner and the CA on one page in the developer portal, with no Word file (.claude/ca-live-answers/REQUEST.md). */}
@@ -17,6 +17,7 @@ search_keywords: 'invoice before dispatch stock-out note delivery challan rule 5
 {/* salesman and commission decisions S6–S9 of 23 December 2026 (decided page https://claude.ai/artifact/1Yg9P6ui5EFuf52N3oX91n; */}
 {/* decisions log "Salesman and commission decided"), added by the "Audit findings brief and critique" chat. */}
 {/* 24 Dec 2026: the questions the builders of 23 and 24 Dec raised, and the wording of questions whose "how our system works today" changed, with their sources (.claude/audit-verdict-23dec/out/CA-BATCH-2.md). */}
+{/* 24 Dec 2026: H1.14 and Z1.9 from the purchasing build (.claude/audit-verdict-23dec/builds/S23-REPORT.md, "Questions for the CA"), reworded where the law needed it. */}
 
 **For:** our Chartered Accountant · **From:** the Saha Textile team
 
@@ -118,6 +119,14 @@ Each month our system prepares GSTR-3B and, once the return is approved, posts o
 - **(b) Change June's entry in the books, and put only the difference in August's return.** For: June's books are right. Against: the books of a month no longer match the return filed for it.
 - **(c) Custom.**
 - Please also say whether the same holds when the mistake is in the amount of tax and not in its head, and when too little credit was claimed.
+
+**H1.14** A supplier's bill dated after a change of GST rate, but charged at the earlier rate. This follows W1.11, which asks section 14 for our own invoices, and H1.11, a supplier's credit note for a rate difference. Example: a rate falls from 12% to 5% on 22 September 2025. A supplier sends goods worth ₹10,000 on 18 September; its bill is dated 25 September and charges 12%, ₹1,200. As we read section 14(a), for goods supplied before the change, the earlier rate is right only when the supplier was paid before the change, because the payment date then decides; when both the bill and the payment come after the change, the new rate applies, ₹500 here. How our system works today: a bill line at a rate not in force on the bill's date is refused, so this bill can't be entered at all.
+
+- **(a) Enter the bill as charged, with a warning that the person accepts with a reason. Where the supplier was paid before the change, claim the credit as charged. Otherwise claim credit only at the rate in force (₹500), and ask the supplier for a credit note for the difference, as in H1.11 (Recommended).** For: a real paper is always recorded, and no more credit is claimed than the tax due. Against: staff must check the payment date against the change.
+- **(b) Enter the bill as charged and claim the credit as charged in every case (₹1,200), taking back the difference when the supplier's credit note comes.** For: the credit matches the bill and GSTR-2B. Against: credit on tax that may not have been due.
+- **(c) Refuse the bill until the supplier corrects it (how our system works today).** For: no wrong credit. Against: the stock and the amount owed to the supplier wait.
+- **(d) Custom.**
+- Please also say whether the same applies when the rate rises and a bill after the change charges the lower, earlier rate.
 
 ---
 
@@ -764,6 +773,13 @@ These are income-tax checks our system makes for any business whose books it kee
 - **(a) Leave it out of table 5: it is not from a composition supplier, and it is neither exempt nor nil-rated (Recommended: our reading of the row's heading).** For: the row holds only what its heading says. Against: such purchases appear nowhere in the return.
 - **(b) Keep it in that row (how our system works today).** For: every purchase without GST is shown somewhere. Against: taxable goods are reported as exempt.
 - **(c) Custom.**
+
+**Z1.9** Reverse charge on a bill from a supplier registered for GST. This follows Z1.7 and round 2 D6.2 and D6.3; which papers go with such a bill is round 2 D6.4, so this asks only which bills are under reverse charge. Example: a goods transport agency registered for GST, not paying tax under forward charge, bills us ₹10,000 for carrying cartons, with no GST on the bill. How our system works today: an expense bill is under reverse charge only when the supplier is abroad, so this bill can only be entered with no tax, and the ₹500 we owe (5%) never reaches GSTR-3B tables 3.1(d) and 4(A)(3).
+
+- **(a) As we read the reverse-charge lists in force today, these are under reverse charge whatever the supplier's registration: a goods transport agency not under forward charge (5%); an advocate or a firm of advocates (18%); security services from a supplier that is not a body corporate, such as an individual or a firm; sponsorship, for the partnership only (round 2 D6.3); and a house or flat rented for the business (Z1.7). Only rent of business premises depends on the landlord not being registered (Recommended: our reading).** In the example: ₹10,000 owed to the agency, ₹500 of tax payable under reverse charge, and the same ₹500 claimed as input tax once paid. For: the tax is paid and claimed in the same return. Against: staff must mark such a bill as under reverse charge.
+- **(b) Corrections.** Please write them, with the notification. For: the list follows any change by notification. Against: none.
+- **(c) Custom.**
+- Please also tell us of any other service under reverse charge that a registered supplier may bill us for.
 
 ### Z2. Document numbers and GSTR-1 table 13
 

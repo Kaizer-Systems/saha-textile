@@ -1428,7 +1428,7 @@ describe('petty expenses and refills (O4, O13)', () => {
 			response: { issues: [{ code: 'petty_same_payment', params: { number: first.number } }] },
 		});
 		expect(s.repo.pettyRows).toHaveLength(1);
-		await s.petty.pay({ ...pay(till.id), sameAgainReason: 'A second cab, for the return trip' }, cashier, DAY);
+		await s.petty.pay(pay(till.id, { sameAgainReason: 'A second cab, for the return trip' }), cashier, DAY);
 		expect(s.repo.pettyRows).toHaveLength(2);
 	});
 
@@ -1441,7 +1441,7 @@ describe('petty expenses and refills (O4, O13)', () => {
 		await s.cash.open({ boxId: barasat.id, count: notes(1), carryDifference: false }, far, DAY);
 		await s.petty.pay(pay(till.id), cashier, DAY);
 		// The same payee and amount again that day, from another box: paid with the reason.
-		await s.petty.pay({ ...pay(barasat.id), sameAgainReason: 'Two shops, two tea orders' }, far, DAY);
+		await s.petty.pay(pay(barasat.id, { sameAgainReason: 'Two shops, two tea orders' }), far, DAY);
 		const query = { from: '2026-11-01', to: '2026-11-30', boxId: null, search: '', page: 1, pageSize: 25 };
 		const all = await s.petty.list(query, manager);
 		expect(all.items.map((p) => [p.boxName, p.byName])).toEqual([

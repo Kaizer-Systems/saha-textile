@@ -12159,6 +12159,8 @@
 	"counter_sold": "বিক্রি হয়েছে: ট্যাক্স ইনভয়েস {{number}} জারি হয়েছে।",
 	"counter_print_failed": "বিক্রি হয়েছে, কিন্তু ইনভয়েস প্রিন্ট হয়নি। অর্ডারের ডকুমেন্ট থেকে প্রিন্ট করুন।",
 	"counter_problem_counter_price_changed": "বিল করার সময় একটি দাম বদলে গেছে। আইটেমগুলো দেখে আবার পেমেন্ট নিন।",
+	"counter_problem_counter_sale_already_made": "এই বিল আগেই হয়ে গেছে: {{number}}, ট্যাক্স ইনভয়েস {{invoice}}। আগেরবার বোতাম চাপতেই হয়ে গিয়েছিল, তবে তাতে আইটেম, পেমেন্ট বা ক্রেতা এখানকার থেকে আলাদা। আবার পেমেন্ট নেওয়ার আগে অর্ডারে গিয়ে বিলটি দেখে নিন।",
+	"counter_problem_counter_exchange_already_made": "এই বদল আগেই হয়ে গেছে: ক্রেডিট নোট {{number}}। আগেরবার বোতাম চাপতেই হয়ে গিয়েছিল, তবে তাতে ফেরত নেওয়া জিনিস এখানকার থেকে আলাদা। নিচের বিলটি আবার পড়া হয়েছে; আরও বদল করার আগে কী বাকি আছে দেখে নিন।",
 	"counter_problem_counter_payments_dont_add_up": "পেমেন্ট যোগ করে বিলের সমান হচ্ছে না।",
 	"counter_problem_counter_address_needed": "ক্রেতার ঠিকানা লাগবে: বিল {{limit}} বা তার বেশি, অথবা GSTIN আছে (CGST rule 46)।",
 	"counter_problem_counter_address_needed_gstin": "ক্রেতার ঠিকানা লাগবে: বিলে GSTIN আছে (CGST rule 46)।",

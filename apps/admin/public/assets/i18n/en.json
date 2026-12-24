@@ -12159,6 +12159,8 @@
 	"counter_sold": "Sold: tax invoice {{number}} issued.",
 	"counter_print_failed": "Sold, but the invoice didn’t print. Print it from the order’s documents.",
 	"counter_problem_counter_price_changed": "A price changed while you were billing. Check the items and take payment again.",
+	"counter_problem_counter_sale_already_made": "This bill is already made: {{number}}, tax invoice {{invoice}}. An earlier press went through, with other items, payments or buyer than you see here. Look at that bill in Orders before you take payment again.",
+	"counter_problem_counter_exchange_already_made": "This exchange is already made: credit note {{number}}. An earlier press went through, with other pieces than you chose here. The bill below is read again; check what is left before you exchange more.",
 	"counter_problem_counter_payments_dont_add_up": "The payments don’t add up to the bill.",
 	"counter_problem_counter_address_needed": "The buyer’s address is needed: the bill is {{limit}} or more, or has a GSTIN (CGST rule 46).",
 	"counter_problem_counter_address_needed_gstin": "The buyer’s address is needed: the bill has a GSTIN (CGST rule 46).",

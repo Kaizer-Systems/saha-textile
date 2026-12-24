@@ -34,8 +34,10 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	addDays,
+	arrivedCostINR,
 	boughtOnLine,
 	branchInvoice,
+	carrierClaimOf,
 	defaultStockLocation,
 	dispatchBlockers,
 	drawnValueINR,
@@ -344,6 +346,7 @@ export class TransfersService implements OnModuleInit {
 				valueINR: 0,
 				short: null,
 				shortValueINR: 0,
+				claimEntries: [],
 				lostInputTax: null,
 				startedBy,
 				rejectReason: null,
@@ -1144,7 +1147,6 @@ export class TransfersService implements OnModuleInit {
 			const counted = new Map(write.lines.map((l) => [l.lineId, l]));
 			const lines: TransferLine[] = [];
 			const lost: Parameters<typeof transitLossInputTax>[0][number][] = [];
-			let arrivedPaise = 0;
 			let short = false;
 			const hsnNow = await this.hsnNow(transfer);
 			// The layers the pieces left, for the purchase entry and line each was bought on. Copied to the layers made here
@@ -1189,7 +1191,6 @@ export class TransfersService implements OnModuleInit {
 						},
 						context,
 					);
-				arrivedPaise += split.arrived.reduce((sum, p) => sum + Math.round(p.unitCostINR * p.quantity * 100), 0);
 				let holdId: string | null = null;
 				if (count.arrived > 0) {
 					await this.stock.move(
@@ -1249,7 +1250,7 @@ export class TransfersService implements OnModuleInit {
 					...transferReceivePosting({
 						crossGstin: transfer.crossGstin,
 						costINR: transfer.valueINR,
-						arrivedCostINR: arrivedPaise / 100,
+						arrivedCostINR: arrivedCostINR(lines),
 						igstINR: transfer.branchInvoice?.igstINR ?? 0,
 						cgstINR: transfer.branchInvoice?.cgstINR ?? 0,
 						sgstINR: transfer.branchInvoice?.sgstINR ?? 0,
@@ -1292,6 +1293,7 @@ export class TransfersService implements OnModuleInit {
 			fromName: name(transfer.fromLocationId),
 			toName: name(transfer.toLocationId),
 			pieces: transfer.lines.reduce((sum, l) => sum + (l.soldBy === 'metre' ? 1 : l.quantity), 0),
+			carrierClaim: carrierClaimOf(transfer),
 		};
 	}
 
@@ -1319,8 +1321,9 @@ export class TransfersService implements OnModuleInit {
 		const open = transfer.status === 'requested' || transfer.status === 'packing';
 		const back = manage && receiver && (transfer.status === 'received' || transfer.status === 'received_short');
 		const all = await this.locations.list();
+		const row = this.rowOf(transfer, all);
 		return {
-			...this.rowOf(transfer, all),
+			...row,
 			// Before Dispatch the document isn't made yet: say which it will be, as the send pop-up does, and the value its
 			// e-way bill is judged on (browser check, 1 Dec).
 			...(open ? await this.dispatchOutlook(transfer, all) : {}),
@@ -1334,6 +1337,7 @@ export class TransfersService implements OnModuleInit {
 				ewayBill: manage && sender && transfer.status === 'in_transit' && !transfer.ewayBillNumber,
 				undo: manage && sender && transfer.status === 'in_transit',
 				back,
+				claim: !!row.carrierClaim?.amountINR && receiver && !!principal?.permissions.includes('accounts.post'),
 			},
 			ewayBillFromINR: await this.eWayBillLimitFor(transfer, istDay(new Date())),
 			estimatedValueINR: open ? await this.estimate(transfer) : transfer.valueINR,

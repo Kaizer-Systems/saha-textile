@@ -3,6 +3,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { firstValueFrom } from 'rxjs';
 
+import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { apiIssueParams, apiProblem, refusalValues } from '@core/purchasing/purchasing-format';
 
@@ -15,6 +16,8 @@ import type {
 	StockTransfer,
 	TransferBackWrite,
 	TransferCancelWrite,
+	TransferClaimPaidWrite,
+	TransferClaimReasonWrite,
 	TransferDecisionWrite,
 	TransferEWayBillWrite,
 	TransferList,
@@ -116,6 +119,21 @@ export class TransfersGateway {
 		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/back`), write, QUIET);
 	}
 
+	/** What the carrier paid on the claim for pieces lost on the way; the pop-up words its own refusals. */
+	claimPaid(id: string, write: TransferClaimPaidWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/claim/paid`), write, QUIET);
+	}
+
+	/** What the carrier will not pay, written off to Transit loss. */
+	claimWriteOff(id: string, write: TransferClaimReasonWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/claim/write-off`), write, QUIET);
+	}
+
+	/** Undoes one step on the claim: a payment, or the write-off. */
+	claimUndo(id: string, entryId: string, write: TransferClaimReasonWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/claim${this.id(entryId)}/undo`), write, QUIET);
+	}
+
 	/** The delivery challan, or the branch invoice to another GSTIN (N7, N8). */
 	print(id: string): Observable<Blob> {
 		return this.http.get(this.api(`${this.id(id)}/print`), { responseType: 'blob' });
@@ -152,7 +170,19 @@ const TRANSFER_CODES = new Set([
 	'transfer_undo_books_locked',
 	'transfer_back_not_received',
 	'transfer_back_nothing',
+	// The claim on the carrier: paid, written off, undone.
+	'transfer_claim_none',
+	'transfer_claim_settled',
+	'transfer_claim_too_much',
+	'transfer_claim_amount',
+	'transfer_claim_date_range',
+	'transfer_claim_needs_cash_or_bank',
+	'transfer_claim_entry_unknown',
+	'transfer_claim_entry_undone',
 ]);
+
+/** Why an entry in the books can't be undone where it stands, in the words every undo uses. */
+const UNDO_HELD = new Set(['undo_in_future', 'undo_bank_matched', 'undo_cash_sheet_closed', 'undo_gst_filed']);
 
 export function transferProblemKey(
 	message: string,
@@ -160,6 +190,7 @@ export function transferProblemKey(
 	values: Readonly<Record<string, string>> = {},
 ): { key: string; params: Record<string, string> } {
 	if (TRANSFER_CODES.has(message)) return { key: `tr_problem_${message}`, params: {} };
+	if (UNDO_HELD.has(message)) return { key: `undo_problem_${message}`, params: {} };
 	if (message === 'location_out_of_scope') return { key: 'cash_problem_location_out_of_scope', params: {} };
 	const [code, what = ''] = message.split(':');
 	if (code === 'transfer_cannot_dispatch') return { key: 'tr_problem_cannot_dispatch', params: { what } };
@@ -188,8 +219,12 @@ export function transferProblem(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate'>,
 ): { key: string; params: Record<string, string> } {
-	return transferProblemKey(
-		apiProblem(error, 'cash_failed'),
-		refusalValues(apiIssueParams(error), (key, params) => transloco.translate(key, params)),
+	const message = apiProblem(error, 'cash_failed');
+	const params = apiIssueParams(error);
+	const known = transferProblemKey(
+		message,
+		refusalValues(params, (key, values) => transloco.translate(key, values)),
 	);
+	// The books' own refusals (a locked month, cash over the limit) in the books' own words.
+	return known.key === 'cash_failed' ? (booksRefusalKey(message, params) ?? known) : known;
 }

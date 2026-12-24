@@ -1293,6 +1293,9 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/transfers/:id/undo`                          | `transfer.manage`                                     | What cancelling a transfer in transit checks, for a day                                  |
 | `POST`   | `/admin/transfers/:id/undo`                          | `transfer.manage`                                     | Cancel a transfer in transit: the goods never left, or came back to the sender           |
 | `POST`   | `/admin/transfers/:id/back`                          | `transfer.manage`                                     | Send a received transfer's pieces back as a new transfer the other way                   |
+| `POST`   | `/admin/transfers/:id/claim/paid`                    | `accounts.post`                                       | What the carrier paid for the pieces lost on the way, part or all of the claim           |
+| `POST`   | `/admin/transfers/:id/claim/write-off`               | `accounts.post`                                       | Write off to Transit loss what the carrier will not pay                                  |
+| `POST`   | `/admin/transfers/:id/claim/:entryId/undo`           | `accounts.post`                                       | Undo one step on the claim: a payment, or the write-off                                  |
 | `GET`    | `/admin/transfers/:id/print`                         | `transfer.index`                                      | The delivery challan, or the branch invoice to another GSTIN (PDF)                       |
 
 ## Admin accounts: fixed assets routes

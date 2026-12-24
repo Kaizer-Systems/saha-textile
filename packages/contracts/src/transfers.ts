@@ -85,6 +85,39 @@ export const BranchInvoice = z.object({
 });
 export type BranchInvoice = z.infer<typeof BranchInvoice>;
 
+/**
+ * One step on a received transfer's claim on the carrier: money the carrier paid (its own receipt, so a claim can be
+ * paid in parts), or the rest written off. The voucher's number is copied and kept as issued on purpose: a voucher's
+ * number never changes. An entry is never deleted: undone, it stays with the entry that turned its posting round.
+ */
+export const CarrierClaimEntry = z.object({
+	id: Id,
+	kind: z.enum(['paid', 'written_off']),
+	amountINR: z.number().positive(),
+	/** The day the money came in, or the day the rest was written off. */
+	on: IsoDate,
+	/** The cash or bank ledger the money landed in; null for a write-off. */
+	ledgerId: Id.nullable().default(null),
+	/** The carrier's payment reference, or why the rest was written off. */
+	note: z.string(),
+	voucherId: Id,
+	voucherNumber: z.string(),
+	at: IsoDateTime,
+	by: Id.nullable(),
+	undone: z
+		.object({
+			on: IsoDate,
+			reason: z.string(),
+			voucherId: Id.nullable(),
+			voucherNumber: z.string().nullable(),
+			at: IsoDateTime,
+			by: Id.nullable(),
+		})
+		.nullable()
+		.default(null),
+});
+export type CarrierClaimEntry = z.infer<typeof CarrierClaimEntry>;
+
 export const StockTransfer = z.object({
 	id: Id,
 	number: z.string(),
@@ -113,6 +146,8 @@ export const StockTransfer = z.object({
 	short: z.enum(['carrier_claim', 'transit_loss']).nullable().default(null),
 	/** At cost, what never arrived (revision 6, C1). */
 	shortValueINR: z.number().nonnegative().default(0),
+	/** What became of the claim on the carrier, oldest first; what is still open is worked out from these. */
+	claimEntries: z.array(CarrierClaimEntry).default([]),
 	/** Within one GSTIN, the input tax taken back on what was lost on the way (s.17(5)(h)). */
 	lostInputTax: z.object({ cgstINR: z.number(), sgstINR: z.number() }).nullable().default(null),
 	/** Revision 6, C1: asked for by the receiver, or sent by the sender without being asked. */
@@ -227,6 +262,25 @@ export const TransferReceiveWrite = z.object({
 });
 export type TransferReceiveWrite = z.infer<typeof TransferReceiveWrite>;
 
+/** "Carrier paid": part or all of the claim still open, on the day the money came in, and where it landed. */
+export const TransferClaimPaidWrite = z.object({
+	amountINR: z.number().positive(),
+	receivedOn: IsoDate,
+	/** A bank or cash ledger. */
+	ledgerId: Id,
+	/** The carrier's payment reference: a UTR, a cheque number, a claim number. */
+	reference: z.string().trim().min(4).max(60),
+	version: z.number().int().nonnegative(),
+});
+export type TransferClaimPaidWrite = z.infer<typeof TransferClaimPaidWrite>;
+
+/** "Write off the rest" of the claim, and undoing one step on it: why, and the transfer as it was read. */
+export const TransferClaimReasonWrite = z.object({
+	reason: z.string().trim().min(3).max(500),
+	version: z.number().int().nonnegative(),
+});
+export type TransferClaimReasonWrite = z.infer<typeof TransferClaimReasonWrite>;
+
 export const TransferCancelWrite = z.object({
 	reason: z.string().trim().min(3).max(300),
 	version: z.number().int().nonnegative(),
@@ -303,6 +357,19 @@ export const TransferRow = StockTransfer.extend({
 	fromName: z.string(),
 	toName: z.string(),
 	pieces: z.number().int().nonnegative(),
+	/**
+	 * The claim on the carrier, once received with one: what it was, what the carrier paid, what was written off and what
+	 * is still open. Worked out from the transfer each time it is read, never kept.
+	 */
+	carrierClaim: z
+		.object({
+			amountINR: z.number().nonnegative(),
+			paidINR: z.number().nonnegative(),
+			writtenOffINR: z.number().nonnegative(),
+			openINR: z.number().nonnegative(),
+		})
+		.nullable()
+		.default(null),
 });
 export type TransferRow = z.infer<typeof TransferRow>;
 
@@ -325,6 +392,8 @@ export const TransferView = TransferRow.extend({
 		/** B7-ED5: cancel it in transit (the pop-up checks whether it may go now) and send it back once received. */
 		undo: z.boolean().optional(),
 		back: z.boolean().optional(),
+		/** At the receiver, by someone who posts to the books: Carrier paid, Write off the rest, and undoing each. */
+		claim: z.boolean().optional(),
 	}),
 	/**
 	 * B7-ED5, with `may.back`: what Transfer back offers: the route the new transfer takes (as Send stock words it), the

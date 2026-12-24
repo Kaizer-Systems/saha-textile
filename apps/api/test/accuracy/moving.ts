@@ -36,10 +36,19 @@ export async function addPlace(
 	return location.id;
 }
 
-/** Sends pieces from one location to another, as staff do: asked for, packed, sealed and dispatched. */
+/**
+ * Sends pieces from one location to another, as staff do: asked for, packed, sealed and dispatched; `ewayBill` for goods
+ * worth enough to need one.
+ */
 export async function sendStock(
 	app: NestFastifyApplication,
-	move: { from: string; to: string; lines: { variantId: string; quantity: number }[]; at?: Date },
+	move: {
+		from: string;
+		to: string;
+		lines: { variantId: string; quantity: number }[];
+		at?: Date;
+		ewayBill?: boolean;
+	},
 ): Promise<StockTransfer> {
 	const transfers = service(app, TransfersService);
 	const at = move.at ?? new Date();
@@ -55,6 +64,13 @@ export async function sendStock(
 			vehicle: 'WB 26 C 4411',
 			boxes: 1,
 			sealNumber: 'SEAL-1',
+			...(move.ewayBill
+				? {
+						ewayBillNumber: '191234567890',
+						ewayBillMadeAt: at.toISOString(),
+						ewayBillValidUntil: new Date(at.getTime() + 24 * 3_600_000).toISOString(),
+					}
+				: {}),
 			version: asked.version,
 			dispatch: true,
 		}),

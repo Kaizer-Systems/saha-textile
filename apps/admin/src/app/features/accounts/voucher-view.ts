@@ -21,6 +21,8 @@ import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
 import { historySteps } from './voucher-history';
 
+import type { JournalVoucher } from '@saha-textile/contracts';
+
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
@@ -86,6 +88,16 @@ export function inSentence(name: string): string {
  */
 export const ofWriteOff = (source: { type: string; number: string | null } | null): boolean =>
 	!!source && !source.number && ['purchaseReturn', 'purchaseItcReversal'].includes(source.type);
+
+/**
+ * The document type whose own posting words History uses. A transfer's words say it was dispatched, which only its
+ * dispatch entry was; its other entries (received, the carrier's claim paid or written off) take the general words.
+ */
+export const postedWordsOf = (voucher: Pick<JournalVoucher, 'source' | 'idempotencyKey'>): string => {
+	if (ofWriteOff(voucher.source)) return 'purchaseReturnWrittenOff';
+	const type = voucher.source?.type ?? '';
+	return type === 'stockTransfer' && !voucher.idempotencyKey?.endsWith(':dispatch') ? '' : type;
+};
 
 /** The link to a voucher's document, when the admin has a page for that kind of document. */
 export function documentLink(source: { type: string; id: string } | null): string[] | null {
@@ -154,7 +166,7 @@ export class VoucherViewPage {
 			location: (id) => this.locationName(id),
 			byDocument: voucher.postedByDocument,
 			documentKind: voucher.source ? this.transloco.translate(`accounts_doc_${voucher.source.type}`) : '',
-			documentType: ofWriteOff(voucher.source) ? 'purchaseReturnWrittenOff' : (voucher.source?.type ?? ''),
+			documentType: postedWordsOf(voucher),
 		});
 	});
 	readonly locations = injectQuery(() => ({

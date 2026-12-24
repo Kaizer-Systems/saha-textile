@@ -960,6 +960,7 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			// B7-ED5: in transit, the sender may cancel it through the pop-up; nothing to send back yet.
 			undo: true,
 			back: false,
+			claim: false,
 		});
 		expect((await s.service.view(moving.id, s.principal)).estimatedValueINR).toBe(8_200);
 		const looker = setup({ permissions: [] });
@@ -972,6 +973,7 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			ewayBill: false,
 			undo: false,
 			back: false,
+			claim: false,
 		});
 		expect((await looker.service.view(l.id, undefined)).may.decide).toBe(false);
 		const far = setup({ scope: { all: false, ids: ['loc_aga'] } });
@@ -1107,7 +1109,12 @@ describe('transfer routes', () => {
 			].map((m) => [m, vi.fn(async () => m)]),
 		) as Record<string, unknown>;
 		svc['print'] = vi.fn(async () => ({ bytes: new Uint8Array([37]), fileName: 'DC-1.pdf' }));
-		const c = new TransfersController(svc as never);
+		const claims = {
+			paid: vi.fn(async () => 'paid'),
+			writeOff: vi.fn(async () => 'writeOff'),
+			undo: vi.fn(async () => 'claimUndo'),
+		};
+		const c = new TransfersController(svc as never, claims as never);
 		const p = { userId: 'u' } as never;
 		expect(await c.stock({} as never, p)).toBe('stockByLocation');
 		expect(await c.list({} as never, p)).toBe('list');
@@ -1123,6 +1130,10 @@ describe('transfer routes', () => {
 		expect(svc['undoChecks']).toHaveBeenCalledWith('t', '2026-11-24', p);
 		expect(await c.undo('t', {} as never, p)).toBe('undo');
 		expect(await c.back('t', {} as never, p)).toBe('sendBack');
+		expect(await c.claimPaid('t', {} as never, p)).toBe('paid');
+		expect(await c.claimWriteOff('t', {} as never, p)).toBe('writeOff');
+		expect(await c.claimUndo('t', 'claim_4', {} as never, p)).toBe('claimUndo');
+		expect(claims.undo).toHaveBeenCalledWith('t', 'claim_4', {}, p);
 		const headers: Record<string, string> = {};
 		let sent: unknown = null;
 		const reply = {
@@ -1258,6 +1269,7 @@ describe('sending stock without being asked (revision 6, C1)', () => {
 			ewayBill: false,
 			undo: false,
 			back: false,
+			claim: false,
 		});
 		// A request still waits for the sender, and says the receiver asked.
 		const asked = await setup().service.request(ask(), s.principal, NOW);

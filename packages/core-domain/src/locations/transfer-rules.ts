@@ -284,6 +284,81 @@ export function transitLossInputTax(
 	return { taxINR: rupees(tax), problems };
 }
 
+/** What a claim on the carrier is worked out from: a transfer as kept once it is received. */
+export interface ClaimedTransfer {
+	short: ShortPieces | null;
+	crossGstin: boolean;
+	valueINR: number;
+	branchInvoice: { igstINR: number; cgstINR?: number; sgstINR?: number } | null;
+	lines: readonly { arrived: number | null; drawn: readonly DrawnLayer[] }[];
+	claimEntries: readonly { kind: 'paid' | 'written_off'; amountINR: number; undone: object | null }[];
+}
+
+/** A claim on the carrier: what it was, what came in, what was written off, and what is still open. */
+export interface CarrierClaim {
+	amountINR: number;
+	paidINR: number;
+	writtenOffINR: number;
+	openINR: number;
+}
+
+/** What the pieces that arrived cost, from each line's drawn layers and count: the figure the receive entry posts. */
+export function arrivedCostINR(lines: readonly { arrived: number | null; drawn: readonly DrawnLayer[] }[]): number {
+	return drawnValueINR(lines.flatMap((line) => splitArrived(line.drawn, line.arrived ?? 0).arrived));
+}
+
+/**
+ * How a received transfer's claim on the carrier stands; null when none was made. The claim is the figure its receive
+ * entry put on "Claims on carriers", worked out here by the same two rules from the layers and counts the transfer
+ * keeps, so there is no second copy to fall behind. What was paid or written off counts while it is not undone.
+ */
+export function carrierClaimOf(transfer: ClaimedTransfer): CarrierClaim | null {
+	if (transfer.short !== 'carrier_claim') return null;
+	const claimed =
+		transferReceivePosting({
+			crossGstin: transfer.crossGstin,
+			costINR: transfer.valueINR,
+			arrivedCostINR: arrivedCostINR(transfer.lines),
+			igstINR: transfer.branchInvoice?.igstINR ?? 0,
+			cgstINR: transfer.branchInvoice?.cgstINR ?? 0,
+			sgstINR: transfer.branchInvoice?.sgstINR ?? 0,
+			short: 'carrier_claim',
+		}).find((row) => row.role === 'carrier_claims_receivable')?.debitPaise ?? 0;
+	const standing = (kind: 'paid' | 'written_off') =>
+		transfer.claimEntries
+			.filter((entry) => entry.kind === kind && !entry.undone)
+			.reduce((sum, entry) => sum + paise(entry.amountINR), 0);
+	const [paid, writtenOff] = [standing('paid'), standing('written_off')];
+	return {
+		amountINR: rupees(claimed),
+		paidINR: rupees(paid),
+		writtenOffINR: rupees(writtenOff),
+		openINR: rupees(Math.max(0, claimed - paid - writtenOff)),
+	};
+}
+
+/** Why money from the carrier, or a write-off, can't be put against a claim: none was made, none is open, or it is more. */
+export function carrierClaimProblem(
+	claim: CarrierClaim | null,
+	amountINR: number,
+): 'transfer_claim_none' | 'transfer_claim_settled' | 'transfer_claim_too_much' | null {
+	if (!claim?.amountINR) return 'transfer_claim_none';
+	if (!claim.openINR) return 'transfer_claim_settled';
+	return paise(amountINR) > paise(claim.openINR) ? 'transfer_claim_too_much' : null;
+}
+
+/**
+ * What the carrier won't pay leaves the claim for the loss. No input tax moves with it: within one GSTIN it was taken
+ * back when the pieces were found missing (`transitLossInputTax`), and across GSTINs the receiver never took it and the
+ * claim holds it already, so taking it back here would do it twice.
+ */
+export function claimWriteOffPosting(amountINR: number): TransferPostingRow[] {
+	return [
+		{ role: 'transit_loss', at: 'receiver', debitPaise: paise(amountINR) },
+		{ role: 'carrier_claims_receivable', at: 'receiver', creditPaise: paise(amountINR) },
+	];
+}
+
 /** The one GST rate every line of a branch invoice shares, for its print and page; null when they differ. */
 export function oneRate(lines: readonly { ratePercent: number }[]): number | null {
 	const rates = new Set(lines.map((l) => l.ratePercent));

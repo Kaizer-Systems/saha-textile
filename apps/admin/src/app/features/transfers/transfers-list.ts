@@ -63,7 +63,12 @@ export class TransfersListPage {
 
 	readonly tableConfig = computed((): ITableConfig<TransferTableRow> => {
 		this.lang();
-		const t = (key: string) => this.transloco.translate(key);
+		const t = (key: string, params?: Record<string, string>) => this.transloco.translate(key, params);
+		/** What is still open on the claim on the carrier, beside the status. */
+		const claimOpen = (row: TransferRow) =>
+			row.carrierClaim?.openINR
+				? ` <div class="status-pending"><span>${t('tr_claim_open_badge', { open: money(row.carrierClaim.openINR, 'INR') })}</span></div>`
+				: '';
 		const page = this.list.data();
 		return {
 			columns: [
@@ -83,7 +88,7 @@ export class TransfersListPage {
 				routeText: escapeHtml(`${row.fromName} → ${row.toName}`),
 				valueText: row.valueINR ? money(row.valueINR, 'INR') : '—',
 				documentText: row.challanNumber ?? row.branchInvoice?.number ?? '—',
-				statusHtml: `<div class="${TRANSFER_PILL[row.status]}"><span>${t(transferStatusKey(row))}</span></div>`,
+				statusHtml: `<div class="${TRANSFER_PILL[row.status]}"><span>${t(transferStatusKey(row))}</span></div>${claimOpen(row)}`,
 			})),
 			total: page?.total ?? 0,
 		};

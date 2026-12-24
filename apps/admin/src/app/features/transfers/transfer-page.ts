@@ -13,16 +13,25 @@ import { openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { TRANSFER_KEYS, TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { EWayBillActionsView, ewbWhen, istInstant, istLocal } from '@shared/ui/ewb-actions/ewb-actions';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
+import { ClaimPaidPopup } from './claim-paid-popup';
 import { TransferBackPopup } from './transfer-back-popup';
 import { ewayDatesProblem, quantityText, TRANSFER_PILL, TRANSFER_STEPS, transferStatusKey } from './transfer-format';
 import { TransferUndoPopup } from './transfer-undo-popup';
 
-import type { BranchInvoice, StockTransfer, TransferLine, TransferView } from '@saha-textile/contracts';
+import type {
+	BranchInvoice,
+	CarrierClaimEntry,
+	StockTransfer,
+	TransferLine,
+	TransferView,
+} from '@saha-textile/contracts';
+import type { Observable } from 'rxjs';
 
 interface Count {
 	arrived: number;
@@ -450,6 +459,54 @@ export class TransferPage {
 				from: t.fromName,
 			}),
 		);
+		await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+	}
+
+	/** "Carrier paid": part or all of the claim still open, into the bank or cash it landed in. */
+	async openClaimPaid(t: TransferView): Promise<void> {
+		const popup = this.modals.open(ClaimPaidPopup, { centered: true, windowClass: 'theme-modal' });
+		void (popup.componentInstance as ClaimPaidPopup).start(t);
+		await this.claimMoved(await popup.result.catch(() => null), 'tr_claim_done_paid');
+	}
+
+	/** "Write off the rest": what the carrier will not pay goes to Transit loss, today, with why. */
+	async writeOffClaim(t: TransferView, openINR: number): Promise<void> {
+		const done = await askReason(this.modals, {
+			title: 'tr_claim_write_off',
+			body: t.crossGstin ? 'tr_claim_write_off_body_branch' : 'tr_claim_write_off_body',
+			params: { open: this.rupees(openINR) },
+			label: 'cn_why_logged',
+			confirm: 'tr_claim_write_off',
+			confirmClass: 'btn-danger',
+			act: (reason) => this.inWords(this.gateway.claimWriteOff(t.id, { reason, version: t.version })),
+		});
+		await this.claimMoved(done, 'tr_claim_done_written_off');
+	}
+
+	/** Undoes one step on the claim: its entry is turned round today and its amount is open again. */
+	async undoClaim(t: TransferView, entry: CarrierClaimEntry): Promise<void> {
+		const done = await askReason(this.modals, {
+			title: `tr_claim_undo_${entry.kind}`,
+			body: 'tr_claim_undo_body',
+			params: { entry: entry.voucherNumber, amount: this.rupees(entry.amountINR) },
+			label: 'cn_why_logged',
+			confirm: 'undo_this',
+			act: (reason) => this.inWords(this.gateway.claimUndo(t.id, entry.id, { reason, version: t.version })),
+		});
+		await this.claimMoved(done, 'tr_claim_done_undone');
+	}
+
+	/** A refusal in the transfer screens' own words, as the reason pop-up shows it. */
+	private inWords(answer: Observable<StockTransfer>): Promise<StockTransfer> {
+		return firstValueFrom(answer).catch((error: unknown) => {
+			const problem = transferProblem(error, this.transloco);
+			throw { error: { message: this.transloco.translate(problem.key, problem.params) } };
+		});
+	}
+
+	private async claimMoved(done: unknown, words: string): Promise<void> {
+		if (!done) return;
+		this.notifier.showSuccess(this.transloco.translate(words));
 		await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
 	}
 

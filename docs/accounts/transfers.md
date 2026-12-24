@@ -1,10 +1,10 @@
 ---
 title: Stock transfers
-description: Stock by location and requests from several stores at once, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
+description: Stock by location and requests from several stores at once, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses, the claim on the carrier (paid, written off, undone), and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-24'
-search_keywords: cancel in transit return to sender transfer back undo stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim input tax reversal seal checklist cost layer FIFO
+search_keywords: cancel in transit return to sender transfer back undo stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim carrier paid write off the rest claim open input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts
     - packages/core-domain/src/locations/transfer-rules.ts
@@ -68,6 +68,18 @@ A transfer runs between two locations of Settings › Locations. The list of loc
 - Within one GSTIN: Stock-in-hand (receiver) Dr · claim or loss Dr · Stock in transit Cr. Short pieces are goods lost (s.17(5)(h)), so the input tax claimed when they were bought is taken back at each line's rate on the day they are received: Stock loss Dr · Input CGST Cr · Input SGST Cr. The HSN read is the one the piece is sold under on that day, so a short line with no HSN or rate is refused only until the product has one; the challan keeps the code it left with.
 - Across GSTINs: Stock-in-hand Dr · Input IGST (or CGST and SGST) Dr on what arrived · claim or loss Dr (cost and its tax: no input credit on lost goods) · Branch account Cr. Company reports net the branch accounts and branch transfer sales out. The receiving GSTIN's GSTR-2B looks for the branch invoice from the month the goods arrived, with the tax on what arrived, so the credit the receipt booked is claimed in its GSTR-3B 4(A)(5) once the sender's GSTR-1 shows it (see GST returns).
 
+## The claim on the carrier
+
+A transfer received short with a claim shows **Claim on the carrier** in its Documents box: what was claimed, each step on it with its entry, and what is still open. The list shows "Claim open ₹…" beside "Received short" while any of it is. The claim is the figure the receive entry put on Claims on carriers: the short pieces at cost, and across GSTINs the tax on them too. It is worked out from the transfer's own layers and counts each time it is read (`carrierClaimOf` in core), so no second figure is kept.
+
+Someone who works at the receiving location and may post to the books (`accounts.post`) can:
+
+- **Carrier paid**: part or all of what is open, on the day it came in (from the day the pieces were found missing to today), into a bank or cash ledger, with the carrier's reference. It posts a receipt with its own voucher number: Bank or Cash Dr · Claims on carriers Cr. Reconcile can match that receipt with the bank's line. Cash passes the [limit on cash from one person](./cash.md), counted over all the carrier has paid in cash on this claim.
+- **Write off the rest**: what is still open, today, with why: Transit loss Dr · Claims on carriers Cr. No input tax moves. Within one GSTIN it was taken back when the pieces were found missing; across GSTINs the receiver never took it, and the claim holds it already.
+- **Undo** either step, with why. Its entry is turned round today and its amount is open again. Refused while a bank line is matched to the receipt, or when the cash sheet of its day is closed.
+
+The steps never come to more than the claim (`transfer_claim_too_much`). They are kept on the transfer as `claimEntries`; an undone one stays, struck through, with the entry that turned it round. Each step reads the transfer in its own transaction, refuses a version already gone (`transfer_changed`) and names its entry by that version (`stockTransfer:<id>:claim_<version>`), so two presses make one entry.
+
 The Transit loss and Claims on carriers ledgers come with version 4 of the shared chart; books installed from an earlier version receive them through the update on Settings › Accounts templates. Locking a month lists transfers that left in it and are still on the way.
 
 ## Turning a transfer round
@@ -101,7 +113,7 @@ The page then reads as a cancelled transfer: Pieces shows Needed, Sent and Back 
 - The server caps each line at what arrived less what earlier transfers back (not cancelled or rejected) already send (`transfer_back_too_many:<sku>`). Send stock's own check refuses more than is free (`transfer_not_enough_stock:<sku>`, with the place and its on hand, held and kept figures). The check reads the sender's stock in the transaction that keeps the pieces, and the sender's own row covers each line, so two transfers approved at one moment never both keep the last piece.
 - The new transfer is kept at once and goes to packing; the page opens it. The two are linked both ways in the same transaction: the new one's `backOf` and the original's `sentBackBy`. The numbers are copies kept as issued on purpose, because a transfer number never changes. The Documents box shows "Back from" and "Sent back by" with links.
 
-**The entry's lock.** `stockTransfer` is in `DOCUMENT_SOURCES`, so a transfer's entries show "Change this through its document." on their voucher page, link to the transfer, hide Edit and Reverse, and their History says "Stock transfer TR/… was dispatched and posted this entry."
+**The entry's lock.** `stockTransfer` is in `DOCUMENT_SOURCES`, so a transfer's entries show "Change this through its document." on their voucher page, link to the transfer, hide Edit and Reverse. The dispatch entry's History says "Stock transfer TR/… was dispatched and posted this entry."; the others say the transfer was saved and posted them.
 
 ## On the transfer's page
 
@@ -122,9 +134,10 @@ Print delivery challan (same GSTIN) or Print branch invoice (another GSTIN) on t
 | POST   | `/:id/decide`, `/:id/pack` (with `dispatch`), `/:id/receive`, `/:id/cancel` | `transfer.manage` |
 | GET    | `/:id/undo` (checks for a day)                                              | `transfer.manage` |
 | POST   | `/:id/undo`, `/:id/back`                                                    | `transfer.manage` |
+| POST   | `/:id/claim/paid`, `/:id/claim/write-off`, `/:id/claim/:entryId/undo`       | `accounts.post`   |
 | GET    | `/admin/locations/:id/page`, `/admin/locations/:id/stock`                   | `setting.index`   |
 
-Each action also needs the person to work at the end it acts at: the receiver to ask; the sender to send, approve, pack and dispatch; the receiver to receive; either to cancel. A transfer records `startedBy` (`receiver` or `sender`), and after receiving `shortValueINR` and `lostInputTax`; a branch invoice records `ratePercent` when every line shares one.
+Each action also needs the person to work at the end it acts at: the receiver to ask; the sender to send, approve, pack and dispatch; the receiver to receive and to act on the claim; either to cancel. A transfer records `startedBy` (`receiver` or `sender`), and after receiving `shortValueINR` and `lostInputTax`; a branch invoice records `ratePercent` when every line shares one.
 
 ## Collections
 

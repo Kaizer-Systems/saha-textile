@@ -158,6 +158,8 @@ On dispatch the pieces leave the sender's stock and the transfer is **In transit
 
 The good pieces join the receiving location's stock at the cost they left with. Damaged pieces are received and held, not for sale. The transfer becomes **Received**, or **Received short** when pieces were lost.
 
+When you chose to claim from the carrier, the transfer's page shows **Claim on the carrier** with what is still open, and the list of transfers shows **Claim open**. Someone who keeps the books records what the carrier pays with **Carrier paid**, in one go or in parts, and uses **Write off the rest** when the carrier will not pay more. Each can be undone with **Undo** beside it.
+
 ### Cancel a transfer or send it back
 
 | When                         | What to do                                                                                                                                                                                                                                                         |

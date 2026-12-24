@@ -4,6 +4,9 @@ import {
 	type DrawnLayer,
 	TRANSFER_LEDGERS,
 	branchInvoice,
+	carrierClaimOf,
+	carrierClaimProblem,
+	claimWriteOffPosting,
 	dispatchBlockers,
 	drawnValueINR,
 	gstinsInOneState,
@@ -393,5 +396,89 @@ describe('the rate a branch invoice prints (revision 6, C1)', () => {
 		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 5 }])).toBe(5);
 		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 12 }])).toBeNull();
 		expect(oneRate([])).toBeNull();
+	});
+});
+
+describe('the claim on the carrier for pieces lost on the way', () => {
+	const layer = (quantity: number, unitCostINR: number, receivedAt = '2026-08-01T00:00:00.000Z'): DrawnLayer => ({
+		layerId: `l_${unitCostINR}`,
+		quantity,
+		unitCostINR,
+		receivedAt,
+	});
+	type Claimed = Parameters<typeof carrierClaimOf>[0];
+	type Entry = Claimed['claimEntries'][number];
+	const step = (kind: Entry['kind'], amountINR: number, undone: object | null = null): Entry => ({
+		kind,
+		amountINR,
+		undone,
+	});
+	const received = (over: Partial<Claimed> = {}): Claimed => ({
+		short: 'carrier_claim',
+		crossGstin: false,
+		valueINR: 4_000,
+		branchInvoice: null,
+		lines: [{ arrived: 2, drawn: [layer(4, 1_000)] }],
+		claimEntries: [],
+		...over,
+	});
+
+	it.each<[string, Partial<Claimed>, [number, number, number, number]]>([
+		['nothing done yet', {}, [2_000, 0, 0, 2_000]],
+		['paid in part', { claimEntries: [step('paid', 800)] }, [2_000, 800, 0, 1_200]],
+		[
+			'paid in two parts, to the paisa',
+			{ claimEntries: [step('paid', 0.1), step('paid', 0.2)] },
+			[2_000, 0.3, 0, 1_999.7],
+		],
+		[
+			'the rest written off',
+			{ claimEntries: [step('paid', 800), step('written_off', 1_200)] },
+			[2_000, 800, 1_200, 0],
+		],
+		[
+			'a payment undone while the write-off stands: only that much is open again',
+			{ claimEntries: [step('paid', 800, {}), step('written_off', 1_200)] },
+			[2_000, 0, 1_200, 800],
+		],
+		[
+			'the newest layer is the one short',
+			{
+				valueINR: 2_100,
+				lines: [{ arrived: 1, drawn: [layer(1, 1_100, '2026-09-01T00:00:00.000Z'), layer(1, 1_000)] }],
+			},
+			[1_100, 0, 0, 1_100],
+		],
+		['nothing arrived', { lines: [{ arrived: 0, drawn: [layer(4, 1_000)] }] }, [4_000, 0, 0, 4_000]],
+		[
+			'another GSTIN of the State: the tax on the short pieces is in it',
+			{ crossGstin: true, branchInvoice: { igstINR: 0, cgstINR: 100, sgstINR: 100 } },
+			[2_100, 0, 0, 2_100],
+		],
+		['another State', { crossGstin: true, branchInvoice: { igstINR: 200 } }, [2_100, 0, 0, 2_100]],
+	])('%s', (_case, over, [amountINR, paidINR, writtenOffINR, openINR]) => {
+		expect(carrierClaimOf(received(over))).toEqual({ amountINR, paidINR, writtenOffINR, openINR });
+	});
+
+	it('is none for a transfer that made none', () => {
+		expect(carrierClaimOf(received({ short: null }))).toBeNull();
+		expect(carrierClaimOf(received({ short: 'transit_loss' }))).toBeNull();
+	});
+
+	it.each([
+		[null, 1, 'transfer_claim_none'],
+		[{ amountINR: 0, paidINR: 0, writtenOffINR: 0, openINR: 0 }, 1, 'transfer_claim_none'],
+		[{ amountINR: 500, paidINR: 500, writtenOffINR: 0, openINR: 0 }, 1, 'transfer_claim_settled'],
+		[{ amountINR: 500, paidINR: 300, writtenOffINR: 0, openINR: 200 }, 200.01, 'transfer_claim_too_much'],
+		[{ amountINR: 500, paidINR: 300, writtenOffINR: 0, openINR: 200 }, 200, null],
+	] as const)('never takes more than is open (%#)', (claim, amountINR, problem) => {
+		expect(carrierClaimProblem(claim, amountINR)).toBe(problem);
+	});
+
+	it('moves to Transit loss at the receiver when written off, with no input tax', () => {
+		expect(claimWriteOffPosting(1_200.55)).toEqual([
+			{ role: 'transit_loss', at: 'receiver', debitPaise: 120_055 },
+			{ role: 'carrier_claims_receivable', at: 'receiver', creditPaise: 120_055 },
+		]);
 	});
 });

@@ -553,6 +553,73 @@
 								<span>{{ rupees(lost.cgstINR + lost.sgstINR) }}</span>
 							</div>
 						</li>
+						} @if (t.carrierClaim; as claim) {
+						<!-- The claim on the carrier: what was claimed, each step on it with its entry, and what is still open. -->
+						<li
+							class="py-1"
+							id="tr_claim"
+						>
+							<div class="d-flex justify-content-between gap-2">
+								<b>{{ 'tr_claim' | transloco }}</b>
+								<b>{{ rupees(claim.amountINR) }}</b>
+							</div>
+							@for (entry of t.claimEntries; track entry.id) {
+							<div class="d-flex justify-content-between align-items-start gap-2 py-1">
+								<span>
+									{{ 'tr_claim_entry_' + entry.kind | transloco: { day: date(entry.on), note:
+									entry.note } }}
+									<a [routerLink]="['/accounts/vouchers', entry.voucherId]">
+										{{ entry.voucherNumber }}
+									</a>
+									@if (entry.undone; as undone) {
+									<span class="d-block text-muted">
+										{{ 'tr_claim_undone' | transloco: { day: date(undone.on), reason: undone.reason,
+										entry: undone.voucherNumber ?? '—' } }}
+									</span>
+									}
+								</span>
+								<span class="text-end text-nowrap">
+									<span [class.text-decoration-line-through]="!!entry.undone">
+										{{ rupees(entry.amountINR) }}
+									</span>
+									@if (t.may.claim && !entry.undone) {
+									<button
+										type="button"
+										class="btn btn-sm btn-outline d-block ms-auto mt-1"
+										[id]="'tr_claim_undo_' + entry.id"
+										(click)="undoClaim(t, entry)"
+									>
+										{{ 'undo_this' | transloco }}
+									</button>
+									}
+								</span>
+							</div>
+							}
+							<div class="d-flex justify-content-between gap-2">
+								<span>{{ 'tr_claim_open' | transloco }}</span>
+								<b>{{ rupees(claim.openINR) }}</b>
+							</div>
+							@if (t.may.claim && claim.openINR) {
+							<div class="d-flex mt-2 flex-wrap gap-2">
+								<button
+									type="button"
+									class="btn btn-theme btn-sm"
+									id="tr_claim_paid"
+									(click)="openClaimPaid(t)"
+								>
+									{{ 'tr_claim_paid' | transloco }}
+								</button>
+								<button
+									type="button"
+									class="btn btn-outline btn-sm"
+									id="tr_claim_write_off"
+									(click)="writeOffClaim(t, claim.openINR)"
+								>
+									{{ 'tr_claim_write_off' | transloco }}
+								</button>
+							</div>
+							}
+						</li>
 						}
 						<li class="py-1">
 							<b>{{ 'tr_eway_bill' | transloco }}</b>

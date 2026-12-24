@@ -2965,6 +2965,7 @@
 	"profile_name_browser_icon_1x1": "Browser icon 1:1",
 	"profile_name_logo_keep_shape": "Logo (keep shape)",
 	"profile_name_link_preview": "Link preview 1.91:1",
+	"profile_name_swatch_1x1": "Swatch cut 1:1",
 	"search_hint_setting_image_profiles": "Shapes, sizes and fills the image worker makes for each kind of photo.",
 	"fm_photos_to_process_one": "{{count}} image to process",
 	"fm_photos_to_process_other": "{{count}} images to process",

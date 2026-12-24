@@ -3348,7 +3348,7 @@ export class ReturnsService {
 
 	/**
 	 * A business's order paid like any other was never charged to its account, so its credit note takes nothing off there
-	 * (review of 9c0f945a1). Only what its refund leaves on the account counts: the part set off against the business's
+	 * (review of f48efaf4e). Only what its refund leaves on the account counts: the part set off against the business's
 	 * unpaid invoices, and the part kept there for as long as the note stands. The difference from the note's rows so
 	 * far is written, in the transaction that saves the note, so a note whose whole total was written once is put right
 	 * by its next step. A refund that does not say what it gave back writes nothing.

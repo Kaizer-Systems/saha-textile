@@ -587,7 +587,7 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 	});
 
 	it('offers Refund now on an issued note with a refund due, paying by gateway or by hand from a cash or bank ledger', async () => {
-		const due = note({ status: 'issued', refund: { status: 'due' } as never });
+		const due = note({ status: 'issued', totalINR: 6_680, refund: { status: 'due' } as never });
 		const onlineRow: NonNullable<CreditNoteRefundSplit['rest']>[number] = {
 			paymentId: 'pm_on',
 			method: 'gateway',
@@ -868,6 +868,40 @@ describe('a refund of less than the note’s total', () => {
 		expect([page.setOffShown(), page.settingOff()]).toEqual([false, false]);
 		await page.refund(due);
 		expect(gateway.refund).toHaveBeenLastCalledWith('cn_1', sending.write);
+	});
+
+	it('offers no refund on a note that only lowered what is owed, and says so in What it changed', async () => {
+		const { fixture, page } = setup({ current: partly({ status: 'due' }, { refundableINR: 0 }) });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		expect([page.canRefund(), page.onlyLowered(), page.refundINR()]).toEqual([false, true, 0]);
+		expect(page.effect()).toEqual({ state: 'lowered', amountINR: 4_680 });
+		expect(setup({ current: note() }).page.effect()).toEqual({ state: 'due', amountINR: 0 });
+	});
+
+	it('offers Refund now on a person’s note once kept “on the account”, which nothing holds (F-17)', async () => {
+		const kept = partly({ status: 'kept', method: null }, { refundTo: 'customer_account', refundableINR: 4_680 });
+		const { fixture, page } = setup({ current: kept });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.canRefund()).toBe(true));
+		expect(page.refundINR()).toBe(4_680);
+	});
+
+	it('says before a debit note what the buyer will owe again: what was given back, never what their account keeps', async () => {
+		const owed = async (current: CreditNoteView) => {
+			const { fixture, page } = setup({ current });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+			return page.wentBackINR();
+		};
+		const gaveBack = [
+			{ way: 'upi', amountINR: 1_200.1 },
+			{ way: 'wallet', amountINR: 800.2 },
+			{ way: 'account', amountINR: 500 },
+		];
+		expect(await owed(partly({ status: 'paid', gaveBack }, { refundedINR: 2_500.3 }))).toBe(2_000.3);
+		expect(await owed(partly({ status: 'paid' }, { refundedINR: 4_680 }))).toBe(4_680);
+		expect(await owed(partly({ status: 'due' }, { refundableINR: 4_680 }))).toBe(0);
 	});
 
 	it('names what went back once it is paid, and the note’s total on a draft or a note undone', async () => {

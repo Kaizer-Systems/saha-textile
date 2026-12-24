@@ -111,8 +111,32 @@ export class CreditNotePage {
 		const n = this.note.data();
 		if (!n) return 0;
 		if (n.status !== 'issued' || !n.refund) return n.totalINR;
+		if (n.refundableINR > 0) return n.refundableINR;
 		if (n.refund.status !== 'due') return n.refundedINR;
-		return n.debitNoteId ? n.totalINR : n.refundableINR;
+		return n.debitNoteId ? n.totalINR : 0;
+	});
+	/** Its refund is open and there is nothing to give back: the note only lowered what the buyer owes (NA-26). */
+	readonly onlyLowered = computed(() => {
+		const n = this.note.data();
+		return !!n && n.status === 'issued' && !n.debitNoteId && n.refund?.status === 'due' && n.refundableINR <= 0;
+	});
+	/** The words of What it changed: `lowered`, else where the refund stands, or where it will on a draft. */
+	readonly effect = computed(() => {
+		const n = this.note.data();
+		if (this.onlyLowered()) return { state: 'lowered', amountINR: n?.totalINR ?? 0 };
+		return {
+			state: n?.refund?.status ?? (n?.refundTo === 'customer_account' ? 'kept' : 'due'),
+			amountINR: this.refundINR(),
+		};
+	});
+	/** What the refund gave the buyer already (money kept on their own account aside): a debit note makes it owed again. */
+	readonly wentBackINR = computed(() => {
+		const n = this.note.data();
+		const back = n?.refund?.gaveBack;
+		if (!back) return n?.refund?.status === 'paid' ? n.refundedINR : 0;
+		return (
+			back.reduce((paise, one) => paise + (one.way === 'account' ? 0 : Math.round(one.amountINR * 100)), 0) / 100
+		);
 	});
 	/** A refund was started and has not finished: the same one is finished first, and nothing else is done with the note. */
 	readonly refundSending = computed(() => this.note.data()?.refund?.sending ?? null);
@@ -122,7 +146,7 @@ export class CreditNotePage {
 			!!n &&
 			n.status === 'issued' &&
 			!n.debitNoteId &&
-			n.refund?.status === 'due' &&
+			n.refundableINR > 0 &&
 			this.auth.permissions().includes('refund.action')
 		);
 	});
@@ -513,7 +537,7 @@ export class CreditNotePage {
 	}
 
 	async openRefund(refundModal: TemplateRef<unknown>, note: CreditNote): Promise<void> {
-		this.setOffPick.set(true);
+		this.setOffPick.set(this.refundINR() > 0);
 		try {
 			const [split, setOff] = await Promise.all([
 				firstValueFrom(this.gateway.refundSplit(note.id)),

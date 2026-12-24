@@ -608,6 +608,44 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		expect(journal.items[3]).toMatchObject({ party: null, amountINR: 3000 });
 	});
 
+	it('a credit note waits for the buyer only while its order has money to give back', async () => {
+		const waits = (id: string, orderId: string, over: Record<string, unknown> = {}) =>
+			raw(CreditNoteModel, {
+				_id: id,
+				number: id,
+				status: 'issued',
+				kind: 'return',
+				date: '2026-08-20',
+				orderId,
+				lines: [],
+				totalINR: 4680,
+				refund: { status: 'due' },
+				...over,
+			});
+		await Promise.all([
+			raw(OrderModel, { _id: 'ord_unpaid', orderNumber: 'ST-A', balance: { dueINR: 0, notesDueINR: 0 } }),
+			raw(OrderModel, { _id: 'ord_paid', orderNumber: 'ST-B', balance: { dueINR: 0, notesDueINR: 4680 } }),
+			raw(OrderModel, { _id: 'ord_before', orderNumber: 'ST-C', balance: { dueINR: 0 } }),
+			// Nobody paid the order: the note lowered what it owes, and nothing is waited for.
+			waits('cn_lowered', 'ord_unpaid'),
+			waits('cn_owed', 'ord_paid'),
+			waits('cn_before', 'ord_before'),
+			waits('cn_undone', 'ord_paid', { debitNoteId: 'dn_9' }),
+		]);
+		const august = nov({ from: '2026-08-01', to: '2026-08-31' });
+		const all = await reader.list('creditNotes', august, today);
+		expect(all.counts).toMatchObject({ all: 4, waiting_for_buyer: 2, issued: 4 });
+		expect(Object.fromEntries(all.items.map((row) => [row.id, row.status]))).toEqual({
+			cn_lowered: 'issued',
+			cn_owed: 'waiting_for_buyer',
+			cn_before: 'waiting_for_buyer',
+			cn_undone: 'issued',
+		});
+		const waiting = await reader.list('creditNotes', { ...august, chip: 'waiting_for_buyer' }, today);
+		expect(waiting.items.map((row) => row.id).sort()).toEqual(['cn_before', 'cn_owed']);
+		expect(waiting.total).toBe(2);
+	});
+
 	it('lists credit notes with the period’s totals, debit notes and refund vouchers', async () => {
 		const notes = await reader.list('creditNotes', nov(), today);
 		expect(notes.counts).toEqual({ all: 5, drafts: 1, waiting_for_buyer: 1, issued: 3, cancelled: 1 });

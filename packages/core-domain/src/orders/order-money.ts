@@ -445,9 +445,11 @@ export function orderSummary(money: OrderMoney, cancelled: boolean): OrderBalanc
 /**
  * How much of one credit note may be refunded now (A-58): what is left of the note (`noteLeftINR`: its total, less what
  * its refund gave back already), never more than the order still owes back once its refund vouchers on their way are set
- * aside. `money` is worked out with the note counted.
+ * aside, and what the refunds of its other credit notes are sending at this moment (`sendingElsewhereINR`). `money` is
+ * worked out with the note counted.
  */
-export function noteRefundableINR(money: OrderMoney, noteLeftINR: number): number {
+export function noteRefundableINR(money: OrderMoney, noteLeftINR: number, sendingElsewhereINR = 0): number {
 	const vouchersWaiting = toPaise(money.onItsWayINR) - toPaise(money.notesRefundableINR);
-	return fromPaise(Math.max(0, Math.min(toPaise(noteLeftINR), toPaise(money.owedBackINR) - vouchersWaiting)));
+	const room = toPaise(money.owedBackINR) - vouchersWaiting - toPaise(sendingElsewhereINR);
+	return fromPaise(Math.max(0, Math.min(toPaise(noteLeftINR), room)));
 }

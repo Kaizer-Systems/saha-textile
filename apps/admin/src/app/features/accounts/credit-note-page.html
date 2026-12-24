@@ -468,8 +468,8 @@
 								</div>
 								<span class="d-block">
 									@if (returnEntry.data(); as r) { {{ 'cn_effect_order_return' | transloco: { number:
-									r.number } }} } {{ 'cn_effect_order_' + (n.refund?.status ?? (n.refundTo ===
-									'customer_account' ? 'kept' : 'due')) | transloco: { amount: inr(refundINR()) } }}
+									r.number } }} } {{ 'cn_effect_order_' + effect().state | transloco: { amount:
+									inr(effect().amountINR) } }}
 								</span>
 							</div>
 						</li>
@@ -497,8 +497,8 @@
 							<div>
 								<b>{{ 'cn_effect_customer_title' | transloco }}</b>
 								<span class="d-block">
-									{{ 'cn_effect_customer_' + (n.refund?.status ?? (n.refundTo === 'customer_account' ?
-									'kept' : 'due')) | transloco: { amount: inr(refundINR()) } }}
+									{{ 'cn_effect_customer_' + effect().state | transloco: { amount:
+									inr(effect().amountINR) } }}
 								</span>
 							</div>
 						</li>
@@ -885,6 +885,14 @@
 		</div>
 		<div class="modal-body theme-form theme-form-2">
 			<p>{{ 'cn_debit_info' | transloco }}</p>
+			@if (wentBackINR() > 0) {
+			<div
+				class="alert alert-warning py-2"
+				id="cn_debit_owes"
+			>
+				{{ 'cn_debit_owes' | transloco: { amount: inr(wentBackINR()) } }}
+			</div>
+			}
 			<label
 				class="form-label-title"
 				for="cn_debit_reason"

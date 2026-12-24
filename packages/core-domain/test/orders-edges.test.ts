@@ -476,7 +476,7 @@ describe('order balance and payment status: the remaining cases', () => {
 	});
 
 	it('tells part refunds and money paid ahead on a free order', () => {
-		expect(status(balance({ paidINR: 1000, refundedINR: 400, dueINR: 400 }))).toBe('part_refunded');
+		expect(status(balance({ totalINR: 600, paidINR: 1000, refundedINR: 400, dueINR: 0 }))).toBe('part_refunded');
 		expect(status(balance({ totalINR: 0, dueINR: 0, paidINR: 50, paidAheadINR: 50 }))).toBe('paid_ahead');
 		// An order with no goods on it and nothing to pay is not sold for nothing: it stays unpaid.
 		expect(status(balance({ goodsINR: 0, totalINR: 0, dueINR: 0 }))).toBe('unpaid');

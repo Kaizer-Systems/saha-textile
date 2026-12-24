@@ -55,7 +55,7 @@ interface Source {
 	tab: AccountsListTab;
 	/** The Day book chip it falls under; sales and purchase bills are not vouchers and stay out of the Day book. */
 	day?: Exclude<DayBookChip, 'all'>;
-	/** Stages before the match, for what the document itself doesn't keep (its order's channel, credit notes). */
+	/** Stages after the period and before the match, for what the document itself doesn't keep (its order's channel). */
 	pre?: unknown[];
 	model: ReadModel;
 	collection: string;
@@ -333,11 +333,38 @@ const SOURCES: readonly Source[] = [
 		day: 'creditNotes',
 		model: CreditNoteModel as unknown as ReadModel,
 		collection: COLLECTION_NAMES.CreditNote,
+		// A credit note waits for the buyer only while its order has money to give back: on an order nobody paid it has just
+		// lowered what the order owes. The order's own summary says so (`balance.notesDueINR`, kept with every money
+		// event); an order whose summary has no such figure yet is taken as waiting.
+		pre: [
+			{
+				$lookup: {
+					from: COLLECTION_NAMES.Order,
+					localField: 'orderId',
+					foreignField: '_id',
+					as: 'order',
+					pipeline: [{ $project: { 'balance.notesDueINR': 1 } }],
+				},
+			},
+			{
+				$set: {
+					refundWaits: {
+						$and: [
+							{ $eq: ['$status', 'issued'] },
+							{ $eq: ['$refund.status', 'due'] },
+							{ $not: ['$debitNoteId'] },
+							{ $ne: [{ $first: '$order.balance.notesDueINR' }, 0] },
+						],
+					},
+				},
+			},
+			{ $unset: 'order' },
+		],
 		match: (from, to) => between('date', from, to),
 		chips: {
 			all: {},
 			drafts: { status: 'draft' },
-			waiting_for_buyer: { status: 'issued', 'refund.status': 'due' },
+			waiting_for_buyer: { refundWaits: true },
 			issued: { status: 'issued' },
 			cancelled: { status: 'cancelled' },
 		},
@@ -347,7 +374,6 @@ const SOURCES: readonly Source[] = [
 		row: (doc) => {
 			const lines = (doc['lines'] as Array<{ quantity?: number }> | undefined) ?? [];
 			const pieces = lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0);
-			const waiting = doc['status'] === 'issued' && field(doc, 'refund.status') === 'due';
 			return {
 				...blank,
 				number: text(doc['number']),
@@ -360,7 +386,7 @@ const SOURCES: readonly Source[] = [
 				moneyOutINR: num(doc['totalINR']),
 				stock: doc['kind'] === 'return' && pieces ? pieces : null,
 				by: text(doc['issuedBy']) ?? text(doc['createdBy']),
-				status: waiting ? 'waiting_for_buyer' : String(doc['status']),
+				status: doc['refundWaits'] ? 'waiting_for_buyer' : String(doc['status']),
 				extra: {
 					orderNumber: text(doc['orderNumber']),
 					orderId: text(doc['orderId']),
@@ -631,7 +657,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				}),
 				query,
 			),
-			this.counts(chips, (chip) =>
+			this.counts(chips, query, (chip) =>
 				sources.flatMap((source) => {
 					const filter = filterFor(source, chip);
 					return filter ? [{ source, filter }] : [];
@@ -655,7 +681,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 			}));
 		const [page, counts] = await Promise.all([
 			this.page(within(query.chip), query),
-			this.counts(DAY_BOOK_CHIPS, within),
+			this.counts(DAY_BOOK_CHIPS, query, within),
 		]);
 		return { ...page, total: counts[query.chip] ?? 0, counts, totals: {} };
 	}
@@ -682,7 +708,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		const [first, ...rest] = parts as [{ source: Source; filter: Filter }, ...{ source: Source; filter: Filter }[]];
 		// Each document comes back whole with its date and source, so nothing is read twice.
 		const stage = (part: { source: Source; filter: Filter }, index: number) => [
-			...(part.source.pre ?? []),
+			...this.before(part.source, query),
 			{ $match: part.filter },
 			{ $project: { d: part.source.date, s: { $literal: index }, doc: '$$ROOT' } },
 		];
@@ -706,8 +732,14 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		};
 	}
 
+	/** A source's own stages, run on its documents of the period only. */
+	private before(source: Source, query: Pick<AccountsListQuery, 'from' | 'to'>): unknown[] {
+		return source.pre ? [{ $match: source.match(query.from, query.to) }, ...source.pre] : [];
+	}
+
 	private async counts(
 		chips: readonly string[],
+		query: Pick<AccountsListQuery, 'from' | 'to'>,
 		partsOf: (chip: string) => readonly { source: Source; filter: Filter }[],
 	): Promise<Record<string, number>> {
 		const entries = await Promise.all(
@@ -717,7 +749,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 						part.source.pre
 							? part.source.model.collection
 									.aggregate<{ n: number }>([
-										...part.source.pre,
+										...this.before(part.source, query),
 										{ $match: part.filter },
 										{ $count: 'n' },
 									])

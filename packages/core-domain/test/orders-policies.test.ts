@@ -239,6 +239,19 @@ describe('balance and payment status (oo02–oo05)', () => {
 		expect(
 			derivePaymentStatus({ balance: balance({ totalINR: 100, paidINR: 100, refundedINR: 100 }), ...base }),
 		).toBe('refunded');
+		expect(
+			derivePaymentStatus({ balance: balance({ totalINR: 60, paidINR: 100, refundedINR: 40 }), ...base }),
+		).toBe('part_refunded');
+	});
+
+	it('reads as unpaid again once money that went back is owed (a lost dispute, a credit note undone)', () => {
+		const base = { cashOnDelivery: false, onAccount: false, activeRequest: false, pendingAtBank: false };
+		const all = balance({ totalINR: 100, paidINR: 100, refundedINR: 100, dueINR: 100 });
+		expect(derivePaymentStatus({ balance: all, ...base })).toBe('unpaid');
+		expect(derivePaymentStatus({ balance: all, ...base, onAccount: true })).toBe('on_account');
+		expect(derivePaymentStatus({ balance: all, ...base, activeRequest: true })).toBe('request_sent');
+		const some = balance({ totalINR: 100, paidINR: 100, refundedINR: 40, dueINR: 40 });
+		expect(derivePaymentStatus({ balance: some, ...base })).toBe('part_paid');
 	});
 
 	it('opens Record payment with the amount due; less leaves it due, more pays ahead (K3)', () => {

@@ -70,7 +70,10 @@ export function coveredByDiscounts(balance: Pick<OrderBalance, 'goodsINR' | 'tot
 /** Unpaid · Request sent · Pending at the bank · Paid · Part paid · Paid ahead · Due on delivery · On account · Refunded · Part refunded. */
 export function derivePaymentStatus(input: PaymentStatusInput): OrderPaymentStatus {
 	const { balance } = input;
-	if (balance.refundedINR > 0) return balance.refundedINR >= balance.paidINR ? 'refunded' : 'part_refunded';
+	// Money went back and nothing is owed: refunded. While something is owed again (the bank took the payment back in a
+	// lost dispute, or a debit note undid the credit note it was refunded for), the order reads as any unpaid one.
+	if (balance.refundedINR > 0 && balance.dueINR <= 0)
+		return balance.refundedINR >= balance.paidINR ? 'refunded' : 'part_refunded';
 	if (balance.totalINR > 0 && balance.dueINR === 0) return balance.paidAheadINR > 0 ? 'paid_ahead' : 'paid';
 	if (balance.totalINR === 0 && balance.paidAheadINR > 0) return 'paid_ahead';
 	// Nothing to pay and nothing paid: the discounts took the whole price, so no payment is waited for.
@@ -79,7 +82,7 @@ export function derivePaymentStatus(input: PaymentStatusInput): OrderPaymentStat
 	if (input.activeRequest) return 'request_sent';
 	if (input.onAccount) return 'on_account';
 	if (input.cashOnDelivery) return 'due_on_delivery';
-	if (balance.paidINR > 0) return 'part_paid';
+	if (balance.paidINR > balance.refundedINR) return 'part_paid';
 	return 'unpaid';
 }
 

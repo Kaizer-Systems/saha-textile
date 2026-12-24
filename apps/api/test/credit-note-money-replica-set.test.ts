@@ -14,7 +14,7 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import { CreditNote, Order, type OrderPayment, OrderSettings, TaxInvoice } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
+import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -28,7 +28,7 @@ import { ReturnsService } from '../src/returns/returns.service';
  *
  * One order of ₹14,040 (three pieces of ₹4,680) of which ₹12,040 was received.
  *
- *   bash .claude/audit-verdict-23dec/dbtest.sh <database> pnpm --filter @saha-textile/api exec vitest run test/credit-note-money-replica-set.test.ts
+ *   RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/credit-note-money-replica-set.test.ts
  */
 function hasMongoEnv(): boolean {
 	if (process.env.RUN_DB_IT !== '1') return false;
@@ -216,7 +216,7 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 	let numbers: number;
 
 	/** One API copy: its own services on the shared database; the payment gateway and the set-off only where a test asks. */
-	function copy(with_: { gateways?: unknown; setOff?: unknown } = {}) {
+	function copy(with_: { gateways?: unknown; setOff?: unknown; stock?: unknown } = {}) {
 		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
 			orders,
 			payments,
@@ -268,7 +268,7 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 			{ get: async () => null, listForOrder: async () => [], save: async () => undefined },
 			notes,
 			{ insert: async () => undefined, listForOrder: async () => [] },
-			{ move: async () => ({ ledgerId: 'l' }), consumeLayer: async () => undefined },
+			with_.stock ?? { move: async () => ({ ledgerId: 'l' }), consumeLayer: async () => undefined },
 			{ createLayer: async (layer: object) => layer },
 			{ save: async () => undefined, findById: async () => null },
 			{ listForProduct: async () => [{ id: 'v', isBaseVariant: true }] },
@@ -451,6 +451,110 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 			gaveBack: [{ way: 'gateway', amountINR: 4_680 }],
 		});
 		expect((await refundOf('cn_1'))?.sending ?? null).toBeNull();
+	});
+
+	/** Unpaid invoices of the buyer's account coming to `owedINR`; what each set-off took of them. */
+	const unpaidInvoices = (owedINR: number) => {
+		const taken: number[] = [];
+		return {
+			taken,
+			setOff: {
+				view: async () => ({ owedINR }),
+				apply: async (_orderId: string, amountINR: number) => {
+					const share = Math.min(owedINR, amountINR);
+					taken.push(share);
+					return share;
+				},
+			},
+		};
+	};
+	const said = (work: Promise<unknown>) =>
+		work.then(
+			() => 'done',
+			(error: { message: string }) => error.message,
+		);
+
+	it('a note on an order nobody paid has nothing to set off, and says so', async () => {
+		await PaymentModel.deleteMany({});
+		await notes.insert(noteFor('cn_1', 'a'));
+		const { setOff, taken } = unpaidInvoices(9_000);
+		const { returns } = copy({ setOff });
+		expect(await returns.creditNoteView('cn_1')).toMatchObject({ refundableINR: 0, refundedINR: 0 });
+		expect(await said(returns.refund('cn_1', { how: 'set_off', rest: null }, 'adm_1', NOW))).toBe(
+			'credit_note_refund_nothing_received',
+		);
+		expect(taken).toEqual([]);
+		expect((await refundOf('cn_1'))?.status).toBe('due');
+	});
+
+	it('a set-off takes what the note may give back, and a second one what is left', async () => {
+		await notes.insert(noteFor('cn_1', 'a'));
+		const some = unpaidInvoices(1_000);
+		const each = {
+			how: 'set_off',
+			rest: { how: 'gateway' },
+		} as const;
+		// ₹2,680 can go back: ₹1,000 is set off, and the rest has no gateway payment to go back to, so it stays due.
+		expect(await said(copy({ setOff: some.setOff }).returns.refund('cn_1', each, 'adm_1', NOW))).toBe(
+			'credit_note_refund_no_gateway_payment',
+		);
+		expect(await refundOf('cn_1')).toMatchObject({ status: 'due', setOffINR: 1_000 });
+		const all = unpaidInvoices(9_000);
+		await copy({ setOff: all.setOff }).returns.refund('cn_1', { how: 'set_off', rest: null }, 'adm_1', NOW);
+		expect([some.taken, all.taken]).toEqual([[1_000], [1_680]]);
+		expect(await refundOf('cn_1')).toMatchObject({
+			status: 'kept',
+			setOffINR: 2_680,
+			gaveBack: [{ way: 'set_off', amountINR: 2_680 }],
+		});
+	});
+
+	it('two notes of one order refunded at the same moment never give back the same rupees', async () => {
+		// ₹12,040 paid, ₹2,000 owed; both notes were offered ₹7,360 between them, ₹4,680 and what is left.
+		await notes.insert(noteFor('cn_1', 'a'));
+		await notes.insert(noteFor('cn_2', 'b'));
+		const { setOff, taken } = unpaidInvoices(20_000);
+		const press = (id: string) => copy({ setOff }).returns.refund(id, { how: 'set_off', rest: null }, 'adm_1', NOW);
+		await raceAtOnce(4, (index) => press(index % 2 ? 'cn_1' : 'cn_2'));
+		const back = await Promise.all(['cn_1', 'cn_2'].map(async (id) => (await refundOf(id))?.gaveBack ?? []));
+		expect(back.flat().reduce((sum, one) => sum + one.amountINR, 0)).toBe(7_360);
+		expect(await balance()).toMatchObject({ refundedINR: 7_360, dueINR: 0, paidAheadINR: 0 });
+		expect(taken.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('a debit note after the refund leaves the order owing what was given back', async () => {
+		await notes.insert(noteFor('cn_1', 'a'));
+		const { returns } = copy();
+		await returns.refund('cn_1', byHand('UTR-0001'), 'adm_1', NOW);
+		await returns.debitNote('cn_1', { reason: 'The buyer kept the piece' }, 'adm_1', NOW);
+		// ₹2,000 was owed before the return, and the ₹2,680 given back is owed again.
+		expect(await balance()).toMatchObject({ dueINR: 4_680, refundedINR: 2_680 });
+		expect((await orders.findById('ord_1'))?.paymentStatus).toBe('part_paid');
+		expect(await said(returns.refund('cn_1', byHand('UTR-0002'), 'adm_1', NOW))).toBe('credit_note_refund_not_due');
+	});
+
+	it('a debit note is refused when the pieces it takes back are no longer there', async () => {
+		const goods = noteFor('cn_1', 'a');
+		await notes.insert(
+			CreditNote.parse({
+				...goods,
+				lines: goods.lines.map((l) => ({ ...l, outcome: 'restock', layerId: 'lay_1' })),
+			}),
+		);
+		const moves: { guardLocation?: boolean; locationId?: string }[] = [];
+		const { returns } = copy({
+			stock: {
+				move: async (input: (typeof moves)[number]) => {
+					moves.push(input);
+					throw new StockMovementRefusedError('v');
+				},
+			},
+		});
+		expect(await said(returns.debitNote('cn_1', { reason: 'The buyer kept the piece' }, 'adm_1', NOW))).toBe(
+			'credit_note_pieces_gone:BAN-a',
+		);
+		expect(moves).toMatchObject([{ guardLocation: true, locationId: 'loc_bar' }]);
+		expect((await notes.get('cn_1'))?.debitNoteId ?? null).toBeNull();
 	});
 
 	it('a note kept on a business account says what stood there, and nothing on an order nobody paid', async () => {

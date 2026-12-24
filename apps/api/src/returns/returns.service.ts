@@ -132,6 +132,7 @@ import {
 	type SiteSettingsRepository,
 	type StockHoldRepository,
 	type StockMovementPort,
+	StockMovementRefusedError,
 	type StockOutNoteRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
@@ -1436,27 +1437,35 @@ export class ReturnsService {
 			const orderLine = order.lines.find((l) => l.lineId === line.lineId);
 			if (!orderLine) throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`));
 			const damaged = line.outcome === 'damaged';
-			await this.stock.move(
-				{
-					variantId: await this.variantIdOf(orderLine),
-					productId: orderLine.productId,
-					quantityDelta: -line.quantity,
-					heldDelta: damaged ? -line.quantity : 0,
-					source: 'return_restocked',
-					reasonCode: 'undone',
-					note: why,
-					referenceType: 'creditNote',
-					referenceId: note.id,
-					referenceNumber: number,
-					actorUserId: actorId,
-					approverUserId: null,
-					at,
-					on,
-					locationId: note.locationId,
-				},
-				context,
-			);
-			if (line.layerId) await this.stock.consumeLayer(line.layerId, line.quantity, context, on);
+			const variantId = await this.variantIdOf(orderLine);
+			try {
+				await this.stock.move(
+					{
+						variantId,
+						productId: orderLine.productId,
+						quantityDelta: -line.quantity,
+						heldDelta: damaged ? -line.quantity : 0,
+						source: 'return_restocked',
+						reasonCode: 'undone',
+						note: why,
+						referenceType: 'creditNote',
+						referenceId: note.id,
+						referenceNumber: number,
+						actorUserId: actorId,
+						approverUserId: null,
+						at,
+						on,
+						locationId: note.locationId,
+						// A-49: the pieces leave the place the note put them back at, whose own row covers them.
+						guardLocation: true,
+					},
+					context,
+				);
+				if (line.layerId) await this.stock.consumeLayer(line.layerId, line.quantity, context, on);
+			} catch (error) {
+				if (!(error instanceof StockMovementRefusedError)) throw error;
+				throw new ConflictException(accountsRefusal(`credit_note_pieces_gone:${line.sku}`));
+			}
 			const hold = line.holdId ? await this.holds.findById(line.holdId, context) : null;
 			if (hold) await this.holds.save({ ...hold, status: 'released', closedAt: at, closedBy: actorId }, context);
 		}
@@ -2187,7 +2196,21 @@ export class ReturnsService {
 		const left = note.refund?.status === 'due' ? noteLeftINR(note) : note.totalINR;
 		if (!this.orderMoney) return left;
 		const { money } = await this.orderMoney.moneyOf(await this.order(note.orderId));
-		return noteRefundableINR(money, left);
+		// Another credit note of the order whose refund is being sent has asked for its part already.
+		const elsewhere = (await this.notes.listForOrder(note.orderId))
+			.filter((other) => other.id !== note.id && inForce(other))
+			.flatMap((other) => other.refund?.sending?.claims ?? [])
+			.reduce((paise, claim) => paise + claim.paise, 0);
+		return noteRefundableINR(money, left, elsewhere / 100);
+	}
+
+	/**
+	 * Asked again in the transaction that takes the money: two credit notes of one order refunded at the same moment were
+	 * each offered the same rupees. Both touch the order's money there, so the second one reads what the first left.
+	 */
+	private async refuseMoreThanLeft(note: CreditNote, paise: number): Promise<void> {
+		if (toPaise(await this.refundableINR(note)) < paise)
+			throw new ConflictException(accountsRefusal('credit_note_refund_money_moved'));
 	}
 
 	/** Saves a note over the version that was read: one someone else changed first is refused in words, never as a fault. */
@@ -2410,8 +2433,9 @@ export class ReturnsService {
 	/**
 	 * Wallet brief W24 (approved 30 Nov): Refund now set off against the business account's unpaid tax invoices, oldest
 	 * first, read again at save. Nothing is posted for the part set off (the issued note already credited Sundry
-	 * debtors; each share only settles an order, as a `setOff` payment). All of it set off: the refund is kept. More than
-	 * they owe: the rest goes back the way `rest` says, refused as `set_off_rest_needed` without one.
+	 * debtors; each share only settles an order, as a `setOff` payment). Only what the note may give back is set off: a
+	 * note on an order nobody paid has only lowered what that order owes, and is refused. All of it set off: the refund is
+	 * kept. More than they owe: the rest goes back the way `rest` says, refused as `set_off_rest_needed` without one.
 	 */
 	private async refundBySetOff(
 		note: CreditNote,
@@ -2421,21 +2445,25 @@ export class ReturnsService {
 	): Promise<CreditNote> {
 		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
 		const setOff = this.setOff;
-		const view = await setOff.view(note.orderId);
-		if (view.owedINR < note.totalINR && !write.rest)
-			throw new BadRequestException(accountsRefusal('set_off_rest_needed'));
 		const at = now.toISOString();
 		const saved = await this.tx.withTransaction(async (context) => {
+			// Read in this transaction, which also writes the order's money: two notes never set the same rupees off.
+			const openINR = await this.refundableINR(note);
+			if (openINR <= 0) throw new ConflictException(accountsRefusal('credit_note_refund_nothing_received'));
+			if ((await setOff.view(note.orderId)).owedINR < openINR && !write.rest)
+				throw new BadRequestException(accountsRefusal('set_off_rest_needed'));
 			// Only an issued note is refunded, and an issued note always has its number.
-			const setOffINR = await setOff.apply(
+			const nowINR = await setOff.apply(
 				note.orderId,
-				note.totalINR,
+				openINR,
 				note.number as string,
 				{ id: actorId, name: null },
 				context,
 				now,
 			);
-			const all = setOffINR >= note.totalINR;
+			const all = nowINR >= openINR;
+			// A part set off before this one stays counted with it.
+			const setOffINR = round2((note.refund?.setOffINR ?? 0) + nowINR);
 			const next = await this.saveRefund(
 				note,
 				all
@@ -2449,11 +2477,11 @@ export class ReturnsService {
 							setOffINR,
 						}
 					: { ...note.refund, status: 'due', setOffINR },
-				[{ way: 'set_off', paise: toPaise(setOffINR) }],
+				[{ way: 'set_off', paise: toPaise(nowINR) }],
 				context,
 			);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
-			await this.log(actorId, 'creditNote.setOff', 'creditNote', note.id, { setOffINR }, context);
+			await this.log(actorId, 'creditNote.setOff', 'creditNote', note.id, { setOffINR: nowINR }, context);
 			return next;
 		});
 		return saved.refund?.status === 'kept'
@@ -2472,11 +2500,14 @@ export class ReturnsService {
 		note: CreditNote,
 		write: CreditNoteRefundWrite,
 		claims: readonly Claim[],
+		/** All this refund gives back, asked again as it starts. */
+		totalPaise: number,
 		actorId: string | null,
 		now: Date,
 	): Promise<CreditNote> {
 		if (note.refund?.sending) return note;
 		return this.tx.withTransaction(async (context) => {
+			await this.refuseMoreThanLeft(note, totalPaise);
 			for (const claim of claims)
 				if (!(await this.payments.claimRefund(claim.paymentId, claim.paise, context)))
 					throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
@@ -2550,8 +2581,14 @@ export class ReturnsService {
 	}
 
 	/** Takes the claims of a refund that needed no gateway, inside its own posting transaction. */
-	private async claimNow(live: CreditNote, claims: readonly Claim[], context: TransactionContext): Promise<void> {
+	private async claimNow(
+		live: CreditNote,
+		claims: readonly Claim[],
+		totalPaise: number,
+		context: TransactionContext,
+	): Promise<void> {
 		if (live.refund?.sending) return;
+		await this.refuseMoreThanLeft(live, totalPaise);
 		for (const claim of claims)
 			if (!(await this.payments.claimRefund(claim.paymentId, claim.paise, context)))
 				throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
@@ -2595,8 +2632,8 @@ export class ReturnsService {
 		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise, keptPaise } =
 			await this.walletShare(note);
 		// A-58: nothing was received above what the order is worth, so there is nothing to give back.
-		if (walletPaise + restPaise + giftPaise + keptPaise <= 0)
-			throw new ConflictException(accountsRefusal('credit_note_refund_nothing_received'));
+		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
+		if (allPaise <= 0) throw new ConflictException(accountsRefusal('credit_note_refund_nothing_received'));
 		// The gift card share goes back by itself (below); the rest of this is the wallet's and the other ways'.
 		const totalPaise = walletPaise + restPaise;
 		if (totalPaise === 0 && giftPaise > 0)
@@ -2605,6 +2642,7 @@ export class ReturnsService {
 		const setOffINR = ((note.refund?.setOffINR ?? 0) * 100 + keptPaise) / 100;
 		if (keptPaise > 0 && totalPaise === 0)
 			return this.tx.withTransaction(async (context) => {
+				await this.refuseMoreThanLeft(note, keptPaise);
 				const kept = await this.saveRefund(
 					note,
 					{
@@ -2717,7 +2755,7 @@ export class ReturnsService {
 			reference = gatewayRefundReference(roundPrefix('CN', note), note.id);
 			// The intent first: the claims and "being sent" are saved before the gateway hears of this refund.
 			gatewayClaim = [{ paymentId: paid.id, paise: restPaise, gatewayReference: reference }];
-			live = await this.startRefund(note, write, [...ownClaims, ...gatewayClaim], actorId, now);
+			live = await this.startRefund(note, write, [...ownClaims, ...gatewayClaim], allPaise, actorId, now);
 			const result = await port.refundPayment({
 				gatewayReference: paid.gateway.reference,
 				refundReference: reference,
@@ -2751,7 +2789,7 @@ export class ReturnsService {
 		const mainPaise = mixed ? restPaise : totalPaise;
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			await this.claimNow(live, ownClaims, context);
+			await this.claimNow(live, ownClaims, allPaise, context);
 			const voucher = await this.ledger.post(
 				{
 					date: istDay(now),
@@ -2958,7 +2996,8 @@ export class ReturnsService {
 			...this.claimsOf(this.giftCardShares(walletPays, walletPaise)),
 			...this.claimsOf(this.giftCardShares(giftPays, giftPaise)),
 		];
-		const live = await this.startRefund(note, write, claims, actorId, now);
+		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
+		const live = await this.startRefund(note, write, claims, allPaise, actorId, now);
 		// Each share where it goes: the gateway asked now (its own reference), the others as typed.
 		const earlier = await this.notes.listForOrder(note.orderId);
 		const done: (Omit<CreditNoteRefundPart, 'voucherId'> & { ledger: { role: string } | { id: string } })[] = [];
@@ -3203,7 +3242,7 @@ export class ReturnsService {
 		const at = now.toISOString();
 		const claims = this.claimsOf(this.giftCardShares(pays, giftPaise));
 		return this.tx.withTransaction(async (context) => {
-			await this.claimNow(note, claims, context);
+			await this.claimNow(note, claims, giftPaise + keptPaise, context);
 			const giftCard = await this.giftCardShare(note, pays, giftPaise, actorId, now, context);
 			await this.account(await this.order(note.orderId), note, 'refund', giftPaise / 100, actorId, at, context);
 			await this.promoBack(note, actorId, now, context);

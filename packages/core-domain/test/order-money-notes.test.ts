@@ -169,4 +169,12 @@ describe('credit notes and what they gave back: the truth table', () => {
 		expect(summary(8_000, [refunded(issued(FIRST), 2_000)])).not.toHaveProperty('notesDueINR');
 		expect(summary(8_000, [])).not.toHaveProperty('notesDueINR');
 	});
+
+	it('what another note of the order is sending now is not offered twice', () => {
+		const money = order(8_000, [issued(FIRST), issued(SECOND)]);
+		const each = noteRefundableINR(money, SECOND);
+		expect(each).toBeGreaterThan(0);
+		expect(noteRefundableINR(money, SECOND, each)).toBe(Math.min(SECOND, money.owedBackINR - each));
+		expect(noteRefundableINR(money, SECOND, money.owedBackINR)).toBe(0);
+	});
 });

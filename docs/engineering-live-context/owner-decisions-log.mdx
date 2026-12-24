@@ -3,7 +3,7 @@ title: 'Owner Decisions'
 description: 'Authoritative record of currently locked Saha Textile owner decisions.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-12-06'
+last_verified: '2026-12-24'
 search_keywords: 'owner decisions authoritative locked intent architecture product operations'
 ---
 
@@ -3729,3 +3729,50 @@ and 09:00–21:00 India time for everyone (G6).
 - **Payment link email, part payments (templates brief j3): approved.** Rows for Discount, Extra delivery, Order total,
   Already paid, Left to pay later and To pay now, each only when it has a value, in version 1.1 of
   `saha_textile_email_order_payment_link`. A rupee order with a link in pounds (j2) is still open.
+
+## Owner decision (2026-12-24) — tax invoices sent and reminded, cash limits, checkout logos, the product form, returns, a changed checkout
+
+From the owner's messages of 24 Dec 2026. "okay" and "yes" below are the written answers to the recommendation in each
+line.
+
+- **A new database starts with Tax invoices on.** To "Should a new database start with Tax invoices on?": "on." A
+  database in use is never switched by itself; its Worklist row goes on asking.
+- **Send tax invoice.** "there should be a send button which should send that invoice as an attachment via email to the
+  customer to his or her registered email ID, and this will be the first time it is sent." The tax invoice and the
+  payment reminder are two email templates of their own (templates brief items k and l; "Yes, I agree with point K").
+- **Reminders for an unpaid tax invoice on credit** (replaces 3 / 7 / 7 days). "first every 7 days till the point of 7
+  days from the actual due date, then 7 days, then 3 days, then on the day, and then ... every other day." With 7 credit
+  days the first send is also the "7 days before" day, so that reminder is skipped: never two messages for one invoice on
+  one day. "the due date will come from the invoice date, not from the order date." Every number is a setting with that
+  starting value. That an invoice nobody has sent gets no reminder is how it is built; the owner has not answered it yet.
+- **Permissions.** Counter staff stay without Give money back, which is given as an extra to a trusted cashier ("okay").
+  Close and lock months stays an extra, outside the Accountant's starting role ("okay"). An extra permission brings its
+  module's See ("okay"). Stock value on Settings › Locations asks for See stock cost ("okay").
+- **Cash, three choices** ("yes happy if you think this is the best way for verbose flexible and better erp and
+  accounting software with flexibility while staying true."):
+    - a cash payment above the cash the books hold is refused, and the refusal names the day it falls short;
+    - cash a staff member has taken stands under that person's name until it is handed in, with its picture first;
+    - a bill paid in cash above the day's limit asks for one of the law's exceptions or "Paid anyway, not deductible",
+      and is listed for the CA.
+- **Payment logos and trust badges are shop-wide settings**, not switches on a product ("okay"). Trust badges ("Secure
+  checkout") start off, and nothing shows on the shop. Turned on, each has a logo, a name, a link to check it and an
+  expiry date, and an expired one stops showing by itself. Visa and Mastercard logos may show ("okay"). American Express
+  and a CCAvenue logo wait for CCAvenue's written answer. The sentence for the shop: "Card details are typed on our
+  payment partner's secure page. We never see or store them." ("okay").
+- **Boxes that leave the product form:** Sale Start Date and Sale End Date (a sale for a period is a sale event: "if so
+  yes drop them"), Return Policy Text ("okay"), Safe checkout and Secure checkout (now shop-wide, above), Encourage order
+  and Encourage view (made-up counts: "okay drop 9 and 10"), and Stock Status ("stock status yes remove.").
+- **Returns: "yes 7 days from delivery everywhere."** A parcel delivered outside India is not returned ("only in
+  international we dont allow user to return"); the setting that would allow it stays off for this company.
+- **A changed checkout replaces the first unpaid order** ("is this the best option? if so then okay."). When a shopper
+  goes back, changes their checkout and pays again, their first unpaid order is cancelled straight away and the new order
+  takes its pieces and coupon, but only when no money is on the first order or on its way; otherwise the shop points them
+  to that order. An order staff made is never cancelled this way, each order's history names the other, and the shopper
+  reads that the first order was replaced, not that they failed to pay.
+- **MSG91's delivery reports are taken in** ("build now if possible to do."): each message's own record says delivered or
+  not delivered. Where the admin shows it, for SMS and email, is drawn first.
+- **Drawn before they are built** (picture brief https://claude.ai/artifact/NpirTy3FBh5yznkvyrnPDe): Settings › Orders,
+  the lost or damaged parcel button, the ready-made "Sales by salesman" report, staff cash, payment logos and trust
+  badges, and the message delivery screen. Still open there: picking an HSN with its GST rate, the Social share switch,
+  and Tags.
+- Words: `.claude/audit-verdict-23dec/REQUEST.md`, Messages 18 to 28.

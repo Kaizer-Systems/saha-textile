@@ -191,7 +191,9 @@ export class CashController {
 		return this.cash.settle(id, body, principal);
 	}
 
-	@WithinReach('act')
+	// It releases every location's due amounts at once, so only a person who works at every location may ask for it; the
+	// timed job `cash-suspense` does the same every hour.
+	@EveryPlaceOnly('act')
 	@Post('suspense/release')
 	@HttpCode(200)
 	@RequirePermissions('cash.manage')

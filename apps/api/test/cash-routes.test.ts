@@ -2,6 +2,7 @@ import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { PLACE_KEY } from '../src/locations/place.decorator';
 import { CashController } from '../src/cash/cash.controller';
 import { CashModule } from '../src/cash/cash.module';
 import { CashService } from '../src/cash/cash.service';
@@ -81,6 +82,13 @@ describe('cash routes', () => {
 		expect(guard('settle')).toEqual(['cash.manage']);
 		expect(guard('createClaim')).toEqual(['expense_claim.create']);
 		expect(guard('view')).toEqual(['cash.index']);
+	});
+
+	it('releases every location’s suspense amounts only for a person who works at every location (R3-22)', () => {
+		const mark = (method: keyof CashController) =>
+			Reflect.getMetadata(PLACE_KEY, CashController.prototype[method] as never);
+		expect(mark('releaseSuspense')).toEqual([{ how: 'every', need: 'act' }]);
+		expect(mark('saveSettings')).toEqual([{ how: 'every', need: 'act' }]);
 	});
 
 	it('wires cash into the API', () => {

@@ -1,0 +1,634 @@
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
+
+import {
+	AdminApi,
+	ensureShopMakesTaxInvoices,
+	giveHsn,
+	giveHsnAndCost,
+	gstinFor,
+	indianToday,
+	type Json,
+} from './business-setup';
+import { withDatabase } from './database';
+import { moveOrder, packFromNotes, placeOrder } from './order-steps';
+import { pastTheScreen } from './phone-width';
+import { ADMIN, openDropdown } from './support';
+import { wordKeysOn } from './word-keys';
+
+/**
+ * Screens of the books, stock and payroll that take money or turn it round: each opens with its record, its main
+ * button does what it says, its words are words, nothing fails behind it, and at 390 wide all of it can be reached.
+ * What each figure must be is worked out in the API's own tests; here it is the screen that is walked.
+ *
+ * They date the books from last month and switch payroll and the locations on, so they run after the specs that sell.
+ */
+
+const run = Date.now().toString(36);
+const today = indianToday();
+const monthOf = (day: string, back: number) => {
+	const at = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
+	at.setUTCMonth(at.getUTCMonth() - back);
+	return at.toISOString().slice(0, 7);
+};
+const lastMonth = monthOf(today, 1);
+/** The books year a day falls in, by its label: "2026-27". */
+const booksYear = (day: string) => {
+	const from = Number(monthOf(day, 3).slice(0, 4));
+	return `${from}-${String(from + 1).slice(2)}`;
+};
+const daysOf = (month: string) =>
+	Array.from(
+		{ length: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate() },
+		(_, index) => `${month}-${String(index + 1).padStart(2, '0')}`,
+	);
+
+/** What fails behind a page: an error it did not catch, one it printed, and each call the API refused. */
+interface Behind {
+	errors: string[];
+	refused: string[];
+}
+
+const test = base.extend<{ behind: Behind }>({
+	behind: async ({ page }, use) => {
+		const behind: Behind = { errors: [], refused: [] };
+		page.on('pageerror', (error) => behind.errors.push(error.message));
+		page.on('console', (message) => {
+			// The browser's own line about a refused call says no more than `refused` does.
+			if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
+				behind.errors.push(message.text());
+		});
+		page.on('response', (response) => {
+			if (response.status() < 400) return;
+			behind.refused.push(
+				`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`,
+			);
+		});
+		await use(behind);
+	},
+});
+
+/** The page as it stands reads in words, and all of it is within reach on a phone. */
+async function readsRight(page: Page): Promise<void> {
+	await page.waitForLoadState('networkidle');
+	await expect.poll(() => wordKeysOn(page), 'keys where the words should be').toEqual([]);
+	const wide = page.viewportSize();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect.poll(() => pastTheScreen(page), 'what is out of reach at 390 wide').toEqual([]);
+	if (wide) await page.setViewportSize(wide);
+}
+
+/** Picks one choice of a theme dropdown. */
+async function choose(page: Page, field: Locator, choice: string | RegExp): Promise<void> {
+	await openDropdown(field);
+	await page.locator('.select2-results__option', { hasText: choice }).click();
+}
+
+/** The reason pop-up every undo asks through. */
+async function giveReason(page: Page, reason: string): Promise<void> {
+	await page.locator('#reason_popup_text').fill(reason);
+	await page.locator('#reason_popup_confirm').click();
+	await expect(page.locator('.modal-content')).toHaveCount(0);
+}
+
+const listOf = (rows: Json[] | { items: Json[] }): Json[] => (Array.isArray(rows) ? rows : rows.items);
+
+/** The warehouse online orders go from: where the pieces, the people and the cash of these cases are. */
+async function warehouse(api: AdminApi): Promise<Json & { id: string }> {
+	const rows = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations'));
+	return rows.find((row) => row['warehouse'] && row['shipsOnline']) as Json & { id: string };
+}
+
+/** The books from last month on, with payroll and the locations switched on; whatever is so already stays. */
+async function booksWithPayroll(api: AdminApi): Promise<void> {
+	await ensureShopMakesTaxInvoices(api);
+	const from = `${lastMonth}-01`;
+	const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
+		'GET',
+		'/admin/company',
+	);
+	if (!company.booksStartOn || company.booksStartOn > from)
+		await api.ok('PUT', '/admin/company', {
+			profile: {
+				...company,
+				kind: 'proprietorship',
+				proprietor: { name: 'Dilip Sarkar', pan: company.pan },
+				booksStartOn: from,
+			},
+			expectedUpdatedAt: company.updatedAt,
+		});
+	const needed = ['locations', 'stores', 'payroll', 'bonus'];
+	const features = await api.ok<{ rows: { key: string; on: boolean }[]; updatedAt: string | null }>(
+		'GET',
+		'/admin/company/features',
+	);
+	if (features.rows.some((row) => needed.includes(row.key) && !row.on))
+		await api.ok('PUT', '/admin/company/features', {
+			on: Object.fromEntries(features.rows.map((row) => [row.key, row.on || needed.includes(row.key)])),
+			expectedUpdatedAt: features.updatedAt,
+		});
+}
+
+/** The payroll rules of last month on count bonus from the first person: the Act's own number is 20 people. */
+async function bonusForAll(api: AdminApi): Promise<void> {
+	const versions = await api.ok<Json[]>('GET', '/admin/payroll/rules');
+	const { id: _id, builtIn: _own, createdBy: _by, createdAt: _at, ...rules } = versions.at(-1) as Json;
+	if (rules['bonusHeadcount'] === 1) return;
+	await api.ok('POST', '/admin/payroll/rules', {
+		...rules,
+		from: `${lastMonth}-01`,
+		note: 'Bonus from the first person',
+		bonusHeadcount: 1,
+		bonusWarnAt: 1,
+	});
+}
+
+/** Someone on the payroll at the warehouse, on ₹18,000 a month. */
+const employed = async (api: AdminApi, name: string, joinedOn: string, userId: string | null = null): Promise<string> =>
+	(
+		await api.ok('POST', '/admin/payroll/employees', {
+			name,
+			locationId: (await warehouse(api)).id,
+			joinedOn,
+			userId,
+			pfOn: false,
+			esiOn: false,
+			structure: { basic: 12_000, special: 6_000 },
+		})
+	).id as string;
+
+/** A supplier's bill of `good` pieces and one damaged, checked and posted: the variant, the bill and its supplier. */
+async function bought(
+	api: AdminApi,
+	productId: string,
+	good: number,
+	letters: string,
+	on = today,
+): Promise<{ entryId: string; variantId: string; billNumber: string; gstin: string }> {
+	await giveHsn([productId]);
+	const variantId = await withDatabase(async (db) =>
+		String((await db.collection('productVariants').findOne({ productId }))?._id),
+	);
+	const gstin = gstinFor('09', letters);
+	const billNumber = `${letters}-${run}`;
+	const supplier = await api.ok('POST', '/admin/suppliers', {
+		legalName: `Santipur Looms ${letters} Pvt Ltd`,
+		shortName: `Santipur ${letters}`,
+		kind: 'regular',
+		gstin,
+		pan: null,
+		stateCode: '09',
+		address: { line: 'Madanpura', city: 'Varanasi', pin: '221001' },
+		contactName: 'Ravi',
+		phone: '+91 9415000000',
+		email: null,
+		paymentTermsDays: 30,
+		usesItemCodes: false,
+		notes: '',
+		active: true,
+	});
+	const entry = await api.ok<Json & { lines: { lineId: string }[] }>('POST', '/admin/purchases/entries', {
+		supplierId: supplier.id,
+		billNumber,
+		billDate: on,
+		goodsReceivedOn: on,
+		locationId: (await warehouse(api)).id,
+		lines: [{ variantId, quantity: good + 1, unitPriceINR: 3000, gstRatePct: 5, hsnOnBill: null }],
+		printedTotalINR: (good + 1) * 3150,
+	});
+	await api.ok('POST', `/admin/purchases/entries/${entry.id}/goods-check`, {
+		lines: [
+			{
+				lineId: entry.lines[0]?.lineId,
+				accepted: good,
+				damaged: 1,
+				missing: 0,
+				damageReason: 'damaged_on_arrival',
+				damageNote: 'A pulled thread along the border',
+				damagePhotoAssetIds: [],
+			},
+		],
+	});
+	const preview = await api.ok<{ warnings?: { code: string; lineId?: string | null }[] }>(
+		'GET',
+		`/admin/purchases/entries/${entry.id}/post-preview`,
+	);
+	await api.ok('POST', `/admin/purchases/entries/${entry.id}/post`, {
+		acceptWarningCodes: (preview.warnings ?? []).map((warning) => `${warning.code}:${warning.lineId ?? ''}`),
+		requestKey: `e2e-screens-${letters}-${run}`,
+	});
+	return { entryId: entry.id as string, variantId, billNumber, gstin };
+}
+
+test.describe('Money screens', () => {
+	test.setTimeout(120_000);
+
+	let api: AdminApi;
+	test.beforeEach(async ({ page }) => {
+		api = new AdminApi(page.request);
+		await booksWithPayroll(api);
+	});
+
+	test('payroll: a month is prepared, approved and posted, and the year’s bonus is paid and taken back', async ({
+		page,
+		behind,
+	}) => {
+		await bonusForAll(api);
+		const person = await employed(api, 'Mala Dey', `${lastMonth}-01`);
+		for (const day of daysOf(lastMonth))
+			await api.ok('PUT', `/admin/attendance/days/${person}/${day}`, {
+				status: 'present',
+				reason: 'From the attendance register',
+			});
+		await api.ok('POST', `/admin/attendance/lock/${lastMonth}`, {});
+
+		await page.goto(`${ADMIN}/payroll/runs?month=${lastMonth}`);
+		await page.locator('#run_prepare').click();
+		await expect(page.locator('tbody tr', { hasText: 'Mala Dey' })).toBeVisible();
+		await page.locator('#run_approve').click();
+		await page.locator('#run_post').click();
+		await expect(page.locator('#run_pay')).toBeVisible();
+
+		const bonus = page.locator('#run_bonus');
+		await expect(bonus.locator('h6')).toHaveText(/^Bonus · \d{4}-\d{2} · 8\.33%$/);
+		await readsRight(page);
+		await bonus.locator('#run_bonus_bank').selectOption({ label: 'Gateway bank e2e' });
+		await bonus.locator('#run_bonus_pay').click();
+		const paid = bonus.getByRole('link', { name: /^₹[\d,.]+ paid to 1 on / });
+		await expect(paid).toBeVisible();
+		await expect(bonus.locator('#run_bonus_pay')).toHaveCount(0);
+		await readsRight(page);
+
+		await bonus.getByTitle('Undo').click();
+		await giveReason(page, 'Paid from the wrong bank account');
+		await expect(paid).toHaveCount(0);
+		await expect(bonus.locator('#run_bonus_pay')).toBeVisible();
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('an advance in cash above the day’s limit is answered, and the CA’s report lists it', async ({
+		page,
+		behind,
+	}) => {
+		await employed(api, 'Ratan Pal', `${today.slice(0, 7)}-01`);
+		const { id: locationId } = await warehouse(api);
+		await api.ok('POST', '/admin/accounts/vouchers', {
+			kind: 'receipt',
+			date: today,
+			narration: 'Capital brought in as cash',
+			idempotencyKey: `e2e-screens-cash-${run}`,
+			lines: [
+				{ ledgerId: 'led_cash', locationId, debitPaise: 4_000_000, creditPaise: 0, narration: '' },
+				{ ledgerId: 'led_capital', locationId, debitPaise: 0, creditPaise: 4_000_000, narration: '' },
+			],
+		});
+
+		await page.goto(`${ADMIN}/payroll/advances`);
+		await expect(page.getByText('No advances given yet.')).toBeVisible();
+		await readsRight(page);
+		const give = page.getByRole('button', { name: 'Give an advance' });
+		await give.click();
+		await choose(page, page.locator('#adv_emp'), /Ratan Pal/);
+		await page.locator('#adv_amount').fill('15000');
+		await choose(page, page.locator('#adv_from'), /^\s*Cash\s*$/);
+		await page.locator('#adv_month').fill('5000');
+		await readsRight(page);
+		await page.locator('.modal-content').getByRole('button', { name: 'Give an advance' }).click();
+		// ₹15,000 in one day to one person: the law counts it only as an exception, so staff say what it is.
+		await expect(page.locator('#cash_over_limit_title')).toBeVisible();
+		await readsRight(page);
+		await choose(page, page.locator('#cash_over_limit_pick'), 'Paid anyway, not deductible');
+		await page.locator('#cash_over_limit_confirm').click();
+		await expect(page.locator('tbody tr', { hasText: 'Ratan Pal' })).toContainText('₹15,000');
+
+		await page.goto(`${ADMIN}/accounts/reports/cash-paid-over-limit`);
+		// It opens on the last year ended, the one the CA audits.
+		await choose(page, page.locator('#cash_paid_year'), booksYear(today));
+		const row = page.locator('tbody tr', { hasText: 'Ratan Pal' });
+		await expect(row).toContainText('₹15,000');
+		await expect(row).toContainText('Paid anyway, not deductible');
+		await expect(page.locator('#cash_paid_totals')).toContainText('₹15,000');
+		await readsRight(page);
+		// The advance was refused once, to ask what it is; the admin prints each refusal.
+		expect(behind.errors).toEqual([
+			expect.stringMatching(/^HTTP Error: /),
+			expect.stringContaining('above the income-tax limit of ₹10,000 to one person in a day'),
+		]);
+		expect(behind.refused).toEqual([expect.stringMatching(/^4\d\d POST \/admin\/payroll\/advances\//)]);
+	});
+
+	test('a transfer that arrives a piece short: the carrier pays part of the claim, and that is undone', async ({
+		page,
+		behind,
+	}) => {
+		const { variantId } = await bought(api, 'prd_1021', 3, 'AABCS');
+		const from = await warehouse(api);
+		const to = await api.ok('POST', '/admin/locations', {
+			name: 'Gariahat e2e',
+			shortCode: 'GHE2E',
+			warehouse: true,
+			store: true,
+			shipsOnline: false,
+			address: '1 Gariahat Road',
+			city: 'Kolkata',
+			pin: '700019',
+			stateCode: '19',
+			gstRegistrationId: from['gstRegistrationId'],
+		});
+		type Transfer = Json & { version: number; lines: { lineId: string; quantity: number }[] };
+		const asked = await api.ok<Transfer>('POST', '/admin/transfers/send', {
+			fromLocationId: from.id,
+			toLocationId: to.id,
+			lines: [{ variantId, quantity: 2 }],
+		});
+		const gone = await api.ok<Transfer>('POST', `/admin/transfers/${asked.id}/pack`, {
+			lines: asked.lines.map((line) => ({ lineId: line.lineId, packed: line.quantity })),
+			vehicle: 'WB 26 C 4411',
+			boxes: 1,
+			sealNumber: 'SEAL-1',
+			version: asked.version,
+			dispatch: true,
+		});
+		await api.ok('POST', `/admin/transfers/${asked.id}/receive`, {
+			lines: gone.lines.map((line) => ({ lineId: line.lineId, arrived: 1, damaged: 0 })),
+			short: 'carrier_claim',
+			version: gone.version,
+		});
+
+		await page.goto(`${ADMIN}/transfers/${asked.id}`);
+		const claim = page.locator('#tr_claim');
+		await expect(claim).toContainText('Claim on the carrier');
+		await expect(claim).toContainText(/Still open\s*₹3,000/);
+		await readsRight(page);
+		await claim.locator('#tr_claim_paid').click();
+		await page.locator('#tr_claim_amount').fill('1000');
+		await page.locator('#tr_claim_into').selectOption({ label: 'Gateway bank e2e' });
+		await page.locator('#tr_claim_reference').fill('NEFT-CARRIER-1');
+		await readsRight(page);
+		await page.locator('#tr_claim_confirm').click();
+		await expect(claim).toContainText(/Still open\s*₹2,000/);
+		await readsRight(page);
+
+		await claim.getByRole('button', { name: 'Undo' }).click();
+		await giveReason(page, 'The money was for another transfer');
+		await expect(claim).toContainText(/Still open\s*₹3,000/);
+		await expect(claim).toContainText('Undone on');
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a damaged piece the supplier will not take back is written off, and that is undone', async ({
+		page,
+		behind,
+	}) => {
+		const { entryId } = await bought(api, 'prd_1022', 2, 'AACCS');
+		const [back] = await api.ok<Json[]>('GET', `/admin/purchase-returns/for-entry/${entryId}`);
+
+		await page.goto(`${ADMIN}/purchase-returns/${back?.id}`);
+		const open = page.locator('#pr_off_open');
+		await expect(open).toHaveText(/The supplier will not take them back/);
+		await readsRight(page);
+		await open.click();
+		await page.locator('#pr_off_reason').fill('Outside the time they take returns in');
+		await readsRight(page);
+		await page.locator('#pr_off_confirm').click();
+		await expect(page.locator('#pr_written_off_line')).toContainText(
+			'₹3,000: outside the time they take returns in',
+		);
+		await expect(open).toHaveText(/Undo the write-off/);
+		await readsRight(page);
+
+		await open.click();
+		await page.locator('#pr_off_reason').fill('They will take it after all');
+		await page.locator('#pr_off_confirm').click();
+		await expect(open).toHaveText(/The supplier will not take them back/);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a credit note’s own page: the draft of a parcel that came back is issued', async ({ page, behind }) => {
+		await giveHsnAndCost(['prd_1023'], `screens_${run}`);
+		const orderId = await placeOrder(api, {
+			buyer: { kind: 'person', customerId: 'cus_seed_058' },
+			savedAddressId: 'addr_seed_058',
+			productId: 'prd_1023',
+		});
+		await moveOrder(api, orderId, 'processing');
+		await packFromNotes(api, orderId);
+		await moveOrder(api, orderId, 'shipped', {
+			shipped: { courierName: 'DTDC', trackingNumber: 'D47512400', shippedOn: today },
+		});
+		const { shipments } = await api.ok<{ shipments: { id: string }[] }>('GET', `/admin/orders/${orderId}`);
+		await api.ok('POST', `/admin/orders/${orderId}/parcels/${shipments[0]?.id}/undelivered`, {});
+		await page.goto(`${ADMIN}/order/details/${orderId}`);
+		await page.locator('.card', { hasText: 'Returns and credit notes' }).locator('a[href*="credit-notes"]').click();
+
+		await expect(page.locator('#cn_issue')).toBeVisible();
+		await readsRight(page);
+		await page.locator('#cn_issue').click();
+		await expect(page.locator('#cn_issue')).toHaveCount(0);
+		await expect(page.locator('#cn_print')).toBeVisible();
+		await expect(
+			page
+				.locator('.title-header, h5')
+				.filter({ hasText: /CN\/\d{2}-\d{2}\/\d+/ })
+				.first(),
+		).toBeVisible();
+		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a GST return is prepared, approved and marked filed, and its filing is taken back', async ({
+		page,
+		behind,
+	}) => {
+		await page.goto(`${ADMIN}/accounts/gst/returns`);
+		const row = page.locator('tbody tr', { hasText: 'GSTR-1' }).filter({
+			has: page.getByTitle('Prepare from the books'),
+		});
+		await expect(row.first()).toBeVisible();
+		await readsRight(page);
+		await row.first().getByTitle('Prepare from the books').click();
+		await expect(page).toHaveURL(/\/accounts\/gst\/returns\/.+/);
+		await readsRight(page);
+		await page.locator('#gst_checked').click();
+		await page.locator('#gst_approve').click();
+		await page.locator('#gst_open_file').click();
+		await page.locator('#gst_arn').fill('AA191126123456Z');
+		await readsRight(page);
+		await page.locator('#gst_file_confirm').click();
+		await expect(page.getByText(/^\s*Filed with ARN AA191126123456Z on /)).toBeVisible();
+		await readsRight(page);
+
+		await page.locator('#gst_filing_take_back').click();
+		await giveReason(page, 'The number was of another month');
+		await expect(page.locator('#gst_filing_take_back')).toHaveCount(0);
+		await expect(page.locator('#gst_open_file')).toBeVisible();
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a supplier’s credit note tied to no bill of ours: the GSTR-2B page asks which bill it is on', async ({
+		page,
+		behind,
+	}) => {
+		const { billNumber, gstin } = await bought(api, 'prd_1025', 1, 'AADCS', `${lastMonth}-20`);
+		const own = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'))[0];
+		const [year, month] = lastMonth.split('-');
+		const file = {
+			data: {
+				gstin: own?.['gstin'],
+				rtnprd: `${month}${year}`,
+				gendt: today.split('-').reverse().join('-'),
+				docdata: {
+					cdnr: [
+						{
+							ctin: gstin,
+							trdnm: 'Santipur Looms',
+							nt: [{ ntnum: 'CN-9', typ: 'C', dt: `25-${month}-${year}`, txval: 1000, igst: 50 }],
+						},
+					],
+				},
+			},
+		};
+
+		await page.goto(`${ADMIN}/accounts/gst/2b`);
+		await page.locator('#gstr2b_month').fill(lastMonth);
+		await page.locator('#gstr2b_file').setInputFiles({
+			name: 'gstr2b.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from(JSON.stringify(file)),
+		});
+		const note = page.locator('tbody tr', { hasText: 'CN-9' });
+		await expect(note).toContainText('Say which bill this note is on.');
+		await readsRight(page);
+		const which = note.getByLabel('Which bill is this note on?');
+		await which.selectOption({ label: await which.locator('option', { hasText: billNumber }).innerText() });
+		await expect(note).not.toContainText('Say which bill this note is on.');
+		await expect(which.locator('option:checked')).toContainText(billNumber);
+		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a cash shortage a staff member owes: its entry says why it is not reversed or edited by itself', async ({
+		page,
+		behind,
+	}) => {
+		const { id: locationId } = await warehouse(api);
+		const before = await api.ok<{ settings: Json; boxes: Json[] }>('GET', '/admin/cash/settings');
+		const { boxes } = await api.ok<{ boxes: (Json & { id: string })[] }>('PUT', '/admin/cash/settings', {
+			denominations: before.settings['denominations'],
+			rules: before.settings['rules'],
+			boxes: [
+				...before.boxes,
+				{
+					name: `Till ${run}`,
+					locationId,
+					kind: 'day_sheet',
+					floatPaise: 0,
+					countedBy: 'cashier',
+					reviewedBy: 'location_manager',
+				},
+			],
+		});
+		const boxId = boxes.find((box) => box['name'] === `Till ${run}`)?.id;
+		const bank = await api.ok<Json & { ledgerId: string }>('POST', '/admin/accounts/banks', {
+			kind: 'current',
+			ifsc: 'HDFC0001234',
+			bankName: 'HDFC Bank',
+			holder: 'K.R. Marketing',
+			number: `5020${Date.now()}`.slice(0, 14),
+			shortName: `Till bank ${run}`,
+			locationIds: [locationId],
+		});
+		const { userId } = await api.ok<{ userId: string }>('GET', '/admin/cash/choices');
+		await employed(api, `Cashier ${run}`, `${lastMonth}-01`, userId);
+
+		// ₹2,000 comes from the bank and three ₹500 notes are counted at the close: ₹500 is short.
+		const counted = (count: number) => ({ rows: [{ valuePaise: 50_000, kind: 'note', count }] });
+		const sheet = async (path: string, data: unknown) =>
+			(await api.ok<{ sheet: Json & { id: string } }>('POST', `/admin/cash/sheets${path}`, data)).sheet;
+		const { id } = await sheet('', { boxId, count: counted(0) });
+		await sheet(`/${id}/moves`, { kind: 'bank_withdrawal', amountPaise: 200_000, toId: bank.ledgerId });
+		await api.ok('POST', `/admin/cash/sheets/${id}/count`, counted(3));
+		await api.ok('POST', `/admin/cash/sheets/${id}/count`, counted(3));
+		const closed = await sheet(`/${id}/submit-difference`, { confirm: true });
+		const settled = await sheet(`/${id}/settle`, {
+			how: 'recover_from_staff',
+			staffUserId: userId,
+			repayBy: 'cash',
+			note: 'Counted twice',
+			version: closed['version'],
+		});
+		const { voucherId } = settled['settlement'] as { voucherId: string };
+		const why = `Cashier ${run} owes this ₹500 as a staff advance, so the entry can't be reversed or edited by itself.`;
+
+		await page.goto(`${ADMIN}/accounts/vouchers/${voucherId}`);
+		await readsRight(page);
+		await page.locator('#voucher_reverse_open').click();
+		await page.locator('#voucher_reverse_reason').fill('Entered by mistake');
+		await page.locator('#voucher_reverse_confirm').click();
+		await expect(page.locator('body')).toContainText(why);
+		await readsRight(page);
+
+		await page.goto(`${ADMIN}/accounts/vouchers/${voucherId}`);
+		await page.locator('#voucher_edit').click();
+		await page.locator('#voucher_edit_reason').fill('A clearer note');
+		await page.locator('#voucher_narration').fill('Till short, owed by the cashier');
+		await page.locator('#voucher_save_version').click();
+		await expect(page.locator('body')).toContainText(why);
+		await readsRight(page);
+		expect(behind).toEqual({
+			errors: [],
+			refused: [
+				`400 POST /admin/accounts/vouchers/${voucherId}/reverse`,
+				`400 PUT /admin/accounts/vouchers/${voucherId}`,
+			],
+		});
+	});
+
+	test('a payout file is imported, and the payout is undone', async ({ page, behind }) => {
+		const orderId = await placeOrder(api, {
+			buyer: { kind: 'person', customerId: 'cus_seed_052' },
+			savedAddressId: 'addr_seed_052',
+			productId: 'prd_1024',
+		});
+		const { order } = await api.ok<{ order: { orderNumber: string } }>('GET', `/admin/orders/${orderId}`);
+		const utr = `UTR${run.toUpperCase()}`;
+
+		await page.goto(`${ADMIN}/accounts/settlements`);
+		await readsRight(page);
+		await page.getByRole('button', { name: 'Import payout file' }).click();
+		const popup = page.locator('.modal-content');
+		await popup.locator('#stl_which').selectOption({ label: 'Another provider: type its name' });
+		await popup.locator('#stl_provider').fill('Payout test');
+		await popup.locator('#stl_bank').selectOption({ label: 'Gateway bank e2e' });
+		await popup.locator('#stl_file').setInputFiles({
+			name: 'payout.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from(
+				`Settlement ID,Settlement date,Order no,Amount,Fee,GST\n${utr},${today},${order.orderNumber},1000,20,3.60\n`,
+			),
+		});
+		await expect(popup).toContainText('Rows read: 1');
+		await readsRight(page);
+		await popup.locator('#stl_check').click();
+		await expect(popup).toContainText(`UTR ${utr}`);
+		await expect(popup).toContainText('₹976.40');
+		await readsRight(page);
+		await popup.locator('#stl_save').click();
+		await expect(popup).toHaveCount(0);
+
+		const row = page.locator('tbody tr', { hasText: utr });
+		await expect(row).toContainText('976.40');
+		await row.getByTitle('View').click();
+		await expect(popup.locator('#stl_view_title')).toContainText(utr);
+		await readsRight(page);
+		await popup.locator('#stl_view_undo').click();
+		await page.locator('#reason_popup_text').fill('Imported from the wrong file');
+		await page.locator('#reason_popup_confirm').click();
+		await expect(popup).toHaveCount(0);
+		await expect(row).toContainText('Undone');
+		await row.getByTitle('View').click();
+		await expect(popup.locator('#stl_view_undone')).toContainText('Imported from the wrong file');
+		await expect(popup.locator('#stl_view_undo')).toHaveCount(0);
+		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+});

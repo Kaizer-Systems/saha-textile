@@ -60,7 +60,13 @@ export default defineConfig({
 		{
 			name: 'admin',
 			testMatch: /admin\.spec\.ts/,
-			testIgnore: [/dark-mode\.admin\.spec\.ts/, /shop-details\.admin\.spec\.ts/, TAX_INVOICES, ...NEEDS_GATEWAY],
+			testIgnore: [
+				/dark-mode\.admin\.spec\.ts/,
+				/shop-details\.admin\.spec\.ts/,
+				/money-screens\.admin\.spec\.ts/,
+				TAX_INVOICES,
+				...NEEDS_GATEWAY,
+			],
 			dependencies: ['admin-setup'],
 			use: {
 				...devices['Desktop Chrome'],
@@ -97,13 +103,33 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
+		// The screens of the books, stock and payroll date the books from last month and switch payroll on, which every
+		// other spec sells without: they run once those are done.
+		{
+			name: 'admin-money-screens',
+			testMatch: /money-screens\.admin\.spec\.ts/,
+			dependencies: ['admin-tax-invoices'],
+			workers: 1,
+			use: {
+				...devices['Desktop Chrome'],
+				channel: 'chrome',
+				storageState: 'node_modules/.cache/playwright/admin-state.json',
+			},
+		},
 		// The light/dark comparison opens each signed-in screen once and switches it in place, so both modes show the
 		// same data; its contrast checks read whole pages in each mode. It runs after every other project, when no test
 		// is placing orders or changing products.
 		{
 			name: 'admin-visual',
 			testMatch: /dark-mode\.admin\.spec\.ts/,
-			dependencies: ['admin', 'admin-shop-details', 'admin-tax-invoices', 'desktop', 'phone'],
+			dependencies: [
+				'admin',
+				'admin-shop-details',
+				'admin-tax-invoices',
+				'admin-money-screens',
+				'desktop',
+				'phone',
+			],
 			use: {
 				...devices['Desktop Chrome'],
 				channel: 'chrome',

@@ -5,7 +5,8 @@ import type { Page } from '@playwright/test';
  * page that fits.
  *
  * A piece counts when a person can see it and cannot reach all of it: one inside a box that scrolls sideways by itself
- * (a wide table, a row of tabs, a carousel) or that cuts its text short does not. The page itself is no such box: the
+ * (a wide table, a row of tabs, a carousel) or that cuts its text short does not, and neither does a box that only
+ * arranges others and draws nothing itself (what stands inside it is looked at piece by piece). The page itself is no such box: the
  * admin and the shop both hide what the page draws past its edge, so it is out of reach.
  */
 export function pastTheScreen(page: Page): Promise<string[]> {
@@ -24,6 +25,25 @@ export function pastTheScreen(page: Page): Promise<string[]> {
 			}
 			return false;
 		};
+		/** Whether there is something of its own to see: words, a picture, a field, a line, a background or a shadow. */
+		const draws = (element: Element): boolean => {
+			if (element.matches('img, svg, canvas, video, iframe, input, select, textarea, button, hr')) return true;
+			if ([...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim()))
+				return true;
+			return [undefined, '::before', '::after'].some((part) => {
+				const style = getComputedStyle(element, part);
+				if (part && (style.content === 'none' || style.content === 'normal')) return false;
+				return (
+					(part !== undefined && /[^"\s]/.test(style.content)) ||
+					!/^(transparent|rgba\(\d+, \d+, \d+, 0\))$/.test(style.backgroundColor) ||
+					style.backgroundImage !== 'none' ||
+					style.boxShadow !== 'none' ||
+					['top', 'right', 'bottom', 'left'].some(
+						(side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0,
+					)
+				);
+			});
+		};
 		const past = [...document.body.querySelectorAll('*')].filter((element) => {
 			const box = element.getBoundingClientRect();
 			return (
@@ -31,6 +51,7 @@ export function pastTheScreen(page: Page): Promise<string[]> {
 				box.height > 1 &&
 				box.right > width + 1 &&
 				element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+				draws(element) &&
 				!keptIn(element)
 			);
 		});

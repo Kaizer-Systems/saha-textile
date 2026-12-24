@@ -1,7 +1,7 @@
 import { Order, OrderSettings, type PaymentAttempt } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { cancelledAsUnpaid } from '../src/shop-checkout/shop-payments.service';
+import { cancelledAsUnpaid, replacedBy } from '../src/shop-checkout/shop-payments.service';
 import { harness, makeOrder, type Options } from './shop-payments-harness';
 
 /**
@@ -206,5 +206,10 @@ describe('cancelledAsUnpaid', () => {
 		expect(cancelledAsUnpaid(cancelled({ reason: 'notPaid' }))).toBe(false);
 		expect(cancelledAsUnpaid(cancelled({ reason: 'customerAsked' }))).toBe(false);
 		expect(cancelledAsUnpaid(cancelled({ reason: 'notPaid', auto: true, hours: 24 }))).toBe(true);
+		// The shopper's newer order took its place: never opened again, and it names that order.
+		const replaced = cancelled({ reason: 'notPaid', replacedBy: 'ST/26-27/0002' });
+		expect(cancelledAsUnpaid(replaced)).toBe(false);
+		expect(replacedBy(replaced)).toBe('ST/26-27/0002');
+		expect(replacedBy(order)).toBeNull();
 	});
 });

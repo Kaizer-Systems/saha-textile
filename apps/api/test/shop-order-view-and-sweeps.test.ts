@@ -164,6 +164,11 @@ describe('why the shop cancelled an order itself (owner, 2026-11-27)', () => {
 			cancelReason: 'notPaid',
 			soldTitles: [],
 		});
+		// Replaced by the shopper's newer order: the same, until a payment lands on it and is given back.
+		const replaced = status({ reason: 'notPaid', replacedBy: 'ST/26-27/0002' });
+		expect(cancelled([replaced])).toMatchObject({ cancelReason: 'notPaid', soldTitles: [] });
+		const givenBack = { at: AT, by: null, kind: 'payment', detail: { refund: 'R1', outcome: 'accepted' } };
+		expect(cancelled([replaced, givenBack])).toMatchObject({ cancelReason: null, soldTitles: [] });
 	});
 
 	it('names the lines that sold before the payment came in, on the cancel or on a refund after a not-paid cancel', () => {

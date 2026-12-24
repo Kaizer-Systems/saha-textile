@@ -8064,6 +8064,7 @@
 	"ord_line_mrp_price": "MRP {{mrp}} · দাম {{price}}",
 	"ord_hist_paid_via": "{{via}} দিয়ে {{amount}} দেওয়া হয়েছে",
 	"ord_hist_cancel_not_paid": "নিজে থেকেই: {{hours}} ঘণ্টার মধ্যে পেমেন্ট হয়নি",
+	"ord_hist_cancel_replaced": "পেমেন্ট হয়নি: ক্রেতা আবার {{order}} নম্বরে অর্ডার করেছেন, কুপনটা এখন ওই অর্ডারে আছে",
 	"ord_hist_sold_before_payment": "পেমেন্ট আসার আগেই বিক্রি হয়ে গেছে: {{items}}",
 	"ord_hist_refunded": "{{via}} দিয়ে পুরো {{amount}} ফেরত দেওয়া হয়েছে",
 	"ord_hist_refund_unconfirmed": "{{via}} দিয়ে {{amount}} ফেরত এখনও নিশ্চিত হয়নি",

@@ -241,6 +241,8 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		const capture = firstCapture(order);
 		if (!capture) {
 			const state: PaymentState = order.status === 'VOIDED' ? 'cancelled' : 'pending';
+			// Made and shown to the payer, not approved: PayPal takes nothing before an approval, which is captured above.
+			const opened = order.status === 'CREATED' || order.status === 'PAYER_ACTION_REQUIRED';
 			return {
 				gateway: this.gateway,
 				attemptId,
@@ -250,6 +252,7 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 				currency: unit?.amount?.currencyCode ?? '',
 				failureReason: null,
 				auditRecord: { paypal_order_id: orderId, status: String(order.status ?? '') },
+				...(opened ? { onlyOpened: true as const } : {}),
 			};
 		}
 		const breakdown = capture.sellerReceivableBreakdown;

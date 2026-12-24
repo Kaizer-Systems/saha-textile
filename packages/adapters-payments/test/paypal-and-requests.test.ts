@@ -160,7 +160,7 @@ describe('PayPal payments (Orders v2)', () => {
 			gatewayReference: 'PPORDER1',
 		});
 		expect(captureOrder).not.toHaveBeenCalled();
-		expect(report?.state).toBe('pending');
+		expect(report).toMatchObject({ state: 'pending', onlyOpened: true });
 	});
 
 	it('refunds with our reference as PayPal’s request id', async () => {

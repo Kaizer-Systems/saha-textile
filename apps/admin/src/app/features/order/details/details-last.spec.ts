@@ -545,6 +545,10 @@ describe('the order page: words', () => {
 		});
 		// A person's "not paid" isn't the sweep's.
 		expect(entry('status', { reason: 'notPaid' }).text).toBe('');
+		// The shopper checked out again: the newer order is named.
+		expect(entry('status', { reason: 'notPaid', replacedBy: 'ST/26-27/0002' }).text).toBe(
+			'ord_hist_cancel_replaced(ST/26-27/0002)',
+		);
 		expect(entry('status', { reason: 'soldOutBeforePayment', soldOutLines: 'l2' }).text).toBe(
 			'ord_hist_sold_before_payment(Cotton)',
 		);

@@ -75,7 +75,7 @@ Two buttons save: **Save as draft** keeps the coupon off, and **Save and switch 
 
 ### When a use counts, and when it comes back
 
-**Used / limit** counts one use for each order that has the coupon, from the moment the order is made, an order still waiting for payment included. A use comes back, to the coupon and to its buyer, when the whole order is cancelled before any parcel left, paid or not, and when a shop order's 15 minutes to pay run out. It never comes back for a return, for a parcel that came back or was lost, or when only a part of an order is cancelled. The steps are in [Checkout](/business-flows/checkout#when-a-coupons-use-is-taken-spent-and-given-back).
+**Used / limit** counts one use for each order that has the coupon, from the moment the order is made, an order still waiting for payment included. A use comes back, to the coupon and to its buyer, when the whole order is cancelled before any parcel left, paid or not, and when a shop order's 15 minutes to pay run out. A shopper who goes back from the payment page, changes something and pays again keeps the coupon: the new order takes the use over and the first one is cancelled, unless a payment for it may be on its way. It never comes back for a return, for a parcel that came back or was lost, or when only a part of an order is cancelled. The steps are in [Checkout](/business-flows/checkout#when-a-coupons-use-is-taken-spent-and-given-back).
 
 When the last use goes to another order while staff are on the admin checkout, **Place order** is refused (`coupon_used_up`), nothing is saved, the page says whose limit it was ("PUJA500 can't be used · all its uses are taken", or "this buyer has used it already") and prices the order again without the coupon.
 

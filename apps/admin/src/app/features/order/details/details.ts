@@ -567,6 +567,8 @@ export class Details {
 			if (str('reason') === 'notPaid' && detail['auto'] === true) {
 				parts.push(t('ord_hist_cancel_not_paid', { hours: num('hours') }));
 			}
+			// Unpaid, and the shopper paid again from a changed checkout: their newer order has its coupon and pieces.
+			if (str('replacedBy')) parts.push(t('ord_hist_cancel_replaced', { order: str('replacedBy') }));
 			const sold = str('soldOutLines');
 			if (sold) parts.push(t('ord_hist_sold_before_payment', { items: this.lineTitles(sold) }));
 			text = parts.join(' · ');

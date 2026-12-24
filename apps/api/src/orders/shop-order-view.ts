@@ -147,7 +147,10 @@ function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 's
 			soldTitles: order.lines.filter((row) => ids.includes(row.lineId ?? row.sku)).map(titleOf),
 		};
 	}
-	return { cancelReason: cancel?.detail['reason'] === 'notPaid' ? 'notPaid' : null, soldTitles: [] };
+	// A payment that landed after the cancel was given back: "nothing was charged" would no longer be true.
+	const givenBack = order.history.some((entry) => entry.kind === 'payment' && 'refund' in entry.detail);
+	const notPaid = cancel?.detail['reason'] === 'notPaid' && !givenBack;
+	return { cancelReason: notPaid ? 'notPaid' : null, soldTitles: [] };
 }
 
 /**

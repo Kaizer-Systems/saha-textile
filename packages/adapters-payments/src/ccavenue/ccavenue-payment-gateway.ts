@@ -31,7 +31,7 @@ import {
 	RefundReference,
 	RefundResponse,
 } from './ccavenue-schemas';
-import { hostedState, merchantApiState, refundState } from './ccavenue-status-map';
+import { hostedState, merchantApiState, onlyOpened, refundState } from './ccavenue-status-map';
 import { formatAmount, joinPairs, parsePairs, presentOrNull } from './ccavenue-wire';
 import { ccavenueWayOfPaying } from './ccavenue-way-of-paying';
 
@@ -244,6 +244,7 @@ export class CcavenuePaymentGateway implements PaymentGatewayPort, PaymentReques
 			failureReason:
 				state === 'failed' || state === 'cancelled' ? presentOrNull(record.data.order_bank_response) : null,
 			auditRecord: pickAudit(result.body, STATUS_AUDIT_FIELDS),
+			...(onlyOpened(record.data.order_status, state) ? { onlyOpened: true as const } : {}),
 			...ccavenueWayOfPaying(result.body['order_option_type']),
 		};
 	}

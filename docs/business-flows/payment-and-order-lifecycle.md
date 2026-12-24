@@ -98,7 +98,7 @@ Order history renders from the snapshot, not from the current product.
 
 When an order is placed, Settings › Order routing chooses the place it goes from, or splits it between two places, before its pieces are kept there. A paid order's pieces are then checked on one stock-out note per place, and each note becomes that place's tax invoice; see [Order fulfilment](/business-flows/order-fulfilment#step-2-the-stock-out-note).
 
-A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
+A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). A waiting shop order is also cancelled as not paid when the shopper changes their checkout and pays again with the coupon it holds; its history names the newer order ([Checkout](/business-flows/checkout#when-the-shoppers-own-order-holds-the-coupon)). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
 
 The payment status sits beside it (`OrderPaymentStatus`): `unpaid`, `request_sent`, `pending_at_bank`, `paid`, `part_paid`, `paid_ahead`, `due_on_delivery`, `on_account`, `refunded` and `part_refunded`. It is worked out again from every payment after each change.
 
@@ -372,17 +372,18 @@ Customers can read only their own orders. A mismatch returns not-found. The shop
 
 ## Failure matrix
 
-| Situation                       | Order                               | Payment                        | Customer experience                    |
-| ------------------------------- | ----------------------------------- | ------------------------------ | -------------------------------------- |
-| Provider handoff fails          | Stays pending or abandoned          | Attempt failed or not started  | Retry safely without a duplicate order |
-| Browser closes                  | Pending state remains               | Await callback or status check | Resume from account or order status    |
-| Callback delayed                | Not marked paid from browser return | Pending                        | Explain processing and poll safely     |
-| Return lost while API is down   | Pending state remains               | Settled by status enquiry      | "Confirming your payment" page         |
-| Amount mismatch                 | Not fulfilled                       | Flagged or failed              | Safe generic message; operator alert   |
-| Duplicate callback              | No duplicate transition             | Existing result returned       | Stable confirmation                    |
-| Stock changed before initiation | Not initiated                       | None                           | Return to corrected checkout           |
-| Never paid                      | Cancelled 24 hours after Pay        | Asked once more, none taken    | No message; order page says "not paid" |
-| Paid after the not-paid cancel  | Placed if every piece is still free | Kept, or refunded in full      | Order confirmed, or sold-out refund    |
+| Situation                               | Order                               | Payment                        | Customer experience                    |
+| --------------------------------------- | ----------------------------------- | ------------------------------ | -------------------------------------- |
+| Provider handoff fails                  | Stays pending or abandoned          | Attempt failed or not started  | Retry safely without a duplicate order |
+| Browser closes                          | Pending state remains               | Await callback or status check | Resume from account or order status    |
+| Callback delayed                        | Not marked paid from browser return | Pending                        | Explain processing and poll safely     |
+| Return lost while API is down           | Pending state remains               | Settled by status enquiry      | "Confirming your payment" page         |
+| Amount mismatch                         | Not fulfilled                       | Flagged or failed              | Safe generic message; operator alert   |
+| Duplicate callback                      | No duplicate transition             | Existing result returned       | Stable confirmation                    |
+| Stock changed before initiation         | Not initiated                       | None                           | Return to corrected checkout           |
+| Never paid                              | Cancelled 24 hours after Pay        | Asked once more, none taken    | No message; order page says "not paid" |
+| Paid after the not-paid cancel          | Placed if every piece is still free | Kept, or refunded in full      | Order confirmed, or sold-out refund    |
+| Paid after a newer order took its place | Stays cancelled                     | Refunded in full               | Refund; the newer order stands         |
 
 ## Limitations
 

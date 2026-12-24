@@ -19,6 +19,7 @@ import type { AddressBookService } from '../src/addresses/address-book.service';
 import type { OrderStock } from '../src/admin-orders/order-stock';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import type { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 
 /**
  * The shop's checkout as one copy of the API runs it, for the suites that race it: the real service over the real order
@@ -105,6 +106,8 @@ export function checkoutCopy(
 		/** The real address check, and the customers whose saved addresses it is given. */
 		addressBook?: Pick<AddressBookService, 'check' | 'add'>;
 		customers?: Pick<CustomerRepository, 'findById'>;
+		/** The real payments; left out, a payment only starts, and an order with nothing due is placed. */
+		payments?: ShopPaymentsService;
 	},
 ): ShopCheckoutService {
 	return new ShopCheckoutService(
@@ -175,7 +178,7 @@ export function checkoutCopy(
 			},
 			keepAgain: async (order: Order) => order,
 		}) as never,
-		{
+		(options.payments ?? {
 			// Nothing left to pay places the order at once, by a write guarded by its revision, as the real service
 			// does (`ShopPaymentsService.placeWhenNothingDue`). The bag here keeps its lines, as a real bag does
 			// until the steps after placing take them out.
@@ -190,11 +193,16 @@ export function checkoutCopy(
 					});
 				return (await store.findById(order.id)) as Order;
 			},
+			// An order made a moment ago: its own request is taking it to the gateway.
+			earlier: async (orderId: string) => ({
+				kind: 'beingPaid',
+				order: await new MongoAdminOrderRepository().findById(orderId),
+			}),
 			start: async () => {
 				options.onStart();
 				return { handoff: { kind: 'redirect', url: 'https://gateway.test/pay' } };
 			},
-		} as never,
+		}) as never,
 		(options.customers ?? {
 			findById: async (id: string) => ({ id, addresses: [], displayName: 'Ananya Das', email: null }),
 		}) as never,

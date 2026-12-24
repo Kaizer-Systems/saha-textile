@@ -8064,6 +8064,7 @@
 	"ord_line_mrp_price": "MRP {{mrp}} · {{price}}",
 	"ord_hist_paid_via": "Paid {{amount}} through {{via}}",
 	"ord_hist_cancel_not_paid": "automatically: not paid within {{hours}} hours",
+	"ord_hist_cancel_replaced": "not paid: the shopper checked out again as {{order}}, which has the coupon now",
 	"ord_hist_sold_before_payment": "sold before the payment came in: {{items}}",
 	"ord_hist_refunded": "Refunded {{amount}} in full through {{via}}",
 	"ord_hist_refund_unconfirmed": "Refund of {{amount}} through {{via}} not confirmed yet",

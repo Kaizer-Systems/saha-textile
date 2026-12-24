@@ -199,7 +199,7 @@ describe.skipIf(!hasMongoEnv())('a coupon use from Pay to the end of its order (
 		const lost = two.find((result) => !result.ok);
 		expect(won).toHaveLength(1);
 		expect(issueOf(lost && !lost.ok && lost.error)).toMatchObject({
-			code: 'coupon_on_waiting_order',
+			code: 'coupon_order_being_paid',
 			params: { coupon: CODE, orderNumber: won[0]?.orderNumber },
 		});
 		expect(await OrderModel.countDocuments({})).toBe(1);

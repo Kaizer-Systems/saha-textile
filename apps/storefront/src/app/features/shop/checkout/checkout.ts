@@ -695,6 +695,17 @@ export class Checkout {
 				);
 				return;
 			}
+			if (code === 'coupon_order_being_paid') {
+				// That order may be paid already, and the bag's pieces with it: nothing was charged here, and the bag and
+				// the price are read again.
+				const { coupon, orderNumber } = refusalParams<string>(error);
+				this.error.set(
+					this.transloco.translate('chk_coupon_order_being_paid', { code: coupon, order: orderNumber }),
+				);
+				this.cartFacade.getCartItems();
+				await this.quote.refetch();
+				return;
+			}
 			this.error.set(
 				this.transloco.translate(code.startsWith('buyer_') ? 'chk_buyer_refused' : 'chk_pay_failed'),
 			);

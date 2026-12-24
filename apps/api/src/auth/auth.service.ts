@@ -529,6 +529,7 @@ export class AuthService {
 			consumedAt: null,
 			purpose: 'password_reset',
 			channel: null,
+			sentTo: destination,
 			usableUntil: null,
 		});
 
@@ -579,6 +580,16 @@ export class AuthService {
 		// to the pool after an audience mismatch would let it be retried against the right
 		// surface.
 		if (expectedAudience && consumed.audience !== expectedAudience) return null;
+
+		// The link proves the mailbox it was sent to. Once the account's email is another one, whoever reads the
+		// old mailbox may not set its password.
+		if (consumed.sentTo) {
+			const holder =
+				consumed.audience === 'admin'
+					? await this.adminAuth.findAuthStateById(consumed.userId)
+					: await this.customerAuth.findAuthStateById(consumed.userId);
+			if (!holder?.email || this.normalizeEmail(holder.email) !== consumed.sentTo) return null;
+		}
 
 		const passwordHash = await this.auth.hashPassword(newPassword);
 		if (consumed.audience === 'admin') {
@@ -647,16 +658,31 @@ export class AuthService {
 		});
 	}
 
-	async completeEmailVerification(token: string): Promise<boolean> {
+	/**
+	 * Spends a "verify your email" link. `used` when it was already spent, `not_held` when the account's email is no
+	 * longer the address the link was sent to: the link proves that address only, so the account is left as it is.
+	 */
+	async completeEmailVerification(token: string): Promise<'verified' | 'used' | 'not_held'> {
 		const consumed = await this.findByHash(token, (hash) =>
 			this.verifications.consume(hash, new Date().toISOString()),
 		);
-		if (!consumed) return false;
+		if (!consumed) return 'used';
 		// Storefront-only: tokens are issued at customer registration. Fail closed if a row
 		// ever points at an operator id — email verification has no audience field.
-		if (consumed.userId.startsWith('adm_')) return false;
-		await this.customerAuth.markEmailVerified(consumed.userId, consumed.emailNormalized);
-		return true;
+		if (consumed.userId.startsWith('adm_')) return 'not_held';
+		const marked = await this.customerAuth.markEmailVerified(consumed.userId, consumed.emailNormalized);
+		return marked ? 'verified' : 'not_held';
+	}
+
+	/**
+	 * Ends everything already sent for this customer's account: unused reset and "verify your email" links, and open
+	 * codes. Called in the transaction that moves the account to another email or mobile, so nothing in the old
+	 * mailbox or on the old number still opens or changes the account.
+	 */
+	async endLinksAndCodes(customerId: string, at: string): Promise<void> {
+		await this.resets.revokeAllForUser(customerId, at);
+		await this.verifications.revokeAllForUser(customerId, at);
+		await this.otps.revokeOpenFor({ userId: customerId, identifiers: [] }, at);
 	}
 
 	/**

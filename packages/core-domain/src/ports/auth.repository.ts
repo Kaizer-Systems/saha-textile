@@ -120,8 +120,9 @@ export interface OtpChallengeRepository {
 	consume(challengeId: string, provenCodeHash: string, at: string): Promise<boolean>;
 	/**
 	 * Ends every open challenge that belongs to a subject — addressed to one of its identifiers
-	 * or issued for its id — so a code already in somebody's inbox stops working. Used when a
-	 * customer is soft-deleted. Returns how many were ended.
+	 * (as stored: the hash) or issued for its id — so a code already in somebody's inbox stops working.
+	 * Used when a customer is soft-deleted or their sign-in address changes. Joins the caller's
+	 * transaction. Returns how many were ended.
 	 */
 	revokeOpenFor(input: { userId: string; identifiers: string[] }, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
@@ -157,7 +158,7 @@ export interface PasswordResetTokenRepository {
 	endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number>;
 	/**
 	 * Spends every unused token for a user — password-reset and customer-activation links alike,
-	 * since activation reuses this store. Returns how many were spent.
+	 * since activation reuses this store. Joins the caller's transaction. Returns how many were spent.
 	 */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
@@ -168,7 +169,7 @@ export interface EmailVerificationTokenRepository {
 	consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null>;
 	/** Reads a link by its hash without spending it, to tell the toast why it did nothing. */
 	findByHash(tokenHash: string): Promise<EmailVerificationToken | null>;
-	/** Spends every unused verification link for a user. Returns how many were spent. */
+	/** Spends every unused verification link for a user. Joins the caller's transaction. Returns how many were spent. */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
 }
@@ -258,15 +259,23 @@ export interface CustomerAuthRepository {
 	 */
 	findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null>;
 	setPasswordHash(customerId: string, passwordHash: string): Promise<void>;
-	markEmailVerified(customerId: string, emailNormalized: string): Promise<void>;
 	/**
-	 * Writes a proven phone number and flags it verified, in one update.
-	 *
-	 * The counterpart to `markEmailVerified`, and it has to be one write for the same reason: a
-	 * value set in one statement and flagged in another leaves a window where the account carries
-	 * an unproven number that logs somebody in.
+	 * Marks the account's email as proved, only while the account still holds exactly the address that
+	 * was proved. The proof belongs to that ADDRESS, never to the account: a link or code sent to an
+	 * address the account has since left marks nothing and changes nothing. False when it holds another.
 	 */
-	markPhoneVerified(customerId: string, phone: string): Promise<void>;
+	markEmailVerified(customerId: string, provenEmail: string): Promise<boolean>;
+	/** The same for the mobile: marked only while the account still holds exactly `provenPhone`. */
+	markPhoneVerified(customerId: string, provenPhone: string): Promise<boolean>;
+	/**
+	 * Moves the account to an email that was just proved, value and flag in ONE write (a value set in one
+	 * statement and flagged in another leaves a moment when an unproved address signs somebody in), and
+	 * only while the account still holds `from`. False when it has moved meanwhile: nothing is written.
+	 * Joins the caller's transaction. Throws `DuplicateIdentifierError` when another account holds it.
+	 */
+	moveToProvenEmail(customerId: string, move: { from: string | null; to: string }): Promise<boolean>;
+	/** The same for the mobile. */
+	moveToProvenPhone(customerId: string, move: { from: string | null; to: string }): Promise<boolean>;
 	/**
 	 * Sets the account lifecycle status.
 	 *

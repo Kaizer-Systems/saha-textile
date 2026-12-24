@@ -356,6 +356,7 @@ export class MongoOtpChallengeRepository implements OtpChallengeRepository {
 		const result = await OtpChallengeModel.updateMany(
 			{ consumedAt: null, $or: [{ userId: input.userId }, { identifier: { $in: input.identifiers } }] },
 			{ $set: { consumedAt: when, blockedAt: when } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
@@ -430,6 +431,7 @@ type ResetTokenLean = {
 	consumedAt: Date | null;
 	purpose?: string | null;
 	channel?: string | null;
+	sentTo?: string | null;
 	usableUntil?: Date | null;
 };
 
@@ -446,6 +448,7 @@ const toResetToken = (doc: ResetTokenLean): PasswordResetToken => ({
 	// Rows written before 23 Dec 2026 have neither: they are reset links usable until their TTL.
 	purpose: (doc.purpose ?? 'password_reset') as PasswordResetToken['purpose'],
 	channel: (doc.channel ?? null) as PasswordResetToken['channel'],
+	sentTo: doc.sentTo ?? null,
 	usableUntil: iso(doc.usableUntil ?? null),
 });
 
@@ -541,6 +544,7 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 		const result = await PasswordResetTokenModel.updateMany(
 			{ userId, consumedAt: null },
 			{ $set: { consumedAt: new Date(at) } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
@@ -615,6 +619,7 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 		const result = await EmailVerificationTokenModel.updateMany(
 			{ userId, consumedAt: null },
 			{ $set: { consumedAt: new Date(at) } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
@@ -1003,6 +1008,25 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		).exec();
 	}
 
+	/** The proved address is part of the match, so an account that has moved on is left as it is. */
+	async markEmailVerified(customerId: string, provenEmail: string): Promise<boolean> {
+		const result = await CustomerModel.updateOne(
+			{ _id: customerId, email: provenEmail },
+			{ $set: { emailVerified: true } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.matchedCount === 1;
+	}
+
+	async markPhoneVerified(customerId: string, provenPhone: string): Promise<boolean> {
+		const result = await CustomerModel.updateOne(
+			{ _id: customerId, phone: provenPhone },
+			{ $set: { phoneVerified: true } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.matchedCount === 1;
+	}
+
 	/**
 	 * Joins an open transaction through the async context, and translates a lost race.
 	 *
@@ -1011,36 +1035,29 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	 * and the audit row that must commit WITH it, and `AsyncLocalStorage` carries the session
 	 * down. Adding a parameter nothing passes would be surface invented for symmetry — it can be
 	 * added without breaking anything the day a caller genuinely holds a context.
-	 *
-	 * Outside a transaction `sessionFrom()` is `undefined`, which is exactly the previous
-	 * behaviour.
 	 */
-	async markEmailVerified(customerId: string, emailNormalized: string): Promise<void> {
+	async moveToProvenEmail(customerId: string, move: { from: string | null; to: string }): Promise<boolean> {
 		try {
-			await CustomerModel.updateOne(
-				{ _id: customerId },
-				{ $set: { emailVerified: true, email: emailNormalized } },
+			const result = await CustomerModel.updateOne(
+				{ _id: customerId, email: move.from },
+				{ $set: { email: move.to, emailVerified: true } },
 				{ session: sessionFrom() },
 			).exec();
+			return result.matchedCount === 1;
 		} catch (error) {
 			throw asDuplicateIdentifier(error) ?? error;
 		}
 	}
 
-	/**
-	 * Value and flag in ONE update, like its email counterpart.
-	 *
-	 * Two statements would leave a window in which the account carried a number nobody had proven
-	 * — and a number on the account is a way in, so that window is a login.
-	 */
 	/** Transaction-joining and race-translating for the same reasons as its email counterpart. */
-	async markPhoneVerified(customerId: string, phone: string): Promise<void> {
+	async moveToProvenPhone(customerId: string, move: { from: string | null; to: string }): Promise<boolean> {
 		try {
-			await CustomerModel.updateOne(
-				{ _id: customerId },
-				{ $set: { phoneVerified: true, phone } },
+			const result = await CustomerModel.updateOne(
+				{ _id: customerId, phone: move.from },
+				{ $set: { phone: move.to, phoneVerified: true } },
 				{ session: sessionFrom() },
 			).exec();
+			return result.matchedCount === 1;
 		} catch (error) {
 			throw asDuplicateIdentifier(error) ?? error;
 		}

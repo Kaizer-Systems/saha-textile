@@ -236,8 +236,8 @@ export class CommissionRuleBuilder {
 		return commissionPlainWords(
 			this.body(),
 			(key, params) => this.transloco.translate(key, params),
-			// A product or a sale event reads by its name once it is known; until then by what the condition holds.
-			(_field, value) => names.get(value) ?? this.picks.nameOf(value) ?? value,
+			// A product or a sale event reads by its name, or by the words that stand for it while it has none.
+			(field, value) => names.get(value) ?? (this.picks.kindOf(field) ? this.picks.nameOf(value) : value),
 			(iso) => shortDate(iso),
 		);
 	});

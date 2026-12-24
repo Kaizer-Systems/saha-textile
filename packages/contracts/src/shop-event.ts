@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocaleCode, LocalizedText } from './common';
+import { Id, IsoDateTime, ListIds, LocaleCode, LocalizedText } from './common';
 import { GoLiveGap } from './catalog-write';
 import { ResolvedImage } from './media';
 
@@ -205,6 +205,8 @@ export type ShopEventEndWrite = z.infer<typeof ShopEventEndWrite>;
 
 export const AdminShopEventListQuery = z.object({
 	search: z.string().max(100).optional(),
+	/** Only these events (a commission rule reading the names of the sale events it holds). */
+	ids: ListIds.optional(),
 	type: ShopEventType.optional(),
 	status: ShopEventStatus.optional(),
 	/** Only items the shop shows that still lack text in this language (Settings › Languages). */

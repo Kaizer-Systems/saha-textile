@@ -104,6 +104,14 @@ export const LatinDigits = z.string().transform((value) => toLatinDigits(cleanTe
 export const Id = z.string().min(1);
 export type Id = z.infer<typeof Id>;
 
+/** The most records one list read is asked for by their ids. */
+export const LIST_IDS_MAX = 50;
+/** A list read's `ids=a,b,c`: only these records, each once, `LIST_IDS_MAX` at the most. */
+export const ListIds = z.preprocess(
+	(value) => (typeof value === 'string' ? [...new Set(value.split(',').filter(Boolean))] : value),
+	z.array(Id).min(1).max(LIST_IDS_MAX),
+);
+
 /** Lowercase, hyphen-separated URL slug. */
 export const Slug = z
 	.string()

@@ -414,7 +414,7 @@ export class CatalogService {
 			...(query.shop ? { shop: query.shop } : {}),
 			page: query.page,
 			pageSize: query.pageSize,
-			...(await missingFilter(this.coverage, 'products', query.missing)),
+			...(await missingFilter(this.coverage, 'products', query.missing, query.ids)),
 		});
 		const bundleInfo = await this.bundleRows(page.items.filter((product) => product.type === 'bundle'));
 		const rows = await Promise.all(

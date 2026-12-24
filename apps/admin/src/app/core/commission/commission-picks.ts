@@ -1,6 +1,15 @@
 import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 
+import { TranslocoService } from '@jsverse/transloco';
+import {
+	type AdminProductList,
+	type AdminShopEventListResponse,
+	type CommissionConditionGroup,
+	type CommissionNode,
+	type CommissionRuleSetBody,
+	LIST_IDS_MAX,
+} from '@saha-textile/contracts';
 import { type Select2Option } from 'ng-select2-component';
 import { type Observable, Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
 
@@ -9,8 +18,6 @@ import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
-
-import type { CommissionConditionGroup, CommissionNode, CommissionRuleSetBody } from '@saha-textile/contracts';
 
 /** What a commission rule's condition picks by search: a product, or a sale event. */
 export type CommissionPickKind = 'product' | 'saleEvent';
@@ -23,6 +30,12 @@ const FIELD_OF: Readonly<Record<CommissionPickKind, string>> = {
 const KINDS: readonly CommissionPickKind[] = ['product', 'saleEvent'];
 /** How many a search lists, as the admin's other product pickers do. */
 const FOUND = 15;
+
+/** What stands for a pick whose product or sale event is no longer there. */
+const GONE: Readonly<Record<CommissionPickKind, string>> = {
+	product: 'scm_pick_gone_product',
+	saleEvent: 'scm_pick_gone_sale_event',
+};
 
 interface Found {
 	id: string;
@@ -60,7 +73,8 @@ export function commissionPicksIn(body: CommissionRuleSetBody): Record<Commissio
  * The products and sale events a commission rule's conditions pick from (Salesman and commission brief, picture c2:
  * "Product", "Sale event"). Nobody types an id: each is the theme dropdown with its search box asking the server, by
  * the calls the admin's other product and sale pickers use (the product list by name or SKU, the events list of
- * sales by name). What a rule set already names stays in the list under its own name, read once by its id. The two
+ * sales by name). What a rule set already names stays in the list under its own name, read once from the same
+ * two lists by its ids; one that is gone, or whose name could not be read, says so in words, never as an id. The two
  * lists open for whoever may write commission rules; a reader who may do neither is given no list, and the value box
  * stays a typed one.
  * One of these belongs to one builder page (the page provides it).
@@ -71,6 +85,7 @@ export class CommissionPicks {
 	private readonly events = inject(ShopEventService);
 	private readonly auth = inject(AuthStore);
 	private readonly http = inject(HttpClient);
+	private readonly transloco = inject(TranslocoService);
 
 	private readonly may: Record<CommissionPickKind, () => boolean> = {
 		// Each list opens for its own See, and for whoever may write commission rules (Edit payroll or Pay payroll),
@@ -94,6 +109,8 @@ export class CommissionPicks {
 		product: new Subject<string>(),
 		saleEvent: new Subject<string>(),
 	};
+	/** The word that stands for a pick with no name to show: gone, or not read. */
+	private readonly nameless = signal<ReadonlyMap<string, string>>(new Map());
 	/** Ids whose name was asked for already, so each is read once. */
 	private readonly asked = new Set<string>();
 
@@ -133,21 +150,18 @@ export class CommissionPicks {
 	}
 
 	/**
-	 * One product's or sale event's name by its id: the product page's and the event page's own reads, asked quietly,
-	 * since one that is gone is not this page's news.
+	 * The names of the products or sale events with these ids, from the same list the search reads (`ids=…`), asked
+	 * quietly: the dropdown and the summary say it themselves when one is gone or could not be read.
 	 */
-	private read(kind: CommissionPickKind, id: string): Observable<Found> {
-		const at = encodeURIComponent(id);
+	private byIds(kind: CommissionPickKind, ids: readonly string[]): Observable<Found[]> {
+		const options = { ...PAGE_EXPLAINS_ERRORS, params: { ids: ids.join(','), pageSize: LIST_IDS_MAX } };
 		if (kind === 'product')
 			return this.http
-				.get<{ title: string; sku: string }>(
-					`${runtimeConfig.apiUrl}/admin/catalog/products/${at}`,
-					PAGE_EXPLAINS_ERRORS,
-				)
-				.pipe(map((product) => ({ id, label: `${product.title} · ${product.sku}` })));
+				.get<AdminProductList>(`${runtimeConfig.apiUrl}/admin/catalog/products`, options)
+				.pipe(map((list) => list.items.map((row) => ({ id: row.id, label: `${row.title} · ${row.sku}` }))));
 		return this.http
-			.get<{ name: string }>(`${runtimeConfig.apiUrl}/admin/events/${at}`, PAGE_EXPLAINS_ERRORS)
-			.pipe(map((event) => ({ id, label: event.name })));
+			.get<AdminShopEventListResponse>(`${runtimeConfig.apiUrl}/admin/events`, options)
+			.pipe(map((list) => list.items.map((event) => ({ id: event.id, label: event.name }))));
 	}
 
 	private learn(rows: readonly Found[]): void {
@@ -159,11 +173,10 @@ export class CommissionPicks {
 	private listOf(kind: CommissionPickKind): Select2Option[] | null {
 		if (!this.may[kind]()) return null;
 		const rows = this.found[kind]();
-		const names = this.names();
 		const seen = new Set(rows.map((row) => row.id));
 		const kept = this.chosen()
 			[kind].filter((id) => !seen.has(id))
-			.map((id) => ({ value: id, label: names.get(id) ?? id }));
+			.map((id) => ({ value: id, label: this.nameOf(id) }));
 		return [...kept, ...rows.map((row) => ({ value: row.id, label: row.label }))];
 	}
 
@@ -182,9 +195,12 @@ export class CommissionPicks {
 		if (this.may[kind]()) this.asks[kind].next(text);
 	}
 
-	/** The name of a product or sale event the reader has seen or the rule set names; none while it is being read. */
-	nameOf(id: string): string | undefined {
-		return this.names().get(id);
+	/**
+	 * What a product or sale event the rule set names is called: its name, or in words that it is gone, that its name
+	 * could not be read, or that it is being read.
+	 */
+	nameOf(id: string): string {
+		return this.names().get(id) ?? this.transloco.translate(this.nameless().get(id) ?? 'loading');
 	}
 
 	/** What the rule set's blocks name now: kept in the lists, and each one's name read once. */
@@ -194,17 +210,30 @@ export class CommissionPicks {
 		const before = this.chosen();
 		if (KINDS.some((kind) => chosen[kind].join('\n') !== before[kind].join('\n'))) this.chosen.set(chosen);
 		for (const kind of KINDS) {
-			if (!this.may[kind]()) continue;
-			for (const id of chosen[kind]) {
-				if (this.names().has(id) || this.asked.has(id)) continue;
-				this.asked.add(id);
-				// One that is gone, or out of the reader's reach, keeps showing its id.
-				this.read(kind, id)
-					.pipe(catchError(() => of(null)))
-					.subscribe((row) => {
-						if (row) this.learn([row]);
-					});
-			}
+			const unknown = chosen[kind].filter((id) => !this.names().has(id) && !this.asked.has(id));
+			for (const id of unknown) this.asked.add(id);
+			if (!this.may[kind]()) this.leaveNameless(unknown, 'scm_pick_name_unread');
+			else
+				for (let at = 0; at < unknown.length; at += LIST_IDS_MAX)
+					this.readNames(kind, unknown.slice(at, at + LIST_IDS_MAX));
 		}
+	}
+
+	private readNames(kind: CommissionPickKind, ids: readonly string[]): void {
+		this.byIds(kind, ids)
+			.pipe(catchError(() => of(null)))
+			.subscribe((rows) => {
+				if (!rows) return this.leaveNameless(ids, 'scm_pick_name_unread');
+				this.learn(rows);
+				const there = new Set(rows.map((row) => row.id));
+				this.leaveNameless(
+					ids.filter((id) => !there.has(id)),
+					GONE[kind],
+				);
+			});
+	}
+
+	private leaveNameless(ids: readonly string[], word: string): void {
+		if (ids.length) this.nameless.update((map) => new Map([...map, ...ids.map((id) => [id, word] as const)]));
 	}
 }

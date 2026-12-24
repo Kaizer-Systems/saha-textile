@@ -77,8 +77,8 @@ export class EventsAdminService {
 	) {}
 
 	async list(query: AdminShopEventListQuery): Promise<AdminShopEventListResponse> {
-		const { missing, ...filter } = query;
-		return this.events.list({ ...filter, ...(await missingFilter(this.coverage, 'events', missing)) });
+		const { missing, ids, ...filter } = query;
+		return this.events.list({ ...filter, ...(await missingFilter(this.coverage, 'events', missing, ids)) });
 	}
 
 	async detail(id: string): Promise<ShopEvent> {

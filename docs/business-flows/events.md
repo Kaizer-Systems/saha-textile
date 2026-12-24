@@ -3,7 +3,7 @@ title: Launch and sale events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events
@@ -135,6 +135,7 @@ The reach shown at Publish and in Review counts each person once, whether the me
 
 Admin routes are under `/admin/events` and use the `event.index`, `event.create`, `event.edit`, `event.publish`, `event.cancel` and `event.destroy` permissions. The [route inventory](../api/route-inventory.md) lists each one. Notable routes:
 
+- `GET /admin/events`: every event in any state, with `search`, `type`, `status`, `ids` (up to 50), `missing` and sorting. It also opens for `payroll.edit` or `payroll.post`, because the Sale event condition of a commission rule picks from it.
 - `GET /admin/events/:id/review`: the items, every SKU's final price with the rule it came from, what stops Publish, and the message's reach.
 - `GET /admin/events/category-products/:categoryId`: a category's products and SKU prices, for the launch item list and the sale exceptions window.
 - `POST /admin/events/:id/preview`: a preview link that works for 30 minutes.

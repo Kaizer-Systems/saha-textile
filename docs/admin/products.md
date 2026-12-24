@@ -316,17 +316,17 @@ Price and status are checked field by field inside the save, against what is sto
 
 All routes are under `/admin/catalog/products` and are for staff sessions only.
 
-| Method | Path                     | Permission        | What it does                                                               |
-| ------ | ------------------------ | ----------------- | -------------------------------------------------------------------------- |
-| `GET`  | `/`                      | `product.index`   | The list, every status, with `search`, `status`, `type`, `shop`, `missing` |
-| `GET`  | `/replacement-targets`   | `product.edit`    | Live products and collections a discontinued product may point to          |
-| `GET`  | `/:idOrSlug`             | `product.index`   | One product and its variants, as the form reads them                       |
-| `POST` | `/`                      | `product.create`  | Adds a product; it starts disabled with one base variant                   |
-| `POST` | `/:idOrSlug`             | `product.edit`    | Saves the form                                                             |
-| `POST` | `/:idOrSlug/go-live`     | `product.publish` | Puts the product on sale, or lists what stops it                           |
-| `POST` | `/:idOrSlug/discontinue` | `product.publish` | Discontinues the product and writes its redirect                           |
-| `GET`  | `/:idOrSlug/bundle`      | `product.index`   | A set's levels and pricing                                                 |
-| `POST` | `/:idOrSlug/bundle`      | `product.edit`    | Saves a set                                                                |
+| Method | Path                     | Permission                                        | What it does                                                                                                                                                        |
+| ------ | ------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/`                      | `product.index`, `payroll.edit` or `payroll.post` | The list, every status, with `search`, `ids` (up to 50), `status`, `type`, `shop`, `missing`. The payroll codes open it for the product picker of a commission rule |
+| `GET`  | `/replacement-targets`   | `product.edit`                                    | Live products and collections a discontinued product may point to                                                                                                   |
+| `GET`  | `/:idOrSlug`             | `product.index`                                   | One product and its variants, as the form reads them                                                                                                                |
+| `POST` | `/`                      | `product.create`                                  | Adds a product; it starts disabled with one base variant                                                                                                            |
+| `POST` | `/:idOrSlug`             | `product.edit`                                    | Saves the form                                                                                                                                                      |
+| `POST` | `/:idOrSlug/go-live`     | `product.publish`                                 | Puts the product on sale, or lists what stops it                                                                                                                    |
+| `POST` | `/:idOrSlug/discontinue` | `product.publish`                                 | Discontinues the product and writes its redirect                                                                                                                    |
+| `GET`  | `/:idOrSlug/bundle`      | `product.index`                                   | A set's levels and pricing                                                                                                                                          |
+| `POST` | `/:idOrSlug/bundle`      | `product.edit`                                    | Saves a set                                                                                                                                                         |
 
 The bulk routes are listed on [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#the-six-bulk-actions). The request and response shapes are `ProductCreate`, `ProductMerchandisingWrite`, `AdminProductDetail`, `GoLiveResult` and `DiscontinueProduct` in `packages/contracts/src/catalog-write.ts`.
 

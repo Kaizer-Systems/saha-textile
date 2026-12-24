@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { AttributeDefinition } from './attribute';
-import { LocaleCode, Slug } from './common';
+import { ListIds, LocaleCode, Slug } from './common';
 import { FreeWith } from './free-with';
 import { BundleStockSummary } from './product-bundle';
 import { ProductShippingDefaults, ProductStatus, ProductType, QuickLength } from './product';
@@ -195,6 +195,8 @@ export type ProductMerchandisingWrite = z.infer<typeof ProductMerchandisingWrite
 
 export const AdminProductListQuery = z.object({
 	search: z.string().trim().max(100).optional(),
+	/** Only these products (a commission rule reading the names of the products it holds). */
+	ids: ListIds.optional(),
 	status: ProductStatus.optional(),
 	/** Only items the shop shows that still lack text in this language (Settings › Languages). */
 	missing: LocaleCode.optional(),

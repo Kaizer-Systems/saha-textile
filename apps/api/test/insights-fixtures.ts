@@ -47,6 +47,7 @@ export function fakeRepo(over: Partial<FakeRepo> = {}): FakeRepo {
 		refreshState: vi.fn(async () => ({ watermark: NOW.toISOString(), refreshedAt: NOW.toISOString() })),
 		grouped: vi.fn(async () => []),
 		returnsByDay: vi.fn(async () => []),
+		creditsByPart: vi.fn(async () => []),
 		returnsGrouped: vi.fn(async () => []),
 		returnsCube: vi.fn(async () => []),
 		stockFacts: vi.fn(async () => []),

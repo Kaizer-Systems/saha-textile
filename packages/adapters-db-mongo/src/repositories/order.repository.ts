@@ -11,7 +11,7 @@ import type {
 
 import { toOrder } from '../mappers';
 import { type OrderDoc, OrderModel } from '../models/index';
-import { sessionFrom } from '../transaction-manager';
+import { withOrderListed } from './insight-order-changes';
 
 export class MongoOrderRepository implements OrderRepository {
 	async findById(id: string): Promise<Order | null> {
@@ -113,26 +113,31 @@ export class MongoOrderRepository implements OrderRepository {
 
 	async save(order: Order, context?: TransactionContext): Promise<Order> {
 		const { id, ...rest } = order;
-		const doc = await OrderModel.findByIdAndUpdate(
-			id,
-			{ $set: rest },
-			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session: sessionFrom(context) },
-		)
-			.lean<OrderDoc>()
-			.exec();
-		return toOrder(doc as OrderDoc);
+		// The Insights rows are a copy of the order: it is listed for their refresh in this same write.
+		return withOrderListed(context, async (session) => {
+			const doc = await OrderModel.findByIdAndUpdate(
+				id,
+				{ $set: rest },
+				{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session },
+			)
+				.lean<OrderDoc>()
+				.exec();
+			return { answer: toOrder(doc as OrderDoc), orderId: id };
+		});
 	}
 
 	async updateStatus(id: string, status: OrderStatus, note?: string): Promise<Order> {
 		const event = { status, at: new Date().toISOString(), note };
-		const doc = await OrderModel.findByIdAndUpdate(
-			id,
-			{ $set: { status }, $push: { statusTimeline: event } },
-			{ returnDocument: 'after' },
-		)
-			.lean<OrderDoc>()
-			.exec();
-		if (!doc) throw new Error(`Order not found: ${id}`);
-		return toOrder(doc);
+		return withOrderListed(undefined, async (session) => {
+			const doc = await OrderModel.findByIdAndUpdate(
+				id,
+				{ $set: { status }, $push: { statusTimeline: event } },
+				{ returnDocument: 'after', session },
+			)
+				.lean<OrderDoc>()
+				.exec();
+			if (!doc) throw new Error(`Order not found: ${id}`);
+			return { answer: toOrder(doc), orderId: id };
+		});
 	}
 }

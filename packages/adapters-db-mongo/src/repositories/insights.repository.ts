@@ -1,5 +1,6 @@
 import {
 	CompanyProfile,
+	CreditNoteLine,
 	DEFAULT_INSIGHT_DEMAND_WEIGHTS,
 	type I18nString,
 	type InsightBoard,
@@ -23,9 +24,13 @@ import {
 } from '@saha-textile/contracts';
 import {
 	addDays,
+	buildCreditRows,
 	buildSalesRows,
 	eachDay,
 	emptySums,
+	type InsightCreditNote,
+	type InsightCreditPart,
+	type InsightCreditSums,
 	type InsightCustomerMapFacts,
 	type InsightDelivery,
 	type InsightFact,
@@ -60,6 +65,7 @@ import {
 	InsightBoardModel,
 	InsightChartModel,
 	InsightNoteModel,
+	InsightOrderChangeModel,
 	InsightSettingModel,
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
@@ -83,8 +89,10 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import { MongoCompanyRepository } from './company.repository';
 import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from './ledger.repository';
+import { orderChanged } from './insight-order-changes';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
 
@@ -197,6 +205,16 @@ const SUM_FIELDS = [
 
 /** Returns that count: the goods came back. */
 const RETURNED_STATUSES = ['received', 'checked', 'credit_note', 'refunded'];
+/** The grains whose rows are worked out from an order: what it sold, what came back, and what was given back. */
+const ORDER_GRAINS = ['sales', 'returns', 'credits'] as const;
+/** The nightly refresh lists every order placed or saved in these days, whether or not its writer listed it. */
+const RECENT_DAYS = 35;
+
+/** A row of the list of changed orders, as the refresh reads it. */
+type InsightOrderChangeRow = { _id: unknown; orderId: string };
+
+/** Another refresh took these orders off the list first: this one's rows are not written. */
+class ListedOrdersTaken extends Error {}
 const PAID_PAYMENT_STATES = ['received', 'partRefunded', 'refunded'];
 const DAY_MS = 86_400_000;
 /** The most cost layers and purchase entries one builder read walks. */
@@ -309,7 +327,7 @@ export function conditionMatch(group: InsightConditionGroup): Record<string, unk
 }
 
 /** Builds the `$match` for a slice of one grain. */
-export function sliceMatch(grain: 'sales' | 'returns', slice: InsightSlice): Record<string, unknown> {
+export function sliceMatch(grain: 'sales' | 'returns' | 'credits', slice: InsightSlice): Record<string, unknown> {
 	const match: Record<string, unknown> = { grain, date: { $gte: slice.range.from, $lte: slice.range.to } };
 	for (const [name, field] of Object.entries(FILTER_FIELDS)) {
 		const value = slice.filters[name as keyof typeof FILTER_FIELDS];
@@ -452,69 +470,128 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	/* ----- refresh ----- */
 
+	/**
+	 * Every Insights row is a derived copy of an order, its payments, its returns and its credit notes, and can be made
+	 * again from them at any time. The rows follow their sources by this queued refresh, and only by it: whatever is to
+	 * be rewritten is first put on the list of changed orders, and the list is then worked off (`rewriteListed`).
+	 *
+	 * - `changed` (every two minutes, and before a page that finds the summaries older than that) works the list off.
+	 *   Each store adds an order to it in the same write that changes its money or goods (`orderChanged`), so nothing is
+	 *   found by comparing saved times: a write that commits late shows its row late, and no copy's clock is read.
+	 * - `recent` (nightly) first lists every order placed or saved in the look-back days and every paid order with no
+	 *   rows at all: the net under a write that did not list its order.
+	 * - `all` first lists every order.
+	 *
+	 * The nightly run and `all` also remove the rows of orders that no longer exist.
+	 */
 	async refresh(input: {
 		mode: InsightRefreshMode;
 		settings: InsightSettings;
 		now: Date;
 	}): Promise<{ orders: number; rows: number }> {
-		const state = await this.refreshState();
-		const since =
-			input.mode === 'recent'
-				? new Date(input.now.getTime() - 35 * DAY_MS)
-				: input.mode === 'changed' && state.watermark
-					? new Date(state.watermark)
-					: null;
-		if (input.mode === 'all')
-			await AnalyticsDailyAggregateModel.deleteMany({ grain: { $in: ['sales', 'returns'] } }).exec();
-		const filter = since
-			? input.mode === 'recent'
-				? { createdAt: { $gte: since } }
-				: { updatedAt: { $gt: since } }
-			: {};
-		const categories = await this.categoryPaths();
-		let orders = 0;
-		let rows = 0;
-		let watermark = state.watermark;
-		for (let skip = 0; ; skip += this.batchSize) {
-			const docs = await OrderModel.find(filter)
-				.sort({ updatedAt: 1, _id: 1 })
-				.skip(skip)
-				.limit(this.batchSize)
-				.lean<OrderDoc[]>()
-				.exec();
-			if (!docs.length) break;
-			rows += await this.rewrite(docs, categories, input.settings);
-			orders += docs.length;
-			const last = docs[docs.length - 1]?.updatedAt;
-			if (input.mode !== 'recent' && last && (!watermark || last.toISOString() > watermark))
-				watermark = last.toISOString();
-			if (docs.length < this.batchSize) break;
-		}
 		if (input.mode === 'recent') {
-			const caught = await this.reconcile(categories, input.settings);
-			orders += caught.orders;
-			rows += caught.rows;
+			const since = new Date(input.now.getTime() - RECENT_DAYS * DAY_MS);
+			await this.listOrders({ $or: [{ createdAt: { $gte: since } }, { updatedAt: { $gte: since } }] });
+			await this.listMissing();
 		}
+		if (input.mode === 'all') await this.listOrders({});
+		if (input.mode !== 'changed') await this.dropGone();
+		const done = await this.rewriteListed(await this.categoryPaths(), input.settings);
 		await InsightSettingModel.updateOne(
 			{ _id: 'refresh' },
-			{ $set: { watermark, refreshedAt: input.now.toISOString() } },
+			{ $set: { refreshedAt: input.now.toISOString() } },
 			{ upsert: true },
 		).exec();
-		return { orders, rows };
+		return done;
 	}
 
 	/**
-	 * What the change watermark cannot see, checked with the nightly refresh (brief "Dropdowns, alerts and screen
-	 * polish", ins-d30): the rows of orders that no longer exist are removed, and paid orders with no rows at all (saved
-	 * with a time older than the watermark, such as an import or a back-dated order) are summarised.
+	 * Works the list of changed orders off: rewrites the rows of the orders on it and takes them off it, a batch at a
+	 * time. For each batch every list row of its orders is read first, then the orders and what they are worked out
+	 * from, and then, in one transaction, exactly those list rows are deleted and the new rows are written.
+	 *
+	 * Any number of refreshes may run at once, in any copies. A list row can be deleted once only, so of two refreshes
+	 * holding the same order one saves and the other's transaction is given up (`rewrite` answers null) and it reads the
+	 * list again: rows worked out from an older reading of an order can never land over newer ones. A row added
+	 * meanwhile, for a change the reading may have missed, was not among those read and stays for the next round. A
+	 * refresh that stops half-way has saved whole batches only, and the rest are still listed.
 	 */
-	private async reconcile(
+	private async rewriteListed(
 		categories: Map<string, string[]>,
 		settings: InsightSettings,
 	): Promise<{ orders: number; rows: number }> {
-		const grains = { $in: ['sales' as const, 'returns' as const] };
-		const gone = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>([
-			{ $match: { grain: grains, 'dims.orderId': { $type: 'string' } } },
+		let orders = 0;
+		let rows = 0;
+		for (;;) {
+			const next = await InsightOrderChangeModel.find({}, { orderId: 1 })
+				.sort({ _id: 1 })
+				.limit(this.batchSize)
+				.lean<InsightOrderChangeRow[]>()
+				.exec();
+			if (!next.length) break;
+			// All the rows of these orders, those past the batch included: the claim must be on the whole order.
+			const listed = await InsightOrderChangeModel.find(
+				{ orderId: { $in: [...new Set(next.map((row) => row.orderId))] } },
+				{ orderId: 1 },
+			)
+				.lean<InsightOrderChangeRow[]>()
+				.exec();
+			const written = await this.rewrite(listed, categories, settings);
+			if (!written) continue;
+			orders += written.orders;
+			rows += written.rows;
+			// A short batch was the end of the list. What was added since waits for the next refresh, so a busy shop
+			// never keeps one refresh (and the page waiting for it) running.
+			if (next.length < this.batchSize) break;
+		}
+		return { orders, rows };
+	}
+
+	/** Puts every order the filter finds on the list of changed orders. */
+	private async listOrders(filter: Record<string, unknown>): Promise<void> {
+		let ids: string[] = [];
+		for await (const doc of OrderModel.find(filter, { _id: 1 }).lean<Array<{ _id: string }>>().cursor()) {
+			ids.push((doc as { _id: string })._id);
+			if (ids.length === this.batchSize) {
+				await orderChanged(ids, null);
+				ids = [];
+			}
+		}
+		await orderChanged(ids, null);
+	}
+
+	/**
+	 * Lists the paid orders with no rows at all (brief "Dropdowns, alerts and screen polish", ins-d30): written by
+	 * something other than the app's own stores, such as an import or a back-dated order.
+	 */
+	private async listMissing(): Promise<void> {
+		const missing = await OrderModel.aggregate<{ _id: string }>([
+			{ $match: { status: { $in: [...PURCHASED_STORED_ORDER_STATUSES] } } },
+			{ $project: { _id: 1 } },
+			{
+				$lookup: {
+					from: AnalyticsDailyAggregateModel.collection.name,
+					localField: '_id',
+					foreignField: 'dims.orderId',
+					pipeline: [{ $match: { grain: 'sales' } }, { $limit: 1 }, { $project: { _id: 1 } }],
+					as: 'rows',
+				},
+			},
+			{ $match: { rows: { $size: 0 } } },
+		])
+			.allowDiskUse(true)
+			.exec();
+		await orderChanged(
+			missing.map((row) => row._id),
+			null,
+		);
+	}
+
+	/** Removes the rows of orders that no longer exist, and any row that names no order. */
+	private async dropGone(): Promise<void> {
+		const grains = { $in: [...ORDER_GRAINS] };
+		const gone = await AnalyticsDailyAggregateModel.aggregate<{ _id: string | null }>([
+			{ $match: { grain: grains } },
 			{ $group: { _id: '$dims.orderId' } },
 			{
 				$lookup: {
@@ -534,33 +611,6 @@ export class MongoInsightsRepository implements InsightsRepository {
 				grain: grains,
 				'dims.orderId': { $in: gone.map((row) => row._id) },
 			}).exec();
-		const missing = await OrderModel.aggregate<{ _id: string }>([
-			{ $match: { status: { $in: [...PURCHASED_STORED_ORDER_STATUSES] } } },
-			{ $project: { _id: 1 } },
-			{
-				$lookup: {
-					from: AnalyticsDailyAggregateModel.collection.name,
-					localField: '_id',
-					foreignField: 'dims.orderId',
-					pipeline: [{ $match: { grain: 'sales' } }, { $limit: 1 }, { $project: { _id: 1 } }],
-					as: 'rows',
-				},
-			},
-			{ $match: { rows: { $size: 0 } } },
-		])
-			.allowDiskUse(true)
-			.exec();
-		let orders = 0;
-		let rows = 0;
-		for (let at = 0; at < missing.length; at += this.batchSize) {
-			const ids = missing.slice(at, at + this.batchSize).map((row) => row._id);
-			const docs = await OrderModel.find({ _id: { $in: ids } })
-				.lean<OrderDoc[]>()
-				.exec();
-			rows += await this.rewrite(docs, categories, settings);
-			orders += docs.length;
-		}
-		return { orders, rows };
 	}
 
 	async refreshState(): Promise<InsightRefreshState> {
@@ -575,7 +625,6 @@ export class MongoInsightsRepository implements InsightsRepository {
 		return new Map(docs.map((doc) => [doc._id, doc.path?.length ? doc.path : [doc._id]]));
 	}
 
-	/** Deletes and writes the rows of one batch of orders. */
 	/**
 	 * RS-HSN-RATES as installed (the version Settings installed, else the newest shipped), read only: the GST rate list
 	 * a sold line with no stored rate is valued at. Empty before the rule sets are in the database.
@@ -588,11 +637,21 @@ export class MongoInsightsRepository implements InsightsRepository {
 		return installedTaxRules(template, installs);
 	}
 
+	/**
+	 * Works out the rows of the listed orders and saves them with the orders' leaving the list, in one transaction. Null
+	 * when another refresh took any of these list rows first: nothing is written then. An order that is no longer there
+	 * has its rows removed.
+	 */
 	private async rewrite(
-		docs: OrderDoc[],
+		listed: readonly InsightOrderChangeRow[],
 		categories: Map<string, string[]>,
 		settings: InsightSettings,
-	): Promise<number> {
+	): Promise<{ orders: number; rows: number } | null> {
+		const replaced = [...new Set(listed.map((row) => row.orderId))];
+		// Read after the list, so whatever listed these orders is in what is read here.
+		const docs = await OrderModel.find({ _id: { $in: replaced } })
+			.lean<OrderDoc[]>()
+			.exec();
 		const orders = docs.map(toOrder);
 		const ids = orders.map((order) => order.id);
 		const paid = orders.filter((order) => PURCHASED_STORED_ORDER_STATUSES.includes(order.status));
@@ -604,7 +663,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		];
 		// Owner lock (12 Dec 2026): a line with no stored GST rate takes the dated rate list's, never a fixed 5%.
 		const gstRates = await this.gstRates();
-		const [products, variants, layers, payments, firsts, returns] = await Promise.all([
+		const [products, variants, layers, payments, firsts, returns, notes] = await Promise.all([
 			ProductModel.find({ _id: { $in: productIds } }, { soldBy: 1, hsnCode: 1, categoryIds: 1, attributes: 1 })
 				.lean<ProductRow[]>()
 				.exec(),
@@ -636,6 +695,13 @@ export class MongoInsightsRepository implements InsightsRepository {
 						lines?: Array<{ lineId: string; quantity: number; unitPriceINR: number }>;
 					}>
 				>()
+				.exec(),
+			// Issued credit notes only: a draft gives nothing back yet, and a cancelled note nets off by leaving.
+			CreditNoteModel.find(
+				{ orderId: { $in: ids }, status: 'issued' },
+				{ status: 1, kind: 1, reason: 1, date: 1, orderId: 1, debitNoteId: 1, lines: 1, courierClaim: 1 },
+			)
+				.lean<Array<Omit<InsightCreditNote, 'id' | 'lines'> & { _id: string; lines?: unknown[] }>>()
 				.exec(),
 		]);
 		const invoiceIds = [
@@ -723,6 +789,16 @@ export class MongoInsightsRepository implements InsightsRepository {
 				];
 			}),
 		);
+		// Money given back: one row per credit note line, beside its sale (`buildCreditRows` says which notes count).
+		const creditRows = buildCreditRows(
+			notes.map(({ _id, lines, ...note }) => ({
+				...note,
+				id: _id,
+				debitNoteId: note.debitNoteId ?? null,
+				lines: (lines ?? []).map((line) => CreditNoteLine.parse(line)),
+			})),
+			byLine,
+		);
 		const now = new Date();
 		const docsToWrite = [
 			...rows.map((row) => ({
@@ -745,27 +821,54 @@ export class MongoInsightsRepository implements InsightsRepository {
 				updatedAt: now,
 				expiresAt: null,
 			})),
+			...creditRows.map((row) => ({
+				_id: `${row.date}:credits:${row.key}`,
+				date: row.date,
+				grain: 'credits' as const,
+				key: row.key,
+				dims: row.dims,
+				metrics: row.metrics,
+				updatedAt: now,
+				expiresAt: null,
+			})),
 		];
-		// Written in place, then whatever these orders no longer have is removed (N-14): two refreshes at once write
-		// the same rows by the same ids and both succeed, and a reader never sees an order's rows missing.
-		if (docsToWrite.length)
-			await AnalyticsDailyAggregateModel.bulkWrite(
-				docsToWrite.map(({ _id, dims, metrics, ...row }) => ({
-					updateOne: {
-						filter: { _id },
-						// Every field is set, so the row ends exactly as written.
-						update: { $set: { ...row, dims: { ...dims }, metrics: { ...metrics } } },
-						upsert: true,
+		// Written in place, then whatever these orders no longer have is removed (N-14), all in the transaction that takes
+		// them off the list: a reader sees an order's rows as they were or as they are, never some of each.
+		const saved = await new MongoTransactionManager()
+			.withTransaction(async (context) => {
+				const session = sessionFrom(context);
+				const taken = await InsightOrderChangeModel.deleteMany(
+					{ _id: { $in: listed.map((row) => row._id) } },
+					{ session },
+				).exec();
+				if (taken.deletedCount !== listed.length) throw new ListedOrdersTaken();
+				if (docsToWrite.length)
+					await AnalyticsDailyAggregateModel.bulkWrite(
+						docsToWrite.map(({ _id, dims, metrics, ...row }) => ({
+							updateOne: {
+								filter: { _id },
+								// Every field is set, so the row ends exactly as written.
+								update: { $set: { ...row, dims: { ...dims }, metrics: { ...metrics } } },
+								upsert: true,
+							},
+						})),
+						{ ordered: false, throwOnValidationError: true, session },
+					);
+				await AnalyticsDailyAggregateModel.deleteMany(
+					{
+						grain: { $in: [...ORDER_GRAINS] },
+						'dims.orderId': { $in: replaced },
+						_id: { $nin: docsToWrite.map((doc) => doc._id) },
 					},
-				})),
-				{ ordered: false, throwOnValidationError: true },
-			);
-		await AnalyticsDailyAggregateModel.deleteMany({
-			grain: { $in: ['sales', 'returns'] },
-			'dims.orderId': { $in: ids },
-			_id: { $nin: docsToWrite.map((doc) => doc._id) },
-		}).exec();
-		return docsToWrite.length;
+					{ session },
+				).exec();
+				return true;
+			})
+			.catch((error: unknown) => {
+				if (error instanceof ListedOrdersTaken) return false;
+				throw error;
+			});
+		return saved ? { orders: docs.length, rows: docsToWrite.length } : null;
 	}
 
 	/** Each customer's first paid order time, over all their orders. */
@@ -868,6 +971,25 @@ export class MongoInsightsRepository implements InsightsRepository {
 		return rows
 			.map((row) => ({ day: String(row.key), amount: row.amount, pieces: row.pieces }))
 			.sort((a, b) => a.day.localeCompare(b.day));
+	}
+
+	async creditsByPart(slice: InsightSlice): Promise<InsightCreditSums[]> {
+		const sum = (field: string) => ({ $sum: `$metrics.${field}` });
+		const rows = await AnalyticsDailyAggregateModel.aggregate<
+			{ _id: InsightCreditPart } & Omit<InsightCreditSums, 'part'>
+		>([
+			{ $match: sliceMatch('credits', slice) },
+			{
+				$group: {
+					_id: '$dims.part',
+					credited: sum('credited'),
+					gst: sum('gst'),
+					cost: sum('cost'),
+					claims: sum('claims'),
+				},
+			},
+		]).exec();
+		return rows.map(({ _id, ...sums }) => ({ part: _id, ...sums }));
 	}
 
 	async returnsGrouped(

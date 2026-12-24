@@ -15,6 +15,7 @@ import type {
 	SaveInsightSettingsRequest,
 } from '@saha-textile/contracts';
 
+import type { InsightCreditSums } from '../insights/credit-rows';
 import type { InsightCustomerMapFacts } from '../insights/customer-map';
 import type { InsightFact } from '../insights/facts';
 import type { InsightSums } from '../insights/measures';
@@ -36,11 +37,18 @@ export interface InsightGroup {
 }
 
 export interface InsightRefreshState {
-	/** Orders changed up to here are in the summaries. */
+	/**
+	 * Where the refresh by each order's last-saved time had reached. Nothing moves or reads it: the refresh works from
+	 * the list of changed orders. Kept as stored.
+	 */
 	watermark: string | null;
 	refreshedAt: string | null;
 }
 
+/**
+ * `changed`: the orders on the list of changed orders, which every write of an order's money or goods adds to.
+ * `recent`: every order placed or saved in the look-back days, the net under the list. `all`: every order.
+ */
 export type InsightRefreshMode = 'changed' | 'recent' | 'all';
 
 /** A live, tracked saree with what restocking needs. */
@@ -123,7 +131,7 @@ export interface InsightSummaryLine {
  * figure comes from the daily summaries the refresh writes, never from a page-load scan of orders.
  */
 export interface InsightsRepository {
-	/** Rewrites the summaries of orders changed since the watermark, of the last 35 days, or of everything. */
+	/** Rewrites the summaries of the orders on the list of changed orders, of the look-back days, or of everything. */
 	refresh(input: {
 		mode: InsightRefreshMode;
 		settings: InsightSettings;
@@ -137,6 +145,8 @@ export interface InsightsRepository {
 		slice: InsightSlice,
 		dim: InsightDimension,
 	): Promise<Array<{ key: string | null; amount: number; pieces: number }>>;
+	/** Money given back on credit notes in the slice, by what it went back for (returned goods, a price cut, a parcel not delivered). */
+	creditsByPart(slice: InsightSlice): Promise<InsightCreditSums[]>;
 	/** Returns grouped (and split) by any dimension a return holds, for the chart builder. */
 	returnsCube(
 		slice: InsightSlice,

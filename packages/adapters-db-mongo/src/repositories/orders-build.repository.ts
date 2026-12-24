@@ -63,6 +63,7 @@ import {
 	type OrdersBuildDoc,
 } from '../models/index';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
+import { orderChanged, withOrderListed } from './insight-order-changes';
 
 type FilterQuery<T> = QueryFilter<T>;
 
@@ -316,18 +317,22 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	): Promise<Order> {
 		const fields = orderSetFields(order, meta, []);
 		try {
-			await OrderModel.create(
-				[
-					{
-						_id: order.id,
-						...fields,
-						...(idempotencyKey ? { idempotencyKey } : {}),
-						// The checkout's key: written here only, kept as issued (it never follows the bag afterwards).
-						...(meta.checkoutKey ? { checkoutKey: meta.checkoutKey } : {}),
-					},
-				],
-				{ session: sessionFrom(context) },
-			);
+			// The Insights rows are a copy of the order: it is listed for their refresh in this same write.
+			await withOrderListed(context, async (session) => {
+				await OrderModel.create(
+					[
+						{
+							_id: order.id,
+							...fields,
+							...(idempotencyKey ? { idempotencyKey } : {}),
+							// The checkout's key: written here only, kept as issued (it never follows the bag afterwards).
+							...(meta.checkoutKey ? { checkoutKey: meta.checkoutKey } : {}),
+						},
+					],
+					{ session },
+				);
+				return { answer: undefined, orderId: order.id };
+			});
 		} catch (error) {
 			const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
 			if (duplicate?.code === 11000) {
@@ -358,12 +363,16 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			.exec();
 		if (!current) throw new Error(`Order ${order.id} does not exist`);
 		const fields = orderSetFields({ ...order, revision: expectedRevision + 1 }, meta, current.searchExtras ?? []);
-		const result = await OrderModel.updateOne(
-			{ _id: order.id, revision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision },
-			{ $set: fields },
-			{ session },
-		).exec();
-		if (result.matchedCount === 0) {
+		// The Insights rows are a copy of the order: it is listed for their refresh in this same write.
+		const matched = await withOrderListed(context, async (within) => {
+			const result = await OrderModel.updateOne(
+				{ _id: order.id, revision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision },
+				{ $set: fields },
+				{ session: within },
+			).exec();
+			return { answer: result.matchedCount, orderId: result.matchedCount ? order.id : null };
+		});
+		if (matched === 0) {
 			const latest = toOrder(current);
 			const last = latest.history.at(-1);
 			throw new StaleRevisionError(
@@ -663,7 +672,14 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 			// The refund figures are not declared paths: without this the guard on them would be dropped from the filter.
 			.setOptions({ strictQuery: false })
 			.exec();
-		return result.modifiedCount === 1;
+		if (result.modifiedCount !== 1) return false;
+		// How the order was paid, in the Insights rows, is a copy of its payments: the order is listed for their refresh.
+		const taken = await PaymentModel.findById(paymentId, { orderId: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<{ orderId?: string }>()
+			.exec();
+		await orderChanged(taken?.orderId, sessionFrom(context));
+		return true;
 	}
 
 	/**
@@ -714,6 +730,7 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 			.exec();
 		const payment = paymentOf(doc);
 		if (!payment) throw new Error('payment_not_found');
+		await orderChanged(payment.orderId, sessionFrom(context));
 		return payment;
 	}
 
@@ -752,18 +769,22 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 		const { _id, refundClaimedINR, ...rest } = toDoc(parsed) as OrdersBuildDoc & { refundClaimedINR?: number };
 		void refundClaimedINR;
 		const gatewayKey = parsed.gateway?.reference ? `${parsed.gateway.id}:${parsed.gateway.reference}` : null;
-		await PaymentModel.updateOne(
-			{ _id },
-			{
-				$set: {
-					...rest,
-					gatewayKey,
-					referenceKey: parsed.reference ? normalizeForSearch(parsed.reference) : null,
+		// How the order was paid and what the gateway kept, in the Insights rows, are a copy of its payments: the order
+		// is listed for their refresh in this same write.
+		return withOrderListed(context, async (session) => {
+			await PaymentModel.updateOne(
+				{ _id },
+				{
+					$set: {
+						...rest,
+						gatewayKey,
+						referenceKey: parsed.reference ? normalizeForSearch(parsed.reference) : null,
+					},
 				},
-			},
-			{ upsert: true, session: sessionFrom(context) },
-		).exec();
-		return parsed;
+				{ upsert: true, session },
+			).exec();
+			return { answer: parsed, orderId: parsed.orderId };
+		});
 	}
 }
 

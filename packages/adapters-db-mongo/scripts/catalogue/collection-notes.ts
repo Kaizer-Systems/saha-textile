@@ -15,7 +15,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	adminUserRoleAssignments: 'Auditable user-to-role grants with one active assignment per role.',
 	adminUsers: 'Back-office operator profile and coarse role (credentials extracted).',
 	analyticsDailyAggregates:
-		'One summary row per sold or returned order line, by India day; every Insights chart reads these.',
+		'One summary row per sold, returned or credited order line, by India day; every Insights chart reads these.',
 	attendanceCalendar: 'One calendar day with its working or holiday status for a location.',
 	attendanceDays: 'The attendance of one employee for one day.',
 	attendancePenalties: 'The attendance penalties of one employee for a month, with corrections.',
@@ -57,7 +57,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	contactMessages: 'Contact Us messages from the shop, kept for the admin inbox.',
 	contentBlocks: 'Banners by page position and slot, with per-viewport images and per-locale text.',
 	countryHolidays: 'One public holiday of a country, dated and sourced, for the offer SMS hours that skip holidays.',
-	countryTimeZones: 'One country with its IANA time zones, from the tz data or added by hand, for the offer SMS window.',
+	countryTimeZones:
+		'One country with its IANA time zones, from the tz data or added by hand, for the offer SMS window.',
 	coupons: 'One coupon code, with its channels, validity dates and use count.',
 	couponUses: 'One use of a coupon by a buyer on an order.',
 	creditNotes: 'One credit note issued to a customer, with its GSTIN.',
@@ -110,6 +111,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	insightBoards: 'One saved board of charts owned by a staff member.',
 	insightCharts: 'One saved chart owned by a staff member.',
 	insightNotes: 'One note attached to a day in the insights charts.',
+	insightOrderChanges:
+		'One order whose money or goods changed since Insights last summarised it; the refresh works the list off.',
 	insightSettings: 'The insights settings, kept as one document.',
 	inventoryCostLayers: 'FIFO receipt, consume, and release cost layers.',
 	inventoryLedger: 'Atomic stock movements and immutable quantity evidence.',

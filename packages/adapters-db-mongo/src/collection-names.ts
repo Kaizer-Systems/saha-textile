@@ -379,6 +379,8 @@ export const COLLECTION_NAMES = {
 	InsightNote: 'insightNotes',
 	InsightChart: 'insightCharts',
 	InsightBoard: 'insightBoards',
+	/** Orders whose money or goods changed since Business Insights last summarised them; emptied by its refresh. */
+	InsightOrderChange: 'insightOrderChanges',
 	/** The order globe's postal-places reference: postal codes and cities with their State and position (owner, 2026-12-02). */
 	PostalPlace: 'postalPlaces',
 	// --- Customer lists ------------------------------------------------------
@@ -406,6 +408,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'releaseMigrations',
 	'searchOutbox',
 	'searchChecks',
+	'insightOrderChanges',
 	'releaseMarkers',
 	'storageReservations',
 	'mailboxOutbox',

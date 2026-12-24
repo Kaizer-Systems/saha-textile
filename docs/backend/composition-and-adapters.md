@@ -157,7 +157,7 @@ Every worker start registers the schedules again (idempotently) in the `Asia/Kol
 | `stock-alerts`         | Every 15 minutes | Sends back-in-stock alerts                                                          |
 | `fx-fetch-due`         | Every 15 minutes | Fetches the day's exchange rates when the time set in Admin › Currencies has passed |
 | `zip-sweep`            | Every hour       | Deletes `.zip` downloads past 24 hours, and cancelled or failed ones                |
-| `insights-nightly`     | 02:30 daily      | Re-derives the last 35 days of Insights summaries, catching returns and payments    |
+| `insights-nightly`     | 02:30 daily      | Works out the last 35 days of Insights summaries again and drops deleted orders     |
 | `search-check`         | 03:00 daily      | Compares the database with the search index and queues any difference               |
 | `gc`                   | 03:30 daily      | Media garbage collection                                                            |
 | `trash-purge`          | 03:45 daily      | Deletes what has been in the Media page's Trash for 30 days                         |

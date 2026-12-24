@@ -35,6 +35,7 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../src/models/index';
+import { orderChanged } from '../src/repositories/insight-order-changes';
 import { conditionMatch, MongoInsightsRepository } from '../src/repositories/insights.repository';
 
 import { hasMongoEnv, insertRaw } from './mongo-test-env';
@@ -990,37 +991,32 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(await rowsOf('o5')).toEqual([]);
 			const returns = await rowsOf('o1', 'returns');
 			expect(returns.map((row) => [row.date, row.metrics.returns])).toEqual([['2031-03-08', 5000]]);
-			expect((await repo.refreshState()).watermark).toBe('2031-03-17T10:00:00.000Z');
+			expect((await repo.refreshState()).refreshedAt).not.toBeNull();
 		});
 
-		it('keeps the watermark at the newest change and rewrites only changed orders', async () => {
-			const before = await repo.refreshState();
-			expect(before.watermark).not.toBeNull();
+		it('rewrites only the orders on the list of changed orders, and takes them off it', async () => {
 			expect((await repo.refresh({ mode: 'changed', settings: settings(), now: new Date() })).orders).toBe(0);
-			await OrderModel.collection.updateOne(
-				{ _id: `${P}o5` as never },
-				{ $set: { status: 'placed', updatedAt: new Date('2032-01-01T00:00:00Z') } },
-			);
+			await OrderModel.collection.updateOne({ _id: `${P}o5` as never }, { $set: { status: 'placed' } });
+			await orderChanged(`${P}o5`, null);
 			const changed = await repo.refresh({ mode: 'changed', settings: settings(), now: new Date() });
-			expect(changed.orders).toBeGreaterThanOrEqual(1);
+			expect(changed.orders).toBe(1);
 			expect((await rowsOf('o5')).length).toBe(1);
-			expect((await repo.refreshState()).watermark).toBe('2032-01-01T00:00:00.000Z');
+			expect((await repo.refresh({ mode: 'changed', settings: settings(), now: new Date() })).orders).toBe(0);
 			await OrderModel.collection.updateOne({ _id: `${P}o5` as never }, { $set: { status: 'awaiting_payment' } });
 		});
 
-		it('re-derives recent orders without moving the watermark, and starts over without one', async () => {
+		it('works recent orders out again at night, and a rebuild takes changed settings into every row', async () => {
 			const recent = await repo.refresh({
 				mode: 'recent',
 				settings: settings(),
 				now: at('2031-03-20T00:00:00Z'),
 			});
 			expect(recent.orders).toBeGreaterThan(0);
-			expect((await repo.refreshState()).watermark).toBe('2032-01-01T00:00:00.000Z');
 			expect(await rowsOf('o5')).toEqual([]);
 			await InsightSettingModel.collection.deleteOne({ _id: 'refresh' as never });
 			expect(await repo.refreshState()).toEqual({ watermark: null, refreshedAt: null });
 			const fresh = await repo.refresh({
-				mode: 'changed',
+				mode: 'all',
 				settings: settings({ kindLevel: 1 }),
 				now: new Date(),
 			});
@@ -1029,7 +1025,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			await repo.refresh({ mode: 'all', settings: settings(), now: new Date() });
 		});
 
-		it('catches, nightly, a paid order older than the watermark and drops the rows of a deleted one (ins-d30)', async () => {
+		it('catches, nightly, a paid order nothing listed and drops the rows of a deleted one (ins-d30)', async () => {
 			const late = order('o40', {
 				status: 'delivered',
 				buyer: { kind: 'person', customerId: `${P}c1` },
@@ -1038,7 +1034,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 					delivery: { state: 'West Bengal', city: 'Kolkata', postalCode: '700001', countryCode: 'IN' },
 				},
 				lines: [line({ lineId: 'l1' })],
-				// Saved with times before the watermark (an import, a back-dated order): the change refresh never sees it.
+				// Written by something that lists nothing (an import, a back-dated order): the change refresh never sees it.
 				createdAt: at('2031-03-04T05:00:00Z'),
 				updatedAt: at('2031-01-01T00:00:00Z'),
 			});
@@ -1077,7 +1073,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 
 		it('lets two refreshes run at once: both finish and every order keeps one set of rows (N-14)', async () => {
 			const ours = {
-				grain: { $in: ['sales' as const, 'returns' as const] },
+				grain: { $in: ['sales' as const, 'returns' as const, 'credits' as const] },
 				'dims.orderId': { $regex: `^${P}` },
 			};
 			const before = await AnalyticsDailyAggregateModel.countDocuments(ours).exec();
@@ -1086,8 +1082,8 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 				repo.refresh({ mode: 'recent', settings: settings(), now }),
 				repo.refresh({ mode: 'recent', settings: settings(), now }),
 			]);
-			expect(first.rows).toBeGreaterThan(0);
-			expect(second.rows).toBe(first.rows);
+			// Each order leaves the list once, taken by one run or the other.
+			expect(first.rows + second.rows).toBeGreaterThanOrEqual(before);
 			expect(await AnalyticsDailyAggregateModel.countDocuments(ours).exec()).toBe(before);
 		});
 	});

@@ -12,6 +12,7 @@ import type {
 import type { AggregateDoc } from '../models/purchasing.model';
 import { CreditNoteModel, DebitNoteModel, OrderReturnModel, RefundVoucherModel } from '../models/returns.model';
 import { sessionFrom } from '../transaction-manager';
+import { withOrderListed } from './insight-order-changes';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
@@ -32,9 +33,13 @@ const refundVoucherOf = (doc: AggregateDoc): RefundVoucher => RefundVoucher.pars
 export class MongoOrderReturnRepository implements OrderReturnRepository {
 	async insert(entry: OrderReturn, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = entry;
-		await OrderReturnModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) }).catch((error) =>
-			duplicate(error, 'duplicate_return'),
-		);
+		// Insights' returned pieces are a copy of this return: its order is listed for the refresh in this same write.
+		return withOrderListed(context, async (session) => {
+			await OrderReturnModel.create([{ _id: id, ...rest }], { session }).catch((error) =>
+				duplicate(error, 'duplicate_return'),
+			);
+			return { answer: undefined, orderId: entry.orderId };
+		});
 	}
 
 	async get(id: string, context?: TransactionContext): Promise<OrderReturn | null> {
@@ -56,23 +61,28 @@ export class MongoOrderReturnRepository implements OrderReturnRepository {
 
 	async save(entry: OrderReturn, expectedUpdatedAt: string, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = entry;
-		const result = await OrderReturnModel.replaceOne(
-			{ _id: id, updatedAt: expectedUpdatedAt },
-			{ _id: id, ...rest },
-			{
-				session: sessionFrom(context),
-			},
-		).exec();
-		if (result.matchedCount !== 1) throw new Error('return_changed');
+		return withOrderListed(context, async (session) => {
+			const result = await OrderReturnModel.replaceOne(
+				{ _id: id, updatedAt: expectedUpdatedAt },
+				{ _id: id, ...rest },
+				{ session },
+			).exec();
+			if (result.matchedCount !== 1) throw new Error('return_changed');
+			return { answer: undefined, orderId: entry.orderId };
+		});
 	}
 }
 
 export class MongoCreditNoteRepository implements CreditNoteRepository {
 	async insert(note: CreditNote, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = note;
-		await CreditNoteModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) }).catch((error) =>
-			duplicate(error, 'duplicate_credit_note'),
-		);
+		// Insights' money given back is a copy of this note: its order is listed for the refresh in this same write.
+		return withOrderListed(context, async (session) => {
+			await CreditNoteModel.create([{ _id: id, ...rest }], { session }).catch((error) =>
+				duplicate(error, 'duplicate_credit_note'),
+			);
+			return { answer: undefined, orderId: note.orderId };
+		});
 	}
 
 	async listForGstin(gstin: string, from: string, to: string): Promise<CreditNote[]> {
@@ -133,19 +143,20 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 	async save(note: CreditNote, expectedVersion: number, context?: TransactionContext): Promise<CreditNote> {
 		const next = { ...note, version: expectedVersion + 1 };
 		const { id, ...rest } = next;
-		try {
-			const result = await CreditNoteModel.replaceOne(
-				{ _id: id, version: expectedVersion },
-				{ _id: id, ...rest },
-				{
-					session: sessionFrom(context),
-				},
-			).exec();
-			if (result.matchedCount !== 1) throw new Error('credit_note_changed');
-		} catch (error) {
-			duplicate(error, 'duplicate_credit_note');
-		}
-		return next;
+		// Issued, refunded, cancelled, undone by a debit note or paid for by the courier: each is a save of the note.
+		return withOrderListed(context, async (session) => {
+			try {
+				const result = await CreditNoteModel.replaceOne(
+					{ _id: id, version: expectedVersion },
+					{ _id: id, ...rest },
+					{ session },
+				).exec();
+				if (result.matchedCount !== 1) throw new Error('credit_note_changed');
+			} catch (error) {
+				duplicate(error, 'duplicate_credit_note');
+			}
+			return { answer: next, orderId: note.orderId };
+		});
 	}
 
 	async deleteDraft(id: string): Promise<void> {
@@ -157,9 +168,12 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 export class MongoDebitNoteRepository implements DebitNoteRepository {
 	async insert(note: DebitNote, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = note;
-		await DebitNoteModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) }).catch((error) =>
-			duplicate(error, 'duplicate_debit_note'),
-		);
+		return withOrderListed(context, async (session) => {
+			await DebitNoteModel.create([{ _id: id, ...rest }], { session }).catch((error) =>
+				duplicate(error, 'duplicate_debit_note'),
+			);
+			return { answer: undefined, orderId: note.orderId };
+		});
 	}
 
 	async listForGstin(gstin: string, from: string, to: string): Promise<DebitNote[]> {
@@ -188,9 +202,12 @@ export class MongoDebitNoteRepository implements DebitNoteRepository {
 export class MongoRefundVoucherRepository implements RefundVoucherRepository {
 	async insert(voucher: RefundVoucher, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = voucher;
-		await RefundVoucherModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) }).catch((error) =>
-			duplicate(error, 'duplicate_refund_voucher'),
-		);
+		return withOrderListed(context, async (session) => {
+			await RefundVoucherModel.create([{ _id: id, ...rest }], { session }).catch((error) =>
+				duplicate(error, 'duplicate_refund_voucher'),
+			);
+			return { answer: undefined, orderId: voucher.orderId };
+		});
 	}
 
 	async get(id: string, context?: TransactionContext): Promise<RefundVoucher | null> {
@@ -242,11 +259,14 @@ export class MongoRefundVoucherRepository implements RefundVoucherRepository {
 
 	async save(voucher: RefundVoucher, expectedUpdatedAt: string, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = voucher;
-		const result = await RefundVoucherModel.replaceOne(
-			{ _id: id, updatedAt: expectedUpdatedAt },
-			{ _id: id, ...rest },
-			{ session: sessionFrom(context) },
-		).exec();
-		if (result.matchedCount !== 1) throw new Error('refund_voucher_changed');
+		return withOrderListed(context, async (session) => {
+			const result = await RefundVoucherModel.replaceOne(
+				{ _id: id, updatedAt: expectedUpdatedAt },
+				{ _id: id, ...rest },
+				{ session },
+			).exec();
+			if (result.matchedCount !== 1) throw new Error('refund_voucher_changed');
+			return { answer: undefined, orderId: voucher.orderId };
+		});
 	}
 }

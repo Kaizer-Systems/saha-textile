@@ -70,14 +70,19 @@ import {
 import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
+// Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
+import { canSeeCost } from '../purchasing/purchasing-support';
 
 export interface LocationRow extends Location {
 	/** How many admin users work there (K1). */
 	people: number;
 	/** Brief 26 B7: an active store or cash location with no bank account linked ("Needs a bank account"). */
 	needsBank: boolean;
-	/** K1: the stock held there at cost; null for a location that holds none (an office, or one switched off). */
-	stockValuePaise: number | null;
+	/**
+	 * K1: the stock held there at cost; null for a location that holds none (an office, or one switched off) or that
+	 * the reader can only look at. Left out altogether for a reader without See stock cost, as cost is everywhere.
+	 */
+	stockValuePaise?: number | null;
 	/** K1: the default location for online orders ("BAR · default for online orders"). */
 	isDefault: boolean;
 	/**
@@ -190,6 +195,7 @@ export class LocationsService {
 	/** K3: a location's page: its four figures, the people working there, and its open orders and transfers. */
 	async page(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<LocationPage> {
 		const { location, works } = await this.seen(id, principal);
+		const cost = canSeeCost(principal);
 		const today = istDay(now);
 		const use = this.use;
 		const unplaced = await this.holdsUnplaced(id);
@@ -197,8 +203,8 @@ export class LocationsService {
 			await Promise.all([
 				location.gstRegistrationId ? this.company.getRegistration(location.gstRegistrationId) : null,
 				use?.usage(id, today) ?? null,
-				// No value at a location the reader can only look at, as on the list.
-				works ? (use?.stockValuePaise(id, unplaced) ?? 0) : null,
+				// No value at a location the reader can only look at, as on the list, nor for a reader without cost.
+				works && cost ? (use?.stockValuePaise(id, unplaced) ?? 0) : null,
 				use?.cashToday(id, today) ?? { state: 'none' as const, openedAt: null },
 				use?.openOrders(id, 50) ?? [],
 				use?.transfers(id, 50) ?? [],
@@ -223,7 +229,8 @@ export class LocationsService {
 		return {
 			location,
 			gstin: registration?.gstin ?? null,
-			stockValuePaise,
+			// Cost goes only to someone who holds See stock cost: without it the figure is not in the answer at all.
+			...(cost ? { stockValuePaise } : {}),
 			pieces: usage?.stockUnits ?? 0,
 			openOrders: usage?.openOrders ?? 0,
 			cashToday,
@@ -245,6 +252,7 @@ export class LocationsService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<LocationStockHere> {
 		const { works } = await this.seen(id, principal);
+		const cost = canSeeCost(principal);
 		if (!this.use || !this.items) return { items: [], total: 0 };
 		const matched = query.search ? (await this.items.search(query.search, 200)).map((i) => i.variantId) : null;
 		const { lines, total } = await this.use.stockLines(id, {
@@ -266,7 +274,7 @@ export class LocationsService {
 					held: line.held + line.reserved,
 					free: line.onHand - line.held - line.reserved,
 					// Quantities for everyone who may see the location; cost only where the reader works.
-					valuePaise: works ? line.valuePaise : null,
+					...(cost ? { valuePaise: works ? line.valuePaise : null } : {}),
 				};
 			}),
 			total,
@@ -384,16 +392,20 @@ export class LocationsService {
 		const shown = locations.filter((l) => works(l) || placeIn(reach.see, l.id) || !l.active);
 		// K1 draws each warehouse's stock value; the default location also holds stock not yet placed anywhere. Cost
 		// follows where the person works, so a location they can only look at shows no value.
+		// Only for a reader who holds See stock cost; for anyone else the figure is left out of the row, not zeroed.
+		const cost = canSeeCost(principal);
 		const values = await Promise.all(
 			shown.map((l) =>
-				l.active && l.warehouse && this.use && works(l) ? this.use.stockValuePaise(l.id, l.id === home) : null,
+				cost && l.active && l.warehouse && this.use && works(l)
+					? this.use.stockValuePaise(l.id, l.id === home)
+					: null,
 			),
 		);
 		return shown.map((l, at) => ({
 			...l,
 			people: count(l.id),
 			needsBank: needs.has(l.id),
-			stockValuePaise: values[at] ?? null,
+			...(cost ? { stockValuePaise: values[at] ?? null } : {}),
 			isDefault: l.id === home,
 			lookOnly: l.active && !works(l),
 		}));

@@ -3,7 +3,7 @@ title: Stock transfers
 description: Stock by location and requests from several stores at once, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: cancel in transit return to sender transfer back undo stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts

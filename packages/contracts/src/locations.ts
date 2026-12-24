@@ -218,9 +218,9 @@ export const LocationPage = z.object({
 	gstin: z.string().nullable(),
 	/**
 	 * What the pieces here cost, from the cost layers kept at this location, in paise; null for a reader who can only
-	 * look at this location (cost follows where a person works).
+	 * look at this location (cost follows where a person works). Absent for a reader without See stock cost.
 	 */
-	stockValuePaise: z.number().int().nonnegative().nullable(),
+	stockValuePaise: z.number().int().nonnegative().nullable().optional(),
 	pieces: z.number().nonnegative(),
 	openOrders: z.number().int().nonnegative(),
 	/** Today's cash sheet at its boxes: open (since when), closed, or none (no box, or not opened yet). */
@@ -271,8 +271,11 @@ export const LocationStockHere = z.object({
 			onHand: z.number(),
 			held: z.number(),
 			free: z.number(),
-			/** The item's cost here, in paise; null for a reader who can only look at this location. */
-			valuePaise: z.number().int().nonnegative().nullable(),
+			/**
+			 * The item's cost here, in paise; null for a reader who can only look at this location, absent for one
+			 * without See stock cost.
+			 */
+			valuePaise: z.number().int().nonnegative().nullable().optional(),
 		}),
 	),
 	total: z.number().int().nonnegative(),

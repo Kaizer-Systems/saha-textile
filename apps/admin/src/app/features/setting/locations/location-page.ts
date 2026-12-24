@@ -46,6 +46,8 @@ export class LocationPageView {
 	private readonly queryClient = inject(QueryClient);
 
 	private readonly auth = inject(AuthStore);
+	/** Stock at cost and the Stock tab's Value column are drawn only for someone who holds See stock cost. */
+	readonly seesCost = computed(() => this.auth.permissions().includes('stock.cost'));
 	/**
 	 * The tabs this reader may open: Cash sheets reads the cash sheets (See cash) and Profit and loss reads the
 	 * books (See the books); the others are the page's own read. A tab whose read the server would refuse is not

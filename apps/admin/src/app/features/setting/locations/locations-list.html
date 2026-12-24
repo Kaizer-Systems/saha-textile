@@ -52,7 +52,9 @@
 					<th>{{ 'location_kinds' | transloco }}</th>
 					<th>{{ 'address' | transloco }}</th>
 					<th>GSTIN</th>
+					@if (seesCost()) {
 					<th class="text-end">{{ 'locations_stock_value' | transloco }}</th>
+					}
 					<th>{{ 'users' | transloco }}</th>
 					<th>{{ 'status' | transloco }}</th>
 					<th></th>
@@ -89,7 +91,9 @@
 					</td>
 					<td>{{ place(l) }}</td>
 					<td class="text-nowrap">{{ gstinOf(l.gstRegistrationId) }}</td>
+					@if (seesCost()) {
 					<td class="text-end text-nowrap">{{ money(l.stockValuePaise) }}</td>
+					}
 					<td>{{ l.people }}</td>
 					<td>
 						<div
@@ -132,7 +136,7 @@
 				} @empty {
 				<tr>
 					<td
-						colspan="8"
+						[attr.colspan]="seesCost() ? 8 : 7"
 						class="text-muted py-4 text-center"
 					>
 						<!-- A list that couldn't be read says so, never "No locations yet" (browser check, 2 Dec). -->

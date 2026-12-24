@@ -53,6 +53,8 @@ export class LocationsListPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	readonly canEdit = computed(() => this.auth.permissions().includes('location.edit'));
+	/** Stock at cost is drawn only for someone who holds See stock cost; the server sends it to no one else. */
+	readonly seesCost = computed(() => this.auth.permissions().includes('stock.cost'));
 	readonly query = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.gateway.list()),
@@ -119,21 +121,30 @@ export class LocationsListPage {
 				if (!got.items.length || lines.length >= got.total) break;
 			}
 			const t = (key: string) => this.transloco.translate(key);
+			const cost = this.seesCost();
 			const request = exportRequest(
 				{
 					fileName: `stock-${l.shortCode}`,
-					title: `${t('location_page_stock_value')} · ${l.name}`,
-					header: [t('item'), 'SKU', t('on_hand'), t('held'), t('free_to_sell'), t('value')],
-					// No cost at a location the reader can only look at: the server sends none, and the column stays empty.
+					// The Value column, and "at cost" in the title, only for someone who holds See stock cost. At a location
+					// the reader can only look at the server sends no cost, and the column stays empty.
+					title: `${t(cost ? 'location_page_stock_value' : 'location_tab_stock')} · ${l.name}`,
+					header: [
+						t('item'),
+						'SKU',
+						t('on_hand'),
+						t('held'),
+						t('free_to_sell'),
+						...(cost ? [t('value')] : []),
+					],
 					rows: lines.map((s) => [
 						s.title,
 						s.sku,
 						s.onHand,
 						s.held,
 						s.free,
-						s.valuePaise === null ? null : s.valuePaise / 100,
+						...(cost ? [typeof s.valuePaise === 'number' ? s.valuePaise / 100 : null] : []),
 					]),
-					kinds: { 2: 'number', 3: 'number', 4: 'number', 5: 'money' },
+					kinds: { 2: 'number', 3: 'number', 4: 'number', ...(cost ? { 5: 'money' as const } : {}) },
 				},
 				'pdf',
 			);

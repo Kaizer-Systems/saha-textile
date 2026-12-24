@@ -53,10 +53,12 @@
 			<div class="card">
 				<div class="card-body">
 					<div class="row g-3">
+						@if (seesCost()) {
 						<div class="col-md-3 col-6">
 							<small class="text-muted d-block">{{ 'location_page_stock_value' | transloco }}</small>
 							<b id="location_page_value">{{ money(p.stockValuePaise) }}</b>
 						</div>
+						}
 						<div class="col-md-3 col-6">
 							<small class="text-muted d-block">{{ 'pieces' | transloco }}</small>
 							<b id="location_page_pieces">{{ p.pieces }}</b>
@@ -117,7 +119,9 @@
 									<th class="text-end">{{ 'on_hand' | transloco }}</th>
 									<th class="text-end">{{ 'held' | transloco }}</th>
 									<th class="text-end">{{ 'free_to_sell' | transloco }}</th>
+									@if (seesCost()) {
 									<th class="text-end">{{ 'value' | transloco }}</th>
+									}
 								</tr>
 							</thead>
 							<tbody>
@@ -130,12 +134,14 @@
 									<td class="text-end">{{ item.onHand }}</td>
 									<td class="text-end">{{ item.held }}</td>
 									<td class="text-end">{{ item.free }}</td>
+									@if (seesCost()) {
 									<td class="text-end text-nowrap">{{ money(item.valuePaise) }}</td>
+									}
 								</tr>
 								} @empty {
 								<tr>
 									<td
-										colspan="5"
+										[attr.colspan]="seesCost() ? 5 : 4"
 										class="text-muted"
 									>
 										{{ 'location_page_nothing' | transloco }}

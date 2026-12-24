@@ -169,11 +169,7 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 	});
 
 	it('answers "not found" for someone else’s order', async () => {
-		const svc = new OrdersService(
-			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<
-				typeof OrdersService
-			>),
-		);
+		const svc = new OrdersService({} as never);
 		Object.assign(svc, {
 			orders: { findByOrderNumber: async (number: string) => (number === 'ST-2611-482190' ? order : null) },
 		});
@@ -183,11 +179,7 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 	});
 
 	it('shows each parcel with its own status and how many items have shipped (OD11)', async () => {
-		const svc = new OrdersService(
-			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<
-				typeof OrdersService
-			>),
-		);
+		const svc = new OrdersService({} as never);
 		const parcel = {
 			id: 'shp_1',
 			orderId: order.id,
@@ -294,11 +286,7 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 		...over,
 	});
 	const service = (saved: Order, requests: unknown[] | null) => {
-		const svc = new OrdersService(
-			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<
-				typeof OrdersService
-			>),
-		);
+		const svc = new OrdersService({} as never);
 		const listByOrder = vi.fn(async () => requests);
 		Object.assign(svc, {
 			orders: { findByOrderNumber: async () => saved },
@@ -397,5 +385,149 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 			(await service(due, [request({ status: 'cancelled' })]).svc.shopView('cus_1', 'x')).payRequest,
 		).toBeNull();
 		expect((await service(due, null).svc.shopView('cus_1', 'x')).payRequest).toBeNull();
+	});
+});
+
+describe('pieces that couldn’t be sent, the tax invoices and the round off (Order to Invoice brief, pictures 6, 10, 26)', () => {
+	const AT = '2026-12-22T06:00:00.000Z';
+	const out = (reason: string, quantity = 1) => ({
+		quantity,
+		reason,
+		comment: 'Seen at the check',
+		noteNumber: 'SON-1',
+		at: AT,
+		by: 'adm_1',
+	});
+	/** Three of one saree and one of another at ₹2,000 each, with these pieces left out: ₹8,000 paid. */
+	const with4 = (over: Partial<Order>, first: unknown[] = [], second: unknown[] = []) => ({
+		...Order.parse({
+			...order,
+			lines: [
+				line({
+					lineId: 'a',
+					quantity: 3,
+					unitPriceINR: 2_000,
+					unitPricePaid: 2_000,
+					lineTotalINR: 6_000,
+					lineTotalPaid: 6_000,
+					leftOut: first,
+				}),
+				line({
+					lineId: 'b',
+					quantity: 1,
+					unitPriceINR: 2_000,
+					unitPricePaid: 2_000,
+					lineTotalINR: 2_000,
+					lineTotalPaid: 2_000,
+					leftOut: second,
+				}),
+			],
+			subtotalINR: 8_000,
+			subtotalPaid: 8_000,
+			totalINR: 8_000,
+			totalPaid: 8_000,
+		}),
+		...over,
+	});
+	const balance = (over: Record<string, number>) =>
+		({
+			goodsINR: 8_000,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 8_000,
+			paidINR: 8_000,
+			pendingINR: 0,
+			refundedINR: 0,
+			dueINR: 0,
+			leftOutINR: 0,
+			roundOffINR: 0,
+			...over,
+		}) as unknown as NonNullable<Order['balance']>;
+
+	it('shows a line in two rows, what goes and what couldn’t be sent, with the reason in plain words', () => {
+		const view = shopOrderView(with4({}, [out('stained'), out('wrong_item')], [out('other')]));
+		expect(view.lines[0]?.trail).toEqual([
+			{ part: 'going', quantity: 1, ofOrdered: 3, total: 2_000, reasons: [] },
+			{ part: 'left_out', quantity: 2, ofOrdered: 3, total: 4_000, reasons: ['stained', 'unavailable'] },
+		]);
+		// "Other" is explained only in staff's own comment, so the buyer is told no reason.
+		expect(view.lines[1]?.trail).toEqual([
+			{ part: 'left_out', quantity: 1, ofOrdered: null, total: 2_000, reasons: [] },
+		]);
+	});
+
+	it('says what couldn’t be sent came to and where every rupee of it went', () => {
+		const moneyLeft = {
+			amountINR: 500,
+			since: AT,
+			choice: 'hold',
+			settledAt: null,
+			usedOn: [{ orderId: 'ord_2', orderNumber: 'ST-2612-000009', paymentId: 'pay_9', amountINR: 1_000, at: AT }],
+		} as NonNullable<Order['moneyLeft']>;
+		const gave = (detail: Record<string, unknown>, kind = 'moneyLeft') => ({
+			at: AT,
+			by: null,
+			kind,
+			detail,
+		});
+		const history = [
+			gave({ how: 'wallet', amountINR: 300 }),
+			gave({ how: 'bank_transfer', amountINR: 200 }),
+			gave({ how: 'different_item', amountINR: 1_000 }),
+			gave({ how: 'wallet' }),
+			gave({ how: 'wallet', amountINR: 1 }, 'payment'),
+		] as unknown as Order['history'];
+		const left = with4({ balance: balance({ leftOutINR: 2_000 }), moneyLeft, history }, [out('damaged')]);
+		expect(shopOrderView(left).notSent).toEqual({
+			amount: 2_000,
+			held: 500,
+			replacedBy: ['ST-2612-000009'],
+			usedOn: [{ orderNumber: 'ST-2612-000009', amount: 1_000, at: AT }],
+			givenBack: [
+				{ how: 'wallet', amount: 300, at: AT },
+				{ how: 'refund', amount: 200, at: AT },
+			],
+		});
+		const nothing = { amount: 2_000, held: 0, replacedBy: [], usedOn: [], givenBack: [] };
+		// Settled, or an order nothing was paid on yet: nothing is held.
+		const settled = { ...moneyLeft, settledAt: AT, usedOn: undefined };
+		expect(shopOrderView({ ...left, moneyLeft: settled, history: [] }).notSent).toEqual(nothing);
+		expect(shopOrderView({ ...left, moneyLeft: null, history: [] }).notSent).toEqual(nothing);
+		// A cancelled order gives everything back, so it says nothing of its own here.
+		expect(shopOrderView({ ...left, status: 'cancelled' })).not.toHaveProperty('notSent');
+	});
+
+	it('lists the tax invoices in force, oldest first, with what they come to and how many shops they come from', () => {
+		const invoice = (id: string, createdAt: string, over: Record<string, unknown> = {}) => ({
+			id,
+			number: `KR/26-27/${id}`,
+			status: 'issued',
+			createdAt,
+			locationId: 'loc_1',
+			totalINR: 2_000.1,
+			lines: [
+				{ lineId: 'a', title: 'Saree', quantity: 1 },
+				{ lineId: 'a', title: 'Saree', quantity: 1 },
+			],
+			...over,
+		});
+		const view = shopOrderView(with4({}), [], null, undefined, [
+			invoice('2', '2026-12-23T06:00:00.000Z', { locationId: 'loc_2', totalINR: 4_000.2 }),
+			invoice('1', AT),
+			invoice('3', AT, { status: 'cancelled' }),
+		] as never);
+		expect(view.invoices).toEqual([
+			{ id: '1', number: 'KR/26-27/1', items: ['Saree'], totalINR: 2_000.1 },
+			{ id: '2', number: 'KR/26-27/2', items: ['Saree'], totalINR: 4_000.2 },
+		]);
+		expect(view).toMatchObject({ invoiceShops: 2, invoicedINR: 6_000.3 });
+		expect(shopOrderView(with4({}))).not.toHaveProperty('invoices');
+	});
+
+	it('shows the round off of a rupee order under the whole-rupee rule, and none otherwise', () => {
+		const rounded = with4({ wholeRupees: true, balance: balance({ roundOffINR: -0.4 }) });
+		expect(shopOrderView(rounded).roundOff).toBe(-0.4);
+		expect(shopOrderView({ ...rounded, balance: undefined })).not.toHaveProperty('roundOff');
+		expect(shopOrderView({ ...rounded, currency: 'GBP' })).not.toHaveProperty('roundOff');
 	});
 });

@@ -53,6 +53,7 @@ import {
 	REQUEST_MAKING_ASK_MS,
 	REQUEST_MAKING_GIVE_UP_MS,
 	roundMoney,
+	type ShipmentRepository,
 	type ShopDetailsRepository,
 	smsDestination,
 	type TransactionContext,
@@ -70,6 +71,7 @@ import {
 	ORDER_SETTINGS_REPOSITORY,
 	PAYMENT_REQUEST_PORTS,
 	PAYMENT_REQUEST_REPOSITORY,
+	SHIPMENT_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
@@ -79,6 +81,7 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { noticeItems, noticeMoney, OrderNoticesService } from './order-notices.service';
 import { hashPayToken, payLinkToSend, PayLinks } from './pay-links';
+import { paymentLinkRows } from './payment-link-email';
 
 export { hashPayToken };
 const minor = (amount: number): number => Math.round(amount * 100);
@@ -197,6 +200,9 @@ export class PaymentRequestsService {
 		private readonly routing: Pick<PaymentRoutingService, 'current' | 'feeGstRate'> | null = null,
 		/** Finds the refund vouchers when late money goes back (`LATE_REFUNDS`). */
 		@Optional() @Inject(ModuleRef) private readonly modules: Pick<ModuleRef, 'get'> | null = null,
+		/** A split order's parcels, for the email's Extra delivery row. Always wired: a missing provider stops the start. */
+		@Inject(SHIPMENT_REPOSITORY)
+		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
 	) {}
 
 	/**
@@ -1097,17 +1103,13 @@ export class PaymentRequestsService {
 				total: noticeMoney(request.amount, request.currency),
 				pay_url: link ?? '',
 				valid_until: `${indiaDateTime(request.expiresAt)} India time`,
-				// The email also lists the order (template order_payment_link): its items, subtotal and shipping as the
-				// order holds them, in the order's currency, and how the link's gateway takes the money. The SMS has no
-				// room for them. Copied values, kept as issued on purpose: a sent email keeps the order as it was then.
+				// The email also lists the order (template order_payment_link): its items and money rows as the order
+				// holds them, in the order's currency, and how the link's gateway takes the money. The SMS has no room
+				// for them. Copied values, kept as issued on purpose: a sent email keeps the order as it was then.
 				...(channel === 'email'
 					? {
 							items: noticeItems(order),
-							subtotal: noticeMoney(order.subtotalPaid, order.currency),
-							shipping: noticeMoney(
-								order.shipping?.value ?? 0,
-								order.shipping?.currency ?? order.currency,
-							),
+							...paymentLinkRows(order, request, (await this.shipments?.listByOrder(orderId)) ?? []),
 							pays_by: PAYS_BY[request.gateway],
 						}
 					: {}),

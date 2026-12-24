@@ -1,4 +1,4 @@
-import { Order, OrderSettings, type OrderPayment, type PaymentRequest } from '@saha-textile/contracts';
+import { Order, OrderSettings, type OrderPayment, type PaymentRequest, Shipment } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService, hashPayToken } from '../src/admin-orders/payment-requests.service';
@@ -57,7 +57,10 @@ const order = Order.parse({
 	},
 });
 
-function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor: number }> = []) {
+function harness(
+	gatewayPayments: Array<{ gatewayReference: string; amountMinor: number }> = [],
+	stored: { order?: Order; parcels?: Shipment[] } = {},
+) {
 	const requests: PaymentRequest[] = [];
 	const payments: OrderPayment[] = [];
 	const cancelled: string[] = [];
@@ -88,7 +91,7 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 	const tells: string[] = [];
 	const svc = new PaymentRequestsService(
 		{
-			get: async () => order,
+			get: async () => stored.order ?? order,
 			tell: async () => void tells.push('tell'),
 			told: () => [],
 			settle: async (_o: Order, _r: number, _a: unknown, _at: string, _c: unknown, entry: { kind: string }) => {
@@ -149,6 +152,13 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 				return { status: 'sent', providerMessageId: 'm1', outboxEntryId: 'o1' };
 			},
 		} as never,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		stored.parcels
+			? ({ listByOrder: async (id: string) => (id === 'ord_1' ? stored.parcels : []) } as never)
+			: undefined,
 	);
 	return { svc, requests, payments, cancelled, settled, sent, tells };
 }
@@ -291,7 +301,8 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		expect(out.request.sends).toMatchObject([{ channel: 'sms', by: 'adm_1' }]);
 		expect(settled).toContain('message');
 		// The SMS has no room for the order's lines.
-		expect((sent[0] as unknown as { variables: Record<string, unknown> }).variables).not.toHaveProperty('items');
+		const { variables } = sent[0] as unknown as { variables: Record<string, unknown> };
+		expect(Object.keys(variables)).toEqual(['name', 'order_number', 'total', 'pay_url', 'valid_until']);
 	});
 
 	it('sends the email with everything its template reads: the order’s lines, its totals and how to pay', async () => {
@@ -327,5 +338,51 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 				},
 			},
 		]);
+	});
+
+	it('sends the email’s rows for a part payment on a split order: version 1.0 still reads only what it did', async () => {
+		// ₹30,000 and ₹150 for a second parcel; ₹10,000 paid, ₹15,000 asked of the ₹20,150 still due.
+		const split = Order.parse({
+			...order,
+			balance: { ...order.balance, shippingINR: 150, totalINR: 30_150, paidINR: 10_000, dueINR: 20_150 },
+		});
+		const first = Shipment.parse({
+			id: 'shp_1',
+			orderId: 'ord_1',
+			number: 'ST-2611-482190/P1',
+			lineIds: ['l1'],
+			mode: 'manual',
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			shippedOn: '2026-11-19',
+			status: 'shipped',
+			extraDeliveryINR: 150,
+			createdBy: 'adm_1',
+			createdAt: '2026-11-19T06:00:00.000Z',
+		});
+		const { svc, sent } = harness([], { order: split, parcels: [first] });
+		const request = await svc.create('ord_1', { amountINR: 15_000, currency: 'INR', revision: 0 }, actor, NOW);
+		await svc.sendMessage('ord_1', request.id, 'email', actor, NOW);
+		const { variables } = sent[0] as unknown as { variables: Record<string, unknown> };
+		expect(variables).toEqual({
+			// What version 1.0 of the template reads, as it was sent before.
+			name: 'Ananya',
+			order_number: 'ST-2611-482190',
+			items: expect.any(Array),
+			subtotal: '₹30,000',
+			shipping: '₹0',
+			total: '₹15,000',
+			pays_by: 'card, UPI or net banking',
+			pay_url: request.ourUrl,
+			valid_until: '27 Nov 2026, 11:30 India time',
+			// What version 1.1 adds.
+			discount: '',
+			extra_delivery: '₹150',
+			order_total: '₹30,150',
+			paid: '−₹10,000',
+			left_later: '₹5,150',
+			to_pay: '₹15,000',
+			is_part: true,
+		});
 	});
 });

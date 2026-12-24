@@ -156,7 +156,7 @@ Settings › Notifications edits one message with all its channels in one transa
 ## SMS
 
 - **The call.** `POST https://control.msg91.com/api/v5/flow` with the MSG91 SMS template id, the sender and one recipient with the variables. DLT allows text and numbers only.
-- **The sender** belongs to the MSG91 template: each template version holds its own `sender_id`, `SAHAT` for ours. The call also carries `sender` from `MSG91_SENDER_ID` (blank means `SAHAT`), for every number alike; MSG91's current Send SMS reference (updated 29 Oct 2026) no longer lists that field.
+- **The sender** belongs to the MSG91 template: each template version holds its own `sender_id`, `SAHAT` for ours. The call also carries `sender` from `MSG91_SENDER_ID` (blank means `SAHAT`), for every number alike; MSG91's current Send SMS reference (updated 29 Oct 2026) does not list that field.
 - **Which numbers.** Order, payment-link, gift card and activation SMS go to a mobile in any country (owner, 24 Dec 2026). Core's `smsDestination` takes `+` and 8 to 15 digits, holds an Indian number to +91 and 10 digits starting 6 to 9, and reads a bare Indian mobile as +91.
 - **Numbers abroad** go with the same call and the same template id: MSG91 finds the country from the number, so no route or country is sent. The owner wants `SAHAT` on Indian numbers only and MSG91's default sender elsewhere. MSG91's documents do not say which sender a `SAHAT` template uses abroad; that has been asked, and any change waits for the answer.
 - **The number** is sent as digits only, country code first.

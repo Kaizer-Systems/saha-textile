@@ -152,6 +152,44 @@ export const GstFiledFigures = z.discriminatedUnion('returnType', [
 ]);
 export type GstFiledFigures = z.infer<typeof GstFiledFigures>;
 
+/**
+ * Why a GSTR-3B moved the credit of a supplier's document: a bill claimed from GSTR-2B, a supplier's credit or debit
+ * note, a claimed bill cancelled or entered again with less tax, a bill unpaid past rule 37's limit, or one paid since.
+ */
+export const GstCreditReason = z.enum(['claimed', 'note', 'changed', 'unpaid', 'paid']);
+export type GstCreditReason = z.infer<typeof GstCreditReason>;
+
+/** What a GSTR-3B did to the credit of one supplier's document, in paise: plus is credit taken, minus credit given back. */
+export const GstReturnCredit = z.object({
+	why: GstCreditReason,
+	/** The document as the supplier numbers it; our bill for it when the return was worked out. */
+	supplierGstin: z.string(),
+	supplierName: z.string(),
+	number: z.string(),
+	date: z.string(),
+	billId: Id.nullable(),
+	tax: GstTaxHeads,
+});
+export type GstReturnCredit = z.infer<typeof GstReturnCredit>;
+
+/** A supplier's bill's credit as the approved GSTR-3Bs claimed it: the return, and what still stands of it (none: null, 0). */
+export const GstBillCredit = z.object({ claimedIn: YearMonth.nullable(), taxINR: z.number().nonnegative() });
+export type GstBillCredit = z.infer<typeof GstBillCredit>;
+
+/**
+ * Credit in the books that a GSTR-3B does not claim, listed on the return without stopping it. `late_bill_not_in_2b`: a
+ * bill booked late that no 2B shows yet; `late_bill_not_accepted`: one whose 2B line is not available, differs or was not
+ * accepted; `credit_not_as_filed`: a return filed outside whose credit differs from what the books and the 2B give.
+ */
+export const GstCreditWaiting = z.object({
+	why: z.enum(['late_bill_not_in_2b', 'late_bill_not_accepted', 'credit_not_as_filed']),
+	supplierName: z.string(),
+	number: z.string(),
+	billId: Id.nullable(),
+	tax: GstTaxHeads,
+});
+export type GstCreditWaiting = z.infer<typeof GstCreditWaiting>;
+
 /** The challan a GSTR-3B's cash was paid with. */
 export const GstChallan = z.object({
 	number: z.string(),

@@ -16,6 +16,7 @@ import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateE
 import { firstValueFrom, map } from 'rxjs';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { ShortDatePipe, apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
@@ -31,6 +32,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
+import { claimedCredit } from '@features/purchasing/shared/claimed-credit';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -196,6 +198,7 @@ export class ExpenseBillFormPage {
 	private readonly modals = inject(NgbModal);
 	private readonly queries = inject(QueryClient);
 	private readonly ledgers = inject(LedgerGateway);
+	private readonly gst = inject(GstReturnsGateway);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly today = istDay(new Date());
@@ -646,6 +649,26 @@ export class ExpenseBillFormPage {
 		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
+	/** R5-10: an amount set against the advance by mistake is undone here: the bill owes it again. */
+	async undoSetOff(setOff: { journalVoucherId: string; amountINR: number }): Promise<void> {
+		const bill = this.bill.data();
+		if (!bill) return;
+		let saved: ExpenseBill | null = null;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_eb_set_off_title',
+			body: 'undo_eb_set_off_body',
+			params: { amount: this.inr(setOff.amountINR) },
+			act: async (reason) => {
+				saved = await firstValueFrom(
+					this.gateway.undoSetOff(bill.id, setOff.journalVoucherId, { reason, version: bill.version }),
+				);
+			},
+		});
+		if (!done || !saved) return;
+		await this.settle(saved);
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
 	private async settle(bill: ExpenseBill): Promise<void> {
 		this.queries.setQueryData(EXPENSE_BILL_KEYS.one(bill.id), bill);
 		await this.queries.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.all });
@@ -938,10 +961,15 @@ export class ExpenseBillFormPage {
 	async cancel(): Promise<void> {
 		const bill = this.bill.data();
 		if (!bill) return;
+		const claimed =
+			bill.status === 'posted'
+				? await claimedCredit(this.gst, 'expense-bill', bill.id, this.transloco.getActiveLang())
+				: null;
+		const posted = claimed ? 'eb_cancel_body_claimed' : 'eb_cancel_body_posted';
 		const done = await askReason(this.modals, {
 			title: 'eb_cancel_title',
-			body: bill.status === 'posted' ? 'eb_cancel_body_posted' : 'eb_cancel_body_draft',
-			params: { number: bill.number ?? bill.billNumber },
+			body: bill.status === 'posted' ? posted : 'eb_cancel_body_draft',
+			params: { number: bill.number ?? bill.billNumber, ...claimed },
 			label: 'reason',
 			confirm: 'eb_cancel',
 			confirmClass: 'btn-danger',

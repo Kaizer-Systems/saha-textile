@@ -55,7 +55,7 @@ const bill = (id: string, over: Partial<ExpenseBill> = {}): ExpenseBill =>
 		...over,
 	}) as ExpenseBill;
 
-function mount(bills: ExpenseBill[], permissions = ['accounts.index', 'accounts.edit']) {
+function mount(bills: ExpenseBill[], permissions = ['accounts.index', 'accounts.edit', 'expense_bill.create']) {
 	TestBed.resetTestingModule();
 	const list = vi.fn(() => of(bills));
 	TestBed.configureTestingModule({

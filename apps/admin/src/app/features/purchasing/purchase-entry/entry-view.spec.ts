@@ -8,12 +8,15 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { EntryView } from './entry-view';
+
+import type { GstBillCredit } from '@saha-textile/contracts';
 
 /**
  * A purchase entry's page (p10, p10b, x03), with each payment's own voucher (accounts brief D4, decision D5). The
@@ -50,8 +53,12 @@ function setup(
 		results?: unknown[];
 		voidError?: unknown;
 		permissions?: string[];
+		/** What a GSTR-3B claimed on the entry; an error is a read that failed. */
+		claimed?: GstBillCredit | Error;
 	} = {},
 ) {
+	const claimed = options.claimed ?? { claimedIn: null, taxINR: 0 };
+	const claimedOn = vi.fn(() => (claimed instanceof Error ? throwError(() => claimed) : of(claimed)));
 	const results = [...(options.results ?? [])];
 	const opened: Opened[] = [];
 	const modals = {
@@ -89,6 +96,7 @@ function setup(
 			},
 			{ provide: Router, useValue: router },
 			{ provide: NgbModal, useValue: modals },
+			{ provide: GstReturnsGateway, useValue: { claimedOn } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: PurchasingGateway, useValue: gateway },
 			{ provide: SelfInvoicesGateway, useValue: vouchers },
@@ -216,6 +224,20 @@ describe('a purchase entry’s page', () => {
 		expect(unnumbered.opened[0]?.componentInstance.start).toHaveBeenCalledWith(
 			expect.objectContaining({ params: { number: '' } }),
 		);
+
+		// The September return claimed its input tax: said before the entry is voided. A failed read says nothing.
+		const asked = async (claimed: GstBillCredit | Error) => {
+			const one = setup({ claimed, results: [null] });
+			one.fixture.detectChanges();
+			await vi.waitFor(() => expect(one.page.entry()).toBeTruthy());
+			await one.page.voidEntry();
+			return one.opened[0]?.componentInstance.start.mock.calls[0]?.[0] as { body: string; params: object };
+		};
+		expect(await asked({ claimedIn: '2026-09', taxINR: 1_800 })).toMatchObject({
+			body: 'void_body_claimed',
+			params: { month: 'September 2026', tax: '₹1,800' },
+		});
+		expect((await asked(new Error('down'))).body).toBe('void_body');
 
 		const moved = {
 			error: {

@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
@@ -177,6 +178,7 @@ function mount(
 					),
 				},
 			},
+			{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,

@@ -10,6 +10,7 @@ import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -25,7 +26,7 @@ import {
 } from './bill-form';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
-import type { ExpenseBill, TaxRuleEntry } from '@saha-textile/contracts';
+import type { ExpenseBill, GstBillCredit, TaxRuleEntry } from '@saha-textile/contracts';
 
 /** RS-HSN-RATES as the API answers it (owner lock 12 Dec 2026): SAC 997158, a payment gateway's fee, at 18%. */
 const SAC_RATES = [
@@ -120,7 +121,13 @@ interface Mounted {
 }
 
 function mount(
-	options: { id?: string; bill?: ExpenseBill | null; permissions?: string[]; gateway?: Record<string, unknown> } = {},
+	options: {
+		id?: string;
+		bill?: ExpenseBill | null;
+		permissions?: string[];
+		gateway?: Record<string, unknown>;
+		claimed?: GstBillCredit;
+	} = {},
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -160,6 +167,7 @@ function mount(
 		cancel: vi.fn((id: string) => keep(saved({ ...current, id, status: 'cancelled', version: 10 }))),
 		...options.gateway,
 	} as Record<string, ReturnType<typeof vi.fn>>;
+	const claimedOn = vi.fn(() => of(options.claimed ?? { claimedIn: null, taxINR: 0 }));
 	const asked: ReasonAsk[] = [];
 	const answer = { value: undefined as unknown };
 	TestBed.configureTestingModule({
@@ -187,6 +195,7 @@ function mount(
 			},
 			{ provide: ExpenseBillsGateway, useValue: gateway },
 			{ provide: PurchasingGateway, useValue: { suppliers: vi.fn(() => of({ items: SUPPLIERS, total: 4 })) } },
+			{ provide: GstReturnsGateway, useValue: { claimedOn } },
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
@@ -622,6 +631,20 @@ describe('a saved expense bill (EB1)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('eb_cancelled');
 		expect(page.bill.data()?.status).toBe('cancelled');
 		expect(el(fixture, '#eb_cancel')).toBeNull();
+	});
+
+	it('says before cancelling that the next return gives back what a GSTR-3B claimed on the bill', async () => {
+		const { page, asked, answer } = await opened({
+			id: 'eb_1',
+			bill: saved({ number: 'EB/26-27/000007', status: 'posted' }),
+			claimed: { claimedIn: '2026-09', taxINR: 1_800 },
+		});
+		answer.value = null;
+		await page.cancel();
+		expect(asked[0]).toMatchObject({
+			body: 'eb_cancel_body_claimed',
+			params: { number: 'EB/26-27/000007', month: 'September 2026', tax: '₹1,800' },
+		});
 	});
 
 	it('cancels a draft under its bill number, and hands a refusal to the pop-up in words', async () => {

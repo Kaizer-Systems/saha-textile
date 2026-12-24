@@ -9,6 +9,7 @@ import { Select2 } from 'ng-select2-component';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TdsGateway } from '@core/accounts/tds.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
@@ -125,6 +126,7 @@ async function payBill(current: ExpenseBill = bill()) {
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
 			{ provide: PurchasingGateway, useValue: { suppliers: vi.fn(() => of({ items: [], total: 0 })) } },
 			{ provide: TdsGateway, useValue: tds },
+			{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{
 				provide: AuthStore,

@@ -9,6 +9,7 @@ import { Select2 } from 'ng-select2-component';
 import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -116,6 +117,7 @@ function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown }
 			},
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of({ groups: [], ledgers: [] })) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
+			{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
 		],

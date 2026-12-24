@@ -8,6 +8,7 @@ import type {
 	GstAnnual,
 	GstAnnualNoteWrite,
 	GstAnnualQuery,
+	GstBillCredit,
 	GstCalendar,
 	GstCalendarQuery,
 	GstReturnChanges,
@@ -81,6 +82,14 @@ export class GstReturnsGateway {
 	/** Audit C-16: the grounds credit can be taken back on, each with its row of table 4(B), as the rules have them. */
 	grounds(month: string): Observable<GstReversalGrounds> {
 		return this.http.get<GstReversalGrounds>(this.api('/reversal-grounds'), { params: { month } });
+	}
+
+	/** The input tax a filed or approved GSTR-3B claimed on a bill, asked before the bill is cancelled. */
+	claimedOn(kind: 'purchase-entry' | 'expense-bill', id: string): Observable<GstBillCredit> {
+		return this.http.get<GstBillCredit>(
+			`${runtimeConfig.apiUrl}/admin/accounts/gst/bill-credit/${kind}/${encodeURIComponent(id)}`,
+			QUIET,
+		);
 	}
 
 	private readonly openingApi = `${runtimeConfig.apiUrl}/admin/accounts/gst/opening`;

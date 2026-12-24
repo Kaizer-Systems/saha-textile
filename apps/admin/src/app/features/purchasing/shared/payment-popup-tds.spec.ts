@@ -9,6 +9,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
@@ -171,6 +172,7 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 					provide: NgbModal,
 					useValue: { open: vi.fn(() => ({ componentInstance: { start }, result: Promise.resolve(null) })) },
 				},
+				{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 				{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 				{
 					provide: PurchasingGateway,

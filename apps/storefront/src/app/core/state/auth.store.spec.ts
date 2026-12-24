@@ -129,7 +129,7 @@ describe('AuthStore requests', () => {
 	it('reports a generic failure for a code or reset request', async () => {
 		const { store, gateway } = setup();
 		gateway.requestLoginOtp.mockReturnValue(failure as never);
-		await expect(store.requestLoginOtp('a@b.co', 'register')).resolves.toBe(false);
+		await expect(store.requestLoginOtp('a@b.co')).resolves.toBe(false);
 		expect(store.error()).toBe('something_went_wrong_please_try_again');
 		store.clearError();
 		expect(store.error()).toBeNull();

@@ -197,7 +197,7 @@ describe('contact change routes', () => {
 			cancel: vi.fn(async () => {}),
 		};
 		const sessions = { revokeOtherSessions: vi.fn(async () => 1) };
-		const auth = { consumeRateLimit: vi.fn(async () => ({ allowed: true }) as unknown) };
+		const auth = { checkRateLimit: vi.fn(async () => ({ allowed: true }) as unknown) };
 		return {
 			contact,
 			sessions,
@@ -211,36 +211,39 @@ describe('contact change routes', () => {
 	it('needs a session', async () => {
 		const { controller } = build();
 		await expect(controller.pending(undefined)).rejects.toBeInstanceOf(UnauthorizedException);
-		await expect(controller.confirm({ code: '1' } as never, undefined)).rejects.toBeInstanceOf(
+		await expect(controller.confirm({ code: '1' } as never, undefined, request(), reply())).rejects.toBeInstanceOf(
 			UnauthorizedException,
 		);
 		await expect(controller.cancel(undefined)).rejects.toBeInstanceOf(UnauthorizedException);
 	});
 
-	it('starts each kind of change within budget', async () => {
-		const { controller, contact, auth } = build();
+	it('starts each kind of change, naming the caller’s network for the limits', async () => {
+		const { controller, contact } = build();
 		expect(await controller.pending(shopper)).toEqual({ pending: 'pending' });
-		await controller.startEmail(
-			{ newEmail: 'a@example.test', password: 'p' } as never,
-			shopper,
-			request(),
-			reply(),
-		);
+		await controller.startEmail({ newEmail: 'a@example.test', password: 'p' } as never, shopper, request());
 		expect(contact.start).toHaveBeenLastCalledWith(
-			expect.objectContaining({ field: 'email', rawValue: 'a@example.test' }),
+			expect.objectContaining({ field: 'email', rawValue: 'a@example.test', ip: '1.2.3.4' }),
 		);
-		await controller.startPhone({ newPhone: '+91', otpCode: '1' } as never, shopper, request(), reply());
+		await controller.startPhone({ newPhone: '+91', otpCode: '1' } as never, shopper, request());
 		expect(contact.start).toHaveBeenLastCalledWith(
 			expect.objectContaining({ field: 'phone', proof: { password: undefined, otpCode: '1' } }),
 		);
-		expect(await controller.resend(shopper, request(), reply())).toBe('resent');
-		auth.consumeRateLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 3 });
-		await expect(controller.resend(shopper, request(), reply())).rejects.toBeInstanceOf(HttpException);
+		expect(await controller.resend(shopper, request())).toBe('resent');
+		expect(contact.resend).toHaveBeenLastCalledWith('cus_1', '1.2.3.4');
+	});
+
+	it('looks at the caller’s own limit before a code is tried', async () => {
+		const { controller, contact, auth } = build();
+		auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'ip', retryAfterSeconds: 3 });
+		await expect(controller.confirm({ code: '1' } as never, shopper, request(), reply())).rejects.toBeInstanceOf(
+			HttpException,
+		);
+		expect(contact.confirm).not.toHaveBeenCalled();
 	});
 
 	it('signs other devices out after a confirmed change, and cancels', async () => {
 		const { controller, sessions, contact } = build();
-		expect(await controller.confirm({ code: '1' } as never, shopper)).toBe('customer');
+		expect(await controller.confirm({ code: '1' } as never, shopper, request(), reply())).toBe('customer');
 		expect(sessions.revokeOtherSessions).toHaveBeenCalledTimes(1);
 		await controller.cancel(shopper);
 		expect(contact.cancel).toHaveBeenCalledWith('cus_1');

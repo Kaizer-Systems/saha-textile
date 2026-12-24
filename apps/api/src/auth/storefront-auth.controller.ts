@@ -286,9 +286,13 @@ export class StorefrontAuthController {
 		 * would have left the unverified door open next to the locked one, and an attacker uses
 		 * whichever door opens.
 		 *
-		 * Nothing here is rate-limited on the address, because nothing here reveals anything about
-		 * one: starting a signup is not an oracle. The cost controls live on the SEND.
+		 * Limited per caller only, so nobody fills the collection. Not on the address, because nothing
+		 * here reveals anything about one, and a limit on it would let a stranger use up somebody
+		 * else's. The cost controls live on the SEND.
 		 */
+		const limit = await this.auth.consumeRateLimit('storefront_register', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
+
 		const sessionKey = this.signupKey(request) ?? this.signup.newSessionKey();
 		const record = await this.signup.start({
 			sessionKey,
@@ -329,7 +333,7 @@ export class StorefrontAuthController {
 	): Promise<PendingSignupState> {
 		try {
 			const record = await this.signup.require(this.signupKey(request));
-			return this.signup.toState(await this.signup.requestOtp(record, body.field));
+			return this.signup.toState(await this.signup.requestOtp(record, body.field, request.ip));
 		} catch (error) {
 			return this.refuse(error);
 		}
@@ -344,10 +348,14 @@ export class StorefrontAuthController {
 	async verifySignupOtp(
 		@Body(new ZodValidationPipe(SignupOtpVerifyRequest)) body: SignupOtpVerifyRequest,
 		@Req() request: FastifyRequest,
+		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<SignupOtpVerifyResponse> {
+		// The same two limits as every other code: the caller's here, the address's in `tryOtp`.
+		const limit = await this.auth.checkRateLimit('otp_verify', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
 		try {
 			const record = await this.signup.require(this.signupKey(request));
-			const result = await this.signup.verifyOtp(record, body.field, body.code);
+			const result = await this.signup.verifyOtp(record, body.field, body.code, request.ip);
 			return {
 				state: this.signup.toState(result.record),
 				// Safe to answer now, and ONLY now: the caller just proved they control this address.
@@ -792,15 +800,24 @@ export class StorefrontAuthController {
 		const destination = body.channel === 'email' ? customer.email : customer.phone;
 		if (!destination) throw domainRefusal('step_up_required', 'That channel is unavailable');
 
-		const limit = await this.auth.consumeRateLimit('otp_request', { identifier: destination, ip: request.ip });
-		if (!limit.allowed) throw tooManyRequests(limit, reply);
+		const { decision, giveBack } = await this.auth.reserveCodeSend({
+			destination,
+			ip: request.ip,
+			accountId: principal.userId,
+		});
+		if (!decision.allowed) throw tooManyRequests(decision, reply);
 
-		await this.auth.issueOtp({
+		const sent = await this.auth.issueOtp({
 			identifier: destination,
 			purpose: 'step_up',
 			channel: body.channel,
 			userId: principal.userId,
 		});
+		// The person's own address, so saying that nothing could be sent tells nobody anything.
+		if (!sent) {
+			await giveBack();
+			throw domainRefusal('otp_not_sent', 'The code could not be sent');
+		}
 		return ACCEPTED;
 	}
 
@@ -971,10 +988,10 @@ export class StorefrontAuthController {
 		// Refusal answers exactly like a real send. A 429 here would tell a caller which
 		// addresses have been asked for recently, which is the enumeration this endpoint
 		// exists to avoid.
-		const limit = await this.auth.consumeRateLimit('otp_request', { identifier, ip: request.ip });
+		const { decision } = await this.auth.reserveCodeSend({ destination: identifier, ip: request.ip });
 		// The account is looked up, and the code made and sent, after this request is answered: the request does the
 		// same work for an address with an account and one without, so its timing says nothing either.
-		if (limit.allowed) this.auth.queueSignInCode(identifier, body.purpose);
+		if (decision.allowed) this.auth.queueSignInCode(identifier);
 		return ACCEPTED;
 	}
 
@@ -991,16 +1008,8 @@ export class StorefrontAuthController {
 		const limit = await this.auth.checkRateLimit('otp_verify', { ip: request.ip });
 		if (!limit.allowed) throw tooManyRequests(limit, reply);
 
-		// The try is reserved against the address or number before the code is looked at, in one atomic step: tries
-		// sent together get the limit between them across every code sent to it, on any number of API copies. A right
-		// code gives the budget back below; a spent one answers as a wrong code does and the code is not tried.
-		const reserved = await this.auth.reserveRateLimitAttempt('otp_verify', identifier);
-		const result = reserved ? await this.auth.verifyOtp({ identifier, purpose: 'login', code: body.code }) : null;
-		if (!result?.userId) {
-			await this.auth.recordRateLimitFailure('otp_verify', { ip: request.ip });
-			throw new UnauthorizedException('Invalid or expired code');
-		}
-		await this.auth.clearRateLimitIdentifier('otp_verify', identifier);
+		const result = await this.auth.tryOtp({ identifier, purpose: 'login', code: body.code, ip: request.ip });
+		if (!result) throw new UnauthorizedException('Invalid or expired code');
 
 		// The code proved the address or number, so it opens the account that holds it now, and only when that is the
 		// account the code was sent for: an address that moved to another account opens neither.
@@ -1341,8 +1350,12 @@ export class StorefrontAuthController {
 		const user = await this.auth.customerAuthRepository.findAuthStateById(principal.userId);
 		// Already-verified and rate-limited callers get the same answer as a real send.
 		if (user?.email && !user.emailVerified) {
-			const limit = await this.auth.consumeRateLimit('otp_request', { identifier: user.email, ip: request.ip });
-			if (limit.allowed) {
+			const { decision } = await this.auth.reserveCodeSend({
+				destination: user.email,
+				ip: request.ip,
+				accountId: user.id,
+			});
+			if (decision.allowed) {
 				await this.auth.issueEmailVerification(user.id, user.email);
 			}
 		}

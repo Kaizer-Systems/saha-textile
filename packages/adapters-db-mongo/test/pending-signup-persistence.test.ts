@@ -109,12 +109,40 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 	it('counts sends per field and slides the expiry', async () => {
 		const created = await repository.start(pending());
 
-		await repository.recordSend(created.id, 'email', new Date().toISOString(), minutes(20));
-		const after = await repository.recordSend(created.id, 'email', new Date().toISOString(), minutes(25));
+		const value = created.email.value!;
+		const claim = (sendsBefore: number, expiresAt: string) =>
+			repository.claimSend(created.id, 'email', {
+				value,
+				sendsBefore,
+				sentAt: new Date().toISOString(),
+				expiresAt,
+			});
+
+		await claim(0, minutes(20));
+		// The same press again finds the send already counted.
+		expect(await claim(0, minutes(20))).toBeNull();
+		const after = await claim(1, minutes(25));
 
 		expect(after?.email.sends).toBe(2);
 		expect(after?.phone.sends).toBe(0);
 		expect(new Date(after!.expiresAt).getTime()).toBeGreaterThan(new Date(created.expiresAt).getTime());
+	});
+
+	it('gives a send back when nothing was sent, and only that one', async () => {
+		const created = await repository.start(pending());
+		const value = created.email.value!;
+		const sentAt = new Date().toISOString();
+		await repository.claimSend(created.id, 'email', { value, sendsBefore: 0, sentAt, expiresAt: minutes(20) });
+
+		// A later send of the same sign-up is not the one being given back.
+		await repository.returnSend(created.id, 'email', { value, sendsBefore: 1, lastSentBefore: sentAt });
+		expect((await repository.findBySessionKey(created.sessionKey))?.email.sends).toBe(1);
+
+		await repository.returnSend(created.id, 'email', { value, sendsBefore: 0, lastSentBefore: null });
+		expect((await repository.findBySessionKey(created.sessionKey))?.email).toMatchObject({
+			sends: 0,
+			lastSentAt: null,
+		});
 	});
 
 	it('keeps a provider identity server-side, and drops it when the browser starts over', async () => {

@@ -202,10 +202,11 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 				...overrides,
 			}) as never;
 
-		it('replaces an active challenge and finds it', async () => {
+		it('replaces an active challenge in place and finds it', async () => {
 			await repo.upsertActive(challenge('o1'));
-			await repo.upsertActive(challenge('o2', { identifier: `${P}o1_i`, lastSentAt: at }));
-			expect(await repo.findActive(`${P}o1_i`, 'login')).toMatchObject({ id: `${P}o2`, lastSentAt: at });
+			const stored = await repo.upsertActive(challenge('o2', { identifier: `${P}o1_i`, lastSentAt: at }));
+			expect(stored).toMatchObject({ id: `${P}o1`, lastSentAt: at });
+			expect(await repo.findActive(`${P}o1_i`, 'login')).toMatchObject({ id: `${P}o1`, lastSentAt: at });
 			expect(await repo.findActive(`${P}none`, 'login')).toBeNull();
 		});
 
@@ -257,14 +258,14 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 		});
 
 		it('counts attempts, and answers 0 for a stranger', async () => {
-			expect(await repo.incrementAttempts(`${P}o2`)).toBe(1);
+			expect(await repo.incrementAttempts(`${P}o1`)).toBe(1);
 			expect(await repo.incrementAttempts(`${P}none`)).toBe(0);
 		});
 
 		it('consumes once', async () => {
-			expect(await repo.consume(`${P}o2`, 'another code', at)).toBe(false);
-			expect(await repo.consume(`${P}o2`, 'h', at)).toBe(true);
-			expect(await repo.consume(`${P}o2`, 'h', at)).toBe(false);
+			expect(await repo.consume(`${P}o1`, 'another code', at)).toBe(false);
+			expect(await repo.consume(`${P}o1`, 'h', at)).toBe(true);
+			expect(await repo.consume(`${P}o1`, 'h', at)).toBe(false);
 		});
 
 		it('revokes what is open for a person', async () => {

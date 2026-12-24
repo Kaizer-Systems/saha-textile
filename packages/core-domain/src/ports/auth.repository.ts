@@ -104,7 +104,11 @@ export interface AuthSessionRepository {
  */
 export interface OtpChallengeRepository {
 	findActive(identifierHash: string, purpose: OtpPurpose): Promise<OtpChallenge | null>;
-	/** Replaces any existing active challenge for the same (identifier × purpose). */
+	/**
+	 * Replaces any existing active challenge for the same (identifier × purpose), in ONE write: two
+	 * requests at the same moment leave one active challenge, the later one's, and neither fails.
+	 * Answers the challenge as stored; a replaced one keeps its id and gets everything else anew.
+	 */
 	upsertActive(challenge: OtpChallenge): Promise<OtpChallenge>;
 	/** Atomically increments attempts and returns the new count (for lockout decisions). */
 	incrementAttempts(challengeId: string): Promise<number>;

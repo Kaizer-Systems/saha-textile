@@ -395,11 +395,13 @@ describe('ContactChangeService edges', () => {
 	const build = (held: unknown = record()) => {
 		const pending = {
 			findByCustomerId: vi.fn(async () => held),
-			recordSend: vi.fn(async () => null as unknown),
+			claimSend: vi.fn(async () => null as unknown),
 			consume: vi.fn(async () => null as unknown),
 			deleteByCustomerId: vi.fn(async () => true),
 		};
 		const notifications = { send: vi.fn(async () => ({})) };
+		const issueOtp = vi.fn(async () => true);
+		const giveBack = vi.fn(async () => {});
 		const service = new ContactChangeService(
 			pending as never,
 			{ findByEmail: async () => null, findByPhone: async () => null } as never,
@@ -410,12 +412,13 @@ describe('ContactChangeService edges', () => {
 			{
 				normalizeEmail: (value: string) => value,
 				publicCustomer: async () => ({ id: 'c1', email: 'old@example.test', phone: null }),
-				issueOtp: async () => undefined,
-				verifyOtp: async () => ({ userId: 'c1' }),
+				reserveCodeSend: async () => ({ decision: { allowed: true }, giveBack }),
+				issueOtp,
+				tryOtp: async () => ({ userId: 'c1' }),
 				assertStepUp: async () => undefined,
 			} as never,
 		);
-		return { service, pending, notifications };
+		return { service, pending, notifications, issueOtp, giveBack };
 	};
 	const notify = (service: ContactChangeService) =>
 		(service as unknown as { notifyPrevious: (...args: unknown[]) => Promise<void> }).notifyPrevious.bind(service);
@@ -443,16 +446,18 @@ describe('ContactChangeService edges', () => {
 		expect(pending.deleteByCustomerId).toHaveBeenCalledWith('c1');
 	});
 
-	it('keeps its record when the resend is not stored', async () => {
-		const { service } = build();
-		const internals = service as unknown as { send: (held: unknown) => Promise<unknown> };
-		const held = record({ lastSentAt: null, sends: 0 });
-		await expect(internals.send(held)).resolves.toBe(held);
+	it('sends nothing when another press claimed the send, and gives its limits back', async () => {
+		const { service, issueOtp, giveBack } = build(record({ lastSentAt: null, sends: 0 }));
+		await expect(service.resend('c1', '203.0.113.9')).rejects.toMatchObject({
+			response: { issues: [{ code: 'otp_just_sent' }] },
+		});
+		expect(issueOtp).not.toHaveBeenCalled();
+		expect(giveBack).toHaveBeenCalledTimes(1);
 	});
 
 	it('refuses when somebody else finished the change first', async () => {
 		const { service } = build();
-		await expect(service.confirm('c1', '123456')).rejects.toMatchObject({
+		await expect(service.confirm('c1', '123456', '203.0.113.9')).rejects.toMatchObject({
 			response: { issues: [{ code: 'contact_change_expired' }] },
 		});
 	});

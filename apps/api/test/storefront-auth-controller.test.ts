@@ -30,6 +30,7 @@ const harness = () => {
 		setPasswordHash: vi.fn(async () => {}),
 		recordSuccessfulLogin: vi.fn(async () => {}),
 	};
+	const giveBack = vi.fn(async () => {});
 	const auth = {
 		normalizeEmail: (value: string) => value.toLowerCase(),
 		customerAuthRepository: repo,
@@ -50,10 +51,11 @@ const harness = () => {
 		recordRateLimitFailure: vi.fn(async () => {}),
 		clearRateLimitIdentifier: vi.fn(async () => {}),
 		reserveRateLimitAttempt: vi.fn(async () => true),
+		reserveCodeSend: vi.fn(async () => ({ decision: { allowed: true } as unknown, giveBack })),
 		queueSignInCode: vi.fn(),
 		queuePasswordReset: vi.fn(),
-		issueOtp: vi.fn(async () => {}),
-		verifyOtp: vi.fn(async () => ({ userId: 'cus_1' }) as unknown),
+		issueOtp: vi.fn(async () => true),
+		tryOtp: vi.fn(async () => ({ userId: 'cus_1' }) as unknown),
 		assertStepUp: vi.fn(async () => {}),
 		findCustomerByIdentifier: vi.fn(async () => activeUser as unknown),
 		verifyPassword: vi.fn(async () => true),
@@ -127,7 +129,7 @@ const harness = () => {
 		config as never,
 		LanguageStore.fixed(['en', 'bn']),
 	);
-	return { controller, auth, repo, sessions, carts, signup, oauth, transactions, record };
+	return { controller, auth, giveBack, repo, sessions, carts, signup, oauth, transactions, record };
 };
 
 const names = cookieNames({ cookies: {}, nodeEnv: 'test', cookieDomain: undefined, sessions: {} } as never);
@@ -176,15 +178,34 @@ describe('signup steps', () => {
 	it('sets a field, sends a code, and verifies it', async () => {
 		expect(await h.controller.updateSignupField({ field: 'email', value: 'x' } as never, request())).toBe('state');
 		expect(await h.controller.requestSignupOtp({ field: 'email' } as never, request())).toBe('state');
-		expect(await h.controller.verifySignupOtp({ field: 'email', code: '1' } as never, request())).toEqual({
+		expect(
+			await h.controller.verifySignupOtp({ field: 'email', code: '1' } as never, request(), reply() as never),
+		).toEqual({
 			state: 'state',
 			existingAccount: false,
 			accountUsable: true,
 		});
 		h.signup.verifyOtp.mockResolvedValue({ record: h.record, existingCustomerId: 'cus_9', accountUsable: false });
 		expect(
-			(await h.controller.verifySignupOtp({ field: 'email', code: '1' } as never, request())).existingAccount,
+			(await h.controller.verifySignupOtp({ field: 'email', code: '1' } as never, request(), reply() as never))
+				.existingAccount,
 		).toBe(true);
+	});
+
+	it('states a network limit before a sign-up is started, or a code is looked at', async () => {
+		const refused = { allowed: false, scope: 'ip', retryAfterSeconds: 5 };
+		h.auth.consumeRateLimit.mockResolvedValue(refused);
+		h.auth.checkRateLimit.mockResolvedValue(refused);
+		const body = { email: 'a@example.test', marketingOptIn: false } as never;
+		await expect(h.controller.startSignup(body, request(), reply() as never)).rejects.toMatchObject({
+			status: 429,
+		});
+		await expect(
+			h.controller.verifySignupOtp({ field: 'email', code: '1' } as never, request(), reply() as never),
+		).rejects.toMatchObject({ status: 429 });
+		expect(h.auth.consumeRateLimit).toHaveBeenCalledWith('storefront_register', { ip: expect.any(String) });
+		expect(h.signup.start).not.toHaveBeenCalled();
+		expect(h.signup.verifyOtp).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -195,7 +216,8 @@ describe('signup steps', () => {
 		['otp request', (c: StorefrontAuthController) => c.requestSignupOtp({ field: 'email' } as never, request())],
 		[
 			'otp verify',
-			(c: StorefrontAuthController) => c.verifySignupOtp({ field: 'email', code: '1' } as never, request()),
+			(c: StorefrontAuthController) =>
+				c.verifySignupOtp({ field: 'email', code: '1' } as never, request(), reply() as never),
 		],
 	])('turns a signup error into a coded refusal on %s', async (_label, call) => {
 		h.signup.require.mockRejectedValue(new SignupError('signup_expired' as never));
@@ -541,11 +563,25 @@ describe('sign-in methods', () => {
 			),
 		).toContain('step_up_required');
 		h.auth.publicCustomer.mockResolvedValue({ email: 'a@example.test', phone: null });
-		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 5 });
+		h.auth.reserveCodeSend.mockResolvedValueOnce({
+			decision: { allowed: false, retryAfterSeconds: 5 },
+			giveBack: h.giveBack,
+		});
 		const response = reply();
 		await expect(
 			h.controller.requestStepUp({ channel: 'email' } as never, principal, response as never, request()),
 		).rejects.toBeInstanceOf(HttpException);
+		expect(h.auth.issueOtp).not.toHaveBeenCalled();
+	});
+
+	it('says when a step-up code could not be sent, and gives its budget back', async () => {
+		h.auth.issueOtp.mockResolvedValue(false);
+		expect(
+			await code(
+				h.controller.requestStepUp({ channel: 'email' } as never, principal, reply() as never, request()),
+			),
+		).toContain('otp_not_sent');
+		expect(h.giveBack).toHaveBeenCalledTimes(1);
 	});
 
 	it('connects after step-up, with or without a nonce', async () => {
@@ -634,20 +670,19 @@ describe('password login', () => {
 
 describe('code login', () => {
 	it('answers alike whatever happens', async () => {
-		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false });
+		h.auth.reserveCodeSend.mockResolvedValueOnce({ decision: { allowed: false }, giveBack: h.giveBack });
 		const refused = await h.controller.requestOtp({ identifier: 'a@example.test', purpose: 'login' }, request());
 		expect(h.auth.queueSignInCode).not.toHaveBeenCalled();
-		h.auth.consumeRateLimit.mockResolvedValue({ allowed: true });
 		const accepted = await h.controller.requestOtp({ identifier: 'a@example.test', purpose: 'login' }, request());
 		expect(refused).toEqual(accepted);
 		// Whether an account answers to the address is looked up after the request has been answered.
-		expect(h.auth.queueSignInCode).toHaveBeenCalledExactlyOnceWith('a@example.test', 'login');
+		expect(h.auth.queueSignInCode).toHaveBeenCalledExactlyOnceWith('a@example.test');
 		expect(h.auth.findCustomerByIdentifier).not.toHaveBeenCalled();
 	});
 
 	const verify = { identifier: 'a@example.test', code: '1' } as never;
 
-	it('states a network limit, and hides an account limit', async () => {
+	it('states a network limit before the code is looked at', async () => {
 		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'ip', retryAfterSeconds: 5 });
 		expect(
 			(
@@ -656,24 +691,17 @@ describe('code login', () => {
 					.catch((caught: unknown) => caught)) as HttpException
 			).getStatus(),
 		).toBe(429);
-		h.auth.checkRateLimit.mockResolvedValue({ allowed: true });
-		h.auth.reserveRateLimitAttempt.mockResolvedValue(false);
-		await expect(h.controller.verifyOtp(verify, request(), reply() as never)).rejects.toBeInstanceOf(
-			UnauthorizedException,
-		);
-		expect(h.auth.verifyOtp).not.toHaveBeenCalled();
+		expect(h.auth.tryOtp).not.toHaveBeenCalled();
 	});
 
-	it('counts a bad code', async () => {
-		h.auth.verifyOtp.mockResolvedValue(null);
-		await expect(h.controller.verifyOtp(verify, request(), reply() as never)).rejects.toBeInstanceOf(
-			UnauthorizedException,
-		);
-		h.auth.verifyOtp.mockResolvedValue({ userId: null });
-		await expect(h.controller.verifyOtp(verify, request(), reply() as never)).rejects.toBeInstanceOf(
-			UnauthorizedException,
-		);
-		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledTimes(2);
+	it('refuses a wrong code, and one that was sent for no account, alike', async () => {
+		for (const answer of [null, { userId: null }]) {
+			h.auth.tryOtp.mockResolvedValue(answer);
+			await expect(h.controller.verifyOtp(verify, request(), reply() as never)).rejects.toBeInstanceOf(
+				UnauthorizedException,
+			);
+		}
+		expect(h.sessions.establish).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -815,7 +843,7 @@ describe('who is signed in', () => {
 	it('resends a verification only when it is needed and within budget', async () => {
 		await h.controller.resendVerification(principal, request());
 		expect(h.auth.issueEmailVerification).toHaveBeenCalledTimes(1);
-		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false });
+		h.auth.reserveCodeSend.mockResolvedValueOnce({ decision: { allowed: false }, giveBack: h.giveBack });
 		await h.controller.resendVerification(principal, request());
 		expect(h.auth.issueEmailVerification).toHaveBeenCalledTimes(1);
 		h.repo.findAuthStateById.mockResolvedValue({ ...activeUser, emailVerified: true });

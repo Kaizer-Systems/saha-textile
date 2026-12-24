@@ -71,27 +71,6 @@ export class StorefrontContactController {
 		return principal.userId;
 	}
 
-	/**
-	 * The IP budget, spent before anything is sent.
-	 *
-	 * The per-change budget and backoff in the service are per ACCOUNT; this is the one that
-	 * bounds a caller working through many accounts from one place. Refusal is a plain 429 here
-	 * rather than a silent accept: this route is authenticated, so there is no anonymous
-	 * enumeration to protect against, and pretending a send happened would only confuse the
-	 * person waiting for it.
-	 */
-	private async spendSendBudget(
-		destinationScope: string,
-		request: FastifyRequest,
-		reply: FastifyReply,
-	): Promise<void> {
-		const limit = await this.auth.consumeRateLimit('otp_request', {
-			identifier: destinationScope,
-			ip: request.ip,
-		});
-		if (!limit.allowed) throw tooManyRequests(limit, reply);
-	}
-
 	@Get()
 	@ApiOperation({
 		operationId: 'getOwnContactChange',
@@ -110,15 +89,14 @@ export class StorefrontContactController {
 		@Body(new ZodValidationPipe(StartEmailChangeRequest)) body: StartEmailChangeRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<PendingContactChangeState> {
 		const customerId = this.ownerId(principal);
-		await this.spendSendBudget(body.newEmail, request, reply);
 		return this.contact.start({
 			customerId,
 			field: 'email',
 			rawValue: body.newEmail,
 			proof: { password: body.password, otpCode: body.otpCode },
+			ip: request.ip,
 		});
 	}
 
@@ -131,15 +109,14 @@ export class StorefrontContactController {
 		@Body(new ZodValidationPipe(StartPhoneChangeRequest)) body: StartPhoneChangeRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<PendingContactChangeState> {
 		const customerId = this.ownerId(principal);
-		await this.spendSendBudget(body.newPhone, request, reply);
 		return this.contact.start({
 			customerId,
 			field: 'phone',
 			rawValue: body.newPhone,
 			proof: { password: body.password, otpCode: body.otpCode },
+			ip: request.ip,
 		});
 	}
 
@@ -154,11 +131,9 @@ export class StorefrontContactController {
 	async resend(
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<PendingContactChangeState> {
 		const customerId = this.ownerId(principal);
-		await this.spendSendBudget(customerId, request, reply);
-		return this.contact.resend(customerId);
+		return this.contact.resend(customerId, request.ip);
 	}
 
 	/**
@@ -178,9 +153,13 @@ export class StorefrontContactController {
 	async confirm(
 		@Body(new ZodValidationPipe(ConfirmContactChangeRequest)) body: ConfirmContactChangeRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
+		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<Customer> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
-		const customer = await this.contact.confirm(principal.userId, body.code);
+		const limit = await this.auth.checkRateLimit('otp_verify', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
+		const customer = await this.contact.confirm(principal.userId, body.code, request.ip);
 		await this.sessions.revokeOtherSessions(principal);
 		return customer;
 	}

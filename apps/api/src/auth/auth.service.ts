@@ -6,6 +6,7 @@ import type {
 	AdminUserAuthState,
 	Customer,
 	CustomerAuthState,
+	OtpChannel,
 	OtpPurpose,
 	SessionAudience,
 } from '@saha-textile/contracts';
@@ -13,6 +14,9 @@ import {
 	AUTH_RATE_LIMIT_POLICY,
 	type AuthRateLimitAction,
 	type RateLimitDecision,
+	type RateLimitRule,
+	type RateLimitScope,
+	codeDestinationKey,
 	decideRateLimit,
 	rateLimitClientScope,
 } from '@saha-textile/core-domain';
@@ -69,6 +73,23 @@ const DUMMY_ARGON2_HASH =
 export interface RateLimitScopes {
 	identifier?: string;
 	ip: string;
+}
+
+/** What one code is counted against before it is sent (`AuthService.reserveCodeSend`). */
+export interface CodeSendRequest {
+	/** The address or number the code goes to, as typed: it is counted under one name however it is written. */
+	destination: string;
+	ip: string;
+	/** The signed-in account that asks, which then has a budget of its own as well. */
+	accountId?: string;
+	/** Set for a code sent by a sign-up: those also count towards the shop's own ceiling. */
+	signUpChannel?: OtpChannel;
+}
+
+export interface CodeSendReservation {
+	decision: RateLimitDecision;
+	/** Gives every count back, once. Only when nothing was sent. */
+	giveBack: () => Promise<void>;
 }
 
 @Injectable()
@@ -204,6 +225,58 @@ export class AuthService {
 		await this.rateLimits.giveBack(this.rateLimitKey('identifier', action, identifier), new Date().toISOString());
 	}
 
+	/**
+	 * Takes everything one code costs BEFORE it is sent: one of the address's budget, one of the asking account's,
+	 * one of the caller's and, for a sign-up, one of the shop's. Each is one atomic step on the shared counter store,
+	 * so presses sent together, on any number of API copies, get the limit between them.
+	 *
+	 * A code refused by one of them was not sent, so what the others took is given back: a caller over their own limit
+	 * never uses up the budget of the address they typed.
+	 */
+	async reserveCodeSend(input: CodeSendRequest): Promise<CodeSendReservation> {
+		const { identifier, ip } = AUTH_RATE_LIMIT_POLICY.otp_request;
+		const { shop } = AUTH_RATE_LIMIT_POLICY.signup_code;
+		const now = new Date().toISOString();
+		const wanted: { scope: RateLimitScope; rule: RateLimitRule | undefined; key: string }[] = [
+			{
+				scope: 'identifier',
+				rule: identifier,
+				key: this.rateLimitKey('identifier', 'otp_request', codeDestinationKey(input.destination)),
+			},
+		];
+		if (input.accountId)
+			wanted.push({
+				scope: 'identifier',
+				rule: identifier,
+				key: this.rateLimitKey('identifier', 'otp_request', input.accountId),
+			});
+		wanted.push({ scope: 'ip', rule: ip, key: this.rateLimitKey('ip', 'otp_request', input.ip) });
+		if (input.signUpChannel)
+			wanted.push({
+				scope: 'shop',
+				rule: shop,
+				key: this.rateLimitKey('shop', 'signup_code', input.signUpChannel),
+			});
+
+		const taken: string[] = [];
+		const giveBack = async (): Promise<void> => {
+			for (const key of taken.splice(0)) await this.rateLimits.giveBack(key, now);
+		};
+		for (const { scope, rule, key } of wanted) {
+			if (!rule) continue;
+			if (!(await this.rateLimits.take(key, rule.max, rule.windowSeconds, now)).allowed) {
+				await giveBack();
+				if (scope === 'shop')
+					this.logger.warn(
+						`Sign-up codes by ${input.signUpChannel} are refused: the shop's limit of ${rule.max} in ${rule.windowSeconds / 60} minutes is reached`,
+					);
+				return { decision: { allowed: false, scope, retryAfterSeconds: rule.windowSeconds }, giveBack };
+			}
+			taken.push(key);
+		}
+		return { decision: { allowed: true }, giveBack };
+	}
+
 	/** Records a refused credential attempt against both scopes. */
 	async recordRateLimitFailure(action: AuthRateLimitAction, scopes: RateLimitScopes): Promise<void> {
 		await this.recordRateLimitEvent(action, scopes);
@@ -242,7 +315,7 @@ export class AuthService {
 	 * sign in. The address is first reduced to its rate-limit scope, which collapses an IPv6
 	 * address to the /64 its subscriber owns.
 	 */
-	private rateLimitKey(scope: 'identifier' | 'ip', action: AuthRateLimitAction, value: string): string {
+	private rateLimitKey(scope: RateLimitScope, action: AuthRateLimitAction, value: string): string {
 		return `${scope}:${action}:${this.hash(scope === 'ip' ? rateLimitClientScope(value) : value)}`;
 	}
 
@@ -264,13 +337,16 @@ export class AuthService {
 	 *
 	 * Owner lock: WE generate, store and verify the code — no provider OTP widget. The
 	 * code is CSPRNG, persisted only as an HMAC, and never logged or returned in a body.
+	 *
+	 * Answers whether a message left, or may have: a provider's failure is uncertain and counts as sent. False only
+	 * when the channel or this message is switched off, so nothing was sent and nothing was spent.
 	 */
 	async issueOtp(input: {
 		identifier: string;
 		purpose: OtpPurpose;
-		channel: 'email' | 'sms' | 'whatsapp';
+		channel: OtpChannel;
 		userId?: string | null;
-	}): Promise<void> {
+	}): Promise<boolean> {
 		// The fixed code exists only in local development, and config refuses to boot with it
 		// anywhere a real provider could deliver it.
 		const code = this.config.otp.localFixedCode ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -295,18 +371,44 @@ export class AuthService {
 			blockedAt: null,
 		});
 
-		await this.notifications.send({
+		const { status } = await this.notifications.send({
 			channel: input.channel,
 			category: 'transactional',
 			templateKey: `otp_${input.purpose}`,
 			destination: input.identifier,
 			variables: { code },
 		});
+		return !status.startsWith('suppressed_');
+	}
+
+	/**
+	 * Tries a code that somebody typed. The try is reserved against the address or number before the code is looked at,
+	 * in one atomic step: tries sent together get the limit between them across every code sent to it and every screen
+	 * that takes one, on any number of API copies. A right code gives the budget back; a spent budget answers as a
+	 * wrong code does, and the code is not tried. A wrong one also counts against the caller, whose own limit the route
+	 * looks at first (`checkRateLimit`).
+	 */
+	async tryOtp(input: {
+		identifier: string;
+		purpose: OtpPurpose;
+		code: string;
+		ip: string;
+	}): Promise<{ userId: string | null } | null> {
+		const counted = codeDestinationKey(input.identifier);
+		const reserved = await this.reserveRateLimitAttempt('otp_verify', counted);
+		const result = reserved ? await this.verifyOtp(input) : null;
+		if (!result) {
+			await this.recordRateLimitFailure('otp_verify', { ip: input.ip });
+			return null;
+		}
+		await this.clearRateLimitIdentifier('otp_verify', counted);
+		return result;
 	}
 
 	/**
 	 * Verifies an OTP: single active challenge, attempt-capped, atomically consumed.
-	 * Returns null on ANY failure so the caller can answer generically.
+	 * Returns null on ANY failure so the caller can answer generically. It limits tries per code only; every route goes
+	 * through `tryOtp`, which limits them per address.
 	 */
 	async verifyOtp(input: {
 		identifier: string;
@@ -328,25 +430,25 @@ export class AuthService {
 	}
 
 	/**
-	 * Sends a sign-in or sign-up code after the request has been answered.
+	 * Sends a sign-in code after the request has been answered.
 	 *
 	 * The request does the same work for every address: it takes from the limiter, hands the rest over and answers.
 	 * Whether an account answers to the address is looked up afterwards, with the code's making and its sending, so
-	 * neither the answer nor how long it took says whether the address has an account. A sign-in code goes only to an
-	 * account that may sign in; a sign-up code goes to the address typed, which is the thing being proved.
+	 * neither the answer nor how long it took says whether the address has an account. The code goes only to an account
+	 * that may sign in.
 	 *
 	 * The code follows what the person typed: an email gets an email, a number gets an SMS. Sending an email code to
 	 * somebody who typed a phone number would tell them an address exists on the account.
 	 */
-	queueSignInCode(identifier: string, purpose: Extract<OtpPurpose, 'login' | 'register'>): void {
+	queueSignInCode(identifier: string): void {
 		this.afterAnswering('sign-in code', async () => {
 			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
-			if (purpose === 'login' && (!user || user.status !== 'active')) return;
+			if (!user || user.status !== 'active') return;
 			await this.issueOtp({
 				identifier,
-				purpose,
+				purpose: 'login',
 				channel: identifier.includes('@') ? 'email' : 'sms',
-				userId: user?.id ?? null,
+				userId: user.id,
 			});
 		});
 	}

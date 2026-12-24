@@ -85,7 +85,8 @@ export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequest>;
 export const EmailOtpRequest = z.object({
 	identifier: CustomerIdentifier.optional(),
 	email: z.email().optional(),
-	purpose: z.enum(['login', 'register']),
+	/** Sign-in codes only: a sign-up's codes belong to the sign-up in flight and are sent by its own route. */
+	purpose: z.literal('login'),
 });
 export type EmailOtpRequest = z.infer<typeof EmailOtpRequest>;
 

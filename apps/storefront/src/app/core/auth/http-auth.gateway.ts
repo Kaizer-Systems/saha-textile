@@ -263,7 +263,7 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 		return this.http.post<AuthSessionResult>(this.url(ROUTES.passwordLogin), input);
 	}
 
-	override requestLoginOtp(identifier: string, purpose: 'login' | 'register'): Observable<void> {
+	override requestLoginOtp(identifier: string, purpose: 'login'): Observable<void> {
 		return this.http.post<unknown>(this.url(ROUTES.otpRequest), { identifier, purpose }).pipe(map(() => undefined));
 	}
 

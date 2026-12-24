@@ -20,8 +20,8 @@ import {
  * update landed first. The document is small and short-lived, so there is no reason to take
  * that risk for a marginal saving.
  *
- * A write that depends on a proof matches the VALUE that was proved as well as the id (the port's
- * rule): the id alone stays the same while the values change.
+ * A write that depends on a proof, or that counts a send, matches the VALUE it is about as well as
+ * the id (the port's rule): the id alone stays the same while the values change.
  */
 export class MongoPendingSignupRepository implements PendingSignupRepository {
 	async start(pending: PendingSignup): Promise<PendingSignup> {
@@ -56,23 +56,34 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 		);
 	}
 
-	async recordSend(
+	/** The count seen before is part of the match, so of several presses that read the same count one gets the send. */
+	async claimSend(
 		id: string,
 		field: PendingSignupFieldName,
-		sentAt: string,
-		expiresAt: string,
+		claim: { value: string; sendsBefore: number; sentAt: string; expiresAt: string },
 	): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOneAndUpdate(
-			{ _id: id },
+		return this.update(
+			{ _id: id, [`${field}.value`]: claim.value, [`${field}.sends`]: claim.sendsBefore },
 			{
-				$inc: { [`${field}.sends`]: 1 },
-				$set: { [`${field}.lastSentAt`]: new Date(sentAt), expiresAt: new Date(expiresAt) },
+				[`${field}.sends`]: claim.sendsBefore + 1,
+				[`${field}.lastSentAt`]: new Date(claim.sentAt),
+				expiresAt: new Date(claim.expiresAt),
 			},
-			{ returnDocument: 'after' },
-		)
-			.lean<PendingSignupDoc>()
-			.exec();
-		return doc ? toDomain(doc) : null;
+		);
+	}
+
+	async returnSend(
+		id: string,
+		field: PendingSignupFieldName,
+		claim: { value: string; sendsBefore: number; lastSentBefore: string | null },
+	): Promise<void> {
+		await this.update(
+			{ _id: id, [`${field}.value`]: claim.value, [`${field}.sends`]: claim.sendsBefore + 1 },
+			{
+				[`${field}.sends`]: claim.sendsBefore,
+				[`${field}.lastSentAt`]: claim.lastSentBefore ? new Date(claim.lastSentBefore) : null,
+			},
+		);
 	}
 
 	async markVerified(

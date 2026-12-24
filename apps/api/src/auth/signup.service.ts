@@ -43,6 +43,8 @@ export type SignupRefusal =
 	| 'signup_expired'
 	| 'signup_incomplete'
 	| 'otp_send_limit_reached'
+	| 'otp_just_sent'
+	| 'otp_not_sent'
 	| 'otp_invalid'
 	| 'signup_identifier_taken'
 	| 'account_not_accessible'
@@ -183,29 +185,49 @@ export class SignupService {
 	 * Sends a code, or declines to.
 	 *
 	 * Signup ALWAYS dispatches when it dispatches at all: ownership is exactly what is in
-	 * question, so there is no account to check against and nothing to save by skipping. The
-	 * budget and the backoff are the controls, and both are per destination — the sharp scope,
-	 * which punishes nobody sharing an address with the caller.
+	 * question, so there is no account to check against and nothing to save by skipping.
+	 *
+	 * The record's own budget and backoff pace one honest person. They are not the control on cost:
+	 * whoever starts another sign-up gets another record. That control is `reserveCodeSend`, which
+	 * counts the address, the caller and the shop, none of them kept in the browser.
+	 *
+	 * Everything is counted BEFORE the message leaves. Presses sent together all read the same record;
+	 * one of them claims the send and the others are told a code was just sent. What was counted is
+	 * given back only when nothing was sent. The refusals never say whether the address has an account:
+	 * a code goes to every address alike.
 	 */
-	async requestOtp(record: PendingSignup, field: PendingSignupFieldName): Promise<PendingSignup> {
-		const state = record[field];
-		if (!state.value) throw new SignupError('otp_invalid');
-		if (state.sends >= MAX_SENDS_PER_FIELD) throw new SignupError('otp_send_limit_reached');
+	async requestOtp(record: PendingSignup, field: PendingSignupFieldName, ip: string): Promise<PendingSignup> {
+		const { value, sends, lastSentAt } = record[field];
+		if (!value) throw new SignupError('otp_invalid');
+		if (sends >= MAX_SENDS_PER_FIELD) throw new SignupError('otp_send_limit_reached');
+		if (lastSentAt && Date.now() - Date.parse(lastSentAt) < resendDelaySeconds(sends) * 1000)
+			throw new SignupError('otp_just_sent');
 
-		const waitSeconds = resendDelaySeconds(state.sends);
-		if (state.lastSentAt && Date.now() - Date.parse(state.lastSentAt) < waitSeconds * 1000) {
+		const channel = field === 'email' ? 'email' : 'sms';
+		const claimed = await this.pending.claimSend(record.id, field, {
+			value,
+			sendsBefore: sends,
+			sentAt: new Date().toISOString(),
+			expiresAt: this.slide(record),
+		});
+		if (!claimed) {
+			await this.require(record.sessionKey);
+			throw new SignupError('otp_just_sent');
+		}
+		const nothingSent = () =>
+			this.pending.returnSend(record.id, field, { value, sendsBefore: sends, lastSentBefore: lastSentAt });
+
+		const budget = await this.auth.reserveCodeSend({ destination: value, ip, signUpChannel: channel });
+		if (!budget.decision.allowed) {
+			await nothingSent();
 			throw new SignupError('otp_send_limit_reached');
 		}
-
-		await this.auth.issueOtp({
-			identifier: state.value,
-			purpose: 'register',
-			channel: field === 'email' ? 'email' : 'sms',
-		});
-
-		return (
-			(await this.pending.recordSend(record.id, field, new Date().toISOString(), this.slide(record))) ?? record
-		);
+		if (!(await this.auth.issueOtp({ identifier: value, purpose: 'register', channel }))) {
+			await budget.giveBack();
+			await nothingSent();
+			throw new SignupError('otp_not_sent');
+		}
+		return claimed;
 	}
 
 	/**
@@ -222,11 +244,12 @@ export class SignupService {
 		record: PendingSignup,
 		field: PendingSignupFieldName,
 		code: string,
+		ip: string,
 	): Promise<{ record: PendingSignup; existingCustomerId: string | null; accountUsable: boolean }> {
 		const state = record[field];
 		if (!state.value) throw new SignupError('otp_invalid');
 
-		const result = await this.auth.verifyOtp({ identifier: state.value, purpose: 'register', code });
+		const result = await this.auth.tryOtp({ identifier: state.value, purpose: 'register', code, ip });
 		if (!result) throw new SignupError('otp_invalid');
 
 		const updated = await this.pending.markVerified(record.id, field, state.value, this.slide(record));

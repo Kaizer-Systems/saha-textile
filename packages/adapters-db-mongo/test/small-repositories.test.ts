@@ -379,9 +379,17 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		});
 
 		it('records a send, and misses a stranger', async () => {
-			const sent = await repo.recordSend(`${P}pc1`, at, '2030-02-01T00:00:00.000Z');
-			expect(sent?.sends).toBe(1);
-			expect(await repo.recordSend(`${P}none`, at, at)).toBeNull();
+			const claim = {
+				newValue: 'other@example.test',
+				sendsBefore: 0,
+				sentAt: at,
+				expiresAt: '2030-02-01T00:00:00.000Z',
+			};
+			// A code for the address the change held before is not a send of this one.
+			expect(await repo.claimSend(`${P}pc1`, { ...claim, newValue: 'new@example.test' })).toBeNull();
+			expect((await repo.claimSend(`${P}pc1`, claim))?.sends).toBe(1);
+			expect(await repo.claimSend(`${P}pc1`, claim)).toBeNull();
+			expect(await repo.claimSend(`${P}none`, claim)).toBeNull();
 		});
 
 		it('consumes once', async () => {
@@ -885,7 +893,8 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		const repo = new MongoPendingSignupRepository();
 
 		it('misses strangers and keeps a sent time', async () => {
-			expect(await repo.recordSend(`${P}none`, 'email', at, at)).toBeNull();
+			const claim = { value: 'a@example.test', sendsBefore: 0, sentAt: at, expiresAt: at };
+			expect(await repo.claimSend(`${P}none`, 'email', claim)).toBeNull();
 			expect(await repo.markVerified(`${P}none`, 'email', 'a@example.test', at)).toBeNull();
 			const field = (value: string) => ({ value, verified: false, locked: false, sends: 1, lastSentAt: at });
 			const started = await repo.start({

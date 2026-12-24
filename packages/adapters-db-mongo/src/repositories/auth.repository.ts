@@ -282,30 +282,43 @@ export class MongoOtpChallengeRepository implements OtpChallengeRepository {
 	}
 
 	/**
-	 * Replaces any existing ACTIVE challenge for the same (identifier × purpose): the
-	 * partial unique index makes two live challenges impossible, so a resend must clear
-	 * the old one rather than race it.
+	 * Replaces any existing ACTIVE challenge for the same (identifier × purpose) with one upsert: the
+	 * partial unique index makes two live challenges impossible, so a resend writes over the old one
+	 * instead of deleting it and racing another resend to create the next.
+	 *
+	 * Two first requests at the same moment both find nothing and both insert; the index lets one in,
+	 * and the other runs once more, now finding a row to write over.
 	 */
 	async upsertActive(challenge: OtpChallenge): Promise<OtpChallenge> {
-		await OtpChallengeModel.deleteMany({
-			identifier: challenge.identifier,
-			purpose: challenge.purpose,
-			consumedAt: null,
-		}).exec();
-
 		const { id, createdAt, expiresAt, lastSentAt, consumedAt, blockedAt, ...rest } = challenge;
-		await OtpChallengeModel.create([
-			{
-				_id: id,
-				...rest,
-				createdAt: new Date(createdAt),
-				expiresAt: new Date(expiresAt),
-				lastSentAt: lastSentAt ? new Date(lastSentAt) : null,
-				consumedAt: consumedAt ? new Date(consumedAt) : null,
-				blockedAt: blockedAt ? new Date(blockedAt) : null,
-			},
-		]);
-		return challenge;
+		const write = async (): Promise<OtpChallenge> => {
+			const doc = await OtpChallengeModel.findOneAndUpdate(
+				{ identifier: challenge.identifier, purpose: challenge.purpose, consumedAt: null },
+				{
+					$set: {
+						...rest,
+						createdAt: new Date(createdAt),
+						expiresAt: new Date(expiresAt),
+						lastSentAt: lastSentAt ? new Date(lastSentAt) : null,
+						consumedAt: consumedAt ? new Date(consumedAt) : null,
+						blockedAt: blockedAt ? new Date(blockedAt) : null,
+					},
+					$setOnInsert: { _id: id },
+				},
+				// The row begins again with each code, so its creation time is written too (Mongoose keeps it otherwise).
+				{ upsert: true, returnDocument: 'after', timestamps: false, overwriteImmutable: true },
+			)
+				.select('+codeHash')
+				.lean<OtpChallengeDoc>()
+				.exec();
+			return toChallenge(doc as OtpChallengeDoc);
+		};
+		try {
+			return await write();
+		} catch (error) {
+			if ((error as { code?: number }).code !== 11000) throw error;
+			return write();
+		}
 	}
 
 	async incrementAttempts(challengeId: string): Promise<number> {

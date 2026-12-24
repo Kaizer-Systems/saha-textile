@@ -51,8 +51,15 @@ export interface PendingContactChangeRepository {
 
 	findByCustomerId(customerId: string): Promise<PendingContactChange | null>;
 
-	/** Records that a code was dispatched: increments the send count and slides the expiry. */
-	recordSend(id: string, sentAt: string, expiresAt: string): Promise<PendingContactChange | null>;
+	/**
+	 * Counts one send BEFORE it leaves, and slides the expiry: only while the change is still to
+	 * `newValue` and has been sent to exactly `sendsBefore` times. Null when another press claimed this
+	 * send, or the change was replaced or ended: the caller sends nothing.
+	 */
+	claimSend(
+		id: string,
+		claim: { newValue: string; sendsBefore: number; sentAt: string; expiresAt: string },
+	): Promise<PendingContactChange | null>;
 
 	/**
 	 * Single-use consumption at confirmation.

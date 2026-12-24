@@ -30,7 +30,8 @@ const harness = () => {
 		start: vi.fn(async (row: unknown) => row),
 		findBySessionKey: vi.fn(async () => null as unknown),
 		setFieldValue: vi.fn(async () => 'set' as unknown),
-		recordSend: vi.fn(async () => 'sent' as unknown),
+		claimSend: vi.fn(async () => 'sent' as unknown),
+		returnSend: vi.fn(async () => {}),
 		markVerified: vi.fn(async () => 'verified' as unknown),
 		consume: vi.fn(async () => 'consumed' as unknown),
 	};
@@ -39,10 +40,12 @@ const harness = () => {
 		findByPhone: vi.fn(async () => null as unknown),
 	};
 	const customerAuth = { findAuthStateByEmail: vi.fn(async () => null as unknown) };
+	const giveBack = vi.fn(async () => {});
 	const auth = {
 		normalizeEmail: (value: string) => value.trim().toLowerCase(),
-		issueOtp: vi.fn(async () => {}),
-		verifyOtp: vi.fn(async () => ({ userId: null }) as unknown),
+		reserveCodeSend: vi.fn(async () => ({ decision: { allowed: true }, giveBack })),
+		issueOtp: vi.fn(async () => true),
+		tryOtp: vi.fn(async () => ({ userId: null }) as unknown),
 	};
 	const service = new SignupService(
 		{} as never,
@@ -51,8 +54,11 @@ const harness = () => {
 		customerAuth as never,
 		auth as never,
 	);
-	return { service, pending, customers, customerAuth, auth };
+	return { service, pending, customers, customerAuth, auth, giveBack };
 };
+
+/** The caller's network. */
+const IP = '203.0.113.9';
 
 let h: ReturnType<typeof harness>;
 
@@ -139,42 +145,76 @@ describe('setting a field', () => {
 
 describe('sending a code', () => {
 	it('needs a value and budget', async () => {
-		await expect(h.service.requestOtp(record({ email: field({ value: null }) }), 'email')).rejects.toMatchObject({
-			code: 'otp_invalid',
-		});
-		await expect(h.service.requestOtp(record({ email: field({ sends: 99 }) }), 'email')).rejects.toMatchObject({
+		await expect(
+			h.service.requestOtp(record({ email: field({ value: null }) }), 'email', IP),
+		).rejects.toMatchObject({ code: 'otp_invalid' });
+		await expect(h.service.requestOtp(record({ email: field({ sends: 99 }) }), 'email', IP)).rejects.toMatchObject({
 			code: 'otp_send_limit_reached',
 		});
+		expect(h.pending.claimSend).not.toHaveBeenCalled();
 	});
 
 	it('respects the wait since the last send', async () => {
 		const recent = record({ email: field({ sends: 1, lastSentAt: new Date().toISOString() }) });
-		await expect(h.service.requestOtp(recent, 'email')).rejects.toMatchObject({ code: 'otp_send_limit_reached' });
+		await expect(h.service.requestOtp(recent, 'email', IP)).rejects.toMatchObject({ code: 'otp_just_sent' });
 		const old = record({ email: field({ sends: 1, lastSentAt: '2000-01-01T00:00:00.000Z' }) });
-		await expect(h.service.requestOtp(old, 'email')).resolves.toBe('sent');
+		await expect(h.service.requestOtp(old, 'email', IP)).resolves.toBe('sent');
 	});
 
-	it('uses the right channel, and keeps the record if the write missed', async () => {
-		await h.service.requestOtp(record(), 'email');
+	it('counts the send first, then sends on the right channel', async () => {
+		await h.service.requestOtp(record(), 'email', IP);
+		expect(h.pending.claimSend).toHaveBeenLastCalledWith(
+			'ps1',
+			'email',
+			expect.objectContaining({ value: 'a@example.test', sendsBefore: 0 }),
+		);
+		expect(h.auth.reserveCodeSend).toHaveBeenLastCalledWith({
+			destination: 'a@example.test',
+			ip: IP,
+			signUpChannel: 'email',
+		});
 		expect(h.auth.issueOtp).toHaveBeenLastCalledWith(expect.objectContaining({ channel: 'email' }));
-		h.pending.recordSend.mockResolvedValue(null);
-		const kept = record();
-		expect(await h.service.requestOtp(kept, 'phone')).toBe(kept);
+		await h.service.requestOtp(record(), 'phone', IP);
 		expect(h.auth.issueOtp).toHaveBeenLastCalledWith(expect.objectContaining({ channel: 'sms' }));
+		expect(h.pending.returnSend).not.toHaveBeenCalled();
+	});
+
+	it('sends nothing when another press claimed the send, or the sign-up ended', async () => {
+		h.pending.claimSend.mockResolvedValue(null);
+		h.pending.findBySessionKey.mockResolvedValue(record());
+		await expect(h.service.requestOtp(record(), 'email', IP)).rejects.toMatchObject({ code: 'otp_just_sent' });
+		h.pending.findBySessionKey.mockResolvedValue(null);
+		await expect(h.service.requestOtp(record(), 'email', IP)).rejects.toMatchObject({ code: 'signup_expired' });
+		expect(h.auth.reserveCodeSend).not.toHaveBeenCalled();
+		expect(h.auth.issueOtp).not.toHaveBeenCalled();
+	});
+
+	it('gives the send back when a limit refuses it, or when nothing was sent', async () => {
+		h.auth.reserveCodeSend.mockResolvedValueOnce({ decision: { allowed: false }, giveBack: h.giveBack });
+		await expect(h.service.requestOtp(record(), 'email', IP)).rejects.toMatchObject({
+			code: 'otp_send_limit_reached',
+		});
+		expect(h.auth.issueOtp).not.toHaveBeenCalled();
+		const back = { value: 'a@example.test', sendsBefore: 0, lastSentBefore: null };
+		expect(h.pending.returnSend).toHaveBeenLastCalledWith('ps1', 'email', back);
+		h.auth.issueOtp.mockResolvedValue(false);
+		await expect(h.service.requestOtp(record(), 'email', IP)).rejects.toMatchObject({ code: 'otp_not_sent' });
+		expect(h.giveBack).toHaveBeenCalledTimes(1);
+		expect(h.pending.returnSend).toHaveBeenCalledTimes(2);
 	});
 });
 
 describe('verifying a code', () => {
 	it('needs a value and a right code', async () => {
 		await expect(
-			h.service.verifyOtp(record({ email: field({ value: null }) }), 'email', '1'),
+			h.service.verifyOtp(record({ email: field({ value: null }) }), 'email', '1', IP),
 		).rejects.toMatchObject({ code: 'otp_invalid' });
-		h.auth.verifyOtp.mockResolvedValue(null);
-		await expect(h.service.verifyOtp(record(), 'email', '1')).rejects.toMatchObject({ code: 'otp_invalid' });
+		h.auth.tryOtp.mockResolvedValue(null);
+		await expect(h.service.verifyOtp(record(), 'email', '1', IP)).rejects.toMatchObject({ code: 'otp_invalid' });
 	});
 
 	it('reports no owner for a fresh address', async () => {
-		expect(await h.service.verifyOtp(record(), 'email', '1')).toEqual({
+		expect(await h.service.verifyOtp(record(), 'email', '1', IP)).toEqual({
 			record: 'verified',
 			existingCustomerId: null,
 			accountUsable: true,
@@ -183,26 +223,26 @@ describe('verifying a code', () => {
 
 	it('names an owner, and says if the account can be used', async () => {
 		h.customerAuth.findAuthStateByEmail.mockResolvedValue({ id: 'cus_1' });
-		expect(await h.service.verifyOtp(record(), 'email', '1')).toMatchObject({
+		expect(await h.service.verifyOtp(record(), 'email', '1', IP)).toMatchObject({
 			existingCustomerId: 'cus_1',
 			accountUsable: true,
 		});
 		h.customers.findById.mockResolvedValue({ status: 'deleted' });
-		expect((await h.service.verifyOtp(record(), 'email', '1')).accountUsable).toBe(false);
+		expect((await h.service.verifyOtp(record(), 'email', '1', IP)).accountUsable).toBe(false);
 		h.customers.findById.mockResolvedValue(null);
-		expect((await h.service.verifyOtp(record(), 'email', '1')).accountUsable).toBe(false);
+		expect((await h.service.verifyOtp(record(), 'email', '1', IP)).accountUsable).toBe(false);
 	});
 
 	it('marks the value the code was sent to, and finds a phone owner', async () => {
 		h.customers.findByPhone.mockResolvedValue({ id: 'cus_2' });
-		const result = await h.service.verifyOtp(record(), 'phone', '1');
+		const result = await h.service.verifyOtp(record(), 'phone', '1', IP);
 		expect(h.pending.markVerified).toHaveBeenCalledWith('ps1', 'phone', '+91', expect.any(String));
 		expect(result).toMatchObject({ record: 'verified', existingCustomerId: 'cus_2' });
 	});
 
 	it('refuses a right code when the field holds another value by then', async () => {
 		h.pending.markVerified.mockResolvedValue(null);
-		await expect(h.service.verifyOtp(record(), 'email', '1')).rejects.toMatchObject({ code: 'otp_invalid' });
+		await expect(h.service.verifyOtp(record(), 'email', '1', IP)).rejects.toMatchObject({ code: 'otp_invalid' });
 		expect(h.customerAuth.findAuthStateByEmail).not.toHaveBeenCalled();
 	});
 });

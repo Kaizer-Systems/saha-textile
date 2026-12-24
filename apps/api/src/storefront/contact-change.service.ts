@@ -14,7 +14,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { AuthService } from '../auth/auth.service';
+import { AuthService, type CodeSendReservation } from '../auth/auth.service';
 import { contactChangeWarnings } from './contact-change-warnings';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
@@ -68,13 +68,15 @@ export class ContactChangeService {
 	 *
 	 * Step-up comes FIRST, before anything is written or any message leaves — so a caller who
 	 * cannot prove themselves learns nothing and costs nothing, and cannot use this route to
-	 * send mail to an address they do not own.
+	 * send mail to an address they do not own. The limits come next, still before anything is
+	 * written: a refused start replaces no change in flight and warns nobody.
 	 */
 	async start(input: {
 		customerId: string;
 		field: ContactField;
 		rawValue: string;
 		proof: { password?: string; otpCode?: string };
+		ip: string;
 	}): Promise<PendingContactChangeState> {
 		await this.auth.assertStepUp(input.customerId, input.proof);
 
@@ -88,6 +90,7 @@ export class ContactChangeService {
 			throw domainRefusal('contact_change_unchanged', 'That is already the value on this account');
 		}
 
+		const budget = await this.reserveSend(input.customerId, newValue, input.ip);
 		const now = Date.now();
 		const record = await this.pending.start({
 			id: `pcc_${randomUUID()}`,
@@ -107,7 +110,7 @@ export class ContactChangeService {
 		// to be a warning.
 		await this.notifyPrevious(customer, input.field, newValue);
 
-		return this.toState(await this.send(record));
+		return this.toState(await this.send(record, budget));
 	}
 
 	/**
@@ -117,8 +120,27 @@ export class ContactChangeService {
 	 * cannot redirect it anywhere. Asking for the password again to re-send to an address the
 	 * server chose would be ceremony, not security.
 	 */
-	async resend(customerId: string): Promise<PendingContactChangeState> {
-		return this.toState(await this.send(await this.require(customerId)));
+	async resend(customerId: string, ip: string): Promise<PendingContactChangeState> {
+		const record = await this.require(customerId);
+		if (record.sends >= MAX_SENDS) {
+			throw domainRefusal('otp_send_limit_reached', 'No more codes can be sent for this change');
+		}
+		const waitSeconds = resendDelaySeconds(record.sends);
+		if (record.lastSentAt && Date.now() - Date.parse(record.lastSentAt) < waitSeconds * 1000) {
+			throw domainRefusal('otp_just_sent', 'A code was just sent — wait before asking for another');
+		}
+		return this.toState(await this.send(record, await this.reserveSend(customerId, record.newValue, ip)));
+	}
+
+	/**
+	 * The limits of one code: the address or number it goes to, however often and by whoever it is
+	 * asked for, the account asking, and the caller. A plain refusal in words: the caller is signed in,
+	 * and the counts are the same whether or not the value belongs to somebody.
+	 */
+	private async reserveSend(customerId: string, newValue: string, ip: string): Promise<CodeSendReservation> {
+		const budget = await this.auth.reserveCodeSend({ destination: newValue, accountId: customerId, ip });
+		if (!budget.decision.allowed) throw domainRefusal('otp_send_limit_reached', 'Too many codes were asked for');
+		return budget;
 	}
 
 	/**
@@ -127,17 +149,24 @@ export class ContactChangeService {
 	 * The budget and the backoff move IDENTICALLY whether or not a message actually goes out.
 	 * When the wanted value already belongs to another account nothing is dispatched, because
 	 * saying so would answer "is this address registered?" for any value a caller cares to type.
-	 * Recording the send anyway is what makes the two cases indistinguishable — the response,
+	 * Counting the send anyway is what makes the two cases indistinguishable — the response,
 	 * the countdown and the remaining budget are the same, and the only difference is a code
 	 * that never arrives, exactly as if it had gone astray.
+	 *
+	 * The send is counted before it leaves. Of presses that arrive together one claims it; the
+	 * others send nothing, get their share of the limits back and are told a code was just sent.
 	 */
-	private async send(record: PendingContactChange): Promise<PendingContactChange> {
-		if (record.sends >= MAX_SENDS) {
-			throw domainRefusal('otp_send_limit_reached', 'No more codes can be sent for this change');
-		}
-		const waitSeconds = resendDelaySeconds(record.sends);
-		if (record.lastSentAt && Date.now() - Date.parse(record.lastSentAt) < waitSeconds * 1000) {
-			throw domainRefusal('otp_send_limit_reached', 'A code was just sent — wait before asking for another');
+	private async send(record: PendingContactChange, budget: CodeSendReservation): Promise<PendingContactChange> {
+		const claimed = await this.pending.claimSend(record.id, {
+			newValue: record.newValue,
+			sendsBefore: record.sends,
+			sentAt: new Date().toISOString(),
+			expiresAt: this.slide(record),
+		});
+		if (!claimed) {
+			await budget.giveBack();
+			await this.require(record.customerId);
+			throw domainRefusal('otp_just_sent', 'A code was just sent — wait before asking for another');
 		}
 
 		if (!(await this.ownedByAnother(record))) {
@@ -149,7 +178,7 @@ export class ContactChangeService {
 			});
 		}
 
-		return (await this.pending.recordSend(record.id, new Date().toISOString(), this.slide(record))) ?? record;
+		return claimed;
 	}
 
 	/**
@@ -177,13 +206,14 @@ export class ContactChangeService {
 	 * If the transaction aborts, the pending record is still there and the account is untouched:
 	 * the person needs a new code, not a new proof of identity.
 	 */
-	async confirm(customerId: string, code: string): Promise<Customer> {
+	async confirm(customerId: string, code: string, ip: string): Promise<Customer> {
 		const record = await this.require(customerId);
 
-		const verified = await this.auth.verifyOtp({
+		const verified = await this.auth.tryOtp({
 			identifier: record.newValue,
 			purpose: 'change_contact',
 			code,
+			ip,
 		});
 		if (!verified) throw domainRefusal('otp_invalid', 'That code is not valid');
 

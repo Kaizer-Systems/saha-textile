@@ -42,7 +42,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		take: vi.fn(async () => ({ allowed: true, count: 1 })),
 		giveBack: vi.fn(async () => {}),
 	};
-	const notifications = { send: vi.fn(async () => ({})) };
+	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
 	const service = new AuthService(
 		{
 			jwt: { refreshSecret: 'refresh-pepper' },
@@ -140,6 +140,52 @@ describe('rate limits', () => {
 	});
 });
 
+describe('what a code costs before it is sent', () => {
+	const send = { destination: '+91 98300-12345', ip: '1.2.3.4' };
+	const keys = (mock: { mock: { calls: unknown[][] } }) => mock.mock.calls.map((call) => call[0] as string);
+
+	it('counts the address however it is typed, the account that asks, the caller and the shop', async () => {
+		const reservation = await h.service.reserveCodeSend({ ...send, accountId: 'cus_1', signUpChannel: 'sms' });
+		expect(reservation.decision).toEqual({ allowed: true });
+		const taken = keys(h.rateLimits.take);
+		expect(taken).toEqual([
+			`identifier:otp_request:${h.service.hash('919830012345')}`,
+			`identifier:otp_request:${h.service.hash('cus_1')}`,
+			expect.stringMatching(/^ip:otp_request:/),
+			`shop:signup_code:${h.service.hash('sms')}`,
+		]);
+		// Given back whole, and only once.
+		await reservation.giveBack();
+		await reservation.giveBack();
+		expect(keys(h.rateLimits.giveBack)).toEqual(taken);
+	});
+
+	it('gives back what was taken when a later limit refuses, so nobody uses up another’s address', async () => {
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 1 });
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: false, count: 60 });
+		expect((await h.service.reserveCodeSend(send)).decision).toMatchObject({ allowed: false, scope: 'ip' });
+		expect(keys(h.rateLimits.giveBack)).toEqual([`identifier:otp_request:${h.service.hash('919830012345')}`]);
+	});
+
+	it('refuses a sign-up’s code at the shop’s ceiling', async () => {
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 1 });
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 1 });
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: false, count: 200 });
+		const { decision } = await h.service.reserveCodeSend({ ...send, signUpChannel: 'sms' });
+		expect(decision).toMatchObject({ allowed: false, scope: 'shop' });
+		expect(h.rateLimits.giveBack).toHaveBeenCalledTimes(2);
+	});
+
+	it('takes nothing for a limit the policy does not name', async () => {
+		const policy = (await import('@saha-textile/core-domain')).AUTH_RATE_LIMIT_POLICY as Record<string, unknown>;
+		const original = policy['otp_request'];
+		policy['otp_request'] = { counting: 'attempts' };
+		expect((await h.service.reserveCodeSend(send)).decision).toEqual({ allowed: true });
+		policy['otp_request'] = original;
+		expect(h.rateLimits.take).not.toHaveBeenCalled();
+	});
+});
+
 describe('passwords', () => {
 	it('spends the same effort for an unknown account', async () => {
 		expect(await h.service.verifyPassword(null, 'p')).toBe(false);
@@ -162,6 +208,37 @@ describe('one-time codes', () => {
 		expect(sent.variables.code).toMatch(/^\d{6}$/);
 		expect(stored.codeHash).toBe(h.service.hash(sent.variables.code));
 		expect(stored.userId).toBe('cus_1');
+	});
+
+	it.each([
+		['sent', true],
+		// The provider may have taken it before it failed.
+		['failed', true],
+		['suppressed_use_disabled', false],
+	])('says whether a message may have left: %s', async (status, left) => {
+		h.notifications.send.mockResolvedValue({ status });
+		expect(await h.service.issueOtp({ identifier: 'a@example.test', purpose: 'register', channel: 'email' })).toBe(
+			left,
+		);
+	});
+
+	it('sends a sign-in code only to an account that may sign in, after answering', async () => {
+		const queue = async (state: unknown) => {
+			h.customerAuth.findAuthStateByIdentifier.mockResolvedValue(state as never);
+			const before = h.customerAuth.findAuthStateByIdentifier.mock.calls.length;
+			h.service.queueSignInCode(' +919830012345 ');
+			await vi.waitFor(() =>
+				expect(h.customerAuth.findAuthStateByIdentifier.mock.calls.length).toBeGreaterThan(before),
+			);
+		};
+		await queue(null);
+		await queue({ id: 'cus_1', status: 'disabled' });
+		expect(h.otps.upsertActive).not.toHaveBeenCalled();
+		await queue({ id: 'cus_1', status: 'active' });
+		await vi.waitFor(() => expect(h.notifications.send).toHaveBeenCalledTimes(1));
+		expect(h.notifications.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ channel: 'sms', templateKey: 'otp_login' }),
+		);
 	});
 
 	it('uses the fixed local code and no user', async () => {
@@ -204,6 +281,27 @@ describe('one-time codes', () => {
 	it('accepts the right code', async () => {
 		h.otps.findActive.mockResolvedValue(challenge());
 		expect(await verify()).toEqual({ userId: 'cus_1' });
+	});
+
+	it('tries a code within the address’s budget: reserved first, given back when it is right', async () => {
+		const attempt = (code: string) =>
+			h.service.tryOtp({ identifier: 'A@example.test', purpose: 'login', code, ip: '1.2.3.4' });
+		h.otps.findActive.mockResolvedValue(challenge());
+		expect(await attempt('222222')).toBeNull();
+		// The wrong one counts against the caller as well; the address's was reserved.
+		expect(h.rateLimits.hit).toHaveBeenCalledExactlyOnceWith(
+			expect.stringMatching(/^ip:otp_verify:/),
+			expect.any(Number),
+			expect.any(String),
+		);
+		expect(await attempt('111111')).toEqual({ userId: 'cus_1' });
+		expect(h.rateLimits.reset).toHaveBeenCalledExactlyOnceWith(
+			`identifier:otp_verify:${h.service.hash('a@example.test')}`,
+		);
+		h.rateLimits.take.mockResolvedValue({ allowed: false, count: 10 });
+		h.otps.findActive.mockClear();
+		expect(await attempt('111111')).toBeNull();
+		expect(h.otps.findActive).not.toHaveBeenCalled();
 	});
 });
 

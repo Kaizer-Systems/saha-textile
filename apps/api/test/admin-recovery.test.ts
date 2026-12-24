@@ -24,8 +24,7 @@ function buildService(authState: unknown, consumed: unknown = null) {
 		setPinRevalidationRequired: vi.fn().mockResolvedValue(undefined),
 		clearPinLock: vi.fn().mockResolvedValue(undefined),
 		setPinHash: vi.fn().mockResolvedValue(undefined),
-		recordFailedPinAttempt: vi.fn().mockResolvedValue(1),
-		lockPinUntil: vi.fn().mockResolvedValue(undefined),
+		reservePinAttempt: vi.fn().mockResolvedValue(1),
 	};
 	const authPort = { hashPassword: vi.fn().mockResolvedValue('$argon2id$hash'), verifyPassword: vi.fn() };
 
@@ -48,15 +47,21 @@ function buildService(authState: unknown, consumed: unknown = null) {
 		notifications as never,
 	);
 
-	return { service, resets, notifications, otps, customerAuth, adminAuth, authPort };
+	/** Asks for a reset and waits for what follows the answer: the account is looked up after the request is answered. */
+	const recover = async () => {
+		service.queueAdminPasswordReset('operator');
+		await vi.waitFor(() => expect(adminAuth.findAuthStateByIdentifier).toHaveBeenCalledTimes(1));
+	};
+	return { service, recover, resets, notifications, otps, customerAuth, adminAuth, authPort };
 }
 
 const ADMIN = { id: 'user_admin', email: 'Operator@Example.com', role: 'admin', status: 'active' };
 
 describe('AuthService.startAdminPasswordReset', () => {
 	it('issues a hash-only token and mails the plaintext exactly once', async () => {
-		const { service, resets, notifications } = buildService(ADMIN);
-		await service.queueAdminPasswordReset('operator');
+		const { recover, resets, notifications } = buildService(ADMIN);
+		await recover();
+		await vi.waitFor(() => expect(notifications.send).toHaveBeenCalledTimes(1));
 
 		expect(resets.create).toHaveBeenCalledTimes(1);
 		const stored = resets.create.mock.calls[0]![0] as Record<string, unknown>;
@@ -77,14 +82,16 @@ describe('AuthService.startAdminPasswordReset', () => {
 	});
 
 	it('never creates an OTP challenge — recovery is a token, not a login code', async () => {
-		const { service, otps } = buildService(ADMIN);
-		await service.queueAdminPasswordReset('operator');
+		const { recover, notifications, otps } = buildService(ADMIN);
+		await recover();
+		await vi.waitFor(() => expect(notifications.send).toHaveBeenCalledTimes(1));
 		expect(otps.upsertActive).not.toHaveBeenCalled();
 	});
 
 	it('expires the token within the hour', async () => {
-		const { service, resets } = buildService(ADMIN);
-		await service.queueAdminPasswordReset('operator');
+		const { recover, resets } = buildService(ADMIN);
+		await recover();
+		await vi.waitFor(() => expect(resets.create).toHaveBeenCalledTimes(1));
 		const stored = resets.create.mock.calls[0]![0] as { createdAt: string; expiresAt: string };
 		const lifetimeMinutes = (Date.parse(stored.expiresAt) - Date.parse(stored.createdAt)) / 60_000;
 		expect(lifetimeMinutes).toBeLessThanOrEqual(60);
@@ -98,10 +105,10 @@ describe('AuthService.startAdminPasswordReset', () => {
 		['an admin with no email address', { ...ADMIN, email: null }],
 	] as const) {
 		it(`sends nothing for ${label}, and does so silently`, async () => {
-			const { service, resets, notifications } = buildService(state);
-			// Resolves rather than throwing: the controller answers generically, so any
-			// thrown error would become an observable difference between cases.
-			await expect(service.queueAdminPasswordReset('operator')).resolves.toBeUndefined();
+			const { recover, resets, notifications } = buildService(state);
+			// The request is answered before the account is looked up, so nothing here can become an
+			// observable difference between cases.
+			await recover();
 			expect(resets.create).not.toHaveBeenCalled();
 			expect(notifications.send).not.toHaveBeenCalled();
 		});
@@ -155,20 +162,27 @@ describe('PIN revalidation after a privileged reset', () => {
 		expect(adminAuth.setPinHash).not.toHaveBeenCalled();
 	});
 
-	it('refuses a correct PIN while revalidation is outstanding', async () => {
+	it('refuses a correct PIN while revalidation is outstanding, and says so only to the correct one', async () => {
 		const { service, authPort } = buildService(pinned);
+		authPort.verifyPassword.mockResolvedValue(true);
 		const outcome = await service.verifyAdminPin(
 			{ ...pinned, pinRevalidationRequiredAt: '2026-08-02T10:00:00.000Z' } as never,
 			'135790',
 		);
 
 		expect(outcome).toBe('revalidation_required');
-		// Short-circuits before the hash comparison: knowing the PIN is irrelevant here.
-		expect(authPort.verifyPassword).not.toHaveBeenCalled();
+		authPort.verifyPassword.mockResolvedValue(false);
+		expect(
+			await service.verifyAdminPin(
+				{ ...pinned, pinRevalidationRequiredAt: '2026-08-02T10:00:00.000Z' } as never,
+				'135791',
+			),
+		).toBe('invalid');
 	});
 
 	it('takes precedence over the expiring brute-force lock', async () => {
-		const { service } = buildService(pinned);
+		const { service, authPort } = buildService(pinned);
+		authPort.verifyPassword.mockResolvedValue(true);
 		const outcome = await service.verifyAdminPin(
 			{
 				...pinned,

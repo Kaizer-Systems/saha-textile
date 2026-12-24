@@ -193,7 +193,7 @@ export const AuthStore = signalStore(
 				},
 
 				/** Always resolves true — the API's answer is generic by design. */
-				async requestLoginOtp(identifier: string, purpose: 'login' | 'register' = 'login'): Promise<boolean> {
+				async requestLoginOtp(identifier: string, purpose: 'login' = 'login'): Promise<boolean> {
 					patchState(store, { pending: true, error: null });
 					try {
 						await firstValueFrom(gateway.requestLoginOtp(identifier, purpose));

@@ -286,7 +286,7 @@ export abstract class StorefrontAuthGateway {
 	 * Resolves identically whether or not the account exists — the API answers generically on
 	 * purpose, so the UI must not infer existence from success.
 	 */
-	abstract requestLoginOtp(identifier: string, purpose: 'login' | 'register'): Observable<void>;
+	abstract requestLoginOtp(identifier: string, purpose: 'login'): Observable<void>;
 
 	abstract verifyLoginOtp(input: LoginOtpVerifyInput): Observable<AuthSessionResult>;
 

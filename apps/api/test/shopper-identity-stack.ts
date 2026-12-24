@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+	AuditLogModel,
 	AuthRateLimitModel,
 	buildMongoConfig,
 	connectMongo,
@@ -9,21 +10,25 @@ import {
 	getMongoose,
 	MongoAdminUserAuthRepository,
 	MongoAdminUserRepository,
+	MongoAuditLogRepository,
 	MongoAuthRateLimitRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
+	MongoPendingContactChangeRepository,
 	MongoPendingSignupRepository,
 	MongoTransactionManager,
 	OtpChallengeModel,
+	PendingContactChangeModel,
 	PendingSignupModel,
 } from '@saha-textile/adapters-db-mongo';
 import type {
 	AuthPort,
 	NotificationMessage,
 	NotificationResult,
+	PendingContactChangeRepository,
 	PendingSignupRepository,
 	TokenClaims,
 } from '@saha-textile/core-domain';
@@ -34,6 +39,7 @@ import { StorefrontAuthController } from '../src/auth/storefront-auth.controller
 import { cookieNames } from '../src/common/cookies';
 import { loadConfig } from '../src/config/app-config';
 import { LanguageStore } from '../src/languages/language-store';
+import { ContactChangeService } from '../src/storefront/contact-change.service';
 
 /**
  * One API copy's sign-up and sign-in over a real test database, for the double-run tests of the shopper's identity:
@@ -59,9 +65,16 @@ export async function openDatabase(): Promise<void> {
 	await Promise.all([
 		CustomerModel.syncIndexes(),
 		PendingSignupModel.syncIndexes(),
+		PendingContactChangeModel.syncIndexes(),
+		AuditLogModel.syncIndexes(),
 		OtpChallengeModel.syncIndexes(),
 		AuthRateLimitModel.syncIndexes(),
 	]);
+}
+
+/** Every count of the shared limiter gone: each test begins with the whole budget. */
+export async function clearLimits(): Promise<void> {
+	await AuthRateLimitModel.deleteMany({});
 }
 
 export async function closeDatabase(): Promise<void> {
@@ -84,6 +97,7 @@ const passwords: AuthPort = {
 
 export interface IdentityCopyOptions {
 	pending?: PendingSignupRepository;
+	pendingContact?: PendingContactChangeRepository;
 	/** What the provider answers for a message; "sent" when absent. */
 	delivery?: (message: NotificationMessage) => NotificationResult['status'] | Promise<NotificationResult['status']>;
 }
@@ -141,11 +155,23 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		config,
 		LanguageStore.fixed(['en', 'bn']),
 	);
-	return { auth, signup, shop, sent, opened, customers, customerAuth };
+	const contact = new ContactChangeService(
+		options.pendingContact ?? new MongoPendingContactChangeRepository(),
+		customers,
+		customerAuth,
+		notifications,
+		new MongoAuditLogRepository(),
+		new MongoTransactionManager(),
+		auth,
+	);
+	return { auth, signup, shop, contact, sent, opened, customers, customerAuth };
 }
 
+/** Another network each time, so one test's callers never share a caller's budget by chance. */
+export const newNetwork = () => `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 254) + 1).join('.')}`;
+
 /** One browser: its sign-up cookie, and the network it comes from. */
-export function browser(ip = `203.0.113.${Math.floor(Math.random() * 254) + 1}`) {
+export function browser(ip = newNetwork()) {
 	const cookies: Record<string, string> = {};
 	const request = { cookies, ip, query: {}, headers: {} };
 	const reply = {
@@ -160,6 +186,10 @@ export function browser(ip = `203.0.113.${Math.floor(Math.random() * 254) + 1}`)
 		request: request as unknown as Parameters<StorefrontAuthController['startSignup']>[1],
 		reply: reply as unknown as Parameters<StorefrontAuthController['startSignup']>[2],
 		signupKey: () => cookies[cookieNames(config).signup] ?? null,
+		/** Hands the browser the cookie of a sign-up made without the start route. */
+		holds: (sessionKey: string) => {
+			cookies[cookieNames(config).signup] = sessionKey;
+		},
 	};
 }
 

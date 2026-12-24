@@ -20,7 +20,7 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 		const doc = await PendingContactChangeModel.findOneAndUpdate(
 			{ customerId: pending.customerId },
 			{ $set: mutable, $setOnInsert: { _id } },
-			{ upsert: true, new: true, setDefaultsOnInsert: true },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
 		)
 			.lean<PendingContactChangeDoc>()
 			.exec();
@@ -32,11 +32,21 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 		return doc ? toDomain(doc) : null;
 	}
 
-	async recordSend(id: string, sentAt: string, expiresAt: string): Promise<PendingContactChange | null> {
+	/** The count seen before is part of the match, so of several presses that read the same count one gets the send. */
+	async claimSend(
+		id: string,
+		claim: { newValue: string; sendsBefore: number; sentAt: string; expiresAt: string },
+	): Promise<PendingContactChange | null> {
 		const doc = await PendingContactChangeModel.findOneAndUpdate(
-			{ _id: id },
-			{ $inc: { sends: 1 }, $set: { lastSentAt: new Date(sentAt), expiresAt: new Date(expiresAt) } },
-			{ new: true },
+			{ _id: id, newValue: claim.newValue, sends: claim.sendsBefore },
+			{
+				$set: {
+					sends: claim.sendsBefore + 1,
+					lastSentAt: new Date(claim.sentAt),
+					expiresAt: new Date(claim.expiresAt),
+				},
+			},
+			{ returnDocument: 'after' },
 		)
 			.lean<PendingContactChangeDoc>()
 			.exec();

@@ -14,6 +14,11 @@
  * for the record as a whole. A method answering null means nothing was written and nothing was
  * proved, and the caller refuses; it never carries on with the record it read before. An adapter
  * that matches by id alone does not implement this port.
+ *
+ * ## A code is counted before it is sent
+ *
+ * Several presses arrive together, each having read the same count. `claimSend` counts one and only
+ * one of them, in one conditional write, and only the caller that got the claim sends a message.
  */
 
 export type PendingSignupOrigin = 'password' | 'google' | 'facebook';
@@ -73,13 +78,26 @@ export interface PendingSignupRepository {
 	 */
 	setFieldValue(id: string, field: PendingSignupFieldName, value: string): Promise<PendingSignup | null>;
 
-	/** Records that a code was dispatched: increments the send count and slides the expiry. */
-	recordSend(
+	/**
+	 * Counts one send BEFORE it leaves, and slides the expiry: only while the field still holds `value`
+	 * and has been sent to exactly `sendsBefore` times. Null when another press claimed this send, or the
+	 * field or the record changed: the caller sends nothing.
+	 */
+	claimSend(
 		id: string,
 		field: PendingSignupFieldName,
-		sentAt: string,
-		expiresAt: string,
+		claim: { value: string; sendsBefore: number; sentAt: string; expiresAt: string },
 	): Promise<PendingSignup | null>;
+
+	/**
+	 * Gives a claimed send back when nothing was sent (a limit refused it, or the channel is stopped):
+	 * only while it is still the last one counted for that value.
+	 */
+	returnSend(
+		id: string,
+		field: PendingSignupFieldName,
+		claim: { value: string; sendsBefore: number; lastSentBefore: string | null },
+	): Promise<void>;
 
 	/**
 	 * Marks a field proven, only while it still holds `provenValue`, and slides the expiry.

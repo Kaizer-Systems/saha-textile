@@ -16,6 +16,9 @@ const companyOf = (kind: string | null) => ({ getProfile: async () => (kind ? { 
 const CODES = starterTemplates(at)
 	.map((t) => t.code)
 	.sort((a, b) => a.localeCompare(b));
+/** The newest version the app ships of a template: what new books start from. */
+const newest = (code: string) =>
+	Math.max(...(starterTemplates(at).find((t) => t.code === code)?.versions ?? []).map((v) => v.version));
 const rcm: AccountsTemplate = {
 	id: 'tpl_rs_rcm',
 	code: 'RS-RCM',
@@ -157,19 +160,21 @@ describe('accounts templates library (T2)', () => {
 			'security_services',
 			'sponsorship',
 			'director_services',
+			'house_rent',
 		]);
 		expect(choices[0]).toMatchObject({
 			templateCode: 'RS-RCM',
-			templateVersion: 1,
+			templateVersion: newest('RS-RCM'),
 			code: '997212',
 			expenseRole: 'rent',
 		});
-		expect(pvt.stores.installs.rows.map((i) => [i.code, i.version])).toEqual([['RS-RCM', 1]]);
+		expect(pvt.stores.installs.rows.map((i) => [i.code, i.version])).toEqual([['RS-RCM', newest('RS-RCM')]]);
 		const prop = serviceFor('proprietorship');
 		expect((await prop.service.rcmChoices('2024-10-01')).map((c) => c.key)).toEqual([
 			'goods_transport',
 			'advocate_fees',
 			'security_services',
+			'house_rent',
 		]);
 		// A newer version waits until it is installed; a day before the list existed has none.
 		const newer = {
@@ -247,40 +252,53 @@ describe('accounts templates library (T2)', () => {
 			['CH-COMMON', 14],
 			['CH-PVT', 4],
 		]);
-		expect(opens.taxRules).toEqual([
-			{ code: 'RS-CARO', name: 'CARO limits', version: 1, entries: 7 },
-			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
-			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
-			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 37 },
-			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 19 },
-			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },
-			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
-			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 6 },
-			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
-			// A company deducts under every section's company entry (MC-01).
-			{ code: 'RS-TDS', name: 'TDS sections', version: 2, entries: 13 },
-			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
-			{ code: 'RS-YEARS', name: 'Law years and dates', version: 1, entries: 4 },
-		]);
+		expect(opens.taxRules).toEqual(
+			[
+				{ code: 'RS-CARO', name: 'CARO limits', entries: 7 },
+				{ code: 'RS-CASH-EXCEPTIONS', name: 'Cash payments above the limit that stay deductible', entries: 7 },
+				{ code: 'RS-DOC-FIELDS', name: 'Document lines', entries: 5 },
+				{ code: 'RS-DUE', name: 'GST return due dates', entries: 11 },
+				{ code: 'RS-GST', name: 'GST law values', entries: 37 },
+				{ code: 'RS-GST-RETURNS', name: 'GST return rules', entries: 10 },
+				{ code: 'RS-GSTR1-DOCS', name: 'GSTR-1 documents issued: the row of each paper', entries: 9 },
+				{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', entries: 19 },
+				{ code: 'RS-ITC-BLOCKED', name: 'Input tax credit usually blocked', entries: 2 },
+				{ code: 'RS-LABOUR', name: 'Labour law values', entries: 5 },
+				{ code: 'RS-LIMITS', name: 'Limits', entries: 18 },
+				{ code: 'RS-RCM', name: 'Reverse-charge list', entries: 7 },
+				{ code: 'RS-STOCK', name: 'Stock count defaults', entries: 2 },
+				// A company deducts under every section's company entry (MC-01).
+				{ code: 'RS-TDS', name: 'TDS sections', entries: 16 },
+				{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', entries: 5 },
+				{ code: 'RS-YEARS', name: 'Law years and dates', entries: 4 },
+			].map((set) => ({ ...set, version: newest(set.code) })),
+		);
 		stores.installs.rows.push(installRow({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null }));
 		await service.installUnlocked('usr_owner');
+		// What was installed stays at its version; everything else the kind unlocks comes at the newest.
 		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy])).toEqual([
 			['CH-COMMON', 1, null],
-			['RS-DOC-FIELDS', 1, 'usr_owner'],
-			['RS-DUE', 2, 'usr_owner'],
-			['RS-GST', 1, 'usr_owner'],
-			['RS-HSN-RATES', 1, 'usr_owner'],
-			['RS-LABOUR', 1, 'usr_owner'],
-			['RS-LIMITS', 3, 'usr_owner'],
-			['RS-RCM', 1, 'usr_owner'],
-			['RS-STOCK', 1, 'usr_owner'],
-			['RS-TDS', 2, 'usr_owner'],
-			['RS-TDS-DUE', 1, 'usr_owner'],
-			['RS-YEARS', 1, 'usr_owner'],
-			['CH-PVT', 4, 'usr_owner'],
-			['RP-SCH3-BS', 6, 'usr_owner'],
-			['RP-SCH3-PL', 3, 'usr_owner'],
-			['RS-CARO', 1, 'usr_owner'],
+			...[
+				'RS-CASH-EXCEPTIONS',
+				'RS-DOC-FIELDS',
+				'RS-DUE',
+				'RS-GST',
+				'RS-GST-RETURNS',
+				'RS-GSTR1-DOCS',
+				'RS-HSN-RATES',
+				'RS-ITC-BLOCKED',
+				'RS-LABOUR',
+				'RS-LIMITS',
+				'RS-RCM',
+				'RS-STOCK',
+				'RS-TDS',
+				'RS-TDS-DUE',
+				'RS-YEARS',
+				'CH-PVT',
+				'RP-SCH3-BS',
+				'RP-SCH3-PL',
+				'RS-CARO',
+			].map((code) => [code, newest(code), 'usr_owner']),
 		]);
 		expect(await service.booksSetUp()).toBe(true);
 		expect((await service.opens('llp')).booksSetUp).toBe(true);
@@ -320,7 +338,7 @@ describe('limits from the limits rule set (accounts brief O4)', () => {
 		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy, i.actor])).toEqual([
 			['CH-COMMON', 1, null, undefined],
 			['RP-SCH3-PL', 1, null, undefined],
-			['RP-SCH3-BS', 6, null, { by: 'system', reason: 'first_use' }],
+			['RP-SCH3-BS', newest('RP-SCH3-BS'), null, { by: 'system', reason: 'first_use' }],
 		]);
 	});
 });

@@ -19,6 +19,8 @@ export interface OrderFor {
 	buyer: { kind: 'person'; customerId: string } | { kind: 'business'; businessId: string };
 	savedAddressId: string;
 	productId: string;
+	/** Rupees unless said. */
+	currency?: string;
 }
 
 /** A UPI payment staff took for the whole amount, with its reference. */
@@ -45,7 +47,7 @@ export async function placeOrder(api: AdminApi, order: OrderFor, payment?: Json)
 	const body = (pay: Json) => ({
 		cart: {
 			buyer: order.buyer,
-			currency: 'INR',
+			currency: order.currency ?? 'INR',
 			lines: [{ productId: order.productId, variationId: null, quantity: 1, addons: [] }],
 		},
 		billing: null,

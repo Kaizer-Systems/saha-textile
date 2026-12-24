@@ -3,8 +3,10 @@ import type { Browser, Locator, Page } from '@playwright/test';
 import { AdminApi, piecesLeft, type Piece } from './business-setup';
 import { withDatabase } from './database';
 import { placeOrder } from './order-steps';
+import { pastTheScreen } from './phone-width';
 import { ADMIN, SHOP, buyBoxReady, expect, openDropdown, test } from './support';
-import { emptyBag, gatewayTakesPayments, payAtTestGateway, shopperBrowser, signIn } from './test-gateway';
+import { emptyBag, gatewayTakesPayments, payAtTestGateway, payRequest, shopperBrowser, signIn } from './test-gateway';
+import { wordKeysOn } from './word-keys';
 
 /**
  * Pay on the shop's checkout, when the bag and the shop no longer agree.
@@ -16,7 +18,8 @@ import { emptyBag, gatewayTakesPayments, payAtTestGateway, shopperBrowser, signI
  * A Pay the server refuses, because something changed while the page was open, says what changed where it belongs, and
  * Pay stays off until it is dealt with, without a reload.
  *
- * Last, a payment link staff send for an order: it ends when the order is cancelled.
+ * Last, orders staff take: a payment link ends when its order is cancelled, one that is paid is recorded when staff
+ * check it, and a PayPal dispute holds the order it is about until staff let it go on.
  *
  * Pay needs a gateway, so this runs in the gateway round of `pnpm e2e:stack` alone (`playwright.config.ts`).
  */
@@ -35,6 +38,10 @@ const MOVED = { product: 'prd_1011', keeper: shopper('pallavi.gupta.068') };
 const OFFLINE = { product: 'prd_1011', keeper: shopper('ritika.gupta.062') };
 /** An order staff take for a shopper, paid by a link. */
 const LINK = { product: 'prd_1016', customer: 'cus_seed_055', address: 'addr_seed_055' };
+/** Another one, whose link is paid at CCAvenue. */
+const PAID_LINK = { product: 'prd_1019', customer: 'cus_seed_049', address: 'addr_seed_049' };
+/** An order staff take for a shopper, paid in dollars through PayPal and then disputed. */
+const DISPUTED = { product: 'prd_1017', customer: 'cus_seed_053', address: 'addr_seed_053' };
 /** The second thing in a bag that has to go on without the first. */
 const ALSO = 'prd_1012';
 
@@ -476,14 +483,15 @@ test.describe('Pay, when the bag and the shop no longer agree', () => {
 	});
 });
 
-test('a payment link ends with its order: staff send it and cancel the order, and the buyer reads that it has expired', async ({
-	browser,
-	page,
-}) => {
-	test.setTimeout(120_000);
+/** Staff take an order for a shopper and send them a payment link from its page: the request as the page shows it. */
+async function linkSent(page: Page, taken: { product: string; customer: string; address: string }): Promise<Locator> {
 	const orderId = await placeOrder(
 		new AdminApi(page.request),
-		{ buyer: { kind: 'person', customerId: LINK.customer }, savedAddressId: LINK.address, productId: LINK.product },
+		{
+			buyer: { kind: 'person', customerId: taken.customer },
+			savedAddressId: taken.address,
+			productId: taken.product,
+		},
 		{ method: 'paymentLink' },
 	);
 	await page.goto(`${ADMIN}/order/details/${orderId}`);
@@ -493,6 +501,24 @@ test('a payment link ends with its order: staff send it and cancel the order, an
 	await expect(popup).toHaveCount(0);
 	const request = page.locator('div.rounded.border', { hasText: 'Payment request' });
 	await expect(request).toContainText('Waiting for payment');
+	return request;
+}
+
+/** The gateway's own request behind the newest payment request of the order whose page is open. */
+async function gatewayRequestOf(page: Page): Promise<string> {
+	const orderId = new URL(page.url()).pathname.split('/').pop();
+	return withDatabase(async (db) =>
+		String((await db.collection('paymentRequests').findOne({ orderId }))?.['gatewayRequestId']),
+	);
+}
+
+test('a payment link ends with its order: staff send it and cancel the order, and the buyer reads that it has expired', async ({
+	browser,
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const request = await linkSent(page, LINK);
+	const popup = page.locator('.modal-content');
 	const link = await request.getByLabel(/^Our link/).inputValue();
 	expect(link).toMatch(new RegExp(`^${SHOP}/.*pay/`));
 
@@ -517,4 +543,73 @@ test('a payment link ends with its order: staff send it and cancel the order, an
 	await expect(shop.locator('body')).toContainText('Nothing was taken from your card or bank.');
 	await expect(shop.getByRole('button', { name: /^Pay/ })).toHaveCount(0);
 	await context.close();
+});
+
+test('a paid payment link is recorded on its order when staff check it', async ({ page, problems }) => {
+	test.setTimeout(120_000);
+	const request = await linkSent(page, PAID_LINK);
+	await payRequest('ccavenue', await gatewayRequestOf(page));
+	await request.getByRole('button', { name: 'Check payment status' }).click();
+	await expect(request).toContainText('The request is paid; both links now show “Paid”.');
+	await expect(request).toContainText('captured and verified by the INR gateway');
+	await expect(request).not.toContainText('Waiting for payment');
+	await expect(page.getByRole('button', { name: 'Request online payment' })).toHaveCount(0);
+	expect(problems).toEqual({ errors: [], failed: [] });
+});
+
+test('a PayPal dispute holds the order it is about, until staff let the order go on', async ({ page, problems }) => {
+	test.setTimeout(120_000);
+	const api = new AdminApi(page.request);
+	const orderId = await placeOrder(
+		api,
+		{
+			buyer: { kind: 'person', customerId: DISPUTED.customer },
+			savedAddressId: DISPUTED.address,
+			productId: DISPUTED.product,
+			currency: 'USD',
+		},
+		{ method: 'paymentLink' },
+	);
+	const { order } = await api.ok<{ order: { revision: number; balance: { dueINR: number } } }>(
+		'GET',
+		`/admin/orders/${orderId}`,
+	);
+	const { gatewayRequestId } = await api.ok<{ gatewayRequestId: string }>(
+		'POST',
+		`/admin/orders/${orderId}/requests`,
+		{ amountINR: order.balance.dueINR, currency: 'USD', validDays: 7, revision: order.revision },
+	);
+	await page.goto(`${ADMIN}/order/details/${orderId}`);
+	const request = page.locator('div.rounded.border', { hasText: 'Payment request' });
+	await payRequest('paypal', gatewayRequestId);
+	await request.getByRole('button', { name: 'Check payment status' }).click();
+	await expect(request).toContainText('captured and verified by PayPal');
+
+	await page.getByRole('button', { name: 'Record a PayPal dispute' }).click();
+	const popup = page.locator('.modal-content');
+	await popup.locator('#dpp_case').fill('PP-D-20261224');
+	await popup.locator('#dpp_reason').fill('Item not received');
+	await popup.locator('#dpp_amount').fill('10');
+	await popup.locator('#dpp_held').fill('900');
+	await popup.getByRole('button', { name: 'Record the dispute' }).click();
+	await expect(popup).toHaveCount(0);
+
+	const held = page.getByText('The order waits until then: nothing is checked, invoiced, packed or sent.');
+	await expect(held).toBeVisible();
+	const goOn = page.getByRole('button', { name: 'Let the order go on' });
+	await expect(goOn).toBeVisible();
+	expect(await wordKeysOn(page), 'keys where the words should be').toEqual([]);
+	const wide = page.viewportSize();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect.poll(() => pastTheScreen(page), 'what is out of reach at 390 wide').toEqual([]);
+	if (wide) await page.setViewportSize(wide);
+
+	await goOn.click();
+	await popup.locator('#reason_popup_text').fill('The buyer has written that the case is a mistake');
+	await popup.locator('#reason_popup_confirm').click();
+	await expect(popup).toHaveCount(0);
+	await expect(held).toHaveCount(0);
+	await expect(goOn).toHaveCount(0);
+	await expect(page.getByText('PayPal dispute open:')).toBeVisible();
+	expect(problems).toEqual({ errors: [], failed: [] });
 });

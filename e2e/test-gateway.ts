@@ -30,6 +30,16 @@ export async function testGatewayRoutes(context: BrowserContext): Promise<void> 
 	});
 }
 
+/** The buyer pays a payment request whole, as they would from the gateway's own page for it. */
+export async function payRequest(gateway: 'ccavenue' | 'paypal', gatewayRequestId: string): Promise<void> {
+	const paid = await fetch(`${TEST_GATEWAY}/simulator/${gateway}/invoices/${gatewayRequestId}/pay`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: '{}',
+	});
+	expect(paid.status, await paid.text()).toBe(200);
+}
+
 /** Pays on the test gateway's page the shop sent the browser to; the browser then comes back to the shop. */
 export async function payAtTestGateway(page: Page): Promise<void> {
 	await expect(page).toHaveURL(/^https:\/\/[a-z]+\.ccavenue\.com\//);
@@ -92,7 +102,7 @@ export async function addressIfNeeded(page: Page, name: string): Promise<void> {
 /** Today in India, as the API dates a gateway's bank. */
 const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
-/** What a payment at the INR gateway needs: the books, a warehouse online orders ship from, a bank, and CCAvenue on. */
+/** What a payment at a gateway needs: the books, a warehouse online orders ship from, a bank, and both gateways on. */
 export async function gatewayTakesPayments(admin: AdminApi): Promise<void> {
 	const chart = await admin.ok<{ groups: unknown[] }>('GET', '/admin/accounts/chart');
 	if (!chart.groups.length) {
@@ -130,10 +140,17 @@ export async function gatewayTakesPayments(admin: AdminApi): Promise<void> {
 		'/admin/payments/routing',
 	);
 	const { updatedAt: _at, updatedBy: _by, ...settings } = routing.settings;
-	if (settings['activeInrGateway'] !== 'ccavenue' || !settings.paysInto['ccavenue']?.length)
+	const into = [{ bankAccountId: bank.id, from: indianToday() }];
+	const banksOf = (gateway: string) => (settings.paysInto[gateway]?.length ? settings.paysInto[gateway] : into);
+	if (
+		settings['activeInrGateway'] !== 'ccavenue' ||
+		!settings['paypalTakesNewPayments'] ||
+		['ccavenue', 'paypal'].some((gateway) => !settings.paysInto[gateway]?.length)
+	)
 		await admin.ok('POST', '/admin/payments/routing', {
 			...settings,
 			activeInrGateway: 'ccavenue',
-			paysInto: { ...settings.paysInto, ccavenue: [{ bankAccountId: bank.id, from: indianToday() }] },
+			paypalTakesNewPayments: true,
+			paysInto: { ...settings.paysInto, ccavenue: banksOf('ccavenue'), paypal: banksOf('paypal') },
 		});
 }

@@ -87,6 +87,7 @@ import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { WalletService } from '../wallet/wallet.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tree';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
 import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.service';
@@ -181,6 +182,9 @@ export class ShopCheckoutService {
 		@Optional()
 		@Inject(MarketingConsentService)
 		private readonly consents: Pick<MarketingConsentService, 'offersOf'> | null = null,
+		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
+		@Inject(ReturnableAtSale)
+		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
 	) {}
 
 	async quote(
@@ -364,7 +368,8 @@ export class ShopCheckoutService {
 		for (const [lineId, paise] of promo)
 			built.couponByLine.set(lineId, round2((built.couponByLine.get(lineId) ?? 0) + paise / 100));
 		const promoINR = built.giftPlan.promoPaise / 100;
-		const lines = this.orderLines(built, at);
+		const sold = this.orderLines(built, at);
+		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		const giftCards: OrderGiftCard[] = [];
 		for (const line of built.cards) {
 			const card = line.giftCard as CartGiftCard;

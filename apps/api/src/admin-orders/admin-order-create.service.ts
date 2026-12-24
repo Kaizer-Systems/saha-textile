@@ -101,6 +101,7 @@ import { AdminOrdersService, historyEntry, linesSummary, metaOf, type Actor } fr
 import { refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { takeCouponUses } from './coupon-uses';
 import { OrderStock } from './order-stock';
 
@@ -198,6 +199,9 @@ export class AdminOrderCreateService {
 		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
 		@Inject(CashReceiptLimit)
 		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
+		@Inject(ReturnableAtSale)
+		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
 	) {}
 
 	/**
@@ -507,7 +511,8 @@ export class AdminOrderCreateService {
 				codedRefusal('payment_over_balance', 'That is more than is due after the wallet', 'amountINR'),
 			);
 		const at = now.toISOString();
-		const lines = this.orderLines(built, at, actor.id);
+		const sold = this.orderLines(built, at, actor.id);
+		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		const placedWith = method === 'manual' ? 'manual' : method === 'keepOpen' ? 'keepOpen' : method;
 		const base: Omit<Order, 'id' | 'orderNumber'> = {
 			userId: built.buyer.kind === 'person' ? built.buyer.customer.id : null,

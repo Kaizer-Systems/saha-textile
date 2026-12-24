@@ -39,6 +39,7 @@ import { AdminCartService } from './admin-cart.service';
 import type { CheckoutRights } from './admin-order-create.service';
 import { AdminOrdersService, historyEntry, linesSummary, type Actor } from './admin-orders.service';
 import { childLines, keepsStock, setLine } from '../orders/order-tree';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { OrderStock } from './order-stock';
 
 const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -62,6 +63,9 @@ export class OpenOrdersService {
 		@Inject(BUSINESS_REPOSITORY) private readonly businesses: BusinessRepository,
 		@Inject(LEDGER_REPOSITORY) private readonly ledgers: LedgerRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
+		@Inject(ReturnableAtSale)
+		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
 	) {}
 
 	private async openOrder(id: string): Promise<Order> {
@@ -109,7 +113,7 @@ export class OpenOrdersService {
 			throw new ForbiddenException(codedRefusal('zone_price_below_cost', 'A zone price is below cost', 'lines'));
 		}
 		const at = now.toISOString();
-		const added: OrderLine[] = view.lines.flatMap((line) => {
+		const sold: OrderLine[] = view.lines.flatMap((line) => {
 			const own: OrderLine = {
 				lineId: line.lineId,
 				productId: line.productId,
@@ -164,6 +168,7 @@ export class OpenOrdersService {
 			}));
 			return [...setLine(own, tree), ...children];
 		});
+		const added = (await this.returnable?.onLines(sold)) ?? sold;
 		await this.transactions.withTransaction(async (context) => {
 			// Part 7 (§8, 8.3): kept where the order ships from, only while that location holds them free.
 			await this.stock.reserve(order, added, actor.id, context, at, { guardLocation: true });

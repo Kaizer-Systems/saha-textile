@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { returnTaken } from '@saha-textile/core-domain';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -34,6 +35,9 @@ interface BackRow {
 	/** Pieces, or fabric counted in tenths of a metre (MTR). */
 	unit: 'PCS' | 'MTR';
 	unitPriceINR: number;
+	/** Sold as not returnable: it comes back only for a fault (damaged, the wrong item, not as described). */
+	faultOnly: boolean;
+	/** Some are left, and the returns desk takes them back for the reason chosen. */
 	returnable: boolean;
 }
 
@@ -131,7 +135,8 @@ export class CounterExchangePage {
 			left: line.bought - line.returnedBefore,
 			unit: line.unit,
 			unitPriceINR: line.unitPriceINR,
-			returnable: line.returnable && line.bought > line.returnedBefore,
+			faultOnly: !line.returnable,
+			returnable: returnTaken(line.returnable, this.reason()) && line.bought > line.returnedBefore,
 		})),
 	);
 	readonly backINR = computed(() =>
@@ -201,6 +206,13 @@ export class CounterExchangePage {
 		const units = row.unit === 'MTR' ? Math.round(typed * 10) : Math.floor(typed);
 		const clamped = Math.max(0, Math.min(row.left, units));
 		this.back.update((all) => ({ ...all, [row.lineId]: { quantity: clamped, goes: current?.goes ?? 'stock' } }));
+	}
+
+	/** Another reason: pieces that can't come back for it are no longer picked. */
+	setReason(reason: ReturnReason): void {
+		this.reason.set(reason);
+		const kept = new Set(this.rows().flatMap((row) => (row.returnable ? [row.lineId] : [])));
+		this.back.update((all) => Object.fromEntries(Object.entries(all).filter(([lineId]) => kept.has(lineId))));
 	}
 
 	setGoes(row: BackRow, goes: 'stock' | 'damaged'): void {

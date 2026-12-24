@@ -85,7 +85,7 @@ Every purchased line freezes enough information to stay correct after product ed
 - Image reference.
 - Unit and line totals in INR and the paid currency.
 - Resolved promotion and tax lines.
-- Return and refund eligibility facts.
+- Whether it can be returned, by the product's own answer or its main category's that day.
 - Product status at purchase.
 
 Order history renders from the snapshot, not from the current product.

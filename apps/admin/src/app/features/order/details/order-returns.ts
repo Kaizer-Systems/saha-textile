@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { returnTaken } from '@saha-textile/core-domain';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -295,6 +296,21 @@ export class OrderReturnsCard {
 
 	setLowerBy(lineId: string, value: number): void {
 		this.lowerBy.update((all) => ({ ...all, [lineId]: Math.max(0, Number(value) || 0) }));
+	}
+
+	/** Whether a line's pieces can be picked: some are left, and the returns desk takes them back for the reason chosen. */
+	canPick(row: OrderReturnsView['returnable'][number]): boolean {
+		return returnTaken(row.returnable, this.reason()) && row.bought > row.returnedBefore;
+	}
+
+	/** Another reason: pieces that can't come back for it are no longer picked. */
+	setReason(reason: ReturnReason): void {
+		this.reason.set(reason);
+		const kept = new Set(this.returnRows().flatMap((row) => (this.canPick(row) ? [row.lineId] : [])));
+		const only = (all: Record<string, number>) =>
+			Object.fromEntries(Object.entries(all).filter(([lineId]) => kept.has(lineId)));
+		this.quantities.update(only);
+		this.nowTyped.update(only);
 	}
 
 	readonly picked = computed(() => Object.values(this.quantities()).some((q) => q > 0));

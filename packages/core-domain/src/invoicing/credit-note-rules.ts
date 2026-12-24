@@ -3,6 +3,7 @@ import type {
 	CreditNoteKind,
 	CreditNoteLine,
 	ReturnOutcome,
+	ReturnReason,
 	TaxInvoice,
 	TaxInvoiceLine,
 } from '@saha-textile/contracts';
@@ -179,6 +180,21 @@ export function returnWindow(
 	if (!deliveredOn) return { ends: null, open: false };
 	const ends = addDays(deliveredOn, windowDays);
 	return { ends, open: today <= ends };
+}
+
+/**
+ * The reasons for a return that are the shop's or the courier's doing, not the buyer's choice: it came damaged, it is the
+ * wrong item, or it isn't as described.
+ */
+export const FAULT_RETURN_REASONS: readonly ReturnReason[] = ['damaged_on_arrival', 'wrong_item', 'not_as_described'];
+
+/**
+ * Whether the returns desk takes a line back for this reason. The Refund & Returns page always puts right "a defect or
+ * the wrong piece"; only a piece the buyer doesn't like depends on the product. So a line sold as not returnable is
+ * refused for the buyer's own reasons (size or fit, a change of mind, something else) and still taken back for a fault.
+ */
+export function returnTaken(returnable: boolean, reason: ReturnReason): boolean {
+	return returnable || FAULT_RETURN_REASONS.includes(reason);
 }
 
 export interface NotePick {

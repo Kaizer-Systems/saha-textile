@@ -565,9 +565,14 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 		await expect(
 			made.service.start('ord_1', startWrite([{ lineId: 'zz', quantity: 1 }]), null, NOW),
 		).rejects.toThrow('return_line_unknown');
-		await expect(
-			made.service.start('ord_1', startWrite([{ lineId: 'c', quantity: 1 }]), null, NOW),
-		).rejects.toThrow('return_not_returnable:NOV-1');
+		// Sold as not returnable: refused for the buyer's own reasons, taken back for a fault of the shop or the courier.
+		for (const reason of ['size_or_fit', 'changed_mind', 'other'] as const)
+			await expect(
+				made.service.start('ord_1', { ...startWrite([{ lineId: 'c', quantity: 1 }]), reason }, null, NOW),
+			).rejects.toThrow('return_not_returnable:NOV-1');
+		expect(
+			(await made.service.start('ord_1', startWrite([{ lineId: 'c', quantity: 1 }]), null, NOW)).lines,
+		).toEqual([expect.objectContaining({ lineId: 'c', quantity: 1 })]);
 		await expect(
 			made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 3 }]), null, NOW),
 		).rejects.toThrow('return_too_many:BAN-3');

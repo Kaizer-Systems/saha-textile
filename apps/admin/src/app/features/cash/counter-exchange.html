@@ -95,6 +95,9 @@
 									<td>
 										{{ row.title }}
 										<small class="d-block text-muted">{{ row.sku }}</small>
+										@if (row.faultOnly) {
+										<small class="d-block text-muted">{{ 'ret_cannot_return' | transloco }}</small>
+										}
 									</td>
 									<td>
 										<input
@@ -141,7 +144,7 @@
 							class="form-select w-auto"
 							id="exchange_reason"
 							[ngModel]="reason()"
-							(ngModelChange)="reason.set($event)"
+							(ngModelChange)="setReason($event)"
 						>
 							@for (r of reasons; track r) {
 							<option [value]="r">{{ 'ret_reason_' + r | transloco }}</option>

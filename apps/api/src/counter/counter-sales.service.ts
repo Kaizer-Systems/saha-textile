@@ -58,6 +58,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService, type ResolvedPick } from '../payment-methods/payment-methods.service';
 import { childLines, setLine, type TreeLine } from '../orders/order-tree';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -217,6 +218,9 @@ export class CounterSalesService {
 		 */
 		@Inject(CashReceiptLimit)
 		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
+		@Inject(ReturnableAtSale)
+		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
 	) {}
 
 	/**
@@ -311,7 +315,8 @@ export class CounterSalesService {
 		const customer = write.buyer.phone ? await this.customers.findByPhone(write.buyer.phone) : null;
 		const at = now.toISOString();
 		const actorId = access.userId;
-		const lines = await commission.withCategories(counterLines(priced.lines, at, actorId));
+		const sold = await commission.withCategories(counterLines(priced.lines, at, actorId));
+		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		// The commission ledgers are made at first use, before the sale's transaction.
 		const commissionLedgers = await commission.ready(actorId);
 		const address = counterAddress(write.buyer.name, write.buyer.address, store);

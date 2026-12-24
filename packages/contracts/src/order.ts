@@ -198,6 +198,11 @@ export const OrderLine = z.object({
 	tax: OrderLineTax.optional(),
 	categoryIds: z.array(Id).default([]),
 	mainCategoryId: Id.nullable().optional(),
+	/**
+	 * Whether the buyer could return it when it was sold, by the product's own answer or its main category's (core
+	 * `productReturnable`). Copied value, kept as sold on purpose. Lines sold before orders carried it have none, and
+	 * read as returnable.
+	 */
 	returnable: z.boolean().optional(),
 	/** Made to order or stitched: can't be cancelled once the line is Processing (OD12). */
 	madeToOrder: z.boolean().optional(),

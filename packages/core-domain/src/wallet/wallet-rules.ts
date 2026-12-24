@@ -11,6 +11,7 @@ import type {
 	WalletEntryKind,
 } from '@saha-textile/contracts';
 
+import { FAULT_RETURN_REASONS } from '../invoicing/credit-note-rules';
 import { balanceTake } from '../orders/whole-rupees';
 
 /**
@@ -99,11 +100,7 @@ export const PAYPAL_MARKUP_LEDGER_NAME = 'PayPal mark-up refunded';
  * the courier lost or damaged (wallet brief version 4, Q19 A). A return for size or fit, a change of mind or another
  * reason, a price agreed lower and a parcel refused at the door keep it.
  */
-export const MARKUP_BACK_RETURN_REASONS: readonly ReturnReason[] = [
-	'damaged_on_arrival',
-	'wrong_item',
-	'not_as_described',
-];
+export const MARKUP_BACK_RETURN_REASONS: readonly ReturnReason[] = FAULT_RETURN_REASONS;
 
 export function markupBackOnCreditNote(kind: CreditNoteKind, reason: ReturnReason | null): boolean {
 	if (kind === 'lost_in_transit') return true;

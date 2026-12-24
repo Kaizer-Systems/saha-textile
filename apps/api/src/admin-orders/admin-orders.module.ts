@@ -21,6 +21,7 @@ import {
 import { ShippingModule } from '../shipping/shipping.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService } from './admin-order-create.service';
 import {
@@ -110,6 +111,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		CreditRemindersService,
 		CreditReminderRound,
 		OpenOrdersService,
+		// Freezes on every line sold whether it can be returned; the shop's checkout and the counter use it too.
+		ReturnableAtSale,
 		OrderNoticesService,
 		{ provide: CHECKOUT_GATEWAYS, useFactory: buildCheckoutGateways, inject: [APP_CONFIG, INR_PAYMENT_GATEWAY] },
 		{ provide: PAYMENT_REQUEST_PORTS, useFactory: buildPaymentRequestPorts, inject: [CHECKOUT_GATEWAYS] },
@@ -125,6 +128,7 @@ import { PaymentRequestsService } from './payment-requests.service';
 		ParcelEndStatesService,
 		OrderNoticesService,
 		PaymentRequestsService,
+		ReturnableAtSale,
 		PAYMENT_REQUEST_PORTS,
 		CHECKOUT_GATEWAYS,
 	],

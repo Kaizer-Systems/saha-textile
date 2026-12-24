@@ -69,6 +69,15 @@ A return (`OrderReturn`, numbered `ST-2611-482190/R1`) holds the order, its invo
 
 **Window.** A return can be started until `windowDays` after delivery, inclusive (Settings › Accounts › Returns, 0 to 90, default 7). With no delivery there is no window. Each delivered parcel of a split order has its own window from its own delivery day. A counter sale counts as delivered on the day of its bill. Eligibility comes from the invoice's lines and tax, never from today's product page.
 
+**Lines sold as not returnable.** Each order line carries `returnable`, frozen when it is sold: the product's own answer, else its main category's (`ReturnableAtSale`, core `productReturnable`). The shop's checkout, Create order, lines added to an open order, and the counter write it, and each piece, free item and extra of a set carries its own product's answer. A change to the product later never changes a line already sold. Core `returnTaken` decides at the returns desk:
+
+| Line's `returnable` | `damaged_on_arrival`, `wrong_item`, `not_as_described` | `size_or_fit`, `changed_mind`, `other` |
+| ------------------- | ------------------------------------------------------ | -------------------------------------- |
+| `true` or absent    | Taken back                                             | Taken back                             |
+| `false`             | Taken back: the fault is the shop's or the courier's   | Refused, `return_not_returnable:<SKU>` |
+
+An order line with no answer reads as returnable. The return popup and the counter's exchange page follow the same rule as the reason is chosen.
+
 **Piece outcomes.** After checking, each returned piece is `restock` (back into stock at the cost it left with), `damaged` (held) or `write_off`.
 
 ## Credit notes and debit notes

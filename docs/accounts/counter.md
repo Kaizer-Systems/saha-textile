@@ -73,7 +73,7 @@ A counter sells only what its store holds. The scan, the cards, the variant list
 
 ## Exchange at the counter
 
-Cash › Exchange at the counter finds a counter bill by its order number or the tax invoice number on the roll. **Coming back** takes a quantity of each line still returnable, back to stock or kept as damaged, with the reason. **Going out instead** is scanned by SKU; left empty, it is a plain return.
+Cash › Exchange at the counter finds a counter bill by its order number or the tax invoice number on the roll. **Coming back** takes a quantity of each line still returnable, back to stock or kept as damaged, with the reason. A line sold as not returnable says so, and takes a quantity only when the reason is damaged on arrival, wrong item sent or not as described. **Going out instead** is scanned by SKU; left empty, it is a plain return.
 
 One transaction then: the return is recorded, received and checked, its credit note is made and issued against the bill, the new items are a new counter sale paid first with the credit note's money, and the credit note is paid back in cash from the store's till. The till's sheet therefore shows two lines (the sale in, the refund out) that net to the difference, and the till only has to hold what is really handed back. Money given back is always cash from the till; a difference the buyer pays may be cash, UPI or card.
 

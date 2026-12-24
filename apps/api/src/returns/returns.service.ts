@@ -112,6 +112,7 @@ import {
 	PAYPAL_MARKUP_LEDGER_NAME,
 	type RefundVoucherRepository,
 	restockCost,
+	returnTaken,
 	returnWindow,
 	rolesOf,
 	type ShipmentRepository,
@@ -398,6 +399,7 @@ export class ReturnsService {
 						bought: Math.max(0, line.quantity - (cancelled.get(line.lineId) ?? 0)),
 						returnedBefore: asked.get(line.lineId) ?? 0,
 						unit: line.unit,
+						// As sold. A line with no answer (sold before order lines carried it) can be returned.
 						returnable: orderLine?.returnable !== false,
 						categoryName: null,
 						unitPriceINR: line.unitPriceINR,
@@ -522,7 +524,8 @@ export class ReturnsService {
 			const row = view.returnable.find((r) => r.lineId === pick.lineId);
 			if (!row || invoiceOf(pick.lineId) !== invoice)
 				throw new BadRequestException(accountsRefusal('return_line_unknown'));
-			if (!row.returnable) throw new BadRequestException(accountsRefusal(`return_not_returnable:${row.sku}`));
+			if (!returnTaken(row.returnable, write.reason))
+				throw new BadRequestException(accountsRefusal(`return_not_returnable:${row.sku}`));
 			if (pick.quantity > row.bought - row.returnedBefore)
 				throw new BadRequestException(accountsRefusal(`return_too_many:${row.sku}`));
 			const open = inWindow?.get(pick.lineId);

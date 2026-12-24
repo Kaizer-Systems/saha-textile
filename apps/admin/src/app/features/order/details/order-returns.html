@@ -225,7 +225,7 @@
 							[id]="'ret_now_card_' + row.lineId"
 							[max]="(row.bought - row.returnedBefore) / perShown(row)"
 							[step]="1 / perShown(row)"
-							[disabled]="!row.returnable || row.bought <= row.returnedBefore"
+							[disabled]="!canPick(row)"
 							[class.is-invalid]="!!nowProblem(row)"
 							[ngModel]="nowShown(row)"
 							(ngModelChange)="setQuantity(row.lineId, $event, row.unit)"
@@ -268,7 +268,7 @@
 								min="0"
 								[max]="(row.bought - row.returnedBefore) / perShown(row)"
 								[step]="1 / perShown(row)"
-								[disabled]="!row.returnable || row.bought <= row.returnedBefore"
+								[disabled]="!canPick(row)"
 								[attr.aria-label]="('ret_return_now' | transloco) + ': ' + row.title"
 								[class.is-invalid]="!!nowProblem(row)"
 								[ngModel]="nowShown(row)"
@@ -297,7 +297,7 @@
 					class="form-select"
 					id="ret_reason"
 					[ngModel]="reason()"
-					(ngModelChange)="reason.set($event)"
+					(ngModelChange)="setReason($event)"
 				>
 					@for (r of reasons; track r) {
 					<option [value]="r">{{ 'ret_reason_' + r | transloco }}</option>

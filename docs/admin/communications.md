@@ -43,7 +43,7 @@ The red (`danger`) cells are email verification and staff invitation by SMS or W
 
 `decideCommunicationChange` in core decides every change; the API applies the same decision whatever the page sends.
 
-- **Turning on a yellow cell** needs the operator's password. The API checks it with the same recent-password proof as Security Settings (`AdminSecurityService.confirmCurrentPassword`). The PIN is never accepted, whatever the operator's preferred sign-in method. A missing or wrong password answers `403 Invalid credentials`, never `401`, so the session is not signed out.
+- **Turning on a yellow cell** needs the operator's password. The API checks it with the same recent-password proof as Security Settings (`AdminSecurityService.confirmCurrentPassword`). The PIN is never accepted, whatever the operator's preferred sign-in method. A missing or wrong password answers `403 Invalid credentials`, never `401`, so the session is not signed out. One try is taken before the password is checked; past ten wrong ones in 15 minutes the API answers `429`. Every refusal is audited.
 - **Turning off any cell**, and turning on a cell with no warning, needs no password.
 - **Red and unavailable cells** are refused (`locked`, `unavailable`).
 - **Code rows** (sign-up, sign-in, code before a sensitive change, code to a new email or mobile number): email cannot be turned off (`email_required`), and SMS and WhatsApp cannot both be off (`phone_channel_required`).
@@ -83,7 +83,7 @@ The switch is one of nine checks a send passes. [Notifications](../backend/notif
 The page reads the table from the API with TanStack Query (`injectCommunicationSettingsQuery`) and changes one cell at a time through `AdminCommunicationsGateway`. The answer to each change is the whole table as stored, which replaces the cached copy. A switch shows the stored state until the server agrees.
 
 - A yellow i or red i sits at the switch's top right; its translated hover name is the reason.
-- Turning on a yellow cell opens the password popup (built from the idle-lock modal pieces). A wrong password shows in the popup and the popup stays open.
+- Turning on a yellow cell opens the password popup (built from the idle-lock modal pieces). A wrong password shows in the popup and the popup stays open. Past the limit it reads "Too many tries. Please wait a few minutes and try again."
 - Red cells are disabled switches.
 - Other refusals show as an error notice.
 

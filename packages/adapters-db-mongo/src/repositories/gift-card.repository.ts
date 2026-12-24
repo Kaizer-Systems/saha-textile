@@ -123,13 +123,61 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		return doc ? cardOf(doc) : null;
 	}
 
-	/** Writes everything but the money (moved only with a lot) and the code. */
+	/** Writes everything but the money (moved only with a lot) and the code; only from a copy read in this transaction. */
 	async saveCard(card: GiftCard, context?: TransactionContext): Promise<GiftCard> {
 		const { id, leftINR: _left, ...rest } = card;
 		const doc = await GiftCardModel.findOneAndUpdate(
 			{ _id: id },
 			{ $set: rest },
 			{ new: true, session: session(context) },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		if (!doc) throw new Error('gift_card_not_found');
+		return cardOf(doc);
+	}
+
+	async stopCard(
+		id: string,
+		blocked: NonNullable<GiftCard['blocked']>,
+		context?: TransactionContext,
+	): Promise<GiftCard | null> {
+		const doc = await GiftCardModel.findOneAndUpdate(
+			{ _id: id, blocked: null, refundedAt: null },
+			{ $set: { blocked, updatedAt: blocked.at } },
+			{ returnDocument: 'after', session: session(context) },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? cardOf(doc) : null;
+	}
+
+	async markCardSent(id: string, at: string, context?: TransactionContext): Promise<void> {
+		await GiftCardModel.updateOne(
+			{ _id: id, sentAt: null },
+			{ $set: { sentAt: at, updatedAt: at } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	async markCardRefunded(id: string, at: string, context?: TransactionContext): Promise<boolean> {
+		const written = await GiftCardModel.updateOne(
+			{ _id: id, heldBy: null, refundedAt: null },
+			{ $set: { refundedAt: at, updatedAt: at } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return written.matchedCount > 0;
+	}
+
+	async saveCardState(
+		id: string,
+		{ status, nextExpiresOn, updatedAt }: Pick<GiftCard, 'status' | 'nextExpiresOn' | 'updatedAt'>,
+		context: TransactionContext,
+	): Promise<GiftCard> {
+		const doc = await GiftCardModel.findByIdAndUpdate(
+			id,
+			{ $set: { status, nextExpiresOn, updatedAt } },
+			{ returnDocument: 'after', session: session(context) },
 		)
 			.lean<AggregateDoc>()
 			.exec();

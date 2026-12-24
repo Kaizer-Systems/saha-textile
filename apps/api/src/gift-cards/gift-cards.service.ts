@@ -178,17 +178,27 @@ export class GiftCardsService {
 
 	/* ------------------------------------------------------------------ a card's state */
 
-	/** A card's chip and soonest open day, worked out again from its lots. */
-	private async refresh(cardId: string, today: string, context?: TransactionContext): Promise<GiftCard> {
+	/**
+	 * A card's chip and soonest open day, worked out again from its lots. The card and its lots are read and the two
+	 * fields written in one transaction (the caller's, or one of its own), so a stop, a claim or a spend at the same
+	 * moment makes it run again and is never written over.
+	 */
+	private refresh(cardId: string, today: string, context?: TransactionContext): Promise<GiftCard> {
+		if (context) return this.restate(cardId, today, context);
+		return this.tx.withTransaction((own) => this.restate(cardId, today, own));
+	}
+
+	private async restate(cardId: string, today: string, context: TransactionContext): Promise<GiftCard> {
 		const card = (await this.cards.getCard(cardId, context)) as GiftCard;
 		const lots = await this.cards.lotsOfCard(cardId, context);
 		const open = drawOrder(lots.filter((lot) => spendable(lot, today)));
-		return this.cards.saveCard(
+		const at = new Date().toISOString();
+		return this.cards.saveCardState(
+			cardId,
 			{
-				...card,
-				status: cardStatus({ card, lots }, today, new Date().toISOString()),
+				status: cardStatus({ card, lots }, today, at),
 				nextExpiresOn: open[0]?.expiresOn ?? null,
-				updatedAt: new Date().toISOString(),
+				updatedAt: at,
 			},
 			context,
 		);
@@ -491,9 +501,11 @@ export class GiftCardsService {
 			mobile: to === 'holder' || card.delivery === 'self' ? null : card.recipientMobile,
 			self: card.delivery === 'self' && to === 'recipient',
 		});
-		if (sent && !card.sentAt) await this.cards.saveCard({ ...card, sentAt: now.toISOString() });
-		if (sent) await this.refresh(card.id, indianDay(now));
-		return sent;
+		if (!sent) return false;
+		// The email takes time: only the moment it went is written, so a claim, a spend or a stop made meanwhile stays.
+		if (!card.sentAt) await this.cards.markCardSent(card.id, now.toISOString());
+		await this.refresh(card.id, indianDay(now));
+		return true;
 	}
 
 	/* ------------------------------------------------------------------ adding a code */
@@ -1413,17 +1425,20 @@ export class GiftCardsService {
 		return this.card(id);
 	}
 
-	/** Block (lost or misused): stopped at once; what is left still lapses on its day. */
+	/**
+	 * Block (lost or misused): stopped at once; what is left still lapses on its day. Only the stop is written, and only
+	 * while the card isn't stopped or refunded: a second block is refused, and a claim or a spend that got there first
+	 * stays as it is.
+	 */
 	async block(id: string, reason: string, actor: Actor, now = new Date()): Promise<GiftCard> {
-		const card = await this.card(id);
-		if (card.blocked || card.refundedAt)
-			throw new ConflictException(
-				codedRefusal('gift_card_already_stopped', 'This card is already stopped', 'id'),
-			);
+		await this.card(id);
 		const at = now.toISOString();
-		return this.tx.withTransaction(async (context) => {
-			await this.cards.saveCard({ ...card, blocked: { at, by: actor.id, reason }, updatedAt: at }, context);
-			await this.queue?.cancel(id);
+		const blocked = await this.tx.withTransaction(async (context) => {
+			const card = await this.cards.stopCard(id, { at, by: actor.id, reason }, context);
+			if (!card)
+				throw new ConflictException(
+					codedRefusal('gift_card_already_stopped', 'This card is already stopped', 'id'),
+				);
 			const saved = await this.refresh(id, indianDay(now), context);
 			await this.entry(
 				{
@@ -1448,9 +1463,11 @@ export class GiftCardsService {
 				},
 				context,
 			);
-			await this.log.append(actor.id, 'giftCard.block', 'giftCard', id, [], { last4: card.last4, reason });
 			return saved;
 		});
+		await this.queue?.cancel(id);
+		await this.log.append(actor.id, 'giftCard.block', 'giftCard', id, [], { last4: blocked.last4, reason });
+		return blocked;
 	}
 
 	/**
@@ -1470,22 +1487,21 @@ export class GiftCardsService {
 		why: 'buyer_asked' | 'order_cancelled' = 'buyer_asked',
 	): Promise<GiftCard> {
 		const card = await this.card(id, context);
-		if (why === 'order_cancelled' && !giftCardUndoneOnCancel(card))
-			throw new ConflictException(
-				codedRefusal(
-					'gift_card_kept_on_cancel',
-					'Someone has added or spent this card: it stays with its holder',
-					'id',
-				),
-			);
-		if (why === 'buyer_asked' && !buyerRefundAllowed(card, now))
-			throw new ConflictException(
-				codedRefusal('gift_card_refund_not_allowed', 'Only within 7 days, before anyone adds it', 'id'),
-			);
 		const at = now.toISOString();
+		const allowed = why === 'order_cancelled' ? giftCardUndoneOnCancel(card) : buyerRefundAllowed(card, now);
+		// The mark is written only while nobody has added the card: added since it was read, it is refused the same way.
+		if (!allowed || !(await this.cards.markCardRefunded(id, at, context)))
+			throw new ConflictException(
+				why === 'order_cancelled'
+					? codedRefusal(
+							'gift_card_kept_on_cancel',
+							'Someone has added or spent this card: it stays with its holder',
+							'id',
+						)
+					: codedRefusal('gift_card_refund_not_allowed', 'Only within 7 days, before anyone adds it', 'id'),
+			);
 		const [lot] = await this.cards.lotsOfCard(id, context);
 		await this.cards.takeFromLot((lot as GiftCardLot).id, paise((lot as GiftCardLot).leftINR), context);
-		await this.cards.saveCard({ ...card, refundedAt: at, updatedAt: at }, context);
 		await this.queue?.cancel(id);
 		const saved = await this.refresh(id, indianDay(now), context);
 		const voucher = await this.books.giftCardSaleUndone(

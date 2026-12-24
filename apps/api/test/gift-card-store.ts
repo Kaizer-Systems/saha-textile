@@ -66,6 +66,27 @@ export class MemoryGiftCards implements GiftCardRepository {
 		row.card = card;
 		return this.read(card);
 	}
+	async stopCard(id: string, blocked: NonNullable<GiftCard['blocked']>): Promise<GiftCard | null> {
+		const card = this.cards.get(id)?.card;
+		if (!card || card.blocked || card.refundedAt) return null;
+		return this.saveCard({ ...card, blocked, updatedAt: blocked.at });
+	}
+	async markCardSent(id: string, at: string): Promise<void> {
+		const card = this.cards.get(id)?.card;
+		if (card && !card.sentAt) await this.saveCard({ ...card, sentAt: at, updatedAt: at });
+	}
+	async markCardRefunded(id: string, at: string): Promise<boolean> {
+		const card = this.cards.get(id)?.card;
+		if (!card || card.heldBy || card.refundedAt) return false;
+		await this.saveCard({ ...card, refundedAt: at, updatedAt: at });
+		return true;
+	}
+	async saveCardState(
+		id: string,
+		state: Pick<GiftCard, 'status' | 'nextExpiresOn' | 'updatedAt'>,
+	): Promise<GiftCard> {
+		return this.saveCard({ ...(this.cards.get(id)?.card as GiftCard), ...state });
+	}
 	async sealedCode(id: string): Promise<string | null> {
 		return this.cards.get(id)?.secret.codeSealed ?? null;
 	}

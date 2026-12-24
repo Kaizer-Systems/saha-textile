@@ -255,29 +255,51 @@ export function tdsChallanPosting(
 }
 
 /**
- * Audit 2, C-12 (12 Dec 2026): the deductions a challan pays, for the 26Q's challan column. The month's challans of
- * the section (this one too) pay its deductions oldest first; a deduction already tied keeps its challan, a reversed
- * one frees what it held, and a deduction the money left over cannot cover in full waits for the next challan.
+ * Audit 2, C-12: which challan pays each deduction of a month and section, for the 26Q's challan column. The standing
+ * challans pay the deductions oldest first, the first paid challan first; a deduction already tied keeps its challan, a
+ * reversed one frees what it held, and one the money left over cannot cover in full waits, with those after it, for the
+ * next challan. A deduction paid from the last of one challan and the first of the next is named by the one that
+ * completed it. Worked out again whenever a challan or a deduction of the month and section changes.
  */
-export function deductionsToTie(
+export function challanTies(
 	deductions: readonly Pick<TdsDeduction, 'id' | 'date' | 'code' | 'amountINR' | 'reversed' | 'challanId'>[],
-	challans: readonly Pick<TdsChallan, 'month' | 'code' | 'amountINR'>[],
+	challans: readonly Pick<TdsChallan, 'id' | 'month' | 'code' | 'amountINR' | 'paidOn' | 'undone'>[],
 	month: string,
 	code: string,
-): string[] {
+): { deductionId: string; challanId: string }[] {
 	const ofMonth = deductions.filter((d) => d.date.slice(0, 7) === month && d.code === code && !d.reversed);
 	const paise = (inr: number) => Math.round(inr * 100);
-	const paid = challans
-		.filter((c) => c.month === month && c.code === code)
-		.reduce((sum, c) => sum + paise(c.amountINR), 0);
-	let free = paid - ofMonth.filter((d) => d.challanId).reduce((sum, d) => sum + paise(d.amountINR), 0);
-	const tie: string[] = [];
-	for (const d of ofMonth.filter((x) => !x.challanId)) {
-		if (paise(d.amountINR) > free) break;
-		free -= paise(d.amountINR);
-		tie.push(d.id);
+	const paying = challans
+		.filter((c) => c.month === month && c.code === code && !c.undone)
+		.sort((a, b) => a.paidOn.localeCompare(b.paidOn));
+	const left = paying.map(
+		(c) =>
+			paise(c.amountINR) -
+			ofMonth.filter((d) => d.challanId === c.id).reduce((sum, d) => sum + paise(d.amountINR), 0),
+	);
+	// A challan named by more than it paid completed a deduction the ones before it began: those are spent, and what
+	// they had left went into it.
+	left.forEach((amount, i) => {
+		if (amount >= 0) return;
+		left[i] = left.slice(0, i + 1).reduce((sum, one) => sum + one, 0);
+		left.fill(0, 0, i);
+	});
+	const ties: { deductionId: string; challanId: string }[] = [];
+	let free = left.reduce((sum, amount) => sum + amount, 0);
+	let at = 0;
+	for (const d of [...ofMonth].filter((x) => !x.challanId).sort((a, b) => a.date.localeCompare(b.date))) {
+		let need = paise(d.amountINR);
+		if (need > free) break;
+		free -= need;
+		while (need > (left[at] as number)) {
+			need -= left[at] as number;
+			left[at] = 0;
+			at += 1;
+		}
+		left[at] = (left[at] as number) - need;
+		ties.push({ deductionId: d.id, challanId: (paying[at] as { id: string }).id });
 	}
-	return tie;
+	return ties;
 }
 
 /**

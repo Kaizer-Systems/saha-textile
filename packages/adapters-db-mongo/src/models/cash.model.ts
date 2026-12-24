@@ -101,7 +101,15 @@ export const CashMoveRequestModel = reuse('CashMoveRequest', CashMoveRequestSche
 
 /** Brief 26 B2: TDS deducted on payments; one per payment at most. */
 const TdsDeductionSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true } },
+	{
+		_id: { type: String, required: true },
+		date: String,
+		code: String,
+		source: { type: Schema.Types.Mixed },
+		challanId: { type: String, default: null },
+		// The last run that matched the month and section's challans to it: written so that two at once take turns.
+		tieRun: String,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.TdsDeduction },
 );
 TdsDeductionSchema.index({ 'source.type': 1, 'source.id': 1 }, { unique: true });
@@ -119,7 +127,7 @@ TdsReceivableSchema.index({ receiptId: 1 });
 export const TdsReceivableModel = reuse('TdsReceivable', TdsReceivableSchema);
 
 const TdsChallanSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true } },
+	{ _id: { type: String, required: true }, month: String, code: String },
 	{ ...loose, collection: COLLECTION_NAMES.TdsChallan },
 );
 TdsChallanSchema.index({ month: -1, code: 1 });

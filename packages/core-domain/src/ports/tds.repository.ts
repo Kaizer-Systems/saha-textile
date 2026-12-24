@@ -22,6 +22,16 @@ export interface TdsRepository {
 	insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void>;
 	/** Audit 2, C-12: the challan that paid these deductions (only those not tied to one yet). */
 	tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * Audit C-12: a month's deductions of one section with its challans, as the transaction sees them, claimed for working
+	 * out which challan pays which: every one of those deductions is written to, so of two transactions at the same moment
+	 * (two challans, a challan and a payment) the second waits its turn and runs again on what the first left.
+	 */
+	claimMonth(
+		month: string,
+		code: string,
+		context: TransactionContext,
+	): Promise<{ deductions: TdsDeduction[]; challans: TdsChallan[] }>;
 	challans(): Promise<TdsChallan[]>;
 	/**
 	 * NB-01: marks a challan undone and frees the deductions tied to it, only while it is not undone yet. The challan

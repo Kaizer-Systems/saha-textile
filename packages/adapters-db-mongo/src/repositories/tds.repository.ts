@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
 import type { TdsRepository, TransactionContext } from '@saha-textile/core-domain';
 
@@ -71,6 +73,28 @@ export class MongoTdsRepository implements TdsRepository {
 			{ $set: { challanId } },
 			{ session: sessionFrom(context) },
 		).exec();
+	}
+
+	async claimMonth(
+		month: string,
+		code: string,
+		context: TransactionContext,
+	): Promise<{ deductions: TdsDeduction[]; challans: TdsChallan[] }> {
+		const session = sessionFrom(context);
+		const ofMonth = { code, date: { $gte: `${month}-01`, $lte: `${month}-31` } };
+		// The claim: two transactions over one month and section meet on these writes (a new value each time, so it is
+		// always a write).
+		await TdsDeductionModel.updateMany(ofMonth, { $set: { tieRun: randomUUID() } }, { session }).exec();
+		const deductions = await TdsDeductionModel.find(ofMonth)
+			.session(session ?? null)
+			.sort({ date: 1, createdAt: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		const challans = await TdsChallanModel.find({ month, code })
+			.session(session ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return { deductions: deductions.map(deductionOf), challans: challans.map(challanOf) };
 	}
 
 	async undoChallan(

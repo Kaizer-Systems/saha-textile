@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deductionsToTie, remittanceAnswered, tdsChallanPosting } from '../src';
+import { challanTies, remittanceAnswered, tdsChallanPosting } from '../src';
 
 /**
  * Audit fixes F-12, V-06 / F-19 and audit 2 C-12 (12 Dec 2026): the remittance answer on a payment abroad, interest
@@ -50,21 +50,59 @@ describe('a TDS challan (C-12, F-19)', () => {
 			d('next', '2026-12-01', 100),
 			d('e', '2026-11-20', 50),
 		];
+		const c = (id: string, paidOn: string, amountINR: number, over: Record<string, unknown> = {}) => ({
+			id,
+			paidOn,
+			month: '2026-11',
+			code: '194-I',
+			amountINR,
+			undone: null,
+			...over,
+		});
 		const challans = [
-			{ month: '2026-11', code: '194-I', amountINR: 1_700 },
-			{ month: '2026-11', code: '194-I', amountINR: 1_500 },
-			{ month: '2026-11', code: '194J', amountINR: 9_999 },
+			c('tdc_old', '2026-12-03', 1_700),
+			c('tdc_new', '2026-12-05', 1_500),
+			c('tdc_x', '2026-12-05', 9_999, { code: '194J' }),
+			c('tdc_undone', '2026-12-01', 9_999, { undone: { on: '2026-12-02', reason: 'r', at: 'x', by: null } }),
 		];
-		// ₹3,200 paid, ₹1,000 already tied: B (₹1,500) fits, C (₹900) does not, so E waits behind it.
-		expect(deductionsToTie(deductions, challans, '2026-11', '194-I')).toEqual(['b']);
+		const ties = (...more: ReturnType<typeof c>[]) =>
+			challanTies(deductions, [...challans, ...more], '2026-11', '194-I').map((t) => [
+				t.deductionId,
+				t.challanId,
+			]);
+		// ₹3,200 paid, ₹1,000 already tied: B (₹1,500) fits, its last rupee from the new challan; C (₹900) does not fit,
+		// so E waits behind it.
+		expect(ties()).toEqual([['b', 'tdc_new']]);
+		expect(ties(c('tdc_later', '2026-12-07', 250))).toEqual([
+			['b', 'tdc_new'],
+			['c', 'tdc_later'],
+			['e', 'tdc_later'],
+		]);
+		expect(challanTies(deductions, [], '2026-11', '194-I')).toEqual([]);
+	});
+
+	it('names the challan with money left, whichever was recorded last, and counts what a split deduction holds', () => {
+		const d = (id: string, date: string, amountINR: number, challanId: string | null) => ({
+			id,
+			date,
+			code: '194C',
+			amountINR,
+			reversed: false,
+			challanId,
+		});
+		const paid = [
+			{ id: 'one', month: '2026-11', code: '194C', amountINR: 300, paidOn: '2026-12-01', undone: null },
+			{ id: 'two', month: '2026-11', code: '194C', amountINR: 200, paidOn: '2026-12-04', undone: null },
+		];
+		// Challan one has ₹300 free: a deduction entered later is tied to it, not to the last one recorded.
 		expect(
-			deductionsToTie(
-				deductions,
-				[...challans, { month: '2026-11', code: '194-I', amountINR: 250 }],
-				'2026-11',
-				'194-I',
-			),
-		).toEqual(['b', 'c', 'e']);
-		expect(deductionsToTie(deductions, [], '2026-11', '194-I')).toEqual([]);
+			challanTies([d('a', '2026-11-03', 200, 'two'), d('b', '2026-11-20', 300, null)], paid, '2026-11', '194C'),
+		).toEqual([{ deductionId: 'b', challanId: 'one' }]);
+		// A (₹400) took all of challan one and ₹100 of two: ₹100 is left, enough for C and not for B.
+		const split = [d('a', '2026-11-03', 400, 'two')];
+		expect(challanTies([...split, d('c', '2026-11-20', 100, null)], paid, '2026-11', '194C')).toEqual([
+			{ deductionId: 'c', challanId: 'two' },
+		]);
+		expect(challanTies([...split, d('b', '2026-11-20', 101, null)], paid, '2026-11', '194C')).toEqual([]);
 	});
 });

@@ -115,6 +115,15 @@ export const TdsDeduction = z.object({
 });
 export type TdsDeduction = z.infer<typeof TdsDeduction>;
 
+/**
+ * A deduction as the quarter's 26Q lists it: with the challan that paid it (audit C-12), read from the challan each
+ * time; null while no challan covers it.
+ */
+export const TdsQuarterRow = TdsDeduction.extend({
+	challan: z.object({ cin: z.string(), paidOn: IsoDate }).nullable(),
+});
+export type TdsQuarterRow = z.infer<typeof TdsQuarterRow>;
+
 /** B3: a challan paying a month's TDS of one section to the government. */
 export const TdsChallanWrite = z.object({
 	/** A real month (audit 2 DT-05: `2027-99` was taken). */

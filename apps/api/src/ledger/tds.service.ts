@@ -22,6 +22,7 @@ import {
 	type TdsOnPayment,
 	type TdsPayableRow,
 	type TdsQuarter,
+	type TdsQuarterRow,
 	type TdsQuote,
 	type TdsReceivable,
 	type TdsStatementImport,
@@ -38,7 +39,7 @@ import {
 	type ChoiceFacts,
 	addDays,
 	challanCinKey,
-	deductionsToTie,
+	challanTies,
 	defaultStockLocation,
 	incomeTaxYearOf,
 	istDay,
@@ -394,7 +395,24 @@ export class TdsService {
 			createdBy: by,
 		};
 		await this.store.insertDeduction(deduction, context);
+		// C-12: a challan of the month with money left (a deduction it paid was reversed) pays this one.
+		await this.tieMonth(day.slice(0, 7), deduction.code, context);
 		return deduction;
+	}
+
+	/**
+	 * Audit C-12: works out again which challan pays each deduction of a month and section (core `challanTies`), in the
+	 * transaction of whatever changed them: a challan recorded or undone, a deduction kept or reversed. A deduction's
+	 * `challanId` is a copy that follows its challans and the month's deductions here, in that same transaction. Answers
+	 * with the month as it was read, claimed (`claimMonth`), so a caller can check what is owed on the same figures.
+	 */
+	private async tieMonth(month: string, code: string, context: TransactionContext) {
+		const read = await this.store.claimMonth(month, code, context);
+		const byChallan = new Map<string, string[]>();
+		for (const tie of challanTies(read.deductions, read.challans, month, code))
+			byChallan.set(tie.challanId, [...(byChallan.get(tie.challanId) ?? []), tie.deductionId]);
+		for (const [challanId, ids] of byChallan) await this.store.tieChallan(ids, challanId, context);
+		return read;
 	}
 
 	/** A payment's TDS, worked out before it is saved and kept in the payment's own transaction. */
@@ -434,7 +452,10 @@ export class TdsService {
 	/** A reversed or cancelled payment takes its deduction with it. */
 	async reverse(type: TdsDeduction['source']['type'], id: string, context: TransactionContext): Promise<void> {
 		const found = await this.store.forSource(type, id, context);
-		if (found && !found.reversed) await this.store.markReversed(found.id, context);
+		if (!found || found.reversed) return;
+		await this.store.markReversed(found.id, context);
+		// C-12: what its challan held for it now pays the month's next deduction of the section.
+		await this.tieMonth(found.date.slice(0, 7), found.code, context);
 	}
 
 	/**
@@ -520,10 +541,9 @@ export class TdsService {
 			salaryCode,
 		);
 		const owedPaise = tdsOwedPaise([...month, ...salary], challans, write.month, write.code);
-		if (Math.round(write.amountINR * 100) > owedPaise)
-			throw new BadRequestException(
-				accountsRefusal('tds_challan_over_due', { owedINR: Math.max(0, owedPaise) / 100 }),
-			);
+		const overDue = (owed: number) =>
+			new BadRequestException(accountsRefusal('tds_challan_over_due', { owedINR: Math.max(0, owed) / 100 }));
+		if (Math.round(write.amountINR * 100) > owedPaise) throw overDue(owedPaise);
 		// V-06: a challan quotes the company's TAN, unless every deduction it pays is under a section paid by PAN (194M,
 		// 194-IB, 194-IA on Forms 26QD, 26QC, 26QB), which needs none; salary TDS always does.
 		const paying = month.filter((d) => d.code === write.code && !d.reversed);
@@ -570,8 +590,10 @@ export class TdsService {
 				// The once-only key refuses a second challan for the month, section and CIN; the entry above leaves
 				// with this transaction then.
 				await this.store.insertChallan(made, context);
-				const tie = deductionsToTie(month, [...challans, made], write.month, write.code);
-				if (tie.length) await this.store.tieChallan(tie, id, context);
+				// Checked again on what the transaction itself reads: another challan or a reversal may have come first.
+				const now = await this.tieMonth(write.month, write.code, context);
+				const left = tdsOwedPaise([...now.deductions, ...salary], now.challans, write.month, write.code);
+				if (left < 0) throw overDue(left + Math.round(write.amountINR * 100));
 				return made;
 			});
 		let challan: TdsChallan;
@@ -619,11 +641,14 @@ export class TdsService {
 				by,
 				!!principal?.permissions.includes('accounts.lock'),
 			);
-			return this.store.undoChallan(
+			const freed = await this.store.undoChallan(
 				id,
 				{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
 				context,
 			);
+			// C-12: the deductions it paid are free; another challan of the month with money left pays them.
+			if (freed) await this.tieMonth(freed.month, freed.code, context);
+			return freed;
 		});
 		// Someone undid it at the same moment: theirs stands, and this call changed nothing.
 		if (!undone) return (await this.store.challans()).find((c) => c.id === id) as TdsChallan;
@@ -636,7 +661,7 @@ export class TdsService {
 	 * in 2026 (RS-YEARS), its months read from the TDS return rules (RS-TDS-DUE) in force for each (owner lock: no
 	 * quarters and no year in code).
 	 */
-	async quarter(quarter: string): Promise<TdsDeduction[]> {
+	async quarter(quarter: string): Promise<TdsQuarterRow[]> {
 		const [start, index] = quarter.split('-Q').map(Number) as [number, number];
 		// The income-tax year that starts in a calendar year holds that year's last day, whatever month it starts in.
 		const year = await this.incomeTaxYear(`${start}-12-31`);
@@ -644,8 +669,17 @@ export class TdsService {
 		if (!periods) throw refuse('tds_due_dates_not_installed');
 		const period = periods[index - 1];
 		if (!period) throw refuse('tds_quarter_unknown');
-		const rows = await this.store.deductions(`${period.from}-01`, `${period.to}-31`);
-		return rows.filter((d) => !d.reversed);
+		const [rows, challans] = await Promise.all([
+			this.store.deductions(`${period.from}-01`, `${period.to}-31`),
+			this.store.challans(),
+		]);
+		const byId = new Map(challans.map((c) => [c.id, c]));
+		return rows
+			.filter((d) => !d.reversed)
+			.map((d) => {
+				const challan = d.challanId ? byId.get(d.challanId) : undefined;
+				return { ...d, challan: challan ? { cin: challan.cin, paidOn: challan.paidOn } : null };
+			});
 	}
 
 	/**

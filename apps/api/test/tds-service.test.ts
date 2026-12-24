@@ -109,6 +109,7 @@ function build(
 		limits?: unknown[];
 	} = {},
 ) {
+	const inserted: unknown[] = [];
 	const store = {
 		insertDeduction: vi.fn(async (_d: TdsDeduction, _context?: unknown) => undefined),
 		deductions: vi.fn(
@@ -121,10 +122,33 @@ function build(
 		),
 		forSource: vi.fn(async () => (options.found === undefined ? null : options.found)),
 		markReversed: vi.fn(async () => undefined),
-		insertChallan: vi.fn(async () => undefined),
+		insertChallan: vi.fn(async (challan: unknown) => {
+			inserted.push(challan);
+		}),
+		/** The month and section as the transaction reads it: what is kept, and the challan it just wrote. */
+		claimMonth: vi.fn(
+			async (month: string, code: string): Promise<{ deductions: unknown[]; challans: unknown[] }> => {
+				const here = (row: unknown) => (row as { code: string }).code === code;
+				return {
+					deductions: (await store.deductions(`${month}-01`, `${month}-31`)).filter(
+						(d) => here(d) && (d as { date: string }).date.startsWith(month),
+					),
+					challans: [...(await store.challans()), ...inserted].filter(
+						(c) => here(c) && (c as { month: string }).month === month,
+					),
+				};
+			},
+		),
 		tieChallan: vi.fn(async (_ids: readonly string[], _challanId: string, _context?: unknown) => undefined),
 		challans: vi.fn(async () => [
-			{ month: '2026-10', code: '194J', cin: '0510308-07112026-00042', paidOn: '2026-11-07', amountINR: 5_000 },
+			{
+				id: 'tdc_j',
+				month: '2026-10',
+				code: '194J',
+				cin: '0510308-07112026-00042',
+				paidOn: '2026-11-07',
+				amountINR: 5_000,
+			},
 		]),
 		// Revision 10, H7: TDS customers deducted from us.
 		receivables: vi.fn(async () => ['receivable']),
@@ -669,7 +693,7 @@ describe('TDS payable and its challans (B3)', () => {
 		const { service, store } = build({ deductions: month });
 		// Read twice: for a challan already recorded under the CIN, and for what the month still owes.
 		store.challans.mockResolvedValue([
-			{ month: '2026-11', code: '194-I', cin: 'old', paidOn: '2026-12-01', amountINR: 1_700 },
+			{ id: 'tdc_old', month: '2026-11', code: '194-I', cin: 'old', paidOn: '2026-12-01', amountINR: 1_700 },
 		]);
 		// ₹1,700 + ₹1,500 paid, ₹1,000 already tied (the reversed ₹700 frees its share): ₹2,200 covers B, not C.
 		const challan = await service.challan(write, owner);

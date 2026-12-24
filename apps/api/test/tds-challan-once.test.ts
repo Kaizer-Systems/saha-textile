@@ -72,6 +72,12 @@ function build(options: { deductions?: TdsDeduction[]; salaryTdsPaise?: number }
 			kept.push(challan);
 		}),
 		tieChallan: vi.fn(async () => undefined),
+		claimMonth: vi.fn(
+			async (month: string, code: string): Promise<{ deductions: TdsDeduction[]; challans: TdsChallan[] }> => ({
+				deductions: (await store.deductions()).filter((d) => d.date.startsWith(month) && d.code === code),
+				challans: kept.filter((c) => c.month === month && c.code === code),
+			}),
+		),
 	};
 	const sections = TDS_SECTIONS_V3.entries;
 	const templates = {

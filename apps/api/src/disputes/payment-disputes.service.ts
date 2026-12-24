@@ -86,7 +86,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
-import { ReturnsService } from '../returns/returns.service';
+import { refuseWhileRefundIsSent, ReturnsService } from '../returns/returns.service';
 import { RefundReask } from './refund-reask';
 import { WalletService } from '../wallet/wallet.service';
 
@@ -313,9 +313,14 @@ export class PaymentDisputesService {
 		const note = creditNoteId ? await this.notes.get(creditNoteId) : null;
 		if (
 			creditNoteId &&
-			(!note || note.orderId !== record.orderId || note.status !== 'issued' || note.refund?.status !== 'due')
+			(!note ||
+				note.orderId !== record.orderId ||
+				note.status !== 'issued' ||
+				!!note.debitNoteId ||
+				note.refund?.status !== 'due')
 		)
 			throw refuse('payment_dispute_note_not_open');
+		if (note) refuseWhileRefundIsSent(note);
 		const owedINR = disputedShareINR(payment, record.amount);
 		return {
 			owedINR,

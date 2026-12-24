@@ -47,7 +47,7 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
-import { ReturnsService } from './returns.service';
+import { refuseWhileRefundIsSent, ReturnsService } from './returns.service';
 
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 const isPaypal = (p: OrderPayment): boolean =>
@@ -220,7 +220,9 @@ export class PaypalRefundsService {
 	private async owed(order: Order, payment: OrderPayment, against: PaypalRefundWrite['against']): Promise<Owed> {
 		if (against.type === 'creditNote') {
 			const note = await this.notes.get(against.id);
-			if (!note || note.orderId !== order.id || note.status !== 'issued') throw refuse('paypal_refund_not_open');
+			if (!note || note.orderId !== order.id || note.status !== 'issued' || note.debitNoteId)
+				throw refuse('paypal_refund_not_open');
+			refuseWhileRefundIsSent(note);
 			const due = note.refund?.status === 'due';
 			const wallet = note.refund?.method === 'wallet' ? note.refund : null;
 			if (!due && !wallet) throw refuse('paypal_refund_not_open');

@@ -215,8 +215,8 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 	let account: { kind: string; amountINR: number; documentId: string }[];
 	let numbers: number;
 
-	/** One API copy: its own services on the shared database. */
-	function copy() {
+	/** One API copy: its own services on the shared database; the payment gateway and the set-off only where a test asks. */
+	function copy(with_: { gateways?: unknown; setOff?: unknown } = {}) {
 		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
 			orders,
 			payments,
@@ -282,9 +282,9 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 			payments,
 			{ append: async (entry: (typeof account)[number]) => (account.push(entry), entry) },
 			vouchers,
+			with_.gateways ?? null,
 			null,
-			null,
-			null,
+			with_.setOff ?? null,
 			null,
 			null,
 			null,
@@ -384,6 +384,73 @@ describe.skipIf(!hasMongoEnv())('credit notes: what they really gave back, on th
 		expect(await balance()).toMatchObject({ refundedINR: 0, onItsWayINR: 2_680 });
 		await returns.refund('cn_1', byHand('UTR-0004'), 'adm_1', NOW);
 		expect(settled('creditNoteRefund:cn_1~1')).toBe(2_680);
+	});
+
+	it('while a refund is being sent the note is not cancelled, undone or set off: that refund is finished first', async () => {
+		// Two online payments, and one refund over both: the gateway takes the first part and refuses the second.
+		await PaymentModel.deleteMany({});
+		const online = (id: string, amountINR: number) =>
+			payment(id, amountINR, {
+				method: 'gateway',
+				gateway: { id: 'ccavenue', attemptId: `att_${id}`, reference: `CC-${id}` },
+			} as never);
+		await payments.save(online('pay_1', 7_000));
+		await payments.save(online('pay_2', 7_040));
+		await notes.insert(noteFor('cn_1', 'a'));
+		const asked: string[] = [];
+		let second: 'refused' | 'accepted' = 'refused';
+		const gateways = {
+			inr: {
+				gateway: 'ccavenue',
+				refundPayment: async (input: { gatewayReference: string; refundReference: string }) => {
+					asked.push(input.refundReference);
+					return input.gatewayReference === 'CC-pay_1' || second === 'accepted'
+						? { outcome: 'accepted', refundReference: input.refundReference, refusalCode: null }
+						: { outcome: 'refused', refundReference: null, refusalCode: 'daily_limit' };
+				},
+				fetchRefunds: async () => ({ refunds: [] }),
+			},
+		};
+		const setOffs: unknown[] = [];
+		const setOff = {
+			view: async () => ({ owedINR: 9_000 }),
+			apply: async (...args: unknown[]) => (setOffs.push(args), 4_680),
+		};
+		const { returns } = copy({ gateways, setOff });
+		const owner = { userId: 'adm_1', permissions: ['accounts.lock'] } as never;
+		const each = {
+			how: 'each',
+			payments: ['pay_1', 'pay_2'].map((paymentId) => ({ paymentId, way: { how: 'gateway' } })),
+		} as never;
+		const code = (work: Promise<unknown>) =>
+			work.then(
+				() => 'done',
+				(error: { message: string }) => error.message,
+			);
+		expect(await code(returns.refund('cn_1', each, 'adm_1', NOW))).toBe('credit_note_refund_refused:daily_limit');
+		expect((await refundOf('cn_1'))?.sending).toBeTruthy();
+
+		const before = await notes.get('cn_1');
+		expect(await returns.cancelChecks('cn_1', owner)).toMatchObject({ refundSending: true, allowed: false });
+		expect(
+			await Promise.all([
+				code(returns.cancel('cn_1', { reason: 'Wrong piece' }, owner, NOW)),
+				code(returns.debitNote('cn_1', { reason: 'Wrong piece' }, 'adm_1', NOW)),
+				code(returns.refund('cn_1', { how: 'set_off', rest: null }, 'adm_1', NOW)),
+			]),
+		).toEqual(Array(3).fill('credit_note_refund_being_sent'));
+		expect(await notes.get('cn_1')).toEqual(before);
+		expect([books.size, setOffs.length]).toEqual([0, 0]);
+
+		// The same refund again finishes it: each part keeps its own reference, so the first is not paid twice.
+		second = 'accepted';
+		await returns.refund('cn_1', each, 'adm_1', NOW);
+		expect(new Set(asked).size).toBe(2);
+		expect(await refundOf('cn_1')).toMatchObject({
+			status: 'paid',
+			gaveBack: [{ way: 'gateway', amountINR: 4_680 }],
+		});
+		expect((await refundOf('cn_1'))?.sending ?? null).toBeNull();
 	});
 
 	it('a note kept on a business account says what stood there, and nothing on an order nobody paid', async () => {

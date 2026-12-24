@@ -250,9 +250,21 @@ describe('postings (posting rules)', () => {
 
 describe('cancelling an issued credit note (B8, B9)', () => {
 	it('lets only a super admin cancel, and only while nothing has moved on', () => {
-		const ok = { monthFiled: false, booksClosed: false, refundPaid: false, superAdmin: true };
+		const ok = {
+			monthFiled: false,
+			booksClosed: false,
+			refundPaid: false,
+			refundSending: false,
+			superAdmin: true,
+		};
 		expect(creditNoteCancelAllowed(ok)).toBe(true);
-		for (const change of [{ superAdmin: false }, { monthFiled: true }, { booksClosed: true }, { refundPaid: true }])
+		for (const change of [
+			{ superAdmin: false },
+			{ monthFiled: true },
+			{ booksClosed: true },
+			{ refundPaid: true },
+			{ refundSending: true },
+		])
 			expect(creditNoteCancelAllowed({ ...ok, ...change })).toBe(false);
 	});
 });

@@ -480,6 +480,7 @@ describe('stage 3: the dispute ends', () => {
 			{ ...note, orderId: 'ord_2' },
 			{ ...note, status: 'draft' },
 			{ ...note, refund: { status: 'paid' } },
+			{ ...note, debitNoteId: 'dn_1' },
 		]) {
 			const made = setup({ invoiced: true, note: bad });
 			const r = await opened(made);
@@ -493,6 +494,11 @@ describe('stage 3: the dispute ends', () => {
 				),
 			).toBe('payment_dispute_note_not_open');
 		}
+		// A refund of the note that has not finished is finished first.
+		const sent = setup({ invoiced: true, note: { ...note, refund: { status: 'due', sending: { claims: [] } } } });
+		const r = await opened(sent);
+		const onNote = { outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: 'cn_1', note: '' } as const;
+		expect(await code(sent.service.close(r.id, onNote, null))).toBe('credit_note_refund_being_sent');
 	});
 
 	it('refunds the whole payment when the advance covers it', async () => {

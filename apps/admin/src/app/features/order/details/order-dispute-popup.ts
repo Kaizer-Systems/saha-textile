@@ -330,7 +330,7 @@ export class OrderDisputePopup {
 	/** A dispute refusal in its own words (ret_problem_payment_dispute_*), else the server's sentence. */
 	private problem(error: unknown): string {
 		const code = apiIssues(error)[0]?.code ?? '';
-		return code.startsWith('payment_dispute_')
+		return code.startsWith('payment_dispute_') || code.startsWith('credit_note_')
 			? this.t(`ret_problem_${code}`)
 			: // Money paid back in cash at the limit on cash from one person, or a step the books refused.
 				booksWords(

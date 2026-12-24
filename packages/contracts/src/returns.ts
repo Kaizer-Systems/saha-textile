@@ -638,7 +638,10 @@ export type CreditNoteRefundUndoChecks = z.infer<typeof CreditNoteRefundUndoChec
 export const CreditNoteCancelChecks = z.object({
 	monthFiled: z.boolean(),
 	booksClosed: z.boolean(),
+	/** Money has gone back on the note: its refund is paid, or a part was set off or taken by a lost dispute. */
 	refundPaid: z.boolean(),
+	/** A refund of the note was started and has not finished (`refund.sending`): it is finished first. */
+	refundSending: z.boolean(),
 	superAdmin: z.boolean(),
 	allowed: z.boolean(),
 	month: z.string(),

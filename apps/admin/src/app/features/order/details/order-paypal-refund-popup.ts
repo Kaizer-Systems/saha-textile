@@ -176,7 +176,7 @@ export class OrderPaypalRefundPopup {
 		} catch (error) {
 			const code = apiIssues(error)[0]?.code ?? '';
 			this.error.set(
-				code.startsWith('paypal_refund_')
+				code.startsWith('paypal_refund_') || code.startsWith('credit_note_')
 					? this.transloco.translate(`ret_problem_${code}`)
 					: apiProblem(error, this.transloco.translate('ord_action_failed')),
 			);

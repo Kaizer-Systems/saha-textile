@@ -144,6 +144,13 @@
 			{{ 'cn_print_debit' | transloco }}
 		</a>
 	</div>
+	} @if (refundSending(); as s) {
+	<div
+		class="alert alert-warning"
+		id="cn_refund_sending"
+	>
+		{{ 'cn_refund_sending' | transloco: { day: day(s.at) } }}
+	</div>
 	} @if (n.cancellation; as c) {
 	<div class="alert alert-light border">{{ 'cn_cancelled_because' | transloco: { reason: c.reason } }}</div>
 	}
@@ -572,8 +579,11 @@
 						<tr>
 							<td class="text-start">{{ 'cn_check_refund' | transloco }}</td>
 							<td>
-								<div [class]="c.refundPaid ? 'status-danger' : 'status-success'">
-									<span>{{ (c.refundPaid ? 'cn_yes' : 'cn_no') | transloco }}</span>
+								<div [class]="c.refundPaid || c.refundSending ? 'status-danger' : 'status-success'">
+									<span>
+										{{ (c.refundPaid ? 'cn_yes' : c.refundSending ? 'cn_pill_sending' : 'cn_no') |
+										transloco }}
+									</span>
 								</div>
 							</td>
 						</tr>
@@ -582,6 +592,8 @@
 			</div>
 			@if (!c.superAdmin) {
 			<div class="alert alert-warning py-2">{{ 'cn_cancel_super_admin' | transloco }}</div>
+			} @if (c.refundSending) {
+			<div class="alert alert-warning py-2">{{ 'ret_problem_credit_note_refund_being_sent' | transloco }}</div>
 			} }
 			<label
 				class="form-label-title"

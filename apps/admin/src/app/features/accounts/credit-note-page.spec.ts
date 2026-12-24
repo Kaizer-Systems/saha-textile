@@ -126,6 +126,7 @@ function setup(
 				monthFiled: false,
 				booksClosed: false,
 				refundPaid: false,
+				refundSending: false,
 				superAdmin: true,
 				allowed: true,
 				month: '2026-11',
@@ -818,6 +819,55 @@ describe('a refund of less than the note’s total', () => {
 			restINR: 0,
 			shares: [{ amountINR: 2_680, leftINR: 1_520 }],
 		});
+	});
+
+	it('says a refund is being sent, opens it as it was asked for, and offers no set-off until it is finished', async () => {
+		const ways = [
+			{ paymentId: 'pm_1', way: { how: 'gateway' } },
+			{ paymentId: 'pm_2', way: { how: 'cash', ledgerId: 'led_till', reference: 'CASH-12' } },
+			{ paymentId: 'pm_3', way: { how: 'card_machine', reference: 'RRN12345' } },
+			{ paymentId: 'pm_4', way: { how: 'wallet', buyerAsked: { how: 'phone', words: 'Keep it in my wallet' } } },
+		];
+		const sending = {
+			at: '2026-12-24T05:00:00.000Z',
+			by: 'adm_1',
+			claims: [],
+			write: { how: 'each', payments: ways },
+		};
+		const due = partly({ status: 'due', sending }, { refundableINR: 4_000 });
+		const paid = (paymentId: string, method: string, reference: string | null) => ({
+			paymentId,
+			method,
+			gateway: reference ? 'ccavenue' : null,
+			reference,
+			instrumentName: null,
+			paidINR: 1_000,
+			backINR: 1_000,
+		});
+		const { fixture, page, gateway } = setup({
+			current: due,
+			setOff: owes(),
+			split: {
+				walletINR: 0,
+				restINR: 4_000,
+				walletAskable: true,
+				rest: [
+					paid('pm_1', 'gateway', '113000123'),
+					paid('pm_2', 'cash', null),
+					paid('pm_3', 'card', null),
+					paid('pm_4', 'gateway', '113000124'),
+				] as never,
+				paidINR: { giftCard: 0, wallet: 0, rest: 4_000 },
+			},
+		});
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).querySelector('#cn_refund_sending')).toBeTruthy();
+		await page.openRefund('refund' as never, due);
+		expect([page.setOffShown(), page.settingOff()]).toEqual([false, false]);
+		await page.refund(due);
+		expect(gateway.refund).toHaveBeenLastCalledWith('cn_1', sending.write);
 	});
 
 	it('names what went back once it is paid, and the note’s total on a draft or a note undone', async () => {

@@ -552,12 +552,18 @@ export function oppositePosting(rows: readonly PostingRow[]): PostingRow[] {
 	}));
 }
 
-/** B8: only a super admin, only while the note's month isn't filed or its books closed, and before the refund. */
+/**
+ * B8: only a super admin, only while the note's month isn't filed or its books closed, and before any of its money has
+ * gone back or is on its way (a refund a gateway was asked for and has not finished).
+ */
 export function creditNoteCancelAllowed(checks: {
 	monthFiled: boolean;
 	booksClosed: boolean;
 	refundPaid: boolean;
+	refundSending: boolean;
 	superAdmin: boolean;
 }): boolean {
-	return checks.superAdmin && !checks.monthFiled && !checks.booksClosed && !checks.refundPaid;
+	return (
+		checks.superAdmin && !checks.monthFiled && !checks.booksClosed && !checks.refundPaid && !checks.refundSending
+	);
 }

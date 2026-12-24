@@ -242,6 +242,16 @@ const undosOf = (note: Pick<CreditNote, 'refund'>): Pick<CreditNoteRefund, 'undo
 /** How a refund went, part by part: money by hand, through a gateway, card machine or PayPal, or the rest. */
 const BY_HAND: ReadonlySet<string> = new Set(['bank_transfer', 'upi', 'cash']);
 const OUTSIDE: ReadonlySet<string> = new Set(['gateway', 'card_machine', 'paypal']);
+/**
+ * The rupees of a note's refund that have left us, however they went; money kept on the buyer's own account has not. A
+ * settled refund that does not say how much is read by the note's total.
+ */
+const wentBackINR = (note: Pick<CreditNote, 'refund' | 'totalINR'>): number => {
+	const back = noteGaveBack(note.refund);
+	if (back) return gaveBackINR(back.filter((one) => one.way !== 'account'));
+	return note.refund?.status === 'kept' && !note.refund.method ? 0 : note.totalINR;
+};
+
 /** What an undo of a refund never brings back: a lost dispute's share, a set-off, and money on the buyer's account. */
 const STAYS_BACK: ReadonlySet<CreditNoteBackWay> = new Set(['dispute', 'set_off', 'account']);
 
@@ -253,6 +263,15 @@ const undoableINR = (note: Pick<CreditNote, 'refund' | 'totalINR'>): number => {
 	const back = noteGaveBack(note.refund);
 	return back ? gaveBackINR(back.filter((one) => !STAYS_BACK.has(one.way))) : note.totalINR;
 };
+
+/**
+ * A refund of the note was started and has not finished: a gateway may have paid a part of it already, so the note is
+ * not cancelled, undone by a debit note, set off, recorded as refunded in PayPal or settled by a lost dispute until that
+ * refund is finished (Refund now again, the same way) or the gateway says it made none of it.
+ */
+export function refuseWhileRefundIsSent(note: Pick<CreditNote, 'refund'>): void {
+	if (note.refund?.sending) throw new ConflictException(accountsRefusal('credit_note_refund_being_sent'));
+}
 
 /** Paise given back by one way. */
 type Given = { way: CreditNoteBackWay; paise: number };
@@ -1169,7 +1188,7 @@ export class ReturnsService {
 				context,
 				actorId,
 			);
-			const next = await this.notes.save(
+			const next = await this.saveNote(
 				CreditNote.parse({
 					...note,
 					courierClaim: { ...write, voucherId: voucher.id, at: now.toISOString(), by: actorId },
@@ -1279,9 +1298,7 @@ export class ReturnsService {
 			reason: write.reason ?? note.reason,
 		});
 		this.refuseIfProblems(next, invoice, credited, next.date);
-		const saved = await this.notes.save(next, write.version).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
-		});
+		const saved = await this.saveNote(next, write.version);
 		const diffs = [
 			...note.lines
 				.filter((l) => !l.delivery)
@@ -1499,7 +1516,7 @@ export class ReturnsService {
 			const source = { type: 'creditNoteInputTax' as const, id: note.id, number };
 			await this.inputTax(lines, note.locationId, date, source, false, actorId, context);
 			await this.account(order, { id: note.id, number }, 'creditNote', -totals.totalINR, actorId, at, context);
-			const inForceNow = await this.notes.save(
+			const inForceNow = await this.saveNote(
 				CreditNote.parse({
 					...note,
 					number,
@@ -1578,7 +1595,8 @@ export class ReturnsService {
 					GST_RETURN_LOCKS[f.returnType].includes('sales'),
 			),
 			booksClosed: periodStateOf(locks, month, 'sales') !== 'open',
-			refundPaid: note.refund?.status === 'paid',
+			refundPaid: note.refund?.status === 'paid' || wentBackINR(note) > 0,
+			refundSending: !!note.refund?.sending,
 			superAdmin,
 		};
 		return { ...checks, allowed: creditNoteCancelAllowed(checks), month };
@@ -1587,8 +1605,8 @@ export class ReturnsService {
 	/** B8: a super admin cancels an issued note while its month is open; everything it did is undone. */
 	async cancel(id: string, write: CreditNoteCancel, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const checks = await this.cancelChecks(id, principal);
-		const failed = (['superAdmin', 'monthFiled', 'booksClosed', 'refundPaid'] as const).filter((key) =>
-			key === 'superAdmin' ? !checks.superAdmin : checks[key],
+		const failed = (['superAdmin', 'monthFiled', 'booksClosed', 'refundPaid', 'refundSending'] as const).filter(
+			(key) => (key === 'superAdmin' ? !checks.superAdmin : checks[key]),
 		);
 		if (failed.length)
 			await this.log(principal?.userId ?? null, 'creditNote.cancel_refused', 'creditNote', id, {
@@ -1596,6 +1614,7 @@ export class ReturnsService {
 			});
 		if (!checks.superAdmin || !principal)
 			throw new ForbiddenException(accountsRefusal('credit_note_cancel_super_admin'));
+		if (checks.refundSending) throw new ConflictException(accountsRefusal('credit_note_refund_being_sent'));
 		if (!checks.allowed) throw new ConflictException(accountsRefusal('credit_note_cancel_refused'));
 		const actorId = principal.userId;
 		const at = now.toISOString();
@@ -1603,6 +1622,9 @@ export class ReturnsService {
 			const note = await this.notes.get(id, context);
 			if (!note || note.status !== 'issued' || note.debitNoteId)
 				throw new ConflictException(accountsRefusal('credit_note_not_cancellable'));
+			// Asked again on the note as this transaction reads it: a refund started since the checks were made counts.
+			refuseWhileRefundIsSent(note);
+			if (wentBackINR(note) > 0) throw new ConflictException(accountsRefusal('credit_note_cancel_refused'));
 			const order = await this.order(note.orderId);
 			await this.takeOut(
 				note,
@@ -1632,7 +1654,7 @@ export class ReturnsService {
 			const source = { type: 'creditNoteInputTaxCancel' as const, id: note.id, number: note.number };
 			await this.inputTax(note.lines, note.locationId, note.date, source, true, actorId, context);
 			await this.account(order, note, 'reversal', note.totalINR, actorId, at, context);
-			const next = await this.notes.save(
+			const next = await this.saveNote(
 				CreditNote.parse({
 					...note,
 					status: 'cancelled',
@@ -2067,6 +2089,7 @@ export class ReturnsService {
 			const note = await this.notes.get(id, context);
 			if (!note || note.status !== 'issued' || note.debitNoteId || !note.number)
 				throw new ConflictException(accountsRefusal('credit_note_not_undoable'));
+			refuseWhileRefundIsSent(note);
 			const debitId = `dn_${randomUUID()}`;
 			const number = await this.numbers.issue(
 				'debitNote',
@@ -2126,7 +2149,7 @@ export class ReturnsService {
 			await this.inputTax(note.lines, note.locationId, date, source, true, actorId, context);
 			await this.account(order, note, 'debitNote', note.totalINR, actorId, at, context);
 			await this.debits.insert(debit, context);
-			await this.notes.save(CreditNote.parse({ ...note, debitNoteId: debit.id }), note.version, context);
+			await this.saveNote(CreditNote.parse({ ...note, debitNoteId: debit.id }), note.version, context);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
 			// S7: a debit note undoes the credit note, so the commission that note took back is given back.
 			await this.commission?.restore(note, actorId, now, context);
@@ -2167,6 +2190,16 @@ export class ReturnsService {
 		return noteRefundableINR(money, left);
 	}
 
+	/** Saves a note over the version that was read: one someone else changed first is refused in words, never as a fault. */
+	private async saveNote(note: CreditNote, version: number, context?: TransactionContext): Promise<CreditNote> {
+		try {
+			return await this.notes.save(note, version, context);
+		} catch (error) {
+			if ((error as Error).message !== 'credit_note_changed') throw error;
+			throw new ConflictException(accountsRefusal('credit_note_changed'));
+		}
+	}
+
 	/**
 	 * The one place that writes what a credit note's refund gave back (`refund.gaveBack`), in the transaction that moves
 	 * the money. What goes back now is added, by its way, to what went back before (a part set off, a dispute's share).
@@ -2186,7 +2219,7 @@ export class ReturnsService {
 			before,
 			given.map(({ way, paise }) => ({ way, amountINR: fromPaise(paise) })),
 		);
-		return this.notes.save(CreditNote.parse({ ...note, refund: { ...refund, gaveBack } }), version, context);
+		return this.saveNote(CreditNote.parse({ ...note, refund: { ...refund, gaveBack } }), version, context);
 	}
 
 	/**
@@ -2429,10 +2462,6 @@ export class ReturnsService {
 	}
 
 	/**
-	 * Whether Refund now may pay this issued note out: its refund is due, or (F-17) it was "kept on the customer's
-	 * account" for a buyer with no business account before that was refused, so nothing holds it and it is owed.
-	 */
-	/**
 	 * The intent of a credit note's refund (audit verdict, 23 Dec 2026: A-38, A-50, A-76): before any gateway is asked,
 	 * ONE transaction takes each part's claim on its payment by the guarded update (claimed + this refund never above the
 	 * amount paid) and saves on the note that this refund is being sent, with the request that started it, over the
@@ -2447,28 +2476,22 @@ export class ReturnsService {
 		now: Date,
 	): Promise<CreditNote> {
 		if (note.refund?.sending) return note;
-		return this.tx
-			.withTransaction(async (context) => {
-				for (const claim of claims)
-					if (!(await this.payments.claimRefund(claim.paymentId, claim.paise, context)))
-						throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
-				return this.notes.save(
-					CreditNote.parse({
-						...note,
-						refund: {
-							...note.refund,
-							sending: { at: now.toISOString(), by: actorId, write, claims: [...claims] },
-						},
-					}),
-					note.version,
-					context,
-				);
-			})
-			.catch((error: Error) => {
-				if (error.message === 'credit_note_changed')
-					throw new ConflictException(accountsRefusal('credit_note_changed'));
-				throw error;
-			});
+		return this.tx.withTransaction(async (context) => {
+			for (const claim of claims)
+				if (!(await this.payments.claimRefund(claim.paymentId, claim.paise, context)))
+					throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+			return this.saveNote(
+				CreditNote.parse({
+					...note,
+					refund: {
+						...note.refund,
+						sending: { at: now.toISOString(), by: actorId, write, claims: [...claims] },
+					},
+				}),
+				note.version,
+				context,
+			);
+		});
 	}
 
 	/** A refund that was started and made nothing: its claims go back to their payments and the note is free again. */
@@ -2478,7 +2501,7 @@ export class ReturnsService {
 		return this.tx.withTransaction(async (context) => {
 			for (const claim of pending.claims)
 				await this.payments.releaseRefund(claim.paymentId, claim.paise, context);
-			return this.notes.save(
+			return this.saveNote(
 				CreditNote.parse({ ...note, refund: { ...note.refund, sending: null } }),
 				note.version,
 				context,
@@ -2541,6 +2564,10 @@ export class ReturnsService {
 			.map(([payment, paise]) => ({ paymentId: payment.id, paise, gatewayReference }));
 	}
 
+	/**
+	 * Whether Refund now may pay this issued note out: its refund is due, or (F-17) it was "kept on the customer's
+	 * account" for a buyer with no business account before that was refused, so nothing holds it and it is owed.
+	 */
 	private async refundOpen(note: CreditNote): Promise<boolean> {
 		if (note.refund?.status === 'due') return true;
 		if (note.refund?.status !== 'kept' || note.refund.method || note.refundTo !== 'customer_account') return false;
@@ -2560,6 +2587,8 @@ export class ReturnsService {
 		const read = await this.creditNote(id);
 		if (read.status !== 'issued' || read.debitNoteId || !(await this.refundOpen(read)))
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
+		// A set-off never takes the place of a refund being sent; the same refund is finished first.
+		if (write.how === 'set_off') refuseWhileRefundIsSent(read);
 		// A refund of this note started earlier is gone on with, or let go of, before anything else.
 		const note = await this.resume(read, write);
 		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
@@ -3227,6 +3256,7 @@ export class ReturnsService {
 		now: Date,
 		context: TransactionContext,
 	): Promise<CreditNote> {
+		refuseWhileRefundIsSent(note);
 		const order = await this.order(note.orderId);
 		await this.account(order, note, 'refund', given.amountINR, actorId, now.toISOString(), context);
 		await this.promoBack(note, actorId, now, context);

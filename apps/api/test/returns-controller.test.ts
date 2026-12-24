@@ -403,7 +403,7 @@ describe('credit note routes', () => {
 	};
 	const editLog = { entries: async (type: string, id: string) => [type, id] };
 	const routes = new CreditNotesController(service as never, formats as never, editLog as never);
-	const principal = { userId: 'adm_1' } as never;
+	const principal = { userId: 'adm_1', permissions: [] } as never;
 	const reply = () => {
 		const headers: Record<string, string> = {};
 		return {

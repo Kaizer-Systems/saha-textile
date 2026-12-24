@@ -12,7 +12,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { cashShortWords } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { choiceFromPlan, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
+import { choiceFromPlan, choiceFromWay, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
@@ -114,6 +114,8 @@ export class CreditNotePage {
 		if (n.refund.status !== 'due') return n.refundedINR;
 		return n.debitNoteId ? n.totalINR : n.refundableINR;
 	});
+	/** A refund was started and has not finished: the same one is finished first, and nothing else is done with the note. */
+	readonly refundSending = computed(() => this.note.data()?.refund?.sending ?? null);
 	readonly canRefund = computed(() => {
 		const n = this.note.data();
 		return (
@@ -519,7 +521,8 @@ export class CreditNotePage {
 				firstValueFrom(this.refunds.setOff(note.orderId)).catch(() => null),
 			]);
 			this.split.set(split);
-			this.setOffView.set(setOff);
+			// A refund being sent is finished as it was asked for; a set-off never takes its place.
+			this.setOffView.set(note.refund?.sending ? null : setOff);
 		} catch (error) {
 			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
 			return;
@@ -529,9 +532,16 @@ export class CreditNotePage {
 		// payment starts from what Start a return picked for it (19 Dec 2026), the wallet only for a customer account.
 		const asked = split.walletAskable ? note.buyerAsked : null;
 		const wallet = note.refundTo === 'wallet' && asked ? 'wallet' : undefined;
+		const sent = note.refund?.sending?.write as CreditNoteRefundWrite | undefined;
+		const sentWays = new Map(sent?.how === 'each' ? sent.payments.map((p) => [p.paymentId, p.way] as const) : []);
 		const choices: Record<string, RefundRowChoice> = {};
 		for (const row of this.refundTable()?.rows ?? [])
 			if (row.kind === 'rupee') {
+				const way = sentWays.get(row.paymentId);
+				if (way) {
+					choices[row.paymentId] = choiceFromWay(row.own as OwnWay, way);
+					continue;
+				}
 				const plan = note.refundWays?.find((p) => p.paymentId === row.paymentId)?.how ?? wallet;
 				choices[row.paymentId] = choiceFromPlan(
 					row.own as OwnWay,

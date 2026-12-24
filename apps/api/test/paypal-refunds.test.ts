@@ -308,6 +308,15 @@ describe('recording a refund made in PayPal', () => {
 			);
 	});
 
+	it('refuses a credit note while its own refund is being sent, and records nothing', async () => {
+		const sending = { at: '2026-12-24T05:00:00.000Z', by: null, write: { how: 'each' }, claims: [] };
+		const { service, records, posted } = setup({ note: noteOf({ refund: { status: 'due', sending } }) });
+		expect(
+			await code(service.record('ord_1', write({ against: { type: 'creditNote', id: 'cn_1' } }), 'adm_1', NOW)),
+		).toBe('credit_note_refund_being_sent');
+		expect([records.length, posted.length]).toEqual([0, 0]);
+	});
+
 	it('refuses a document that is not open for it', async () => {
 		const cases: [Options, PaypalRefundWrite['against']][] = [
 			[{ note: null }, { type: 'creditNote', id: 'cn_1' }],
@@ -315,6 +324,7 @@ describe('recording a refund made in PayPal', () => {
 			[{ note: noteOf({ status: 'draft' }) }, { type: 'creditNote', id: 'cn_1' }],
 			[{ note: noteOf({ refund: { status: 'paid', method: 'gateway' } }) }, { type: 'creditNote', id: 'cn_1' }],
 			[{ note: noteOf({ refund: null }) }, { type: 'creditNote', id: 'cn_1' }],
+			[{ note: noteOf({ debitNoteId: 'dn_1' }) }, { type: 'creditNote', id: 'cn_1' }],
 			[{ voucher: null }, { type: 'refundVoucher', id: 'rf_1' }],
 			[{ voucher: voucherOf({ orderId: 'ord_2' }) }, { type: 'refundVoucher', id: 'rf_1' }],
 			[{ voucher: voucherOf({ how: 'gateway' }) }, { type: 'refundVoucher', id: 'rf_1' }],

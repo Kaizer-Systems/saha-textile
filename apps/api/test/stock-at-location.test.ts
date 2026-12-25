@@ -202,9 +202,13 @@ describe('a write-off’s place and its books', () => {
 	const owner = { userId: 'adm_1', permissions: ['stock.approve', 'stock.cost'] } as never;
 	const staff = { userId: 'adm_2', permissions: [] } as never;
 
-	it('happens at the place named (one in reach), else the header’s location, and is booked there', async () => {
+	it('happens at the place named (one in reach) and is booked there, never at one nobody chose', async () => {
 		const at = service(purchasePlaces({ locations: [MAIN, AGARTALA], scope: { current: 'loc_aga' } }));
-		await at.stock.adjust(write(), owner);
+		// The header's location is not a choice: the change itself says where.
+		await expect(at.stock.adjust(write(), owner)).rejects.toMatchObject({
+			response: { message: 'location_needed' },
+		});
+		await at.stock.adjust(write({ locationId: 'loc_aga' }), owner);
 		expect(at.writer.apply.mock.calls[0]?.[0]).toMatchObject({ locationId: 'loc_aga' });
 		expect(at.books.posted.mock.calls[0]?.[0]).toMatchObject({ locationId: 'loc_aga' });
 		expect(at.saved[0]).toMatchObject({ locationId: 'loc_aga', status: 'applied' });
@@ -218,7 +222,7 @@ describe('a write-off’s place and its books', () => {
 			purchasePlaces({ locations: [MAIN, AGARTALA], scope: { all: false, ids: ['loc_main'] } }),
 		);
 		await expect(fenced.stock.adjust(write({ locationId: 'loc_aga' }), owner)).rejects.toMatchObject({
-			response: { message: 'location_out_of_reach' },
+			response: { message: 'location_out_of_scope' },
 		});
 	});
 
@@ -226,7 +230,7 @@ describe('a write-off’s place and its books', () => {
 		const fenced = service(
 			purchasePlaces({ locations: [MAIN, AGARTALA], scope: { all: false, ids: ['loc_aga'] } }),
 		);
-		const asked = await fenced.stock.adjust(write(), staff);
+		const asked = await fenced.stock.adjust(write({ locationId: 'loc_aga' }), staff);
 		expect(asked.request).toMatchObject({ status: 'pending', locationId: 'loc_aga' });
 		const bare = service(null);
 		await bare.stock.adjust(write({ locationId: 'loc_x' }), owner);

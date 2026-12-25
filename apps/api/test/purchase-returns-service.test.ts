@@ -128,6 +128,18 @@ interface Options {
 	places?: PurchaseLocations;
 }
 
+/** The supplier's record on the day the return is sent, copied onto the note and the challan. */
+const SUPPLIER = {
+	id: 'sup_1',
+	legalName: 'Bose Textiles Pvt Ltd',
+	gstin: '19AAACB1234C1Z5',
+	stateCode: '19',
+	stateName: 'West Bengal',
+	address: { line: '4 Burrabazar', city: 'Kolkata', pin: '700007' },
+	phone: null,
+	email: 'bills@bose-textiles.test',
+};
+
 function setup(o: Options = {}) {
 	const entries = new Map((o.entries ?? [entryOf()]).map((row) => [row['id'] as string, row]));
 	const returns = new Map((o.returns ?? [returnOf()]).map((row) => [row['id'] as string, row]));
@@ -230,6 +242,7 @@ function setup(o: Options = {}) {
 						outbox.push(ids);
 					},
 				} as never),
+		{ findById: async (id: string) => (id === SUPPLIER.id ? SUPPLIER : null) } as never,
 	);
 	return { service, books, audit, saves, entrySaves, holdSaves, moves, removed, outbox, listed, returns, counters };
 }
@@ -320,7 +333,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 		const fenced = setup({ places: places({ scope: { all: false, ids: ['loc_main'] } }) });
 		expect(
 			await refusal(fenced.service.create({ ...draft, locationId: 'loc_aga' } as never, 'adm_main', manager)),
-		).toEqual(['location_out_of_reach']);
+		).toEqual(['location_out_of_scope']);
 		// A draft keeps its Sent from when the form sends none.
 		const kept = await service.update('pr_1', { ...draft, locationId: null } as never, 'adm_a');
 		expect((kept as unknown as Row)['locationId']).toBe('loc_aga');
@@ -662,6 +675,8 @@ describe('sending a debit note', () => {
 			challanNumber: 'DC/26-27/000009',
 			courier: 'DTDC',
 			sentBy: 'adm_b',
+			// The supplier as their record stood that day, for every later print of the note and the challan.
+			supplierOnPaper: { legalName: 'Bose Textiles Pvt Ltd', gstin: '19AAACB1234C1Z5', copied: 'atIssue' },
 		});
 		expect(moves[1]).toMatchObject({ quantityDelta: -2, heldDelta: -2, referenceNumber: 'PR/26-27/000003' });
 		expect(holdSaves[0]).toMatchObject({ status: 'returned', closedBy: 'adm_b' });

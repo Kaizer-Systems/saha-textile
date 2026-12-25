@@ -214,6 +214,7 @@ describe('All Stock per location (§2–3)', () => {
 			{
 				open: record('holds', { items: [], total: 0, counts: { waiting_for_supplier: 2 } }),
 				openForVariant: record('openForVariant', o.holds ?? []),
+				openByReason: record('openByReason', [{ variantId: 'var_1', reason: 'exhibition', quantity: 1 }]),
 			} as never,
 			{} as never,
 			{} as never,
@@ -242,6 +243,8 @@ describe('All Stock per location (§2–3)', () => {
 		expect(calls['soldSince']?.[2]).toBe('loc_aga');
 		expect(calls['holds']?.[0]).toMatchObject({ at: { locationId: 'loc_aga' } });
 		expect(calls['value']).toEqual(['loc_aga', false]);
+		// Why the held piece is held is asked of the same place.
+		expect(calls['openByReason']).toEqual([['var_1'], { locationId: 'loc_aga', orUnplaced: false }]);
 		// Only Agartala's layer: 3 pieces at ₹100.
 		expect(page.items[0]).toMatchObject({ onHand: 3, held: 1, valueAtCostINR: 300 });
 		expect(page.tiles).toMatchObject({ valueAtCostINR: 300, heldWaitingForSupplier: 2, outSoldLast30Days: 0 });
@@ -449,7 +452,7 @@ describe('the stock controllers (§2–3)', () => {
 		const controller = new StockCountsController(counts as never, fenced);
 		expect(await controller.start(body('loc_aga'), principal)).toEqual({ id: 'sc_1' });
 		await expect(controller.start(body('loc_main'), principal)).rejects.toMatchObject({
-			response: { message: 'location_out_of_reach' },
+			response: { message: 'location_out_of_scope' },
 		});
 		await expect(controller.start(body(null), principal)).rejects.toMatchObject({
 			response: { message: 'location_required' },

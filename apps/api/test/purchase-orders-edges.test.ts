@@ -102,6 +102,8 @@ interface Parts {
 	formats?: unknown;
 	settings?: Record<string, unknown>;
 	saveError?: unknown;
+	/** The entries that still wait on the order (none). */
+	waiting?: { billNumber: string }[];
 }
 
 function build(parts: Parts = {}) {
@@ -135,7 +137,10 @@ function build(parts: Parts = {}) {
 	};
 	const service = new PurchaseOrdersService(
 		orders as never,
-		{ lastPurchases: async () => new Map([['v1', { unitPriceExGstINR: 950 }]]) } as never,
+		{
+			lastPurchases: async () => new Map([['v1', { unitPriceExGstINR: 950 }]]),
+			waitingOnOrder: async () => parts.waiting ?? [],
+		} as never,
 		{ findById: async () => ('supplierFound' in parts ? parts.supplierFound : supplier()) } as never,
 		{ codesFor: async () => new Map([['v2', 'CODE-2']]) } as never,
 		{ items: async () => parts.facts ?? new Map([['v1', fact()]]) } as never,
@@ -341,6 +346,25 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 			});
 		const cancelled = await build().service.cancel('po_1', 'Not needed', 'adm_1');
 		expect(cancelled).toMatchObject({ status: 'cancelled', closedReason: 'Not needed' });
+	});
+
+	it('neither closes nor cancels while a purchase entry still waits on it, and names the bills', async () => {
+		const waiting = [{ billNumber: 'BW/88' }, { billNumber: 'BW/91' }];
+		const said = (action: string) => ({
+			response: {
+				message: 'order_has_waiting_entries',
+				issues: [
+					expect.objectContaining({
+						message: expect.stringMatching(
+							new RegExp(`\\(bill BW/88, BW/91\\).*before you ${action} the order`),
+						),
+					}),
+				],
+			},
+		});
+		const { service } = build({ found: order({ status: 'sent' }), waiting });
+		await expect(service.closeShort('po_1', 'gone', null)).rejects.toMatchObject(said('close'));
+		await expect(service.cancel('po_1', 'gone', null)).rejects.toMatchObject(said('cancel'));
 	});
 
 	it('turns a stale save into the conflict the support makes', async () => {
@@ -580,11 +604,11 @@ describe('purchase orders: Deliver to is one of your locations (§1, 7 Dec 2026)
 		]);
 		await expect(service.create(write() as never, 'adm_mad', manager)).rejects.toMatchObject({
 			response: {
-				issues: [{ code: 'location_out_of_reach', path: ['location_out_of_reach', 'deliverToLocationId'] }],
+				issues: [{ code: 'location_out_of_scope', path: ['location_out_of_scope', 'deliverToLocationId'] }],
 			},
 		});
 		await expect(service.update('po_1', write() as never, 'adm_mad', manager)).rejects.toMatchObject({
-			response: { message: 'location_out_of_reach' },
+			response: { message: 'location_out_of_scope' },
 		});
 		await expect(service.create(write({ deliverToLocationId: 'loc_gone' }) as never, null)).rejects.toMatchObject({
 			response: { message: 'location_unknown' },

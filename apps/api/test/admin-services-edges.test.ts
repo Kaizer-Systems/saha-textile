@@ -193,25 +193,17 @@ describe('AdminCustomersService', () => {
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {});
 			await h.service.update('cus_1', {
 				displayName: ' B ',
-				email: ' B@Example.test ',
-				phone: ' 1 ',
 				status: 'active',
 			} as never);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {
 				displayName: 'B',
-				email: 'b@example.test',
-				phone: '1',
 				status: 'active',
 			});
 		});
 
-		it('allows its own email and refuses another customer’s', async () => {
-			h.customers.findByEmail.mockResolvedValue(customer());
-			await expect(h.service.update('cus_1', { email: 'a@example.test' } as never)).resolves.toBeDefined();
-			h.customers.findByEmail.mockResolvedValue(customer({ id: 'cus_2' }));
-			await expect(h.service.update('cus_1', { email: 'a@example.test' } as never)).rejects.toBeInstanceOf(
-				ConflictException,
-			);
+		it('never writes a sign-in email or mobile, which are an audited step of their own', async () => {
+			await h.service.update('cus_1', { displayName: 'B', email: 'b@example.test', phone: '1' } as never);
+			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', { displayName: 'B' });
 		});
 
 		it('refuses when the row vanished', async () => {

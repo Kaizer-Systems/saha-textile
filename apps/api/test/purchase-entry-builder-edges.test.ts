@@ -168,7 +168,7 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 				null,
 				manager,
 			),
-		).rejects.toMatchObject({ response: { message: 'location_out_of_reach' } });
+		).rejects.toMatchObject({ response: { message: 'location_out_of_scope' } });
 	});
 
 	it('works the GST out on the receiving location’s own registration: Agartala is in Tripura', async () => {

@@ -95,12 +95,23 @@ export class PaymentVoucherPage {
 		}
 	}
 
-	/** The page of what it paid: the self-invoice, the expense bill, the purchase entry, or the supplier's own page. */
+	/**
+	 * The page of what it paid: the self-invoice, the expense bill or the purchase entry. Money paid ahead of a bill
+	 * and a bill from before the books have no page of their own, so the supplier's opens. Every kind is named: one
+	 * added later doesn't compile until its page is chosen here.
+	 */
 	againstLink(voucher: PaymentVoucher): string[] {
-		if (voucher.against.kind === 'selfInvoice') return ['/accounts/self-invoices', voucher.against.id];
-		if (voucher.against.kind === 'expenseBill') return ['/expense-bills', voucher.against.id];
-		if (voucher.against.kind === 'openingBill') return ['/suppliers', voucher.supplierId];
-		return ['/purchase-entries', voucher.against.id];
+		switch (voucher.against.kind) {
+			case 'selfInvoice':
+				return ['/accounts/self-invoices', voucher.against.id];
+			case 'expenseBill':
+				return ['/expense-bills', voucher.against.id];
+			case 'purchaseEntry':
+				return ['/purchase-entries', voucher.against.id];
+			case 'supplierAdvance':
+			case 'openingBill':
+				return ['/suppliers', voucher.supplierId];
+		}
 	}
 
 	day(iso: string): string {

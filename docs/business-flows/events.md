@@ -3,7 +3,7 @@ title: Launch and sale events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events
@@ -131,7 +131,7 @@ The problems travel as field issues, which the API's error filter passes to the 
 Each start and end is one conditional write (`scheduled → live`, `live → ended`). When two passes meet at the same moment (two API copies, or the clock and an admin change in another copy), only the one whose write succeeds runs the step.
 
 - **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them or with one of the launch's tags, except the held ones, and every product picked alone is checked against Go Live again. The list is worked out once, at the start: a product that gets the tag later is not put live by it. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps.
-- **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount from paid orders in the sale's window, with totals and the product's English title. The record holds the prices themselves, so it does not depend on the sale's rules.
+- **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount from paid orders in the sale's window, with totals and the product's English title. Revenue is what the sold lines cost before coupons, and the discount is what the same goods cost at the normal price, less that. Cloth sold by the metre is priced per metre; its units sold are counted in tenths of a metre. The record holds the prices themselves, so it does not depend on the sale's rules.
 
 Every clock step and every admin write leaves an audit record.
 

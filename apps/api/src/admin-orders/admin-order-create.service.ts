@@ -367,6 +367,7 @@ export class AdminOrderCreateService {
 					title: line.title,
 					unitPriceINR: line.unitPriceINR,
 					quantity: line.quantity,
+					lineTotalINR: line.lineTotalINR,
 					onSale: couponLine.onSale,
 					reason: share?.reason ?? couponLineReason(definition, couponLine),
 					amountINR: round2(

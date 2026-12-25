@@ -164,7 +164,7 @@ function harness() {
 	const catalogService = { syncSearchMany: vi.fn(async (rows: readonly Product[]) => rows.length) };
 	const orders = {
 		listPaidLinesBetween: vi.fn(async () => [
-			{ orderId: 'o1', productId: 'p3', sku: 'P3-A', quantity: 2, unitPriceINR: 1_600 },
+			{ orderId: 'o1', productId: 'p3', sku: 'P3-A', quantity: 2, lineTotalINR: 3_200 },
 		]),
 	};
 	const catalog = new EventCatalog(
@@ -366,6 +366,27 @@ describe('the clock', () => {
 		expect(ended?.status).toBe('ended');
 		expect(ended?.sale).toEqual({ categories: [], tags: [], products: [], includeSets: false });
 		expect(ended?.saleRecord).toMatchObject({ orders: 1, unitsSold: 2, revenueINR: 3_200, discountINR: 800 });
+	});
+
+	it('records cloth by the metre: its price is for a metre, its quantity in tenths of one', async () => {
+		// ₹200 a metre, 20% off: ₹160. A cut of 2.3 m is ₹368 and one of 1.5 m ₹240, so ₹608 of the ₹760 it was worth.
+		h.products.set('p3', { ...(h.products.get('p3') as Product), soldBy: 'metre' });
+		h.variants.splice(0, h.variants.length, variant('p3', 'P3-A', 200));
+		h.orders.listPaidLinesBetween.mockResolvedValue([
+			{ orderId: 'o1', productId: 'p3', sku: 'P3-A', quantity: 23, lineTotalINR: 368 },
+			{ orderId: 'o2', productId: 'p3', sku: 'P3-A', quantity: 15, lineTotalINR: 240 },
+		]);
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		const rule = { kind: 'percent' as const, value: 20, skuPrices: {} };
+		const sale = { ...body.sale, categories: [{ categoryId: 'cat_cotton', rule, exceptions: [] }] };
+		const created = await h.admin.create({ ...body, sale }, null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		await h.book.refresh();
+		await h.clock.sweep(new Date(h.now + HOUR));
+		await h.clock.sweep(new Date(h.now + 2 * HOUR));
+		const record = h.events.rows.get(created.id)?.saleRecord;
+		expect(record).toMatchObject({ orders: 2, revenueINR: 608, discountINR: 152 });
+		expect(record?.rows).toMatchObject([{ sku: 'P3-A', normalINR: 200, saleINR: 160, revenueINR: 608 }]);
 	});
 
 	it('puts a launch live item by item and lists the one that is not ready', async () => {

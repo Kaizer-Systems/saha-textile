@@ -301,6 +301,8 @@ export const ShopEventPriceRow = z.object({
 	productId: Id,
 	productTitle: z.string(),
 	sku: z.string(),
+	/** What the prices are for: one piece, or one metre of cloth. */
+	soldBy: z.enum(['piece', 'metre']).default('piece'),
 	normalINR: Rupees,
 	saleINR: Rupees.nullable(),
 	/** `product`, `exception`, `category`, `tag`, or `held`. */

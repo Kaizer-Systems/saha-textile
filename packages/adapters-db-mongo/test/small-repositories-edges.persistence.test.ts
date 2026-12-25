@@ -115,13 +115,13 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 			currency: 'INR',
 			createdAt: new Date('1990-01-15T00:00:00.000Z'),
 			lines: [
-				{ productId: `${P}silk`, sku: 'SILK', quantity: 2, unitPriceINR: 100 },
-				{ productId: `${P}other`, sku: 'OTHER', quantity: 1, unitPriceINR: 50 },
+				{ productId: `${P}silk`, sku: 'SILK', quantity: 2, unitPriceINR: 100, lineTotalINR: 200 },
+				{ productId: `${P}other`, sku: 'OTHER', quantity: 1, unitPriceINR: 50, lineTotalINR: 50 },
 			],
 		});
 		expect(
 			await orders.listPaidLinesBetween('1990-01-01T00:00:00.000Z', '1990-02-01T00:00:00.000Z', [`${P}silk`]),
-		).toEqual([{ orderId: `${P}order`, productId: `${P}silk`, sku: 'SILK', quantity: 2, unitPriceINR: 100 }]);
+		).toEqual([{ orderId: `${P}order`, productId: `${P}silk`, sku: 'SILK', quantity: 2, lineTotalINR: 200 }]);
 		expect(await orders.hasLinesFor(`${P}silk`)).toBe(true);
 	});
 

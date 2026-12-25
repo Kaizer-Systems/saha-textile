@@ -258,6 +258,19 @@ describe('create order: the remaining cases', () => {
 		expect(together.used.map((row) => row.code)).toEqual(['WEDDING10', 'FREESHIP']);
 	});
 
+	it('shows what a line of cloth comes to in a try, not its price per metre times the tenths', async () => {
+		const view = cartView();
+		const [saree] = view.lines as [AdminCartView['lines'][number]];
+		// 2.3 m at ₹200 a metre is ₹460, and 10% of it ₹46.
+		const cloth = { ...saree, soldBy: 'metre' as const, quantity: 23, unitPriceINR: 200, lineTotalINR: 460 };
+		const { svc } = harness({ view: { ...view, lines: [cloth], subtotalINR: 460 } });
+		const { id: _id, enabled: _on, usedCount: _used, ...fields } = coupon('TEN');
+		const items = [{ productId: 'p1', variantId: 'v1', quantity: 23 }];
+		const result = await svc.couponTry({ coupon: fields as never, items, deliveryINR: 100, withCodes: [] });
+		expect(result.lines).toMatchObject([{ unitPriceINR: 200, quantity: 23, lineTotalINR: 460, amountINR: 46 }]);
+		expect([result.totalBeforeINR, result.totalAfterINR]).toEqual([560, 514]);
+	});
+
 	it('works out the delivery charge for a try when none is given, and none when the tester fails or there are no settings', async () => {
 		const { id: _id, enabled: _on, usedCount: _used, ...fields } = coupon('TEN');
 		const items = [{ productId: 'p1', variantId: 'v1', quantity: 2 }];

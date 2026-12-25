@@ -669,7 +669,7 @@
 								</span>
 							</span>
 							<span class="text-nowrap">
-								{{ money(line.unitPriceINR * line.quantity) }} @if (line.amountINR > 0) {
+								{{ money(line.lineTotalINR) }} @if (line.amountINR > 0) {
 								<b class="text-success">−{{ money(line.amountINR) }}</b>
 								}
 							</span>

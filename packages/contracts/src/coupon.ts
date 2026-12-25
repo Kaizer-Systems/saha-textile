@@ -294,7 +294,10 @@ export const CouponTryResult = z.object({
 			lineId: Id,
 			title: z.string(),
 			unitPriceINR: PriceINR,
+			/** Pieces, or tenths of a metre for cloth, whose `unitPriceINR` is for a metre. */
 			quantity: z.number().int(),
+			/** What the line comes to before the coupon. */
+			lineTotalINR: PriceINR,
 			onSale: z.boolean(),
 			reason: CouponLineReason,
 			amountINR: PriceINR,

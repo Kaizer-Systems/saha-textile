@@ -121,7 +121,7 @@ export class MongoOrderRepository implements OrderRepository {
 					productId: line.productId,
 					sku: line.sku,
 					quantity: line.quantity,
-					unitPriceINR: line.unitPriceINR,
+					lineTotalINR: line.lineTotalINR,
 				})),
 		);
 	}

@@ -3,7 +3,7 @@ title: Run a sale event
 description: Set up a sale with its dates, discounts, popup and customer message, check every sale price, publish it, watch it run, change or end it early, and read its results - with the differences for a launch.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: sale event launch new sale discount percent off rupees off fixed sale price category rule exception held back sets bundles countdown top bar popup pictures preview message offers email SMS send me a test review publish unpublish end now cancel event results units sold revenue discount given India time
 source_of_truth:
     - apps/admin/src/app/features/event
@@ -146,7 +146,7 @@ Only a draft can be deleted. A published event is cancelled instead.
 
 ## Read the results
 
-Open an ended sale and go to the **Review** tab. **Results** shows the sale's **Orders**, **Units sold**, **Revenue** and **Discount given**, counted from paid orders placed while it ran, and then a row per product with its normal price, sale price, units, revenue and discount. The record keeps the prices themselves, so it reads the same after products change.
+Open an ended sale and go to the **Review** tab. **Results** shows the sale's **Orders**, **Units sold**, **Revenue** and **Discount given**, counted from paid orders placed while it ran, and then a row per product with its normal price, sale price, units, revenue and discount. For cloth sold by the metre the two prices are for a metre and the units are tenths of a metre: 2.3 m counts as 23. The record keeps the prices themselves, so it reads the same after products change.
 
 ## A launch instead of a sale
 

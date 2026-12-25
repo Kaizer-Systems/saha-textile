@@ -7,6 +7,7 @@ import {
 	type OrderRepository,
 	type ProductRepository,
 	type ShopEventRepository,
+	billedUnits,
 	dueTransition,
 	nextBoundary,
 } from '@saha-textile/core-domain';
@@ -244,7 +245,9 @@ export class EventClock implements OnModuleInit {
 			.map((row) => {
 				const lines = sold.filter((line) => line.sku === row.sku && line.productId === row.productId);
 				const unitsSold = lines.reduce((sum, line) => sum + line.quantity, 0);
-				const revenueINR = lines.reduce((sum, line) => sum + line.unitPriceINR * line.quantity, 0);
+				const revenueINR = lines.reduce((sum, line) => sum + line.lineTotalINR, 0);
+				// Cloth is counted in tenths of a metre and priced by the metre.
+				const normalWorthINR = row.normalINR * billedUnits(unitsSold, row.soldBy);
 				return {
 					productId: row.productId,
 					productTitle: row.productTitle,
@@ -253,7 +256,7 @@ export class EventClock implements OnModuleInit {
 					saleINR: row.saleINR as number,
 					unitsSold,
 					revenueINR: Math.round(revenueINR),
-					discountINR: Math.max(0, Math.round(row.normalINR * unitsSold - revenueINR)),
+					discountINR: Math.max(0, Math.round(normalWorthINR - revenueINR)),
 				};
 			});
 		return {

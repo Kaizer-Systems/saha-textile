@@ -69,6 +69,7 @@ function priceRow(
 		productId: product.id,
 		productTitle: title(product),
 		sku,
+		soldBy: product.soldBy,
 		normalINR,
 		saleINR,
 		source: winner?.source ?? 'held',

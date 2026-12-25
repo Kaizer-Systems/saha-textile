@@ -21,8 +21,10 @@ export interface PaidOrderLine {
 	orderId: string;
 	productId: string;
 	sku: string;
+	/** Pieces, or tenths of a metre for cloth sold by the metre. */
 	quantity: number;
-	unitPriceINR: number;
+	/** What the whole line cost: a price per metre is never multiplied by the tenths it is sold in. */
+	lineTotalINR: number;
 }
 
 /** Which of a person's orders to list: a part of the number, the id or the status, and when they were placed. */

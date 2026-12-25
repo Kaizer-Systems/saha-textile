@@ -196,29 +196,26 @@ describe('a ledger playing a role', () => {
 });
 
 describe('the months a filing locks', () => {
-	const file = (gstRegistrationId: string, returnType: string, month: string) =>
-		({ gstRegistrationId, returnType, month, arn: 'AA1911260012345', filedOn: '2027-01-20' }) as never;
+	/** After the quarter is over, its figures approved: a return is marked filed only then. */
+	const TODAY = new Date('2027-01-25T06:30:00.000Z');
+	const filed = async (service: LedgerService, gstRegistrationId: string, returnType: string, month: string) => {
+		Object.assign(service, { gstDrafts: { find: async () => ({ status: 'approved' }) } });
+		const write = { gstRegistrationId, returnType, month, arn: 'AA1911260012345', filedOn: '2027-01-20' };
+		return (await service.markFiled(write as never, undefined, TODAY)).months;
+	};
 
 	it('is the quarter’s three for a QRMP GSTIN’s quarterly GSTR-1 and GSTR-3B, and for CMP-08', async () => {
 		const { service, gstReturns } = build();
-		expect((await service.markFiled(file('reg_q', 'GSTR-3B', '2026-12'), undefined)).months).toEqual([
-			'2026-10',
-			'2026-11',
-			'2026-12',
-		]);
-		expect((await service.markFiled(file('reg_q', 'IFF', '2026-10'), undefined)).months).toEqual([]);
-		expect((await service.markFiled(file('reg_m', 'GSTR-1', '2026-12'), undefined)).months).toEqual([]);
+		expect(await filed(service, 'reg_q', 'GSTR-3B', '2026-12')).toEqual(['2026-10', '2026-11', '2026-12']);
+		expect(await filed(service, 'reg_q', 'IFF', '2026-10')).toEqual([]);
+		expect(await filed(service, 'reg_m', 'GSTR-1', '2026-12')).toEqual([]);
 		expect(gstReturns.insert).toHaveBeenCalledTimes(3);
 	});
 
 	it('reads no scheme for a month before the GSTIN’s terms, so only CMP-08 covers a quarter', async () => {
 		const { service } = build();
-		expect((await service.markFiled(file('reg_new', 'GSTR-1', '2026-12'), undefined)).months).toEqual([]);
-		expect((await service.markFiled(file('reg_new', 'CMP-08', '2026-12'), undefined)).months).toEqual([
-			'2026-10',
-			'2026-11',
-			'2026-12',
-		]);
+		expect(await filed(service, 'reg_new', 'GSTR-1', '2026-12')).toEqual([]);
+		expect(await filed(service, 'reg_new', 'CMP-08', '2026-12')).toEqual(['2026-10', '2026-11', '2026-12']);
 	});
 });
 

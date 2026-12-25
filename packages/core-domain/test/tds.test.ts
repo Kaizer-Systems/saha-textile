@@ -258,7 +258,7 @@ describe('salary TDS on TDS payable (REQUEST-37)', () => {
 				deductedINR: 7_345,
 				dueOn: '2026-10-07',
 				paidINR: 7_345,
-				challans: [{ cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
+				challans: [{ id: null, cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
 			},
 			{ month: '2026-03', code: '192', deductedINR: 1_500.5, dueOn: '2026-04-30', paidINR: 0, challans: [] },
 		]);

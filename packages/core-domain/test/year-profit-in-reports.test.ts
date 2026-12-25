@@ -117,6 +117,8 @@ describe('the starter library after brief 25', () => {
 				[1, '2026-04-01'],
 				[2, '2026-04-01'],
 				[3, '2026-11-25'],
+				// 24 December: interest on the partners' loans.
+				[4, '2026-12-24'],
 			]);
 			expect(chart(t, 2).ledgers).toEqual([...chart(t, 1).ledgers, ...FIRM_SHARE_LEDGERS]);
 			expect(chart(t, 2).groups).toEqual(chart(t, 1).groups);
@@ -129,10 +131,13 @@ describe('the starter library after brief 25', () => {
 		expect(FIRM_SHARE_LEDGERS[1]?.source).toContain('s.194T');
 	});
 
-	it('keeps a proprietor’s and a company’s chart as they were', () => {
-		expect(byCode('CH-PROP').versions).toHaveLength(2);
-		expect(byCode('CH-OPC').versions).toHaveLength(3);
-		expect(byCode('CH-PVT').versions).toHaveLength(3);
+	it('gives a proprietor’s and a company’s chart no version of 25 November and none of those ledgers', () => {
+		const shares = FIRM_SHARE_LEDGERS.map((l) => l.key);
+		for (const code of ['CH-PROP', 'CH-OPC', 'CH-PVT'])
+			for (const [at, version] of byCode(code).versions.entries()) {
+				expect(version.validFrom, code).not.toBe('2026-11-25');
+				expect(chart(byCode(code), at).ledgers.filter((l) => shares.includes(l.key))).toEqual([]);
+			}
 	});
 
 	it('has a role for every line of the new appropriation account in a firm’s third chart', () => {

@@ -366,6 +366,9 @@ describe('a profit and loss that lists its expense ledgers one by one (owner, 29
 			'2026-11-30',
 			// Version 3 (E9, 19 Dec 2026): the prior-period line (gov-corrections-statements.test.ts).
 			'2026-12-19',
+			// Version 4: every other ledger under Indirect expenses; version 5: sales commission paid through payroll.
+			'2026-12-23',
+			'2026-12-24',
 		]);
 		expect(sourcesOf(versions[0]?.content, 'employees')).toEqual(['salaries']);
 		expect(sourcesOf(versions[1]?.content, 'employees')).toEqual([
@@ -407,7 +410,7 @@ describe('balance sheets reading each gateway’s own clearing (brief 26 revisio
 				'gateway_clearing_razorpay',
 				'gateway_clearing_paypal',
 			]);
-			expect(versions[versions.length - 2]?.validFrom.slice(0, 10)).toBe('2026-12-01');
+			expect(versions[3]?.validFrom.slice(0, 10)).toBe('2026-12-01');
 		}
 	});
 });

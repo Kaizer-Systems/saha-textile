@@ -100,27 +100,34 @@ export function statutoryDues(sources: StatutoryDueSources, today: string, withi
 				owedPaise: null,
 				status: status(r.dueOn),
 			});
-	// One line for each month and section: what its rows of TDS payable owe, less what older challans of the section have
-	// left without a row.
-	const sections = new Map<string, { row: TdsPayableRow; owed: number }>();
+	// One line for each month, section and due day: what its rows of TDS payable owe (a section's rows can have days of
+	// their own), less what older challans of the section have left without a row, taken off the earliest day first.
+	const sections = new Map<string, { row: TdsPayableRow; left: number; byDue: Map<string, number> }>();
 	for (const r of sources.tds) {
 		const owed = Math.round((r.deductedINR - r.paidINR) * 100);
 		const key = `${r.month}|${r.code}`;
-		const found = sections.get(key) ?? { row: r, owed: 0 };
-		found.owed += r.unplaced ? owed : Math.max(0, owed);
+		const found = sections.get(key) ?? { row: r, left: 0, byDue: new Map<string, number>() };
+		if (r.unplaced) found.left -= owed;
+		else found.byDue.set(r.dueOn, (found.byDue.get(r.dueOn) ?? 0) + Math.max(0, owed));
 		sections.set(key, found);
 	}
-	for (const { row: r, owed } of sections.values())
-		if (owed > 0)
-			rows.push({
-				area: 'tds',
-				kind: 'tds_payment',
-				period: r.month,
-				of: r.code,
-				due: r.dueOn,
-				owedPaise: owed,
-				status: status(r.dueOn),
-			});
+	for (const { row: r, left, byDue } of sections.values()) {
+		let paid = left;
+		for (const [due, whole] of [...byDue].sort(([one], [other]) => one.localeCompare(other))) {
+			const owed = whole - Math.min(paid, whole);
+			paid -= whole - owed;
+			if (owed > 0)
+				rows.push({
+					area: 'tds',
+					kind: 'tds_payment',
+					period: r.month,
+					of: r.code,
+					due,
+					owedPaise: owed,
+					status: status(due),
+				});
+		}
+	}
 	for (const r of sources.payroll) {
 		// Paid in full, or (before payments were recorded) marked filed: done. Part paid: what is still owed.
 		if (r.paidOn || (r.status === 'filed' && !r.paidPaise)) continue;

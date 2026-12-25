@@ -84,6 +84,23 @@ export function tdsLineName(entries: readonly TaxRuleEntry[], month: string, lin
 	return entriesInForce(entries, `${month}-01`).find((each) => !!each.challan && each.code === line)?.name ?? line;
 }
 
+/**
+ * The TDS sections (their keys in RS-TDS) a row holds: those of its line by RS-TDS-CHALLANS, or those that share its
+ * section code where it has no line. A due-date rule with a day of its own is found by them.
+ */
+export function tdsRowSections(
+	row: TdsRow,
+	sections: readonly TaxRuleEntry[],
+	lines: readonly TaxRuleEntry[],
+): string[] {
+	const day = `${row.month}-01`;
+	const entries =
+		row.line === null
+			? entriesInForce(sections, day).filter((each) => each.code === row.code)
+			: entriesInForce(lines, day).filter((each) => !!each.challan && each.code === row.line);
+	return [...new Set(entries.map((each) => each.key))];
+}
+
 /** The rows a month and section have among its standing deductions, each once. */
 export function tdsRowsOf(deductions: readonly LinedDeduction[], month: string, code: string): TdsRow[] {
 	const rows = new Map<string, TdsRow>();
@@ -174,12 +191,13 @@ export function tdsOwedPaise(
 
 /**
  * B3: each row's TDS, what is due, and the challans that paid it, newest month first. The due day is the TDS due-date
- * rules' for the month (`tdsDueOn` of RS-TDS-DUE) and the line's words RS-TDS-CHALLANS's, never written here.
+ * rules' for the row's month and sections (`tdsDueOn` of RS-TDS-DUE) and the line's words RS-TDS-CHALLANS's, never
+ * written here.
  */
 export function tdsPayableRows(
 	deductions: readonly LinedDeduction[],
 	challans: readonly (RowChallan & Pick<TdsChallan, 'cin' | 'paidOn'>)[],
-	dueOn: (month: string) => string,
+	dueOn: (row: TdsRow) => string,
 	lineName: (month: string, line: string) => string,
 ): TdsPayableRow[] {
 	return tdsRowMoney(deductions, challans)
@@ -197,7 +215,7 @@ export function tdsPayableRows(
 			payee: row.payee,
 			unplaced,
 			deductedINR: deductedPaise / 100,
-			dueOn: dueOn(row.month),
+			dueOn: dueOn(row),
 			paidINR: paidPaise / 100,
 			challans: paidBy.map(({ challan, paise: amount }) => ({
 				id: challan.id,

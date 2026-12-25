@@ -290,7 +290,7 @@ The **Paid late** tab of Payroll › Statutory returns shows the list for this f
 `GET /admin/accounts/statutory-dues?within=7` (`accounts.index`, for a person who has every location) brings every statutory payment and return still to be done into one list by due day, each `overdue`, `soon` (within the days asked, 7 unless said, at most 90) or `later`:
 
 - each active GSTIN's GST returns not filed; a GSTIN whose due-day rules are not installed is named in `gstSkipped`;
-- TDS payable that no challan has paid, one line per month and section with what all its [rows](../accounts/tds.md#a-row-for-each-line-and-class-of-payee) still owe. Tax paid above one row's never lowers another's;
+- TDS payable that no challan has paid, one line per month, section and due day with what its [rows](../accounts/tds.md#a-row-for-each-line-and-class-of-payee) still owe. Tax paid above one row's never lowers another's;
 - PF, ESI, professional tax and the welfare fund not paid in full, with what is still owed, and the salary TDS return not filed once its period is over. A monthly return marked filed with no payment recorded counts as done.
 
 `tanMissing` says the company deducted TDS and has no TAN: the month of the first deduction and the last day to apply, by the `TAN-APPLY` entry of `RS-TDS-DUE`.

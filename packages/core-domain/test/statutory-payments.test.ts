@@ -192,4 +192,19 @@ describe('one list of statutory due days (V-20)', () => {
 		expect(due([rent, { ...contractor, paidINR: 800 }, left])).toEqual([['2026-11', '393', 380_000]]);
 		expect(due([{ ...rent, deductedINR: 2_200 }, left])).toEqual([]);
 	});
+
+	it('gives a section one line for each of its due days: property is not due with the contractor', () => {
+		const due = (tds: TdsPayableRow[]) =>
+			statutoryDues({ gst: [], tds, payroll: [] }, '2026-12-08', 7).map((r) => [r.due, r.owedPaise, r.status]);
+		const property = payable({ code: '393', deductedINR: 60_000, dueOn: '2026-12-30' });
+		const contractor = payable({ code: '393', deductedINR: 800, dueOn: '2026-12-07' });
+		expect(due([property, contractor])).toEqual([
+			['2026-12-07', 80_000, 'overdue'],
+			['2026-12-30', 6_000_000, 'later'],
+		]);
+		expect(due([property, { ...contractor, paidINR: 800 }])).toEqual([['2026-12-30', 6_000_000, 'later']]);
+		// ₹1,000 of an older challan without a row pays the earliest day first: ₹800, then ₹200 of the property's.
+		const left = payable({ code: '393', unplaced: true, deductedINR: 0, paidINR: 1_000, dueOn: '2026-12-07' });
+		expect(due([property, contractor, left])).toEqual([['2026-12-30', 5_980_000, 'later']]);
+	});
 });

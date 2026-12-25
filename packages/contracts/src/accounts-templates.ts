@@ -226,6 +226,16 @@ export const TaxRuleEntry = z.object({
 			 * day), as "within one month from the end of the month" reads; `day` is then not read.
 			 */
 			fromPeriodEnd: z.boolean().optional(),
+			/**
+			 * Counted in days from the period's last day, as "within thirty days from the end of the month" reads; `day` and
+			 * `monthsAfter` are then not read.
+			 */
+			daysAfter: z.number().int().min(1).max(366).optional(),
+			/**
+			 * The TDS sections (their keys in RS-TDS) a day of their own is for: property, and rent and contract work paid by
+			 * someone with no other TDS duty. None = every section no other rule in force names.
+			 */
+			sections: z.array(z.string().trim().min(1).max(60)).max(40).optional(),
 		})
 		.nullable()
 		.default(null),

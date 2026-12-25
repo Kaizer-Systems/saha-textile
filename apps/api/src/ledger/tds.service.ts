@@ -64,6 +64,7 @@ import {
 	tdsReturnPeriodDays,
 	tdsReturnPeriods,
 	tdsRowOf,
+	tdsRowSections,
 	tdsRowsOf,
 	type TdsRow,
 	readTdsStatement,
@@ -589,29 +590,28 @@ export class TdsService {
 	 * `salary`).
 	 */
 	async payable(): Promise<TdsPayableRow[]> {
-		const [deductions, recorded, runs, salaryCode, lines] = await Promise.all([
+		const [deductions, recorded, runs, salaryCode, lines, sections, rules] = await Promise.all([
 			this.store.deductions(...EVERY_DAY),
 			this.store.challans(),
 			this.payroll.list(),
 			this.salaryCodeOf(),
 			this.challanLines(),
+			this.templates.ruleSetEntries(TDS_SECTIONS_SET),
+			this.templates.ruleSetEntries(TDS_DUE_RULE_SET),
 		]);
 		// NB-01: a challan that was undone pays nothing.
 		const challans = recorded.filter((c) => !c.undone);
 		const all = [...onTdsLines(lines, deductions), ...onTdsLines(lines, salaryTdsDeductions(runs, salaryCode))];
-		// Owner lock (12 Dec 2026): each month's due day is the TDS due-date rule in force for that month (every
-		// installed entry read, each applying by its own dates to the period it is for).
-		const rules = await this.templates.ruleSetEntries(TDS_DUE_RULE_SET);
-		const due = new Map<string, string>();
-		for (const month of new Set([...all.map((d) => d.date.slice(0, 7)), ...challans.map((c) => c.month)])) {
-			const day = tdsDueOn(rules, 'TDS-PAYMENT', month);
-			if (!day) throw refuse('tds_due_dates_not_installed');
-			due.set(month, day);
-		}
 		return tdsPayableRows(
 			all,
 			challans,
-			(month) => due.get(month) as string,
+			// Owner lock (12 Dec 2026): each row's due day is the TDS due-date rule in force for its month (every installed
+			// entry read, each applying by its own dates to the period it is for), a section's own day first.
+			(row) => {
+				const day = tdsDueOn(rules, 'TDS-PAYMENT', row.month, tdsRowSections(row, sections, lines));
+				if (!day) throw refuse('tds_due_dates_not_installed');
+				return day;
+			},
 			(month, line) => tdsLineName(lines, month, line) as string,
 		);
 	}

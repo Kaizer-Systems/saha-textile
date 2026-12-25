@@ -1,6 +1,15 @@
 import { Reflector } from '@nestjs/core';
 import type { TdsDeduction } from '@saha-textile/contracts';
-import { LAW_YEARS_V2, TDS_DUE_DATES, TDS_DUE_RULE_SET, TDS_SECTIONS_V3, entriesOn } from '@saha-textile/core-domain';
+import {
+	LAW_YEARS_V2,
+	TDS_CHALLAN_LINES,
+	TDS_DUE_DATES,
+	TDS_DUE_DATES_V2,
+	TDS_DUE_RULE_SET,
+	TDS_SECTIONS_V3,
+	TDS_SECTIONS_V4,
+	entriesOn,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -669,12 +678,42 @@ describe('TDS payable and its challans (B3)', () => {
 		const { service, templates } = build();
 		await service.payable();
 		// Every installed entry, read once; each month takes the entry in force for it (salary's section from RS-TDS).
-		expect(templates.ruleSetEntries.mock.calls).toEqual([['RS-TDS'], ['RS-TDS-CHALLANS'], ['RS-TDS-DUE']]);
+		expect(templates.ruleSetEntries.mock.calls).toEqual([
+			['RS-TDS'],
+			['RS-TDS-CHALLANS'],
+			['RS-TDS'],
+			['RS-TDS-DUE'],
+		]);
 		expect(
 			await build({ dueRules: [] })
 				.service.payable()
 				.catch((e: unknown) => code(e)),
 		).toBe('tds_due_dates_not_installed');
+	});
+
+	it('gives property and rent paid by an individual thirty days from the month’s end, beside the 7th of the rest', async () => {
+		const { service, templates } = build({
+			deductions: [
+				deduction('contractor', '2026-11-28', { key: 'contractor_other_payment', code: '393', amountINR: 800 }),
+				deduction('shop', '2026-11-28', { key: 'immovable_property_purchase', code: '393', amountINR: 60_000 }),
+				deduction('flat', '2025-12-10', { key: 'rent_by_individual', code: '194-IB', amountINR: 6_600 }),
+				deduction('office', '2025-12-10', { key: 'rent_building', code: '194-I', amountINR: 6_000 }),
+			],
+		});
+		templates.ruleSetEntries.mockImplementation(
+			async (code: string) =>
+				({
+					[TDS_DUE_RULE_SET]: TDS_DUE_DATES_V2.entries,
+					'RS-TDS-CHALLANS': TDS_CHALLAN_LINES.entries,
+				})[code] ?? TDS_SECTIONS_V4.entries,
+		);
+		const rows = (await service.payable()).filter((r) => r.deductedINR > 0);
+		expect(rows.map((r) => [r.month, r.line?.code ?? r.code, r.deductedINR, r.dueOn])).toEqual([
+			['2026-11', '1024', 800, '2026-12-07'],
+			['2026-11', '3(i)', 60_000, '2026-12-30'],
+			['2025-12', '194-I', 6_000, '2026-01-07'],
+			['2025-12', '194-IB', 6_600, '2026-01-30'],
+		]);
 	});
 
 	it('lists a posted payroll run’s salary TDS as section 392 of its month (REQUEST-37)', async () => {

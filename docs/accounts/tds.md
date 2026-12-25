@@ -218,12 +218,20 @@ Salary TDS joins the same table. Each payroll run that is posted or paid adds on
 
 ### The due day
 
-`tdsDueOn(entries, 'TDS-PAYMENT', month)` picks the rule for a month in this order:
+Each row has the due day of its month and its sections. `tdsRowSections` names the row's sections by their keys in `RS-TDS`, from its line or, where it has none, from its section code, and `tdsDueOn(entries, 'TDS-PAYMENT', month, sections)` picks the rule in this order:
 
-1. a one-off extension for that month (an entry whose `due.period` is the month);
-2. otherwise the standing rule in force on the month's first day, with a rule for that calendar month (`due.months`) ahead of the general one.
+1. the rules that name every section of the row (`due.sections`), then the rules that name none;
+2. among those, a one-off extension for that month (an entry whose `due.period` is the month);
+3. otherwise the standing rule in force on the month's first day, with a rule for that calendar month (`due.months`) ahead of the general one.
 
-The day is `due.day` of the month `due.monthsAfter` months later, moved back to the month's last day when the month is shorter. With no rule for a month in the table, the page is refused with `tds_due_dates_not_installed`.
+`dueDayOf` counts the day as the rule says: `due.day` of the month `due.monthsAfter` months later, moved back to the month's last day when the month is shorter; or `due.daysAfter` days from the month's last day.
+
+| TDS on                                                                                                                                                   | Due                                           | For November | For December | For March |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------ | ------------ | --------- |
+| Property, and rent, contract work, fees or commission paid by an individual with no other TDS duty (Form 26QB, 26QC or 26QD; Form 141 from 1 April 2026) | Within 30 days from the end of the month      | 30 December  | 30 January   | 30 April  |
+| Everything else, salary included                                                                                                                         | The 7th of the next month; 30 April for March | 7 December   | 7 January    | 30 April  |
+
+A row that holds both kinds takes the earlier, general day. With no rule for a month in the table, the page is refused with `tds_due_dates_not_installed`.
 
 ### When the list cannot be shown
 
@@ -444,7 +452,7 @@ A newer version of `RS-TDS` is weighed against the deductions that stand before 
 - TDS is deducted when a payment is recorded, not when a bill is posted, and an advance carries none.
 - A payment that crosses a yearly limit is offered TDS on its own amount. The block names the year's earlier payments that carried none and the amount to type for the whole; for a month's rent that crosses the monthly limit in parts it says nothing of the earlier part.
 - A payment that crosses a limit can be saved with the box unticked. Neither the pop-up nor a list says that TDS was due on it.
-- TDS payable gives every section the month's general due day. The sections paid by the deductor's PAN (194-IA, 194-IB, 194M) have 30 days from the end of the month, and their deductions belong to their own challan-cum-statement, not to the 26Q; the page lists them with the rest.
+- The deductions of the sections paid by the deductor's PAN (194-IA, 194-IB, 194M) belong to their own challan-cum-statement, not to the 26Q; the 26Q working lists them with the rest.
 - `RS-TDS-CHALLANS` starts on 1 April 2026. A month before it has one row for each section, with company and other payees together.
 - The class of payee is read from the PAN on the deduction. A company payee whose PAN was not given counts with the others, and its deduction stays there after the PAN is added to the supplier.
 - The interest on a late challan is typed from the challan. The app shows the rates and works no interest out.

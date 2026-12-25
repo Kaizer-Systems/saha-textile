@@ -6,6 +6,7 @@ export * from './update-rules';
 export * from './starter-packs';
 export * from './rule-lookup';
 export * from './tds-duty';
+export * from './due-day';
 export * from './law-values';
 export * from './partner-rules';
 export * from './blocked-credit';

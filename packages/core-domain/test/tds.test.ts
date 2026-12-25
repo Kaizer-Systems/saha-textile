@@ -27,7 +27,7 @@ import {
 
 /** The TDS due-date rules as shipped (RS-TDS-DUE v1). */
 const DUE = TDS_DUE_DATES.entries;
-const dueOn = (month: string) => tdsDueOn(DUE, 'TDS-PAYMENT', month) as string;
+const dueOn = ({ month }: { month: string }) => tdsDueOn(DUE, 'TDS-PAYMENT', month) as string;
 
 /** Brief 26 B2, B3: TDS on payments, from the TDS sections rule set. */
 

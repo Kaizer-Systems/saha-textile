@@ -20,6 +20,7 @@ import {
 	OWNERS_LOAN_INTEREST,
 	STARTER_REPORTS,
 	TDS_DUE_DATES,
+	TDS_DUE_DATES_V2,
 	TDS_SECTIONS,
 } from './starter-packs';
 import {
@@ -38,6 +39,7 @@ import {
 	TDS_CHALLAN_RULE_SET,
 	TDS_SECTIONS_V2,
 	TDS_SECTIONS_V3,
+	TDS_SECTIONS_V4,
 } from './law-packs';
 import { PARTNER_PAY, PARTNER_PAY_SET } from './partner-rules';
 import { BLOCKED_CREDIT, BLOCKED_CREDIT_SET } from './blocked-credit';
@@ -583,6 +585,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'Adds the section salary TDS is deducted under in each Act (TDS payable’s salary row and its challan), and the interest on TDS deducted or paid late (1961 s.201(1A) and its successor); to be confirmed by the CA.',
 				'2026-12-24',
 			),
+			version(
+				4,
+				TDS_SECTIONS_V4,
+				'Names the line of section 393 and section 397(2)(b) of the Income-tax Act 2025 each entry from 1 April 2026 was read on; no rate or limit changes; to be confirmed by the CA.',
+				'2026-12-25',
+			),
 		]),
 		template('RS-LIMITS', 'taxRules', 'Limits', { all: true, kinds: [] }, [
 			version(
@@ -611,6 +619,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				TDS_DUE_DATES,
 				'Income-tax Rules 1962 rules 30, 31A and 114A, and the Income-tax Rules 2026; to be confirmed by the CA.',
 				'2010-04-01',
+			),
+			version(
+				2,
+				TDS_DUE_DATES_V2,
+				'Thirty days from the end of the month for TDS on property and for rent, contract work, fees and commission paid by an individual (Income-tax Rules 2026 rule 218(3); 194-IA, 194-IB and 194M before), and for a TAN from 1 April 2026 (rule 216(4)); to be confirmed by the CA.',
+				'2026-12-25',
 			),
 		]),
 		template('RS-DUE', 'taxRules', 'GST return due dates', { all: true, kinds: [] }, [

@@ -370,7 +370,7 @@ const dueRule = (
 const tdsDue = (
 	key: string,
 	name: string,
-	due: Pick<NonNullable<TaxRuleEntry['due']>, 'returnType' | 'day' | 'monthsAfter' | 'months' | 'fromPeriodEnd'>,
+	due: Omit<NonNullable<TaxRuleEntry['due']>, 'scheme' | 'states' | 'period'>,
 	source: string,
 	from: string,
 	to: string | null,
@@ -433,6 +433,121 @@ export const TDS_DUE_DATES: TaxRuleSetContent = {
 			(rule) => `Income-tax Rules 1962 ${rule}; to be confirmed by the CA.`,
 		),
 		...tdsDueRules('2025', NEW_FROM, null, () => RULES_2026),
+	],
+};
+
+/** A rule of the Income-tax Rules 2026 as the department's own page gives it. */
+const rule2026 = (rule: string, page: string) =>
+	`Income-tax Rules 2026 rule ${rule} (wm.incometaxindia.gov.in/w/${page}, read 25 Dec 2026); to be confirmed by the CA.`;
+/** The quarterly return's days under the 2026 Rules, as the department's two sites give them. */
+const RETURN_2026 =
+	'Income-tax Act 2025, Form 140 (incometax.gov.in, Form 140 user manual) and TRACES general TDS FAQ Q13 (31 July, 31 October, 31 January, 31 May), read 25 Dec 2026; to be confirmed by the CA.';
+/** Thirty days from the end of the month, for the sections (keys of RS-TDS) that are paid with a form of their own. */
+const thirtyDays = (key: string, name: string, sections: string[], source: string, from: string, to: string | null) =>
+	tdsDue(
+		key,
+		name,
+		{ returnType: 'TDS-PAYMENT', day: 30, monthsAfter: 1, daysAfter: 30, sections },
+		source,
+		from,
+		to,
+	);
+const traces = (section: string, page: string) =>
+	`Section ${section}: thirty days from the end of the month of deduction (traces61contents.tdscpc.gov.in/en/${page}, read 25 Dec 2026); to be confirmed by the CA.`;
+/** The first day RS-TDS keeps the sections an individual pays without a TAN from. */
+const OWN_FORM_FROM = '2021-04-01';
+
+/**
+ * RS-TDS-DUE v2: TDS on property, and on rent, contract work, fees and commission paid by someone with no other TDS duty,
+ * is paid within thirty days from the end of the month it was deducted in, March's too, on a form of its own (26QB,
+ * 26QC, 26QD; Form 141 from 1 April 2026), not by the 7th. From 1 April 2026 a TAN is applied for before the deduction,
+ * or within thirty days from the end of its month: for December, 30 January. The rest is as in v1, the entries from
+ * 1 April 2026 with the rule and page they were read on.
+ */
+export const TDS_DUE_DATES_V2: TaxRuleSetContent = {
+	...TDS_DUE_DATES,
+	entries: [
+		...tdsDueRules(
+			'1961',
+			'2010-04-01',
+			ACT_1961_TO,
+			(rule) => `Income-tax Rules 1962 ${rule}; to be confirmed by the CA.`,
+		),
+		thirtyDays(
+			'tds_payment_property_1961',
+			'TDS on buying immovable property (Form 26QB), within thirty days from the end of the month',
+			['immovable_property_purchase'],
+			traces('194-IA, rule 30(2A)', 'faq-taxpayer-property-general.html, Q5'),
+			OWN_FORM_FROM,
+			ACT_1961_TO,
+		),
+		thirtyDays(
+			'tds_payment_rent_by_individual_1961',
+			'TDS on rent paid by an individual (Form 26QC), within thirty days from the end of the month',
+			['rent_by_individual'],
+			traces('194-IB', 'faq-taxpayer-Form%2026QC.html, Q5'),
+			OWN_FORM_FROM,
+			ACT_1961_TO,
+		),
+		thirtyDays(
+			'tds_payment_contract_by_individual_1961',
+			'TDS on contract work, fees or commission paid by an individual (Form 26QD), within thirty days from the end of the month',
+			['contract_fees_commission_by_individual'],
+			traces('194M', 'faq-taxpayer-26QD-general.html, Q6'),
+			OWN_FORM_FROM,
+			ACT_1961_TO,
+		),
+		tdsDue(
+			'tds_payment_2025',
+			"A month's TDS, paid by challan by the 7th of the next month",
+			{ returnType: 'TDS-PAYMENT', day: 7, monthsAfter: 1 },
+			rule2026('218(2)', 'rule-218-1'),
+			NEW_FROM,
+			null,
+		),
+		tdsDue(
+			'tds_payment_march_2025',
+			"March's TDS, paid by challan by 30 April",
+			{ returnType: 'TDS-PAYMENT', day: 30, monthsAfter: 1, months: [3] },
+			rule2026('218(2)', 'rule-218-1'),
+			NEW_FROM,
+			null,
+		),
+		thirtyDays(
+			'tds_payment_form_141_2025',
+			'TDS on property, and on rent, contract work, fees or commission paid by an individual (Form 141), within thirty days from the end of the month, March too',
+			['immovable_property_purchase', 'rent_by_individual', 'contract_fees_commission_by_individual'],
+			rule2026(
+				'218(3), for s.393(1) Table Sl. No. 2(i), 3(i) and 6(ii), whatever sub-rule (2) says',
+				'rule-218-1',
+			),
+			NEW_FROM,
+			null,
+		),
+		tdsDue(
+			'tds_return_2025',
+			"A quarter's TDS return (24Q, 26Q), by the last day of the month after the quarter",
+			{ returnType: 'TDS-RETURN', day: 31, monthsAfter: 1, months: [6, 9, 12] },
+			RETURN_2026,
+			NEW_FROM,
+			null,
+		),
+		tdsDue(
+			'tds_return_q4_2025',
+			"The January–March quarter's TDS return, by 31 May",
+			{ returnType: 'TDS-RETURN', day: 31, monthsAfter: 2, months: [3] },
+			RETURN_2026,
+			NEW_FROM,
+			null,
+		),
+		tdsDue(
+			'tan_apply_2025',
+			'Apply for a TAN before the first deduction, or within thirty days from the end of its month',
+			{ returnType: 'TAN-APPLY', day: 30, monthsAfter: 1, daysAfter: 30 },
+			rule2026('216(4)', 'rule-216-1'),
+			NEW_FROM,
+			null,
+		),
 	],
 };
 

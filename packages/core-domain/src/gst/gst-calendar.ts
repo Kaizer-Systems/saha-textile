@@ -1,5 +1,6 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 
+import { dueDayOf } from '../templates/due-day';
 import { gstYearOf } from '../templates/law-values';
 
 /**
@@ -11,14 +12,6 @@ import { gstYearOf } from '../templates/law-values';
  */
 
 const quarterEnd = (month: string) => ['03', '06', '09', '12'].includes(month.slice(5, 7));
-const addMonths = (month: string, n: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-};
-const lastDay = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).getUTCDate();
-};
 
 type DueRule = TaxRuleEntry & { due: NonNullable<TaxRuleEntry['due']> };
 
@@ -49,9 +42,7 @@ export function dueFromRules(
 		.filter((e) => e.due.period === null && e.from <= start && (e.to === null || e.to >= start))
 		.sort((a, b) => Number(b.due.states.length > 0) - Number(a.due.states.length > 0) || latest(a, b))[0];
 	const rule = extension ?? standing;
-	if (!rule) return null;
-	const month = addMonths(period, rule.due.monthsAfter);
-	return `${month}-${String(Math.min(rule.due.day, lastDay(month))).padStart(2, '0')}`;
+	return rule ? dueDayOf(rule.due, period) : null;
 }
 
 /**

@@ -8,6 +8,7 @@ import {
 	tdsLineName,
 	tdsOwedPaise,
 	tdsPayableRows,
+	tdsRowSections,
 	tdsRowsOf,
 	TDS_CHALLAN_LINES,
 	TDS_CHALLAN_RULE_SET,
@@ -272,5 +273,21 @@ describe('rows of TDS payable and their challans', () => {
 			['2026-12', '393', '1024'],
 			['2026-11', '393', '1009'],
 		]);
+	});
+});
+
+describe('the sections a row holds', () => {
+	const row = (month: string, code: string, line: string | null = null) => ({ month, code, line, payee: null });
+	const of = (...at: Parameters<typeof row>) => tdsRowSections(row(...at), TDS_SECTIONS_V3.entries, LINES);
+
+	it('are its line’s, or those of its section code where it has none', () => {
+		expect(of('2026-12', '393', '3(i)')).toEqual(['immovable_property_purchase']);
+		expect(of('2026-12', '393', '1024')).toEqual(['contractor_other_payment', 'contractor_other_year']);
+		expect(of('2025-12', '194-IB')).toEqual(['rent_by_individual']);
+		expect(of('2026-12', '392')).toEqual(['salary']);
+		// The whole of section 393: every section the Act has there.
+		expect(of('2026-12', '393')).toContain('contractor_other_year');
+		expect(of('2026-12', '393')).toContain('immovable_property_purchase');
+		expect(of('2026-12', '999')).toEqual([]);
 	});
 });

@@ -1,5 +1,6 @@
 import type { BusinessKind, DocumentFieldRule, TaxRuleEntry, YearEndWindow } from '@saha-textile/contracts';
 
+import { dueDayOf } from './due-day';
 import { entriesInForce, entryInForce } from './rule-lookup';
 
 /**
@@ -7,8 +8,6 @@ import { entriesInForce, entryInForce } from './rule-lookup';
  * takes entries a caller read from the API (`ruleSetEntries`, `rulesOn`) and the DOCUMENT's own date; none of them knows
  * a figure, a day or a section.
  */
-
-const lastDayOf = (year: number, monthIndex: number) => new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
 
 /**
  * A `due` counted from the end of the document's financial year (s.16(4), s.34(2)): the entry's `day` (or the month's
@@ -26,9 +25,7 @@ export function yearEndLimitDay(
 	const startYear = month >= yearStartMonth ? year : year - 1;
 	// The year's last month is the month before its first, a year on (March for an April year).
 	const lastMonthIndex = yearStartMonth - 2 + 12;
-	const at = new Date(Date.UTC(startYear, lastMonthIndex + entry.due.monthsAfter, 1));
-	const day = Math.min(entry.due.day, lastDayOf(at.getUTCFullYear(), at.getUTCMonth()));
-	return `${at.toISOString().slice(0, 7)}-${String(day).padStart(2, '0')}`;
+	return dueDayOf(entry.due, new Date(Date.UTC(startYear, lastMonthIndex, 1)).toISOString().slice(0, 7));
 }
 
 /** The day an entry's `days` after a day ends (rule 37: a bill's date plus 180 days), or null without `days`. */

@@ -270,7 +270,7 @@ describe('accounts templates library (T2)', () => {
 				// A company deducts under every section's company entry (MC-01).
 				{ code: 'RS-TDS', name: 'TDS sections', entries: 16 },
 				{ code: 'RS-TDS-CHALLANS', name: 'TDS challans: section codes and payees', entries: 15 },
-				{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', entries: 5 },
+				{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', entries: 6 },
 				{ code: 'RS-YEARS', name: 'Law years and dates', entries: 4 },
 			].map((set) => ({ ...set, version: newest(set.code) })),
 		);

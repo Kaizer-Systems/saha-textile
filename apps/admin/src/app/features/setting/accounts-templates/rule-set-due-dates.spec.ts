@@ -69,6 +69,8 @@ async function open(template: unknown = dueSet(), permissions = ['accounts_templ
 						rs_new_entry: 'New entry',
 						rs_due_rule: 'day {{day}}, {{months}} month(s) after, {{states}}',
 						rs_due_extension: 'day {{day}} for {{period}} only, {{states}}',
+						rs_due_rule_days: 'within {{days}} days from the period’s end',
+						rs_due_extension_days: 'within {{days}} days for {{period}} only',
 						rs_due_all_states: 'every State',
 						rs_due_scheme_monthly: 'monthly',
 						rs_due_scheme_qrmp: 'QRMP',
@@ -126,6 +128,14 @@ describe('a due-date rule in words', () => {
 			'day 31, 9 month(s) after, every State',
 			'day 25 for 2026-10 only, every State',
 		]);
+	});
+
+	it('words a day counted from the period’s last day, and an extension of one', async () => {
+		const { page } = await open();
+		expect(page.dueText(rule('form_141', due({ daysAfter: 30 })))).toBe('within 30 days from the period’s end');
+		expect(page.dueText(rule('form_141_x', due({ daysAfter: 45, period: '2026-12' })))).toBe(
+			'within 45 days for 2026-12 only',
+		);
 	});
 
 	it('keeps only two-digit State codes from what is typed', async () => {
@@ -227,6 +237,22 @@ describe('adding and changing a due-date rule', () => {
 		page.selected.set(1);
 		await drawn(fixture);
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('19, 27, 33');
+	});
+
+	it('counts days for a rule that counts them: the day box takes them, also while it is retyped, and months rest', async () => {
+		const { fixture, page } = await open(dueSet([rule('form_141', due({ daysAfter: 30 }))]));
+		page.selected.set(0);
+		await drawn(fixture);
+		const day = () => field<HTMLInputElement>(fixture, 'rs_due_day');
+		const label = () => fixture.nativeElement.querySelector('label[for="rs_due_day"]')?.textContent?.trim();
+		expect([day().value, day().max, label()]).toEqual(['30', '366', 'rs_due_days_after']);
+		expect(field<HTMLInputElement>(fixture, 'rs_due_months').disabled).toBe(true);
+		for (const typed of ['', '45']) {
+			enter(day(), typed);
+			await drawn(fixture);
+			expect(label()).toBe('rs_due_days_after');
+		}
+		expect(page.entry()?.due).toEqual(due({ daysAfter: 45 }));
 	});
 
 	it('names the rule column and leaves an empty set’s row across all six columns', async () => {

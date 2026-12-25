@@ -171,6 +171,7 @@ In the core, the pure readers take entries and a day and know no figure of their
 | `incomeTaxYearOf`, `gstYearOf`, `lawYearOf`                              | `law-values.ts`    | The year a law counts a day in                                          |
 | `tdsDuty`, `tdsSectionsFor`, `tdsEntriesOf`                              | `tds-duty.ts`      | TDS duties and sections                                                 |
 | `salaryTdsCode`, `financialYearStart`                                    | `ledger/tds.ts`    | The section of a month's salary TDS; the first day of income tax's year |
+| `dueDayOf`                                                               | `due-day.ts`       | The day a due-date rule gives for a period                              |
 | `tdsDueOn`, `tdsReturnPeriod`, `tdsReturnPeriods`, `tdsReturnPeriodDays` | `tds-due-rules.ts` | TDS due days and return periods                                         |
 | `itcClaimDeadline`, `billClaimEndsOn` and the rest                       | `gst/gst-law.ts`   | GST's law values, read with the GST year                                |
 
@@ -264,7 +265,17 @@ One entry for each `RS-TDS` section from 1 April 2026, under the same `key`. `co
 
 ### RS-TDS-DUE: TDS and TAN due dates
 
-Due-day rules with `due.returnType` of `TDS-PAYMENT` (a month's TDS paid by challan), `TDS-RETURN` (a return period's return; its `months` are the calendar months a period closes on) or `TAN-APPLY` (the last day to apply for a TAN after the first deduction, counted from the month's end with `fromPeriodEnd`). Each rule is entered once per Act, so the keys end in the Act's year.
+Due-day rules with `due.returnType` of `TDS-PAYMENT` (a month's TDS paid by challan), `TDS-RETURN` (a return period's return; its `months` are the calendar months a period closes on) or `TAN-APPLY` (the last day to apply for a TAN after the first deduction). Each rule is entered once per Act, so the keys end in the Act's year.
+
+`dueDayOf` (`due-day.ts`) turns a rule and a period's last month into a day, for these rules, `RS-DUE` and the limits counted from a year's end:
+
+| The rule has    | The day                                                                                    | Example                                                            |
+| --------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `daysAfter`     | That many days from the period's last day; `day` and `monthsAfter` are not read            | 30 days for a TAN from 1 April 2026: December gives 30 January     |
+| `fromPeriodEnd` | The period's own last day, `monthsAfter` months later                                      | One month for a TAN up to 31 March 2026: December gives 31 January |
+| neither         | `day` of the month `monthsAfter` months later, or that month's last day when it is shorter | The 7th of the next month for a month's TDS                        |
+
+`due.sections` lists the `RS-TDS` keys a day of its own is for. `tds_payment_form_141_2025` names property and the two sections an individual pays under without a TAN, with 30 days for every month; `tds_payment_property_1961`, `tds_payment_rent_by_individual_1961` and `tds_payment_contract_by_individual_1961` say the same for the months before. A rule without `sections` is for every section no rule in force names.
 
 ### RS-DUE: GST return due dates
 

@@ -99,6 +99,7 @@ function scopeOf(entry: TaxRuleEntry) {
 		scheme: entry.due?.scheme ?? null,
 		period: entry.due?.period ?? null,
 		months: entry.due?.months ?? [],
+		sections: entry.due?.sections ?? [],
 		returnType: entry.due?.returnType ?? null,
 		field: entry.field ? `${entry.field.documents}:${entry.field.line}` : null,
 		band: entry.hsnRate,
@@ -130,6 +131,7 @@ export function sameThing(a: TaxRuleEntry, b: TaxRuleEntry): boolean {
 		(x.scheme === null || y.scheme === null || x.scheme === y.scheme) &&
 		x.period === y.period &&
 		meet(x.months, y.months) &&
+		meet(x.sections, y.sections) &&
 		x.returnType === y.returnType &&
 		x.field === y.field &&
 		bandsMeet(x.band, y.band)

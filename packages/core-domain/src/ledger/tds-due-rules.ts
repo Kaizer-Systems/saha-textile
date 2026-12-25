@@ -1,5 +1,7 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 
+import { dueDayOf } from '../templates/due-day';
+
 /**
  * Owner lock (12 Dec 2026): no law value in code. When a month's TDS is paid by challan, when a quarter's TDS return
  * falls due, and by when a TAN is applied for after the first deduction are read from the TDS due-date rule set
@@ -21,30 +23,48 @@ const lastDay = (month: string) => {
 	return new Date(Date.UTC(y, m, 0)).getUTCDate();
 };
 
+/** The rule for a period among some rules: a one-off extension for it first, else the standing one in force. */
+function ruleFor(rules: readonly DueRule[], period: string): DueRule | undefined {
+	const start = `${period}-01`;
+	const specific = (e: DueRule) => Number(!!e.due.months?.length);
+	const extension = rules.filter((e) => e.due.period === period).sort((a, b) => b.from.localeCompare(a.from))[0];
+	return (
+		extension ??
+		rules
+			.filter((e) => e.due.period === null && e.from <= start && (e.to === null || e.to >= start))
+			// Entries of one rule never overlap (publishing refuses it): a rule for the period's month beats the general one.
+			.sort((a, b) => specific(b) - specific(a))[0]
+	);
+}
+
 /**
  * The day a period's TDS payment, TDS return or TAN application falls due (`period` is a month; a quarter's last month
  * for a return), or null when no rule covers it. A one-off extension for the period wins; otherwise the standing rule in
- * force on the period's first day, a rule for that calendar month before the general one, the latest first.
+ * force on the period's first day, a rule for that calendar month before the general one, the latest first. A payment of
+ * `sections` (keys of RS-TDS) follows a rule that names every one of them, when one is in force: such a section has a
+ * day of its own, March's too, and the general rules and their extensions are not for it.
  */
-export function tdsDueOn(entries: readonly TaxRuleEntry[], kind: TdsDueKind, period: string): string | null {
-	const start = `${period}-01`;
+export function tdsDueOn(
+	entries: readonly TaxRuleEntry[],
+	kind: TdsDueKind,
+	period: string,
+	sections: readonly string[] = [],
+): string | null {
 	const calendarMonth = Number(period.slice(5, 7));
 	const rules = entries.filter(
 		(e): e is DueRule =>
 			!!e.due && e.due.returnType === kind && (!e.due.months?.length || e.due.months.includes(calendarMonth)),
 	);
-	const latest = (a: DueRule, b: DueRule) => b.from.localeCompare(a.from);
-	const specific = (e: DueRule) => Number(!!e.due.months?.length);
-	const extension = rules.filter((e) => e.due.period === period).sort(latest)[0];
-	const standing = rules
-		.filter((e) => e.due.period === null && e.from <= start && (e.to === null || e.to >= start))
-		// Entries of one rule never overlap (publishing refuses it): a rule for the period's month beats the general one.
-		.sort((a, b) => specific(b) - specific(a))[0];
-	const rule = extension ?? standing;
-	if (!rule) return null;
-	const month = addMonths(period, rule.due.monthsAfter);
-	const day = rule.due.fromPeriodEnd ? lastDay(period) : rule.due.day;
-	return `${month}-${String(Math.min(day, lastDay(month))).padStart(2, '0')}`;
+	const own = sections.length
+		? rules.filter((e) => sections.every((section) => e.due.sections?.includes(section)))
+		: [];
+	const rule =
+		ruleFor(own, period) ??
+		ruleFor(
+			rules.filter((e) => !e.due.sections?.length),
+			period,
+		);
+	return rule ? dueDayOf(rule.due, period) : null;
 }
 
 /** Every calendar month, for a return rule that names no months (a return for each month). */

@@ -265,17 +265,17 @@
 							class="form-label-title"
 							for="rs_due_day"
 						>
-							{{ 'rs_due_day' | transloco }}
+							{{ (d.daysAfter != null ? 'rs_due_days_after' : 'rs_due_day') | transloco }}
 						</label>
 						<input
 							class="form-control"
 							id="rs_due_day"
 							type="number"
 							min="1"
-							max="31"
+							[max]="d.daysAfter != null ? 366 : 31"
 							[disabled]="!canEdit()"
-							[ngModel]="d.day"
-							(ngModelChange)="patchDue({ day: +$event })"
+							[ngModel]="d.daysAfter ?? d.day"
+							(ngModelChange)="patchDue(d.daysAfter != null ? { daysAfter: +$event } : { day: +$event })"
 						/>
 					</div>
 					<div class="col-md-2">
@@ -291,7 +291,7 @@
 							type="number"
 							min="1"
 							max="12"
-							[disabled]="!canEdit()"
+							[disabled]="!canEdit() || d.daysAfter != null"
 							[ngModel]="d.monthsAfter"
 							(ngModelChange)="patchDue({ monthsAfter: +$event })"
 						/>

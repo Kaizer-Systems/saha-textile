@@ -256,9 +256,9 @@ describe('what a kind opens (AT1)', () => {
 		expect(opens.taxRules).toEqual([
 			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 3, entries: 6 },
 			// A proprietor deducts as an individual: each section's individual entry, no 194T (MC-01).
-			{ code: 'RS-TDS', name: 'TDS sections', version: 3, entries: 18 },
+			{ code: 'RS-TDS', name: 'TDS sections', version: 4, entries: 18 },
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
-			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
+			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 2, entries: 6 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
 			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 37 },
 			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 19 },

@@ -142,7 +142,7 @@ describe('TDS duty per section for the company (MC-01)', () => {
 		expect(firm.get('commission')).toEqual({ liable: true, basis: 'always' });
 		expect(firm.has('partner_payments')).toBe(true);
 		const sections = await serviceFor({ profile: profile({ kind: 'llp' }) }).service.tdsSectionsOn('2025-06-10');
-		expect(sections[0]?.ref).toMatchObject({ setCode: 'RS-TDS', version: 2 });
+		expect(sections[0]?.ref).toMatchObject({ setCode: 'RS-TDS', version: 4 });
 	});
 });
 

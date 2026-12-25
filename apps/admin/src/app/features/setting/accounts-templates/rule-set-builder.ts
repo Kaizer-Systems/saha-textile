@@ -145,9 +145,17 @@ export class RuleSetBuilderPage {
 		this.dirty.set(true);
 	}
 
-	/** A due-date rule in words: "day 20, 1 month after", the States it covers, and the month an extension is for. */
+	/**
+	 * A due-date rule in words: "day 20, 1 month after" or "30 days after the period ends", the States it covers, and the
+	 * month an extension is for.
+	 */
 	dueText(entry: TaxRuleEntry): string {
 		const due = entry.due as NonNullable<TaxRuleEntry['due']>;
+		if (due.daysAfter != null)
+			return this.transloco.translate(due.period ? 'rs_due_extension_days' : 'rs_due_rule_days', {
+				days: due.daysAfter,
+				period: due.period ?? '',
+			});
 		return this.transloco.translate(due.period ? 'rs_due_extension' : 'rs_due_rule', {
 			day: due.day,
 			months: due.monthsAfter,

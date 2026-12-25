@@ -430,6 +430,49 @@ export const TDS_SECTIONS_V3: TaxRuleSetContent = {
 };
 
 /* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS v4: where the Income-tax Act 2025 says each section from 1 April 2026                      */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** A line of section 393 as the department's own page gives it. */
+const line393 = (line: string) =>
+	`Income-tax Act 2025 s.${line} (wm.incometaxindia.gov.in/w/section-393-6, read 25 Dec 2026); ${CA}`;
+const table393 = (line: string) => line393(`393(1) Table Sl. No. ${line}`);
+
+/** Where the Income-tax Act 2025 says each section of RS-TDS, by its key. */
+const SOURCES_2025: Record<string, string> = {
+	contractor_individual_payment: table393('6(i).D(a)'),
+	contractor_individual_year: table393('6(i).D(a)'),
+	contractor_other_payment: table393('6(i).D(b)'),
+	contractor_other_year: table393('6(i).D(b)'),
+	technical_fees: table393('6(iii).D(a)'),
+	professional_fees: table393('6(iii).D(b)'),
+	rent_plant: table393('2(ii).D(a)'),
+	rent_building: table393('2(ii).D(b)'),
+	commission: table393('1(ii)'),
+	interest_other: `Income-tax Act 2025 s.393(1) Table Sl. No. 5(iii) and the First Schedule, Part II, for the rate (wm.incometaxindia.gov.in/w/section-393-6 and /w/first-schedule-104, read 25 Dec 2026); ${CA}`,
+	purchase_of_goods: table393('8(ii)'),
+	partner_payments: line393('393(3) Table Sl. No. 7'),
+	contract_fees_commission_by_individual: table393('6(ii)'),
+	rent_by_individual: table393('2(i)'),
+	immovable_property_purchase: table393('3(i)'),
+	no_pan_rate: `Income-tax Act 2025 s.397(2)(b) (wm.incometaxindia.gov.in/w/section-397-6, read 25 Dec 2026); ${CA}`,
+};
+
+/**
+ * RS-TDS v4: v3's entries, each one that stands from 1 April 2026 with the line of the Income-tax Act 2025 it was read on,
+ * and the no-PAN rate under that Act's own section, 397(2)(b). No rate, limit or test changes. Salary and the interest
+ * on late TDS keep v3's words: their sections wait for the CA.
+ */
+export const TDS_SECTIONS_V4: TaxRuleSetContent = {
+	...TDS_SECTIONS_V3,
+	entries: TDS_SECTIONS_V3.entries.map((each) => {
+		const source = each.from === ACT_2025_FROM ? SOURCES_2025[each.key] : undefined;
+		if (!source) return each;
+		return each.key === 'no_pan_rate' ? { ...each, source, code: '397(2)(b)' } : { ...each, source };
+	}),
+};
+
+/* ---------------------------------------------------------------------------------------------- */
 /* RS-LIMITS v3 (F-01): the 1961 Act's rows for FY 2025-26 and earlier, and the TDS turnover tests   */
 /* ---------------------------------------------------------------------------------------------- */
 

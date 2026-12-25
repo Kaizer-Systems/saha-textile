@@ -110,7 +110,8 @@ describe('an order in another currency made again in rupees (owner, 25 Dec 2026)
 		// The rupee charge is on the row, or only in the balance.
 		const onRow = pounds({ balance: undefined });
 		expect(orderInRupees(onRow, AT).balance).toMatchObject({ shippingINR: 200 });
-		const inBalance = pounds({ shipping: { value: 1.85, currency: 'GBP' } });
-		expect(orderInRupees(inBalance, AT).shipping).toEqual({ value: 200, currency: 'INR' });
+		const noCharge = { value: 1.85, currency: 'GBP', trace: [], ruleSets: [], pending: false, pieces: [] };
+		const inBalance = pounds({ shipping: noCharge });
+		expect(orderInRupees(inBalance, AT).shipping).toEqual({ ...noCharge, value: 200, currency: 'INR' });
 	});
 });

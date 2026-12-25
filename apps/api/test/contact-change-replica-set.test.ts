@@ -16,6 +16,9 @@ import {
 	shopper,
 } from './shopper-identity-stack';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_contact_change';
+
 /**
  * A shopper's own change of email or mobile, on the replica set. Whoever holds the address on an account can open the
  * account, so:

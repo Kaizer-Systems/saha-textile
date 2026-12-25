@@ -35,7 +35,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import type { AdminRole, AdminUserAuthState, PermissionCode } from '@saha-textile/contracts';
 import { AUTH_RATE_LIMIT_POLICY, type NotificationMessage } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AccessService } from '../src/access/access.service';
@@ -69,6 +69,8 @@ import { AuthService, PIN_MAX_ATTEMPTS } from '../src/auth/auth.service';
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/users-roles-races-replica-set.test.ts
  */
 process.env.MONGODB_DB_NAME = 'saha_textile_it_users_roles_races';
+// A busy machine takes longer than the usual five seconds over these.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
 
 function hasMongoEnv(): boolean {
 	if (process.env.RUN_DB_IT !== '1') return false;

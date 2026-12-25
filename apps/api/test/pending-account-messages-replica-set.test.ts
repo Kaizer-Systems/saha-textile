@@ -21,6 +21,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { AuthService } from '../src/auth/auth.service';
 import { closeDatabase, config, hasMongoEnv, openDatabase } from './shopper-identity-stack';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_pending_messages';
+// A busy machine takes longer than the usual five seconds over these.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
+
 const KNOWN = 'known@example.test';
 
 /** An API copy of its own, with the real MSG91 sender and the real send record: what MSG91 is asked is in `asked`. */

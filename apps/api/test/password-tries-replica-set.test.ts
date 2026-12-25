@@ -22,6 +22,9 @@ import { AuthService } from '../src/auth/auth.service';
 import { rememberDevice } from '../src/auth/known-device';
 import { loadConfig } from '../src/config/app-config';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_password_tries';
+
 /**
  * Every check of a current password, a PIN or a step-up takes one try first, raced on the replica set. Each request has
  * its own AuthService over the one test database, as two API copies would; the counter store and the admin accounts

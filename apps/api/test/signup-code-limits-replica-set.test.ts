@@ -18,6 +18,9 @@ import {
 	shopper,
 } from './shopper-identity-stack';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_signup_code_limits';
+
 /**
  * What sign-up codes can cost, and how often one can be guessed, on the replica set. Anybody may ask for a sign-up
  * code, and every one of them is paid for, so:

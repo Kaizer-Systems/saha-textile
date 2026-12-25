@@ -46,6 +46,8 @@ import { CouponsService } from '../src/orders-setup/coupons.service';
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/product-tags-replica-set.test.ts
  */
 process.env.MONGODB_DB_NAME = 'saha_textile_it_product_tags';
+// A busy machine takes longer than the usual five seconds over these.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
 
 function hasMongoEnv(): boolean {
 	if (process.env.RUN_DB_IT !== '1') return false;

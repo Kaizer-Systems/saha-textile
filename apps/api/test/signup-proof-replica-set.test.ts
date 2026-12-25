@@ -17,6 +17,9 @@ import {
 	shopper,
 } from './shopper-identity-stack';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_signup_proof';
+
 /**
  * A sign-up code proves the address it was sent to and nothing else, on the replica set.
  *

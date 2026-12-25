@@ -66,10 +66,12 @@
 	</div>
 </section>
 
-<app-pay-by-law
-	[supplierId]="data.supplier.id"
-	[owed]="data.owedINR > 0"
-/>
+<div class="container-fluid">
+	<app-pay-by-law
+		[supplierId]="data.supplier.id"
+		[owed]="data.owedINR > 0"
+	/>
+</div>
 <div class="row g-2">
 	<div class="col-xxl-9">
 		<app-page-wrapper
@@ -388,11 +390,13 @@
 					</ul>
 				</div>
 			</app-page-wrapper>
-			<app-party-openings-card
-				[businessId]="data.supplier.id"
-				[name]="data.supplier.legalName"
-				[side]="'payable'"
-			/>
+			<div class="container-fluid">
+				<app-party-openings-card
+					[businessId]="data.supplier.id"
+					[name]="data.supplier.legalName"
+					[side]="'payable'"
+				/>
+			</div>
 			@if (data.supplier.rechargeStyle || prepayments.data()?.advances?.length || prepayments.data()?.used?.length
 			|| prepayments.data()?.openingINR) { @let pre = prepayments.data();
 			<!-- Brief 26 revision 10, H3: money paid before their bills, on the details card's own markup. -->

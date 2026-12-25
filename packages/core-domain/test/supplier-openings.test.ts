@@ -98,7 +98,7 @@ describe('a supplier’s opening balances', () => {
 			selfInvoicePayments: [voucher, { ...voucher, id: 'pv_2', cancelReason: undefined } as PaymentVoucher],
 		});
 		expect(rows.map(({ date, kind, details, balanceINR }) => [date, kind, details, balanceINR])).toEqual([
-			['2026-02-10', 'opening_bill', 'Loom parts', 47_200],
+			['2026-02-10', 'opening_bill', 'Opening balance: Loom parts', 47_200],
 			['2026-11-01', 'opening_bill_payment', 'NT/118', 27_200],
 			['2026-11-01', 'opening_bill_payment', 'NT/118', 7_200],
 			['2026-11-02', 'opening_bill_payment_cancelled', 'Paid twice', 27_200],
@@ -117,7 +117,7 @@ describe('a supplier’s opening balances', () => {
 			openings: [opening({ businessSetOffs: [share({ undone: { ...undone, number: null } })] })],
 		});
 		expect(rows.map(({ kind, details, documentNumber }) => [kind, details, documentNumber])).toEqual([
-			['opening_bill', '', 'NT/118'],
+			['opening_bill', 'Opening balance', 'NT/118'],
 			['advance_set_off', 'From the advance, settles NT/118', 'JV/7'],
 			['advance_set_off_undone', 'Set-off undone: Wrong bill', 'JV/7'],
 		]);

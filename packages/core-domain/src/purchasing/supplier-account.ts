@@ -464,7 +464,7 @@ export function supplierStatement(input: {
 			kind: 'opening_bill',
 			documentId: opening.id,
 			documentNumber: opening.number,
-			details: opening.note ?? '',
+			details: opening.note ? `Opening balance: ${opening.note}` : 'Opening balance',
 			order: 0,
 			billPaise: toPaise(opening.amountINR),
 			creditPaise: 0,

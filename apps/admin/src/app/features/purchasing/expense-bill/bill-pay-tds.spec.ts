@@ -6,7 +6,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
@@ -70,7 +70,9 @@ const CHART = {
 };
 const RENT = { key: 'rent', name: 'Rent of buildings', code: '194I', ratePercent: 10, limits: [], onExcess: false };
 
-async function payBill(current: ExpenseBill = bill()) {
+/** The bill's page with its pop-up; null: the bill has not come from the server yet. */
+async function payBill(answer: ExpenseBill | null = bill()) {
+	const current = answer ?? bill();
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.ebt-test-modal').forEach((node) => node.remove());
 	const views: EmbeddedViewRef<unknown>[] = [];
@@ -117,7 +119,7 @@ async function payBill(current: ExpenseBill = bill()) {
 					// Brief 26 revision 10: an advance held (H3) and the bill's files (H6).
 					prepayments: vi.fn(() => of({ advanceHeldINR: 0 })),
 					attachments: vi.fn(() => of([])),
-					get: vi.fn(() => of(current)),
+					get: vi.fn(() => (answer ? of(answer) : NEVER)),
 					form: vi.fn(() => of({ locations: [], ledgers: [] })),
 					paymentVouchers: vi.fn(() => of([])),
 					pay,
@@ -265,6 +267,11 @@ describe('TDS when paying an expense bill (B2)', () => {
 
 	it('takes the whole of what is owed as the base for a bill of nothing', async () => {
 		const { page } = await payBill(bill({ totalINR: 0, taxableINR: 0 }));
-		expect([page.owed(), page.tdsBase()]).toEqual([0, 0]);
+		expect([page.owed(), page.tdsBase(), page.tdsPaper()]).toEqual([0, 0, 0]);
+	});
+
+	it('works on nothing until the bill is read', async () => {
+		const { page } = await payBill(null);
+		expect([page.owed(), page.tdsBase(), page.tdsPaper()]).toEqual([0, 0, 0]);
 	});
 });

@@ -818,17 +818,15 @@ export class ExpenseBillFormPage {
 	/** What a ticked "Deduct TDS" still waits for; nothing is paid until its TDS is known, or the tick is taken off. */
 	readonly tdsWait = signal<TdsWait | null>(null);
 	/** B2: the share of the bill before GST that what is owed settles. */
-	readonly tdsBase = computed(() => {
-		const bill = this.bill.data();
-		const share = bill && bill.totalINR > 0 ? bill.taxableINR / bill.totalINR : 1;
-		return Math.round(this.owed() * share * 100) / 100;
-	});
+	readonly tdsBase = computed(() => this.beforeGst(this.owed()));
 	/** The bill before GST, less its credit notes: TDS is worked on no more than this over all of its payments. */
-	readonly tdsPaper = computed(() => {
+	readonly tdsPaper = computed(() => this.beforeGst((this.bill.data()?.paidINR ?? 0) + this.owed()));
+
+	private beforeGst(amountINR: number): number {
 		const bill = this.bill.data();
 		const share = bill && bill.totalINR > 0 ? bill.taxableINR / bill.totalINR : 1;
-		return Math.round(((bill?.paidINR ?? 0) + this.owed()) * share * 100) / 100;
-	});
+		return Math.round(amountINR * share * 100) / 100;
+	}
 
 	/** The amount a person typed for this payment; null while it is the one the pop-up filled in. */
 	private readonly typed = signal<number | null>(null);

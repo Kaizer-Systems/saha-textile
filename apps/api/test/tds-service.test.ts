@@ -382,6 +382,9 @@ describe('whether a payment takes TDS (B2)', () => {
 			['eb_1', 19_000],
 			['eb_2', 21_000],
 		]);
+		// With no business accounts to read, the payments alone count.
+		const alone = build({ setOffs: null, deductions: [] }).service;
+		expect([...(await alone.workedOn('sup_other'))]).toEqual([]);
 	});
 
 	it('counts this year’s and this month’s paid vouchers, TDS included, and crosses the month’s limit', async () => {

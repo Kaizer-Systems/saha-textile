@@ -491,7 +491,8 @@ export type WelcomeCouponView = z.infer<typeof WelcomeCouponView>;
  * `confirmed`: "You're on the list" (email offers on from now). `already`: the link opened again within its days.
  * `coupon`: the welcome coupon offered now, or null. `couponEnded`: the email promised one that is no longer offered
  * ("The welcome coupon in our email has ended, but you're on the list."). A run-out link is refused
- * `newsletter_link_expired`, a broken one `newsletter_link_invalid`.
+ * `newsletter_link_expired`; a broken one, or one made before the person turned email offers off,
+ * `newsletter_link_invalid`.
  */
 export const NewsletterConfirmResult = z.object({
 	status: z.enum(['confirmed', 'already']),

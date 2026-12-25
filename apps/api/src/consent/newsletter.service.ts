@@ -17,6 +17,7 @@ import {
 	maskEmail,
 	newsletterSectionWords,
 	refreshGuestWait,
+	turnedOffSince,
 	welcomeCouponOnOffer,
 	type CouponRepository,
 	type CustomerRepository,
@@ -38,9 +39,11 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { type ConsentRequestMeta, MarketingConsentService } from './marketing-consent.service';
-import { OfferLinks, type ShownNewsletterWords } from './offer-links';
+import { type ConfirmLink, OfferLinks, type ShownNewsletterWords } from './offer-links';
 
 const DAY_MS = 86_400_000;
+
+const invalidLink = () => domainRefusal('newsletter_link_invalid', 'This link no longer works');
 
 /** Whether two consent texts are the same place's, in the same language, word for word. */
 const sameWords = (a: ConsentWording, b: ConsentWording): boolean =>
@@ -186,8 +189,7 @@ export class NewsletterService {
 	/** The confirm link, sent by the page after it opens: email offers on, and the welcome coupon read now. */
 	async confirm(token: string, meta: ConsentRequestMeta): Promise<NewsletterConfirmResult> {
 		const link = this.links.read(token);
-		const invalid = () => domainRefusal('newsletter_link_invalid', 'This link no longer works');
-		if (link?.kind !== 'confirm') throw invalid();
+		if (link?.kind !== 'confirm') throw invalidLink();
 		if (Date.now() - link.issuedAt > NEWSLETTER_CONFIRM_DAYS * DAY_MS) {
 			throw domainRefusal('newsletter_link_expired', 'This link has run out');
 		}
@@ -200,28 +202,28 @@ export class NewsletterService {
 				customer?.status === 'deleted' ||
 				!this.links.fingerprintMatches(customer?.email ?? null, link.fingerprint)
 			)
-				throw invalid();
+				throw invalidLink();
 			email = customer?.email as string;
 			// A link made before links named their words: the box's own.
 			const { wording } = await this.shownWords(
 				link.words ?? { place: 'newsletter_box', locale: meta.locale, date: null, section: null },
 			);
-			status = await this.confirmForCustomer(link.id, email, meta, null, wording);
+			status = await this.confirmForCustomer(link.id, email, meta, link, wording);
 		} else {
 			const guest = await this.records.findById(link.id);
 			// A guest that has since joined an account keeps its record, now the account's.
 			const joined = guest?.customerId ? await this.customers.findById(guest.customerId) : null;
 			const address = joined ? (joined.email ?? null) : (guest?.guestEmail ?? null);
-			if (!guest || !this.links.fingerprintMatches(address, link.fingerprint)) throw invalid();
+			if (!guest || !this.links.fingerprintMatches(address, link.fingerprint)) throw invalidLink();
 			// Stopped since: an old confirm link never turns offers back on, for the guest or for an account opened later.
-			if (guest.email.state === 'off') throw invalid();
+			if (guest.email.state === 'off') throw invalidLink();
 			email = address as string;
 			const wording = await this.guestWords(guest, meta.locale);
 			const owner = guest.customerId ? null : await this.customers.findByEmail(email);
 			if (owner) {
 				// The email has an account now: the account's record gets the yes, and the guest's record goes.
 				status = await this.transactions.withTransaction(async () => {
-					const result = await this.confirmForCustomer(owner.id, email, meta, guest, wording);
+					const result = await this.confirmForCustomer(owner.id, email, meta, link, wording);
 					await this.records.remove(guest.id);
 					return result;
 				});
@@ -306,25 +308,33 @@ export class NewsletterService {
 		return row?.wording ?? this.consents.wording('newsletter_box', locale);
 	}
 
-	/** Email offers on for a customer who confirmed by the newsletter's link. */
+	/**
+	 * Email offers on for a customer who confirmed by the newsletter's link. Offers turned off since the link was made
+	 * stay off and the link is refused, as a stopped guest's is. That is read on the record this write starts from, so a
+	 * stop that lands at the same moment counts too.
+	 */
 	private async confirmForCustomer(
 		customerId: string,
 		email: string,
 		meta: ConsentRequestMeta,
-		from: MarketingConsent | null,
+		link: ConfirmLink,
 		wording: ConsentWording,
 	): Promise<NewsletterConfirmResult['status']> {
 		const result = await this.consents.writeRecord(
 			() => this.records.findByCustomer(customerId),
 			this.consents.recordFor({ customerId }),
-			() => ({
-				channels: ['email'],
-				action: 'on',
-				source: 'newsletter_confirm',
-				addresses: { email },
-				wording,
-				...this.consents.proofFor(meta, `confirm:${from?.id ?? customerId}`),
-			}),
+			(record) => {
+				if (turnedOffSince(record, 'email', link.issuedAt)) throw invalidLink();
+				return {
+					channels: ['email'],
+					action: 'on',
+					source: 'newsletter_confirm',
+					addresses: { email },
+					wording,
+					// The link's own record or customer: a guest's id when they opened the account after joining.
+					...this.consents.proofFor(meta, `confirm:${link.id}`),
+				};
+			},
 		);
 		return result ? 'confirmed' : 'already';
 	}

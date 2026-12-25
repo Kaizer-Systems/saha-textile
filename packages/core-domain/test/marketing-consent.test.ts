@@ -14,6 +14,7 @@ import {
 	offerDestination,
 	offersOn,
 	refreshGuestWait,
+	turnedOffSince,
 	welcomeCouponOnOffer,
 	type CouponContext,
 	type CouponDefinition,
@@ -179,6 +180,27 @@ describe('the consent record', () => {
 	it('joins a guest to the account it signs up as', () => {
 		const joined = joinGuestToAccount({ ...guest(), expireAt: NOW }, 'cus_9', '2026-12-24T00:00:00.000Z');
 		expect(joined).toMatchObject({ customerId: 'cus_9', guestEmail: null, expireAt: null });
+	});
+});
+
+describe('a channel turned off since a link was made', () => {
+	const MADE = Date.parse('2026-12-25T10:00:05.500Z');
+	const off = (since: string | null, state: 'off' | 'on' = 'off') => ({
+		...emptyOfferRecord({ customerId: 'cus_1' }, 'mc_1', '2026-12-01T00:00:00.000Z'),
+		email: { state, since, address: 'riya@example.com', eventId: null },
+	});
+
+	it.each([
+		['off a day later', off('2026-12-26T10:00:05.500Z'), true],
+		['off a moment before, in the same second', off('2026-12-25T10:00:05.000Z'), true],
+		['off a moment after, in the same second', off('2026-12-25T10:00:05.999Z'), true],
+		['off in the second before', off('2026-12-25T10:00:04.999Z'), false],
+		['never touched', off(null), false],
+		['turned on since', off('2026-12-26T10:00:05.500Z', 'on'), false],
+	])('%s', (_case, record, expected) => {
+		expect(turnedOffSince(record, 'email', MADE)).toBe(expected);
+		// Each channel is its own: the SMS switch was never touched.
+		expect(turnedOffSince(record, 'sms', MADE)).toBe(false);
 	});
 });
 

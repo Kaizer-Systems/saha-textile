@@ -1,6 +1,6 @@
 import { Coupon, consentWording, type PageLayout, type PageSection } from '@saha-textile/contracts';
 import { SECTION_COMMON_DEFAULTS } from '@saha-textile/core-domain';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NewsletterService } from '../src/consent/newsletter.service';
 import { CONSENT_CONFIG, consentHarness, customerFixture } from './consent-memory';
@@ -455,5 +455,122 @@ describe('the words a join saves are the ones the person saw (owner, 25 Dec 2026
 		h.customers.add(customerFixture());
 		expect(await code(h.newsletter.confirm(token, meta))).toBe('newsletter_link_invalid');
 		expect(await h.store.findByCustomer('cus_1')).toBeNull();
+	});
+});
+
+describe('a confirm link made before the customer turned email offers off', () => {
+	const MADE = Date.parse('2026-12-25T10:00:05.500Z');
+	const DAY = 86_400_000;
+	const SECOND = 1000;
+
+	/** An account, its clock, and what a test needs to stop offers and look at what was written. */
+	async function account() {
+		vi.useFakeTimers({ now: MADE, toFake: ['Date'] });
+		const h = await harness();
+		h.customers.add(customerFixture());
+		const at = (ms: number) => vi.setSystemTime(ms);
+		const turn = (on: boolean) => h.service.setFromAccount('cus_1', { channel: 'email', on } as never, meta);
+		const join = async () => {
+			await h.newsletter.subscribe({ email: 'riya@example.com' }, null, meta);
+			return h.confirmToken();
+		};
+		const saved = () => structuredClone({ records: [...h.store.records.values()], rows: h.rows() });
+		return { ...h, at, turn, join, saved };
+	}
+	afterEach(() => vi.useRealTimers());
+
+	it.each([
+		['a day later', DAY],
+		['a moment later, in the same second', 400],
+		['a moment earlier, in the same second', -400],
+	])('is refused after a stop %s, and nothing is written', async (_case, after) => {
+		const h = await account();
+		h.at(MADE - DAY);
+		await h.turn(true);
+		h.at(Math.min(MADE, MADE + after));
+		if (after < 0) await h.turn(false);
+		h.at(MADE);
+		const token = await h.join();
+		h.at(Math.max(MADE, MADE + after));
+		if (after > 0) await h.turn(false);
+		const before = h.saved();
+		h.at(MADE + 2 * DAY);
+		expect(await code(h.newsletter.confirm(token, meta))).toBe('newsletter_link_invalid');
+		expect(h.saved()).toEqual(before);
+	});
+
+	it('is refused after its own yes was turned off again, however often it is tapped', async () => {
+		const h = await account();
+		const token = await h.join();
+		h.at(MADE + DAY);
+		expect((await h.newsletter.confirm(token, { ...meta, requestKey: 'rk' })).status).toBe('confirmed');
+		h.at(MADE + 2 * DAY);
+		await h.turn(false);
+		const before = h.saved();
+		expect(await code(h.newsletter.confirm(token, { ...meta, requestKey: 'rk' }))).toBe('newsletter_link_invalid');
+		expect(await code(h.newsletter.confirm(token, meta))).toBe('newsletter_link_invalid');
+		expect(h.saved()).toEqual(before);
+	});
+
+	it('is refused when the stop lands while the link is being confirmed', async () => {
+		const h = await account();
+		h.at(MADE - DAY);
+		await h.turn(true);
+		h.at(MADE);
+		const token = await h.join();
+		h.at(MADE + DAY);
+		const find = h.customers.findById.bind(h.customers);
+		vi.spyOn(h.customers, 'findById').mockImplementationOnce(async (id) => {
+			const found = await find(id);
+			await h.turn(false);
+			return found;
+		});
+		expect(await code(h.newsletter.confirm(token, meta))).toBe('newsletter_link_invalid');
+		expect((await h.store.findByCustomer('cus_1'))?.email.state).toBe('off');
+	});
+
+	it('is refused for a guest’s link too, once an account opened with that email turned offers off', async () => {
+		const h = await account();
+		h.customers.rows.clear();
+		const token = await h.join();
+		h.at(MADE + DAY);
+		h.customers.add(customerFixture());
+		await h.turn(true);
+		await h.turn(false);
+		const before = h.saved();
+		expect(await code(h.newsletter.confirm(token, meta))).toBe('newsletter_link_invalid');
+		expect(h.saved()).toEqual(before);
+	});
+
+	it('works for a customer with no record yet, and says so on a second tap', async () => {
+		const h = await account();
+		const token = await h.join();
+		expect(h.store.records.size).toBe(0);
+		h.at(MADE + DAY);
+		expect((await h.newsletter.confirm(token, meta)).status).toBe('confirmed');
+		const before = h.saved();
+		expect((await h.newsletter.confirm(token, meta)).status).toBe('already');
+		expect(h.saved()).toEqual(before);
+	});
+
+	it('works when email offers were already off before the link was made: the normal join', async () => {
+		const h = await account();
+		h.at(MADE - DAY);
+		await h.turn(true);
+		h.at(MADE - SECOND);
+		await h.turn(false);
+		h.at(MADE);
+		const token = await h.join();
+		h.at(MADE + DAY);
+		expect((await h.newsletter.confirm(token, meta)).status).toBe('confirmed');
+		expect((await h.store.findByCustomer('cus_1'))?.email.state).toBe('on');
+	});
+
+	it('works when only offer SMS was turned off since: that switch is its own', async () => {
+		const h = await account();
+		const token = await h.join();
+		h.at(MADE + DAY);
+		for (const on of [true, false]) await h.service.setFromAccount('cus_1', { channel: 'sms', on } as never, meta);
+		expect((await h.newsletter.confirm(token, meta)).status).toBe('confirmed');
 	});
 });

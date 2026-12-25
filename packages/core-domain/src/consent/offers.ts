@@ -23,6 +23,7 @@ import type {
 /** How long a guest's unconfirmed newsletter request waits (and its confirm link works): 7 days. */
 export const NEWSLETTER_CONFIRM_DAYS = 7;
 const DAY_MS = 86_400_000;
+const secondOf = (ms: number): number => Math.floor(ms / 1000);
 
 /** A new record for a person with no yes or no yet: both switches off. */
 export function emptyOfferRecord(
@@ -139,6 +140,16 @@ export function refreshGuestWait(current: MarketingConsent, now: string): Market
 		expireAt: new Date(Date.parse(now) + NEWSLETTER_CONFIRM_DAYS * DAY_MS).toISOString(),
 		updatedAt: now,
 	};
+}
+
+/**
+ * Whether a channel's offers were turned off after a link was made: that link never turns them back on. Compared by the
+ * second, so a stop in the same second as the link counts too: sending nothing is the safe side. A switch never touched,
+ * or off since before the link, was not turned off after it.
+ */
+export function turnedOffSince(record: MarketingConsent, channel: OfferChannel, linkMadeAt: number): boolean {
+	const { state, since } = record[channel];
+	return state === 'off' && since !== null && secondOf(Date.parse(since)) >= secondOf(linkMadeAt);
 }
 
 /**

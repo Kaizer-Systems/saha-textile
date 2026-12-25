@@ -229,11 +229,14 @@ export class OpenOrdersService {
 		const delivery = order.addresses?.delivery;
 		if (!delivery) return { problem: 'no_addresses' as const, quote: null, delivery: null };
 		const quote = await this.shipping.tryCart({
-			lines: order.lines.map((line) => ({
-				productId: line.productId,
-				variationId: line.variationId,
-				quantity: Math.min(99, line.quantity),
-			})),
+			// A set is charged by its pieces, as Create order charges it: its own line is no piece of the parcel (E09).
+			lines: order.lines
+				.filter((line) => line.role !== 'bundle')
+				.map((line) => ({
+					productId: line.productId,
+					variationId: line.variationId,
+					quantity: Math.min(99, line.quantity),
+				})),
 			delivery: {
 				country: delivery.countryCode ?? delivery.country,
 				state: delivery.state ?? null,

@@ -70,6 +70,7 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 		roles: { customer: { creditLimitINR: limitINR, creditDays: 30, standing: 'active' } },
 	};
 	const settled: string[] = [];
+	const parcels: string[][] = [];
 	const tells: string[] = [];
 	const svc = new OpenOrdersService(
 		{
@@ -112,6 +113,7 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 						imageUrl: null,
 						unitPriceINR: 15_000,
 						unitPrice: 15_000,
+						lineTotalINR: 15_000,
 						lineTotal: 15_000,
 						zonePrice: null,
 						problem: null,
@@ -123,13 +125,16 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 			}),
 		} as never,
 		{
-			tryCart: async () => ({
-				status: 'priced',
-				zone: 'international',
-				amountINR: 2_000,
-				groups: [{ ruleSetId: 'rs2', ruleSetName: 'Saha Textile — International', version: 4, trace: [] }],
-				lines: [],
-			}),
+			tryCart: async (cart: { lines: { productId: string }[] }) => {
+				parcels.push(cart.lines.map((row) => row.productId));
+				return {
+					status: 'priced',
+					zone: 'international',
+					amountINR: 2_000,
+					groups: [{ ruleSetId: 'rs2', ruleSetName: 'Saha Textile — International', version: 4, trace: [] }],
+					lines: [],
+				};
+			},
 		} as never,
 		{
 			reserve: async (_o: Order, lines: Order['lines']) => moves.push(['reserve', lines.map((row) => row.sku)]),
@@ -143,7 +148,7 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 		null,
 		accountHoldOn({ rows: ledger, business, payments: () => payments }),
 	);
-	return { svc, moves, ledger, settled, tells, current: () => stored };
+	return { svc, moves, ledger, settled, tells, parcels, current: () => stored };
 }
 
 const actor = { id: 'adm_1', name: null };
@@ -244,6 +249,18 @@ describe('open orders (oo01–oo08)', () => {
 		).rejects.toMatchObject({
 			response: { issues: [{ code: 'credit_refused', params: { reason: 'overLimit' } }] },
 		});
+	});
+
+	it('charges a set’s delivery by its pieces, as Create order does: its own line is no piece of the parcel', async () => {
+		const set = { ...line('set', 0), role: 'bundle', held: false };
+		const lines = [set, { ...line('saree', 6_000), role: 'piece', parentLineId: 'set' }, line('a', 20_000)];
+		const { svc, parcels } = harness(open({ lines }));
+		await svc.closePreview('ord_1');
+		await svc.close('ord_1', { then: 'recordLater', currency: 'INR', revision: 0 }, actor);
+		expect(parcels).toEqual([
+			['p_saree', 'p_a'],
+			['p_saree', 'p_a'],
+		]);
 	});
 
 	it('refuses changes once the order is no longer open', async () => {

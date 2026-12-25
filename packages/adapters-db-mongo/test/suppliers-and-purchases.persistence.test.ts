@@ -149,6 +149,16 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 			expect(await suppliers.countActive()).toEqual({ all: 1, inactive: 0 });
 		});
 
+		it('never fills in a supplier term nobody saved', async () => {
+			for (const field of ['kind', 'paymentTermsDays', 'usesItemCodes', 'taxType'] as const) {
+				const { id: _id, ...rest } = supplier(`without_${field}`);
+				await put(SupplierModel, { ...rest, _id, deletedAt: null, [field]: undefined });
+				await expect(suppliers.findById(_id)).rejects.toMatchObject({ id: _id, missing: [field] });
+				await SupplierModel.updateOne({ _id }, { $set: { [field]: null } }, { strict: false }).exec();
+				await expect(suppliers.findById(_id)).rejects.toMatchObject({ id: _id, missing: [field] });
+			}
+		});
+
 		it('lists whole suppliers by name, with the ones not in use, the ones owed and a search', async () => {
 			await suppliers.save(supplier('s1', { legalName: 'Weavers of Phulia', shortName: 'Phulia', gstin: WB }));
 			await suppliers.save(
@@ -487,6 +497,9 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 		});
 		expect(inside).toEqual([{ ...row, onHand: 3, held: 1, reserved: 0 }]);
 		expect(outside).toEqual([{ ...row, onHand: 5, held: 1, reserved: 0 }]);
+		// A caller's own context with no transaction in it reads what is saved.
+		expect(await movement.locationStock(['v1'], {})).toEqual([{ ...row, onHand: 3, held: 1, reserved: 0 }]);
+		expect(await movement.locationStock([], {})).toEqual([]);
 	});
 
 	it('says which of the items sold and still to ship are sold by the metre, whatever the page shows', async () => {

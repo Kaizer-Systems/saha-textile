@@ -334,6 +334,15 @@ describe.skipIf(!hasMongoEnv())('orders, payments, links, businesses and coupons
 			expect((await repository.save(settings, 0)).revision).toBe(1);
 			await expect(repository.save(settings, 0)).rejects.toThrow(StaleRevisionError);
 		});
+
+		it('gives the usual order settings when the saved record cannot be read, and leaves the record as it is', async () => {
+			const repository = new MongoOrderSettingsRepository();
+			const usual = await repository.get();
+			const unreadable = { _id: 'orders.settings', value: { ...usual, revision: 'four' } };
+			await put(SiteSettingModel, unreadable);
+			expect(await repository.get()).toEqual(usual);
+			expect(await stored(SiteSettingModel, 'orders.settings')).toMatchObject(unreadable);
+		});
 	});
 
 	describe('coupon uses', () => {

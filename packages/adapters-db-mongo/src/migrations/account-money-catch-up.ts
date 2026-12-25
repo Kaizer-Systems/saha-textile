@@ -105,17 +105,18 @@ export async function bringAccountsToTheirOrdersMoney(now: () => Date = () => ne
 		}
 		const raisedPaise = await holdToRaise(order, paid, await rowsOf(order.id, businessId));
 		const raised =
-			raisedPaise > 0 &&
-			(await append({
-				...base,
-				id: `led_hold_paid_before_${order.id}`,
-				kind: 'orderOnAccount',
-				amountINR: fromPaise(raisedPaise),
-				documentType: 'order',
-				documentId: order.id,
-				documentNumber: order.orderNumber,
-				note: 'Paid before it went on account',
-			}));
+			raisedPaise > 0
+				? await append({
+						...base,
+						id: `led_hold_paid_before_${order.id}`,
+						kind: 'orderOnAccount',
+						amountINR: fromPaise(raisedPaise),
+						documentType: 'order',
+						documentId: order.id,
+						documentNumber: order.orderNumber,
+						note: 'Paid before it went on account',
+					})
+				: false;
 		if (movedPaise || raised)
 			named.push(
 				`order ${order.orderNumber}: ${[

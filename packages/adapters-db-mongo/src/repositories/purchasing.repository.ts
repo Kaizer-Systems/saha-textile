@@ -252,11 +252,12 @@ const LAW_YEARS_SET = 'RS-YEARS';
 function toSupplier(doc: AggregateDoc): Supplier {
 	const { _id, __v, ...rest } = doc as AggregateDoc & { __v?: unknown };
 	void __v;
-	const missing = supplierSideMissing(rest);
+	// The contract asks for every supplier-side field, so a party that lacks one never parses.
 	const parsed = Supplier.safeParse({ id: _id, ...rest });
-	if (!missing.length && parsed.success) return parsed.data;
-	const wrong = parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join('.'));
-	throw new SupplierIncompleteError(String(_id), String(rest.legalName ?? ''), [...new Set([...missing, ...wrong])]);
+	if (parsed.success) return parsed.data;
+	const wrong = parsed.error.issues.map((issue) => issue.path.join('.'));
+	const missing = [...new Set([...supplierSideMissing(rest), ...wrong])];
+	throw new SupplierIncompleteError(String(_id), String(rest.legalName ?? ''), missing);
 }
 
 /** Who a stored party is, for the look-ups that only name it. */

@@ -68,7 +68,8 @@ export class ProductTags {
 	private readonly table = viewChild(Table);
 	private readonly deletePopup = viewChild.required<TemplateRef<unknown>>('deletePopup');
 	private readonly inUsePopup = viewChild.required<TemplateRef<unknown>>('inUsePopup');
-	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	/** The words of the language in use: new each time its file has arrived, so the rows are written again in it. */
+	private readonly words = toSignal(this.transloco.selectTranslation(), { initialValue: null });
 
 	/** The tags the delete question is about. */
 	readonly deleting = signal<ProductTagTableRow[]>([]);
@@ -124,7 +125,7 @@ export class ProductTags {
 	constructor() {
 		effect(() => {
 			const page = this.query.data();
-			this.lang();
+			this.words();
 			this.tableConfig.update((config) => ({
 				...config,
 				data: (page?.items ?? []).map((tag) => this.row(tag)),

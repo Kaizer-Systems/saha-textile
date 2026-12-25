@@ -161,9 +161,13 @@ table .name-lines,
 	-webkit-line-clamp: 2;
 }
 
-// A pill on a card stays whole, as in its column.
+// A pill on a card stays whole, as in its column; one wider than its share of the card has a line to itself.
 #table_cards :is([class*='status-'], .badge, .btn) {
 	white-space: nowrap;
+}
+
+#table_cards .row > .col {
+	min-width: min-content;
 }
 
 // A word stays whole in every table: the page's own rule may break one that is a hair wider than its column.
@@ -175,6 +179,13 @@ table .name-lines,
 .theme-table {
 	table-layout: auto;
 	border: none;
+
+	// A figure's box shows the whole of its figure: the small box's padding, and room for four digits at least.
+	> tbody > tr > td .form-control:is([type='number'], [inputmode='decimal'], [inputmode='numeric']) {
+		min-width: 56px;
+		padding-left: 8px;
+		padding-right: 8px;
+	}
 
 	> thead > tr > th {
 		@each $kind, $least in $column-least {
@@ -211,6 +222,15 @@ table .name-lines,
 			> :nth-child(#{$place})
 			:is([class*='status-'], .badge, .btn) {
 			white-space: nowrap;
+		}
+
+		// Eight digits, beside their ₹ too.
+		&:has(> thead > tr > th:nth-child(#{$place}).holds-entry)
+			> tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place})
+			.form-control:is([type='number'], [inputmode='decimal'], [inputmode='numeric']) {
+			min-width: 92px;
 		}
 
 		// Broken evenly, "9:57 pm" goes under its day whole, and "ref RCPT-77" under its method.

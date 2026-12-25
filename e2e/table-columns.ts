@@ -55,6 +55,7 @@ export function longData(language: keyof typeof LONG): (route: Route) => Promise
  * - nothing runs past its own cell, neither words nor a button, a pill or a box;
  * - no word, and no figure, date, document number, pill or button breaks onto a second line;
  * - a time keeps its am or pm, and a reference stays whole at its hyphens;
+ * - a box shows the whole of the figure in it;
  * - a heading breaks between its words only;
  * - a name takes two lines at most;
  * - a thumbnail stands beside its name, with no words over or under it;
@@ -126,6 +127,13 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 				)
 					say(`runs past its cell (${piece.tagName.toLowerCase()})`);
 			}
+			for (const field of cell.querySelectorAll('input'))
+				if (
+					(field.type === 'number' || /decimal|numeric/.test(field.inputMode)) &&
+					seen(field) &&
+					field.scrollWidth > field.clientWidth + 1
+				)
+					say(`shows only part of the figure in its box ("${field.value}")`);
 			for (const text of texts) {
 				const rects = rectsOf(text);
 				if (

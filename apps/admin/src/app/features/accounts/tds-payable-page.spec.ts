@@ -17,6 +17,7 @@ import { menu } from '@shared/data/menu';
 import routes from './edocs.routes';
 import { TdsPayablePage, quarterDays, quarterOf } from './tds-payable-page';
 
+import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 import type { TdsQuarterRow, TdsPayableRow, TdsQuarter } from '@saha-textile/contracts';
 
 /**
@@ -29,6 +30,8 @@ const WORDS = {
 	tds_problem_tds_challan_over_due: 'No more than {{owed}} is owed.',
 	tds_problem_tds_statement_unreadable: 'That file could not be read.',
 	tds_unplaced: '{{left}} is on no line.',
+	tds_problem_tds_due_dates_not_installed: 'The TDS due-date rules are not installed.',
+	tds_challan_interest_rates: '{{paid}}% paid late, {{deducted}}% deducted late.',
 };
 
 /** A row of a section with no lines, for all its payees. */
@@ -156,6 +159,12 @@ afterEach(() => {
 
 interface Options {
 	rows?: TdsPayableRow[];
+	/** The list read instead of `rows`. */
+	list?: () => unknown;
+	/** The interest rates in force on a challan's day. */
+	rates?: (day: string) => unknown;
+	/** What the undo's reason pop-up closes with, given what it asks. */
+	reason?: (ask: ReasonAsk) => Promise<unknown>;
 	deductions?: (quarter: string) => unknown;
 	chart?: unknown;
 	challan?: () => unknown;
@@ -173,7 +182,14 @@ async function payable(options: Options = {}) {
 	const ref = { close: vi.fn(), dismiss: vi.fn() };
 	const modals = {
 		dismissAll: vi.fn(),
-		open: vi.fn((content: TemplateRef<unknown>) => {
+		open: vi.fn((content: unknown) => {
+			// The undo's reason pop-up is a component of its own; the challan's is a template of this page.
+			if (!(content instanceof TemplateRef)) {
+				let close: (value: unknown) => void = () => undefined;
+				const result = new Promise((resolve) => (close = resolve));
+				const start = (ask: ReasonAsk) => void options.reason?.(ask).then(close);
+				return { componentInstance: { start }, result };
+			}
 			const view = content.createEmbeddedView({});
 			TestBed.inject(ApplicationRef).attachView(view);
 			view.detectChanges();
@@ -186,10 +202,14 @@ async function payable(options: Options = {}) {
 		}),
 	};
 	const gateway = {
-		payable: vi.fn(() => of(options.rows ?? ROWS)),
+		payable: vi.fn(options.list ?? (() => of(options.rows ?? ROWS))),
 		quarters: vi.fn(() => of(QUARTERS)),
 		quarter: vi.fn(options.deductions ?? ((_quarter: string) => of(DEDUCTIONS))),
 		challan: vi.fn(options.challan ?? (() => of({ id: 'ch_1' }))),
+		undoChallan: vi.fn(() => of({ id: 'tdc_9' })),
+		interestRates: vi.fn(
+			options.rates ?? ((day: string) => of({ day, latePaymentPercent: null, lateDeductionPercent: null })),
+		),
 		// Revision 10, H7: TDS customers deducted from us.
 		receivables: vi.fn((_from: string, _to: string) => of(RECEIVABLES)),
 		markIn26as: vi.fn(options.mark ?? (() => of(RECEIVABLES[0]))),
@@ -479,6 +499,83 @@ describe('TDS payable (B3)', () => {
 			[],
 			false,
 		]);
+	});
+
+	it('pays the interest of a late challan with it, beside the rates in force on the day it is paid', async () => {
+		const rates = (day: string) => of({ day, latePaymentPercent: 1.5, lateDeductionPercent: 1 });
+		const { el, modal, enter, settle, gateway } = await payable({ rates });
+		expect(gateway.interestRates).not.toHaveBeenCalled();
+		(el.querySelector('#tds_challan_2026-10_194C') as HTMLButtonElement).click();
+		await settle();
+		expect(gateway.interestRates).toHaveBeenLastCalledWith('2026-11-28');
+		expect(modal('#tds_challan_interest_rates')?.textContent?.trim()).toBe('1.5% paid late, 1% deducted late.');
+		await enter('#tds_challan_cin', '0510308 27112026 00007');
+		await enter('#tds_challan_on', '2026-11-27');
+		expect(gateway.interestRates).toHaveBeenLastCalledWith('2026-11-27');
+		await enter('#tds_challan_interest', '45');
+		modal<HTMLButtonElement>('#tds_challan_save')?.click();
+		await settle();
+		expect(gateway.challan.mock.calls[0]).toMatchObject([
+			{ month: '2026-10', amountINR: 1_500, interestINR: 45, paidOn: '2026-11-27' },
+		]);
+	});
+
+	it('names no interest rate when the rule data has none for the day', async () => {
+		const { el, modal, settle } = await payable();
+		(el.querySelector('#tds_challan_2026-10_194C') as HTMLButtonElement).click();
+		await settle();
+		expect(modal('#tds_challan_interest')).not.toBeNull();
+		expect(modal('#tds_challan_interest_rates')).toBeNull();
+	});
+
+	it('undoes a challan recorded wrongly with a reason, and reads TDS again only once it is undone (NB-01)', async () => {
+		const asked: ReasonAsk[] = [];
+		let given: string | null = null;
+		const { el, page, settle, gateway, invalidate, notifier, modals } = await payable({
+			rows: BY_LINE,
+			reason: async (ask) => {
+				asked.push(ask);
+				return given ? ask.act(given) : null;
+			},
+		});
+		invalidate.mockClear();
+		const undo = el.querySelector('#tds_challan_undo_2026-11_393_1024_company_tdc_9') as HTMLButtonElement;
+		undo.click();
+		await settle();
+		expect(asked[0]).toMatchObject({
+			title: 'undo_tds_challan_title',
+			body: 'undo_tds_challan_body',
+			params: { cin: '0510308 05122026 00042' },
+		});
+		expect([gateway.undoChallan.mock.calls, invalidate.mock.calls, notifier.showSuccess.mock.calls]).toEqual([
+			[],
+			[],
+			[],
+		]);
+		given = 'Paid for October';
+		undo.click();
+		await settle();
+		expect(gateway.undoChallan.mock.calls).toEqual([['tdc_9', 'Paid for October']]);
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: TDS_KEYS.all });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('undo_done');
+		// A challan recorded before challans had an id of their own can't be named to the API.
+		await page.undoChallan({ cin: '0510308 20112026 00042' });
+		expect(modals.open).toHaveBeenCalledTimes(2);
+	});
+
+	it('says why the list can’t be shown, with the way to install the rules only when that puts it right', async () => {
+		const refusal = (code: string) =>
+			throwError(() => ({ status: 409, error: { error: { issues: [{ code, message: code }] } } }));
+		const waiting = await payable({ list: () => refusal('tds_due_dates_not_installed') });
+		expect(waiting.el.querySelector('#tds_payable_refused')?.textContent?.trim()).toBe(
+			'The TDS due-date rules are not installed.',
+		);
+		expect(waiting.el.querySelector('#tds_open_templates')?.getAttribute('href')).toBe(
+			'/setting/accounts-templates',
+		);
+		const down = await payable({ list: () => throwError(() => new Error('offline')) });
+		expect(down.el.querySelector('#tds_payable_refused')?.textContent?.trim()).toBe('tds_problem_failed');
+		expect(down.el.querySelector('#tds_open_templates')).toBeNull();
 	});
 
 	it('offers no bank before one is in the books, and closes from the cross or Cancel', async () => {

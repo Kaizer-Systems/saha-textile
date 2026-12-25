@@ -3,7 +3,7 @@ title: Employees and pay
 description: The employee record and its sealed personal numbers, salary structures built from the monthly gross or the yearly CTC, revising pay, increment cycles, arrears, revision letters, advances and money paid over.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: employee record aadhaar bank account sealed masked PAYROLL_PII_KEY pan uan esi number salary structure template ctc gross basic da hra special conveyance revise pay revision increment cycle rating plan arrears extra day arrears revision letter advance loan recovery overpayment paid over minimum wage skill level
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -84,6 +84,7 @@ Aadhaar and the bank account number are sealed at rest and shown masked.
 
 - **At rest.** The repository seals each with AES-256-GCM under the key `PAYROLL_PII_KEY` (32 bytes, base64) and stores only the sealed form (`aadhaarSealed`, `bankSealed`). The API's configuration refuses to start with a key of another length.
 - **Without the key.** The rest of payroll works. Saving an employee with either number is refused with `payroll_pii_key_missing`, and stored numbers read back empty.
+- **With the wrong key, or none.** A stored number the running key cannot open reads back empty, and a save of that employee leaves it as it is stored. It opens again once the right key is back. Each number is judged on its own, and one that opens is still cleared when a person empties it.
 - **On screen.** The list returns both numbers as four dots and the last four characters (`••••1234`) with `masked: true`. A person who holds `accounts.lock` receives them whole, and each such read of a list that holds a number writes `payroll.employee.view_full` to the audit trail with the count.
 - **On save.** A masked value sent back unchanged keeps the stored number, so editing a name never wipes an account number.
 - **On paper.** Aadhaar is never printed. A payslip prints the bank account's last four digits and the PAN's first two and last two characters. Form 16 Part B prints the PAN whole.

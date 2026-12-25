@@ -70,7 +70,8 @@ const open = (key: Buffer, sealed: Sealed): string | null => {
 
 /**
  * Employees in MongoDB (`employees`). Aadhaar and the bank account are sealed with `PAYROLL_PII_KEY` (AES-256-GCM, a
- * fresh IV per write, decision D29); without the key they can't be saved, and read back empty.
+ * fresh IV per write, decision D29); without the key they can't be saved, and read back empty. A save never replaces
+ * a stored number its key cannot open with that empty value.
  */
 export class MongoEmployeeRepository implements EmployeeRepository {
 	private readonly key: Buffer | null;
@@ -126,13 +127,38 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 		await EmployeeModel.create(this.toDoc(employee)).catch(MongoEmployeeRepository.loginTaken);
 	}
 
+	/** A stored number this key does not open: there is no key, or it was sealed with another. It read back empty. */
+	private shut(sealed: Sealed | null | undefined): boolean {
+		return !!sealed && (!this.key || open(this.key, sealed) === null);
+	}
+
+	/**
+	 * Saves over the version read. A number this key does not open read back empty without anyone emptying it, so it
+	 * stays as it is stored and opens again with its own key; one that opens and comes back empty was cleared by a person.
+	 */
 	async save(employee: Employee, expectedVersion: number, context?: TransactionContext): Promise<Employee> {
-		const { _id, ...rest } = this.toDoc(employee);
+		const { _id, aadhaarSealed, bankSealed, ...rest } = this.toDoc(employee);
+		const session = sessionFrom(context) ?? null;
+		// Read at the version saved over: a number sealed since then moved the version, and the write below is refused.
+		const stored = await EmployeeModel.findOne(
+			{ _id, version: expectedVersion },
+			{ aadhaarSealed: 1, bankSealed: 1 },
+		)
+			.session(session)
+			.lean<{ aadhaarSealed?: Sealed | null; bankSealed?: Sealed | null }>()
+			.exec();
 		const result = await EmployeeModel.updateOne(
 			{ _id, version: expectedVersion },
-			{ $set: { ...rest, version: expectedVersion + 1 } },
+			{
+				$set: {
+					...rest,
+					...(!aadhaarSealed && this.shut(stored?.aadhaarSealed) ? {} : { aadhaarSealed }),
+					...(!bankSealed && this.shut(stored?.bankSealed) ? {} : { bankSealed }),
+					version: expectedVersion + 1,
+				},
+			},
 		)
-			.session(sessionFrom(context) ?? null)
+			.session(session)
 			.exec()
 			.catch(MongoEmployeeRepository.loginTaken);
 		if (!result.matchedCount) throw new Error('employee_changed');

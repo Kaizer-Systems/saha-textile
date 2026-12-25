@@ -3,7 +3,7 @@ title: Secrets and configuration
 description: Where every setting comes from in each way the shop runs, how Infisical projects become the files each place reads, and how to check, generate, rotate and add a setting.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: infisical secrets configuration settings folders api backup infrastructure deployment renderer release folder api.env release.env secrets:status secrets:pull secrets:generate secrets:rotate grace previous key allow blank deploy identity config.json runtime config names only inventory variable-names required-secrets
 source_of_truth:
     - docker/infisical/variable-names.json
@@ -267,7 +267,7 @@ Add `--no-grace`. The previous key is left blank, so sessions and tokens signed 
 ### Rules
 
 - A blank value has nothing to rotate and is refused. A blank mailbox key means Gmail mailboxes are off.
-- `PAYROLL_PII_KEY` is made once and is not offered for rotation. The API keeps no previous key for it, so a replacement would leave the numbers sealed under the old one unreadable.
+- `PAYROLL_PII_KEY` is made once and is not offered for rotation. The API keeps no previous key for it, so a replacement would leave the numbers sealed under the old one unreadable. They stay stored, and open again with the old key.
 - `OPS_SEAL_KEY` has a previous slot (`OPS_SEAL_KEY_PREVIOUS`) that the API honours; the command has no id for it, so it is changed by hand in Infisical.
 - The database administrator's name cannot change on a running database.
 - A key copied to GitHub's repository secrets (the Spaces keys the geo refresh uses) is updated there as well.

@@ -229,7 +229,7 @@ Each is 32 bytes, base64. A wrong length stops the start.
 | `OPS_SEAL_KEY`           | Seals the key of the environment's public certificate that the edges hand between them. Without it each edge renews its own | Yes                |
 | `OPS_SEAL_KEY_PREVIOUS`  | The key before a planned change                                                                                             | Yes                |
 
-`PAYROLL_PII_KEY` has no previous slot. Changing it leaves every number sealed under the old key unreadable.
+`PAYROLL_PII_KEY` has no previous slot. Changing it leaves every number sealed under the old key unreadable. Those numbers stay stored through later saves of the employee, and open again when the old key is put back.
 
 ### Operations and internal addresses
 

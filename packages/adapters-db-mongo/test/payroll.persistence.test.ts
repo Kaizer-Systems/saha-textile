@@ -111,6 +111,59 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 			});
 			await expect(sealed.save(meera, 1)).rejects.toThrow('employee_changed');
 		});
+
+		describe('a sealed number the running key cannot open', () => {
+			const other = new MongoEmployeeRepository(new Uint8Array(randomBytes(32)));
+			const numbers = { aadhaar: '234567890123', bankAccount: '60100012345678' };
+			const at = async (id: string) => (await sealed.get(`emp_dbtest_${id}`)) as Employee;
+			/** What a screen does: reads the person and saves one thing about them. */
+			const change = async (repo: MongoEmployeeRepository, id: string, over: Partial<Employee>) => {
+				const read = (await repo.get(`emp_dbtest_${id}`)) as Employee;
+				return repo.save({ ...read, ...over }, read.version);
+			};
+
+			it('outlives a save made without the key, or with another one, in a transaction or not', async () => {
+				await sealed.insert(employee('kept', 'Kavita', numbers));
+				await change(plain, 'kept', { advanceDueINR: 1_000 });
+				expect(await at('kept')).toMatchObject({ ...numbers, advanceDueINR: 1_000, version: 1 });
+				await change(other, 'kept', { advanceDueINR: 2_000 });
+				expect(await at('kept')).toMatchObject({ ...numbers, advanceDueINR: 2_000, version: 2 });
+				const read = (await plain.get('emp_dbtest_kept')) as Employee;
+				await tx.withTransaction((context) => plain.save({ ...read, advanceDueINR: 3_000 }, 2, context));
+				expect(await at('kept')).toMatchObject({ ...numbers, advanceDueINR: 3_000, version: 3 });
+				// The version is asked for as before.
+				await expect(plain.save({ ...read, advanceDueINR: 9 }, 2)).rejects.toThrow('employee_changed');
+				expect(await at('kept')).toMatchObject({ ...numbers, advanceDueINR: 3_000, version: 3 });
+			});
+
+			it('is cleared when a person who can read it empties it, and changed when one is typed', async () => {
+				await sealed.insert(employee('cleared', 'Chitra', numbers));
+				await change(sealed, 'cleared', { aadhaar: '' });
+				expect(await at('cleared')).toMatchObject({ aadhaar: '', bankAccount: numbers.bankAccount });
+				await change(sealed, 'cleared', { bankAccount: '' });
+				const raw = (await EmployeeModel.findById('emp_dbtest_cleared').lean().exec()) as Record<
+					string,
+					unknown
+				>;
+				expect([raw['aadhaarSealed'], raw['bankSealed']]).toEqual([null, null]);
+				await change(sealed, 'cleared', { bankAccount: '777' });
+				await expect(change(plain, 'cleared', { bankAccount: '888' })).rejects.toThrow(
+					'payroll_pii_key_missing',
+				);
+				expect(await at('cleared')).toMatchObject({ aadhaar: '', bankAccount: '777' });
+			});
+
+			it('is judged number by number: one that opens is cleared, one that does not is kept', async () => {
+				await sealed.insert(employee('mixed', 'Mitali', { aadhaar: numbers.aadhaar }));
+				// The bank account is typed under another key: this one opens it, not the Aadhaar.
+				await change(other, 'mixed', { bankAccount: '555' });
+				expect(await at('mixed')).toMatchObject({ aadhaar: numbers.aadhaar, bankAccount: '' });
+				await change(other, 'mixed', { bankAccount: '' });
+				const raw = (await EmployeeModel.findById('emp_dbtest_mixed').lean().exec()) as Record<string, unknown>;
+				expect(raw['bankSealed']).toBeNull();
+				expect(await at('mixed')).toMatchObject({ aadhaar: numbers.aadhaar, bankAccount: '' });
+			});
+		});
 	});
 
 	describe('attendance', () => {

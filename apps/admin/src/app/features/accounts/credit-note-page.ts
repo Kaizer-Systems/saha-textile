@@ -124,7 +124,7 @@ export class CreditNotePage {
 	/** The words of What it changed: `lowered`, else where the refund stands, or where it will on a draft. */
 	readonly effect = computed(() => {
 		const n = this.note.data();
-		if (this.onlyLowered()) return { state: 'lowered', amountINR: n?.totalINR ?? 0 };
+		if (n && this.onlyLowered()) return { state: 'lowered', amountINR: n.totalINR };
 		return {
 			state: n?.refund?.status ?? (n?.refundTo === 'customer_account' ? 'kept' : 'due'),
 			amountINR: this.refundINR(),

@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { ReportsGateway } from '@core/accounts/reports.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 
-import { StatementPage } from './statement-page';
+import { StatementPage, indent, statementFigure } from './statement-page';
 
 import type { FinancialStatement, StatementNote, StatementNoteText } from '@saha-textile/contracts';
 
@@ -98,5 +98,15 @@ describe('a statement’s notes in words', () => {
 				reason: 'Before the app',
 			}),
 		).toBe('Payroll for April 2025, May 2025 was paid outside the app. Reason: Before the app');
+	});
+});
+
+describe('a statement’s rows and figures', () => {
+	it('indents a row by its depth, no further than the fifth step, and starts at the first', () => {
+		expect([0, 1, 4, 9, -1].map(indent)).toEqual(['ps-2', 'ps-4', 'ps-5 ms-5', 'ps-5 ms-5', 'ps-2']);
+	});
+
+	it('writes a figure with its sign, and a dash for none', () => {
+		expect([null, 12_345, -12_345].map(statementFigure)).toEqual(['—', '₹123.45', '−₹123.45']);
 	});
 });

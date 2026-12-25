@@ -8,6 +8,7 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { refusalSentence, refusalWords } from '@core/accounts/books-refusal';
 import {
 	INSIGHT_REPORT_AREAS,
 	INSIGHT_REPORT_SOURCES,
@@ -25,7 +26,7 @@ import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { ChartTokensStore, inkOn } from '@core/insights/chart-tokens';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
-import { apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -286,7 +287,7 @@ export class ReportBuilderPage {
 	}));
 	/** Why the preview could not be worked out, in the person's words (a shared report from an area they can't see). */
 	readonly previewProblem = computed(
-		() => `report_problem_${apiProblem(this.preview.error(), 'failed').split(':')[0]}`,
+		() => refusalWords(this.preview.error(), 'report_problem_', (key) => this.transloco.translate(key)).key,
 	);
 	readonly preview = injectQuery(() => {
 		const run = { spec: this.spec(), ...this.range(), preview: true };
@@ -581,9 +582,7 @@ export class ReportBuilderPage {
 	}
 
 	private problem(error: unknown): void {
-		this.notifier.showError(
-			this.transloco.translate(`report_problem_${apiProblem(error, 'failed').split(':')[0]}`),
-		);
+		this.notifier.showError(refusalSentence(error, 'report_problem_', this.transloco));
 	}
 
 	toggleTotal(key: string): void {
@@ -627,9 +626,7 @@ export class ReportBuilderPage {
 			this.saveModal?.close();
 			if (!id) void this.router.navigate(['/accounts/reports/saved', saved.id]);
 		} catch (error) {
-			this.notifier.showError(
-				this.transloco.translate(`report_problem_${apiProblem(error, 'failed').split(':')[0]}`),
-			);
+			this.problem(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -647,9 +644,7 @@ export class ReportBuilderPage {
 			this.notifier.showSuccess(this.transloco.translate('report_deleted'));
 			void this.router.navigate(['/accounts/reports']);
 		} catch (error) {
-			this.notifier.showError(
-				this.transloco.translate(`report_problem_${apiProblem(error, 'failed').split(':')[0]}`),
-			);
+			this.problem(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -680,9 +675,7 @@ export class ReportBuilderPage {
 			const { header, rows } = tableCsv(table, (key) => this.label(key));
 			save(`${this.name() || 'report'}_${this.range().from}_${this.range().to}.csv`, header, rows);
 		} catch (error) {
-			this.notifier.showError(
-				this.transloco.translate(`report_problem_${apiProblem(error, 'failed').split(':')[0]}`),
-			);
+			this.problem(error);
 		} finally {
 			this.busy.set(false);
 		}

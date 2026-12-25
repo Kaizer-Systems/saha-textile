@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -28,7 +29,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const refusal = (code: string) => ({ error: { message: code } });
+const refusal = (code: string) => ({ error: { issues: [{ code, message: code }] } });
 const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const daysFrom = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -111,7 +112,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 		imports: [
 			RecurringPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^(recurring_problem|accounts_problem)_/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -387,14 +388,23 @@ describe('adding and changing an entry', () => {
 	it('names a refusal and keeps the pop-up open, and says when it simply failed', async () => {
 		const createRecurring = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('recurring_lines_unbalanced')))
+			.mockReturnValueOnce(throwError(() => refusal('recurring_ends_before_start')))
+			.mockReturnValueOnce(throwError(() => refusal('voucher_problem:period_locked')))
+			.mockReturnValueOnce(throwError(() => refusal('recurring_something_new')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { fixture, page: recurring, opened, notifier } = await page({ createRecurring });
 		(el(fixture, '#recurring_add') as HTMLButtonElement).click();
 		await recurring.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('recurring_problem_recurring_lines_unbalanced');
+		expect(notifier.showError).toHaveBeenLastCalledWith('It ends before it starts.');
+		// The draft it makes is the books': a locked month says so. A code nobody worded, and a failure, say the general words.
 		await recurring.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('recurring_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			shippedWords('en', /^accounts_problem_period_locked$/)['accounts_problem_period_locked'],
+		);
+		await recurring.save();
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
+		await recurring.save();
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(opened[0]?.close).not.toHaveBeenCalled();
 		expect(recurring.busy()).toBe(false);
 	});

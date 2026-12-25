@@ -1,15 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 
-const words = (lang: 'en' | 'bn'): Record<string, string> =>
-	Object.fromEntries(
-		Object.entries(
-			JSON.parse(readFileSync(resolve(`public/assets/i18n/${lang}.json`), 'utf8')) as Record<string, string>,
-		).filter(([key]) => /^(gc_refusal|gd_refused|accounts_problem|books|ord_problem_gift_card)_/.test(key)),
-	);
+const KEYS = /^(gc_refusal|gd_refused|accounts_problem|books|ord_problem_gift_card)_/;
 
-/** For specs only: the gift card refusals, and the books', in the sentences the admin ships. Any other word stays its key. */
-export const GIFT_CARD_REFUSALS = { en: words('en'), bn: words('bn') };
+/** For specs only: the gift card refusals, and the books', in the sentences the admin ships. */
+export const GIFT_CARD_REFUSALS = { en: shippedWords('en', KEYS), bn: shippedWords('bn', KEYS) };
 
 /** For specs only: a refused step as the API answers it, its English text beside the code. */
 export const refusedGiftCard = (

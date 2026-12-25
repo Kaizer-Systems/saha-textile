@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -210,6 +211,16 @@ describe('New template and Import (AT2)', () => {
 		expect(templateWords('template_role_missing:cash:llp', (k) => k)).toBe('at_problem_template_role_missing');
 		expect(templateWords('Network down', (k) => k)).toBe('at_action_failed');
 	});
+});
+
+it('has words for every refusal of a version waiting and of how law updates are installed', () => {
+	const codes = ['template_not_waiting', 'template_not_rule_set', 'law_updates_changed'];
+	for (const lang of ['en', 'bn'] as const) {
+		const said = shippedWords(lang, /^at_problem_/);
+		for (const code of codes)
+			expect(templateWords(code, (key) => said[key] ?? '')).toBe(said[`at_problem_${code}`]);
+		expect(codes.every((code) => (said[`at_problem_${code}`] ?? '').length > 10)).toBe(true);
+	}
 });
 
 describe('Update available (AT7)', () => {

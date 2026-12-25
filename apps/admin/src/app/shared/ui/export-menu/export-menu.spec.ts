@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -112,7 +113,7 @@ function mount(source: () => ExportSource | null | Promise<ExportSource | null>,
 		imports: [
 			ExportMenu,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^export_problem_/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -202,12 +203,13 @@ describe('the Export menu', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		http.expectOne(exportsUrl).flush(new Blob(), { status: 400, statusText: 'Bad Request' });
 		await refused;
-		expect(notifier.showError).toHaveBeenLastCalledWith('export_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("The export didn't go through. Try again.");
 		const thrown = mount(() => {
-			throw { error: { message: 'export_too_many_rows' } };
+			// The API's own check of the rows answers with a sentence, never a code.
+			throw { error: { issues: [{ code: 'rows', message: 'Too big: expected array to have <=20000 items' }] } };
 		});
 		await thrown.menu.run('csv');
-		expect(thrown.notifier.showError).toHaveBeenLastCalledWith('export_problem_export_too_many_rows');
+		expect(thrown.notifier.showError).toHaveBeenLastCalledWith("The export didn't go through. Try again.");
 		expect(thrown.menu.busy()).toBe(false);
 	});
 });

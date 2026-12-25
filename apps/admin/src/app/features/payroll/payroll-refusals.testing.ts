@@ -1,9 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 
-/** For specs only: payroll's refusals, and the books', in the sentences the admin ships. Any other word of such a spec stays its key. */
-export const PAYROLL_REFUSALS: Record<string, string> = Object.fromEntries(
-	Object.entries(
-		JSON.parse(readFileSync(resolve('public/assets/i18n/en.json'), 'utf8')) as Record<string, string>,
-	).filter(([key]) => /^((payroll|accounts)_problem|books)_/.test(key)),
-);
+/** For specs only: payroll's refusals, and the books', in the sentences the admin ships. */
+export const PAYROLL_REFUSALS = shippedWords('en', /^((payroll|accounts)_problem|books)_/);

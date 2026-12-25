@@ -5,8 +5,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalSentence } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { apiProblem, saveBlob } from '@core/purchasing/purchasing-format';
+import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import type { ExportColumn, ExportFormat, ExportRequestInput } from '@saha-textile/contracts';
@@ -156,7 +157,7 @@ export class ExportMenu {
 			);
 			saveBlob(`${request.fileName}.${format}`, blob);
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`export_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(refusalSentence(error, 'export_problem_', this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

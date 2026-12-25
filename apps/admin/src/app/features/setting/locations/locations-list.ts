@@ -8,10 +8,11 @@ import { gstStateName } from '@saha-textile/core-domain/company';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalSentence } from '@core/accounts/books-refusal';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { LOCATION_KEYS, LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -154,7 +155,7 @@ export class LocationsListPage {
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`export_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(refusalSentence(error, 'export_problem_', this.transloco));
 		} finally {
 			this.printing.set(null);
 		}

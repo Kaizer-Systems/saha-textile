@@ -7,9 +7,10 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
+import { refusalSentence } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees, toPaise, type JournalRow } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -190,7 +191,7 @@ export class RecurringPage {
 			await this.queries.invalidateQueries({ queryKey: ASSET_KEYS.recurring });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`recurring_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(refusalSentence(error, 'recurring_problem_', this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

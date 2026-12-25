@@ -302,6 +302,13 @@ describe('the locations list (K1)', () => {
 		await settle(broken.fixture);
 		await broken.page.printStock(broken.page.rows()[0]!);
 		expect(broken.notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
+		// A field check's sentence, or a code with no words, never shows as a word key.
+		const checked = setup(
+			vi.fn(() => throwError(() => ({ error: { issues: [{ code: 'rows', message: 'Too big' }] } }))),
+		);
+		await settle(checked.fixture);
+		await checked.page.printStock(checked.page.rows()[0]!);
+		expect(checked.notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
 		expect(broken.page.printing()).toBeNull();
 	});
 });

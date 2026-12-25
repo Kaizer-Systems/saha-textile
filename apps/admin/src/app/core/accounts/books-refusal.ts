@@ -7,6 +7,8 @@ import {
 	shortDate,
 } from '@core/purchasing/purchasing-format';
 
+import type { TranslocoService } from '@jsverse/transloco';
+
 /**
  * A step refused because the books can't take its posting (Postings and Convert brief AP2): the code the API sends,
  * as a translation key and its values. Null for any other message, which is shown as it came.
@@ -127,6 +129,17 @@ export function refusalWords(
 	if (translate(key) !== key)
 		return { key, params: refusalValues(values, (word, params) => translate(word, params)) };
 	return booksRefusalKey(full, values) ?? { key: failed, params: {} };
+}
+
+/** `refusalWords` as the sentence itself, for a page that shows the refusal and nothing else. */
+export function refusalSentence(
+	error: unknown,
+	prefix: string,
+	transloco: Pick<TranslocoService, 'translate'>,
+): string {
+	const say = (key: string, params?: Record<string, string>): string => transloco.translate(key, params);
+	const { key, params } = refusalWords(error, prefix, say);
+	return say(key, params);
 }
 
 /** The ledger's refusals whose words are kept under another name (`ledgerRefusal`). */

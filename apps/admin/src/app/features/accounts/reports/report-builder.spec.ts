@@ -9,6 +9,7 @@ import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReportsGateway } from '@core/accounts/reports.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { InsightsGateway } from '@core/insights/insights.gateway';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
@@ -42,7 +43,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const refusal = (code: string) => ({ error: { message: code } });
+const refusal = (code: string) => ({ error: { issues: [{ code, message: code }] } });
 
 const field = (key: string, type: string, summable = false) => ({ key, type, summable });
 const CATALOGUE = {
@@ -123,7 +124,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { id?: string; da
 		imports: [
 			ReportBuilderPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { report_folder_default: 'Saved by you' } },
+				langs: { en: { report_folder_default: 'Saved by you', ...shippedWords('en', /^report_problem_/) } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -292,7 +293,7 @@ describe('starting a new report', () => {
 
 	it('says when the preview fails, and when it has no rows', async () => {
 		const failed = await builder({ run: vi.fn(() => throwError(() => new Error('down'))) });
-		expect(card(failed.fixture, 'report_preview').textContent).toContain('report_problem_failed');
+		expect(card(failed.fixture, 'report_preview').textContent).toContain('The report could not be worked out.');
 		const empty = await builder({
 			run: vi.fn(() => of({ ...TABLE, rows: [], totals: [null, null, null], truncated: false })),
 		});
@@ -495,11 +496,13 @@ describe('a saved report', () => {
 		expect(removed.navigate).toHaveBeenCalledWith(['/accounts/reports']);
 
 		const refused = await builder(
-			{ remove: vi.fn(() => throwError(() => refusal('report_not_yours:rep1'))) },
+			{ remove: vi.fn(() => throwError(() => refusal('report_definition_not_yours'))) },
 			{ id: 'rep1' },
 		);
 		await refused.page.remove();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('report_problem_report_not_yours');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(
+			'Only the person who saved it can change or delete it.',
+		);
 		expect(refused.page.busy()).toBe(false);
 
 		const fresh = await builder();
@@ -592,12 +595,16 @@ describe('saving as a template (V2)', () => {
 		await unread.page.save();
 		expect(unread.calls.update).toHaveBeenCalledWith('rep1', expect.objectContaining({ version: 0 }));
 
-		const refused = await builder({ create: vi.fn(() => throwError(() => refusal('report_name_taken:November'))) });
+		const refused = await builder({ create: vi.fn(() => throwError(() => refusal('report_roles_needed'))) });
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('report_problem_report_name_taken');
+		expect(refused.notifier.showError).toHaveBeenCalledWith('Pick at least one role.');
+		// The sentence of a field check is never put after the page's own word key.
+		const checked = await builder({ create: vi.fn(() => throwError(() => refusal('Too long'))) });
+		await checked.page.save();
+		expect(checked.notifier.showError).toHaveBeenCalledWith('The report could not be worked out.');
 		const failed = await builder({ create: vi.fn(() => throwError(() => new Error('down'))) });
 		await failed.page.save();
-		expect(failed.notifier.showError).toHaveBeenCalledWith('report_problem_failed');
+		expect(failed.notifier.showError).toHaveBeenCalledWith('The report could not be worked out.');
 		expect(failed.page.busy()).toBe(false);
 	});
 });
@@ -656,10 +663,12 @@ describe('downloading the whole report', () => {
 		const run = vi
 			.fn()
 			.mockReturnValueOnce(of(TABLE))
-			.mockReturnValue(throwError(() => refusal('report_too_many_rows:5000')));
+			.mockReturnValue(throwError(() => refusal('report_field_unknown:colour')));
 		const { page, notifier } = await builder({ run });
 		await page.download();
-		expect(notifier.showError).toHaveBeenCalledWith('report_problem_report_too_many_rows');
+		expect(notifier.showError).toHaveBeenCalledWith(
+			"A column isn't in this data any more. Remove it and try again.",
+		);
 		expect(page.busy()).toBe(false);
 	});
 });
@@ -678,13 +687,15 @@ describe('a starting audit report (brief 26 AU2)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('report_saved');
 		calls.create.mockReturnValueOnce(throwError(() => refusal('report_audit_not_allowed')));
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('report_problem_report_audit_not_allowed');
+		expect(notifier.showError).toHaveBeenCalledWith('Audit reports need permission to see the audit trail.');
 		const builtIn = await builder(
 			{ update: vi.fn(() => throwError(() => refusal('report_definition_built_in'))) },
 			{ id: 'rep1' },
 		);
 		await builtIn.page.save();
-		expect(builtIn.notifier.showError).toHaveBeenCalledWith('report_problem_report_definition_built_in');
+		expect(builtIn.notifier.showError).toHaveBeenCalledWith(
+			'A starting report can’t be changed or deleted; save it as your own copy.',
+		);
 	});
 });
 

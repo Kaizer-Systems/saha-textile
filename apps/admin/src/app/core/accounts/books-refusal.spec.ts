@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { booksRefusalKey, booksWords, ledgerRefusal, refusalCode, refusalWords } from './books-refusal';
+import {
+	booksRefusalKey,
+	booksWords,
+	ledgerRefusal,
+	refusalCode,
+	refusalSentence,
+	refusalWords,
+} from './books-refusal';
 
 describe('a books refusal in words (AP2)', () => {
 	it('names the missing bank account, location or ledger, and reuses the voucher form’s words', () => {
@@ -82,6 +89,12 @@ describe('a refused step in words (R2-12)', () => {
 		expect(params['owed']).toContain('1,250');
 		expect(booksRefusalKey('tds_challan_over_due', { owedINR: 1250 })).toEqual({ key, params });
 		expect(booksRefusalKey('tds_section_unknown')).toEqual({ key: 'tds_problem_tds_section_unknown', params: {} });
+	});
+
+	it('says a page’s own refusal in one sentence, with its values', () => {
+		const say = (error: unknown) => refusalSentence(error, 'tds_problem_', { translate } as never);
+		expect(say(refused('tds_challan_over_due', { owedINR: 1250 }))).toContain('1,250');
+		expect(say(refused('no_such_code'))).toBe('tds_problem_failed');
 	});
 
 	it('says a refusal of the ledger in one sentence', () => {

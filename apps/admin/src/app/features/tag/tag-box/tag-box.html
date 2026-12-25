@@ -5,7 +5,7 @@
 	[data]="rows"
 	[value]="value()"
 	[multiple]="true"
-	[displaySearchStatus]="canAdd() ? 'always' : 'default'"
+	displaySearchStatus="always"
 	[placeholder]="placeholder() | transloco"
 	[noResultMessage]="(canAdd() ? 'tag_none_press_enter' : 'no_data_found') | transloco"
 	(update)="pick($event)"

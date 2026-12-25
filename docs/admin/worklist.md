@@ -4,7 +4,7 @@ wide: true
 description: How the Worklist gathers everything that waits on the signed-in person from across the admin, which permission puts each kind of row there, and how a tick or a cross answers it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/admin/src/app/features/worklist
     - apps/admin/src/app/core/worklist/worklist.gateway.ts

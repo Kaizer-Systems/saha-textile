@@ -754,6 +754,11 @@ export class LedgerService {
 		return this.books.findVoucherByKey(idempotencyKey, context);
 	}
 
+	/** Every voucher one document posted, its reversals included, oldest first. */
+	vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]> {
+		return this.books.vouchersOfSource(type, id, context);
+	}
+
 	/**
 	 * A document's posting (tax invoices, credit notes, refund vouchers…): in the document's own transaction, to the
 	 * ledgers playing its roles (or a ledger by id). A second call with the same key returns the first voucher.

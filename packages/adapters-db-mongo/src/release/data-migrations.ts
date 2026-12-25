@@ -69,6 +69,7 @@ import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade'
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
 import { listAdvancesReadWrongly } from '../migrations/advances-read-wrongly';
+import { listDebtsLeftOnAdvances } from '../migrations/debts-left-on-advances';
 import { keepWhatReturnsClaimed } from '../migrations/gst-credit-by-return';
 import { givePayoutsTheirReferences } from '../migrations/payout-holds';
 import { listPlannedReversalsNotMade } from '../migrations/planned-reversals-to-check';
@@ -825,5 +826,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Set-off between a business’s two accounts (25 Dec 2026): a set-off is entered in the books now (Sundry creditors against Sundry debtors) and settles the bills and invoices it names. One recorded before changed only the business’s two accounts, so its bills and orders still ask for the money and the books hold both sides whole. This step lists each one that stands, with its number, day, amount and business, in the release’s words and in Governance › Audit; a person undoes it on the business’s page and records it again. It posts nothing and changes no account, bill, order or month. Run twice, it lists them again',
 		half: 'expand',
 		up: () => listSetOffsOutsideBooks(),
+	},
+	{
+		id: '0137-debts-left-on-advances',
+		description:
+			'Bounced cheques (26 Dec 2026): a payment taken back ("Cheque bounced" or "Payment entered wrongly") after its order’s tax invoice had used the money left what the customer owes again on Customer advances, below nothing, and nothing owed on Customers. A payment taken back owes the invoice again on Customers in its own step now. This step names each order where an older one still stands, with the amount, and says apart what is short for another reason. It changes nothing: no voucher, order, payment or month. Post them on Accounts › Periods and locks books each one, once. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listDebtsLeftOnAdvances(),
 	},
 ];

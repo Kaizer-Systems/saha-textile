@@ -145,7 +145,7 @@ A receipt is never edited. On the **Customer account** table, each receipt's row
 - **Cheque bounced**: the money came in and the bank returned it. Enter **Returned on**, the day on the bank's statement or return memo, and why. If the bank charged you and you pass the charge on, tick **Add the bank's charge, to recover it from the customer**, type the amount and choose the ledger it goes to. Press **Record the bounce**. If that month is closed, the page asks `Book it on <day>?` with the first open day.
 - **Receipt entered wrongly**: the money never came, for example a wrong amount, a wrong business or the same receipt typed twice. Type why and press **Undo it**.
 
-Either way the orders the receipt paid show as due again, and the account gets a row saying what happened. After a bounce, TDS the customer deducted still counts; after a wrong entry it is taken back with the rest. A receipt can be taken back once. If a refund was already paid from the money, the page says to deal with the refund first.
+Either way the orders the receipt paid show as due again, and the account gets a row saying what happened. After a bounce, TDS the customer deducted still counts; after a wrong entry it is taken back with the rest. A receipt can be taken back once. If a refund was already paid from the money, the page says to deal with the refund first. A payment typed on one order has the same two buttons on that order's page; if its tax invoice was already made, the invoice is owed again and shows under **Customers** in the books.
 
 ## Put a business on hold, or block it
 

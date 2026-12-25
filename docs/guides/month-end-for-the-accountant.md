@@ -146,7 +146,7 @@ Then look at three things on the Settlements page:
 
 1. **Depreciation.** Open **Accounts › Fixed assets**, press **Depreciation**, check the month's figures and press **Post**. One journal posts per month, and months go in order. An asset sold or scrapped in the month is charged by its own disposal up to its day, so post the months before that day first. A month posted wrongly is taken back with **Undo this month**, the latest month first, and posted again.
 2. **Drafts.** Open **Accounts › Vouchers** and choose **Drafts**. Open each draft dated in the month, complete it and post it, or delete it with **Delete draft**. A draft is not in the books.
-3. **Documents saved before the books took them.** On **Accounts › Periods and locks**, the card **Saved before the books took them** lists receipts and purchases that were saved while their posting failed. Only an Administrator sees and posts them: press **Post them**. Each posts on its own date, once; one that cannot post is listed with the reason.
+3. **Documents saved before the books took them.** On **Accounts › Periods and locks**, the card **Saved before the books took them** lists receipts and purchases that were saved while their posting failed. Only an Administrator sees and posts them: press **Post them**. Each posts on its own date, once; one that cannot post is listed with the reason. The same card counts payments taken back after their invoice whose debt still sits on **Customer advances**; **Post them** moves each to **Customers**.
 
 ## Step 6: make sure payroll is posted
 

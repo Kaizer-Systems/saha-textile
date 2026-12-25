@@ -9,7 +9,15 @@ type Row = Record<string, unknown>;
 const at = '2026-11-10T05:00:00.000Z';
 
 function setup(
-	options: { superAdmin?: boolean; posted?: string[]; failing?: Record<string, string>; notSetUp?: boolean } = {},
+	options: {
+		superAdmin?: boolean;
+		posted?: string[];
+		failing?: Record<string, string>;
+		notSetUp?: boolean;
+		/** Orders whose advance a payment taken back left short, and what owing it again posts (or its refusal). */
+		left?: Record<string, { payment: Row; on: string }[]>;
+		owedAgain?: (paymentId: string) => unknown[];
+	} = {},
 ) {
 	const posted = new Set(options.posted ?? []);
 	const calls: string[] = [];
@@ -30,6 +38,11 @@ function setup(
 			async (doc: Row, settlement: Row) => void calls.push(`refund:${String(settlement['id'])}`),
 		),
 		businessReceipt: vi.fn(record('business')),
+		leftOnAdvances: vi.fn(async (orderId: string) => {
+			calls.push(`left:${orderId}`);
+			return options.left?.[orderId] ?? [];
+		}),
+		owedAgain: vi.fn(async (payment: Row) => options.owedAgain?.(String(payment['id'])) ?? [{ id: 'jv_owed' }]),
 	};
 	const orders = [
 		{ id: 'ord_1', orderNumber: 'ST-1' },
@@ -202,6 +215,7 @@ describe('documents saved before the books took them', () => {
 				purchaseReturns: 2,
 				returnRefunds: 1,
 				businessReceipts: 2,
+				takenBackReceipts: 0,
 			},
 		});
 	});
@@ -216,6 +230,7 @@ describe('documents saved before the books took them', () => {
 			purchaseReturns: 2,
 			returnRefunds: 1,
 			businessReceipts: 1,
+			takenBackReceipts: 0,
 		});
 		expect(result.skipped).toEqual([
 			{ kind: 'receipts', number: 'RC/1', date: '2026-11-03', reason: 'voucher_problem:period_locked' },
@@ -248,6 +263,37 @@ describe('documents saved before the books took them', () => {
 			{},
 			'adm_owner',
 		);
+	});
+
+	it('owes again on Customers what payments taken back left on the advance, once the documents are in', async () => {
+		const left = {
+			ord_1: [{ payment: { id: 'pay_v1', receiptNumber: 'RC/8' }, on: '2026-11-20' }],
+			ord_2: [
+				{ payment: { id: 'pay_v2', receiptNumber: null }, on: '2026-11-21' },
+				{ payment: { id: 'pay_v3', receiptNumber: 'RC/9' }, on: '2026-11-22' },
+			],
+		};
+		const { service, books, calls } = setup({
+			left,
+			owedAgain: (id) => {
+				if (id === 'pay_v2') throw new Error('voucher_problem:period_locked');
+				// Another press had just posted this one: nothing is counted twice.
+				return id === 'pay_v3' ? [] : [{ id: 'jv_owed' }];
+			},
+		});
+		expect((await service.summary(owner)).waiting.takenBackReceipts).toBe(3);
+		calls.length = 0;
+		const result = await service.run(owner);
+		expect(result.posted.takenBackReceipts).toBe(1);
+		expect(result.skipped).toContainEqual({
+			kind: 'takenBackReceipts',
+			number: 'ST-2',
+			date: '2026-11-21',
+			reason: 'voucher_problem:period_locked',
+		});
+		expect(books.owedAgain).toHaveBeenCalledWith(left.ord_1[0]?.payment, 'ST-1', '2026-11-20', {}, 'adm_owner');
+		// A payment posted just now may be what an advance was short of: it is read after every document.
+		expect(calls.slice(-3)).toEqual(['left:ord_1', 'left:ord_2', 'left:ord_3']);
 	});
 
 	it('posts with no one named when the books let an unnamed caller through', async () => {
@@ -377,6 +423,7 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 				],
 				source: { type: 'businessReceipt', id: 'rcpt_old', number: 'RC/7' },
 				idempotencyKey: 'businessReceipt:rcpt_old:tds',
+				late: 'automatic',
 			},
 			{ session: 'tx' },
 			null,

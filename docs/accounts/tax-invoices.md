@@ -180,6 +180,28 @@ The invoice posts one voucher in the same transaction (`invoicePosting`, idempot
 
 **What the advance still holds** is added up from the order's own entries (`orderAdvanceKeys`, `advanceStanding` in core-domain; `BooksPostingService.advanceHeldINR`): its receipts, less what its invoices, debit notes, refund vouchers, lost disputes and gift cards took. An entry counts while it stands. Once it is reversed (`reversedById` on the voucher) it counts nothing, whichever action reversed it, so after **Cheque bounced** or **Receipt entered wrongly** the next invoice goes to Customers. A tax invoice, an extra charge's debit note and a later receipt all read this one figure. Release step `0105-advances-read-wrongly` names the stored entries that counted a receipt already taken back.
 
+### A payment taken back after the invoice
+
+An invoice uses the advance its order holds. When the payment behind that advance is taken back (**Cheque bounced**, **Receipt entered wrongly**), the invoice is owed again, on Customers. The same step that turns the payment's entry round posts a second entry for what the advance is short of: Customers debited, Customer advances credited (`BooksPostingService.owedAgain`; the amounts by `debtLeftByTakeBack` in core-domain).
+
+Example: a cheque of ₹10,500 pays an order, and the order's invoice of ₹10,500 uses it. The bank returns the cheque.
+
+| Entry                                        | Customer advances | Customers    |
+| -------------------------------------------- | ----------------- | ------------ |
+| The cheque comes in                          | ₹10,500 held      | nothing      |
+| The tax invoice uses it                      | nothing           | nothing      |
+| Cheque bounced: the cheque's entry is turned | ₹10,500 short     | nothing      |
+| Owed again, in the same step                 | nothing           | ₹10,500 owed |
+
+- **How much**: what the advance is short of, and never more than that payment had put into it. After a part delivery only the part invoiced is owed; the rest goes to Customers with its own invoice. Another payment still held goes on paying its part.
+- **From which day**: the day the payment is taken back, or the invoice's own day when the bank returned the cheque before the invoice was made. A day in a shut month moves to the first open day by itself.
+- **Where**: at the location whose invoice the money had paid.
+- **The next payment** on the order goes against Customers and clears the invoice. On an order with no invoice, money that sold a gift card or was passed on to another order is owed again in the same way, and the next payment covers that before any of it is an advance.
+
+The order's balance, a business's account, its statement, the ageing and the reminders read the payments themselves, so they show the same debt. Two presses, or two copies of the API, make one entry: each has its own key, `receipt:<payment id>:owed:<n>`.
+
+Release step `0137-debts-left-on-advances` names each order whose debt an earlier version left on Customer advances. **Post them** on Accounts › Periods and locks books those ([Documents saved before the books took them](./general-ledger.md#documents-saved-before-the-books-took-them)).
+
 ## One invoice in several parcels: delivery challans
 
 When the pieces of one tax invoice leave in more than one parcel (staff split the order into parcels, or a piece follows later), each parcel travels with a **delivery challan** (Rule 55) that names the invoice. One invoice in one parcel gets none; a two-place order has one invoice per place, and parcels are counted per invoice.

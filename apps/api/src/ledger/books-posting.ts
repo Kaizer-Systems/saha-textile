@@ -3,6 +3,7 @@ import type {
 	AdjustmentOutcome,
 	BusinessReceiptWrite,
 	InventoryReasonCode,
+	JournalVoucher,
 	MoneyLanding,
 	Order,
 	OrderPayment,
@@ -15,9 +16,11 @@ import { PaymentRoutingSettings } from '@saha-textile/contracts';
 import {
 	tdsDeductedPosting,
 	GATEWAY_CLEARING,
-	advanceStanding,
+	advanceMoved,
+	advanceMoves,
 	bankLanding,
 	billTotals,
+	debtLeftByTakeBack,
 	defaultStockLocation,
 	foreignReceiptPosting,
 	giftCardLapsePosting,
@@ -29,7 +32,7 @@ import {
 	istDay,
 	lapsedCreditKey,
 	lastDayOfMonth,
-	orderAdvanceKeys,
+	owedAgainKey,
 	purchaseEntryPosting,
 	purchaseReturnPosting,
 	receiptLanding,
@@ -42,7 +45,10 @@ import {
 	supplierPaymentFrom,
 	supplierPaymentPosting,
 	supplierRefundPosting,
+	takenBackDebts,
+	toPaise,
 	upiLanding,
+	type AdvanceMove,
 	type LedgerRef,
 	type LocationRepository,
 	type MoneyLandingRepository,
@@ -96,6 +102,9 @@ interface Posting {
 }
 
 type ReceiptOrder = Pick<Order, 'id' | 'orderNumber' | 'shipsFromLocationId'>;
+
+/** What entries leave on a ledger together, in paise: a credit above nothing, a debit below. */
+const balancePaise = (moves: readonly AdvanceMove[]): number => moves.reduce((sum, move) => sum + move.paise, 0);
 
 /** Payments whose money came in: a refunded one still did, and its refund voucher posts the way back. */
 export const CAME_IN: ReadonlySet<OrderPayment['state']> = new Set(['received', 'refunded', 'partRefunded']);
@@ -612,9 +621,7 @@ export class BooksPostingService {
 				: (own ?? (await this.lands((landing) => receiptLanding(payment.method, landing))));
 			if (!landed) return null;
 			const locationId = order.shipsFromLocationId ?? (await this.stockLocation());
-			const toAdvanceINR = (await this.invoiced(order.id))
-				? await this.advanceOwedINR(order.id)
-				: payment.amountINR;
+			const toAdvanceINR = await this.forAdvanceINR(order.id, payment.amountINR);
 			// Money from abroad (decision 7): the bank takes what was credited, the charges and their GST, and the gap to
 			// the invoice's rupee value is Exchange gain or loss.
 			return this.post(
@@ -786,48 +793,66 @@ export class BooksPostingService {
 		);
 	}
 
-	/** The ledger playing Customer advance; none (or several) means nothing can be held there. */
-	private async advancesLedger(): Promise<string | null> {
+	/**
+	 * How much of a payment on an order is the customer's advance; the rest is what they owe, on Customers. Before the
+	 * order's tax invoice it is all advance, but for what a payment taken back left owed on the order (`owedAgain`: a
+	 * gift card sold with it, or its money passed on to another order). After the invoice it is only what the invoice
+	 * took from the advance with no receipt behind it.
+	 */
+	private async forAdvanceINR(orderId: string, amountINR: number): Promise<number> {
+		if (await this.invoiced(orderId)) return this.advanceOwedINR(orderId);
+		if (!(await this.payments.listByOrder(orderId)).some(({ state }) => state === 'void')) return amountINR;
+		const owedPaise = -balancePaise(await this.movesOf(orderId, 'debtors_control'));
+		return Math.max(0, toPaise(amountINR) - Math.max(0, owedPaise)) / 100;
+	}
+
+	/** The one ledger playing a role, as an order's money reads it; none (or several) means nothing can be held there. */
+	private async moneyLedger(role: 'customer_advances' | 'debtors_control'): Promise<string | null> {
 		const chart = await this.ledger.chart();
 		try {
-			return resolveRole(chart.ledgers, 'customer_advances').id;
+			return resolveRole(chart.ledgers, role).id;
 		} catch {
 			return null;
 		}
 	}
 
 	/**
-	 * An order's Customer advance in the books, in paise: its receipts' credits less what its invoices and refund
-	 * vouchers took. An entry counts while it stands: a receipt voided, bounced or entered wrongly is reversed, and leaves
-	 * nothing (`advanceStanding`). Below zero when an invoice took an advance whose receipt was never posted (saved before
-	 * the books) or was reversed afterwards.
+	 * An order's standing entries on Customer advances or on Customers. An entry counts while it stands: a receipt voided,
+	 * bounced or entered wrongly is reversed, and leaves nothing (core `advanceMoves`).
 	 */
-	private async advanceBalancePaise(orderId: string): Promise<number> {
-		const advances = await this.advancesLedger();
-		if (!advances) return 0;
+	private async movesOf(orderId: string, role: 'customer_advances' | 'debtors_control'): Promise<AdvanceMove[]> {
+		const ledgerId = await this.moneyLedger(role);
+		if (!ledgerId) return [];
 		// One read after the other: this runs inside a posting's transaction, and these reads join its session, which
 		// takes one operation at a time (MC-04).
 		const ids = (rows: readonly { id: string }[] | undefined) => (rows ?? []).map((row) => row.id);
-		const keys = orderAdvanceKeys({
-			orderId,
-			payments: await this.payments.listByOrder(orderId),
-			usedOnPaymentIds: ((await this.orders?.findById(orderId))?.moneyLeft?.usedOn ?? []).map(
-				(use) => use.paymentId,
-			),
-			invoiceIds: ids(await this.invoices.listForOrder(orderId)),
-			refundIds: ids(await this.refunds.listForOrder(orderId)),
-			disputeIds: ids(await this.disputes?.listForOrder(orderId)),
-			debitNoteIds: ids(await this.debitNotes?.listForOrder(orderId)),
-			giftCardIds: ids(await this.giftCards?.cardsForOrder(orderId)),
-		});
-		let paise = 0;
-		for (const { key, counts, undoneApart } of keys) {
-			const entry = await this.ledger.voucherByKey(key);
-			const apart =
-				entry && !entry.reversedById && undoneApart ? await this.ledger.voucherByKey(undoneApart) : null;
-			paise += advanceStanding(entry, apart, counts, advances);
-		}
-		return paise;
+		return advanceMoves(
+			{
+				orderId,
+				payments: await this.payments.listByOrder(orderId),
+				usedOnPaymentIds: ((await this.orders?.findById(orderId))?.moneyLeft?.usedOn ?? []).map(
+					(use) => use.paymentId,
+				),
+				invoiceIds: ids(await this.invoices.listForOrder(orderId)),
+				refundIds: ids(await this.refunds.listForOrder(orderId)),
+				disputeIds: ids(await this.disputes?.listForOrder(orderId)),
+				debitNoteIds: ids(await this.debitNotes?.listForOrder(orderId)),
+				giftCardIds: ids(await this.giftCards?.cardsForOrder(orderId)),
+			},
+			{
+				byKey: (key) => this.ledger.voucherByKey(key),
+				ofPayment: (paymentId) => this.ledger.vouchersOfSource('orderPayment', paymentId),
+			},
+			ledgerId,
+		);
+	}
+
+	/**
+	 * An order's Customer advance in the books, in paise: its receipts' credits less what its invoices and refund
+	 * vouchers took. Below zero when an invoice took an advance whose receipt was never posted (saved before the books).
+	 */
+	private async advanceBalancePaise(orderId: string): Promise<number> {
+		return balancePaise(await this.movesOf(orderId, 'customer_advances'));
 	}
 
 	/** What an order's customer still has as an advance: a tax invoice uses this much of it; the rest is debt. */
@@ -838,5 +863,92 @@ export class BooksPostingService {
 	/** What an order's invoices took from the advance with no receipt behind it: a late receipt fills this first. */
 	private async advanceOwedINR(orderId: string): Promise<number> {
 		return Math.max(0, -(await this.advanceBalancePaise(orderId))) / 100;
+	}
+
+	/**
+	 * What each payment taken back on an order left on Customer advances that the customer owes, with nothing posted for
+	 * it yet, and the day it was taken back on. Empty for an order whose take-backs are right, which is every one made
+	 * since `owedAgain` is posted with them: "Post them" reads it for the older ones.
+	 */
+	async leftOnAdvances(orderId: string): Promise<{ payment: OrderPayment; on: string }[]> {
+		const payments = (await this.payments.listByOrder(orderId)).filter(({ state }) => state === 'void');
+		if (!payments.length) return [];
+		const taken: { payment: OrderPayment; putInPaise: number; reversedOn: string | null }[] = [];
+		for (const payment of payments) taken.push({ payment, ...(await this.takenBack(payment)) });
+		return takenBackDebts(await this.movesOf(orderId, 'customer_advances'), taken).map(
+			({ from: { payment, reversedOn } }) => ({
+				payment,
+				on: reversedOn ?? payment.voided?.on ?? istDay(new Date(payment.recordedAt)),
+			}),
+		);
+	}
+
+	/**
+	 * What a payment taken back had put into its order's advance, and the day its entry was reversed on. One the books
+	 * never took (saved before them) had put in all of it, as its order's invoice counted it.
+	 */
+	private async takenBack(payment: OrderPayment): Promise<{ putInPaise: number; reversedOn: string | null }> {
+		const advances = await this.moneyLedger('customer_advances');
+		const entry = await this.ledger.voucherByKey(`receipt:${payment.id}`);
+		if (!entry || !advances) return { putInPaise: toPaise(payment.amountINR), reversedOn: null };
+		const reversal = (await this.ledger.vouchersOfSource('orderPayment', payment.id)).find(
+			(voucher) => voucher.reversalOfId === entry.id,
+		);
+		return {
+			putInPaise: Math.max(0, advanceMoved(entry, 'net', advances)),
+			reversedOn: reversal?.date ?? null,
+		};
+	}
+
+	/**
+	 * A payment taken back (a cheque bounced, a payment entered wrongly) whose money was already used: the order's advance
+	 * is below nothing, and that is no advance. The customer owes the invoice again, so what is short moves to Customers in
+	 * the caller's transaction, at the places that used it and from the day it is owed (core `debtLeftByTakeBack`). It
+	 * stands for good: the next payment on the order is put against Customers.
+	 *
+	 * Right with a double press and two copies: each entry has its own key, and the payment is taken back once. Copied
+	 * values: the narration names the order and its invoices as they are that day, kept as issued on purpose.
+	 */
+	async owedAgain(
+		payment: Pick<OrderPayment, 'id' | 'orderId' | 'amountINR' | 'receiptNumber'> & Partial<OrderPayment>,
+		orderNumber: string,
+		on: string,
+		context: TransactionContext,
+		by: string | null,
+		mayPostWhenClosed = false,
+	): Promise<JournalVoucher[]> {
+		if (!(await this.templates.booksSetUp())) return [];
+		const { putInPaise } = await this.takenBack(payment as OrderPayment);
+		const owed = debtLeftByTakeBack(await this.movesOf(payment.orderId, 'customer_advances'), on, putInPaise);
+		const invoices = (await this.invoices.listForOrder(payment.orderId))
+			.filter((invoice) => invoice.status === 'issued')
+			.map((invoice) => invoice.number);
+		const posted: JournalVoucher[] = [];
+		for (const [nth, { date, places }] of owed.entries())
+			posted.push(
+				await this.ledger.post(
+					{
+						date,
+						narration: `Owed again on order ${orderNumber}${invoices.length ? `, tax invoice ${invoices.join(', ')}` : ''}: a payment on it was taken back`,
+						source: {
+							type: 'orderPayment',
+							id: payment.id,
+							number: payment.receiptNumber ?? orderNumber,
+						},
+						idempotencyKey: owedAgainKey(payment.id, nth + 1),
+						lines: places.flatMap(({ locationId, paise }) => [
+							{ ledger: { role: 'debtors_control' }, locationId, debitPaise: paise },
+							{ ledger: { role: 'customer_advances' }, locationId, creditPaise: paise },
+						]),
+						// The person accepted the day the payment is taken back on; a later day it is owed from (its
+						// invoice's own) whose month is shut moves to the first open day by itself.
+						late: 'automatic',
+						...(mayPostWhenClosed ? { mayPostWhenClosed: true } : {}),
+					},
+					context,
+					by,
+				),
+			);
+		return posted;
 	}
 }

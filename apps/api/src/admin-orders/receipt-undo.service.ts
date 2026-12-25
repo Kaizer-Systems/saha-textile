@@ -31,6 +31,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { BusinessesService } from '../orders-setup/businesses.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
@@ -40,12 +41,12 @@ const refuse = (code: string, params?: Record<string, string | number>) =>
 const paise = (inr: number): number => Math.round(inr * 100);
 
 /**
- * A second run meeting what the first one wrote (the same account row by its id, the same voucher by its key, a
- * payment already taken back): the first one stands and this one changed nothing.
+ * A second run meeting what the first one wrote (the same account row by its id, the same voucher by its key, its
+ * entry already turned round, a payment already taken back): the first one stands and this one changed nothing.
  */
 const metTheFirst = (error: unknown): boolean =>
 	(error as { code?: number } | null)?.code === 11000 ||
-	/duplicate|receipt_changed/i.test((error as Error | null)?.message ?? '');
+	/duplicate|receipt_changed|already_reversed/i.test((error as Error | null)?.message ?? '');
 
 /** The key of the entry a business receipt posted, and of the entry an order payment posted (books-posting). */
 const receiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
@@ -88,6 +89,7 @@ export class ReceiptUndoService {
 			'voucherByKey' | 'chart' | 'post' | 'undoHold' | 'reverseByKey' | 'lateDayFor'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		@Inject(BooksPostingService) private readonly posting: Pick<BooksPostingService, 'owedAgain'>,
 	) {}
 
 	/** The day a bounce's entries are dated: the return day, or the first open day the person accepted. */
@@ -504,7 +506,10 @@ export class ReceiptUndoService {
 		};
 	}
 
-	/** Either action on an order payment a person typed in: its whole entry turned round, the order worked out again. */
+	/**
+	 * Either action on an order payment a person typed in: its whole entry turned round, what its money had already paid
+	 * owed again on Customers (`BooksPostingService.owedAgain`), and the order worked out again.
+	 */
 	private async orderPaymentUndone(
 		orderId: string,
 		paymentId: string,
@@ -533,6 +538,9 @@ export class ReceiptUndoService {
 				actor.id,
 				mayPost,
 			);
+			// Its money already used (an invoice took it): the customer owes that invoice again, on Customers.
+			const order = await this.orders.get(orderId);
+			await this.posting.owedAgain(payment, order.orderNumber, postOn, context, actor.id, mayPost);
 			const voided = {
 				why: way,
 				on: write.on,

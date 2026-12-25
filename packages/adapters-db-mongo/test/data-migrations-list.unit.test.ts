@@ -233,6 +233,9 @@ vi.mock('../src/migrations/payout-holds', () => ({
 vi.mock('../src/migrations/advances-read-wrongly', () => ({
 	listAdvancesReadWrongly: step('listAdvancesReadWrongly'),
 }));
+vi.mock('../src/migrations/debts-left-on-advances', () => ({
+	listDebtsLeftOnAdvances: step('listDebtsLeftOnAdvances'),
+}));
 vi.mock('../src/migrations/reverse-charge-bills-to-check', () => ({
 	listReverseChargeBillsToCheck: step('listReverseChargeBillsToCheck'),
 }));
@@ -381,6 +384,7 @@ describe('the release data migrations list', () => {
 			'bringOpenedOrdersToTheirOwnFigures',
 			'approveInvoiceEmails',
 			'listSetOffsOutsideBooks',
+			'listDebtsLeftOnAdvances',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

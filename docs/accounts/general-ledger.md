@@ -213,6 +213,8 @@ The sections, rates, limits and due days are dated rule data ([Tax rule sets](./
 
 Accounts › Periods and locks shows the super admin a **Saved before the books took them** card: how many receipts, purchase entries, supplier payments, debit notes, refunds on debit notes and business receipts have no voucher yet. **Post them** posts each on its own date, in its own transaction, under the same key the inline posting uses, so a second press posts nothing new. A document the books can't take (a locked month, no bank account set, a missing ledger) is skipped and listed with why; no month is unlocked. Voided purchase entries and reversed payments net to nothing and are left out. A payment refunded later still counts: its money came in, and its refund voucher posts the way back.
 
+The card also counts **Payments taken back, still on Customer advances**: a payment taken back after its order's invoice, whose debt sits on Customer advances with nothing owed on Customers. **Post them** owes each again on Customers ([A payment taken back after the invoice](./tax-invoices.md#a-payment-taken-back-after-the-invoice)), after the documents, because a receipt not posted yet may be what the advance is short of.
+
 Anyone else holding `accounts.lock` sees that only the super admin can do this (the API refuses with `catch_up_super_admin_only`).
 
 ## Periods and locks

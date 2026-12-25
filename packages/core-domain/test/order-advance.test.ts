@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	advanceMoved,
+	advanceMoves,
 	advanceReadWrongly,
 	advanceStanding,
+	debtLeftByTakeBack,
 	orderAdvanceKeys,
+	owedAgainKey,
+	takenBackDebts,
 	type AdvanceCount,
+	type AdvanceMove,
 	type AdvanceStep,
 } from '../src/ledger/order-advance';
 
@@ -136,5 +141,183 @@ describe('entries that read the advance wrongly, added up again', () => {
 		],
 	])('%s', (_name, steps, wrong) => {
 		expect(advanceReadWrongly(steps)).toEqual(wrong);
+	});
+});
+
+describe('what a receipt taken back leaves owed in Customers', () => {
+	const at = (date: string, locationId: string, inr: number): AdvanceMove => ({ date, locationId, paise: inr * 100 });
+	const [NOV10, NOV15, NOV20, NOV22, NOV25] = ['2026-11-10', '2026-11-15', '2026-11-20', '2026-11-22', '2026-11-25'];
+	/** The answer in rupees, as worked out by hand: [day, place, amount]. The moves are read once the receipt is reversed. */
+	it.each<[string, AdvanceMove[], string, number, [string, string, number][]]>([
+		['before any invoice: nothing was used, nothing is owed', [], NOV15, 10_500, []],
+		[
+			'after the invoice: all of it, from the day it is taken back',
+			[at(NOV10, 'A', -10_500)],
+			NOV15,
+			10_500,
+			[[NOV15, 'A', 10_500]],
+		],
+		[
+			'returned by the bank before the invoice, entered after it: owed from the invoice’s day',
+			[at(NOV20, 'A', -10_500)],
+			NOV15,
+			10_500,
+			[[NOV20, 'A', 10_500]],
+		],
+		[
+			'returned before two invoices: each part from its own invoice’s day',
+			[at(NOV20, 'A', -6_000), at(NOV25, 'A', -4_500)],
+			NOV15,
+			10_500,
+			[
+				[NOV20, 'A', 6_000],
+				[NOV25, 'A', 4_500],
+			],
+		],
+		[
+			'after a part delivery: only what was invoiced',
+			[at(NOV20, 'A', -6_000)],
+			NOV22,
+			10_500,
+			[[NOV22, 'A', 6_000]],
+		],
+		[
+			'one of two receipts: the other still pays',
+			[at(NOV10, 'A', 5_500), at(NOV20, 'A', -10_500)],
+			NOV22,
+			5_000,
+			[[NOV22, 'A', 5_000]],
+		],
+		[
+			'one of two receipts, part invoiced: the other covers it',
+			[at(NOV10, 'A', 6_500), at(NOV20, 'A', -6_000)],
+			NOV22,
+			4_000,
+			[],
+		],
+		[
+			'short from before as well: only this receipt’s part',
+			[at(NOV10, 'A', -8_000), at(NOV20, 'A', -5_000)],
+			NOV22,
+			5_000,
+			[[NOV22, 'A', 5_000]],
+		],
+		['a receipt that went to Customers put nothing in', [at(NOV20, 'A', -5_000)], NOV22, 0, []],
+		['a later receipt has already filled it', [at(NOV20, 'A', -5_000), at(NOV25, 'A', 5_000)], NOV22, 5_000, []],
+		[
+			'a later receipt filled a part of it',
+			[at(NOV20, 'A', -5_000), at(NOV25, 'A', 2_000)],
+			NOV22,
+			5_000,
+			[[NOV22, 'A', 3_000]],
+		],
+		[
+			'invoices from two shops: each shop its own',
+			[at(NOV20, 'A', -6_000), at(NOV22, 'B', -4_500)],
+			NOV22,
+			10_500,
+			[
+				[NOV22, 'B', 4_500],
+				[NOV22, 'A', 6_000],
+			],
+		],
+		[
+			'two shops, a part taken back: the last invoice is the one left unpaid',
+			[at(NOV10, 'C', 7_500), at(NOV20, 'A', -6_000), at(NOV22, 'B', -4_500)],
+			NOV25,
+			3_000,
+			[[NOV25, 'B', 3_000]],
+		],
+		[
+			'received at one shop, invoiced at both: the money left there covers its own invoice',
+			[at(NOV10, 'A', 5_500), at(NOV20, 'A', -3_000), at(NOV22, 'B', -7_500)],
+			NOV25,
+			5_000,
+			[[NOV25, 'B', 5_000]],
+		],
+	])('%s', (_name, moves, on, putInINR, expected) => {
+		const owed = debtLeftByTakeBack(moves, on, putInINR * 100);
+		expect(owed.flatMap(({ date, places }) => places.map((p) => [date, p.locationId, p.paise / 100]))).toEqual(
+			expected,
+		);
+		// Never more than the receipt had put in, nor than the advance is short of.
+		const sum = (rows: readonly { paise: number }[]) => rows.reduce((total, row) => total + row.paise, 0);
+		expect(sum(owed.flatMap(({ places }) => places))).toBe(Math.min(putInINR * 100, Math.max(0, -sum(moves))));
+	});
+
+	it.each<[string, number, number[], number[]]>([
+		['nothing short', 0, [500], []],
+		['money still held', 200, [500], []],
+		['one payment, all of it', -500, [500], [500]],
+		['two payments, the earliest first, the second for the rest', -700, [500, 500], [500, 200]],
+		['a payment that had put nothing in', -700, [0, 500], [500]],
+		['short by more than they put in: the rest is not theirs', -900, [500], [500]],
+	])('leaves with each payment taken back: %s', (_name, held, putIn, expected) => {
+		const owed = takenBackDebts(
+			[at(NOV10, 'A', held)],
+			putIn.map((inr) => ({ putInPaise: inr * 100 })),
+		);
+		expect(owed.map(({ owedPaise }) => owedPaise / 100)).toEqual(expected);
+	});
+
+	const line = (ledgerId: string, locationId: string, debitPaise: number, creditPaise: number) => ({
+		ledgerId,
+		locationId,
+		debitPaise,
+		creditPaise,
+	});
+	const posted = (key: string, date: string, lines: ReturnType<typeof line>[], reversedById: string | null = null) =>
+		({ idempotencyKey: key, date, lines, reversedById }) as never;
+	const documents = {
+		orderId: 'ord',
+		payments: [
+			{ id: 'p1', method: 'bankTransfer', state: 'void' },
+			{ id: 'p2', method: 'upi', state: 'received' },
+			{ id: 'p3', method: 'upi', state: 'void' },
+		],
+		usedOnPaymentIds: [],
+		invoiceIds: ['ti'],
+		refundIds: [],
+		disputeIds: [],
+		debitNoteIds: [],
+		giftCardIds: [],
+	};
+
+	it('reads an order’s standing entries place by place, and what an earlier take-back left owed', async () => {
+		const byKey: Record<string, unknown> = {
+			'receipt:p1': posted('receipt:p1', NOV10, [line(ADV, 'A', 0, 900)], 'jv_9'),
+			'receipt:p2': posted('receipt:p2', NOV15, [line('bank', 'A', 500, 0), line(ADV, 'A', 0, 500)]),
+			'receipt:p3': posted('receipt:p3', NOV15, [line(ADV, 'A', 0, 70)]),
+			'receipt:p3:void': posted('receipt:p3:void', NOV20, [line(ADV, 'A', 70, 0)]),
+			'taxInvoice:ti': posted('taxInvoice:ti', NOV20, [line(ADV, 'A', 900, 0), line(ADV, 'B', 100, 0)]),
+		};
+		const ofPayment: Record<string, unknown[]> = {
+			p1: [
+				posted('receipt:p1', NOV10, [line(ADV, 'A', 0, 900)], 'jv_9'),
+				posted(owedAgainKey('p1', 1), NOV20, [line('debtors', 'A', 400, 0), line(ADV, 'A', 0, 400)]),
+				posted(null as never, NOV20, [line(ADV, 'A', 0, 1)]),
+			],
+			p3: [],
+		};
+		const asked: string[] = [];
+		const moves = await advanceMoves(
+			documents,
+			{
+				byKey: async (key) => (byKey[key] ?? null) as never,
+				ofPayment: async (id) => {
+					asked.push(id);
+					return ofPayment[id] as never;
+				},
+			},
+			ADV,
+		);
+		expect(moves).toEqual([
+			{ date: NOV15, locationId: 'A', paise: 500 },
+			{ date: NOV20, locationId: 'A', paise: -900 },
+			{ date: NOV20, locationId: 'B', paise: -100 },
+			{ date: NOV20, locationId: 'A', paise: 400 },
+		]);
+		// Only payments taken back are asked what they left owed.
+		expect(asked).toEqual(['p1', 'p3']);
 	});
 });

@@ -18,6 +18,7 @@ export const CATCH_UP_KINDS: readonly CatchUpKind[] = [
 	'purchaseReturns',
 	'returnRefunds',
 	'businessReceipts',
+	'takenBackReceipts',
 ];
 
 /** The card's own refusals, each with its words. */
@@ -29,8 +30,9 @@ const CATCH_UP_WORDS: Readonly<Record<string, string>> = {
 /**
  * Accounts › Periods and locks › "Saved before the books took them" (Postings and Convert brief AP3, AP-D3): how many
  * documents of each kind have no voucher yet, and Post them, each on its own date, once. Ones the books can't take
- * (a locked month, a missing bank account) are listed with why; nothing is unlocked. Super admin only: anyone else
- * is told so in place.
+ * (a locked month, a missing bank account) are listed with why; nothing is unlocked. It also counts the payments taken
+ * back after their invoice whose debt still sits on Customer advances, and owes each again on Customers. Super admin
+ * only: anyone else is told so in place.
  */
 @Component({
 	selector: 'app-catch-up-card',

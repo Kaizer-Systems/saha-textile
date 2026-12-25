@@ -159,7 +159,7 @@ A payment typed by hand that still counts as received shows two actions under it
 - **Cheque bounced** (`POST …/payments/:paymentId/bounced`): the money came and failed. Its entry is turned round on the bank's return day, with `Book it on <day>?` when that month is shut.
 - **Receipt entered wrongly** (`POST …/payments/:paymentId/entered-wrongly`): the payment never happened. Its entry is turned round today; refused while an accepted bank line is matched to it.
 
-The payment goes to **Void** and shows why and since when. The order's balance is worked out again by the order money rule, so the order shows as due; an invoice on credit is read by the reminder round again. Neither is offered once a refund has been paid or claimed from the payment, nor on a gateway, wallet, gift card or set-off payment. A receipt's share of an order on account is taken back on the business's account ([Businesses](./businesses-and-zones.md#taking-a-receipt-back)). No bank charge is added here.
+The payment goes to **Void** and shows why and since when. The order's balance is worked out again by the order money rule, so the order shows as due; an invoice on credit is read by the reminder round again. When a tax invoice had already used the money, the invoice is owed again on Customers in the same step ([A payment taken back after the invoice](../accounts/tax-invoices.md#a-payment-taken-back-after-the-invoice)). Neither is offered once a refund has been paid or claimed from the payment, nor on a gateway, wallet, gift card or set-off payment. A receipt's share of an order on account is taken back on the business's account ([Businesses](./businesses-and-zones.md#taking-a-receipt-back)). No bank charge is added here.
 
 ### A payment request
 

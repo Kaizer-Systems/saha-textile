@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { listAdvancesReadWrongly } from '../src/migrations/advances-read-wrongly';
+import { listDebtsLeftOnAdvances } from '../src/migrations/debts-left-on-advances';
 import { compareBooksStartWithImport } from '../src/migrations/books-start-with-import';
 import { fillCounterBillLineCategories } from '../src/migrations/counter-bill-line-categories';
 import { startNewDatabaseWithFeaturesOn } from '../src/migrations/features-at-start';
@@ -200,9 +201,56 @@ describe.skipIf(!hasMongoEnv())('the books from before (integration, rs0)', () =
 				'FOR THE ACCOUNTANT: a receipt on these orders was taken back, and an entry after it still counted its money: ' +
 					'order ST-1: JV/jv_i1 by ₹1000.00, JV/jv_p2 by ₹700.00; Customer advances is short by ₹1000.00 for it now. Also ' +
 					'order o5: JV/jv_i5 by ₹200.00; Customer advances is short by ₹200.00 for it now. ' +
-					'Where the customer has still to pay, their next receipt on the order fills Customer advances and nothing is to be done. Where they have paid since, a journal for the amount short puts it right: Customers debited, Customer advances credited. Nothing was changed',
+					'Post them on Accounts › Periods and locks moves what is short to Customers, where it is owed. Nothing was changed',
+			);
+			// Step 0137 names the same debts, whichever entry read the advance wrongly.
+			const list = (orders: string) =>
+				`FOR THE ACCOUNTANT: a payment on these orders was taken back after its money was used, and what the customer owes again still sits on Customer advances: ${orders}. Post them on Accounts › Periods and locks owes each again on Customers. Nothing was changed`;
+			// Order o7's ₹30 went back to the customer before the cheque bounced: they owe it, invoice or no invoice.
+			expect(await listDebtsLeftOnAdvances()).toBe(
+				list('order ST-1 ₹1000.00; order o5 ₹200.00; order o7 ₹30.00'),
 			);
 			expect(await everything()).toEqual(before);
+
+			// Owed again on Customers since: nothing is short for that order any more, and no entry is named for it anew.
+			await journal(
+				'jv_p5_owed',
+				[
+					['deb', 20_000, 0],
+					['adv', 0, 20_000],
+				],
+				{
+					idempotencyKey: 'receipt:p5:owed:1',
+					source: { type: 'orderPayment', id: 'p5', number: null },
+					createdAt: day(6),
+				},
+			);
+			expect(await listDebtsLeftOnAdvances()).toBe(list('order ST-1 ₹1000.00; order o7 ₹30.00'));
+			expect(await listAdvancesReadWrongly()).toContain(
+				'order o5: JV/jv_i5 by ₹200.00; Customer advances is short by ₹0.00 for it now',
+			);
+		});
+
+		it('step 0137: says what is certain, and apart what is short for another reason', async () => {
+			const none = 'no payment taken back left its debt on Customer advances';
+			expect(await listDebtsLeftOnAdvances()).toBe(none);
+			await books();
+			// Taken back before any invoice: nothing is owed.
+			await put(PaymentModel, paymentRow('p1', 'o1', 300, { state: 'void' }));
+			expect(await listDebtsLeftOnAdvances()).toBe(none);
+			// ₹300 never reached the books, and the invoice took ₹500 for it all the same.
+			await put(TaxInvoiceModel, taxInvoiceRow('i1', 'o1'));
+			await journal(
+				'jv_i1',
+				[
+					['adv', 50_000, 0],
+					['sales', 0, 50_000],
+				],
+				{ idempotencyKey: 'taxInvoice:i1', createdAt: day(3) },
+			);
+			expect(await listDebtsLeftOnAdvances()).toContain(
+				'order o1 ₹300.00 (and ₹200.00 short for another reason, to be looked at). Post them',
+			);
 		});
 
 		it('reads a receipt undone by an entry apart, and a chart with no ledger for debtors', async () => {

@@ -19,6 +19,7 @@ const counts = (o: Record<string, number> = {}) => ({
 	purchaseReturns: 0,
 	returnRefunds: 0,
 	businessReceipts: 0,
+	takenBackReceipts: 0,
 	...o,
 });
 const refused = (message: string) => ({ error: { error: { issues: [{ code: message, message }] } } });
@@ -46,6 +47,7 @@ function setup(options: { summary?: unknown; run?: unknown; runFails?: unknown }
 					en: {
 						cu_kind_receipts: 'Receipts',
 						cu_kind_purchaseEntries: 'Purchase entries',
+						cu_kind_takenBackReceipts: 'Payments taken back',
 						cu_super_admin_only: 'Super admin only',
 						cu_failed: 'Failed',
 						cu_done: 'Posted {{count}}',
@@ -81,6 +83,14 @@ describe('documents saved before the books took them', () => {
 		await vi.waitFor(() => expect(empty.card.waiting.data()).toBeTruthy());
 		empty.fixture.detectChanges();
 		expect(empty.card.total()).toBe(0);
+	});
+
+	it('names a payment taken back after its invoice whose amount still waits on customer advances', async () => {
+		const { fixture, card } = setup({ summary: { waiting: counts({ takenBackReceipts: 2 }) } });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.total()).toBe(2));
+		fixture.detectChanges();
+		expect(card.line()).toBe('Payments taken back 2');
 	});
 
 	it('tells anyone but the super admin so, and says when the read failed', async () => {

@@ -193,7 +193,7 @@ describe.skipIf(!canRun())('an order’s advance once its receipt is taken back'
 		expect(await JournalVoucherModel.find().sort({ _id: 1 }).lean()).toEqual(before);
 	});
 
-	it('shows what a bounce after the invoice leaves: the debt waits on Customer advances until it is paid', async () => {
+	it('owes the invoice again on Customers when its cheque bounces after it', async () => {
 		const [advances, debtors] = await owed();
 		await placed('later');
 		await pay('later');
@@ -206,7 +206,7 @@ describe.skipIf(!canRun())('an order’s advance once its receipt is taken back'
 			owner,
 			ACTOR,
 		);
-		expect(await owed()).toEqual([(advances as number) + rs(10_500), debtors]);
+		expect(await owed()).toEqual([advances, (debtors as number) + rs(10_500)]);
 		await pay('later');
 		expect(await owed()).toEqual([advances, debtors]);
 	});

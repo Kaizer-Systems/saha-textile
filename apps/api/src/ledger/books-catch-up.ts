@@ -22,6 +22,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	istDay,
+	owedAgainKey,
 	resolveRole,
 	tdsDeductedPosting,
 	type AdminOrderRepository,
@@ -78,6 +79,7 @@ interface Waiting {
 	key: string;
 	number: string | null;
 	date: string;
+	/** Answers an empty list when there was nothing left to post (another press had just posted it). */
 	post: (context: TransactionContext, by: string | null) => Promise<unknown>;
 }
 
@@ -101,6 +103,7 @@ const none = (): BooksCatchUpResult['posted'] => ({
 	purchaseReturns: 0,
 	returnRefunds: 0,
 	businessReceipts: 0,
+	takenBackReceipts: 0,
 });
 
 /**
@@ -108,6 +111,10 @@ const none = (): BooksCatchUpResult['posted'] => ({
  * their refunds and business receipts saved before the books took them, each posted on its own date, once (the
  * voucher key makes a second press post nothing new). A document the books can't take, such as one in a locked month,
  * is skipped and listed with why; nothing is unlocked. Super admin only.
+ *
+ * It also puts right the payments taken back after their order's invoice before 26 Dec 2026, whose debt was left on
+ * Customer advances: each is owed again on Customers (`BooksPostingService.owedAgain`), once the documents are posted, as
+ * a payment not posted yet may be what the advance is short of.
  */
 @Injectable()
 export class BooksCatchUpService implements OnModuleInit {
@@ -148,13 +155,31 @@ export class BooksCatchUpService implements OnModuleInit {
 		}
 	}
 
-	private async receipts(): Promise<Waiting[]> {
-		const orders = await this.all(async (page) => {
+	private everyOrder() {
+		return this.all(async (page) => {
 			const { orders, total } = await this.orders.list(OrderListQuery.parse({ page, pageSize: PAGE }));
 			return { items: orders, total };
 		});
+	}
+
+	/** The payments taken back whose debt still sits on Customer advances, each with its entry on Customers to post. */
+	private async takenBack(): Promise<Waiting[]> {
 		const waiting: Waiting[] = [];
-		for (const order of orders)
+		for (const order of await this.everyOrder())
+			for (const { payment, on } of await this.books.leftOnAdvances(order.id))
+				waiting.push({
+					kind: 'takenBackReceipts',
+					key: owedAgainKey(payment.id, 1),
+					number: payment.receiptNumber ?? order.orderNumber,
+					date: on,
+					post: (context, by) => this.books.owedAgain(payment, order.orderNumber, on, context, by),
+				});
+		return waiting;
+	}
+
+	private async receipts(): Promise<Waiting[]> {
+		const waiting: Waiting[] = [];
+		for (const order of await this.everyOrder())
 			for (const payment of await this.payments.listByOrder(order.id))
 				if (CAME_IN.has(payment.state) && MOVES_MONEY.has(payment.method))
 					waiting.push({
@@ -285,7 +310,7 @@ export class BooksCatchUpService implements OnModuleInit {
 	async summary(principal: AuthenticatedPrincipal | undefined): Promise<BooksCatchUp> {
 		await this.superAdmin(principal);
 		const waiting = none();
-		for (const row of await this.waiting()) waiting[row.kind] += 1;
+		for (const row of [...(await this.waiting()), ...(await this.takenBack())]) waiting[row.kind] += 1;
 		return { waiting };
 	}
 
@@ -388,19 +413,23 @@ export class BooksCatchUpService implements OnModuleInit {
 		await this.superAdmin(principal);
 		const by = principal?.userId ?? null;
 		const result: BooksCatchUpResult = { posted: none(), skipped: [] };
-		for (const row of await this.waiting()) {
-			try {
-				await this.tx.withTransaction((context) => row.post(context, by));
-				result.posted[row.kind] += 1;
-			} catch (error) {
-				result.skipped.push({
-					kind: row.kind,
-					number: row.number,
-					date: row.date,
-					reason: (error as Error).message,
-				});
-			}
-		}
+		const postAll = async (rows: readonly Waiting[]) => {
+			for (const row of rows)
+				try {
+					const posted = await this.tx.withTransaction((context) => row.post(context, by));
+					if (!Array.isArray(posted) || posted.length) result.posted[row.kind] += 1;
+				} catch (error) {
+					result.skipped.push({
+						kind: row.kind,
+						number: row.number,
+						date: row.date,
+						reason: (error as Error).message,
+					});
+				}
+		};
+		await postAll(await this.waiting());
+		// Read once the documents are in: a payment posted just now may be what an advance was short of.
+		await postAll(await this.takenBack());
 		return result;
 	}
 }

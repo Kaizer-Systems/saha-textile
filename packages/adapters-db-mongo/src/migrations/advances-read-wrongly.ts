@@ -1,10 +1,12 @@
-import type { ChartOfAccounts, JournalVoucher } from '@saha-textile/contracts';
+import type { ChartOfAccounts, JournalVoucher, OrderPayment } from '@saha-textile/contracts';
 import {
 	advanceMoved,
 	advanceReadWrongly,
+	isOwedAgain,
 	orderAdvanceKeys,
 	resolveRole,
 	type AdvanceStep,
+	type OrderAdvanceDocuments,
 } from '@saha-textile/core-domain';
 
 import { JournalVoucherModel } from '../models/ledger.model';
@@ -16,22 +18,25 @@ import { MongoAdminOrderRepository, MongoOrderPaymentRepository } from '../repos
 import { MongoPaymentDisputeRepository } from '../repositories/payment-dispute.repository';
 import { MongoDebitNoteRepository, MongoRefundVoucherRepository } from '../repositories/returns.repository';
 
-const roleLedger = (chart: ChartOfAccounts, role: string): string | null => {
+/** The one ledger playing a role; null when none, or several, does. */
+export const roleLedger = (chart: ChartOfAccounts, role: string): string | null => {
 	try {
 		return resolveRole(chart.ledgers, role).id;
 	} catch {
 		return null;
 	}
 };
-const rupees = (paise: number): string => `₹${(paise / 100).toFixed(2)}`;
+export const rupees = (paise: number): string => `₹${(paise / 100).toFixed(2)}`;
 
-/** An order's entries on Customer advances as the books took them, reversals included, oldest first. */
-async function stepsOf(orderId: string, advances: string, debtors: string | null): Promise<AdvanceStep[]> {
-	const books = new MongoGeneralLedgerRepository();
+/** An order's number, its payments, and every document whose entry moves its Customer advance. */
+export async function advanceDocumentsOf(
+	orderId: string,
+): Promise<Omit<OrderAdvanceDocuments, 'payments'> & { orderNumber: string; payments: OrderPayment[] }> {
 	const ids = (rows: readonly { id: string }[]) => rows.map((row) => row.id);
 	const order = await new MongoAdminOrderRepository().findById(orderId);
-	const keys = orderAdvanceKeys({
+	return {
 		orderId,
+		orderNumber: order?.orderNumber ?? orderId,
 		payments: await new MongoOrderPaymentRepository().listByOrder(orderId),
 		usedOnPaymentIds: (order?.moneyLeft?.usedOn ?? []).map((use) => use.paymentId),
 		invoiceIds: ids(await new MongoTaxInvoiceRepository().listForOrder(orderId)),
@@ -39,7 +44,17 @@ async function stepsOf(orderId: string, advances: string, debtors: string | null
 		disputeIds: ids(await new MongoPaymentDisputeRepository().listForOrder(orderId)),
 		debitNoteIds: ids(await new MongoDebitNoteRepository().listForOrder(orderId)),
 		giftCardIds: ids(await new MongoGiftCardRepository().cardsForOrder(orderId)),
-	});
+	};
+}
+
+/** An order's entries on Customer advances as the books took them, reversals included, oldest first. */
+async function stepsOf(
+	order: Awaited<ReturnType<typeof advanceDocumentsOf>>,
+	advances: string,
+	debtors: string | null,
+): Promise<AdvanceStep[]> {
+	const books = new MongoGeneralLedgerRepository();
+	const keys = orderAdvanceKeys(order);
 	const steps: (AdvanceStep & { at: string })[] = [];
 	for (const { key, counts, undoneApart } of keys) {
 		const entry = await books.findVoucherByKey(key);
@@ -68,6 +83,17 @@ async function stepsOf(orderId: string, advances: string, debtors: string | null
 				toDebtorsPaise: 0,
 			});
 	}
+	// What a payment taken back left owed on Customers since: it is no receipt, and takes nothing.
+	for (const { id } of order.payments.filter(({ state }) => state === 'void'))
+		for (const entry of await books.vouchersOfSource('orderPayment', id))
+			if (isOwedAgain(entry.idempotencyKey, id))
+				steps.push({
+					at: entry.createdAt,
+					number: entry.number,
+					what: 'other',
+					movedPaise: advanceMoved(entry, 'net', advances),
+					toDebtorsPaise: 0,
+				});
 	return steps.sort((a, b) => a.at.localeCompare(b.at));
 }
 
@@ -102,15 +128,15 @@ export async function listAdvancesReadWrongly(): Promise<string> {
 	const debtors = roleLedger(chart, 'debtors_control');
 	const said: string[] = [];
 	for (const orderId of [...orderIds].sort()) {
-		const steps = await stepsOf(orderId, advances, debtors);
+		const order = await advanceDocumentsOf(orderId);
+		const steps = await stepsOf(order, advances, debtors);
 		const wrong = advanceReadWrongly(steps);
 		if (!wrong.length) continue;
 		const left = steps.reduce((sum, step) => sum + step.movedPaise, 0);
-		const order = await new MongoAdminOrderRepository().findById(orderId);
 		said.push(
-			`order ${order?.orderNumber ?? orderId}: ${wrong.map((one) => `${one.number} by ${rupees(one.paise)}`).join(', ')}; Customer advances is short by ${rupees(Math.max(0, -left))} for it now`,
+			`order ${order.orderNumber}: ${wrong.map((one) => `${one.number} by ${rupees(one.paise)}`).join(', ')}; Customer advances is short by ${rupees(Math.max(0, -left))} for it now`,
 		);
 	}
 	if (!said.length) return none;
-	return `FOR THE ACCOUNTANT: a receipt on these orders was taken back, and an entry after it still counted its money: ${said.join('. Also ')}. Where the customer has still to pay, their next receipt on the order fills Customer advances and nothing is to be done. Where they have paid since, a journal for the amount short puts it right: Customers debited, Customer advances credited. Nothing was changed`;
+	return `FOR THE ACCOUNTANT: a receipt on these orders was taken back, and an entry after it still counted its money: ${said.join('. Also ')}. Post them on Accounts › Periods and locks moves what is short to Customers, where it is owed. Nothing was changed`;
 }

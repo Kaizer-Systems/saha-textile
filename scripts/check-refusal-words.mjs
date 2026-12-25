@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, GST, opening balance, set-off and TDS services can send has words in the admin, in both languages.
+ * Every refusal the accounts, banks, cash, GST, opening balance, payroll, set-off and TDS services can send has words in the admin, in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -40,7 +40,7 @@ const CONTRACTS = 'packages/contracts/src';
 const ADMIN = 'apps/admin/src/app';
 export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/public/assets/i18n/bn.json'];
 /** The folders whose refusals are read. */
-export const FOLDERS = ['banks', 'business-set-off', 'cash', 'gst', 'ledger', 'party-openings'];
+export const FOLDERS = ['banks', 'business-set-off', 'cash', 'gst', 'ledger', 'party-openings', 'payroll'];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal']);
 
 /**
@@ -124,6 +124,15 @@ export const SCREENS = [
 		prefix: 'accounts_refused_',
 		named: [`${ADMIN}/core/accounts/books-refusal.ts`, 'LEDGER_REFUSALS'],
 	},
+	// `payrollRefusal` (features/payroll/payroll-format.ts) on every payroll page, and the worklist's answers.
+	{ file: 'payroll/payroll-advances.service.ts', by: ['undo'], prefix: 'undo_problem_' },
+	{ file: 'payroll/payroll.service.ts', by: ['undoBonus', 'undoPosting'], prefix: 'undo_problem_' },
+	{ file: 'payroll/statutory-payments.ts', by: ['undoPayment'], prefix: 'undo_problem_' },
+	{
+		file: 'payroll/',
+		prefix: 'payroll_problem_',
+		contracts: { files: ['payroll.ts', 'attendance-calendars.ts', 'leave-requests.ts'], start: /_/ },
+	},
 ];
 
 /**
@@ -156,6 +165,7 @@ export const ELSEWHERE = {
 	},
 	'ledger/money-landing.ts#save': { codes: ['money_landing_changed'] },
 	'ledger/tds.service.ts#markIn26as': { codes: ['tds_receivable_unknown'] },
+	'payroll/payroll-rules.service.ts#stillUsed': { from: [`${CORE}/payroll/rules-in-use.ts#rulesInUseCode`] },
 };
 
 /** Every `.ts` file of the folders read, tests left out. */
@@ -480,7 +490,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, GST and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, GST, payroll and TDS, each in words)`,
 		);
 		return;
 	}

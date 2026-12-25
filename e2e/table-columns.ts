@@ -68,6 +68,8 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 		/** A time with its am or pm; a document number, a reference or an SKU: capitals, joined parts and a digit. */
 		const WHOLE =
 			/\b\d{1,2}:\d{2}\s[AaPp][Mm]\b|(?<![\w/-])(?=[\w/-]*\d)(?=[\w/]*-)[A-Z][A-Z0-9]*(?:[/-][A-Za-z0-9]+)+(?![\w/-])/g;
+		/** A day with its month and year, in English and in Bengali: its time may go under it. */
+		const DAY = /(?<![\w/-])\d{1,2}\s\p{L}[\p{L}\p{M}.]{1,11}\s\d{4}(?!\d)/gu;
 		const ONE_LINE = /\bholds-(pick|picture|actions|count|date|money|number)\b/;
 		const PILL = '.badge, .btn, [class*="status-"]';
 		// The tables that scroll sideways on purpose; a tablet or a phone adds those that are not lists.
@@ -149,6 +151,10 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 				for (const piece of text.data.matchAll(WHOLE))
 					if (piece[0].length <= 32 && lines(rectsOf(text, piece.index, piece.index + piece[0].length)) > 1)
 						say(`breaks inside a number or a time ("${piece[0]}")`);
+				// A day stays whole in every column but one of sentences.
+				for (const day of /\bholds-text\b/.test(holds) ? [] : text.data.matchAll(DAY))
+					if (lines(rectsOf(text, day.index, day.index + day[0].length)) > 1)
+						say(`breaks inside a day ("${day[0]}")`);
 				// A word may break after a hyphen or a slash of its own, and nowhere else.
 				for (const word of text.data.matchAll(/[^\s\-–—/·()]+/g))
 					if (lines(rectsOf(text, word.index, word.index + word[0].length)) > 1)

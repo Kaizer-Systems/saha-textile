@@ -22,8 +22,14 @@ describe('WholeNumbersPipe', () => {
 
 	it('keeps a Bengali ending with its number, and a time with its am or pm', () => {
 		expect(pipe.transform('অর্ডার ST-2612-057416-এর বিবাদ')).toBe(`অর্ডার ${whole('ST-2612-057416-এর')} বিবাদ`);
-		expect(pipe.transform('26 Dec 2026, 9:57 pm')).toBe(`26 Dec 2026, ${whole('9:57 pm')}`);
-		expect(pipe.transform('26 Dec 2026, 2:36 AM')).toBe(`26 Dec 2026, ${whole('2:36 AM')}`);
+		expect(pipe.transform('26 Dec 2026, 9:57 pm')).toBe(`${whole('26 Dec 2026')}, ${whole('9:57 pm')}`);
+		expect(pipe.transform('26 Dec 2026, 2:36 AM')).toBe(`${whole('26 Dec 2026')}, ${whole('2:36 AM')}`);
+	});
+
+	it('keeps a day with its month and year, in English and in Bengali, so that only its time goes under it', () => {
+		expect(pipe.transform('26 ডিসেঃ 2026, 2:19 am')).toBe(`${whole('26 ডিসেঃ 2026')}, ${whole('2:19 am')}`);
+		expect(pipe.transform('Open until 2 Jan 2027.')).toBe(`Open until ${whole('2 Jan 2027')}.`);
+		expect(pipe.transform('Began 3 Sept, 9:57 pm')).toBe(`Began ${whole('3 Sept')}, ${whole('9:57 pm')}`);
 	});
 
 	it.each([
@@ -34,6 +40,8 @@ describe('WholeNumbersPipe', () => {
 		'my3-AB-12',
 		'A-LINE',
 		'AND/OR 26',
+		'5 sarees, 12 pieces',
+		'2 Handwoven Katan 20261',
 	])('leaves %s as it is', (words) => {
 		expect(pipe.transform(words)).toBe(words);
 	});

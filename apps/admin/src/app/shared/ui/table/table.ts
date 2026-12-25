@@ -121,12 +121,18 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	get tableConfig(): ITableConfig<T> {
 		return this.config;
 	}
-	/** With `cards`: the column that names a row's card (the first), and the columns drawn under it. */
+	/**
+	 * With `cards`: the column that names a row's card (the first), and the columns drawn under it. A numbered list has
+	 * no name line: its number and its name are among the columns, each with its label.
+	 */
 	get cardName(): string {
-		return String(this.config?.columns?.[0]?.dataField ?? '');
+		return this.numbered ? '' : String(this.config?.columns?.[0]?.dataField ?? '');
 	}
 	get cardColumns(): ITableColumn[] {
-		return (this.config?.columns ?? []).slice(1);
+		return (this.config?.columns ?? []).slice(this.numbered ? 0 : 1);
+	}
+	private get numbered(): boolean {
+		return this.config?.columns?.[0]?.type === 'no';
 	}
 	// TODO: Skipped for migration because:
 	//  Your application code writes to the input. This prevents migration.

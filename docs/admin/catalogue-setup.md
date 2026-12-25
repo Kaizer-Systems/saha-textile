@@ -87,7 +87,7 @@ A tag does four jobs:
 - it chooses what a coupon covers ([Coupons](./coupons.md#the-builder));
 - it is put on or taken off many products at once ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#tags-on-many-products)).
 
-**Products › Tags** (`/tag`, `tag.index`) lists **Name**, **Products**, **Used in** and **Created At**. The number of products opens the product list filtered to that tag. **Used in** names each sale, launch and coupon that chooses its items by the tag and is still to come or running; a dash means none.
+**Products › Tags** (`/tag`, `tag.index`) lists **Name**, **Products**, **Used in** and **Created At**. The number of products opens the product list filtered to that tag. **Used in** names each sale, launch and coupon that chooses its items by the tag and is still to come or running; a dash means none. Below desktop width (1200 pixels) each tag is a small card with the same facts, its tick box and its actions.
 
 - **Add** (`/tag/create`, `tag.create`) and **Edit** (`/tag/edit/:id`, `tag.edit`) hold a **Name** (up to 60 characters) and a **Description** (up to 500). Staff who hold `tag.create` can also add a tag from the Tags box of a product, a set or many products at once: when no tag on the list has the typed letters, Enter adds the name as a tag.
 - **Renaming** shows everywhere at once. Products, sales, launches and coupons keep the tag's id, never its name.

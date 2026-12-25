@@ -583,28 +583,62 @@
 		class="d-xl-none row g-2 text-start"
 		id="table_cards"
 	>
-		@for (columnData of tableConfig?.data; track columnData.id) {
+		@for (columnData of tableConfig?.data; track columnData.id; let i = $index) {
 		<div class="col-md-6 col-12">
 			<div
 				class="h-100 rounded border p-2"
 				[class.table-danger]="columnData.rowTone === 'danger'"
 			>
 				<div class="d-flex justify-content-between align-items-start gap-2">
+					@if (hasCheckbox) {
+					<div class="custom-control custom-checkbox">
+						<input
+							type="checkbox"
+							class="custom-control-input checkbox_animated"
+							id="table-card-item-{{ columnData.id }}"
+							[disabled]="columnData['system_reserve'] === '1'"
+							[value]="columnData?.id"
+							[checked]="columnData['system_reserve'] !== '1' && isPicked(columnData)"
+							(change)="onItemChecked($event)"
+						/>
+						<label
+							class="custom-control-label"
+							for="table-card-item-{{ columnData.id }}"
+						>
+							&nbsp;
+						</label>
+					</div>
+					} @if (cardName) {
 					<div
 						class="cursor-pointer"
 						[title]="'view' | transloco"
 						[innerHtml]="columnData[cardName]"
 						(click)="onRowClicked(columnData)"
 					></div>
-					@if (tableConfig?.rowActions?.length) {
+					} @if (tableConfig?.rowActions?.length) {
 					<ng-container *ngTemplateOutlet="rowActions; context: { $implicit: columnData, card: true }" />
 					}
 				</div>
-				<div class="row row-cols-3 small gx-2 gy-2 mt-0">
+				<div
+					class="row small gy-2 mt-0"
+					[class]="cardName ? 'row-cols-3 gx-2' : 'gx-3'"
+				>
 					@for (columnHead of cardColumns; track columnHead) {
-					<div class="col">
+					<div [class]="cardName ? 'col' : 'col-auto'">
 						<span class="text-muted d-block">{{ columnHead?.title | transloco }}</span>
+						@switch (columnHead?.type) { @case ('no') { {{ i + 1 + (tableData['page'] - 1) *
+						tableData['paginate'] }} } @case ('date') { {{ columnData[columnHead?.dataField.toString()] |
+						date: columnHead?.date_format }} } @default { @if (columnHead?.action) {
+						<a
+							class="theme-color"
+							href="javascript:void(0)"
+							(click)="onActionClicked(columnHead.action, columnData)"
+						>
+							{{ columnData[columnHead?.dataField.toString()] }}
+						</a>
+						} @else {
 						<div [innerHtml]="columnData[columnHead?.dataField.toString()]"></div>
+						} } }
 					</div>
 					}
 				</div>

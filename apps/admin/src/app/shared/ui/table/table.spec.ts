@@ -72,6 +72,18 @@ describe('Table start', () => {
 		expect(table.permissions).toEqual(['x.edit']);
 	});
 
+	it('names a card by its first column, or labels every column of a numbered list', () => {
+		const name = { title: 'name', dataField: 'name' };
+		const used = { title: 'used', dataField: 'used' };
+		const no = { title: 'No.', dataField: 'no', type: 'no' };
+		const plain = render([], config({ columns: [name, used] })).table;
+		expect([plain.cardName, plain.cardColumns]).toEqual(['name', [used]]);
+		const numbered = render([], config({ columns: [no, name, used] })).table;
+		expect([numbered.cardName, numbered.cardColumns]).toEqual(['', [no, name, used]]);
+		const bare = render().table;
+		expect([bare.cardName, bare.cardColumns]).toEqual(['', []]);
+	});
+
 	it('hides the actions from someone holding none of them', () => {
 		const { table } = render(['other']);
 		expect(table.tableConfig.rowActions).toEqual([]);

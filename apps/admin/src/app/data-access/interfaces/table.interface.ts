@@ -24,8 +24,8 @@ export interface ITableConfig<T extends IBaseRow = IBaseRow> {
 	/**
 	 * Below desktop width (1200) each row is drawn as a small card instead of a table that scrolls sideways: the first
 	 * column is the card's name, the row actions sit in its corner, and every other column is a label with its value.
-	 * For tables whose columns are all text or markup (no switch, image, price, date or rating column) and that have no
-	 * tick boxes.
+	 * A numbered list labels its name too, and a list with tick boxes has one on each card.
+	 * For tables without a switch, image, price or rating column.
 	 */
 	cards?: boolean;
 }

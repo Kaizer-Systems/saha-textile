@@ -116,6 +116,7 @@ export class ProductTags {
 		pickView: (row) => ({ title: row.title, detail: row.productsText }),
 		bulkDelete: false,
 		fit: true,
+		cards: true,
 		data: [],
 		total: 0,
 	});

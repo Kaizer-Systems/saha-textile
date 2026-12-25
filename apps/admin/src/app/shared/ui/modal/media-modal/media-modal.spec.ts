@@ -70,7 +70,7 @@ describe('Insert media', () => {
 			[ModalDismissReasons.BACKDROP_CLICK, 'Dismissed by clicking on a backdrop', false],
 			['Cross click', 'Dismissed with: Cross click', true],
 		] as const) {
-			const { fixture, c } = popup(Promise.reject(reason));
+			const { fixture, c } = popup(new Promise((_, reject) => setTimeout(() => reject(reason))));
 			fixture.componentRef.setInput('selectMedia', library);
 			await c.openModal();
 			c.active = 'other';

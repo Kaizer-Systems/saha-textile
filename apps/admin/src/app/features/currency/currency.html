@@ -203,31 +203,66 @@
 						>
 							<thead>
 								<tr>
-									<th>{{ 'fx_col_currency' | transloco }}</th>
-									<th>{{ 'fx_col_name' | transloco }}</th>
+									<th class="holds-label">{{ 'fx_col_currency' | transloco }}</th>
+									<th class="holds-name">{{ 'fx_col_name' | transloco }}</th>
 									<th
-										class="text-end"
+										class="holds-count text-end"
 										style="width: 120px"
 									>
 										{{ 'fx_col_rate' | transloco }}
 									</th>
-									<th style="width: 150px">{{ 'fx_col_set_by' | transloco }}</th>
-									<th style="width: 140px">{{ 'fx_col_when' | transloco }}</th>
-									<th style="width: 220px">
+									<th
+										class="holds-person"
+										style="width: 150px"
+									>
+										{{ 'fx_col_set_by' | transloco }}
+									</th>
+									<th
+										class="holds-moment"
+										style="width: 140px"
+									>
+										{{ 'fx_col_when' | transloco }}
+									</th>
+									<th
+										class="holds-text"
+										style="width: 220px"
+									>
 										{{ 'fx_col_example' | transloco: { markup: data.settings.paypalMarkupPercent }
 										}}
 									</th>
-									<th style="width: 100px">{{ 'status' | transloco }}</th>
-									<th style="width: 70px"></th>
+									<th
+										class="holds-pill"
+										style="width: 100px"
+									>
+										{{ 'status' | transloco }}
+									</th>
+									<th
+										class="holds-actions"
+										style="width: 70px"
+									></th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (row of data.currencies; track row.code) {
 								<tr [attr.data-currency]="row.code">
 									<td><b>{{ row.symbol }}</b></td>
-									<td>{{ currencyName(row.code) }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="currencyName(row.code)"
+										>
+											{{ currencyName(row.code) }}
+										</span>
+									</td>
 									<td class="text-end text-nowrap">{{ rate(row.inrPerUnit) }}</td>
-									<td>{{ setBy(row) }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="setBy(row)"
+										>
+											{{ setBy(row) }}
+										</span>
+									</td>
 									<td>{{ when(row.setAt) }}</td>
 									<td>{{ example(row, data.exampleINR) }}</td>
 									<td>

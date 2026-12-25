@@ -459,17 +459,17 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'co_partner' | transloco }}</th>
-									<th>PAN</th>
-									<th>{{ 'co_working' | transloco }}</th>
-									<th>{{ 'co_capital' | transloco }}</th>
-									<th>{{ 'co_share' | transloco }}</th>
-									<th>{{ 'co_interest' | transloco }}</th>
-									<th>{{ 'co_remuneration_col' | transloco }}</th>
+									<th class="holds-choice">{{ 'co_partner' | transloco }}</th>
+									<th class="holds-choice">PAN</th>
+									<th class="holds-pick">{{ 'co_working' | transloco }}</th>
+									<th class="holds-entry">{{ 'co_capital' | transloco }}</th>
+									<th class="holds-entry">{{ 'co_share' | transloco }}</th>
+									<th class="holds-entry">{{ 'co_interest' | transloco }}</th>
+									<th class="holds-choice">{{ 'co_remuneration_col' | transloco }}</th>
 									@if (f.kind === 'llp') {
-									<th>{{ 'co_designated' | transloco }}</th>
+									<th class="holds-pick">{{ 'co_designated' | transloco }}</th>
 									}
-									<th></th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>

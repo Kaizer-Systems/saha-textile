@@ -65,13 +65,13 @@
 						<h5>{{ 'location_open' | transloco }}</h5>
 					</div>
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table-fit table">
+						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'location_day' | transloco }}</th>
-									<th>{{ 'location_open_col' | transloco }}</th>
-									<th>{{ 'location_from' | transloco }}</th>
-									<th>{{ 'location_to' | transloco }}</th>
+									<th class="holds-label">{{ 'location_day' | transloco }}</th>
+									<th class="holds-pick">{{ 'location_open_col' | transloco }}</th>
+									<th class="holds-entry">{{ 'location_from' | transloco }}</th>
+									<th class="holds-entry">{{ 'location_to' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -138,15 +138,15 @@
 						}
 					</div>
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table-fit table">
+						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'location_shift' | transloco }}</th>
-									<th>{{ 'location_from' | transloco }}</th>
-									<th>{{ 'location_to' | transloco }}</th>
-									<th>{{ 'location_shift_full_day_short' | transloco }}</th>
-									<th>{{ 'location_shift_grace_short' | transloco }}</th>
-									<th></th>
+									<th class="holds-choice">{{ 'location_shift' | transloco }}</th>
+									<th class="holds-entry">{{ 'location_from' | transloco }}</th>
+									<th class="holds-entry">{{ 'location_to' | transloco }}</th>
+									<th class="holds-entry">{{ 'location_shift_full_day_short' | transloco }}</th>
+									<th class="holds-entry">{{ 'location_shift_grace_short' | transloco }}</th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>

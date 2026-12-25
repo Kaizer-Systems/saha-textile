@@ -86,15 +86,15 @@
 		<div class="col-12">
 			<label class="form-label-title mb-1">{{ 'sms_hours_by_day' | transloco }}</label>
 			<div class="table-responsive datatable-wrapper border-table">
-				<table class="all-package theme-table no-footer table-fit table">
+				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'location_day' | transloco }}</th>
-							<th>{{ 'sms_hours_sends' | transloco }}</th>
-							<th class="d-none d-sm-table-cell">{{ 'location_from' | transloco }}</th>
-							<th class="d-none d-sm-table-cell">{{ 'location_to' | transloco }}</th>
-							<th class="d-sm-none">{{ 'sms_hours_from_to' | transloco }}</th>
-							<th class="d-none d-sm-table-cell">{{ 'sms_hours_we_send' | transloco }}</th>
+							<th class="holds-label">{{ 'location_day' | transloco }}</th>
+							<th class="holds-pick">{{ 'sms_hours_sends' | transloco }}</th>
+							<th class="d-none d-sm-table-cell holds-entry">{{ 'location_from' | transloco }}</th>
+							<th class="d-none d-sm-table-cell holds-entry">{{ 'location_to' | transloco }}</th>
+							<th class="d-sm-none holds-entry">{{ 'sms_hours_from_to' | transloco }}</th>
+							<th class="d-none d-sm-table-cell holds-text">{{ 'sms_hours_we_send' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>

@@ -32,21 +32,31 @@
 			<span>{{ 'please_wait' | transloco }}...</span>
 		</div>
 		}
-		<table class="all-package theme-table no-footer table-fit table">
+		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'country' | transloco }}</th>
-					<th class="d-none d-sm-table-cell">{{ 'cno_iso_code' | transloco }}</th>
-					<th class="d-none d-sm-table-cell">{{ 'cno_calling_code' | transloco }}</th>
-					<th class="d-none d-md-table-cell">{{ 'note' | transloco }}</th>
-					<th *hasPermission="'setting.edit'">{{ 'actions' | transloco }}</th>
+					<th class="holds-name">{{ 'country' | transloco }}</th>
+					<th class="d-none d-sm-table-cell holds-number">{{ 'cno_iso_code' | transloco }}</th>
+					<th class="d-none d-sm-table-cell holds-number">{{ 'cno_calling_code' | transloco }}</th>
+					<th class="d-none d-md-table-cell holds-text">{{ 'note' | transloco }}</th>
+					<th
+						class="holds-actions"
+						*hasPermission="'setting.edit'"
+					>
+						{{ 'actions' | transloco }}
+					</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of rows(); track row.code) {
 				<tr [attr.data-country]="row.code">
 					<td>
-						<div class="fw-semibold">{{ name(row.code) }}</div>
+						<div
+							class="name-lines fw-semibold"
+							[title]="name(row.code)"
+						>
+							{{ name(row.code) }}
+						</div>
 						<div class="help-text d-sm-none mb-0">{{ row.code }} · +{{ row.callingCode }}</div>
 					</td>
 					<td class="d-none d-sm-table-cell">{{ row.code }}</td>

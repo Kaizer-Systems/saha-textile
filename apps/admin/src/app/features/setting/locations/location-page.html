@@ -115,12 +115,12 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'item' | transloco }}</th>
-									<th class="text-end">{{ 'on_hand' | transloco }}</th>
-									<th class="text-end">{{ 'held' | transloco }}</th>
-									<th class="text-end">{{ 'free_to_sell' | transloco }}</th>
+									<th class="holds-name">{{ 'item' | transloco }}</th>
+									<th class="holds-count text-end">{{ 'on_hand' | transloco }}</th>
+									<th class="holds-count text-end">{{ 'held' | transloco }}</th>
+									<th class="holds-count text-end">{{ 'free_to_sell' | transloco }}</th>
 									@if (seesCost()) {
-									<th class="text-end">{{ 'value' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'value' | transloco }}</th>
 									}
 								</tr>
 							</thead>
@@ -128,7 +128,12 @@
 								@for (item of stock.data()?.items ?? []; track item.variantId) {
 								<tr>
 									<td>
-										{{ item.title }}
+										<span
+											class="name-lines"
+											[title]="item.title"
+										>
+											{{ item.title }}
+										</span>
 										<small class="d-block text-muted">{{ item.sku }}</small>
 									</td>
 									<td class="text-end">{{ item.onHand }}</td>
@@ -165,11 +170,11 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'order_no' | transloco }}</th>
-									<th>{{ 'date' | transloco }}</th>
-									<th>{{ 'location_page_buyer' | transloco }}</th>
-									<th>{{ 'status' | transloco }}</th>
-									<th class="text-end">{{ 'total' | transloco }}</th>
+									<th class="holds-number">{{ 'order_no' | transloco }}</th>
+									<th class="holds-date">{{ 'date' | transloco }}</th>
+									<th class="holds-person">{{ 'location_page_buyer' | transloco }}</th>
+									<th class="holds-pill">{{ 'status' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'total' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -179,7 +184,14 @@
 										<a [routerLink]="['/order/details', o.id]">{{ o.orderNumber }}</a>
 									</td>
 									<td class="text-nowrap">{{ o.placedAt.slice(0, 10) }}</td>
-									<td>{{ o.buyerName ?? '—' }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="o.buyerName ?? '—'"
+										>
+											{{ o.buyerName ?? '—' }}
+										</span>
+									</td>
 									<td>{{ 'ord_status_' + o.status | transloco }}</td>
 									<td class="text-end text-nowrap">{{ money(o.totalINR * 100) }}</td>
 								</tr>
@@ -201,11 +213,11 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'location_page_transfer' | transloco }}</th>
-									<th>{{ 'location_page_from_to' | transloco }}</th>
-									<th>{{ 'status' | transloco }}</th>
-									<th class="text-end">{{ 'pieces' | transloco }}</th>
-									<th>{{ 'date' | transloco }}</th>
+									<th class="holds-label">{{ 'location_page_transfer' | transloco }}</th>
+									<th class="holds-text">{{ 'location_page_from_to' | transloco }}</th>
+									<th class="holds-pill">{{ 'status' | transloco }}</th>
+									<th class="holds-count text-end">{{ 'pieces' | transloco }}</th>
+									<th class="holds-date">{{ 'date' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -237,10 +249,10 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'date' | transloco }}</th>
-									<th>{{ 'location_page_box' | transloco }}</th>
-									<th>{{ 'status' | transloco }}</th>
-									<th class="text-end">{{ 'location_page_counted' | transloco }}</th>
+									<th class="holds-date">{{ 'date' | transloco }}</th>
+									<th class="holds-label">{{ 'location_page_box' | transloco }}</th>
+									<th class="holds-pill">{{ 'status' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'location_page_counted' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -271,15 +283,22 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'name' | transloco }}</th>
-									<th>{{ 'email' | transloco }}</th>
-									<th>{{ 'role' | transloco }}</th>
+									<th class="holds-name">{{ 'name' | transloco }}</th>
+									<th class="holds-text">{{ 'email' | transloco }}</th>
+									<th class="holds-label">{{ 'role' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (person of p.people; track person.userId) {
 								<tr>
-									<td>{{ person.name }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="person.name"
+										>
+											{{ person.name }}
+										</span>
+									</td>
 									<td>{{ person.email ?? '—' }}</td>
 									<td>{{ person.roles.join(', ') || '—' }}</td>
 								</tr>
@@ -330,14 +349,21 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'name' | transloco }}</th>
-									<th>{{ 'role' | transloco }}</th>
+									<th class="holds-name">{{ 'name' | transloco }}</th>
+									<th class="holds-label">{{ 'role' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (person of p.people; track person.userId) {
 								<tr>
-									<td>{{ person.name }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="person.name"
+										>
+											{{ person.name }}
+										</span>
+									</td>
 									<td>{{ person.roles.join(', ') || '—' }}</td>
 								</tr>
 								} @empty {

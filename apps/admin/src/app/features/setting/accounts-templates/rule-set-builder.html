@@ -61,21 +61,21 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ nameKey() | transloco }}</th>
+							<th class="holds-text">{{ nameKey() | transloco }}</th>
 							@if (list() === 'dueDates') {
-							<th>{{ 'rs_due_return' | transloco }}</th>
-							<th>{{ 'rs_due_when' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_due_return' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_due_when' | transloco }}</th>
 							} @else { @if (list() !== 'limits') {
-							<th>{{ codeKey() | transloco }}</th>
-							<th>{{ 'rs_rate' | transloco }}</th>
+							<th class="holds-text">{{ codeKey() | transloco }}</th>
+							<th class="holds-count">{{ 'rs_rate' | transloco }}</th>
 							} @if (list() === 'reverseCharge') {
-							<th>{{ 'rs_expense_role' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_expense_role' | transloco }}</th>
 							} @else {
-							<th>{{ 'rs_limit' | transloco }}</th>
+							<th class="holds-money">{{ 'rs_limit' | transloco }}</th>
 							} }
-							<th>{{ 'at_applies_to' | transloco }}</th>
-							<th>{{ 'rs_from' | transloco }}</th>
-							<th>{{ 'rs_source' | transloco }}</th>
+							<th class="holds-text">{{ 'at_applies_to' | transloco }}</th>
+							<th class="holds-label">{{ 'rs_from' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_source' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>

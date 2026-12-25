@@ -155,13 +155,13 @@
 						>
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'name' | transloco }}</th>
-									<th>{{ 'ur_staff_id' | transloco }}</th>
-									<th>{{ 'role' | transloco }}</th>
-									<th>{{ 'user_loc_works_at' | transloco }}</th>
-									<th>{{ 'ur_last_signed_in' | transloco }}</th>
-									<th>{{ 'status' | transloco }}</th>
-									<th>{{ 'actions' | transloco }}</th>
+									<th class="holds-name text-start">{{ 'name' | transloco }}</th>
+									<th class="holds-number">{{ 'ur_staff_id' | transloco }}</th>
+									<th class="holds-label">{{ 'role' | transloco }}</th>
+									<th class="holds-text">{{ 'user_loc_works_at' | transloco }}</th>
+									<th class="holds-label">{{ 'ur_last_signed_in' | transloco }}</th>
+									<th class="holds-pill">{{ 'status' | transloco }}</th>
+									<th class="holds-actions">{{ 'actions' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -169,7 +169,12 @@
 								<tr>
 									<td>
 										<div class="text-start">
-											<b class="d-block">{{ line.name }}</b>
+											<b
+												class="name-lines d-block"
+												[title]="line.name"
+											>
+												{{ line.name }}
+											</b>
 											<small class="text-muted">{{ line.email }}</small>
 										</div>
 									</td>

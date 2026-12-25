@@ -39,16 +39,16 @@
 			<span>{{ 'please_wait' | transloco }}...</span>
 		</div>
 		}
-		<table class="all-package theme-table no-footer table-fit table">
+		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'country' | transloco }}</th>
-					<th class="d-none d-lg-table-cell">{{ 'sms_hours_col_allows' | transloco }}</th>
-					<th class="d-none d-sm-table-cell">{{ 'sms_hours_col_send' | transloco }}</th>
-					<th class="d-none d-sm-table-cell">{{ 'sms_hours_col_days' | transloco }}</th>
-					<th class="d-none d-lg-table-cell">{{ 'sms_hours_col_in_force' | transloco }}</th>
-					<th class="d-none d-md-table-cell">{{ 'sms_hours_col_source' | transloco }}</th>
-					<th>{{ 'actions' | transloco }}</th>
+					<th class="holds-name">{{ 'country' | transloco }}</th>
+					<th class="d-none d-lg-table-cell holds-text">{{ 'sms_hours_col_allows' | transloco }}</th>
+					<th class="d-none d-sm-table-cell holds-text">{{ 'sms_hours_col_send' | transloco }}</th>
+					<th class="d-none d-sm-table-cell holds-text">{{ 'sms_hours_col_days' | transloco }}</th>
+					<th class="d-none d-lg-table-cell holds-text">{{ 'sms_hours_col_in_force' | transloco }}</th>
+					<th class="d-none d-md-table-cell holds-text">{{ 'sms_hours_col_source' | transloco }}</th>
+					<th class="holds-actions">{{ 'actions' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -56,7 +56,13 @@
 				<tr [attr.data-row]="shown.row.rule.key">
 					<td class="text-start">
 						<div class="fw-semibold">
-							{{ shown.name }} @if (shown.row.rule.uncertain) {
+							<span
+								class="name-lines"
+								[title]="shown.name"
+							>
+								{{ shown.name }}
+							</span>
+							@if (shown.row.rule.uncertain) {
 							<span class="badge bg-warning text-dark">{{ 'sms_hours_uncertain' | transloco }}</span>
 							}
 						</div>
@@ -215,9 +221,9 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'sms_hours_zones' | transloco }}</th>
-						<th class="d-none d-sm-table-cell">{{ 'sms_hours_offset' | transloco }}</th>
-						<th>{{ 'sms_hours_their_time' | transloco }}</th>
+						<th class="holds-label">{{ 'sms_hours_zones' | transloco }}</th>
+						<th class="d-none d-sm-table-cell holds-label">{{ 'sms_hours_offset' | transloco }}</th>
+						<th class="holds-label">{{ 'sms_hours_their_time' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -263,12 +269,12 @@
 	</div>
 	<div class="modal-body">
 		<div class="table-responsive datatable-wrapper border-table">
-			<table class="all-package theme-table no-footer table-fit table">
+			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'sms_hours_col_in_force' | transloco }}</th>
-						<th>{{ 'sms_hours_col_send' | transloco }}</th>
-						<th class="d-none d-sm-table-cell">{{ 'sms_hours_col_source' | transloco }}</th>
+						<th class="holds-text">{{ 'sms_hours_col_in_force' | transloco }}</th>
+						<th class="holds-text">{{ 'sms_hours_col_send' | transloco }}</th>
+						<th class="d-none d-sm-table-cell holds-text">{{ 'sms_hours_col_source' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>

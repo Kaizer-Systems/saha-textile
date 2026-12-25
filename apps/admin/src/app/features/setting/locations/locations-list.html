@@ -48,16 +48,16 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'location' | transloco }}</th>
-					<th>{{ 'location_kinds' | transloco }}</th>
-					<th>{{ 'address' | transloco }}</th>
-					<th>GSTIN</th>
+					<th class="holds-name">{{ 'location' | transloco }}</th>
+					<th class="holds-text">{{ 'location_kinds' | transloco }}</th>
+					<th class="holds-text">{{ 'address' | transloco }}</th>
+					<th class="holds-number">GSTIN</th>
 					@if (seesCost()) {
-					<th class="text-end">{{ 'locations_stock_value' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'locations_stock_value' | transloco }}</th>
 					}
-					<th>{{ 'users' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th></th>
+					<th class="holds-text">{{ 'users' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -65,7 +65,13 @@
 				<tr [class.opacity-50]="!l.active">
 					<td>
 						<!-- K3: the name opens the location's own page. -->
-						<a [routerLink]="['/setting/locations', l.id, 'page']">{{ l.name }}</a>
+						<a
+							class="name-lines"
+							[routerLink]="['/setting/locations', l.id, 'page']"
+							[title]="l.name"
+						>
+							{{ l.name }}
+						</a>
 						<small class="d-block text-muted">
 							{{ l.shortCode }} @if (l.isDefault) { · {{ 'locations_default_online' | transloco }} }
 						</small>

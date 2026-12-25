@@ -56,13 +56,13 @@
 						>
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'pm_col_method' | transloco }}</th>
-									<th>{{ 'pm_col_kind' | transloco }}</th>
-									<th>{{ 'pm_col_location' | transloco }}</th>
-									<th>{{ 'pm_col_pays_into' | transloco }}</th>
-									<th>{{ 'pm_col_waits_in' | transloco }}</th>
-									<th>{{ 'pm_col_on' | transloco }}</th>
-									<th></th>
+									<th class="holds-name text-start">{{ 'pm_col_method' | transloco }}</th>
+									<th class="holds-label">{{ 'pm_col_kind' | transloco }}</th>
+									<th class="holds-name">{{ 'pm_col_location' | transloco }}</th>
+									<th class="holds-text">{{ 'pm_col_pays_into' | transloco }}</th>
+									<th class="holds-text">{{ 'pm_col_waits_in' | transloco }}</th>
+									<th class="holds-date">{{ 'pm_col_on' | transloco }}</th>
+									<th class="holds-text"></th>
 								</tr>
 							</thead>
 							<tbody>
@@ -84,7 +84,13 @@
 											></i>
 											@if (!row.depth) {
 											<i [class]="icons[row.kind] + ' me-1'"></i>
-											} {{ row.name.en }}
+											}
+											<span
+												class="name-lines"
+												[title]="row.name.en"
+											>
+												{{ row.name.en }}
+											</span>
 										</a>
 										} @else {
 										<span [class.fw-semibold]="!row.depth">
@@ -176,7 +182,14 @@
 								</tr>
 								@if (!closed().has(row.id)) { @for (bank of bankRows(row); track bank.id) {
 								<tr>
-									<td [class]="'text-start ' + indent(1)">{{ bank.shortName }}</td>
+									<td [class]="'text-start ' + indent(1)">
+										<span
+											class="name-lines"
+											[title]="bank.shortName"
+										>
+											{{ bank.shortName }}
+										</span>
+									</td>
 									<td></td>
 									<td>{{ 'pm_everywhere' | transloco }}</td>
 									<td class="text-muted">{{ 'pm_itself' | transloco }}</td>
@@ -641,9 +654,9 @@
 						>
 							<thead>
 								<tr>
-									<th>{{ 'pay_charge_way' | transloco }}</th>
-									<th>{{ 'pay_charge_percent' | transloco }}</th>
-									<th>{{ 'pay_charge_gst' | transloco }}</th>
+									<th class="holds-label">{{ 'pay_charge_way' | transloco }}</th>
+									<th class="holds-entry">{{ 'pay_charge_percent' | transloco }}</th>
+									<th class="holds-label">{{ 'pay_charge_gst' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>

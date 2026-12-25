@@ -42,6 +42,9 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 
+/** The search box asks once typing pauses. */
+const typingPause = () => new Promise((resolve) => setTimeout(resolve, 350));
+
 function mount<T>(
 	component: Type<T>,
 	gateway: Record<string, unknown>,
@@ -236,6 +239,7 @@ describe('stock by location (N1) and a request (N2)', () => {
 		expect(text).toContain('42.5 m');
 		page.setChip('low');
 		page.find('kan');
+		await typingPause();
 		await settle(fixture);
 		expect(gateway.stock).toHaveBeenLastCalledWith({ chip: 'low', page: 1, pageSize: 25, search: 'kan' });
 		(fixture.nativeElement.querySelector('#tr_request_any') as HTMLButtonElement).click();

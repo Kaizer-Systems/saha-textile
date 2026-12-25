@@ -415,6 +415,11 @@ describe('One item, held stock and approvals (i02, i06, i07)', () => {
 		expect(router.navigate).toHaveBeenCalledWith(['/purchase-returns', 'create'], {
 			queryParams: { hold: 'hold_1', sku: 'ST-1', reason: 'quality_after_accepting' },
 		});
+		// From where the pieces are held, when that is known.
+		c.returnToSupplier({ ...(hold as object), locationId: 'loc_mad' } as never);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/purchase-returns', 'create'], {
+			queryParams: { hold: 'hold_1', sku: 'ST-1', reason: 'quality_after_accepting', location: 'loc_mad' },
+		});
 	});
 
 	it('approves, reviews and rejects adjustment requests', async () => {
@@ -619,7 +624,10 @@ describe('Adjust stock (i04, i04b)', () => {
 	async function popup(
 		permissions?: string[],
 		row = stockRow(),
-		preset?: { action?: 'release' | 'remove' | 'hold' | 'add'; holdId?: string },
+		// Where the change happens; a hold names its own location instead.
+		preset: { action?: 'release' | 'remove' | 'hold' | 'add'; holdId?: string; locationId?: string } = {
+			locationId: 'loc_mad',
+		},
 	) {
 		const made = make(AdjustPopup, { permissions });
 		await made.c.start(row, preset);
@@ -662,7 +670,7 @@ describe('Adjust stock (i04, i04b)', () => {
 		c.changed();
 		await vi.advanceTimersByTimeAsync(350);
 		expect(gateway.preview).toHaveBeenCalledWith(
-			expect.objectContaining({ quantity: 2, note: 'torn', reasonCode: 'damage' }),
+			expect.objectContaining({ quantity: 2, note: 'torn', reasonCode: 'damage', locationId: 'loc_mad' }),
 		);
 		expect(c.preview()).toEqual({ refusal: null });
 		gateway.preview.mockReturnValueOnce(throwError(() => new Error('down')));
@@ -678,6 +686,35 @@ describe('Adjust stock (i04, i04b)', () => {
 		expect(c.body()).toMatchObject({ reasonCode: null, holdReason: 'waiting_for_supplier', holdId: null });
 		const blank = make(AdjustPopup);
 		expect(blank.c.units()).toBeNull();
+	});
+
+	it('asks where, among the places the reader works at, and takes that place’s own figures', async () => {
+		const place = (id: string, inReach: boolean) => ({ id, name: id, shortCode: id, inReach, isDefault: false });
+		gateway.places.mockReturnValueOnce(of([place('loc_mad', true), place('loc_hp', false)]) as never);
+		gateway.list.mockReturnValueOnce(of({ items: [stockRow({ onHand: 2, freeToSell: 2 })], total: 1 }));
+		const one = await popup(undefined, stockRow(), {});
+		expect(one.c.choices().map((choice) => choice.id)).toEqual(['loc_mad']);
+		// The only place there is, is filled in.
+		expect([one.c.where(), one.c.row()?.onHand, one.c.noPlace()]).toEqual(['loc_mad', 2, false]);
+		expect(gateway.list).toHaveBeenLastCalledWith({ locationId: 'loc_mad', q: 'ST-1', page: 1, pageSize: 100 });
+
+		gateway.places.mockReturnValueOnce(of([place('loc_mad', true), place('loc_hp', true)]) as never);
+		const { c } = await popup(undefined, stockRow(), {});
+		c.quantity.set('1');
+		c.note.set('Torn at the edge');
+		expect([c.where(), c.problem(), c.row()?.onHand]).toEqual([null, 'adjust_pick_location', 5]);
+		await c.save();
+		expect(gateway.adjust).not.toHaveBeenCalled();
+		// Nothing of the item at the place picked reads as nought.
+		gateway.list.mockReturnValueOnce(of({ items: [], total: 0 }));
+		await c.setWhere('loc_hp');
+		expect([c.problem(), c.row()?.onHand, c.row()?.freeToSell]).toEqual([null, 0, 0]);
+		await c.setWhere(null);
+		expect([c.problem(), c.row()?.onHand]).toEqual(['adjust_pick_location', 5]);
+
+		gateway.places.mockReturnValueOnce(throwError(() => new Error('down')));
+		const nowhere = await popup(undefined, stockRow(), {});
+		expect([nowhere.c.noPlace(), nowhere.c.choices()]).toEqual([true, []]);
 	});
 
 	it('adds up to six photos, and saves or shows why not', async () => {

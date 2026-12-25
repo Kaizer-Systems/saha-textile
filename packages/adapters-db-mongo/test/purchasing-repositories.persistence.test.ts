@@ -229,6 +229,11 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 		await entries.save(entry('pe_posted', 'posted'), null);
 		await entries.save(entry('pe_draft', 'draft', { billNumber: 'B-draft', totals: { totalINR: 5 } }), null);
 		expect((await entries.findById(id('pe_posted')))?.status).toBe('posted');
+		// Searched by an item's SKU, in any letter case: the rows and the counts above the list.
+		const bySku = await entries.list(listFilter({ q: `itpx-${RUN}-v` }));
+		expect(bySku.items.map((row) => row.id).sort()).toEqual([id('pe_draft'), id('pe_posted')]);
+		expect([bySku.total, bySku.counts['all'], bySku.counts['draft']]).toEqual([2, 2, 1]);
+		expect((await entries.list(listFilter({ q: `ITPX-${RUN}-W` }))).total).toBe(0);
 		expect((await entries.findByBill(id('sup'), 'BPEPOSTED', id('pe_posted'), '2026-11-10')).sameYear).toBeNull();
 		expect((await entries.findByBill(id('sup'), 'BPEPOSTED', null, '2026-11-10')).sameYear?.id).toBe(
 			id('pe_posted'),

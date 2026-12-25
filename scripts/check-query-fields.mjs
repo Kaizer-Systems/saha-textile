@@ -22,7 +22,8 @@
  * as they are at run time.
  *
  * What is never dropped, and so never listed:
- *   - a query on a model whose schema sets `strictQuery: false` itself;
+ *   - a path of a schema that sets `strictQuery: false` itself. A list or part with a schema of its own must say it too:
+ *     Mongoose casts `lines.sku` with the lines' schema, whatever the model's says;
  *   - a query that says so where it is written: `.setOptions({ strictQuery: false })` or `{ strictQuery: false }` in its
  *     options (a deliberate free-form path);
  *   - an aggregation's `$match` (Mongoose sends a pipeline as written) and a `bulkWrite` filter (cast with the schema's
@@ -266,8 +267,15 @@ export function registryFindings(models, root = ROOT) {
 	return findings;
 }
 
-/** Whether a filter on this model is cast with the connection's `strictQuery` (the schema did not set its own to false). */
-export const strictQueryApplies = (model) => model.schema._userProvidedOptions?.strictQuery !== false;
+/**
+ * Whether any part of a filter on this model is cast with the connection's `strictQuery`. Mongoose casts a path that goes
+ * into a sub-schema (`lines.sku`, an `$elemMatch` on `lines`) with that schema's own setting, never the model's, so a
+ * model that says `strictQuery: false` still drops an undeclared field of a line whose schema does not say it too.
+ */
+export const strictQueryApplies = (model) => followsConnection(model.schema);
+const followsConnection = (schema) =>
+	schema._userProvidedOptions?.strictQuery !== false ||
+	schema.childSchemas.some((child) => followsConnection(child.schema));
 
 /** Whether an update or a new document on this model loses fields its schema does not declare. */
 const strictWrites = (model) => model.schema.options.strict !== false;

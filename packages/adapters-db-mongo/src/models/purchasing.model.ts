@@ -120,11 +120,14 @@ export const PurchaseOrderModel: Model<AggregateDoc> =
 const PurchaseInvoiceLineSchema = new Schema(
 	{
 		variantId: { type: String },
+		/** What the list of bills is searched by, beside the bill's own numbers and the supplier's name. */
+		sku: { type: String },
 		freeOnBill: { type: Boolean },
 		/** The price before GST for one piece or metre: what the next purchase reads as the last price. */
 		unitPriceExGstINR: { type: Number },
 	},
-	{ ...loose, _id: false },
+	// The bill's own `strictQuery: false` does not reach its lines: Mongoose casts `lines.…` with this schema's setting.
+	{ ...loose, strictQuery: false, _id: false },
 );
 
 /**

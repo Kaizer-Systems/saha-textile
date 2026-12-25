@@ -85,7 +85,7 @@ per" index list, the race helper and the two-copy CI job.
 
 ## Query filters
 
-The Mongo connection drops, without an error, a filter on a path the model's schema does not declare, and the query then matches every document. `pnpm check:query-fields` (part of `pnpm lint` and CI) reads every query on a model in `packages/adapters-db-mongo` and fails when a filter names an undeclared path, or cannot be read. When it fails, declare the field on the schema with its stored type, or correct the filter; a path that is free-form on purpose says so on the query with `.setOptions({ strictQuery: false })`. [Engineering standards](../governance/engineering-standards.md#a-query-filters-only-on-fields-its-model-declares) gives the rule in full.
+The Mongo connection drops, without an error, a filter on a path the model's schema does not declare, and the query then matches every document. `pnpm check:query-fields` (part of `pnpm lint` and CI) reads every query on a model in `packages/adapters-db-mongo` and fails when a filter names an undeclared path, or cannot be read. When it fails, declare the field on the schema with its stored type, or correct the filter; a path that is free-form on purpose says so on the query with `.setOptions({ strictQuery: false })`. A field of a list with its own schema (`lines.sku`) follows that schema's setting, not the model's. [Engineering standards](../governance/engineering-standards.md#a-query-filters-only-on-fields-its-model-declares) gives the rule in full.
 
 | Command                                        | What it does                                                                |
 | ---------------------------------------------- | --------------------------------------------------------------------------- |

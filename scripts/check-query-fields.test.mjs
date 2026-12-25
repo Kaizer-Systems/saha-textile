@@ -65,6 +65,18 @@ const Free = make(
 	'QfFree',
 	new Schema({ _id: { type: String } }, { collection: 'qfFree', strict: false, strictQuery: false }),
 );
+/** The same, but its lines have a schema of their own that does not say it: a field of a line can still be dropped. */
+const FreeLines = make(
+	'QfFreeLines',
+	new Schema(
+		{
+			_id: { type: String },
+			lines: [new Schema({ variantId: { type: String } }, { _id: false, strict: false })],
+			rows: [new Schema({ code: { type: String } }, { _id: false, strict: false, strictQuery: false })],
+		},
+		{ collection: 'qfFreeLines', strict: false, strictQuery: false },
+	),
+);
 const Shape = make(
 	'QfShape',
 	new Schema({ _id: String, label: String }, { collection: 'qfShapes', discriminatorKey: 'kind' }),
@@ -77,12 +89,20 @@ const MODELS_SOURCE = `
 import { type Model, Schema, model } from 'mongoose';
 export interface ThingDoc { _id: string; name?: string; count?: number; ghostInType?: string }
 export interface LooseDoc { _id: string; title?: string }
+export interface LinesDoc { _id: string; lines?: unknown[] }
 export const ThingModel: Model<ThingDoc> = model<ThingDoc>('QfThing', new Schema<ThingDoc>({}));
 export const LooseModel: Model<LooseDoc> = model<LooseDoc>('QfLoose', new Schema<LooseDoc>({}));
 export const FreeModel: Model<LooseDoc> = model<LooseDoc>('QfFree', new Schema<LooseDoc>({}));
+export const FreeLinesModel: Model<LinesDoc> = model<LinesDoc>('QfFreeLines', new Schema<LinesDoc>({}));
 export const ShapeModel: Model<LooseDoc> = model<LooseDoc>('QfShape', new Schema<LooseDoc>({}));
 `;
-const BINDINGS = { ThingModel: Thing, LooseModel: Loose, FreeModel: Free, ShapeModel: Shape };
+const BINDINGS = {
+	ThingModel: Thing,
+	LooseModel: Loose,
+	FreeModel: Free,
+	FreeLinesModel: FreeLines,
+	ShapeModel: Shape,
+};
 const models = {
 	mongoose,
 	lists: [],
@@ -91,7 +111,7 @@ const models = {
 
 /** The guard's reading of `body` (a module that imports the fixture models). */
 function read(body) {
-	const source = `import type { Model } from 'mongoose';\nimport { FreeModel, LooseModel, ShapeModel, ThingModel, type ThingDoc } from './models';\nvoid [FreeModel, LooseModel, ShapeModel, ThingModel];\ntype Use = ThingDoc | Model<ThingDoc>;\nexport type { Use };\n${body}`;
+	const source = `import type { Model } from 'mongoose';\nimport { FreeLinesModel, FreeModel, LooseModel, ShapeModel, ThingModel, type ThingDoc } from './models';\nvoid [FreeLinesModel, FreeModel, LooseModel, ShapeModel, ThingModel];\ntype Use = ThingDoc | Model<ThingDoc>;\nexport type { Use };\n${body}`;
 	const overlay = new Map([
 		[MODELS_FILE, MODELS_SOURCE],
 		[QUERIES_FILE, source],
@@ -171,6 +191,26 @@ describe('what Mongoose does with a filter key while strictQuery is on', () => {
 		const said = Loose.find({ anything: 1 }).setOptions({ strictQuery: false });
 		said.cast();
 		assert.deepEqual(said.getFilter(), { anything: 1 });
+	});
+
+	test("a path into a list with a schema of its own follows that schema's setting, not the model's", () => {
+		assert.equal(strictQueryApplies(FreeLines), true);
+		mongoose.set('strictQuery', true);
+		const search = FreeLines.find({ $or: [{ number: 'x' }, { 'lines.sku': 'x' }], 'rows.any': 1 });
+		search.cast();
+		assert.deepEqual(search.getFilter(), { $or: [{ number: 'x' }], 'rows.any': 1 });
+		for (const [key, within, dropped] of [
+			['anything', null, false],
+			['lines.variantId', null, false],
+			['lines.sku', null, true],
+			['sku', 'lines', true],
+			['rows.any', null, false],
+			['any', 'rows', false],
+		])
+			assert.equal(isDropped(mongoose, FreeLines, key, within), dropped, `${within ?? ''} ${key}`);
+		const said = FreeLines.find({ 'lines.sku': 'x' }).setOptions({ strictQuery: false });
+		said.cast();
+		assert.deepEqual(said.getFilter(), { 'lines.sku': 'x' });
 	});
 
 	test('isDropped leaves the connection setting as it found it', () => {
@@ -399,6 +439,18 @@ describe('queries the guard reads', () => {
 		assert.deepEqual(brief(`export const a = () => LooseModel.find({ placedWith: 'x' }, null, { lean: true });`), [
 			'dropped QfLoose.find placedWith',
 		]);
+	});
+
+	test('a field of a line is listed when the lines’ own schema does not declare it, whatever the model says', () => {
+		assert.deepEqual(
+			brief(`
+				export const a = (q: RegExp) => FreeLinesModel.find({ $or: [{ anything: q }, { 'lines.sku': q }] });
+				export const b = () => FreeLinesModel.countDocuments({ lines: { $elemMatch: { sku: 'S1', variantId: 'v' } } });
+				export const c = () => FreeLinesModel.find({ 'lines.variantId': 'v', 'rows.any': 1, anything: 1 });
+				export const d = () => FreeLinesModel.find({ 'lines.sku': 'S1' }).setOptions({ strictQuery: false });
+			`),
+			['dropped QfFreeLines.find lines.sku', 'dropped QfFreeLines.countDocuments lines.$elemMatch.sku'],
+		);
 	});
 
 	test('a model taken as a parameter is judged caller by caller, with the field each caller passes', () => {

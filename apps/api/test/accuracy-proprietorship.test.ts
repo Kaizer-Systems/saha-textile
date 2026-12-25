@@ -367,6 +367,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				paidOn: '2026-05-10',
 				mode: 'bank_transfer',
 				reference: 'NEFT 1',
+				// Two banks: the payment says which one it left.
+				paidFromLedgerId: books.ledgerId('HDFC current account'),
 			}),
 			OWNER_ID,
 		);

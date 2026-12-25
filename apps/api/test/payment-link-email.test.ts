@@ -134,7 +134,7 @@ const NONE = {
 describe('a full payment reads as before', () => {
 	it('in rupees: subtotal, shipping, and the total to pay', () => {
 		const rows = paymentLinkRows(made(), inRupees(23_050), []);
-		expect(rows).toEqual({ ...NONE, subtotal: '₹22,950', shipping: '₹100', to_pay: '₹23,050' });
+		expect(rows).toEqual({ ...NONE, subtotal: '₹22,950', shipping: '₹100' });
 		expect(rowsOf(rows, '₹23,050')).toEqual([
 			'Subtotal ₹22,950',
 			'Shipping ₹100',
@@ -145,7 +145,7 @@ describe('a full payment reads as before', () => {
 
 	it('in pounds, for an order bought in pounds', () => {
 		const rows = paymentLinkRows(made({ currency: 'GBP', shippingINR: 2_400 }), inPounds(25_350), []);
-		expect(rows).toEqual({ ...NONE, subtotal: '£220.89', shipping: '£23.10', to_pay: '£243.99' });
+		expect(rows).toEqual({ ...NONE, subtotal: '£220.89', shipping: '£23.10' });
 		expect(rowsOf(rows, '£243.99')).toEqual([
 			'Subtotal £220.89',
 			'Shipping £23.10',
@@ -154,12 +154,11 @@ describe('a full payment reads as before', () => {
 		]);
 	});
 
-	it('an order in rupees with a link in pounds, which waits for the owner’s answer (brief j2)', () => {
-		// Part paid, with a coupon and a split's extra delivery: still none of the new rows, and no "You pay £…".
+	it('an order in rupees with a link in pounds, made before links kept the order’s own currency', () => {
+		// Part paid, with a coupon and a split's extra delivery: still none of the new rows.
 		const order = moved(made({ shippingINR: 2_400, couponINR: 500, paidINR: 5_000 }), { dueINR: 20_000 });
 		const rows = paymentLinkRows(order, inPounds(20_000), [parcel(150)]);
-		expect(rows).toEqual({ ...NONE, subtotal: '₹22,950', shipping: '₹2,400', to_pay: '' });
-		expect(rows).not.toHaveProperty('other_currency');
+		expect(rows).toEqual({ ...NONE, subtotal: '₹22,950', shipping: '₹2,400' });
 		expect(rowsOf(rows, '£192.50')).toEqual([
 			'Subtotal ₹22,950',
 			'Shipping ₹2,400',
@@ -353,7 +352,7 @@ describe('an order that changed after it was placed', () => {
 	});
 
 	it('reads as before for a link that asks for more than is due now, or an order that keeps no balance', () => {
-		const before = { ...NONE, subtotal: '₹22,950', shipping: '₹100', to_pay: '' };
+		const before = { ...NONE, subtotal: '₹22,950', shipping: '₹100' };
 		// ₹5,000 was recorded after the link for all of it was made.
 		expect(paymentLinkRows(made({ paidINR: 5_000 }), inRupees(23_050), [])).toEqual(before);
 		const { balance: _balance, shipping: _shipping, ...older } = made();

@@ -456,9 +456,9 @@ describe('the payment link email (templates brief j3, version 1.1, approved 24 D
 	const read = (data, source = html) => wordsOf(renderSample(source, data));
 
 	it.each([
-		['rupees', { ...RUPEES, ...NONE, to_pay: '₹23,050' }],
-		['pounds', { ...POUNDS, ...NONE, to_pay: '£243.99' }],
-		['pounds, for an order in rupees', { ...RUPEES, ...NONE, to_pay: '', total: '£221.86' }],
+		['rupees', { ...RUPEES, ...NONE }],
+		['pounds', { ...POUNDS, ...NONE }],
+		['pounds, for an order in rupees (a link made before 25 Dec 2026)', { ...RUPEES, ...NONE, total: '£221.86' }],
 	])('renders a full payment in %s exactly as version 1.0 does', (_, data) => {
 		expect(renderSample(html, data)).toBe(renderSample(html10, data));
 		expect(read(data)).toContain(`Shipping ${data.shipping} Total to pay ${data.total} Pay ${data.total}`);
@@ -466,13 +466,13 @@ describe('the payment link email (templates brief j3, version 1.1, approved 24 D
 
 	it('leaves version 1.0 as it was while 1.1 waits: none of the new values reaches it', () => {
 		const { order_total: _total, paid: _paid, left_later: _left, ...before } = PART;
-		const sent = { ...PART, discount: '−₹500', extra_delivery: '₹150', to_pay: '₹10,000', is_part: true };
+		const sent = { ...PART, discount: '−₹500', extra_delivery: '₹150', is_part: true };
 		expect(renderSample(html10, sent)).toBe(renderSample(html10, before));
 		expect(read(sent, html10)).toContain('Subtotal ₹22,950 Shipping ₹100 Total to pay ₹10,000 Pay ₹10,000');
 	});
 
 	it('shows a part payment’s rows, the last one the same as the button', () => {
-		expect(read({ ...PART, to_pay: '₹10,000', is_part: true })).toContain(
+		expect(read({ ...PART, is_part: true })).toContain(
 			'Subtotal ₹22,950 Shipping ₹100 Order total ₹23,050 Already paid −₹5,000 Left to pay later ₹8,050 To pay now ₹10,000 Pay ₹10,000 The link works until',
 		);
 	});
@@ -485,16 +485,8 @@ describe('the payment link email (templates brief j3, version 1.1, approved 24 D
 		);
 	});
 
-	it('holds the last line of a rupee order’s pound link, for the owner to decide (brief j2)', () => {
-		const pounds = { ...RUPEES, ...NONE, shipping: '₹2,400', to_pay: '₹25,350', total: '£243.99' };
-		expect(read({ ...pounds, other_currency: true })).toContain(
-			'Subtotal ₹22,950 Shipping ₹2,400 Total to pay ₹25,350 You pay £243.99 Pay £243.99',
-		);
-		expect(read(pounds)).not.toContain('You pay');
-	});
-
 	it('draws one strong row, the last, in every case', () => {
-		for (const data of [RUPEES, { ...PART, is_part: true }, { ...POUNDS, other_currency: true, to_pay: '₹1' }]) {
+		for (const data of [RUPEES, { ...PART, is_part: true }, POUNDS]) {
 			const drawn = renderSample(html, data);
 			const table = drawn.slice(drawn.indexOf('>Subtotal<'));
 			const rowsDrawn = table.slice(0, table.indexOf('</table>')).split('</tr>').slice(0, -1);
@@ -522,10 +514,8 @@ describe('the payment link email (templates brief j3, version 1.1, approved 24 D
 				'order_total',
 				'paid',
 				'left_later',
-				'to_pay',
 				'total',
 				'is_part',
-				'other_currency',
 				'pays_by',
 				'pay_url',
 				'valid_until',

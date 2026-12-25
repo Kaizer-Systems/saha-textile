@@ -82,8 +82,8 @@ export const rows = (list) =>
 export const items = (list = 'items') =>
 	`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 8px;border-top:1px solid ${C.line}">{{#each ${list}}}<tr><td width="74" valign="top" style="padding:14px 14px 14px 0;border-bottom:1px solid ${C.line}"><img src="{{image}}" width="60" height="80" alt="" style="display:block;width:60px;height:80px;border-radius:6px;object-fit:cover;background:${C.panel}"></td><td valign="top" style="padding:14px 0;border-bottom:1px solid ${C.line};font-family:${FONT}"><div style="font-size:15px;line-height:21px;font-weight:600;color:${C.head}">{{name}}</div>{{#if options}}<div style="font-size:13px;line-height:19px;color:${C.muted}">{{options}}</div>{{/if}}<div style="font-size:13px;line-height:19px;color:${C.muted}">{{quantity}} × {{price}}</div>{{#if note}}<div style="font-size:13px;line-height:19px;color:${C.warn}">{{note}}</div>{{/if}}</td><td valign="top" align="right" style="padding:14px 0 14px 12px;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:15px;line-height:21px;font-weight:600;color:${C.head};white-space:nowrap">{{total}}</td></tr>{{/each}}</table>`;
 
-/** The rows of a totals() table on their own, to stand inside an `{{#if}}` of that table. */
-export const totalRows = (list) =>
+/** The rows of a totals() table. */
+const totalRows = (list) =>
 	list
 		.map(([k, v, strong, note]) => {
 			const cell = `font-family:${FONT};font-size:${strong ? 17 : 14}px;line-height:22px;font-weight:${strong ? 700 : 400};${strong ? `padding:12px 0 4px;border-top:1px solid ${C.line}` : 'padding:4px 0'}`;
@@ -93,10 +93,10 @@ export const totalRows = (list) =>
 
 /**
  * Order totals. Every figure arrives formatted by our server, in the order's currency. The strong row gets a rule above
- * it. `more` is what follows the list in the same table: totalRows() inside a condition of its own.
+ * it.
  */
-export const totals = (list, more = '') =>
-	`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px">${totalRows(list)}${more}</table>`;
+export const totals = (list) =>
+	`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px">${totalRows(list)}</table>`;
 
 /**
  * The `[[store_list]]` mark's value (owner, 22 Dec 2026: the full addresses cluttered the footer): one line naming the

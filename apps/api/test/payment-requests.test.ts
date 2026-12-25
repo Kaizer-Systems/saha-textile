@@ -366,7 +366,6 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 			order_total: '₹30,150',
 			paid: '−₹10,000',
 			left_later: '₹5,150',
-			to_pay: '₹15,000',
 			is_part: true,
 		});
 	});

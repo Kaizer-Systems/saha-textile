@@ -13,7 +13,6 @@ export interface PaymentLinkRows {
 	order_total: string;
 	paid: string;
 	left_later: string;
-	to_pay: string;
 	is_part: boolean;
 }
 
@@ -46,15 +45,12 @@ export function paymentLinkRows(
 		order_total: '',
 		paid: '',
 		left_later: '',
-		to_pay: '',
 		is_part: false,
 	};
 	const { balance } = order;
 	const leftINR = roundMoney((balance?.dueINR ?? 0) - request.amountINR);
 	// Read as before version 1.1, by none of the new rows:
-	// - an order in rupees with a link in pounds or dollars. Brief j2 (the last line "You pay £…") waits for the owner's
-	//   answer, so `other_currency` is never sent. On a yes: send it as true, and fill these rows for such a link too,
-	//   with `to_pay` what the link asks in the order's currency;
+	// - a link in another currency than its order's, which only a link made before 25 Dec 2026 can be;
 	// - a link for more than is due now (money recorded after it was made), which no rows can add up to.
 	if (!balance || request.currency !== order.currency || leftINR < 0) return plain;
 
@@ -79,7 +75,6 @@ export function paymentLinkRows(
 		order_total: isPart || total !== request.amount ? written(total) : '',
 		paid: row(money(paidINR), '−'),
 		left_later: row(money(leftINR)),
-		to_pay: written(request.amount),
 		is_part: isPart,
 	};
 }

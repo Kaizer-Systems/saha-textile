@@ -4,7 +4,7 @@ wide: true
 description: Store Front › Page Builder arranges the shop's pages from layouts stored as data — page types, sections, pieces, append-only revisions and a schedule — drawn by the shop's server with section kinds shipped ahead of time. Home is the registered page type.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/page-builder.ts
     - packages/core-domain/src/page-builder/registry.ts

@@ -4,7 +4,7 @@ wide: true
 description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document leaves out.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/api/src/openapi.ts
     - apps/api/src/openapi-routes.ts
@@ -109,7 +109,7 @@ To produce the file by hand, run `pnpm --filter @saha-textile/api generate:opena
 - a bearer security scheme, no security scheme at all, or a server that is not HTTPS;
 - a `$ref` that does not resolve.
 
-It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations without an answer shape, by tag. A route describes its answer with `@Returns`; the stock, purchases, locations, transfers, shipping, languages, salesman commission and `/ops` routes do.
+It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations without an answer shape, by tag. A route describes its answer with `@Returns`: every route of languages, the countries not offered, critical CSS and the API sandbox does, and most routes of stock, purchases, locations, transfers, shipping, salesman commission and `/ops`.
 
 ## Scalar app
 

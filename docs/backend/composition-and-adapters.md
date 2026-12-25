@@ -39,7 +39,7 @@ flowchart TD
     App --> Shop["Shop: Catalog, Currency, Promotions, CartLines, Orders, ShopCheckout, Wishlist, Wallet, GiftCards, Geo, Addresses"]
     App --> Identity["Identity: Auth, Admin, Security, Storefront, Privacy, Consent"]
     App --> Content["Content: Media, Blog, LegalPages, PageBuilder, Events, StoreLocations, Languages, Countries, Communications, DeliveryReports, Mailboxes"]
-    App --> Orders["Orders: AdminOrders, OrdersSetup, OrderRouting, OrderShipsFrom, StockOutNotes, Returns, Disputes, Shipping, Fx"]
+    App --> Orders["Orders: AdminOrders, OrdersSetup, BusinessSetOff, OrderRouting, OrderShipsFrom, StockOutNotes, Returns, Disputes, Shipping, Fx"]
     App --> Stock["Stock: Purchasing, Locations, DeliveryBills, Transfers"]
     App --> Accounts["Accounts: Company, Ledger, Banks, Cash, Counter, SelfInvoices, ExpenseBills, GovCorrections, Assets, Gst, GstSetOff, GstReports, Reports, Documents, Payroll, Exports"]
     App --> Insights["InsightsModule"]

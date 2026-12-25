@@ -3,7 +3,7 @@ title: Accounts menu, lists and Overview
 description: Accounts › Overview, Day book, Sales and purchases and the Vouchers tabs; the period presets, chips, picks bar, one-PDF print and CSV export they share; the voucher form's Receipt, Payment, Contra and Journal tabs.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: accounts overview day book vouchers tabs receipts payment vouchers contra journal credit notes debit notes refund vouchers self-invoices stock adjustments sales and purchases tax invoices purchase bills period presets financial year picks print export CSV voucher form contra deposit slip waiting for someone
 source_of_truth:
     - packages/contracts/src/accounts-lists.ts
@@ -64,7 +64,7 @@ A stock adjustment's value at cost and the input tax it reversed show only to pe
 | Receipts          | All · Against orders · On account · Refunded                        | Order payments with a receipt number, business receipts, receipts typed by hand                                                                                                        |
 | Payment vouchers  | All · Reverse charge · Supplier bills · Cancelled                   | Payment vouchers and payments typed by hand; Reverse charge counts every voucher with reverse-charge tax on it, Supplier bills the payments against purchase entries and expense bills |
 | Contra            | All                                                                 | Contra vouchers                                                                                                                                                                        |
-| Journal vouchers  | All · Set-offs · Reversals · ITC reversed                           | Journals, reversals, input-tax reversals, set-offs and reversals on business accounts                                                                                                  |
+| Journal vouchers  | All · Set-offs · Reversals · ITC reversed                           | Journals, reversals, input-tax reversals, set-offs (each once, opening the business's page) and reversals on business accounts                                                         |
 | Credit notes      | All · Drafts · Waiting for the buyer · Issued · Cancelled           | Credit notes                                                                                                                                                                           |
 | Debit notes       | All                                                                 | Debit notes                                                                                                                                                                            |
 | Refund vouchers   | All · Refunded · Waiting for the gateway · Failed                   | Refund vouchers, including the shop's own ([Refund vouchers](./refund-vouchers.md))                                                                                                    |

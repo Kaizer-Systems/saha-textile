@@ -104,7 +104,7 @@ A refund of a business customer's money can be set off against what the business
 - The refund voucher or credit note refund gets status `kept`: the money stays on the business account and nothing is paid out. `setOffINR` on a credit note's refund holds the part set off.
 - If the money came through PayPal, set-off is open only when the feature switch **Set-off of PayPal refunds** (`paypal_set_off`, Settings › Features) is on. Otherwise `blocked` is `paypal_set_off_off`, and the save is refused as `set_off_paypal_off`.
 
-This is separate from the set-off between a business's customer and supplier accounts in Admin › Businesses, which needs a written agreement (`SetOffSetting`).
+This is separate from the set-off between a business's customer and supplier accounts in Admin › Businesses, which needs the company's switch and a written agreement ([Set-off](/admin/businesses-and-zones#set-off)).
 
 ## Payment disputes and chargebacks
 

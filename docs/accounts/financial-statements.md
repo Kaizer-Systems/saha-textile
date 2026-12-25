@@ -3,7 +3,7 @@ title: Financial statements
 description: The profit and loss account for a period, the balance sheet as at a day and profit and loss by location; how their lines, notes and checks are worked out, the bank overdraft rule, and the PDF and Excel files.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts prior-period items contingent liabilities bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
 source_of_truth:
     - packages/contracts/src/reports.ts
@@ -223,7 +223,8 @@ printed after April's entries exist; a day after today is refused with `ageing_a
     - a self-invoice from the day it was issued until the day it was cancelled, at its taxable value (the reverse-charge
       tax is ours to pay), less its payment vouchers with TDS; a self-invoice made by a bill from abroad is that bill's
       own posting and is counted with the bill;
-    - the business account's set-offs and their reversals, by their day.
+    - the set-offs on any of these (`businessSetOffs`, with their TDS), each from its day until the day it was undone;
+    - the business account's set-offs recorded before set-offs entered the books, and their reversals, by their day.
 
     A bill paid beyond what it owed, and a set-off, settle the supplier's oldest dues first; a supplier owed nothing
     overall is left out. Money paid before a bill sits in Advances to suppliers until it is set against a bill, so it is

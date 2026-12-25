@@ -168,17 +168,18 @@ An active business whose next order would pass its limit is a different case: th
 
 ## Set off what a business owes against what the shop owes it
 
-A business that both buys and sells has two accounts, and nothing is set off between them by itself. A set-off settles one against the other as a single journal entry shown in both.
+A business that both buys and sells has two accounts, and nothing is set off between them by itself. A set-off settles one against the other as a single journal entry shown in both. No money moves.
 
-**Record a set-off** is off while the app has no entry in the books for one, and the line under the button says so. Settle each side by payment: record a receipt for what the business owes, and a payment for what the shop owes it. The steps below apply when the button is on.
+The company's switch **Set-off with a business that also sells to us** (Settings › Features) is off until an Administrator turns it on. While it is off there is no button, and the page says to settle each side by a payment: record a receipt for what the business owes, and a payment for what the shop owes it. The steps below apply when the switch is on.
 
 1. On the business's page, press **Record a set-off** on the **Customer account** card.
-2. The pop-up shows **They owe us** and **We owe them**. Type the **Amount**, at most the smaller of the two, and the **Date**.
-3. Check the **Agreement**. A business whose form has **Set-off between its accounts** on **Allowed under a written agreement** shows its agreement and its last valid day. For any other business, fill **Written agreement for this entry**: this one entry needs its own signed copy.
-4. Add a **Note** saying what is settled against what.
-5. Press **Record set-off**. The entry gets its journal number when it is saved and shows in both accounts.
+2. Pick the **Date**. The pop-up shows what they owe us (invoiced and unpaid) and what we owe them (billed and unpaid) for that day. Type the **Amount**, at most the smaller of the two.
+3. Look at the two **Settles** lists. They fill the oldest bills and orders first; change an amount if both sides agreed on particular papers. Each list must add up to the amount.
+4. Tick **Deduct TDS** if tax has to be deducted on the bills, as on a payment.
+5. Check the **Agreement**. A business whose form has **Set-off between its accounts** on **Allowed under a written agreement** shows its agreement and its last valid day. For any other business, fill **Written agreement for this entry**: this one entry needs its own signed copy and the day it was signed.
+6. Add a **Note** saying what is settled against what, and press **Record set-off**. The entry gets its journal number when it is saved. The bills and orders show it among their payments.
 
-A set-off is never edited or deleted. A mistake is undone with **Reverse this set-off**, which makes a reversing entry with its own reason.
+A set-off is never edited or deleted. A mistake (a wrong amount, day, business or paper) is undone with **Reverse this set-off**, with a reason and a day: the bills and orders are unpaid again, and the right one can be recorded. A bill entered twice or for the wrong business can be cancelled only after its set-off is undone.
 
 ## Gift cards
 

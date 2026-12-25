@@ -81,7 +81,9 @@ Each self-invoice keeps the day its tax counts on (`taxOn`), and the returns, GS
 | `self_invoice` | the self-invoice's own day (the entry installed)                     |
 | `earliest`     | the earlier of that day and the day of the first payment that stands |
 
-The day is written with the issue and worked out again with each payment and each cancelled payment voucher, in the same transaction. A return already filed is never moved: tax whose own month is filed counts in the first month after it whose return is not, and tax already in a filed return stays there. A self-invoice can't be cancelled once the return of its own month, or of the month its tax counts in, is filed. Its page names that month when it differs from its own.
+A [set-off with the business](../admin/businesses-and-zones.md#set-off) that pays part of it counts as a payment on the set-off's day, while it stands.
+
+The day is written with the issue and worked out again with each payment, each cancelled payment voucher, each set-off and its undo, in the same transaction. A return already filed is never moved: tax whose own month is filed counts in the first month after it whose return is not, and tax already in a filed return stays there. A self-invoice a set-off settles can't be cancelled until the set-off is undone (`self_invoice_set_off`), nor any once the return of its own month, or of the month its tax counts in, is filed. Its page names that month when it differs from its own.
 
 ### Made by a bill from abroad
 

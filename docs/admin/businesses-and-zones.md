@@ -14,6 +14,8 @@ source_of_truth:
     - apps/api/src/orders-setup/businesses.service.ts
     - apps/api/src/orders-setup/zones.service.ts
     - apps/api/src/orders-setup/business-documents.ts
+    - apps/api/src/business-set-off
+    - packages/core-domain/src/orders/business-set-off.ts
     - apps/api/src/invoicing/account-hold.service.ts
     - packages/core-domain/src/orders/account-hold.ts
     - apps/api/src/admin-orders/admin-orders.controller.ts
@@ -79,9 +81,37 @@ Release step `0060-receipts-reversed-apart-from-their-orders` lists receipts and
 
 ### Set-off
 
-**Record a set-off** is closed, and `POST /admin/businesses/:id/set-offs` refuses every set-off with `setoff_not_in_books` (409) before a journal number is taken: the app has no entry in the books for one, so it would change the business's two accounts and leave the ledger, its bills and its orders as they were. The button is off and the line under it says to settle each side by payment. `GET /admin/businesses/:id/balances` answers `setOffOpen`, which is true only where something enters set-offs in the books (`SET_OFF_BOOKS` in the API's composition). A set-off already on an account can still be reversed. The rest of this section is how a set-off works where it is open.
+A set-off settles what a business owes the shop against what the shop owes it: one entry in the books, no money moved. **The company's switch comes first:** **Set-off with a business that also sells to us** (`business_set_off`, Settings › Features), off on a new database. While it is off, the business page has no **Record a set-off** button and says to settle each side by a payment, the form offers no agreement, and the API refuses both (`setoff_switched_off`). Set-offs already recorded stay as they are, can be read, and can be undone with the switch off. `GET /admin/businesses/set-off-switch` answers the form; `GET /admin/businesses/:id/balances` answers the page with `setOffOpen`.
 
-A set-off settles what a business owes the shop against what the shop owes it, as one journal entry shown in both accounts. It is off by default. On the business form, **Set-off between its accounts** (`business.settle`, shown while both roles are on) sets a business to either **Off** (each account is settled by payment; a one-off set-off needs its own signed copy) or **Allowed under a written agreement** with an **Agreement reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. A set-off is capped at the smaller of the two balances, read again as it is saved, one set-off of a business at a time; a JV number is given then. The form sends one key (`requestKey`) with every press, so a set-off sent twice is recorded once; the same key with another amount is refused with `setoff_already_recorded`. It is never edited or deleted: a mistake is undone by **Reverse this set-off**, a reversing entry with its own reason. Invoices and input credit are unchanged; a set-off only settles balances.
+**The agreement.** On the business form, **Set-off between its accounts** (`business.settle`, shown while both roles are on) sets a business to either **Off** (a one-off set-off needs its own signed copy) or **Allowed under a written agreement**, with an **Agreement reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. The agreement must cover the set-off's own day.
+
+**What can be set off.** `GET /admin/businesses/:id/set-off-choices?on=<day>` reads both sides as they stand for the day picked:
+
+| Side           | What counts                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| They owe us    | Orders on account with an issued tax invoice dated by that day, less what is paid. An order without an invoice has put nothing in Sundry debtors |
+| We owe them    | Posted purchase entries, expense bills and self-invoices dated by that day, less payments, credit notes and advances set against them            |
+| Taken off that | From what they owe us, money of theirs lying on their account; from what we owe them, an advance not set against a bill                          |
+| Left out       | A paper in another currency, and one dated after the day; the pop-up names each. A business abroad is refused altogether (`setoff_abroad`)       |
+
+The most a set-off can come to is the smaller of the two sides. **Record a set-off** fills the bills and the orders oldest first, and each amount can be changed; both lists must come to the amount. **Deduct TDS** works as on a payment: the bills are then settled by the amount and the TDS.
+
+**What saving does** (`POST /admin/businesses/:id/set-offs`), in one transaction taken in the account's turn:
+
+1. A journal voucher (source `businessSetOff`): Sundry creditors debited with what the bills are settled by, Sundry debtors credited with the amount, TDS payable credited with any TDS, each line naming the business, at each bill's own location. Its JV number is the set-off's one number. A shut month is refused, never moved to another day.
+2. Each bill keeps the set-off among its payments (`businessSetOffs`: number, day, amount, TDS) and its paid amount rises.
+3. Each order keeps a payment with method `setOff` and the JV number as its reference, never a receipt number: no money came in, so receipts, the cash limit and Insights leave it out.
+4. The customer account keeps one row, which holds what was settled. The supplier account's row is worked out from it and never stored, so the two can't part.
+
+So the bill, the order, both statements, the aged lists, the credit limit, reminders and Sundry debtors and creditors agree after it. The set-off's day counts as the day its bills were paid: for the TDS section's limits, for GST credit on a bill unpaid too long, and for the day a reverse-charge tax counts on.
+
+The form sends one key (`requestKey`) with every press, so a set-off sent twice is recorded once; the same key with another amount is refused with `setoff_already_recorded`.
+
+**Undoing it.** A set-off is never edited or deleted. **Reverse this set-off** (`POST /admin/businesses/:id/set-offs/:documentId/reverse`) asks a reason and a day, not before the set-off's own and not after today, and posts the entry the other way on that day. Every bill and order it settled is unpaid again, and its TDS is given back. TDS already paid with a challan stays on it and pays the month's next deduction of the section. The undo is refused when a refund has gone out of what the set-off paid on an order (`setoff_payment_refunded`), when the month of the day picked is shut, and when the entry was reversed already.
+
+A paper a set-off settles can't be cancelled or voided until the set-off is undone: `expense_bill_set_off`, `self_invoice_set_off`, `void_set_off`.
+
+A set-off recorded before set-offs entered the books has two rows and no voucher. Undoing it reverses the two rows and posts nothing. Release step `0132-set-offs-outside-the-books` lists those still standing.
 
 ### The form
 

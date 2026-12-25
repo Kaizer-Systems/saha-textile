@@ -4,7 +4,7 @@ wide: true
 description: Every number series on one screen — who counts it, the year its count follows, its format with an example, the last number issued and the next — with opening numbers for a go-live in the middle of a year, and the go-live question the worklist asks until it is answered.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/document-numbering.ts
     - packages/core-domain/src/orders/numbering.ts

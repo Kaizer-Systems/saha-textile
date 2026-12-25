@@ -173,6 +173,10 @@ supplier's page each use of a recharge, with **Undo** beside it (`accounts.edit`
 | A set-off | `POST /admin/expense-bills/:id/set-offs/:entryId/undo` (bill's version) | Its entry is turned round, the bill's `paidINR` and `setOffs` go down, and the day a reverse-charge bill's tax counts on follows, until its return is filed. The advance holds the amount again, worked out from the bills' set-offs. |
 | A use     | `POST /admin/suppliers/:id/prepaid-use/:useId/undo`                     | Its entry is turned round and the use leaves the supplier, so the recharge is prepaid again.                                                                                                                                          |
 
+A set-off between the supplier's two accounts, when it also buys from the shop, shows among the bill's payments with its JV
+number. It is undone on the business's page ([Set-off](../admin/businesses-and-zones.md#set-off)), and the bill can't be
+cancelled before that (`expense_bill_set_off`).
+
 The voucher's own page refuses to reverse either entry (`voucher_posted_by_document`) and says where its undo is. Pressed
 twice, the entry is turned round once.
 

@@ -82,7 +82,7 @@ While the box is ticked, the payment cannot be saved until the API has answered.
 
 The TDS is worked out again when **Paid on**, the bill or the payee changes. A section that is not in force on the new day is cleared, and the pop-up asks for one again.
 
-What was paid so far is counted before GST, as the TDS is: each earlier payment counts its share of its bill before GST. It is counted for the person, not the record: payments under every supplier record with the payee's PAN are added up. When a payment crosses the yearly limit and earlier payments of the year carried no TDS, the block also says how much they came to and what the TDS on the whole would be. It takes nothing by itself; the accountant can type that amount.
+What was paid so far is counted before GST, as the TDS is: each earlier payment counts its share of its bill before GST. A bill settled by a [set-off with the business](../admin/businesses-and-zones.md#set-off) counts on the set-off's day, as if it had been paid then. It is counted for the person, not the record: payments under every supplier record with the payee's PAN are added up. When a payment crosses the yearly limit and earlier payments of the year carried no TDS, the block also says how much they came to and what the TDS on the whole would be. It takes nothing by itself; the accountant can type that amount.
 
 Under the first line the block adds what the quote says about the company:
 

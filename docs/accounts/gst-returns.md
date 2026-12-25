@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: gst returns gstr-1 gstr-3b gstr-2b gstr-9 iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn rule 37 rule 37a tds table 4b 4d reclaim amendment b2ba cdnra ims give back opening credit first gstr-3b table 5 exempt nil non-gst negative liability branch invoice location gstin
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -125,7 +125,8 @@ GSTR-9 table 7 count it too. The set-off follows
 section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward ([the first one](#the-first-gstr-3b) starts from the portal's own figure); Post the set-off posts the journal and the challan's payment.
 
 - **Rule 37** looks at purchase entries and expense bills at the GSTIN's locations. A bill counts as paid by what
-  reached the supplier and the TDS deducted from it, by an advance set against it, and lowered by debit notes and the
+  reached the supplier and the TDS deducted from it, by an advance set against it, by a
+  [set-off with the business](../admin/businesses-and-zones.md#set-off) from its day while it stands, and lowered by debit notes and the
   supplier's credit notes. It takes back only credit a return claimed, and gives back on payment only what it took
   ([What a return claimed on each bill](#what-a-return-claimed-on-each-bill)).
 - **4(A)(5)** is never below nil: a head where 2B's credit notes take more than its invoices give shows nil, and the

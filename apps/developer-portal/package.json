@@ -12,7 +12,7 @@
     "persistent": "node ../../scripts/serve-developer-portal-persistent.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node --test ../../scripts/portal/mac-door.test.mjs ../../scripts/portal/sign-in-files.test.mjs"
+    "test": "node --test ../../scripts/portal/mac-door.test.mjs ../../scripts/portal/open-decisions.test.mjs ../../scripts/portal/sign-in-files.test.mjs"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",

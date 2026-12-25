@@ -713,6 +713,16 @@ function compileMissionControl(raw, truth, repositoryRoot, failures) {
 	};
 }
 
+/**
+ * The decisions still waiting for the owner: every id the pending-decisions page names, less the ones its index strikes
+ * through as resolved (~~`DEC-…`~~), whose question is kept as it was asked.
+ */
+function openDecisionsOf(pendingDecisionText) {
+	const resolved = new Set([...pendingDecisionText.matchAll(/~~`(DEC-[A-Z0-9-]+)`~~/g)].map((match) => match[1]));
+	const named = new Set(pendingDecisionText.match(/\bDEC-[A-Z0-9-]+\b/g) ?? []);
+	return [...named].filter((id) => !resolved.has(id));
+}
+
 function compileDecisionGates(raw, truth, repositoryRoot, failures) {
 	validateSources(repositoryRoot, raw.sourceOfTruth, 'decisionGates', failures);
 	if (raw.lastVerified !== truth.lastVerified) {
@@ -728,7 +738,7 @@ function compileDecisionGates(raw, truth, repositoryRoot, failures) {
 	const ownerLogPath = path.join(repositoryRoot, 'docs/engineering-live-context/owner-decisions-log.mdx');
 	const pendingDecisionText = fs.readFileSync(pendingDecisionPath, 'utf8');
 	const ownerLogText = fs.readFileSync(ownerLogPath, 'utf8');
-	const openDecisionIds = [...new Set(pendingDecisionText.match(/\bDEC-[A-Z0-9-]+\b/g) ?? [])];
+	const openDecisionIds = openDecisionsOf(pendingDecisionText);
 	if (decisionRegister.openCount !== openDecisionIds.length) {
 		failures.push(
 			`Decision Gate register openCount must match pending-decisions (${openDecisionIds.length}); found ${decisionRegister.openCount}.`,
@@ -1554,5 +1564,6 @@ module.exports = {
 	compileFirstFlight,
 	compilePortalData,
 	normalizeRoute,
+	openDecisionsOf,
 	parseFrontMatter,
 };

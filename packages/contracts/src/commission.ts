@@ -429,7 +429,8 @@ export const CommissionEntry = z.object({
 	/**
 	 * Once per (owner lock, any number of copies): what made it, so a second write of the same thing is refused by a
 	 * unique index: `earn:sale:{orderId}:{lineId}:{stepId}`, `earn:change:{changeId}:…`, `back:cn:{creditNoteId}:{entryId}`,
-	 * `back:change:{changeId}:{entryId}`.
+	 * `back:change:{changeId}:{entryId}`; for a credit note undone, `earn:restore:{creditNoteId}:{entryId}`, or, once the
+	 * bill's salesman was changed, `earn:restore:{creditNoteId}:{lineId}:{stepId}` and `back:restore:{creditNoteId}:{entryId}`.
 	 */
 	key: z.string().min(1).max(200),
 	employeeId: Id,

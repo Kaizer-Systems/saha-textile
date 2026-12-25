@@ -13,10 +13,12 @@ import {
 	mainCategoryId,
 	type CommissionEntry,
 	type CommissionPaidBy,
+	type CommissionRuleSetVersion,
 	type CreditNote,
 	type Employee,
 	type Order,
 	type OrderLine,
+	type OrderSalesman,
 	type OrderSalesmanWrite,
 	type TaxInvoice,
 	type VoucherSourceType,
@@ -26,10 +28,13 @@ import {
 	commissionByLine,
 	commissionRuleFor,
 	commissionVersionOn,
+	entriesOfPresentSalesman,
 	evaluateCommission,
 	istDay,
+	levelCommission,
 	planCommissionTakeBack,
 	roundMoney,
+	salesmanChangedAt,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type CommissionRepository,
@@ -193,6 +198,25 @@ export class CommissionEntriesService {
 		return { id: ruleSetId, name: ruleSet?.name ?? '', version: version.version, body: version.body };
 	}
 
+	/** The version an entry was worked out on; null when it names none, or one no longer kept. */
+	private async versionOf(
+		entry: Pick<CommissionEntry, 'ruleSetId' | 'ruleSetVersion'>,
+		context: TransactionContext,
+	): Promise<CommissionRuleSetVersion | null> {
+		if (!entry.ruleSetId) return null;
+		const versions = await this.repo.versionsOf([entry.ruleSetId], context);
+		return versions.find((version) => version.version === entry.ruleSetVersion) ?? null;
+	}
+
+	/**
+	 * Saves the bill as it stands in this transaction. Commission taken back or given back on it and a change of its
+	 * salesman at the same moment then never both go by the bill as it was before: one waits for the other and is
+	 * worked out again, or is refused.
+	 */
+	private async hold(order: Order, context: TransactionContext): Promise<void> {
+		await this.orders.update(order, order.revision, context, metaOf(order));
+	}
+
 	private async insert(entries: readonly CommissionEntry[], context: TransactionContext): Promise<void> {
 		try {
 			await this.repo.insertEntries(entries, context);
@@ -325,11 +349,7 @@ export class CommissionEntriesService {
 	): Promise<Map<string, number>> {
 		const gone = piecesGone(await this.notes.listForInvoice(invoice.id, context));
 		const first = own.find((e) => e.kind === 'earned' && e.saleFacts && e.ruleSetId && e.ruleSetVersion !== null);
-		const version = first?.ruleSetId
-			? ((await this.repo.versionsOf([first.ruleSetId], context)).find(
-					(v) => v.version === first.ruleSetVersion,
-				) ?? null)
-			: null;
+		const version = first ? await this.versionOf(first, context) : null;
 		if (first?.saleFacts && version) {
 			const sale = commissionSaleOf({
 				invoice,
@@ -349,6 +369,55 @@ export class CommissionEntriesService {
 			byLine.set(line.lineId, roundMoney((earned * left) / line.quantity));
 		}
 		return byLine;
+	}
+
+	/**
+	 * What a salesman who takes a bill over earns on it: the bill as it stands (the pieces returned since left out), by
+	 * today's exceptions and shop rule set and the version in force on the sale day, with the bill's own facts of that
+	 * day (`kept`, from an entry of the sale) and the new salesman's.
+	 */
+	private async earnedOnTakingOver(
+		input: {
+			order: Order;
+			invoice: TaxInvoice;
+			salesman: Employee;
+			locationId: string;
+			kept: CommissionSaleFacts | null;
+			returnWindowDays: number;
+			at: string;
+			by: string | null;
+			keyOf: (lineId: string, stepId: string) => string;
+		},
+		context: TransactionContext,
+	): Promise<CommissionEntry[]> {
+		const { order, invoice, salesman, locationId, kept, at, by } = input;
+		const saleDate = invoice.date;
+		const facts: CommissionSaleFacts = {
+			paidBy: kept?.paidBy ?? [],
+			buyerHasGstin: kept?.buyerHasGstin ?? !!order.buyer?.gstin,
+			returnWindowDays: kept?.returnWindowDays ?? input.returnWindowDays,
+			salesmanSalesThisMonthINR: await this.repo.salesBetween(
+				salesman.id,
+				`${saleDate.slice(0, 7)}-01`,
+				saleDate,
+				context,
+			),
+			...salesmanFacts(salesman),
+		};
+		const sale = commissionSaleOf({
+			invoice,
+			order,
+			employeeId: salesman.id,
+			facts,
+			gone: piecesGone(await this.notes.listForInvoice(invoice.id, context)),
+		});
+		const ruleSet = await this.inForce(await this.ruleSetToday(salesman, locationId, context), saleDate, context);
+		return earnedEntries(
+			sale,
+			ruleSet ? evaluateCommission(ruleSet.body, sale) : null,
+			{ employee: salesman, locationId, order, invoice, saleDate, ruleSet, facts, at, by },
+			input.keyOf,
+		);
 	}
 
 	/**
@@ -435,20 +504,20 @@ export class CommissionEntriesService {
 
 	/**
 	 * A credit note issued on a counter bill (a return, an exchange, pieces cancelled), in the note's own transaction:
-	 * the bill's salesman keeps only what the bill earns with the pieces that are left. A note that takes no pieces back
-	 * (a price adjustment) changes nothing, and a return never raises a line's commission.
+	 * the bill's present salesman keeps only what the bill earns with the pieces that are left, by the rules they are on
+	 * the bill with. A note that takes no pieces back (a price adjustment) changes nothing, and a return never raises a
+	 * line's commission.
 	 */
 	async takeBack(note: CreditNote, by: string | null, now: Date, context: TransactionContext): Promise<void> {
 		if (!note.number || piecesGone([note]).size === 0) return;
 		const order = await this.orders.findById(note.orderId);
 		const salesman = order?.salesman;
 		if (!order || !salesman) return;
-		const own = (await this.repo.entriesForOrder(order.id, context)).filter(
-			(entry) => entry.employeeId === salesman.employeeId,
-		);
+		const own = entriesOfPresentSalesman(order, await this.repo.entriesForOrder(order.id, context));
 		if (!own.length) return;
 		const invoice = await this.invoices.get(note.invoiceId);
 		if (!invoice) return;
+		await this.hold(order, context);
 		await this.apply(
 			planCommissionTakeBack(own, await this.earnsNow(order, invoice, own, context)),
 			{
@@ -472,9 +541,13 @@ export class CommissionEntriesService {
 	 * A credit note cancelled or undone by a debit note, in the same transaction: what that note took back is given
 	 * back. A cut on an entry not yet paid is undone on the entry; a cut on an entry paid since, and whatever payroll
 	 * already recovered of a minus line, comes back as a new entry due now; the part of a minus line not yet recovered
-	 * is dropped.
+	 * is dropped. On a bill whose salesman was changed it goes to the present salesman (`restoreToPresent`).
 	 */
 	async restore(note: CreditNote, by: string | null, now: Date, context: TransactionContext): Promise<void> {
+		const order = await this.orders.findById(note.orderId);
+		if (order?.salesman?.commissionOn) await this.hold(order, context);
+		if (order?.salesman && salesmanChangedAt(order) !== null)
+			return this.restoreToPresent(note, order, order.salesman, by, now, context);
 		const entries = await this.repo.entriesForOrder(note.orderId, context);
 		const today = istDay(now);
 		const at = now.toISOString();
@@ -547,6 +620,138 @@ export class CommissionEntriesService {
 	}
 
 	/**
+	 * The same on a bill whose salesman was changed (S13): what comes back belongs to the bill's present salesman, who
+	 * earns what the bill earns now, with this note's pieces back. The salesman before them gets nothing: their
+	 * commission was taken back when the bill changed hands. A bill made while Sales commission was off earns nobody
+	 * anything, and a note that took no pieces back changes nothing.
+	 */
+	private async restoreToPresent(
+		note: CreditNote,
+		order: Order,
+		salesman: OrderSalesman,
+		by: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const { number } = note;
+		if (!number || !salesman.commissionOn) return;
+		if (piecesGone([{ ...note, status: 'issued', debitNoteId: null }]).size === 0) return;
+		const invoice = await this.invoices.get(note.invoiceId);
+		if (!invoice) return;
+		const at = now.toISOString();
+		const date = istDay(now);
+		const entries = await this.repo.entriesForOrder(order.id, context);
+		const held = entriesOfPresentSalesman(order, entries);
+		const keyOf = (lineId: string, stepId: string) => `earn:restore:${note.id}:${lineId}:${stepId}`;
+		const level = levelCommission(
+			held,
+			await this.presentEarns({ note, order, salesman, invoice, entries, held, at, by, keyOf }, context),
+			note.id,
+		);
+		for (const entry of level.save) await this.save(entry, context);
+		await this.insert(level.fresh, context);
+		const source = { type: 'commissionRestore' as const, id: note.id, number };
+		await this.book(
+			level.paise < 0 ? 'back' : 'earn',
+			Math.abs(level.paise),
+			{
+				date,
+				locationId: note.locationId,
+				key: `commissionRestore:${note.id}`,
+				narration: `Sales commission given back · ${number} undone · ${salesman.name}`,
+				source,
+			},
+			null,
+			by,
+			context,
+		);
+		await this.apply(
+			level.back,
+			{
+				reason: 'return',
+				creditNote: { id: note.id, number },
+				date,
+				keyOf: (entry) => `back:restore:${note.id}:${entry.id}`,
+				bookKey: `commissionRestoreBack:${note.id}`,
+				narration: `Sales commission worked out again · ${number} undone · ${salesman.name}`,
+				source,
+			},
+			note.locationId,
+			null,
+			by,
+			at,
+			context,
+		);
+	}
+
+	/**
+	 * What the bill earns its present salesman now, one entry for each line and step: on the version and the facts kept
+	 * on their entries; or, when they have none (every piece had come back when the bill became theirs), as on taking
+	 * the bill over.
+	 */
+	private async presentEarns(
+		input: {
+			note: CreditNote;
+			order: Order;
+			salesman: OrderSalesman;
+			invoice: TaxInvoice;
+			entries: readonly CommissionEntry[];
+			held: readonly CommissionEntry[];
+			at: string;
+			by: string | null;
+			keyOf: (lineId: string, stepId: string) => string;
+		},
+		context: TransactionContext,
+	): Promise<CommissionEntry[]> {
+		const { note, order, salesman, invoice, at, by, keyOf } = input;
+		const locationId = note.locationId;
+		const first = input.held.find((entry) => entry.kind === 'earned');
+		const version = first ? await this.versionOf(first, context) : null;
+		if (first?.saleFacts && (version || !first.ruleSetId)) {
+			const facts = first.saleFacts;
+			const sale = commissionSaleOf({
+				invoice,
+				order,
+				employeeId: salesman.employeeId,
+				facts,
+				gone: piecesGone(await this.notes.listForInvoice(invoice.id, context)),
+			});
+			return earnedEntries(
+				sale,
+				version ? evaluateCommission(version.body, sale) : null,
+				{
+					employee: { id: salesman.employeeId, name: salesman.name, code: salesman.code },
+					locationId,
+					order,
+					invoice,
+					saleDate: invoice.date,
+					ruleSet: version && { id: version.ruleSetId, name: first.ruleSetName, version: version.version },
+					facts,
+					at,
+					by,
+				},
+				keyOf,
+			);
+		}
+		const employee = await this.employees.get(salesman.employeeId);
+		if (!employee) return [];
+		return this.earnedOnTakingOver(
+			{
+				order,
+				invoice,
+				salesman: employee,
+				locationId,
+				kept: input.entries.find((entry) => entry.saleFacts)?.saleFacts ?? null,
+				returnWindowDays: await this.returnWindow(),
+				at,
+				by,
+				keyOf,
+			},
+			context,
+		);
+	}
+
+	/**
 	 * Changes a counter bill's salesman (S13: order.edit, with a reason kept in the order's history). In one
 	 * transaction: everything the old salesman still earns on the bill is taken back (cut while unpaid, a minus line once
 	 * paid); when the bill was made with commission on, the new salesman earns what the bill earns now (pieces returned
@@ -599,36 +804,19 @@ export class CommissionEntriesService {
 					context,
 				);
 				if (earns) {
-					const kept = old.find((entry) => entry.saleFacts)?.saleFacts ?? null;
-					const facts: CommissionSaleFacts = {
-						paidBy: kept?.paidBy ?? [],
-						buyerHasGstin: kept?.buyerHasGstin ?? !!order.buyer?.gstin,
-						returnWindowDays: kept?.returnWindowDays ?? windowDays,
-						salesmanSalesThisMonthINR: await this.repo.salesBetween(
-							salesman.id,
-							`${saleDate.slice(0, 7)}-01`,
-							saleDate,
-							context,
-						),
-						...salesmanFacts(salesman),
-					};
-					const sale = commissionSaleOf({
-						invoice,
-						order,
-						employeeId: salesman.id,
-						facts,
-						gone: piecesGone(await this.notes.listForInvoice(invoice.id, context)),
-					});
-					const ruleSet = await this.inForce(
-						await this.ruleSetToday(salesman, locationId, context),
-						saleDate,
+					const entries = await this.earnedOnTakingOver(
+						{
+							order,
+							invoice,
+							salesman,
+							locationId,
+							kept: old.find((entry) => entry.saleFacts)?.saleFacts ?? null,
+							returnWindowDays: windowDays,
+							at,
+							by,
+							keyOf: (lineId, stepId) => `earn:change:${changeId}:${lineId}:${stepId}`,
+						},
 						context,
-					);
-					const entries = earnedEntries(
-						sale,
-						ruleSet ? evaluateCommission(ruleSet.body, sale) : null,
-						{ employee: salesman, locationId, order, invoice, saleDate, ruleSet, facts, at, by },
-						(lineId, stepId) => `earn:change:${changeId}:${lineId}:${stepId}`,
 					);
 					await this.insert(entries, context);
 					await this.book(

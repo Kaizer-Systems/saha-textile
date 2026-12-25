@@ -70,7 +70,7 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		partialFilterExpression: OPEN_NOTE_KEY.partialFilterExpression,
 	},
 	{
-		rule: 'one commission entry per sale line and step, salesman change, or credit note and entry (Salesman and commission brief)',
+		rule: 'one commission entry per sale line and step, salesman change, or credit note issued or undone and entry (Salesman and commission brief)',
 		collection: COLLECTION_NAMES.CommissionEntry,
 		key: COMMISSION_ENTRY_KEY.key,
 	},

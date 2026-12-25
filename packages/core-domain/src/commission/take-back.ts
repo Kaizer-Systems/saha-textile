@@ -58,26 +58,35 @@ export function planCommissionTakeBack(
 		const difference = roundMoney(before - (nowByLine.get(lineId) ?? 0));
 		if (difference <= 0) continue;
 		const own = entries.filter((e) => e.kind === 'earned' && e.status === 'open' && e.lineId === lineId);
-		// What each entry still earns: its amount less its own minus lines.
-		const left = own.map((entry) =>
-			roundMoney(
-				entry.amountINR +
-					entries
-						.filter(
-							(t) =>
-								t.kind === 'takeBack' && t.status !== 'cancelled' && t.takesBack?.entryId === entry.id,
-						)
-						.reduce((s, t) => s + t.amountINR, 0),
-			),
-		);
-		const shares = sharePaise(
-			Math.round(difference * 100),
-			left.map((v) => Math.max(0, Math.round(v * 100))),
-		);
-		own.forEach((entry, i) => {
-			const amountINR = (shares[i] as number) / 100;
-			if (amountINR > 0) items.push({ entry, amountINR, paid: entry.paidMonth !== null });
-		});
+		items.push(...takeFromEntries(entries, own, difference));
 	}
 	return items;
+}
+
+/** The minus lines an entry has: what was taken back from it after it was paid, dropped ones left out. */
+export function minusLinesOf(entries: readonly CommissionEntry[], entryId: string): CommissionEntry[] {
+	return entries.filter((e) => e.kind === 'takeBack' && e.status !== 'cancelled' && e.takesBack?.entryId === entryId);
+}
+
+/** What an earned entry still earns: its amount less its own minus lines. */
+export function entryStillEarnsINR(entries: readonly CommissionEntry[], entry: CommissionEntry): number {
+	return roundMoney(
+		minusLinesOf(entries, entry.id).reduce((total, minus) => total + minus.amountINR, entry.amountINR),
+	);
+}
+
+/** Shares an amount to take back over some of the bill's earned entries, by what each still earns. */
+export function takeFromEntries(
+	entries: readonly CommissionEntry[],
+	from: readonly CommissionEntry[],
+	differenceINR: number,
+): CommissionTakeBackItem[] {
+	const shares = sharePaise(
+		Math.round(differenceINR * 100),
+		from.map((entry) => Math.max(0, Math.round(entryStillEarnsINR(entries, entry) * 100))),
+	);
+	return from.flatMap((entry, i) => {
+		const amountINR = (shares[i] as number) / 100;
+		return amountINR > 0 ? [{ entry, amountINR, paid: entry.paidMonth !== null }] : [];
+	});
 }

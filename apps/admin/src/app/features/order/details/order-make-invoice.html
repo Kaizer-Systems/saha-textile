@@ -44,9 +44,10 @@
 									{{ row.title }}
 								</h6>
 								<small class="text-muted">
-									{{ row.sku }} @if (row.check === 'cant_go' && row.reason) { · {{ (row.outcome ===
-									'swap' ? 'mi_swapped' : 'mi_why') | transloco: { why: ('mi_why_' + row.reason |
-									transloco) } }} }
+									<span class="d-inline text-nowrap">{{ row.sku }}</span>
+									@if (row.check === 'cant_go' && row.reason) { · {{ (row.outcome === 'swap' ?
+									'mi_swapped' : 'mi_why') | transloco: { why: ('mi_why_' + row.reason | transloco) }
+									}} }
 								</small>
 							</div>
 						</div>

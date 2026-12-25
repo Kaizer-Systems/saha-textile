@@ -206,7 +206,7 @@
 					</td>
 					<td class="text-end text-nowrap">{{ line.debitPaise ? rupees(line.debitPaise) : '' }}</td>
 					<td class="text-end text-nowrap">{{ line.creditPaise ? rupees(line.creditPaise) : '' }}</td>
-					<td>{{ line.narration }}</td>
+					<td [innerHTML]="line.narration | wholeNumbers"></td>
 				</tr>
 				}
 				<tr>

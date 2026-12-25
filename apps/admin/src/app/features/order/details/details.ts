@@ -28,6 +28,7 @@ import { askBounced } from '@features/accounts/receipt-bounced-popup';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
 import { ActsAtDirective, RecordAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { orderLocations } from '@shared/util/location-reach';
 
@@ -121,6 +122,7 @@ function firstName(name: string): string {
 	templateUrl: './details.html',
 	styleUrls: ['./details.scss'],
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		RecordAtDirective,
 		EWayBillActionsView,

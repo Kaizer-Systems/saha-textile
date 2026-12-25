@@ -381,10 +381,11 @@
 									{{ line.title }}
 								</h6>
 								<small class="text-muted">
-									{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} } @if
-									(line.ordered !== null) { · {{ 'pe_ordered_received' | transloco: { ordered:
-									(line.ordered | stockQty: line.soldBy), received: (line.alreadyReceived ?? 0 |
-									stockQty: line.soldBy) } }} } @if (line.notOrdered) { ·
+									<span class="d-inline text-nowrap">{{ line.sku }}</span>
+									@if (line.optionsLabel) { · {{ line.optionsLabel }} } @if (line.ordered !== null) {
+									· {{ 'pe_ordered_received' | transloco: { ordered: (line.ordered | stockQty:
+									line.soldBy), received: (line.alreadyReceived ?? 0 | stockQty: line.soldBy) } }} }
+									@if (line.notOrdered) { ·
 									<span class="text-warning">{{ 'not_ordered' | transloco }}</span>
 									}
 								</small>

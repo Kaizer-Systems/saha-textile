@@ -115,8 +115,8 @@
 						</span>
 					</td>
 					<td>{{ moduleName(e) }} · {{ actionName(e) }}</td>
-					<td>{{ record(e) || '—' }}</td>
-					<td>{{ changeLine(e) || '—' }}</td>
+					<td [innerHTML]="record(e) || '—' | wholeNumbers"></td>
+					<td [innerHTML]="changeLine(e) || '—' | wholeNumbers"></td>
 				</tr>
 				} @empty {
 				<tr>

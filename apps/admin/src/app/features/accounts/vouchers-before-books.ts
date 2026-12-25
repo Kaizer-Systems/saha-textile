@@ -9,6 +9,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { VOUCHER_TABS } from './accounts-list-page';
 import { BeforeBooksTab } from './before-books-tab';
@@ -20,7 +21,7 @@ import { rupees } from './ledger-helpers';
  */
 @Component({
 	selector: 'app-vouchers-before-books',
-	imports: [BeforeBooksTab, PageWrapper, RouterLink, ShortDatePipe, TranslocoModule],
+	imports: [WholeNumbersPipe, BeforeBooksTab, PageWrapper, RouterLink, ShortDatePipe, TranslocoModule],
 	templateUrl: './vouchers-before-books.html',
 })
 export class VouchersBeforeBooksPage {

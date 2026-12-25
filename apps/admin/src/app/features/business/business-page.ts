@@ -29,6 +29,7 @@ import { askReason } from '@features/purchasing/shared/popups';
 import { exportSupplierStatement, recordSupplierPayment } from '@features/purchasing/shared/supplier-actions';
 import { statementLink } from '@features/purchasing/supplier/supplier-page';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { BusinessReceiptPopup } from './business-receipt-popup';
@@ -79,6 +80,7 @@ export function statementCsv(
 	selector: 'app-business-page',
 	templateUrl: './business-page.html',
 	imports: [
+		WholeNumbersPipe,
 		HasPermissionDirective,
 		RouterModule,
 		RupeesPipe,

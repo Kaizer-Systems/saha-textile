@@ -9,6 +9,7 @@ import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -46,7 +47,7 @@ export function whenText(at: string): string {
  */
 @Component({
 	selector: 'app-audit-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu],
 	templateUrl: './audit-page.html',
 })
 export class AuditPage {

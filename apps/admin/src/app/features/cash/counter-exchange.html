@@ -99,7 +99,7 @@
 										>
 											{{ row.title }}
 										</span>
-										<small class="d-block text-muted">{{ row.sku }}</small>
+										<small class="d-block text-muted text-nowrap">{{ row.sku }}</small>
 										@if (row.faultOnly) {
 										<small class="d-block text-muted">{{ 'ret_cannot_return' | transloco }}</small>
 										}
@@ -203,7 +203,7 @@
 										>
 											{{ row.title }}
 										</span>
-										<small class="d-block text-muted">{{ row.sku }}</small>
+										<small class="d-block text-muted text-nowrap">{{ row.sku }}</small>
 									</td>
 									<td>{{ row.quantity | stockQty: row.soldBy }}</td>
 									<td class="text-end">

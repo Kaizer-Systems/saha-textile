@@ -216,7 +216,8 @@
 					<td>
 						<h6 class="mb-0">{{ line.title }}</h6>
 						<small class="text-muted">
-							{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
+							<span class="d-inline text-nowrap">{{ line.sku }}</span>
+							@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 						</small>
 						@if (line.beingChecked) {
 						<small class="d-block text-muted">

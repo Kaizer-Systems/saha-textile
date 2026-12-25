@@ -55,7 +55,7 @@
 						<a [routerLink]="['/accounts/vouchers', v.id]">{{ v.number }}</a>
 					</td>
 					<td>{{ 'accounts_kind_' + v.kind | transloco }}</td>
-					<td>{{ v.narration || '—' }}</td>
+					<td [innerHTML]="v.narration || '—' | wholeNumbers"></td>
 					<td class="text-end text-nowrap">{{ rupees(v.totalPaise) }}</td>
 				</tr>
 				} @empty {

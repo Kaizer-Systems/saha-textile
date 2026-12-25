@@ -79,7 +79,7 @@
 						<a [routerLink]="['/accounts/vouchers/drafts', d.id]">{{ d.date | shortDate }}</a>
 					</td>
 					<td>{{ 'accounts_kind_' + d.kind | transloco }}</td>
-					<td>{{ d.narration || '—' }}</td>
+					<td [innerHTML]="d.narration || '—' | wholeNumbers"></td>
 					<td class="text-end text-nowrap">{{ rupees(draftTotal(d.lines)) }}</td>
 					<td>
 						<span
@@ -167,7 +167,7 @@
 						<a [routerLink]="['/accounts/vouchers', v.id]">{{ v.number }}</a>
 					</td>
 					<td>{{ 'accounts_kind_' + v.kind | transloco }}</td>
-					<td>{{ v.narration || '—' }}</td>
+					<td [innerHTML]="v.narration || '—' | wholeNumbers"></td>
 					<td class="text-end text-nowrap">{{ rupees(v.totalPaise) }}</td>
 					<td>
 						@if (v.reversedById) {

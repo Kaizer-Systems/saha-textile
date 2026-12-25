@@ -250,8 +250,9 @@
 										</span>
 										<small class="text-muted d-block">
 											@if (line.delivery) { {{ 'cn_delivery_' + line.note | transloco }} } @else {
-											{{ line.sku }} } · HSN {{ line.hsn }} @if (line.outcome) { · {{
-											'ret_outcome_' + line.outcome | transloco }} }
+											<span class="d-inline text-nowrap">{{ line.sku }}</span>
+											} · HSN {{ line.hsn }} @if (line.outcome) { · {{ 'ret_outcome_' +
+											line.outcome | transloco }} }
 										</small>
 									</td>
 									<td class="text-end text-nowrap">

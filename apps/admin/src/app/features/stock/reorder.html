@@ -81,7 +81,8 @@
 							</h6>
 						</a>
 						<small class="text-muted">
-							{{ line.row.sku }}@if (line.row.optionsLabel) { · {{ line.row.optionsLabel }} }
+							<span class="d-inline text-nowrap">{{ line.row.sku }}</span>
+							@if (line.row.optionsLabel) { · {{ line.row.optionsLabel }} }
 						</small>
 					</td>
 					<td class="text-end text-nowrap">{{ line.row.freeToSell | stockQty: line.row.soldBy }}</td>

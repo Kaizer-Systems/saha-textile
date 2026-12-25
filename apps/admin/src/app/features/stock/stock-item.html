@@ -218,7 +218,10 @@
 				@for (layer of d.layers; track layer.id) {
 				<tr [class.text-muted]="layer.quantityRemaining === 0">
 					<td>{{ layer.receivedAt | shortDate }}</td>
-					<td>{{ 'layer_from_' + layer.sourceType | transloco }} {{ layer.sourceNumber }}</td>
+					<td>
+						{{ 'layer_from_' + layer.sourceType | transloco }}
+						<span class="d-inline text-nowrap">{{ layer.sourceNumber }}</span>
+					</td>
 					<td class="text-end text-nowrap">{{ layer.quantityReceived | stockQty: d.row.soldBy }}</td>
 					<td class="text-end text-nowrap">{{ layer.quantityRemaining | stockQty: d.row.soldBy }}</td>
 					<td class="text-end text-nowrap">

@@ -12,6 +12,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, downloadCsv, openPdf } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
@@ -28,7 +29,7 @@ const PAGE_SIZE = 25;
  */
 @Component({
 	selector: 'app-payment-vouchers-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
 	templateUrl: './payment-vouchers-list.html',
 })
 export class PaymentVouchersListPage {

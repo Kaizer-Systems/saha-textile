@@ -557,7 +557,10 @@
 										>
 											{{ line.ledgerName }}
 										</span>
-										<small class="d-block text-muted">{{ line.narration }}</small>
+										<small
+											class="d-block text-muted"
+											[innerHTML]="line.narration | wholeNumbers"
+										></small>
 									</td>
 									<td class="text-end">@if (line.debitPaise) { {{ money(line.debitPaise) }} }</td>
 									<td class="text-end">@if (line.creditPaise) { {{ money(line.creditPaise) }} }</td>

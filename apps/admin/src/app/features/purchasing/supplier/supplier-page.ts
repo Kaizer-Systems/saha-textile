@@ -29,6 +29,7 @@ import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { termsText } from './supplier-list';
@@ -80,6 +81,7 @@ export function statementLink(row: SupplierStatementRow, supplierId: string): st
 	selector: 'app-supplier-page',
 	templateUrl: './supplier-page.html',
 	imports: [
+		WholeNumbersPipe,
 		HasPermissionDirective,
 		PageWrapper,
 		PartyOpeningsCard,

@@ -231,8 +231,8 @@
 										{{ count.line.title }}
 									</h6>
 									<small class="text-muted">
-										{{ count.line.sku }}@if (count.line.optionsLabel) { · {{ count.line.optionsLabel
-										}} }
+										<span class="d-inline text-nowrap">{{ count.line.sku }}</span>
+										@if (count.line.optionsLabel) { · {{ count.line.optionsLabel }} }
 									</small>
 									@if (problems()[i] || lineErrors()[count.line.lineId]) {
 									<div class="small text-danger mt-1">

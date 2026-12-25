@@ -641,9 +641,10 @@ left and the shop's own set block on the right. -->
 							{{ info?.title ?? row.productId }}
 						</span>
 						<small class="help-text d-block">
-							{{ info?.sku }} @if (info && !info.shown) { · {{ 'hidden_from_shop' | transloco }} } @if
-							(info?.freeItems) { · {{ 'free_items_count' | transloco: { count: info?.freeItems } }} } @if
-							(info && info.available !== null && info.available < 1) {
+							<span class="d-inline text-nowrap">{{ info?.sku }}</span>
+							@if (info && !info.shown) { · {{ 'hidden_from_shop' | transloco }} } @if (info?.freeItems) {
+							· {{ 'free_items_count' | transloco: { count: info?.freeItems } }} } @if (info &&
+							info.available !== null && info.available < 1) {
 							<span class="text-danger">· {{ 'out_of_stock' | transloco }}</span>
 							}
 						</small>

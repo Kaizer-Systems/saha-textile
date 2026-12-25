@@ -144,7 +144,7 @@
 					[class.table-danger]="row.result !== 'ready' && row.result !== 'cost_missing'"
 				>
 					<td>{{ row.row }}</td>
-					<td>{{ row.sku }}</td>
+					<td><span class="d-inline text-nowrap">{{ row.sku }}</span></td>
 					<td>
 						@if (row.title) {
 						<span

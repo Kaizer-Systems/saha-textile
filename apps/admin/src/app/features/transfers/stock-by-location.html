@@ -113,7 +113,7 @@
 						>
 							{{ item.title }}
 						</span>
-						<small class="d-block text-muted">{{ item.sku }}</small>
+						<small class="d-block text-muted text-nowrap">{{ item.sku }}</small>
 					</td>
 					@for (place of v.locations; track place.id) { @if (multi()) {
 					<td

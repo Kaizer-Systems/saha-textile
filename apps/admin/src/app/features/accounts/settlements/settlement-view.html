@@ -84,7 +84,8 @@
 					<td>{{ r.reference }}</td>
 					@if (r.refundDocument) {
 					<td>
-						{{ r.orderNumber }}
+						<span class="d-inline text-nowrap">{{ r.orderNumber }}</span>
+						&ngsp;
 						<small class="text-muted d-block">
 							{{ 'stl_row_refund' | transloco: { number: r.refundDocument.number } }}
 						</small>

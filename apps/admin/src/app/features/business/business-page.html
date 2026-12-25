@@ -267,10 +267,17 @@
 									<td class="text-nowrap">{{ row.date | shortDate }}</td>
 									<td>
 										@if (statementLink(row, b.id); as target) {
-										<a [routerLink]="target">{{ row.documentNumber }}</a>
-										} @else { {{ row.documentNumber }} }
+										<a
+											class="text-nowrap"
+											[routerLink]="target"
+										>
+											{{ row.documentNumber }}
+										</a>
+										} @else {
+										<span class="d-inline text-nowrap">{{ row.documentNumber }}</span>
+										}
 									</td>
-									<td>{{ row.details }}</td>
+									<td [innerHTML]="row.details | wholeNumbers"></td>
 									<td class="text-end text-nowrap">
 										{{ row.billINR ? (row.billINR | rupees) : '' }}
 									</td>

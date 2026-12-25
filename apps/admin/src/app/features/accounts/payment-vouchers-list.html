@@ -86,9 +86,9 @@
 							{{ payee(v) }}
 						</span>
 					</td>
-					<td>{{ against(v) }}</td>
+					<td [innerHTML]="against(v) | wholeNumbers"></td>
 					<td>{{ 'payment_mode_' + v.mode | transloco }}</td>
-					<td>{{ v.reference ?? '—' }}</td>
+					<td [innerHTML]="v.reference ?? '—' | wholeNumbers"></td>
 					<td class="text-end text-nowrap">{{ inr(v.amountINR) }}</td>
 					<td class="text-end text-nowrap">
 						{{ v.reverseChargeTaxINR === null ? '—' : inr(v.reverseChargeTaxINR) }}

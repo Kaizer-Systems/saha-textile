@@ -174,7 +174,8 @@
 									{{ row.line.title }}
 								</h6>
 								<small class="text-muted">
-									{{ row.line.sku }}@if (row.line.optionsLabel) { · {{ row.line.optionsLabel }} }
+									<span class="d-inline text-nowrap">{{ row.line.sku }}</span>
+									@if (row.line.optionsLabel) { · {{ row.line.optionsLabel }} }
 								</small>
 								@if (problems()[i]; as problem) {
 								<div class="small text-danger mt-1">{{ problem | transloco }}</div>

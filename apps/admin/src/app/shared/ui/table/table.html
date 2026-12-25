@@ -471,7 +471,7 @@
 						</div>
 						}
 						<div
-							[innerHtml]="columnData[cardName]"
+							[innerHtml]="columnData[cardName] | wholeNumbers: true"
 							[class.name-lines]="nameOf(columnData, nameColumn) !== null"
 							[attr.title]="nameOf(columnData, nameColumn)"
 						></div>
@@ -750,7 +750,7 @@
 	</a>
 	} @else {
 	<div
-		[innerHtml]="columnData[columnHead?.dataField.toString()]"
+		[innerHtml]="columnData[columnHead?.dataField.toString()] | wholeNumbers: true"
 		[class.name-lines]="nameOf(columnData, columnHead) !== null"
 		[attr.title]="nameOf(columnData, columnHead)"
 	></div>

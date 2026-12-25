@@ -10,6 +10,7 @@ import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AUDIT_KEYS, AuditGateway } from '@core/worklist/audit.gateway';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -80,7 +81,7 @@ export function changeLine(e: AuditLogEntry, words: (code: string) => string | n
  */
 @Component({
 	selector: 'app-audit-trail-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, ExportMenu, PeriodPicker],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, ExportMenu, PeriodPicker],
 	templateUrl: './audit-trail-page.html',
 })
 export class AuditTrailPage {

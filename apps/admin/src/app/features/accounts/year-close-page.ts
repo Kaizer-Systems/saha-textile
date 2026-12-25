@@ -23,6 +23,7 @@ import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import type {
 	ProfitChoice,
@@ -114,6 +115,7 @@ export function statementBalance(typed: string, side: 'in' | 'owed'): number | n
 @Component({
 	selector: 'app-year-close-page',
 	imports: [
+		WholeNumbersPipe,
 		NumberDirective,
 		PageWrapper,
 		Select2,

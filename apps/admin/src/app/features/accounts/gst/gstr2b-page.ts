@@ -17,6 +17,7 @@ import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { gstProblem } from './gst-returns-page';
 
@@ -57,7 +58,7 @@ export function creditText(tax: GstTaxHeads): string {
  */
 @Component({
 	selector: 'app-gstr2b-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, NumberDirective],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, NumberDirective],
 	templateUrl: './gstr2b-page.html',
 })
 export class Gstr2bPage {

@@ -107,9 +107,10 @@
 									<td class="text-start">
 										{{ line.title }}
 										<small class="text-muted d-block">
-											{{ line.sku }} · HSN {{ line.hsn }} · {{ 'inv_qty' | transloco }} {{
-											line.quantity | stockQty: (line.unit === 'MTR' ? 'metre' : 'piece') }} · {{
-											line.ratePercent }}%
+											<span class="d-inline text-nowrap">{{ line.sku }}</span>
+											· HSN {{ line.hsn }} · {{ 'inv_qty' | transloco }} {{ line.quantity |
+											stockQty: (line.unit === 'MTR' ? 'metre' : 'piece') }} · {{ line.ratePercent
+											}}%
 										</small>
 									</td>
 									<td class="text-end text-nowrap">{{ inr(line.taxableINR) }}</td>

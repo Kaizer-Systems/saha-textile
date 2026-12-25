@@ -279,7 +279,8 @@
 						@for (r of p.rows; track $index) { @let what = rowWhat(r);
 						<tr>
 							<td style="min-width: 230px">
-								{{ r.orderNumber ?? r.reference }}
+								<span class="d-inline text-nowrap">{{ r.orderNumber ?? r.reference }}</span>
+								&ngsp;
 								<small
 									class="d-block"
 									[class]="what.bad ? 'text-danger' : 'text-muted'"

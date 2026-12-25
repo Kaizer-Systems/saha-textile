@@ -388,7 +388,8 @@
 														class="name-lines"
 														[title]="item.title + ' · ' + item.sku"
 													>
-														{{ item.title }} · {{ item.sku }}
+														{{ item.title }} ·
+														<span class="d-inline text-nowrap">{{ item.sku }}</span>
 													</span>
 												</td>
 												<td>
@@ -806,7 +807,7 @@
 														{{ row.productTitle }}
 													</span>
 												</td>
-												<td>{{ row.sku }}</td>
+												<td><span class="d-inline text-nowrap">{{ row.sku }}</span></td>
 												<td>₹ {{ row.normalINR }}</td>
 												<td>
 													@if (row.saleINR !== null) { ₹ {{ row.saleINR }} @if (row.warning) {
@@ -905,7 +906,7 @@
 														{{ row.productTitle || productName(row.productId) }}
 													</span>
 												</td>
-												<td>{{ row.sku }}</td>
+												<td><span class="d-inline text-nowrap">{{ row.sku }}</span></td>
 												<td>₹ {{ row.normalINR }}</td>
 												<td>₹ {{ row.saleINR }}</td>
 												<td>{{ row.unitsSold }}</td>
@@ -1031,7 +1032,8 @@
 								class="name-lines"
 								[title]="product.title + ' · ' + product.sku"
 							>
-								{{ product.title }} · {{ product.sku }}
+								{{ product.title }} ·
+								<span class="d-inline text-nowrap">{{ product.sku }}</span>
 							</span>
 						</td>
 						<td>

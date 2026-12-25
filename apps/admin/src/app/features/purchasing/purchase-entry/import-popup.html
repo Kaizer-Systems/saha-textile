@@ -131,7 +131,8 @@
 							class="name-lines"
 							[title]="item.sku + ' · ' + item.title"
 						>
-							{{ item.sku }} · {{ item.title }}
+							<span class="d-inline text-nowrap">{{ item.sku }}</span>
+							· {{ item.title }}
 						</span>
 						@if (item.optionsLabel) {, {{ item.optionsLabel }} } } @else if (picking() === i) {
 						<app-line-search

@@ -99,7 +99,7 @@
 										>
 											{{ line.title }}
 										</span>
-										<small class="text-muted d-block">{{ line.sku }}</small>
+										<small class="text-muted d-block text-nowrap">{{ line.sku }}</small>
 									</td>
 									<td>{{ line.quantity | stockQty: (line.unit === 'MTR' ? 'metre' : 'piece') }}</td>
 									<td>

@@ -65,6 +65,9 @@ export function longData(language: keyof typeof LONG): (route: Route) => Promise
  */
 export function tableFaults(page: Page, { whole = false } = {}): Promise<string[]> {
 	return page.evaluate((whole) => {
+		/** A time with its am or pm; a document number, a reference or an SKU: capitals, joined parts and a digit. */
+		const WHOLE =
+			/\b\d{1,2}:\d{2}\s[AaPp][Mm]\b|(?<![\w/-])(?=[\w/-]*\d)(?=[\w/]*-)[A-Z][A-Z0-9]*(?:[/-][A-Za-z0-9]+)+(?![\w/-])/g;
 		const ONE_LINE = /\bholds-(pick|picture|actions|count|date|money|number)\b/;
 		const PILL = '.badge, .btn, [class*="status-"]';
 		// The tables that scroll sideways on purpose; a tablet or a phone adds those that are not lists.
@@ -141,9 +144,10 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 					rects.some((rect) => rect.right > box.right + 1 || rect.left < box.left - 1)
 				)
 					say(`runs past its cell ("${text.data.trim().slice(0, 30)}")`);
-				// "RCPT-77" and "9:57 pm" stay whole, hyphen and space included.
-				for (const piece of text.data.matchAll(/\d{1,2}:\d{2}\s[ap]m\b|[A-Z]+[\w/]*-[\w/-]*\d[\w/-]*/gi))
-					if (lines(rectsOf(text, piece.index, piece.index + piece[0].length)) > 1)
+				// "RCPT-77" and "9:57 pm" stay whole, hyphen and space included; one of more than 32 letters may break,
+				// and so may an address, a web path or an internal id, which are in small letters.
+				for (const piece of text.data.matchAll(WHOLE))
+					if (piece[0].length <= 32 && lines(rectsOf(text, piece.index, piece.index + piece[0].length)) > 1)
 						say(`breaks inside a number or a time ("${piece[0]}")`);
 				// A word may break after a hyphen or a slash of its own, and nowhere else.
 				for (const word of text.data.matchAll(/[^\s\-–—/·()]+/g))

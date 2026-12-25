@@ -16,6 +16,7 @@ import { apiIssueParams, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -132,7 +133,7 @@ export function documentLink(source: { type: string; id: string } | null): strin
  */
 @Component({
 	selector: 'app-voucher-view',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, AdminDatePipe, HistoryList],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, AdminDatePipe, HistoryList],
 	templateUrl: './voucher-view.html',
 })
 export class VoucherViewPage {

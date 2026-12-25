@@ -188,7 +188,8 @@
 											{{ line.title }}
 										</h6>
 										<small class="text-muted">
-											{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
+											<span class="d-inline text-nowrap">{{ line.sku }}</span>
+											@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 										</small>
 									</div>
 								</div>

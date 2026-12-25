@@ -80,7 +80,8 @@
 							</h6>
 						</a>
 						<small class="text-muted">
-							{{ hold.sku }}@if (hold.optionsLabel) { · {{ hold.optionsLabel }} }
+							<span class="d-inline text-nowrap">{{ hold.sku }}</span>
+							@if (hold.optionsLabel) { · {{ hold.optionsLabel }} }
 						</small>
 					</td>
 					<td class="text-end text-nowrap">{{ hold.quantity | stockQty: hold.soldBy }}</td>

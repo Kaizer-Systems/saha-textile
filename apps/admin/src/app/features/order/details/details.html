@@ -753,7 +753,8 @@
 									<span class="d-block text-muted">{{ 'ord_col_reference' | transloco }}</span>
 									<b>{{ record.transactionId }}</b>
 									<div class="small text-muted">
-										{{ record.against.number ?? '—' }} · {{ record.reason }}
+										<span class="d-inline text-nowrap">{{ record.against.number ?? '—' }}</span>
+										· {{ record.reason }}
 									</div>
 								</div>
 								<div>
@@ -913,7 +914,7 @@
 								@for (entry of walletRefunds(); track entry.id) {
 								<tr>
 									<td>{{ 'ord_row_refunded_wallet' | transloco }}</td>
-									<td>{{ entry.document.number ?? '—' }}</td>
+									<td class="text-nowrap">{{ entry.document.number ?? '—' }}</td>
 									<td class="text-end text-nowrap">
 										−{{ entry.amountINR | rupees }} @if (entry.keptINR) {
 										<div class="small text-muted">
@@ -947,7 +948,8 @@
 									<td>
 										{{ record.transactionId }}
 										<div class="small text-muted">
-											{{ record.against.number ?? '—' }} · {{ record.reason }}
+											<span class="d-inline text-nowrap">{{ record.against.number ?? '—' }}</span>
+											· {{ record.reason }}
 										</div>
 									</td>
 									<td class="text-end text-nowrap">
@@ -1019,7 +1021,11 @@
 						#payReference
 						let-payment
 					>
-						{{ payment.reference ?? '—' }} @if (payment.gateway) {
+						<span
+							class="d-inline"
+							[innerHTML]="payment.reference ?? '—' | wholeNumbers"
+						></span>
+						&ngsp;@if (payment.gateway) {
 						<i
 							class="ri-lock-line text-muted"
 							[title]="'ord_reference_from_gateway' | transloco"
@@ -1029,7 +1035,11 @@
 						<div class="small text-muted">{{ payment.instrumentName }}</div>
 						} @if (payment.receiptNumber) {
 						<div class="small text-muted">
-							{{ 'ord_receipt_number' | transloco: { number: payment.receiptNumber } }}
+							<span
+								class="d-inline"
+								[innerHTML]="'ord_receipt_number\' | transloco: { number: payment.receiptNumber } | wholeNumbers"
+							></span>
+							&ngsp;
 							<a
 								href="javascript:void(0)"
 								class="ms-1"
@@ -1285,7 +1295,7 @@
 								@for (shipment of d.shipments; track shipment.id) { @let at = parcelStatus(shipment);
 								<tr>
 									<td>
-										<b>{{ shipment.number }}</b>
+										<b class="text-nowrap">{{ shipment.number }}</b>
 										<div class="small text-muted">{{ parcelPieces(shipment) }}</div>
 									</td>
 									<td>
@@ -1368,7 +1378,7 @@
 						@for (shipment of d.shipments; track shipment.id) { @let at = parcelStatus(shipment);
 						<div class="small mb-2 rounded border p-2">
 							<div class="d-flex justify-content-between align-items-start gap-2">
-								<b>{{ shipment.number }}</b>
+								<b class="text-nowrap">{{ shipment.number }}</b>
 								<div class="d-flex align-items-center gap-2">
 									<div [class]="'status-' + parcelPill(shipment)">
 										<span>{{ 'ord_status_' + at | transloco }}</span>

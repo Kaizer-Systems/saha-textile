@@ -57,7 +57,9 @@
 							{{ r.supplierName }}
 						</span>
 						<small class="d-block text-muted">
-							{{ r.billNumber }} · {{ r.billDate }} · {{ r.entryNumber }}
+							<span class="d-inline text-nowrap">{{ r.billNumber }}</span>
+							· {{ r.billDate }} ·
+							<span class="d-inline text-nowrap">{{ r.entryNumber }}</span>
 						</small>
 					</td>
 					<td>

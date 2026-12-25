@@ -42,6 +42,7 @@ import {
 } from '@data-access/interfaces/table.interface';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { ConfirmationModal } from '../modal/confirmation-modal/confirmation-modal';
@@ -86,6 +87,7 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 	templateUrl: './table.html',
 	styleUrls: ['./table.scss'],
 	imports: [
+		WholeNumbersPipe,
 		ReactiveFormsModule,
 		NgbInputDatepicker,
 		NgbRating,

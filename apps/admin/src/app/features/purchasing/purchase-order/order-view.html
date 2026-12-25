@@ -177,7 +177,8 @@
 									{{ line.title }}
 								</h6>
 								<small class="text-muted">
-									{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
+									<span class="d-inline text-nowrap">{{ line.sku }}</span>
+									@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 								</small>
 							</td>
 							<td class="text-end text-nowrap">{{ line.quantity | stockQty: line.soldBy }}</td>

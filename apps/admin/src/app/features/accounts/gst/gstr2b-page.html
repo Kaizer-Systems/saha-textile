@@ -104,9 +104,10 @@
 					</td>
 					<td class="text-nowrap">
 						{{ row.number }}
-						<small class="text-muted d-block">
-							{{ day(row.date) }}{{ row.entryNumber ? ' · ' + row.entryNumber : '' }}
-						</small>
+						<small
+							class="text-muted d-block"
+							[innerHTML]="day(row.date) + (row.entryNumber ? ' · ' + row.entryNumber : '') | wholeNumbers"
+						></small>
 						@if (row.amends) {
 						<small class="d-block">{{ 'gstr2b_amends' | transloco: { number: row.amends } }}</small>
 						} @if (row.pair; as pair) {

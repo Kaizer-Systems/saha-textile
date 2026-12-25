@@ -127,7 +127,10 @@
 							>
 								{{ line.title }}
 							</span>
-							<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+							<small class="d-block text-muted">
+								<span class="d-inline text-nowrap">{{ line.sku }}</span>
+								· × {{ line.quantity }}
+							</small>
 						</td>
 						<td class="text-start">
 							<b>{{ name(at) }}</b>
@@ -191,7 +194,10 @@
 							>
 								{{ line.title }}
 							</span>
-							<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+							<small class="d-block text-muted">
+								<span class="d-inline text-nowrap">{{ line.sku }}</span>
+								· × {{ line.quantity }}
+							</small>
 						</td>
 						@for (l of v.locations; track l.id) {
 						<td [class.text-success]="(line.free[l.id] ?? 0) >= line.quantity">
@@ -275,7 +281,10 @@
 								>
 									{{ line.title }}
 								</span>
-								<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+								<small class="d-block text-muted">
+									<span class="d-inline text-nowrap">{{ line.sku }}</span>
+									· × {{ line.quantity }}
+								</small>
 							</td>
 							<td>
 								<ng-container

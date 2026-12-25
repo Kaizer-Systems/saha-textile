@@ -106,7 +106,8 @@
 							</h6>
 						</a>
 						<small class="text-muted">
-							{{ row.sku }}@if (row.optionsLabel) { · {{ row.optionsLabel }} }
+							<span class="d-inline text-nowrap">{{ row.sku }}</span>
+							@if (row.optionsLabel) { · {{ row.optionsLabel }} }
 						</small>
 					</td>
 					<td class="text-end text-nowrap">{{ row.onHand | stockQty: row.soldBy }}</td>
@@ -324,7 +325,7 @@
 							[routerLink]="['/stock', 'items', row.variantId]"
 							[title]="row.sku"
 						>
-							{{ row.sku }}
+							<span class="d-inline text-nowrap">{{ row.sku }}</span>
 						</a>
 						<div class="small text-muted">{{ row.title }}</div>
 					</td>

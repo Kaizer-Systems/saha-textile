@@ -14,6 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WHOLE_PIECE } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import type { WorklistRow } from '@saha-textile/contracts';
@@ -94,12 +95,12 @@ export class WorklistPage {
 		return r.askedByName ?? r.askedBy ?? this.transloco.translate('wl_system');
 	}
 
-	/** Round 4: a row's words in pieces, each order number (ST-2612-257560) one piece that never breaks. */
+	/** Round 4: a row's words in pieces, each order or document number (ST-2612-257560) one piece that never breaks. */
 	unbroken(text: string): { text: string; whole: boolean }[] {
 		return text
-			.split(/(ST-[\d-]+\d)/)
+			.split(new RegExp(`(${WHOLE_PIECE.source})`, 'u'))
 			.filter((part) => part !== '')
-			.map((part) => ({ text: part, whole: /^ST-[\d-]+\d$/.test(part) }));
+			.map((part) => ({ text: part, whole: WHOLE_PIECE.test(part) }));
 	}
 
 	/** What a row says, in the reader's words. */

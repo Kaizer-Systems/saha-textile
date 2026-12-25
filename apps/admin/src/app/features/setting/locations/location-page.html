@@ -134,7 +134,7 @@
 										>
 											{{ item.title }}
 										</span>
-										<small class="d-block text-muted">{{ item.sku }}</small>
+										<small class="d-block text-muted text-nowrap">{{ item.sku }}</small>
 									</td>
 									<td class="text-end">{{ item.onHand }}</td>
 									<td class="text-end">{{ item.held }}</td>
@@ -224,7 +224,12 @@
 								@for (t of p.transfers; track t.id) {
 								<tr>
 									<td>
-										<a [routerLink]="['/transfers', t.id]">{{ t.number ?? '—' }}</a>
+										<a
+											class="text-nowrap"
+											[routerLink]="['/transfers', t.id]"
+										>
+											{{ t.number ?? '—' }}
+										</a>
 									</td>
 									<td>{{ t.fromName }} → {{ t.toName }}</td>
 									<td>{{ 'tr_status_' + t.status | transloco }}</td>

@@ -81,7 +81,7 @@
 					</td>
 					<td>{{ row.entityType ?? '' }} {{ row.entityId ?? '' }}</td>
 					<td>{{ row.action }}</td>
-					<td>{{ row.detail || '—' }}</td>
+					<td [innerHTML]="row.detail || '—' | wholeNumbers"></td>
 				</tr>
 				} @empty {
 				<tr>

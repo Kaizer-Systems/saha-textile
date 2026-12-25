@@ -72,7 +72,7 @@
 						}
 					</td>
 					<td>{{ entry.orderNumber }}</td>
-					<td>{{ entry.document.number || '—' }}</td>
+					<td class="text-nowrap">{{ entry.document.number || '—' }}</td>
 					<td class="text-end">{{ signed(entry.amountINR) }}</td>
 					<td class="text-end">{{ inr(entry.balanceAfterINR) }}</td>
 				</tr>

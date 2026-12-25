@@ -76,7 +76,11 @@
 						<a [routerLink]="['/accounts/vouchers', r.voucherId]">{{ r.number }}</a>
 					</td>
 					<td>
-						{{ r.narration || '—' }}
+						<span
+							class="d-inline"
+							[innerHTML]="r.narration || '—' | wholeNumbers"
+						></span>
+						&ngsp;
 						<small class="d-block text-muted">{{ locationName(r.locationId) }}</small>
 					</td>
 					<td class="text-end text-nowrap">{{ r.debitPaise ? rupees(r.debitPaise) : '' }}</td>

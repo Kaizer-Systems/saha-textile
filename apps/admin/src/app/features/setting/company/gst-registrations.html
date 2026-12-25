@@ -38,7 +38,7 @@
 					<td class="text-nowrap">{{ row.registration.gstin }}</td>
 					<td>{{ stateLabel(row.registration.stateCode) }} ({{ row.registration.stateCode }})</td>
 					<td>{{ 'gst_kind_' + row.terms?.kind | transloco }}</td>
-					<td>{{ 'gst_scheme_' + row.terms?.scheme | transloco }}</td>
+					<td [innerHTML]="'gst_scheme_' + row.terms?.scheme | transloco | wholeNumbers"></td>
 					<td>{{ row.terms?.from }}</td>
 					<td>{{ (row.registration.active ? 'active' : 'inactive') | transloco }}</td>
 					<td>

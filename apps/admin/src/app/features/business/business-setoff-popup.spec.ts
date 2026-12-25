@@ -203,6 +203,21 @@ describe('what a set-off settles', () => {
 		expect(c.shareLabel(c.shares().bills[0] as never)).toBe('biz_col_this_setoff PE/1');
 	});
 
+	it('says under a bill from before the books that it is an opening balance, not its number twice', async () => {
+		const old = { ...bill('3', 700), kind: 'openingBill' as const, number: 'SW/77', billNumber: 'SW/77' };
+		const due = { ...order('3', 900), orderNumber: 'ST/41', invoiceNumbers: ['ST/41'], opening: true as const };
+		const { c } = popup(() => of(choices({ bills: [bill('1', 1_180), old], orders: [order('1', 3_000), due] })));
+		await c.start(business());
+		expect(c.shares().bills.map((row) => [row.number, row.sub])).toEqual([
+			['PE/1', 'B-1'],
+			['SW/77', 'biz_opening_balance'],
+		]);
+		expect(c.shares().orders.map((row) => [row.number, row.sub])).toEqual([
+			['ST-1', 'INV/1, INV/1b'],
+			['ST/41', 'biz_opening_balance'],
+		]);
+	});
+
 	it('fills the oldest first to the paisa', () => {
 		const rows = [bill('1', 0.1), bill('2', 0.2), bill('3', 5)].map((row) => ({
 			...row,

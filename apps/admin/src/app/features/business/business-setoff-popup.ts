@@ -35,7 +35,7 @@ export interface SetOffShareRow {
 	id: string;
 	kind: SetOffBillKind | 'order';
 	number: string;
-	/** Under its number: the supplier's own number of a bill, or an order's tax invoices. */
+	/** Under its number: the supplier's own number of a bill, an order's tax invoices, or that it is an opening balance. */
 	sub: string;
 	dueOn: string | null;
 	leftINR: number;
@@ -46,24 +46,24 @@ export interface SetOffShareRow {
 /** Rupees to the paisa, so sums of typed figures compare exactly. */
 const paisa = (value: number): number => Math.round(value * 100) / 100;
 
-const billRow = (bill: SetOffChoices['bills'][number]): SetOffShareRow => ({
+const billRow = (bill: SetOffChoices['bills'][number], opening: string): SetOffShareRow => ({
 	key: `${bill.kind}:${bill.id}`,
 	id: bill.id,
 	kind: bill.kind,
 	number: bill.number,
-	sub: bill.billNumber,
+	sub: bill.kind === 'openingBill' ? opening : bill.billNumber,
 	dueOn: bill.dueOn,
 	leftINR: bill.leftINR,
 	leftBeforeGstINR: bill.leftBeforeGstINR,
 	amount: '',
 });
 
-const orderRow = (order: SetOffChoices['orders'][number]): SetOffShareRow => ({
+const orderRow = (order: SetOffChoices['orders'][number], opening: string): SetOffShareRow => ({
 	key: order.orderId,
 	id: order.orderId,
 	kind: 'order',
 	number: order.orderNumber,
-	sub: order.invoiceNumbers.join(', '),
+	sub: order.opening ? opening : order.invoiceNumbers.join(', '),
 	dueOn: order.dueOn,
 	leftINR: order.leftINR,
 	leftBeforeGstINR: order.leftINR,
@@ -553,7 +553,11 @@ export class BusinessSetOffPopup {
 			// Another day was picked while this one was read: that day's answer is the one to show.
 			if (this.on() !== on) return;
 			this.choices.set(choices);
-			this.shares.set({ bills: choices.bills.map(billRow), orders: choices.orders.map(orderRow) });
+			const opening = this.transloco.translate('biz_opening_balance');
+			this.shares.set({
+				bills: choices.bills.map((bill) => billRow(bill, opening)),
+				orders: choices.orders.map((order) => orderRow(order, opening)),
+			});
 			this.edited.set({ bills: false, orders: false });
 			if (!this.typed) this.amount.set(String(this.limit()));
 			this.refill();

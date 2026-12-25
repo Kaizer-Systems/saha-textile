@@ -73,6 +73,15 @@ describe('the day a planned reversal is booked (IB-3)', () => {
 			{ lines: WITH_INPUT, filedGst: filed(['purchases'], '2026-12', '2027-01', '2027-02') },
 			null,
 		],
+		[
+			'input tax that could go to a month whose own return, filed, holds the entry’s output tax',
+			{
+				today: '2027-01-31',
+				lines: [...WITH_INPUT, line('output', 'creditPaise', 100), line('payable', 'debitPaise', 100)],
+				filedGst: [...filed(['purchases'], '2026-12'), ...filed(['sales'], '2027-01')],
+			},
+			null,
+		],
 	] as const)('%s', (_why, over, expected) => {
 		expect(day(over as never)).toBe(expected);
 	});

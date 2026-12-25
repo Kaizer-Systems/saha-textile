@@ -116,3 +116,13 @@ describe('a draft compared with what it would say now', () => {
 		expect(payrollRunChanges(kept, run([row('a')], { edliPaise: 75_00, paidBeyondEmployment: ['a'] }))).toEqual([]);
 	});
 });
+
+describe('what never counts as a change', () => {
+	it('is what the year’s tax was worked from, and an empty object beside none', () => {
+		const tax = (input: object, over: object = {}) => ({ tax: { yearPaise: 1_200_00, input, ...over } }) as never;
+		const kept = run([row('a', tax({ salary: 1 }))]);
+		expect(payrollRunChanges(kept, run([row('a', tax({ salary: 2 }, { reliefs: {} }))]))).toBeNull();
+		const more = run([row('a', { tax: { yearPaise: 1_300_00, input: { salary: 1 } } as never })]);
+		expect(payrollRunChanges(kept, more)?.map((change) => change.employeeId)).toEqual(['a']);
+	});
+});

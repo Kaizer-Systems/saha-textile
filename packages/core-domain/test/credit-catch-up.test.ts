@@ -334,3 +334,51 @@ describe('a return filed outside against its bills', () => {
 		expect(creditTotals(claimed).from2b).toEqual(tax(50_040));
 	});
 });
+
+describe('an approved return with less in it than most', () => {
+	const on2b = bill('B1', 50_000);
+
+	it('reads a file with no table 4 as having given nothing', () => {
+		const of = replay(['2026-05'], {
+			draft: { month: '2026-05', portal: {}, adjustments: [] },
+			bills: [on2b],
+			imports: [twoB('2026-05', line('B1', 50_000))],
+		});
+		expect(of.differs).toEqual(tax(-50_000));
+	});
+
+	it('leaves a typed 4(B) line that names no ground in the bills’ figures', () => {
+		const given = { draft: draft('2026-05', 500, 0, [{ table: '4B', ...tax(1_000) }]), bills: [on2b] };
+		const of = replay(['2026-05'], { ...given, imports: [twoB('2026-05', line('B1', 50_000))] });
+		expect([lines(of.credit), of.differs]).toEqual([[['claimed', 'B1', 50_000]], null]);
+	});
+
+	it('claims a late bill in its voucher’s month alone, and leaves rule 37 off a bill it does not know or on reverse charge', () => {
+		const late = bill('L1', 9_000, '2026-04-10');
+		const reverse = { ...bill('R1', 700), reverseCharge: true };
+		const nothing = { ...owed(bill('Z1', 0)), totalPaise: 0 };
+		const of = replay(['2026-10', '2026-11', '2026-12'], {
+			draft: draft('2026-12', 90, 500),
+			bills: [late, on2b, reverse, bill('Z1', 0)],
+			late: [{ billId: 'pe_L1', date: '2026-11-03', tax: tax(9_000) }],
+			unpaid: new Map([
+				['pe_B1', owed(on2b)],
+				['pe_R1', owed(reverse)],
+				['pe_gone', owed(on2b)],
+				['pe_Z1', nothing],
+			]),
+		});
+		// B1's 180 days end in November: December, the quarter's last month, takes its credit back and no earlier one does.
+		expect(lines(of.credit)).toEqual([
+			['claimed', 'L1', 9_000],
+			['unpaid', 'B1', -50_000],
+		]);
+		expect(of.differs).toBeNull();
+	});
+
+	it('knows no ground for a typed line while there are no return rules', () => {
+		const adjustments = [{ table: '4B', reversal: 'rule_42', ...tax(1_000) }];
+		const of = replay(['2026-05'], { draft: draft('2026-05', 500, 0, adjustments), rules: undefined });
+		expect(of).toEqual({ credit: [], differs: tax(50_000) });
+	});
+});

@@ -224,6 +224,15 @@ describe('a set as a cart line: the remaining cases', () => {
 			ok: false,
 			reason: 'bundle_not_on_sale',
 		});
+		// Pieces with no price of their own yet come to nothing: never sold at ₹0.
+		const levels = set().levels.map((level) => ({
+			...level,
+			items: level.items.map((one) => ({ ...one, sellingINR: 0, priceInSetINR: 0, todayINR: 0 })),
+		}));
+		expect(priceCartLine(product({ bundle: set({ levels }) }), { variationId: null, addons: [] })).toEqual({
+			ok: false,
+			reason: 'no_price',
+		});
 	});
 
 	it('refuses a product whose free item still needs choosing', () => {

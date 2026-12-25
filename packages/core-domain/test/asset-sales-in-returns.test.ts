@@ -394,3 +394,26 @@ describe('the numbers on asset sales', () => {
 		});
 	});
 });
+
+describe('a sale with GST and no invoice behind it, taken back with a credit note', () => {
+	it('has nothing in the returns: the sale’s month names the asset, and its note stands on no invoice', () => {
+		const { asset } = played({
+			name: 'no invoice',
+			on: '2026-10-10',
+			priceINR: 40_000,
+			notedOn: '2026-11-05',
+			tables: [],
+			tax: {},
+		});
+		const bare = {
+			...asset,
+			salesTakenBack: asset.salesTakenBack.map((sale) => ({ ...sale, sale: null })),
+		};
+		expect(returnFor([bare], '2026-10').problems).toContainEqual({
+			table: '13',
+			problem: 'asset_number_missing',
+			document: 'FA-0001',
+		});
+		expect(returnFor([bare], '2026-11').supplies.notes).toEqual([]);
+	});
+});

@@ -54,6 +54,7 @@ export function lineTrail(
 	const rows: LineTrailRow[] = [];
 	for (const line of order.lines) {
 		const lineId = orderLineKey(line);
+		const leftOut = line.leftOut ?? [];
 		const out = Math.min(line.quantity, leftOutOf(line));
 		const going = line.quantity - out;
 		const split = out > 0 && going > 0;
@@ -79,7 +80,7 @@ export function lineTrail(
 				ofOrdered: split ? line.quantity : null,
 				totalINR: outINR / 100,
 				totalPaid: outPaid / 100,
-				leftOut: line.leftOut ?? [],
+				leftOut,
 				swapped: [],
 				invoiced: false,
 			});

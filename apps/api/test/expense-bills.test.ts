@@ -17,6 +17,11 @@ import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepay
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
+import { BillTaxDay } from '../src/self-invoices/reverse-charge-tax-day';
+import { CashModule } from '../src/cash/cash.module';
+import { GstModule } from '../src/gst/gst.module';
+import { BillRegisterModule } from '../src/purchasing/bill-register';
+import { OPEN_REGISTER, STILL_TAX_DAY } from './bill-register-memory';
 import { payingCash } from './cash-memory';
 
 /**
@@ -135,7 +140,6 @@ interface Options {
 	chart?: unknown;
 	stored?: ExpenseBill | null;
 	saveFails?: unknown;
-	original?: unknown;
 	/** TDS deducted with a payment: worked out at this amount (none without it). */
 	tdsINR?: number;
 	/** The RS-GST and RS-YEARS entries the rate check reads (no check without them). */
@@ -153,7 +157,9 @@ function build(options: Options = {}) {
 	};
 	const ledger = {
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_9' })),
-		voucherByKey: vi.fn(async (_key: string, _context: unknown) => options.original ?? null),
+		reverseByKey: vi.fn(async (_key: string, _undo: unknown, _context: unknown, _by: string | null) => ({
+			id: 'jv_10',
+		})),
 		chart: async () => options.chart ?? CHART,
 	};
 	const company = { listRegistrations: vi.fn(async () => REGISTRATIONS) };
@@ -165,9 +171,13 @@ function build(options: Options = {}) {
 	const keep = vi.fn(async (..._args: unknown[]) => ({}));
 	const tds = { prepare: vi.fn(async () => ({ amountINR: options.tdsINR ?? 0, keep })) };
 	const numbers = {
-		issue: vi.fn(async (kind: string, _on?: unknown, _context?: unknown) =>
-			kind === 'paymentVoucher' ? 'PV/26-27/000011' : 'EB/26-27/000003',
-		),
+		issue: vi.fn(async (_kind: string, _on?: unknown, _context?: unknown) => 'EB/26-27/000003'),
+		// An ordinary bill is paid on a supplier payment, which the company counts under no registration.
+		issueMoney: vi.fn(async (_paper: unknown, _on?: unknown, _context?: unknown) => ({
+			number: 'SP/26-27/000011',
+			paper: 'supplierPayment',
+			gstRegistrationId: null,
+		})),
 	};
 	const transactions = {
 		withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
@@ -183,10 +193,15 @@ function build(options: Options = {}) {
 			transactions as never,
 			vouchers as never,
 			log as never,
-			...(options.tdsINR === undefined && !options.law
-				? []
-				: [(options.tdsINR === undefined ? null : tds) as never]),
-			...(options.law ? [null, null, null, { ruleSetEntries: async () => options.law } as never] : []),
+			(options.tdsINR === undefined ? null : tds) as never,
+			null,
+			null,
+			null,
+			(options.law ? { ruleSetEntries: async () => options.law } : null) as never,
+			null,
+			OPEN_REGISTER,
+			null,
+			STILL_TAX_DAY,
 		),
 	);
 	return { service, bills, ledger, numbers, transactions, company, vouchers, log, tds, keep };
@@ -389,7 +404,11 @@ describe('posting a bill (EB1)', () => {
 		const { service, bills, ledger, numbers, transactions } = build();
 		const posted = await service.post('eb_1', ca, now);
 		expect(transactions.withTransaction).toHaveBeenCalledOnce();
-		expect(numbers.issue).toHaveBeenCalledWith('expenseBill', { date: '2026-11-20' }, { session: 'tx' });
+		expect(numbers.issue).toHaveBeenCalledWith(
+			'expenseBill',
+			{ date: '2026-11-20', holder: { kind: 'expenseBill', id: 'eb_1' }, by: 'adm_ca' },
+			{ session: 'tx' },
+		);
 		expect(ledger.post).toHaveBeenCalledWith(
 			{
 				kind: 'document',
@@ -398,6 +417,7 @@ describe('posting a bill (EB1)', () => {
 				source: { type: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000003' },
 				idempotencyKey: 'expenseBill:eb_1',
 				lines: expenseBillPosting(bill()),
+				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
 			'adm_ca',
@@ -424,51 +444,35 @@ describe('posting a bill (EB1)', () => {
 });
 
 describe('cancelling a bill', () => {
-	const ORIGINAL = {
-		id: 'jv_9',
-		lines: [
-			{ ledgerId: 'led_rent', locationId: 'loc_bar', debitPaise: 20_000_00, creditPaise: 0 },
-			{ ledgerId: 'led_input_cgst', locationId: 'loc_bar', debitPaise: 1_800_00, creditPaise: 0 },
-			{ ledgerId: 'led_creditors', locationId: 'loc_bar', debitPaise: 0, creditPaise: 21_800_00 },
-		],
-	};
+	/** The three vouchers a bill can have had, each asked to be turned round on the day of the cancel. */
+	const turned = (reason: string) =>
+		['expenseBill:eb_1', 'gstLapsedCredit:expense:eb_1'].map((key) => [
+			key,
+			{ date: '2026-11-25', reason, idempotencyKey: `${key}:cancel` },
+			{ session: 'tx' },
+		]);
 
-	it('posts the opposite of a posted bill’s voucher on the day it is cancelled, and keeps its number', async () => {
+	it('has the ledger turn a posted bill’s voucher round on the day it is cancelled, and keeps its number', async () => {
 		const { service, ledger, bills } = build({
 			stored: bill({ status: 'posted', number: 'EB/26-27/000003', voucherId: 'jv_9' }),
-			original: ORIGINAL,
 		});
 		// 25 Nov 2026, 23:30 in India.
 		const cancelled = await service.cancel('eb_1', 'Billed twice', ca, new Date('2026-11-25T18:00:00Z'));
-		expect(ledger.voucherByKey).toHaveBeenCalledWith('expenseBill:eb_1', { session: 'tx' });
-		expect(ledger.post).toHaveBeenCalledWith(
-			{
-				kind: 'document',
-				date: '2026-11-25',
-				narration: 'Cancelled expense bill EB/26-27/000003: Billed twice',
-				source: { type: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000003' },
-				idempotencyKey: 'expenseBill:eb_1:cancel',
-				lines: [
-					{ ledger: { id: 'led_rent' }, locationId: 'loc_bar', debitPaise: 0, creditPaise: 20_000_00 },
-					{ ledger: { id: 'led_input_cgst' }, locationId: 'loc_bar', debitPaise: 0, creditPaise: 1_800_00 },
-					{ ledger: { id: 'led_creditors' }, locationId: 'loc_bar', debitPaise: 21_800_00, creditPaise: 0 },
-				],
-			},
-			{ session: 'tx' },
-			'adm_ca',
+		// The bill's own voucher, and its input tax if that was written off as time-barred (nothing, when it wasn't).
+		expect(ledger.reverseByKey.mock.calls).toEqual(
+			turned('Cancelled expense bill EB/26-27/000003: Billed twice').map((call) => [...call, 'adm_ca']),
 		);
+		expect(ledger.post).not.toHaveBeenCalled();
 		expect(cancelled).toMatchObject({ status: 'cancelled', number: 'EB/26-27/000003' });
 		expect(bills.save.mock.calls[0]?.slice(1)).toEqual([2, { session: 'tx' }]);
 	});
 
 	it('names a bill without its EB number by the supplier’s, as no one when no one is signed in', async () => {
-		const { service, ledger } = build({ stored: bill({ status: 'posted' }), original: ORIGINAL });
+		const { service, ledger } = build({ stored: bill({ status: 'posted' }) });
 		await service.cancel('eb_1', 'Wrong supplier', undefined, now);
-		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
-			narration: 'Cancelled expense bill KR/1123: Wrong supplier',
-			source: { number: null },
-		});
-		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
+		expect(ledger.reverseByKey.mock.calls).toEqual(
+			turned('Cancelled expense bill KR/1123: Wrong supplier').map((call) => [...call, null]),
+		);
 	});
 
 	it('cancels a draft without posting, and refuses one cancelled already', async () => {
@@ -523,27 +527,38 @@ const pay = (over: Record<string, unknown> = {}) =>
 	}) as never;
 
 describe('paying a bill (EB2)', () => {
-	it('issues a payment voucher and posts it from the one bank at the bill’s location, all in one transaction', async () => {
+	it('issues a supplier payment and posts it from the one bank at the bill’s location, all in one transaction', async () => {
 		const { service, ledger, numbers, vouchers, bills, log } = build({ stored: POSTED(), chart: ONE_BANK });
 		const { bill: paid, voucher } = await service.pay('eb_1', pay(), ca, now);
-		expect(numbers.issue).toHaveBeenCalledWith('paymentVoucher', { date: now }, { session: 'tx' });
 		expect(voucher.id).toMatch(/^pv_[0-9a-f-]{36}$/);
+		// Numbered by the day it was paid, in the series of an ordinary supplier bill's payment.
+		expect(numbers.issueMoney).toHaveBeenCalledWith(
+			{ money: 'supplierBill' },
+			{
+				date: '2026-11-24',
+				locationId: 'loc_bar',
+				holder: { kind: 'paymentVoucher', id: voucher.id },
+				by: 'adm_ca',
+			},
+			{ session: 'tx' },
+		);
 		expect(ledger.post).toHaveBeenCalledWith(
 			{
 				date: '2026-11-24',
-				narration: 'Payment voucher PV/26-27/000011 · Kolkata Rentals · EB/26-27/000003',
+				narration: 'Supplier payment SP/26-27/000011 · Kolkata Rentals · EB/26-27/000003',
 				lines: [
 					{ ledger: { role: 'creditors_control' }, debitPaise: 13_600_00, locationId: 'loc_bar' },
 					{ ledger: { id: 'led_hdfc' }, creditPaise: 13_600_00, locationId: 'loc_bar' },
 				],
-				source: { type: 'paymentVoucher', id: voucher.id, number: 'PV/26-27/000011' },
+				source: { type: 'paymentVoucher', id: voucher.id, number: 'SP/26-27/000011' },
 				idempotencyKey: `paymentVoucher:${voucher.id}`,
+				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
 			'adm_ca',
 		);
 		expect(voucher).toMatchObject({
-			number: 'PV/26-27/000011',
+			number: 'SP/26-27/000011',
 			date: '2026-11-24',
 			supplierId: 'sup_wb',
 			payeeName: 'Kolkata Rentals',
@@ -567,13 +582,13 @@ describe('paying a bill (EB2)', () => {
 			paidINR: 23_600,
 			paymentVouchers: [
 				{ id: 'pv_0', number: 'PV/26-27/000010' },
-				{ id: voucher.id, number: 'PV/26-27/000011' },
+				{ id: voucher.id, number: 'SP/26-27/000011' },
 			],
 			updatedAt: at,
 		});
 		expect(bills.save.mock.calls[0]?.slice(1)).toEqual([2, { session: 'tx' }]);
 		expect(log.append).toHaveBeenCalledWith('adm_ca', 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
-			number: 'PV/26-27/000011',
+			number: 'SP/26-27/000011',
 			against: 'EB/26-27/000003',
 		});
 	});
@@ -600,7 +615,7 @@ describe('paying a bill (EB2)', () => {
 			// Its address has only the city.
 			payeeAddress: 'Pune',
 		});
-		expect(log.append.mock.calls[0]?.[5]).toEqual({ number: 'PV/26-27/000011', against: 'KR/1123' });
+		expect(log.append.mock.calls[0]?.[5]).toEqual({ number: 'SP/26-27/000011', against: 'KR/1123' });
 	});
 
 	it('leaves the address blank for a supplier no longer on the books, and pays today when no day is given', async () => {
@@ -661,7 +676,7 @@ describe('TDS deducted with a bill’s payment (B2)', () => {
 		]);
 		expect(voucher.tdsINR).toBe(2_000);
 		expect(keep).toHaveBeenCalledWith(
-			{ type: 'expenseBillPayment', id: voucher.id, number: 'PV/26-27/000011' },
+			{ type: 'expenseBillPayment', id: voucher.id, number: 'SP/26-27/000011' },
 			'adm_ca',
 			{ session: 'tx' },
 		);
@@ -711,7 +726,7 @@ describe('a paid bill', () => {
 });
 
 describe('the expense bill routes', () => {
-	it('hand each call to the service; reading needs accounts.index, drafts accounts.edit, posting accounts.post', () => {
+	it('hand each call to the service; reading needs accounts.index or entering bills, drafts entering bills, posting accounts.post', async () => {
 		const service = new Proxy(
 			{},
 			{
@@ -721,13 +736,20 @@ describe('the expense bill routes', () => {
 			},
 		);
 		const c = new ExpenseBillsController(service as never, service as never);
+		// The form offers the locations the person works at, every one of them to somebody who works everywhere.
+		const places = { locations: [{ id: 'loc_bar' }, { id: 'loc_pune' }], ledgers: [] };
+		const form = new ExpenseBillsController({ form: async () => places } as never, service as never);
+		const works = (act: unknown) => ({ userId: 'adm_ca', permissions: [], reach: { see: act, act } }) as never;
+		expect(await form.form(works({ every: true, ids: [] }))).toEqual(places);
+		expect(await form.form(works({ every: false, ids: ['loc_bar'] }))).toEqual({
+			...places,
+			locations: [{ id: 'loc_bar' }],
+		});
 		const body = write();
 		const note = { number: 'CN/1', date: '2026-11-12', lines: [{ line: 0, taxableINR: 100 }], version: 1 };
 		const setOff = { amountINR: 100, date: '2026-11-12', version: 1 };
 		const files = { attachments: [{ assetId: 'ma_1', name: 'bill.pdf' }], version: 1 };
 		expect([
-			c.list({ status: 'posted' }),
-			c.form(),
 			c.get('eb_1'),
 			c.create(body),
 			c.update('eb_1', { ...body, version: 1 }),
@@ -743,9 +765,7 @@ describe('the expense bill routes', () => {
 			c.attachments('eb_1'),
 			c.attach('eb_1', files, ca),
 		]).toEqual([
-			['list', { status: 'posted' }],
-			['form'],
-			['get', 'eb_1'],
+			['read', 'eb_1'],
 			['create', body],
 			['update', 'eb_1', { ...body, version: 1 }],
 			['post', 'eb_1', ca, expect.any(Date), { bookOn: '2026-12-01' }],
@@ -768,13 +788,13 @@ describe('the expense bill routes', () => {
 				perm(m as never),
 			),
 		).toEqual([
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.edit'],
-			['accounts.edit'],
+			[['accounts.index', 'expense_bill.create', 'purchase.payment']],
+			[['accounts.index', 'expense_bill.create']],
+			[['accounts.index', 'expense_bill.create']],
+			['expense_bill.create'],
+			['expense_bill.create'],
 			['accounts.post'],
-			['accounts.index'],
+			[['accounts.index', 'expense_bill.create']],
 			['purchase.payment'],
 			['accounts.post'],
 		]);
@@ -786,8 +806,8 @@ describe('the expense bill routes', () => {
 		).toEqual([
 			[['accounts.edit'], ':id/credit-notes'],
 			[['accounts.edit'], ':id/set-off'],
-			[['accounts.index'], ':id/attachments'],
-			[['accounts.edit'], ':id/attachments'],
+			[[['accounts.index', 'expense_bill.create']], ':id/attachments'],
+			[['expense_bill.create'], ':id/attachments'],
 		]);
 		expect(Reflect.getMetadata('path', ExpenseBillsController)).toBe('admin/expense-bills');
 		expect(
@@ -804,6 +824,9 @@ describe('the expense bill routes', () => {
 			OrdersSetupModule,
 			AssetsModule,
 			AccountsTemplatesModule,
+			GstModule,
+			BillRegisterModule,
+			CashModule,
 		]);
 		expect(Reflect.getMetadata('controllers', ExpenseBillsModule)).toEqual([
 			ExpenseBillsController,
@@ -811,6 +834,7 @@ describe('the expense bill routes', () => {
 			FeeInvoicesController,
 		]);
 		expect(Reflect.getMetadata('providers', ExpenseBillsModule)).toEqual([
+			BillTaxDay,
 			ExpenseBillsService,
 			SupplierPrepaymentsService,
 			FeeInvoicesService,

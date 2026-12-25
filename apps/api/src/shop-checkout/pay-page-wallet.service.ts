@@ -15,6 +15,7 @@ import {
 	roundMoney,
 	type TransactionManagerPort,
 	foreignAmountFromINR,
+	inCurrencyPaid,
 	isRequestActive,
 	walletOwner,
 	walletTake,
@@ -273,10 +274,7 @@ export class PayPageWalletService {
 			);
 			if (!ended) throw notOpen();
 			// In the order's own currency: the request's when they match, else at the order's own rate.
-			const takes =
-				before.currency === request.currency
-					? wallet.takes
-					: round2(wallet.takesINR * (before.totalINR > 0 ? before.totalPaid / before.totalINR : 1));
+			const takes = before.currency === request.currency ? wallet.takes : inCurrencyPaid(before)(wallet.takesINR);
 			const payment = await this.payments.spendWallet(before, { takesINR: wallet.takesINR, takes }, context, now);
 			const asked = rest
 				? await this.paymentRequests.keep(rest, before, before.revision, PAY_PAGE, now, context)

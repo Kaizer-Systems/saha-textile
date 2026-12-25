@@ -71,6 +71,7 @@ import {
 	type OrderMoney,
 	orderMoney,
 	orderSummary,
+	orderTotals,
 	eDocumentsRequired,
 	eWayBillGateReached,
 	exportOn,
@@ -1118,7 +1119,7 @@ export class AdminOrdersService implements OnModuleInit {
 		order: Order,
 		money: OrderMoney,
 		flags: { activeRequest: boolean; pendingAtBank: boolean },
-	): Pick<Order, 'balance' | 'paymentStatus'> & Partial<Pick<Order, 'moneyLeft'>> {
+	): Required<Pick<Order, 'balance'>> & Pick<Order, 'paymentStatus'> & Partial<Pick<Order, 'moneyLeft'>> {
 		const cancelled = order.status === 'cancelled';
 		const balance = orderSummary(money, cancelled);
 		const left = order.moneyLeft;
@@ -2823,6 +2824,9 @@ export class AdminOrdersService implements OnModuleInit {
 		const next: Order = {
 			...order,
 			...summary,
+			// An open order's totals follow its lines and balance, in this same transaction. Once it is closed they stay as
+			// asked for, like those of an order placed in one go: an extra delivery is shown beside them.
+			...(order.status === 'open' ? orderTotals(order, summary.balance) : {}),
 			status: placeNow ? 'placed' : order.status,
 			statusTimeline: placeNow ? [...order.statusTimeline, { status: 'placed', at }] : order.statusTimeline,
 			history: [

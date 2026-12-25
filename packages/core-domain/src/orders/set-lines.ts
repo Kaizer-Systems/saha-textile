@@ -53,3 +53,17 @@ export function orderChildMoney(
 		};
 	});
 }
+
+/**
+ * What a set's children come to in the currency the order is paid in: each converted, and the cent or two that rounding
+ * them one by one leaves over put on the one that costs the most (the first of equals). So they add up to the set
+ * converted whole, which is what the buyer was shown for it, and the lines of an order add up to its subtotal. Rupees
+ * convert to themselves, so nothing is left over and each child keeps its own amount.
+ */
+export function childrenPaid(lineTotalsINR: readonly number[], convert: (amountINR: number) => number): number[] {
+	const paid = lineTotalsINR.map(convert);
+	const whole = convert(round2(lineTotalsINR.reduce((sum, amount) => sum + amount, 0)));
+	const over = round2(whole - paid.reduce((sum, amount) => sum + amount, 0));
+	const most = lineTotalsINR.indexOf(Math.max(...lineTotalsINR));
+	return paid.map((amount, at) => (at === most ? round2(amount + over) : amount));
+}

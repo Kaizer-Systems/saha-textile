@@ -1,5 +1,5 @@
 import type { CartViewChild, OrderLine } from '@saha-textile/contracts';
-import { type OrderChildMoney, orderChildMoney } from '@saha-textile/core-domain';
+import { type OrderChildMoney, childrenPaid, orderChildMoney } from '@saha-textile/core-domain';
 
 /**
  * A cart line as an order's line tree (bundle builder brief E05–E09, approved 2026-11-22), shared by the shop
@@ -79,6 +79,11 @@ export function childLines(
 		line.quantity,
 		line.setHeading ? couponINR : 0,
 	);
+	// In the currency paid they add up to the set converted whole, as the buyer was shown it.
+	const paid = childrenPaid(
+		money.map((row) => row.lineTotalINR),
+		convert,
+	);
 	return line.children.map((child, at2) => {
 		// orderChildMoney returns one row per child, in order, so the row is always there.
 		const row = money[at2] as OrderChildMoney;
@@ -97,7 +102,7 @@ export function childLines(
 			unitPriceINR,
 			unitPricePaid: convert(unitPriceINR),
 			lineTotalINR,
-			lineTotalPaid: convert(lineTotalINR),
+			lineTotalPaid: paid[at2] as number,
 			pricing: {
 				regularUnitINR: unitPriceINR,
 				mrpUnitINR: child.mrpINR !== null && child.mrpINR > unitPriceINR ? child.mrpINR : null,

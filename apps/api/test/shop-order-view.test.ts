@@ -111,6 +111,30 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 		expect(shopOrderSummary(bare)).toMatchObject({ thumbs: ['piece-a.jpg', 'lavender.jpg'], statusAt: null });
 	});
 
+	it('shows no coupon on an order in pounds that used none, though its parts come to a cent more than its total', () => {
+		const balance = {
+			goodsINR: 0,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 0,
+			paidINR: 0,
+			dueINR: 0,
+			paidAheadINR: 0,
+		};
+		const pounds = (couponINR: number) =>
+			Order.parse({
+				...order,
+				currency: 'GBP',
+				lines: [line({ lineId: 'p', unitPricePaid: 115.85, lineTotalPaid: 115.85 })],
+				shipping: { value: 21.74, currency: 'GBP' },
+				totalPaid: 137.58,
+				balance: { ...balance, couponINR },
+			});
+		expect(shopOrderView(pounds(0))).toMatchObject({ goods: 115.85, shipping: 21.74, coupon: 0, total: 137.58 });
+		// With one, it is what the parts come to less the total, in the currency paid.
+		expect(shopOrderView(pounds(1)).coupon).toBe(0.01);
+	});
+
 	it('shows the tree with the set priced from its pieces, the saving, a free item’s MRP, and the coupon', () => {
 		const view = shopOrderView(order);
 		expect(view.lines.map((row) => [row.lineId, row.role, row.unitPrice, row.mrp])).toEqual([

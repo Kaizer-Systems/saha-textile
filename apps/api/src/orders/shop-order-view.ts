@@ -8,6 +8,7 @@ import type {
 	TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	inCurrencyPaid,
 	invoicedPieces,
 	invoicedTotalINR,
 	itemsIn,
@@ -156,15 +157,6 @@ function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 's
 }
 
 /**
- * SC4: the order's rupee balance in the currency paid, at the rate the order itself was priced at (what its total in
- * rupees came to in the currency paid; 1 for a rupee order).
- */
-function inCurrencyPaid(order: Order): (inr: number) => number {
-	const perINR = order.totalINR > 0 ? order.totalPaid / order.totalINR : 1;
-	return (inr) => round2(inr * perINR);
-}
-
-/**
  * SC4: what is still to pay, in the currency paid. While a link asks for all of it in that currency, it is the link's
  * own amount, priced when the link was sent (£/$ links brief, owner 1 Dec), so it matches the Pay button; otherwise
  * the order's own rate.
@@ -272,10 +264,12 @@ function roundOffOf(order: Order): Pick<ShopOrderView, 'roundOff'> {
 /**
  * What the coupons took off, in the currency paid. Coupons are kept in rupees; in the currency paid they are what the
  * goods, delivery and gift cards came to less the total. A rupee order placed under the whole-rupee rule reads its own
- * coupon figure instead: its total also carries the round off, which is no coupon.
+ * coupon figure instead: its total also carries the round off, which is no coupon. An order without a coupon took
+ * nothing off: a cent between its parts, each converted on its own, and its total, converted whole, is no coupon either.
  */
 function couponOf(order: Order, parts: { goods: number; shipping: number; cards: number }): number {
 	if (order.currency === 'INR' && order.wholeRupees && order.balance) return order.balance.couponINR;
+	if (order.balance?.couponINR === 0) return 0;
 	return round2(Math.max(0, parts.goods + parts.shipping + parts.cards - order.totalPaid));
 }
 

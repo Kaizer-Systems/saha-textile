@@ -3,7 +3,7 @@ title: Payment methods
 description: Settings › Payment methods, where every way a customer pays is set up as rows of a fixed kind holding card machines, QR codes and couriers at any depth, each with its own bank; the lists payment screens offer from it, payouts matched by terminal ID, and the clearing accounts in Money on its way to the bank.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: location where was this payment taken store manager default machine move store day-end by machine payments report fee invoices from charges go to payment methods instruments card machine pos terminal id tid merchant id mid pine labs mswipe upi qr code google pay phonepe courier cash on delivery shiprocket pays into bank clearing money on its way to the bank record payment business receipt counter take payment which settlements payout file setup to finish
 source_of_truth:
     - packages/contracts/src/payment-methods.ts

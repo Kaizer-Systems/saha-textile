@@ -3,7 +3,7 @@ title: PayPal
 description: The gateway for every currency except rupees, its settings, and the PayPal calls the API makes.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: PayPal non-INR international markup invoicing webhook
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
@@ -32,7 +32,7 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 
 ## 2. Endpoints we use
 
-`PayPalGateway` in `packages/adapters-payments/src/paypal` implements `PaymentGatewayPort` and `PaymentRequestPort`. Orders, captures and refunds go through `@paypal/paypal-server-sdk` 2.5.0; invoicing, webhook checks and disputes go over REST, because the SDK doesn't cover them.
+`PayPalPaymentGateway` in `packages/adapters-payments/src/paypal` implements `PaymentGatewayPort` and `PaymentRequestPort`. Orders, captures and refunds go through `@paypal/paypal-server-sdk` 2.5.0; invoicing, webhook checks and disputes go over REST, because the SDK doesn't cover them.
 
 | Purpose                   | PayPal call                                                                                                  | Used by                                                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
@@ -55,7 +55,7 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 - **The shop sends the buyer to PayPal's approval page** and takes the payment back on the return page; the storefront loads no PayPal script.
 - **Refunds of PayPal payments go to the customer's wallet,** not back through PayPal. The refund voucher or credit note puts the rupee value in the wallet, and gives the 6% mark-up back only when the customer did not choose the return. A cancel before shipping keeps `paypalCancelChargePercent` (6 by default) as "PayPal charges". The rules and routes are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). When staff refund a customer inside PayPal itself, they record it with `POST /admin/orders/:id/paypal-refunds`.
 - **A payment's refunds are read from PayPal itself.** PayPal lists refunds on the order, not the capture, so `fetchRefunds` reads the capture for its order and then the order's refunds, each with our reference as its `customId` (null for a refund made inside PayPal itself). `COMPLETED` reads as completed, `PENDING` as pending, `FAILED` as failed, `CANCELLED` as declined and anything else as under review. An empty list means PayPal holds none; when PayPal can't be asked, or names no order, the call fails instead of answering empty. When PayPal knows no capture by the stored reference, the reference is read as the order's own id.
-- **Disputes and reversals.** PayPal's `CUSTOMER.DISPUTE.*` and `PAYMENT.CAPTURE.REVERSED` notices reach the webhook and make a draft dispute for staff to confirm. `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. Staff record, confirm and close disputes under `apps/api/src/disputes` (`POST /admin/orders/:id/disputes`, `POST /admin/disputes/:id/confirm`, `POST /admin/disputes/:id/close`; `accounts.post`); see the same business-flow page. Recording a dispute needs the person to work at the order's location, and confirming or closing one at the dispute's ([the place guard](../backend/security-and-identity.md)).
+- **Disputes and reversals.** PayPal's `CUSTOMER.DISPUTE.*` and `PAYMENT.CAPTURE.REVERSED` notices reach the webhook and make a draft dispute for staff to confirm. `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. Staff record, confirm and close disputes under `apps/api/src/disputes` (`POST /admin/orders/:id/disputes`, `POST /admin/disputes/:id/confirm`, `POST /admin/disputes/:id/close`; `accounts.post`); see the same business-flow page. While a dispute is a draft or open, its order is not checked, invoiced, packed or sent, unless staff let it go on with a reason (`POST /admin/disputes/:id/let-go`, `accounts.post`). Recording a dispute needs the person to work at the order's location, and confirming or closing one at the dispute's ([the place guard](../backend/security-and-identity.md)).
 
 ## Settings
 

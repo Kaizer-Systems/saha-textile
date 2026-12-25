@@ -3,7 +3,7 @@ title: Razorpay
 description: The Razorpay slot in the payment settings, and the fact that no Razorpay adapter exists.
 status: planned
 audience: [backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: Razorpay INR gateway adapter payment port
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts

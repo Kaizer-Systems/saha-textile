@@ -29,7 +29,7 @@
 				<div class="card-body">
 					@if (placeOptions().length > 1) {
 					<!-- K1: the location filter above the tree, for people with several places. -->
-					<div class="d-flex align-items-center gap-2 mb-3">
+					<div class="d-flex align-items-center mb-3 gap-2">
 						<label
 							class="form-label mb-0"
 							for="pm_place_filter"
@@ -108,7 +108,8 @@
 											routerLink="/setting"
 											[queryParams]="{ tab: 'payment_method' }"
 										>
-											{{ (row.depth ? 'pm_gateway_elsewhere' : 'pm_gateways_elsewhere') | transloco }}
+											{{ (row.depth ? 'pm_gateway_elsewhere' : 'pm_gateways_elsewhere') |
+											transloco }}
 										</a>
 									</td>
 									} @else {
@@ -160,7 +161,8 @@
 										>
 											<i class="ri-add-line"></i>
 										</a>
-										} @if (mayEdit(row) && !row.systemKey && !row.used && !hasRows(row.id) && row.depth) {
+										} @if (mayEdit(row) && !row.systemKey && !row.used && !hasRows(row.id) &&
+										row.depth) {
 										<a
 											href="javascript:void(0)"
 											class="ms-2"
@@ -410,8 +412,7 @@
 						(ngModelChange)="patch({ upiId: $event })"
 					/>
 					<small class="help-text d-block mb-3">{{ 'pm_upi_help' | transloco }}</small>
-					} @if (f.kind !== 'bankTransfer') {
-					@if (oneStore(f)) {
+					} @if (f.kind !== 'bankTransfer') { @if (oneStore(f)) {
 					<!-- Q-a, K2: a card machine is at one store, chosen with the form's own select. -->
 					<label
 						class="form-label-title"
@@ -518,7 +519,7 @@
 						(ngModelChange)="patch({ movesOn: $event })"
 					/>
 					<small class="help-text d-block mb-3">{{ 'pm_moves_help' | transloco }}</small>
-										} } @if (needsBank(f.kind)) {
+					} } @if (needsBank(f.kind)) {
 					<label
 						class="form-label-title"
 						for="pm_form_bank"

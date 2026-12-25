@@ -1724,7 +1724,7 @@ export class GiftCardsService {
 		do {
 			const placed: Order[] = (await this.orders.listGiftCardOrdersPlaced?.(ORDER_PAGE, after)) ?? [];
 			for (const order of placed) if (await this.ended(order, now)) await this.closeOrder(order.id, now);
-			after = placed.length === ORDER_PAGE ? (placed.at(-1)?.id ?? null) : null;
+			after = placed.length === ORDER_PAGE ? (placed.at(-1) as Order).id : null;
 		} while (after);
 	}
 
@@ -1782,7 +1782,7 @@ export class GiftCardsService {
 			do {
 				const lots: GiftCardLot[] = await this.cards.remindable(round, today, REMIND_PAGE, after);
 				for (const lot of lots) if (await this.remindOne(lot, today)) count += 1;
-				after = lots.length === REMIND_PAGE ? (lots.at(-1) ?? null) : null;
+				after = lots.length === REMIND_PAGE ? (lots.at(-1) as GiftCardLot) : null;
 			} while (after);
 		}
 		return count;

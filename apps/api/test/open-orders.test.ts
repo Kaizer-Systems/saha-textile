@@ -266,6 +266,45 @@ describe('open orders (oo01–oo08)', () => {
 		]);
 	});
 
+	it('takes a set off with everything beneath it: its pieces, their free items and its extras', async () => {
+		const lines = [
+			{ ...line('set', 0), role: 'bundle', held: false },
+			{ ...line('saree', 6_000), role: 'piece', parentLineId: 'set' },
+			{ ...line('blouse', 0), parentLineId: 'saree' },
+			{ ...line('box', 250), parentLineId: 'set' },
+			line('a', 20_000),
+		];
+		const { svc, moves, current } = harness(open({ lines }));
+		await svc.removeLine('ord_1', { lineId: 'set', reason: null, revision: 0 }, actor);
+		expect(current().lines.map((row) => row.sku)).toEqual(['SAR-a']);
+		expect(moves).toEqual([['release', ['SAR-set', 'SAR-saree', 'SAR-blouse', 'SAR-box']]]);
+	});
+
+	it('previews a whole-rupee order with its paise as Round off', async () => {
+		const { svc } = harness(open({ lines: [line('a', 19_999.6)], wholeRupees: true }));
+		expect(await svc.closePreview('ord_1')).toMatchObject({
+			goodsINR: 19_999.6,
+			totalINR: 22_000,
+			roundOffINR: 0.4,
+			dueINR: 22_000,
+		});
+		expect(await harness(open()).svc.closePreview('ord_1')).not.toHaveProperty('roundOffINR');
+	});
+
+	it('asks the limit again in the account’s own turn: an order that went on account a moment before counts', async () => {
+		const { svc, ledger, current } = harness(open(), [], 30_000);
+		// Not yet in what the screen's check read, but written before this close took its turn.
+		ledger.push({ id: 'led_other', kind: 'orderOnAccount', amountINR: 10_000 } as LedgerEntry);
+		await expect(
+			svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor),
+		).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'credit_refused', path: 'then', params: { reason: 'overLimit' } }] },
+		});
+		expect(current().status).toBe('open');
+		expect(ledger).toHaveLength(1);
+	});
+
 	it('refuses changes once the order is no longer open', async () => {
 		const { svc } = harness(open({ status: 'placed' }));
 		await expect(svc.removeLine('ord_1', { lineId: 'a', reason: null, revision: 0 }, actor)).rejects.toMatchObject({

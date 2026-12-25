@@ -64,17 +64,18 @@ const HALF_A_ROW = ['/dashboard'];
 
 test('a table too wide for a phone shows its rows as cards, and is a table again on a desktop', async ({ page }) => {
 	await openPage(page, '/payroll/employees');
-	const table = page.locator('table.theme-table').first();
-	const heading = table.locator('thead th').filter({ hasText: 'PAN' });
-	const pan = table.locator('tbody td[data-label="PAN"]').first();
+	// The schemes that may apply: rows every shop has, with an employee or without one.
+	const table = page.locator('table.theme-table').filter({ hasText: 'Provident fund' });
+	const heading = table.locator('thead th').filter({ hasText: 'Starts at' });
+	const start = table.locator('tbody tr').first().locator('td').nth(1);
 	await page.setViewportSize({ width: 390, height: 900 });
 	await expect(table).toHaveClass(/\brow-cards\b/);
 	await expect(heading).toBeHidden();
-	expect(await pan.evaluate((cell) => getComputedStyle(cell, '::before').content)).toBe('"PAN"');
+	expect(await start.evaluate((cell) => getComputedStyle(cell, '::before').content)).toBe('"Starts at"');
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await expect(table).not.toHaveClass(/\brow-cards\b/);
 	await expect(heading).toBeVisible();
-	expect(await pan.evaluate((cell) => getComputedStyle(cell, '::before').content)).toBe('none');
+	expect(await start.evaluate((cell) => getComputedStyle(cell, '::before').content)).toBe('none');
 });
 
 test.describe('Every table’s columns fit what they hold', () => {

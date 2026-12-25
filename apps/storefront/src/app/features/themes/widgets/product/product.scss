@@ -3,50 +3,63 @@
 // stack. These rules lay out the started row until the browser sets real widths, when `width: px` stops matching and
 // they switch off by themselves, so nothing below the row moves. The counts and gaps mirror `productSlider6ItemMargin`
 // and `relatedProductSliderNav` in shared/data/owl-carousel.ts. Owl measures the carousel, not the window, so these are
-// container queries.
+// container queries. The placeholders shown while the products are read (`.row`) lie by the same rules: one line, as
+// many as the row will show.
+$slides: "> .row > *, .owl-stage[style*='width: px'] > .owl-item";
+
 :host ::ng-deep .product-box-slider {
 	container-type: inline-size;
 
 	.owl-stage[style*='width: px'] {
 		display: flex;
+	}
 
-		> .owl-item {
-			flex: 0 0 calc((100% + 16px) / 2 - 16px);
-			min-width: 0;
+	#{$slides} {
+		flex: 0 0 calc((100% + 16px) / 2 - 16px);
+		min-width: 0;
 
-			&.cloned {
-				display: none;
-			}
+		&.cloned {
+			display: none;
+		}
+	}
+
+	> .row > * {
+		margin-right: 24px;
+		container-type: inline-size;
+
+		// As tall as the card that takes its place: a 3:4 photo as wide as the card, with the card's words under it.
+		.skeleton__img {
+			height: calc(100cqw * 4 / 3 + 46px);
 		}
 	}
 
 	@container (min-width: 560px) {
-		.owl-stage[style*='width: px'] > .owl-item {
+		#{$slides} {
 			flex-basis: calc((100% + 16px) / 3 - 16px);
 		}
 	}
 
 	@container (min-width: 760px) {
-		.owl-stage[style*='width: px'] > .owl-item {
+		#{$slides} {
 			flex-basis: calc((100% + 16px) / 4 - 16px);
 		}
 	}
 
 	// The server writes the widest screen's gap (24px) into every slide.
 	@container (max-width: 979.98px) {
-		.owl-stage[style*='width: px'] > .owl-item {
+		#{$slides} {
 			margin-right: 16px !important;
 		}
 	}
 
 	@container (min-width: 980px) {
-		.owl-stage[style*='width: px'] > .owl-item {
+		#{$slides} {
 			flex-basis: calc((100% + 24px) / 5 - 24px);
 		}
 	}
 
 	@container (min-width: 1180px) {
-		.owl-stage[style*='width: px'] > .owl-item {
+		#{$slides} {
 			flex-basis: calc((100% + 24px) / 6 - 24px);
 		}
 	}

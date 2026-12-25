@@ -44,7 +44,18 @@
 <!-- Horizontal Product Box -->
 @if (style() === 'horizontal') {
 <div [class]="!productService.skeletonLoader ? productStyle() : ''">
-	@if (productService.skeletonLoader) {
+	@if (productService.skeletonLoader) { @if (slider()) {
+	<!-- One line, as many as the row will show (product.scss), so nothing under it moves when the products come. -->
+	<div class="product-box-slider">
+		<div class="row m-0 flex-nowrap overflow-hidden">
+			@for (item of skeletonItems; track item) {
+			<div class="px-0">
+				<app-skeleton-product-box />
+			</div>
+			}
+		</div>
+	</div>
+	} @else {
 	<div class="row row-cols-5 m-0">
 		@for (item of skeletonItems; track item) {
 		<div>
@@ -52,7 +63,7 @@
 		</div>
 		}
 	</div>
-	} @else { @if (slider()) {
+	} } @else { @if (slider()) {
 	<div class="product-box-slider">
 		<!-- Horizontal Product Box With Slider -->
 		<owl-carousel-o [options]="sliderOption() | fitSlides: products.length">

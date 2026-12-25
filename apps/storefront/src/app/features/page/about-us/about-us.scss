@@ -1,0 +1,77 @@
+// First paint of the four sliders. The server has no width to measure, so owl writes an empty stage width and `NaNpx`
+// slide widths, and every slide stands on a line of its own, thousands of pixels tall. These rules lay out the started
+// row until the browser sets real widths, when `width: px` stops matching and they switch off by themselves. The counts
+// and the 20px gap mirror the options in about-us.ts. Owl measures the carousel, not the window, so the counts are
+// container queries and `cqw` is the carousel's width.
+$gap: 20px;
+// The posts, the page's last section: one more card a row on a wide screen.
+$posts: 'section:last-of-type';
+$centred: ".review-section .owl-stage[style*='width: px'], #{$posts} .owl-stage[style*='width: px']";
+
+:host ::ng-deep {
+	.slider-dots {
+		container-type: inline-size;
+	}
+
+	.owl-stage[style*='width: px'] {
+		--slides: 1;
+		--slide: calc((100cqw + #{$gap}) / var(--slides) - #{$gap});
+		display: flex;
+
+		@container (min-width: 400px) {
+			--slides: 2;
+		}
+
+		@container (min-width: 740px) {
+			--slides: 3;
+		}
+
+		@container (min-width: 940px) {
+			--slides: 4;
+		}
+
+		> .owl-item {
+			flex: 0 0 var(--slide);
+			min-width: 0;
+		}
+
+		> .cloned {
+			display: none;
+		}
+	}
+
+	#{$posts} .owl-stage[style*='width: px'] {
+		@container (min-width: 740px) {
+			--slides: 4;
+		}
+
+		@container (min-width: 940px) {
+			--slides: 5;
+		}
+	}
+
+	// Three slides that fit a wide row are more than a narrow one shows, and the started row then has its line of dots.
+	@container (max-width: 739.98px) {
+		.owl-carousel:has(.owl-stage[style*='width: px'] > :nth-child(3)) .owl-dots.disabled {
+			display: block;
+
+			&::before {
+				content: '\200b';
+			}
+		}
+	}
+
+	// These two hold their first slide in the middle, with the last two of the loop on its left.
+	#{$centred} {
+		margin-left: calc((100cqw - var(--slide)) / 2);
+
+		> .cloned:has(+ :not(.cloned)) {
+			display: block;
+		}
+
+		> .cloned:has(+ .cloned + :not(.cloned)) {
+			display: block;
+			margin-left: calc(-2 * (var(--slide) + #{$gap}));
+		}
+	}
+}

@@ -8,7 +8,7 @@ import { createGunzip, createGzip } from 'node:zlib';
 import { BadRequestException } from '@nestjs/common';
 import { type ConsoleModeName, consoleModeNameSchema } from '@saha-textile/release-console-contracts';
 
-import { consoleFileSchema } from '../store/console-file.js';
+import { keepPeople, ownPeople, withoutSecrets } from './move-people.js';
 
 /** This console's own move record, and the copy's note of where it came from: never carried from one to the other. */
 export const OWN_TABLES: readonly string[] = ['console_move', 'move_source'];
@@ -57,8 +57,8 @@ export function snapshot(db: DatabaseSync, path: string): void {
 }
 
 /**
- * Readies a copy to leave: the PIN, the password and the lock state go (they stay each console's own), this console's
- * move record goes, and the copy notes which console made it, when, and where that console runs. Answers what it holds.
+ * Readies a copy to leave: everybody's PIN, password, lock and passkeys go (move-people.ts), this console's move record
+ * goes, and the copy notes which console made it, when, and where that console runs. Answers what it holds.
  */
 export function prepareCopy(
 	path: string,
@@ -68,18 +68,9 @@ export function prepareCopy(
 ): { tables: Record<string, number>; agents: Record<string, string | null> } {
 	const db = new DatabaseSync(path);
 	try {
-		const row = db.prepare('SELECT json FROM state WHERE id = 1').get() as { json: string } | undefined;
-		if (row) {
-			const state = consoleFileSchema.parse(JSON.parse(row.json));
-			const bare = {
-				...state,
-				pin: null,
-				password: null,
-				preferred: 'pin',
-				lock: { failures: 0, lockedUntil: null },
-			};
-			db.prepare('UPDATE state SET json = ? WHERE id = 1').run(JSON.stringify(bare));
-		}
+		// Overwrites what is taken out, instead of leaving it in the file's free space.
+		db.exec('PRAGMA secure_delete = ON');
+		withoutSecrets(db);
 		db.exec(
 			'DROP TABLE IF EXISTS console_move; CREATE TABLE move_source (console_id TEXT NOT NULL, made_at TEXT NOT NULL, runs_on TEXT);',
 		);
@@ -202,17 +193,19 @@ export function newerHere(here: Record<string, string | null>, copy: Record<stri
 
 /**
  * Replaces every table this console shares with the copy at `path` by the copy's rows, in one transaction; `state`
- * goes through `writeState`, which keeps this console's own PIN, password and lock. Answers the rows brought in.
+ * goes through `writeState`, and people keep the PINs and passkeys they have here (move-people.ts). Answers the rows
+ * brought in, and the id each of this console's people has now.
  */
 export function replaceFrom(
 	db: DatabaseSync,
 	path: string,
 	writeState: (copyJson: string | null) => void,
-): Record<string, number> {
+): { tables: Record<string, number>; people: Map<string, string> } {
 	db.exec(`ATTACH DATABASE ${quoted(path)} AS moved`);
 	try {
 		const theirs = new Set(tablesOf(db, 'moved'));
 		const shared = tablesOf(db).filter((t) => theirs.has(t) && t !== 'state');
+		const own = ownPeople(db);
 		db.exec('BEGIN');
 		try {
 			const counts: Record<string, number> = {};
@@ -222,8 +215,9 @@ export function replaceFrom(
 			}
 			const state = db.prepare('SELECT json FROM moved.state WHERE id = 1').get() as { json: string } | undefined;
 			writeState(state?.json ?? null);
+			const people = keepPeople(db, own);
 			db.exec('COMMIT');
-			return counts;
+			return { tables: counts, people };
 		} catch (err) {
 			db.exec('ROLLBACK');
 			throw err;

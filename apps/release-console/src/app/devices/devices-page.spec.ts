@@ -243,11 +243,13 @@ describe('Settings › Devices and alerts on a desktop (D2.8)', () => {
 		expect(t.el.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe(
 			'Remove iPhone 16 Pro · installed app',
 		);
-		// Removing here, then in Zero Trust too, which the dialog links to (brief D4 "Losing a device").
+		// A lost device: its Cloudflare passkey goes too, in the Zero Trust dashboard the dialog links to.
 		const zeroTrust = t.el.querySelector('[role="dialog"] a.tc') as HTMLAnchorElement;
 		expect(zeroTrust.href).toBe(ZERO_TRUST_URL);
 		expect(zeroTrust.target).toBe('_blank');
-		expect(zeroTrust.closest('.t')?.textContent).toContain('Team & Resources › Devices');
+		expect(zeroTrust.closest('.t')?.textContent).toMatch(
+			/delete its Cloudflare\s+passkey too.*Team & Resources › Users/s,
+		);
 		t.c.removing.set(null);
 		(t.el.querySelector('[role="checkbox"]') as HTMLElement).click();
 		t.render();

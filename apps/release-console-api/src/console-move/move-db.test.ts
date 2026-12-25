@@ -56,7 +56,7 @@ describe('the copy’s database work', () => {
 		older.close();
 		expect(() => checkCopy(db, join(dir, 'copy.db'))).toThrow('another version (3, this one');
 		// Read anyway, so the screen can say it is of another version.
-		expect(readCopy(db, join(dir, 'copy.db'))).toMatchObject({ from: 'c1', version: 3, here: 8 });
+		expect(readCopy(db, join(dir, 'copy.db'))).toMatchObject({ from: 'c1', version: 3, here: 9 });
 	});
 
 	it('reads a copy made before copies said where they ran, or before the agents came', () => {
@@ -104,7 +104,7 @@ describe('the copy’s database work', () => {
 		expect(rowCounts(db)['audit']).toBe(1);
 		expect((db.prepare('SELECT action FROM audit').get() as { action: string }).action).toBe('here');
 		let state: string | null = 'unset';
-		expect(replaceFrom(db, join(dir, 'copy.db'), (json) => (state = json))['audit']).toBe(1);
+		expect(replaceFrom(db, join(dir, 'copy.db'), (json) => (state = json)).tables['audit']).toBe(1);
 		expect(state).toBeNull();
 		expect((db.prepare('SELECT action FROM audit').get() as { action: string }).action).toBe('there');
 	});

@@ -11,7 +11,15 @@ import { ConsoleContext } from '../data/console-context';
 
 describe('Devices and alerts in the shell (D2.8)', () => {
 	it('is a console page under Settings: listed with the console’s pages, and it lights the rail’s Settings', () => {
-		expect(CONSOLE_PAGES.map(([k]) => k)).toEqual(['projects', 'add', 'attention', 'audit', 'devices', 'settings']);
+		expect(CONSOLE_PAGES.map(([k]) => k)).toEqual([
+			'projects',
+			'add',
+			'attention',
+			'audit',
+			'devices',
+			'settings',
+			'profile',
+		]);
 		const page = signal('devices');
 		const ctx = {
 			level: signal('console'),

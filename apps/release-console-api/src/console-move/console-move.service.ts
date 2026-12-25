@@ -83,8 +83,8 @@ const stamp = (at: string) => at.slice(0, 19).replace(/[-:]/g, '').replace('T', 
  * on the Mac, or back, so either can watch the same servers with nothing missing.
  *
  * - **Out** (PIN): this console stops taking the agents' frames first (they keep them on their own disks, 7 days),
- *   then makes a copy of its database (history, alerts, the agents' pinned keys, projects and settings; never the
- *   PIN, the password or a key value, which never were in it), compressed, to be fetched in parts of 24 MiB.
+ *   then makes a copy of its database (history, alerts, the agents' pinned keys, projects, settings and people; never
+ *   a PIN, a password or a passkey, nor a key value, which never were in it), compressed, in parts of 24 MiB.
  * - **In** (PIN): the other console takes the copy in parts, checks its size and hash, that it is whole and of the
  *   same version, and that it holds no older figures than it has itself (unless told to replace them); saves its own
  *   data to `move/before-….db` first, then replaces its tables in one transaction and takes the agents' frames.
@@ -316,6 +316,7 @@ export class ConsoleMove implements OnModuleInit {
 				null,
 				'console-moved-in',
 				`Copy from console ${facts.from} brought in; own data saved to ${done.before}.`,
+				this.lock.whoIs(session) ?? undefined,
 			);
 			return done;
 		} finally {
@@ -337,11 +338,12 @@ export class ConsoleMove implements OnModuleInit {
 			null,
 			'console-move-undone',
 			`Data from ${before} put back; what it replaced is in ${done.before}.`,
+			this.lock.whoIs(session) ?? undefined,
 		);
 		return done;
 	}
 
-	/** Saves this console's own data, then replaces it with the database at `path`, keeping its PIN and lock. */
+	/** Saves this console's own data, then replaces it with the database at `path`; its people keep their PINs. */
 	private replace(
 		path: string,
 		from: string | null,
@@ -352,17 +354,10 @@ export class ConsoleMove implements OnModuleInit {
 		const db = this.store.db();
 		const before = `before-${stamp(at)}-${randomBytes(3).toString('hex')}.db`;
 		snapshot(db, join(this.dir(), before));
-		const own = this.store.read();
-		const tables = replaceFrom(db, path, (json) => {
-			const theirs = json === null ? own : consoleFileSchema.parse(JSON.parse(json));
-			this.store.write({
-				...theirs,
-				pin: own.pin,
-				password: own.password,
-				preferred: own.preferred,
-				lock: own.lock,
-			});
+		const { tables, people } = replaceFrom(db, path, (json) => {
+			if (json !== null) this.store.write(consoleFileSchema.parse(JSON.parse(json)));
 		});
+		this.lock.accountsMoved(people);
 		// The agents' rows changed under the live view; give them 10 minutes before any is called silent.
 		this.agents.forgetLive(now.getTime());
 		const row = this.row();

@@ -15,6 +15,8 @@ import { CloudChangeInterceptor, CloudConfirm } from './cloud-confirm.js';
 import { CloudDescriber } from './cloud-describe.js';
 import { LockService } from './lock.service.js';
 import { SessionGuard } from './session.guard.js';
+import { AccountsStore } from '../accounts/accounts-store.js';
+import { setUpBy } from '../accounts/person.fixture.js';
 import { DevicesStore } from '../devices/devices-store.js';
 import { BalancingDescriber } from '../balancing/balancing-describe.js';
 import { LayoutsService } from '../layouts/layouts.service.js';
@@ -78,6 +80,7 @@ async function boot() {
 		providers: [
 			{ provide: ServerSettings, useValue: readServerEnv({ CONSOLE_MODE: 'server' }) },
 			ConsoleStore,
+			AccountsStore,
 			LockService,
 			DevicesStore,
 			AccessCheck,
@@ -95,7 +98,7 @@ async function boot() {
 	class Parts {}
 	const app = await NestFactory.create<NestFastifyApplication>(Parts, new FastifyAdapter(), { logger: false });
 	await app.init();
-	const session = app.get(LockService).setup(PIN);
+	const session = setUpBy(app.get(LockService), PIN);
 	const server = app.getHttpAdapter().getInstance();
 	const call = (url: string, payload: object, more: Record<string, string> = {}) =>
 		server.inject({

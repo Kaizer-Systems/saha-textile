@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 
+import { AccountCodes } from './accounts/account-codes.js';
+import { AccountsController } from './accounts/accounts.controller.js';
+import { AccountsService } from './accounts/accounts.service.js';
+import { AccountsStore } from './accounts/accounts-store.js';
 import { AgentRegistry } from './agents/agent-registry.js';
 import { AgentSockets } from './agents/agent-sockets.js';
 import { AgentPinController } from './agents/agent-pin.controller.js';
@@ -61,6 +65,7 @@ import { ScalingController } from './scaling/scaling.controller.js';
 import { ScalingService } from './scaling/scaling.service.js';
 import { LocalDbReportController, ServerStateController } from './servers/server-state.controller.js';
 import { TracesController, TracingController } from './local/traces.controller.js';
+import { WhoInterceptor } from './lock/who.interceptor.js';
 import { ConsoleStore } from './store/console-store.js';
 import { ProductsController } from './products/products.controller.js';
 import { ProductsService } from './products/products.service.js';
@@ -87,6 +92,8 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		ProductsController,
 		HealthController,
 		LockController,
+		// Accounts, each person's Profile, and the page a joining code opens (brief "Console Sign-in and Access").
+		AccountsController,
 		LocalStackController,
 		ProjectsController,
 		PullsController,
@@ -131,6 +138,9 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		CoverageService,
 		ConsoleStore,
 		ProductsService,
+		AccountsStore,
+		AccountCodes,
+		AccountsService,
 		LockService,
 		LocalStackService,
 		ProjectsService,
@@ -182,6 +192,8 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		FamilyReads,
 		{ provide: APP_FILTER, useClass: HelperErrorFilter },
 		{ provide: APP_GUARD, useClass: SessionGuard },
+		// Every audit line a request writes names its person; before CloudChange, whose wait writes some.
+		{ provide: APP_INTERCEPTOR, useClass: WhoInterceptor },
 		// On the console's server a cloud change waits 5 s, for its own request only, and is pushed (round 7 Dec, A).
 		CloudDescriber,
 		CloudConfirm,

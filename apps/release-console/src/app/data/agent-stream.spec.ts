@@ -3,12 +3,14 @@ import { ReadableStream } from 'node:stream/web';
 import { DOCUMENT, Injector, runInInjectionContext, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { IDLE_HEADER } from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AGENTS_POLL_MS, AgentStream, STREAM_SILENCE_MS, backoff, injectAgents, readEvents } from './agent-stream';
 import { CONSOLE_API, ConsoleApi } from './console-api';
 import { ConsoleLink } from './console-link';
+import { Presence } from './presence';
 import { ConsoleSession } from './session';
 
 const view = (everyMs = 2000) => ({ agents: [], everyMs });
@@ -59,6 +61,7 @@ function streamOf(hidden = false, token: string | null = 'tok') {
 			{ provide: ConsoleSession, useValue: { token: signal(token) } },
 			{ provide: DOCUMENT, useValue: page.doc },
 			{ provide: ConsoleLink, useValue: link },
+			{ provide: Presence, useValue: { idle: () => 7 } },
 		],
 	});
 	return { live: runInInjectionContext(injector, () => new AgentStream()), page, queries, fetch, opened, link };
@@ -102,7 +105,7 @@ describe('the agents’ live stream (owner direction 3, 6 Dec)', () => {
 		expect(fetch).toHaveBeenCalledTimes(1);
 		expect(fetch.mock.calls[0]?.[0]).toBe(`${CONSOLE_API}/api/agents/stream?environment=staging`);
 		expect(fetch.mock.calls[0]?.[1]).toMatchObject({
-			headers: { 'x-console-session': 'tok', accept: 'text/event-stream' },
+			headers: { 'x-console-session': 'tok', [IDLE_HEADER]: '7', accept: 'text/event-stream' },
 		});
 		expect(live.connected('staging')).toBe(false);
 		opened[0]?.push('event: agents\ndata: {"agents":[],"ev');

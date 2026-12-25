@@ -2019,6 +2019,11 @@ body {
 	border-color: var(--c);
 	box-shadow: 0 0 0 3px rgba(94, 214, 255, 0.16);
 }
+/* A box with something wrong stays red while it is put right (.fld .in.e). */
+:where(.rc-app) .fld .in.e:focus {
+	border-color: var(--r);
+	box-shadow: 0 0 0 3px rgba(255, 79, 109, 0.14);
+}
 /* Sheets and the command palette cover the window, not only the box they were opened from. */
 .rc-app .xov {
 	position: fixed;

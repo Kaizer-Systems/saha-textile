@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 
 import { type Page, expect, test } from '@playwright/test';
 
+import { unlock } from './sign-in';
 import { CONSOLE_MENU } from '../src/app/menu/console-menu.data';
 import { LOADER_OF_PAGE, LOADER_OF_SCREEN } from '../src/app/shared/loaders/loader-art';
 
@@ -12,7 +13,6 @@ import { LOADER_OF_PAGE, LOADER_OF_SCREEN } from '../src/app/shared/loaders/load
  * ten minutes), so it runs only with `pnpm e2e:console:loaders`, after the main suite has made the
  * test project. A report of every screen goes to CONSOLE_E2E_LOADERS_OUT when set.
  */
-const PIN = '135790';
 const HOLD_MS = 11_500;
 const PAGES_AT_ONCE = 6;
 /** Reads the shell itself needs at once (the projects list, the lock, the screen list). */
@@ -37,13 +37,6 @@ interface Result {
 }
 
 test.skip(!process.env['CONSOLE_E2E_LOADERS'], 'Runs with pnpm e2e:console:loaders.');
-
-async function unlock(page: Page): Promise<void> {
-	await page.goto('/');
-	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
-	await page.keyboard.type(PIN);
-	await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
-}
 
 /** Holds every read but the shell's own for `hold.ms`. */
 async function holdReads(page: Page, hold: { ms: number }): Promise<void> {

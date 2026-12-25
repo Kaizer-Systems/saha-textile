@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 
+import { personSchema } from './accounts.js';
 import { releaseManifestSchema } from './release-manifest.js';
 
 const slug = z
@@ -352,36 +353,6 @@ export const slotKeysSchema = z.object({
 });
 export type SlotKeys = z.infer<typeof slotKeysSchema>;
 
-/* ----- lock ----- */
-
-export const pinSchema = z.object({ pin: z.string().regex(/^\d{6}$/, '6 digits') });
-export const changePinSchema = z.object({
-	current: z.string().regex(/^\d{6}$/),
-	next: z.string().regex(/^\d{6}$/),
-});
-/** How the lock screen opens first; both work whenever a password is set. */
-export const signInMethodSchema = z.enum(['pin', 'password']);
-export type SignInMethod = z.infer<typeof signInMethodSchema>;
-/** A console password: 12 to 200 characters. */
-export const consolePasswordSchema = z.string().min(12, 'at least 12 characters').max(200);
-/** Unlocking with the PIN or the password. */
-export const unlockSchema = z.union([pinSchema, z.object({ password: z.string().min(1).max(200) })]);
-export type Unlock = z.infer<typeof unlockSchema>;
-/** Setting or changing the password, or removing it, always needs the PIN. */
-export const setPasswordSchema = z.object({ pin: pinSchema.shape.pin, password: consolePasswordSchema });
-export const removePasswordSchema = z.object({ pin: pinSchema.shape.pin });
-export const preferredMethodSchema = z.object({ pin: pinSchema.shape.pin, method: signInMethodSchema });
-export const lockStatusSchema = z.object({
-	pinSet: z.boolean(),
-	passwordSet: z.boolean(),
-	preferred: signInMethodSchema,
-	unlocked: z.boolean(),
-	lockedUntil: z.string().datetime().nullable(),
-	triesLeft: z.number().int().nonnegative(),
-});
-export type LockStatus = z.infer<typeof lockStatusSchema>;
-export const unlockAnswerSchema = z.object({ session: z.string().min(32) });
-export type UnlockAnswer = z.infer<typeof unlockAnswerSchema>;
 export const okAnswerSchema = z.object({ ok: z.literal(true) });
 
 /* ----- audit and Attention ----- */
@@ -391,6 +362,8 @@ export const auditEntrySchema = z.object({
 	projectId: z.string().nullable(),
 	action: z.string(),
 	detail: z.string(),
+	/** Who did it, with the name of that day; null for a row from before accounts. */
+	who: personSchema.nullable().default(null),
 });
 export type AuditEntry = z.infer<typeof auditEntrySchema>;
 

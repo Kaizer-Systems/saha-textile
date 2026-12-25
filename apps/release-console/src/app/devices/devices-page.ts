@@ -97,7 +97,7 @@ const GENERIC = 'Generic: "Production · warning: a container is near its memory
 const ONE =
 	'Repeats update the same notification instead of stacking new ones. Resolving it removes it from every device.';
 
-/** Cloudflare's Zero Trust dashboard: its own docs give no deep link to the devices list, so the dashboard opens. */
+/** Cloudflare's Zero Trust dashboard: its own docs give no deep link to a person's passkeys, so the dashboard opens. */
 export const ZERO_TRUST_URL = 'https://one.dash.cloudflare.com/';
 
 /**
@@ -444,14 +444,14 @@ export const ZERO_TRUST_URL = 'https://one.dash.cloudflare.com/';
 						class="t m"
 						style="font-size: 13px"
 					>
-						Its passkey, its sessions and its push end at once. Then remove it from Cloudflare Zero Trust
-						too, so Access signs it out: Team & Resources › Devices, the device, View details, Revoke
-						access.
+						Its passkey, its sessions and its push end at once. If the device is lost, delete its Cloudflare
+						passkey too, so it no longer gets past Cloudflare’s sign-in page: Team & Resources › Users, your
+						name, User identity, Passkeys.
 						<a
 							class="tc"
 							target="_blank"
 							rel="noopener"
-							[href]="zeroTrustDevices"
+							[href]="zeroTrust"
 						>
 							Open Zero Trust ↗
 						</a>
@@ -599,7 +599,7 @@ export class DevicesPage {
 	protected readonly vp = inject(Viewport);
 	protected readonly pinLength = PIN_LENGTH;
 	/** Cloudflare One, where a removed device is revoked too (Team & Resources › Devices; brief D4 "Losing a device"). */
-	protected readonly zeroTrustDevices = ZERO_TRUST_URL;
+	protected readonly zeroTrust = ZERO_TRUST_URL;
 	protected readonly pushed = computed(() => pushedLines(this.view.data()?.push.pushed ?? []));
 	protected readonly generic = GENERIC;
 	protected readonly one = ONE;

@@ -31,6 +31,7 @@ import {
 	verifyAssertion,
 	verifyRegistration,
 } from './webauthn.js';
+import { type Account, AccountsStore, whoOf } from '../accounts/accounts-store.js';
 import { LockService } from '../lock/lock.service.js';
 import { pushedList } from '../push/push-kinds.js';
 import { PushService } from '../push/push.service.js';
@@ -66,8 +67,9 @@ const descriptor = (d: DeviceRow) => ({
 /**
  * Devices and their passkeys (Servers Anywhere brief D4, D2.8). Each device gets its own passkey, added from a
  * session that is already signed in and confirmed with the device check; it then signs in by itself (12 hours) and
- * approves each change with its face, finger or screen lock. A device with nothing better uses the console PIN.
- * Removing a device ends its passkey, its sessions and its push at once.
+ * approves each change with its face, finger or screen lock. A device with nothing better uses its person's PIN. Each
+ * device is one person's: its passkey signs that person in and approves that person's changes only. Removing a device
+ * ends its passkey, its sessions and its push at once.
  */
 @Injectable()
 export class DevicesService {
@@ -79,6 +81,7 @@ export class DevicesService {
 		private readonly store: ConsoleStore,
 		private readonly push: PushService,
 		private readonly address: PublicAddress,
+		private readonly accounts: AccountsStore,
 	) {
 		// "Last used" says what a device last approved (D2.8).
 		lock.onConfirmed((device, what) => {
@@ -129,7 +132,15 @@ export class DevicesService {
 			proof: d?.proof ?? null,
 			platform: d?.platform ?? null,
 			lastSignIn: d?.lastSignIn ?? null,
+			account: d?.account ?? null,
 		};
+	}
+
+	/** Whose session this is; every route that asks runs behind the session guard, so it is somebody's. */
+	private person(session: string): Account {
+		const a = this.lock.accountOf(session);
+		if (!a) throw new UnauthorizedException('The console is locked.');
+		return a;
 	}
 
 	private issue(
@@ -170,9 +181,14 @@ export class DevicesService {
 	/**
 	 * What this device's browser needs to make its passkey. Each device's passkey gets its own user handle, so a
 	 * passkey synced to another device of the same account (iCloud Keychain, Google Password Manager) never replaces
-	 * one already listed.
+	 * one already listed. It is named after the person signed in, or the one a join is for (`login`).
 	 */
-	addOptions(session: string, name: string, origin: string | null = null): CreationTicket {
+	addOptions(
+		session: string,
+		name: string,
+		origin: string | null = null,
+		login = this.person(session).login,
+	): CreationTicket {
 		const rp = this.party(origin);
 		const { ticket, challenge } = this.issue('add', session, null, rp);
 		return {
@@ -182,8 +198,8 @@ export class DevicesService {
 				rp: { id: rp.rpId, name: 'Release Console' },
 				user: {
 					id: randomBytes(16).toString('base64url'),
-					name: `owner · ${name}`,
-					displayName: `Release Console · ${name}`,
+					name: `${login} · ${name}`,
+					displayName: `Release Console · ${login} · ${name}`,
 				},
 				pubKeyCredParams: PASSKEY_ALGORITHMS.map((alg) => ({ type: 'public-key' as const, alg })),
 				timeout: CEREMONY_SECONDS * 1000,
@@ -207,7 +223,7 @@ export class DevicesService {
 			if (this.devices.byCredential(passkey.credentialId))
 				throw new ConflictException('This passkey is listed already.');
 		}
-		this.lock.confirm(session, input.pin, 'add a device');
+		const { id: account } = this.lock.confirm(session, input.pin, 'add a device');
 		const now = new Date().toISOString();
 		const row = this.devices.insert({
 			name: input.name,
@@ -221,6 +237,7 @@ export class DevicesService {
 			createdAt: now,
 			lastUsedAt: now,
 			rpId,
+			account,
 		});
 		// A passkey made here proves this browser is the device; one added with the PIN only says so (review R5 F12).
 		this.lock.bind(session, row.id, passkey !== null);
@@ -242,15 +259,17 @@ export class DevicesService {
 		return { passkey, rpId: rp.rpId };
 	}
 
-	/** The listed phones (and tablets) whose passkey works at this page address. */
-	private phones(origin: string | null): DeviceRow[] {
+	/** The person's own phones (and tablets) whose passkey works at this page address. */
+	private phones(session: string, origin: string | null): DeviceRow[] {
 		const rp = this.party(origin);
-		return this.devices.all().filter((d) => PHONES.has(d.platform) && DevicesService.usable(d, rp));
+		return this.devices
+			.of(this.person(session).id)
+			.filter((d) => PHONES.has(d.platform) && DevicesService.usable(d, rp));
 	}
 
-	/** Whether a listed phone has a passkey here: a device without its own then offers it under the PIN boxes. */
-	phonePasskey(origin: string | null = null): PhonePasskey {
-		const phone = this.phones(origin)[0];
+	/** Whether the person has a phone with a passkey here: a device without its own offers it under the PIN boxes. */
+	phonePasskey(session: string, origin: string | null = null): PhonePasskey {
+		const phone = this.phones(session, origin)[0];
 		return { available: !!phone, name: phone?.name ?? null };
 	}
 
@@ -260,8 +279,8 @@ export class DevicesService {
 	 */
 	phoneCheckOptions(session: string, origin: string | null = null): RequestTicket {
 		const rp = this.party(origin);
-		const phones = this.phones(origin);
-		if (!phones.length) throw new NotFoundException('No phone with a passkey here. Use the console PIN.');
+		const phones = this.phones(session, origin);
+		if (!phones.length) throw new NotFoundException('No phone with a passkey here. Use your PIN.');
 		const { ticket, challenge } = this.issue('phone', session, null, rp);
 		return {
 			ticket,
@@ -284,8 +303,8 @@ export class DevicesService {
 		const p = this.take(ticket, 'phone', session);
 		const rp = partyFor(p.origin);
 		const d = this.devices.byCredential(credential.rawId);
-		if (!d || !PHONES.has(d.platform) || !DevicesService.usable(d, rp))
-			throw new ForbiddenException('That passkey is not a listed phone’s.');
+		if (!d || !this.phones(session, p.origin).some((own) => own.id === d.id))
+			throw new ForbiddenException('That passkey is not one of your listed phones’.');
 		const { signCount } = this.checked(() =>
 			verifyAssertion(credential, p.challenge, rp, {
 				publicKey: d.publicKey as string,
@@ -316,7 +335,7 @@ export class DevicesService {
 	 */
 	seen(session: string, id: string, pin: string): void {
 		const d = this.devices.get(id);
-		if (!d) throw new NotFoundException('No such device.');
+		if (!d || d.account !== this.person(session).id) throw new NotFoundException('No such device of yours.');
 		this.lock.confirm(session, pin, `say this browser is ${d.name}`);
 		this.lock.bind(session, id);
 		this.devices.touch(id, null);
@@ -351,11 +370,12 @@ export class DevicesService {
 	/** Signs in with a listed passkey: a session of 12 hours, tied to its device. */
 	signIn(ticket: string, credential: PasskeyAssertion): PasskeySignInAnswer {
 		const p = this.take(ticket, 'sign-in', null);
-		if (this.lock.status(undefined).lockedUntil) throw new ForbiddenException('Locked after too many wrong tries.');
 		const rp = partyFor(p.origin);
 		const d = this.devices.byCredential(credential.rawId);
-		if (!d?.publicKey || !DevicesService.usable(d, rp) || (p.device && p.device !== d.id))
+		const person = d && this.accounts.get(d.account);
+		if (!person || !d.publicKey || !DevicesService.usable(d, rp) || (p.device && p.device !== d.id))
 			throw new UnauthorizedException('This passkey is not listed in Devices and alerts.');
+		if (this.lock.lockedUntil(person)) throw new ForbiddenException('Locked after too many wrong tries.');
 		let signCount: number;
 		try {
 			signCount = verifyAssertion(credential, p.challenge, rp, {
@@ -364,24 +384,23 @@ export class DevicesService {
 				signCount: d.signCount,
 			}).signCount;
 		} catch (err) {
-			this.store.audit(null, 'unlock-failed', `A passkey sign-in on ${d.name} was refused`);
+			this.store.audit(null, 'unlock-failed', `A passkey sign-in on ${d.name} was refused`, whoOf(person));
 			throw new UnauthorizedException((err as Error).message);
 		}
 		this.devices.signedIn(d.id, signCount);
-		const session = this.lock.open('passkey', d.id);
-		this.store.audit(null, 'unlock', `The console was unlocked with the passkey of ${d.name}`);
-		return { session, device: d.id };
+		const session = this.lock.open('passkey', d.id, person.id);
+		this.store.audit(null, 'unlock', `Signed in with the passkey of ${d.name}`, whoOf(person));
+		return { session, account: person.id, device: d.id, named: person.name !== '' };
 	}
 
 	/** A device check for one change: this device's passkey, asked for by this session. */
 	checkOptions(session: string, device: string, origin: string | null = null): RequestTicket {
 		const rp = this.party(origin);
 		const d = this.devices.get(device);
-		if (!d?.credentialId) throw new NotFoundException('This device has no passkey. Use the console PIN.');
+		if (!d?.credentialId || d.account !== this.person(session).id)
+			throw new NotFoundException('This device has no passkey of yours. Use your PIN.');
 		if (!DevicesService.usable(d, rp))
-			throw new NotFoundException(
-				'This device’s passkey belongs to the console’s other address. Use the console PIN.',
-			);
+			throw new NotFoundException('This device’s passkey belongs to the console’s other address. Use your PIN.');
 		const { ticket, challenge } = this.issue('check', session, d.id, rp);
 		return {
 			ticket,

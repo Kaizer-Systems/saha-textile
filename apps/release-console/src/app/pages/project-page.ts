@@ -5,10 +5,10 @@ import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { Connections } from './connections';
-import { when } from './format-time';
 import { PageHead } from './page-head';
 import { RepoCi } from './repo-ci';
 import { RepositoryEditor } from './repository-editor';
+import { AuditList } from '../accounts/audit-list';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, type Tone } from '../kit/blocks';
@@ -32,7 +32,7 @@ export function attentionTone(kind: string): Tone {
 /** The project level: every repository at a glance, environments, Attention, Audit and settings. */
 @Component({
 	selector: 'rc-project-page',
-	imports: [PageHead, Connections, RepoCi, RepositoryEditor, KitBlocks, KitPanel],
+	imports: [AuditList, PageHead, Connections, RepoCi, RepositoryEditor, KitBlocks, KitPanel],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	providers: [PageAction],
 	host: { style: 'display: contents' },
@@ -207,6 +207,11 @@ export function attentionTone(kind: string): Tone {
 						</div>
 					}
 				}
+			} @else if (page() === 'audit') {
+				<rc-audit-list
+					[title]="p.name + ' · who did what, newest first'"
+					[entries]="audit.data()"
+				/>
 			} @else {
 				<rc-k-blocks
 					[blocks]="blocks()"
@@ -234,7 +239,6 @@ export class ProjectPage {
 	readonly tab = input<string | undefined>(undefined);
 	/** The repository opened from its menu's Repository settings. */
 	readonly repo = input<string | undefined>(undefined);
-	protected readonly when = when;
 	protected readonly settingsTabs = SETTINGS_TABS;
 	protected readonly removeMessage = signal('');
 	protected readonly missing: KitBlock[] = [
@@ -341,8 +345,6 @@ export class ProjectPage {
 				return this.envBlocks();
 			case 'attention':
 				return this.attentionBlocks(p.name);
-			case 'audit':
-				return this.auditBlocks(p.name);
 			default:
 				return [];
 		}
@@ -473,27 +475,6 @@ export class ProjectPage {
 							],
 						})),
 						empty: 'Nothing needs you.',
-					},
-				],
-			},
-		];
-	}
-
-	private auditBlocks(name: string): KitBlock[] {
-		return [
-			{
-				k: 'card',
-				title: `${name} · who did what, newest first`,
-				icon: 'tabler/history',
-				items: [
-					{
-						k: 'table',
-						head: ['When', 'Action', 'Detail'],
-						rows: (this.audit.data() ?? []).map((e, i) => ({
-							id: String(i),
-							cells: [{ t: when(e.at) }, { t: e.action }, { t: e.detail }],
-						})),
-						empty: this.audit.isPending() ? 'Reading the audit…' : 'Nothing has happened yet.',
 					},
 				],
 			},

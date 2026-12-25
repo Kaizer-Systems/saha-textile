@@ -69,6 +69,7 @@ const records = [
 	{ id: '5', type: 'A', name: 'www.sahatextile.com', content: '203.0.113.11', proxied: true, ttl: 1 },
 ];
 const audit = (action: string, detail: string, at = '2026-12-16T10:00:00.000Z'): AuditEntry => ({
+	who: null,
 	at,
 	projectId: 'saha-textile',
 	action,

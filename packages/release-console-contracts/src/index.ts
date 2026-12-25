@@ -53,6 +53,7 @@ export const consoleApiHealthSchema = z.object({
 });
 export type ConsoleApiHealth = z.infer<typeof consoleApiHealthSchema>;
 
+export * from './accounts.js';
 export * from './projects.js';
 export * from './local.js';
 export * from './agent.js';

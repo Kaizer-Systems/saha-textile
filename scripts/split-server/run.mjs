@@ -77,6 +77,11 @@ export const DOOR = { port: DOOR_PORT, firstHostPort: 27111 };
 export const WATCHED = ['whole-server', 'freeze', 'cut-off'];
 /** How long a drill holds before it is put right, and how long everything has to come back. */
 export const HOLD_MS = 45_000;
+/**
+ * How much longer two watchers may take to say that the server is away. A watcher's report is a database write through
+ * the operations address, so it waits for a new main copy when the server taken away held the main one.
+ */
+export const SEEN_AWAY_MS = 60_000;
 export const BACK_MS = 180_000;
 
 /**
@@ -871,11 +876,17 @@ export async function runDrills(io, servers, work, drills) {
 		}
 		await io.sleep(HOLD_MS);
 		if (WATCHED.includes(drill.id)) {
-			const verdict = verdictOn(watcherReports(io, servers, work, acted.target), acted.target);
-			record(
-				verdictFits(verdict, 'away'),
-				`${acted.words}: ${verdict.unwell} watchers see ${acted.target} unwell`,
+			let verdict = { well: 0, unwell: 0 };
+			const seen = await waitFor(
+				io,
+				() => {
+					verdict = verdictOn(watcherReports(io, servers, work, acted.target), acted.target);
+					return verdictFits(verdict, 'away');
+				},
+				SEEN_AWAY_MS,
+				5_000,
 			);
+			record(seen, `${acted.words}: ${verdict.unwell} watchers see ${acted.target} unwell`);
 		}
 		for (const server of servers.filter((item) => item.name !== acted.target)) {
 			for (const flow of FLOWS.filter((item) => item.held && reaches(plan, server.name).has(item.part))) {

@@ -377,6 +377,36 @@ test('the drills: each holds, the other edges answer, everything comes back, the
 	}
 });
 
+test('the drills: a watcher whose report comes late is waited for, and one alone is never enough', async () => {
+	const { work } = await deployed();
+	const report = (watcher, ok) => ({ kind: 'report', watcher, views: [{ server: 'split-c', ok }] });
+	const away = [report('split-a', false), report('split-b', false)];
+	const drill = DRILLS.filter((item) => item.id === 'freeze');
+	const verdicts = async (reads) => {
+		const box = machine({ reports: '[]' });
+		let read = 0;
+		const words = [];
+		box.io.log = (line) => words.push(line);
+		box.io.run = ((run) => (command, args, options) => {
+			if (command !== 'docker' || !args.includes('-u')) return run(command, args, options);
+			read += 1;
+			return { status: 0, stdout: JSON.stringify(reads(read)), stderr: '' };
+		})(box.io.run);
+		const results = await runDrills(box.io, servers, work, drill);
+		return results.find((result) => /watchers see split-c unwell/.test(result.words));
+	};
+	try {
+		const late = await verdicts((read) => (read < 3 ? [away[0]] : read === 3 ? away : [report('split-a', true)]));
+		assert.equal(late?.ok, true);
+		assert.match(late?.words ?? '', /2 watchers see split-c unwell/);
+		const alone = await verdicts(() => [away[0]]);
+		assert.equal(alone?.ok, false);
+		assert.match(alone?.words ?? '', /1 watchers see split-c unwell/);
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
+});
+
 test('main: a whole run passes, keeps the servers when asked, and fails on a failed check but not a pending one', async () => {
 	const work = mkdtempSync(join(tmpdir(), 'split-main-'));
 	try {

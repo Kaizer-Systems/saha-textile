@@ -250,7 +250,7 @@ Redis runs a main and a standby (split-a, split-b) with three Sentinels, one per
 standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. After
 each drill the run checks the shop's pages and search through the other servers' edges (each edge only for the
 public parts it answers for) while it holds, every edge again after it is put right, and, for a server taken away,
-the watchers' votes in `serverWatches` (at least two see it unwell, then none). At the end,
+the watchers' votes in `serverWatches` (at least two see it unwell, at the latest a minute after the drill's hold, then none). At the end,
 `assert-no-duplicates.mjs --after-drill` reads the database through a door on the first server: nothing done twice,
 and every photo job finished within 10 minutes. The watchers cannot reach Cloudflare here, so the rotation call itself
 is left to the server scaler's own tests.

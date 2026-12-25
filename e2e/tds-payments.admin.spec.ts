@@ -319,6 +319,13 @@ test.describe('TDS on what suppliers are paid', () => {
 		await page.locator('#tds_challan_save').click();
 		await expect(page.locator('.modal-content')).toHaveCount(0);
 		expect(await on26q(api, payee)).toEqual([[40_000, 800, `0510308 ${run} 00021`]]);
+		// On a desktop screen the whole table shows, its challan with it.
+		await page.setViewportSize({ width: 1440, height: 1000 });
+		await expect(page.locator('#tds_26q')).toContainText(`0510308 ${run} 00021`);
+		const hidden = await page
+			.locator('#tds_26q')
+			.evaluate((table) => table.getBoundingClientRect().width - (table.parentElement?.clientWidth ?? 0));
+		expect(hidden, 'of the 26Q table past the edge at 1440').toBeLessThanOrEqual(1);
 		// Each column is as wide as what it holds: no PAN, number or button runs into the next one, at any width.
 		for (const width of [1440, 820, 390]) {
 			await page.setViewportSize({ width, height: 1000 });

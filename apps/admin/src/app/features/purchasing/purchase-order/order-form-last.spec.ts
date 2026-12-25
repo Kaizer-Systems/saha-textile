@@ -197,6 +197,24 @@ afterEach(() => {
 });
 
 describe('a purchase order’s form (po02): the last cases', () => {
+	it('reads today’s GST rates for its estimate, and estimates no GST until they are read', async () => {
+		h.queries = [];
+		const rates = h.hsnRates;
+		h.hsnRates = undefined;
+		const hsnRates = vi.fn((_on: string) => of({ entries: [] }));
+		const { page } = form({ gateway: { hsnRates } });
+		const query = h.queries[0]!();
+		await query.queryFn();
+		expect(query.queryKey).toEqual(['gst-hsn-rates', page.today]);
+		expect(hsnRates).toHaveBeenCalledWith(page.today);
+		const line = { ...lineFromOption(option('v1'), 1, null), price: '1000' };
+		page.lines.set([line]);
+		const without = page.estimate();
+		h.hsnRates = rates;
+		expect(without).toEqual(orderEstimate([line], [], page.today));
+		expect(without).not.toEqual(orderEstimate([line], (rates as { entries: TaxRuleEntry[] }).entries, page.today));
+	});
+
 	it('lines from an item or a saved order line, and an estimate that skips unfinished lines', () => {
 		expect(lineFromOption(option('m', { soldBy: 'metre', lastCostINR: null }), null, null)).toMatchObject({
 			quantity: '',

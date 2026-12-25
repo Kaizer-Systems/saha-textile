@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReportsGateway } from '@core/accounts/reports.gateway';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { LocationPageView } from './location-page';
@@ -58,7 +59,11 @@ const words = {
 	location_save_failed: 'Couldn’t save',
 };
 
-function setup(page: LocationPage | Error = pageOf(), params: Record<string, string> = { id: 'loc_grh' }) {
+function setup(
+	page: LocationPage | Error = pageOf(),
+	params: Record<string, string> = { id: 'loc_grh' },
+	permissions: string[] = ['stock.cost', 'cash.index', 'accounts.index'],
+) {
 	const gateway = {
 		page: vi.fn(() => (page instanceof Error ? throwError(() => page) : of(page))),
 		stockHere: vi.fn((_id: string, query: { page: number }) =>
@@ -128,6 +133,7 @@ function setup(page: LocationPage | Error = pageOf(), params: Record<string, str
 			{ provide: LocationsGateway, useValue: gateway },
 			{ provide: CashGateway, useValue: cash },
 			{ provide: ReportsGateway, useValue: reports },
+			{ provide: AuthStore, useValue: { permissions: () => permissions } },
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});
@@ -223,6 +229,18 @@ describe('a location’s page (K3)', () => {
 		await view.toggleActive(p);
 		expect(notifier.showError).toHaveBeenCalledWith('Still in use: 3 open orders, 1 cash sheets open');
 		expect(view.busy()).toBe(false);
+	});
+
+	it('draws no cost, and offers no tab whose figures the server would refuse, to someone without those permissions', async () => {
+		const { fixture, view } = setup(pageOf(), { id: 'loc_grh' }, []);
+		await settle(fixture);
+		expect(view.tabs()).toEqual(['stock', 'orders', 'transfers', 'users']);
+		const root = fixture.nativeElement as HTMLElement;
+		expect(root.querySelector('#location_page_value')).toBeNull();
+		expect(root.textContent).not.toContain('12,480');
+		TestBed.resetTestingModule();
+		const cashier = setup(pageOf(), { id: 'loc_grh' }, ['cash.index']);
+		expect(cashier.view.tabs()).toEqual(['stock', 'orders', 'transfers', 'cash', 'users']);
 	});
 
 	it('asks for nothing without a location in the address', async () => {

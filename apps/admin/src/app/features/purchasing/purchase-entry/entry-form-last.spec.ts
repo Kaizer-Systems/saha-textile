@@ -741,6 +741,26 @@ describe('a purchase entry’s form: the last cases', () => {
 			expect(page.saving()).toBe(false);
 		});
 
+		it('a bill that stands as another kind of document is refused naming it, with nothing marked on the lines', async () => {
+			const seen = {
+				status: 422,
+				error: {
+					issues: [
+						{
+							code: 'bill_seen',
+							message: 'bill_seen_before:paper:expenseBill:EXP/4',
+							path: ['billNumber'],
+						},
+					],
+				},
+			};
+			const { page, notifier } = setup({ gateway: { saveEntry: vi.fn(() => throwError(() => seen)) } });
+			ready(page);
+			expect(await page.save()).toBeNull();
+			expect(notifier.showError).toHaveBeenCalledWith('bill_seen_paper_expenseBill:{"number":"EXP/4"}');
+			expect([page.fieldErrors(), page.duplicate(), page.conflict()]).toEqual([{}, null, null]);
+		});
+
 		it('Check goods waits for lines, a fixed line, a typed total that matches; then saves first if needed', async () => {
 			const { page, router, gateway } = setup();
 			await page.checkGoods();

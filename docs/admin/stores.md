@@ -4,7 +4,7 @@ wide: true
 description: The shop's physical stores as shoppers see them on Contact Us, with the Stores list and form, what a store needs before it is shown, its opening hours and photos, the routes and the public read.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: stores store location contact us address landmark pincode google maps link phone opening hours photos active drag reorder
 source_of_truth:
     - apps/admin/src/app/features/setting/stores

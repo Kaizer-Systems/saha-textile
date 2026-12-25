@@ -3,7 +3,7 @@ title: Close the financial year
 description: Work through the ten checks of a financial year, settle the four exceptions on the page, choose where the year's profit goes, post the closing entries and close and lock the year, then reopen it with a second person's approval or mark it finalised.
 status: scaffolded
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: close the year year end financial year ten checks cash sheets banks reconciled year-end stock count transfers in transit depreciation payroll gratuity GST returns filed idle bank account statement balance confirm far count accept not counted note paid outside the app suspense clearing accruals prepaid closing entries profit and loss capital drawings partners deed general reserve close and lock the year reopen closed year prior period
 source_of_truth:
     - apps/admin/src/app/features/accounts/year-close-page.html

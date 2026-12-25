@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -310,6 +310,5 @@ A second Media screen (the `Media` component, which uses the Add Media popup) is
 
 ## Limitations
 
-- At 1440 px wide the list is slightly wider than its box, so the last column scrolls into view.
 - A page that stores no version for a photo draws the first ready version for each kind of size, and that version counts as in use (see [Reprocess](#reprocess-adding-versions)). A version that is the only source of a kind of size therefore can't be removed while the photo is used anywhere.
 - Replace works for photos only (from the menu, or through the duplicate check); it is not offered for other files.

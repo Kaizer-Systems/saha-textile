@@ -4,7 +4,7 @@ wide: true
 description: Attributes and their values, the reusable lists that product options are picked from, with the attribute form, default role and style, hiding a value, how a renamed value reaches the products that use it, and the routes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: attributes attribute values colour size fabric default role style swatch use as a filter hide value search words option groups
 source_of_truth:
     - apps/admin/src/app/features/attribute

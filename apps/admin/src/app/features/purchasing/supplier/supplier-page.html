@@ -103,12 +103,22 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 120px">{{ 'date' | transloco }}</th>
-							<th style="width: 170px">{{ 'document' | transloco }}</th>
-							<th>{{ 'details' | transloco }}</th>
-							<th class="text-end">{{ 'bill_amount' | transloco }}</th>
-							<th class="text-end">{{ 'paid_or_credited' | transloco }}</th>
-							<th class="text-end">{{ 'balance' | transloco }}</th>
+							<th
+								class="holds-date"
+								style="width: 120px"
+							>
+								{{ 'date' | transloco }}
+							</th>
+							<th
+								class="holds-text"
+								style="width: 170px"
+							>
+								{{ 'document' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'details' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'bill_amount' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'paid_or_credited' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'balance' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -148,13 +158,28 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 170px">{{ 'entry_no' | transloco }}</th>
-							<th>{{ 'their_bill_no' | transloco }}</th>
-							<th>{{ 'bill_date' | transloco }}</th>
-							<th class="text-end">{{ 'pieces' | transloco }}</th>
-							<th class="text-end">{{ 'bill_total' | transloco }}</th>
-							<th style="width: 140px">{{ 'stock' | transloco }}</th>
-							<th style="width: 120px">{{ 'payment' | transloco }}</th>
+							<th
+								class="holds-number"
+								style="width: 170px"
+							>
+								{{ 'entry_no' | transloco }}
+							</th>
+							<th class="holds-number">{{ 'their_bill_no' | transloco }}</th>
+							<th class="holds-date">{{ 'bill_date' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'pieces' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'bill_total' | transloco }}</th>
+							<th
+								class="holds-pill"
+								style="width: 140px"
+							>
+								{{ 'stock' | transloco }}
+							</th>
+							<th
+								class="holds-pill"
+								style="width: 120px"
+							>
+								{{ 'payment' | transloco }}
+							</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -201,10 +226,20 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 120px">{{ 'date' | transloco }}</th>
-							<th style="width: 170px">{{ 'document' | transloco }}</th>
-							<th>{{ 'details' | transloco }}</th>
-							<th class="text-end">{{ 'amount' | transloco }}</th>
+							<th
+								class="holds-date"
+								style="width: 120px"
+							>
+								{{ 'date' | transloco }}
+							</th>
+							<th
+								class="holds-text"
+								style="width: 170px"
+							>
+								{{ 'document' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'details' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'amount' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -234,11 +269,26 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 170px">{{ 'debit_note' | transloco }}</th>
-							<th style="width: 170px">{{ 'from_entry' | transloco }}</th>
-							<th>{{ 'pr_why' | transloco }}</th>
-							<th class="text-end">{{ 'value' | transloco }}</th>
-							<th style="width: 220px">{{ 'status' | transloco }}</th>
+							<th
+								class="holds-number"
+								style="width: 170px"
+							>
+								{{ 'debit_note' | transloco }}
+							</th>
+							<th
+								class="holds-number"
+								style="width: 170px"
+							>
+								{{ 'from_entry' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'pr_why' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'value' | transloco }}</th>
+							<th
+								class="holds-pill"
+								style="width: 220px"
+							>
+								{{ 'status' | transloco }}
+							</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -275,16 +325,33 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 190px">{{ 'when' | transloco }}</th>
-							<th style="width: 140px">{{ 'who' | transloco }}</th>
-							<th>{{ 'what_happened' | transloco }}</th>
+							<th
+								class="holds-moment"
+								style="width: 190px"
+							>
+								{{ 'when' | transloco }}
+							</th>
+							<th
+								class="holds-person"
+								style="width: 140px"
+							>
+								{{ 'who' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'what_happened' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (row of activity.data() ?? []; track row.id) {
 						<tr>
 							<td>{{ row.at | shortDateTime }}</td>
-							<td>{{ row.actorName }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="row.actorName"
+								>
+									{{ row.actorName }}
+								</span>
+							</td>
 							<td>{{ row.text }}</td>
 						</tr>
 						} @empty {

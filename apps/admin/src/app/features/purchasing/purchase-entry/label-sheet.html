@@ -68,14 +68,17 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'item' | transloco }}</th>
+							<th class="holds-name">{{ 'item' | transloco }}</th>
 							<th
-								class="text-end"
+								class="holds-entry text-end"
 								style="width: 110px"
 							>
 								{{ 'labels' | transloco }}
 							</th>
-							<th style="width: 50px"></th>
+							<th
+								class="holds-actions"
+								style="width: 50px"
+							></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -83,7 +86,13 @@
 						<tr>
 							<td>
 								<h6 class="mb-0">
-									{{ item.title }}@if (item.optionsLabel) { · {{ item.optionsLabel }} }
+									<span
+										class="name-lines"
+										[title]="item.title"
+									>
+										{{ item.title }}
+									</span>
+									@if (item.optionsLabel) { · {{ item.optionsLabel }} }
 								</h6>
 								<small class="text-muted">{{ item.sku }}</small>
 							</td>

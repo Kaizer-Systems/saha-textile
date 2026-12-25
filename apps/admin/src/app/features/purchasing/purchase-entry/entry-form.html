@@ -320,29 +320,42 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 300px">{{ 'item' | transloco }}</th>
-					<th style="width: 120px">{{ 'hsn_and_gst_on_bill' | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-name"
+						style="width: 300px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th
+						class="holds-choice"
+						style="width: 120px"
+					>
+						{{ 'hsn_and_gst_on_bill' | transloco }}
+					</th>
+					<th
+						class="holds-entry text-end"
 						style="width: 130px"
 					>
 						{{ 'qty' | transloco }}
 					</th>
 					<th
-						class="text-end"
+						class="holds-entry text-end"
 						style="width: 150px"
 					>
 						{{ 'unit_price_bill' | transloco }}
 					</th>
-					<th class="text-end">{{ 'line_total' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'line_total' | transloco }}</th>
 					@if (canSeeCost()) {
-					<th class="text-end">{{ 'into_stock_at' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'into_stock_at' | transloco }}</th>
 					}
-					<th class="text-end">{{ 'selling_price' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'selling_price' | transloco }}</th>
 					@if (canSeeCost()) {
-					<th class="text-end">{{ 'margin' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'margin' | transloco }}</th>
 					}
-					<th style="width: 60px"></th>
+					<th
+						class="holds-actions"
+						style="width: 60px"
+					></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -361,7 +374,12 @@
 							/>
 							}
 							<div>
-								<h6 class="mb-0">{{ line.title }}</h6>
+								<h6
+									class="name-lines mb-0"
+									[title]="line.title"
+								>
+									{{ line.title }}
+								</h6>
 								<small class="text-muted">
 									{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} } @if
 									(line.ordered !== null) { · {{ 'pe_ordered_received' | transloco: { ordered:

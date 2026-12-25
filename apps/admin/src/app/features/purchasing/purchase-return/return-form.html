@@ -131,17 +131,24 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 300px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'received' | transloco }}</th>
-					<th class="text-end">{{ 'returned_before' | transloco }}</th>
-					<th class="text-end">{{ (kind() === 'short_supply' ? 'missing' : 'on_hand_now') | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-name"
+						style="width: 300px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'received' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'returned_before' | transloco }}</th>
+					<th class="holds-count text-end">
+						{{ (kind() === 'short_supply' ? 'missing' : 'on_hand_now') | transloco }}
+					</th>
+					<th
+						class="holds-entry text-end"
 						style="width: 140px"
 					>
 						{{ (kind() === 'short_supply' ? 'claim_now' : 'return_now') | transloco }}
 					</th>
-					<th class="text-end">{{ 'value' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -160,7 +167,12 @@
 							/>
 							}
 							<div>
-								<h6 class="mb-0">{{ row.line.title }}</h6>
+								<h6
+									class="name-lines mb-0"
+									[title]="row.line.title"
+								>
+									{{ row.line.title }}
+								</h6>
 								<small class="text-muted">
 									{{ row.line.sku }}@if (row.line.optionsLabel) { · {{ row.line.optionsLabel }} }
 								</small>

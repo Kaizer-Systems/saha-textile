@@ -134,20 +134,25 @@
 			</ul>
 			@switch (tab()) { @case ('lines') {
 			<div class="table-responsive datatable-wrapper border-table">
-				<table class="all-package theme-table no-footer table">
+				<table class="all-package theme-table no-footer table-sm table">
 					<thead>
 						<tr>
-							<th style="width: 300px">{{ 'item' | transloco }}</th>
-							<th>{{ 'hsn_on_bill' | transloco }}</th>
-							<th class="text-end">{{ 'qty' | transloco }}</th>
-							<th class="text-end">{{ 'unit_price_bill' | transloco }}</th>
-							<th class="text-end">{{ 'line_total' | transloco }}</th>
+							<th
+								class="holds-name"
+								style="width: 300px"
+							>
+								{{ 'item' | transloco }}
+							</th>
+							<th class="holds-label">{{ 'hsn_on_bill' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'qty' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'unit_price_bill' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'line_total' | transloco }}</th>
 							@if (canSeeCost()) {
-							<th class="text-end">{{ 'into_stock_at' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'into_stock_at' | transloco }}</th>
 							}
-							<th class="text-end">{{ 'selling_price' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'selling_price' | transloco }}</th>
 							@if (canSeeCost()) {
-							<th class="text-end">{{ 'margin' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'margin' | transloco }}</th>
 							}
 						</tr>
 					</thead>
@@ -167,7 +172,12 @@
 									/>
 									}
 									<div>
-										<h6 class="mb-0">{{ line.title }}</h6>
+										<h6
+											class="name-lines mb-0"
+											[title]="line.title"
+										>
+											{{ line.title }}
+										</h6>
 										<small class="text-muted">
 											{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 										</small>
@@ -219,13 +229,16 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'paid_on' | transloco }}</th>
-							<th>{{ 'payment_how' | transloco }}</th>
-							<th>{{ 'payment_reference' | transloco }}</th>
-							<th class="text-end">{{ 'amount_rupees' | transloco }}</th>
-							<th>{{ 'pv_voucher' | transloco }}</th>
-							<th>{{ 'status' | transloco }}</th>
-							<th style="width: 60px"></th>
+							<th class="holds-date">{{ 'paid_on' | transloco }}</th>
+							<th class="holds-label">{{ 'payment_how' | transloco }}</th>
+							<th class="holds-number">{{ 'payment_reference' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'amount_rupees' | transloco }}</th>
+							<th class="holds-number">{{ 'pv_voucher' | transloco }}</th>
+							<th class="holds-pill">{{ 'status' | transloco }}</th>
+							<th
+								class="holds-actions"
+								style="width: 60px"
+							></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -306,10 +319,10 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'purchase_return_note' | transloco }}</th>
-							<th>{{ 'pr_why' | transloco }}</th>
-							<th class="text-end">{{ 'value' | transloco }}</th>
-							<th>{{ 'status' | transloco }}</th>
+							<th class="holds-number">{{ 'purchase_return_note' | transloco }}</th>
+							<th class="holds-text">{{ 'pr_why' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'value' | transloco }}</th>
+							<th class="holds-label">{{ 'status' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -345,16 +358,33 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 190px">{{ 'when' | transloco }}</th>
-							<th style="width: 140px">{{ 'who' | transloco }}</th>
-							<th>{{ 'what_happened' | transloco }}</th>
+							<th
+								class="holds-moment"
+								style="width: 190px"
+							>
+								{{ 'when' | transloco }}
+							</th>
+							<th
+								class="holds-person"
+								style="width: 140px"
+							>
+								{{ 'who' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'what_happened' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (row of activity.data() ?? []; track row.id) {
 						<tr>
 							<td>{{ row.at | shortDateTime }}</td>
-							<td>{{ row.actorName }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="row.actorName"
+								>
+									{{ row.actorName }}
+								</span>
+							</td>
 							<td>{{ row.text }}</td>
 						</tr>
 						} @empty {

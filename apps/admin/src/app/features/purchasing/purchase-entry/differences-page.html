@@ -38,25 +38,44 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'pe_diff_bill' | transloco }}</th>
-					<th>{{ 'pe_as_billed' | transloco }}</th>
-					<th>{{ 'pe_diff_ours' | transloco }}</th>
-					<th>HSN</th>
-					<th>%</th>
-					<th>{{ 'pe_differ_reason' | transloco }}</th>
+					<th class="holds-name">{{ 'pe_diff_bill' | transloco }}</th>
+					<th class="holds-name">{{ 'pe_as_billed' | transloco }}</th>
+					<th class="holds-name">{{ 'pe_diff_ours' | transloco }}</th>
+					<th class="holds-number">HSN</th>
+					<th class="holds-label">%</th>
+					<th class="holds-text">{{ 'pe_differ_reason' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (r of rows.data() ?? []; track r.entryId + r.lineId) {
 				<tr>
 					<td>
-						{{ r.supplierName }}
+						<span
+							class="name-lines"
+							[title]="r.supplierName"
+						>
+							{{ r.supplierName }}
+						</span>
 						<small class="d-block text-muted">
 							{{ r.billNumber }} · {{ r.billDate }} · {{ r.entryNumber }}
 						</small>
 					</td>
-					<td>{{ r.descriptionOnBill ?? '—' }}</td>
-					<td>{{ r.title }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="r.descriptionOnBill ?? '—'"
+						>
+							{{ r.descriptionOnBill ?? '—' }}
+						</span>
+					</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="r.title"
+						>
+							{{ r.title }}
+						</span>
+					</td>
 					<td [class.text-danger]="r.hsnOnBill !== r.productHsn">
 						{{ r.hsnOnBill ?? '—' }} / {{ r.productHsn ?? '—' }}
 					</td>

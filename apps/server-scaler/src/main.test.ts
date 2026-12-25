@@ -162,11 +162,11 @@ describe('start', () => {
 			JSON.stringify({ server: 'web-2', privateAddress: null, publicAddress: null, parts: [] }),
 		);
 		const running = await start(
-			readSettings({
+			{
 				...settings(20_000 + Math.floor(Math.random() * 20_000)),
 				OPS_TOKEN: 'o'.repeat(32),
 				OPS_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
-			}),
+			},
 			() => undefined,
 		);
 		await vi.waitFor(() => expect(names.length).toBeGreaterThan(0));

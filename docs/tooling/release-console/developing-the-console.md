@@ -60,16 +60,17 @@ The package exports three entry points: the whole package, `./push-message` and 
 
 ### The app
 
-| Folder under `src/app`                   | Holds                                                                                                      |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `shell`                                  | The top bar, rail, phone tab bar, search palette and the phone's Ship cards                                |
-| `menu`                                   | The menu data, the repository menu built from it, and search                                               |
-| `pages`                                  | The lock page, the console and project pages, the Add a project wizard, Connections, the repository editor |
-| `screens`                                | One file or folder per repository screen; `screen-page.ts` chooses which to draw                           |
-| `kit`                                    | The pieces screens are built from: blocks, panels, dialogs, the honeycomb, rings, charts                   |
-| `shared`                                 | Icons, logos, loaders, the PIN boxes, the confirm dialog, the branch picker, the hover names               |
-| `data`                                   | The API client, the session, the open project and repository, the agents' stream, the version watch        |
-| `devices`, `push`, `pwa`, `console-move` | Devices and passkeys, push handling, installing, moving the console                                        |
+| Folder under `src/app`                   | Holds                                                                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `shell`                                  | The top bar, rail, phone tab bar, search palette and the phone's Ship cards                                               |
+| `menu`                                   | The menu data, the repository menu built from it, and search                                                              |
+| `pages`                                  | The sign-in and its movement, the console and project pages, the Add a project wizard, Connections, the repository editor |
+| `screens`                                | One file or folder per repository screen; `screen-page.ts` chooses which to draw                                          |
+| `kit`                                    | The pieces screens are built from: blocks, panels, dialogs, the honeycomb, rings, charts                                  |
+| `shared`                                 | Icons, logos, loaders, a person's round picture, the PIN boxes, the confirm dialog, the branch picker, the hover names    |
+| `data`                                   | The API client, the session, the open project and repository, the agents' stream, the version watch                       |
+| `accounts`                               | Profile, the Accounts card and its dialogs, the page a joining code opens, the audit list                                 |
+| `devices`, `push`, `pwa`, `console-move` | Devices and passkeys, push handling, installing, moving the console                                                       |
 
 `src/service-worker` holds the service worker and its push handlers. `src/kit.css` is the only stylesheet.
 
@@ -80,6 +81,7 @@ The package exports three entry points: the whole package, `./push-message` and 
 | Folder under `src`                                     | Holds                                                                           |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------- |
 | `lock`, `devices`, `push`                              | The lock, sessions, the device check, cloud-change confirmation; passkeys; push |
+| `accounts`                                             | People, their photos, joining and reset codes, `reset-pin`                      |
 | `projects`, `keys`, `store`                            | Projects and repositories, vendor reads, the key file, the database             |
 | `vendors`                                              | One adapter per vendor behind one shape per slot                                |
 | `products`                                             | The product screens: each screen's tabs and forms                               |
@@ -164,7 +166,7 @@ Each vendor is an adapter in `apps/release-console-api/src/vendors` behind one s
 Add the route to a controller, parse its body with a contracts schema, and decide who may call it:
 
 - reading: nothing to add, the session guard applies;
-- a change beyond the console: take `pin` in the body and call the lock's `confirm`;
+- a change beyond the console: take `pin` in the body and call the lock's `confirm` with the session, so the PIN of the person asking is checked and counted;
 - a change to servers, DNS, Cloudflare or a secret: also mark it `@CloudChange()`, so the console on its own server previews it and waits 5 seconds;
 - a route that answers before unlocking: mark it `@Open()`.
 
@@ -188,7 +190,8 @@ The shop's CI skips the console. A separate job, **Release Console (only when it
 
 `pnpm e2e:console` runs from the repository root. It starts the console's API and app on ports 4412 and 4402 with an empty data folder, figure collection off and no Mac helper, and checks, on a desktop and a phone screen:
 
-- the lock: a PIN typed into the boxes, a wrong PIN refused, **Lock now**;
+- signing in: an unknown ID, the PIN typed into the boxes, a wrong PIN refused, **Lock now**, and a session that ends in the middle of the work and comes back at the picture and PIN;
+- accounts: a second person added with a code, named in Audit and removed, and a photo on Profile;
 - the Add a project wizard;
 - key states on Connections;
 - Live deploy without the helper;

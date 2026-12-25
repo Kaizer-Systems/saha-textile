@@ -3,7 +3,7 @@ title: Levels, menus and screen layout
 description: The console's three levels and their addresses, the top bar, rail, search and environment switch, the phone and tablet layouts, environment tags and labels, Attention, loading, and the rules every screen follows.
 status: implemented
 audience: [operator, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 search_keywords: release console levels console project repository rail top bar search command k environment switch phone tablet layout tab bar environment tags labels attention loader boot sequence plan lock screens later kit blocks hover names
 source_of_truth:
     - apps/release-console/src/app/app.routes.ts
@@ -26,11 +26,11 @@ The Release Console is organised in three levels: the console, a project and a r
 
 | Level      | Address                       | Menus                                                                                                                                             |
 | ---------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Console    | `/console/…`                  | All projects (grouped by workspace), Add a project, Attention, Audit (every project), Devices and alerts, Console settings                        |
+| Console    | `/console/…`                  | All projects (grouped by workspace), Add a project, Attention, Audit (every project), Devices and alerts, Profile, Console settings               |
 | Project    | `/p/:project/…`               | Overview, Repositories, Environments, Attention, Audit, Project settings (Connections, Repositories, Environments, Project menus, Remove project) |
 | Repository | `/p/:project/r/:repo/:screen` | Overview, the repository's own menus, Ship, Watch, Run, one group per cloud platform, edge platform and secrets manager, Governance               |
 
-Two addresses sit outside the levels: `/lock`, the lock screen, and `/join`, where another device joins. Every other address needs an unlocked session.
+Two addresses sit outside the levels: `/lock`, the sign-in, and `/join`, where another device or a new person joins. Every other address needs an unlocked session.
 
 A repository's menu is built from the repository itself. Its own menus come from its `.release-console.json`. Each cloud slot adds a **Cloud · vendor** group, each edge slot an **Edge · vendor** group, and each secrets manager a **Secrets · vendor** group. A vendor without screens gets one **Screens later** entry ([Projects and repositories](./projects-and-repositories.md#vendors-with-screens)).
 
@@ -38,7 +38,7 @@ A repository's menu is built from the repository itself. Its own menus come from
 
 ### The top bar
 
-From the left: the **RC** mark, the **Project** and **Repo** picks, one environment switch (Local, Staging, Production), the search box (⌘K), the Attention bell and the **Owner** menu (Lock now, Console settings).
+From the left: the **RC** mark, the **Project** and **Repo** picks, one environment switch (Local, Staging, Production), the search box (⌘K), the Attention bell and your own name and picture, which open a menu (Profile, Lock now, Console settings).
 
 - The picks name the open project and repository. On the console's and the project's own pages they name the project and repository the rail opens: the open project's first repository, else the first project's.
 - The Repo pick lists **Project overview** first.
@@ -171,7 +171,7 @@ Wherever something fails, the screen shows the steps to fix it: the Mac helper s
 - **Every page** shows its loader at once when it opens and keeps it on screen for at least one second, longer while its reads last, even a page that reads nothing.
 - **A read that starts later** on an open page (another tab's first read) shows the loader after 150 ms.
 - **A read with data already on screen** never covers it: a light runs along the top of the content and the **Refreshing…** chip shows.
-- **Opening the console** after the PIN, or reloading it, shows the Boot sequence over the whole window for at least a second. It then hands over to the page's own loader.
+- **Opening the console** after signing in, or reloading it, shows the Boot sequence over the whole window for at least a second. It then hands over to the page's own loader.
 - **Reduced motion** stills every drawing.
 
 ## Rules every screen shares
@@ -198,7 +198,7 @@ Wherever something fails, the screen shows the steps to fix it: the Mac helper s
 - Environment tabs show a laptop for this computer, a flask for staging and a globe for production.
 - This Mac's screens show the product each container runs: Node, Angular, NestJS, MongoDB, Redis, Meilisearch, Nginx or Docker.
 - Icons are drawn in the colour of their text, so they dim, light and change colour with their item.
-- The browser loads every icon and logo from Iconify (`api.iconify.design`); Infisical's and Doppler's logos come from its `selfhst` set. The console fetches every icon once while the lock screen shows. No logo is kept in the repository, and without a network the provider's name shows on its own.
+- The browser loads every icon and logo from Iconify (`api.iconify.design`); Infisical's and Doppler's logos come from its `selfhst` set. The console fetches every icon once while the sign-in shows. No logo is kept in the repository, and without a network the provider's name shows on its own.
 
 ## Related pages
 

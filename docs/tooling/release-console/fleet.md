@@ -3,7 +3,7 @@ title: Fleet
 description: The Fleet pages of the Release Console; Fleet Command, a server's page, a container's page, the Live map and the Server agents list; where their figures come from, how they stay live, and how a container is restarted on the Mac or on a server.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: release console fleet command honeycomb server page container live map server agents live silent reconnecting watch mode accepted warning restart container several servers stream heartbeat copies
 source_of_truth:
     - apps/release-console/src/app/screens/fleet-screen.ts
@@ -92,7 +92,7 @@ On the console's own server, a Cloudflare Access sign-in that has ended is not s
 
 The agents' figures arrive on a push stream. While a Fleet page (or the link dialog) is open on a server's environment, the page holds one stream for that environment, `GET /api/agents/stream?environment=`, shared by everything on the page that needs it.
 
-- It is read with the session header like every call: a fetch and a stream reader, because an `EventSource` cannot send the header.
+- It is read with the session header, and with how long the page has been idle, like every call: a fetch and a stream reader, because an `EventSource` cannot send the header.
 - Each `agents` event goes straight where the pages read the agents.
 - The stream closes while the browser tab is hidden and opens again, caught up, when it shows.
 - One that ends, fails, or sends nothing for a minute (the API sends a comment every 25 seconds) opens again after 1, 2, 4 … at most 30 seconds.

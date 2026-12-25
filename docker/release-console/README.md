@@ -19,11 +19,15 @@ build reads about 15 kB of context and takes well under a minute when only the c
 
 ## What runs
 
-| Part                                             | Where                                                          | Notes                                                                                              |
-| ------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Console container `saha-textile-release-console` | `127.0.0.1:4400`                                               | App and API in one process; read-only file system, no capabilities, 1 GB memory cap (768 MB heap)  |
-| Database                                         | volume `saha_textile_release_console_data`, `/data/console.db` | Projects, key links, PIN and password hashes, audit trail, stats history, run history              |
-| Mac helper                                       | `127.0.0.1:4419`, `scripts/release-console/runner.mjs`         | Reads the Mac and Docker, container logs, starts the stack and `pnpm pipeline:local`; nothing else |
+| Part                                             | Where                                                          | Notes                                                                                                             |
+| ------------------------------------------------ | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Console container `saha-textile-release-console` | `127.0.0.1:4400`                                               | App and API in one process; read-only file system, no capabilities, 1 GB memory cap (768 MB heap)                 |
+| Database                                         | volume `saha_textile_release_console_data`, `/data/console.db` | Accounts (names, pictures, PIN and password hashes), projects, key links, audit trail, stats history, run history |
+| Mac helper                                       | `127.0.0.1:4419`, `scripts/release-console/runner.mjs`         | Reads the Mac and Docker, container logs, starts the stack and `pnpm pipeline:local`; nothing else                |
+
+Everyone signs in with their own email or login ID and PIN. When nobody else can reset a forgotten PIN,
+`pnpm console:reset-pin` prints a code that works once, for 5 minutes. On the console's own server the same
+command is `docker exec saha-textile-release-console node dist/reset-pin.js`.
 
 The container never holds the Docker socket. It reaches the Mac helper at `host.docker.internal:4419`
 with the token in `env/runner-token`, which the helper writes on first start.
@@ -180,8 +184,8 @@ pnpm console:tunnel stop
   agents "not now"; each agent keeps one frame per 30 s on its own volume for 7 days and sends them
   oldest first once a console answers. The same holds while the Mac is shut: open it within 7 days.
 - **The copy** holds the console's database: history, alerts, the agents' pinned public keys,
-  projects, settings and the activity log. Never the PIN, the password or a key value (the receiving
-  console keeps its own). Each side asks its own PIN. The receiving console saves its own data to
+  projects, settings, people's names, login IDs and pictures, and the activity log. Never a PIN, a password, a
+  passkey or a key value (the receiving console keeps its own). Each side asks your login ID and your PIN there. The receiving console saves its own data to
   `move/before-….db` first (`pnpm console:move undo` puts it back) and refuses a copy older than what
   it holds unless `--force`.
 - **`pnpm console:tunnel start`** reads `CONSOLE_TUNNEL_TOKEN` and the Access settings from

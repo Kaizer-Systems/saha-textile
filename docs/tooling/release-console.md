@@ -21,7 +21,7 @@ source_of_truth:
 
 # Release Console
 
-The Release Console is a single-operator dashboard behind one PIN for projects, their repositories, releases, servers and cloud accounts. From it the operator deploys and rolls back each environment, creates and watches servers, reads logs and traces, changes DNS and firewalls, and manages secret names. It runs as one Docker container on the operator's Mac, and the same image can run on a server behind Cloudflare Access. It is in English only.
+The Release Console is a private dashboard, with an account and a PIN for each person who uses it, for projects, their repositories, releases, servers and cloud accounts. From it the operator deploys and rolls back each environment, creates and watches servers, reads logs and traces, changes DNS and firewalls, and manages secret names. It runs as one Docker container on the operator's Mac, and the same image can run on a server behind Cloudflare Access. It is in English only.
 
 This section is for the operator who releases and watches the platform from the console, and for developers who change the console itself. This page is its front door: which page documents each part, what the console is made of, the rules it keeps and where every screen is.
 
@@ -29,11 +29,11 @@ This section is for the operator who releases and watches the platform from the 
 
 ### Getting in
 
-| Page                                                                                | What it answers                                                                                        |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| [Run the Release Console and sign in](./release-console/running-and-signing-in.md)  | Start, stop, the first run, the PIN and password, sessions, the reload banner, the installed app       |
-| [Devices, passkeys and the device check](./release-console/devices-and-passkeys.md) | The device list, adding a device, joining by QR code, the check before a change                        |
-| [Levels, menus and screen layout](./release-console/navigation-and-screens.md)      | The three levels, the top bar and rail, phone and tablet layouts, environment tags, Attention, loading |
+| Page                                                                                | What it answers                                                                                                 |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [Run the Release Console and sign in](./release-console/running-and-signing-in.md)  | Start, stop, signing in, accounts and profiles, a forgotten PIN, sessions, the reload banner, the installed app |
+| [Devices, passkeys and the device check](./release-console/devices-and-passkeys.md) | The device list, adding a device, joining by QR code, the check before a change                                 |
+| [Levels, menus and screen layout](./release-console/navigation-and-screens.md)      | The three levels, the top bar and rail, phone and tablet layouts, environment tags, Attention, loading          |
 
 ### Setting up
 
@@ -118,13 +118,13 @@ From the repository's main folder, this writes the console's key file from Infis
 
 | Rule                                      | What it means                                                                                                                                                                                     |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| One operator, one PIN                     | The console opens behind a 6-digit PIN. Five wrong tries lock it for 15 minutes                                                                                                                   |
-| Every change asks again                   | Reading needs a session. Every change that reaches beyond the console asks for the PIN, the password or the device's passkey again: the **device check**                                          |
+| An account and a PIN for each person      | Everyone signs in with their own email or login ID and a 6-digit PIN, and has the same full rights. Five wrong tries lock that account for 15 minutes                                             |
+| Every change asks again                   | Reading needs a session. Every change that reaches beyond the console asks for your PIN, your password or the device's passkey again: the **device check**                                        |
 | Keys never pass through the console       | Vendor keys are saved in Infisical and read from a key file. The console's database holds only links, and no answer of its API contains a key value                                               |
 | Secret values are never read              | Secrets screens show names and states only. A value typed for saving is handed on through standard input and never kept                                                                           |
 | Fixed commands only                       | The Mac helper and each server's agent run a fixed list of read-only tools. Neither takes a typed command, and the agent takes no command at all                                                  |
 | The container never holds Docker's socket | On the Mac the helper reads Docker for the console. On a server the agent reads it, through six read-only calls                                                                                   |
-| Everything is audited                     | Every change writes a line to the audit, never with a password, a token or a secret's value                                                                                                       |
+| Everything is audited                     | Every change writes a line to the audit with the name of the person who made it, never with a password, a token or a secret's value                                                               |
 | Two steps on the server                   | On the console's own server, a change to servers, DNS, Cloudflare or a secret shows what it changes and waits 5 seconds before the device check, and every other device is told                   |
 | Refused by design                         | Removing the project's live domain, revoking the token the console uses, emptying a bucket, opening SSH or the database ports to the internet, load-testing production, and making a key or token |
 | Figures are never invented                | A figure nothing measured is "—", never 0                                                                                                                                                         |
@@ -233,16 +233,16 @@ A repository's menu holds the groups below. A screen's address is `/p/:project/r
 
 | Level   | Pages                                                                                                                                             | Page                                                                                            |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Console | All projects, Add a project, Attention, Audit, Devices and alerts, Console settings                                                               | [Levels, menus and screen layout](./release-console/navigation-and-screens.md#the-three-levels) |
+| Console | All projects, Add a project, Attention, Audit, Devices and alerts, Profile, Console settings                                                      | [Levels, menus and screen layout](./release-console/navigation-and-screens.md#the-three-levels) |
 | Project | Overview, Repositories, Environments, Attention, Audit, Project settings (Connections, Repositories, Environments, Project menus, Remove project) | [Projects and repositories](./release-console/projects-and-repositories.md)                     |
 
 ## Where the data lives
 
-| What                                                                                         | Where                                                                                                                            |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Projects, key links, PIN and password hashes, lock state, audit trail, stats and run history | `console.db` (SQLite) in the console's data folder: the Docker volume `saha_textile_release_console_data`, or `CONSOLE_DATA_DIR` |
-| Key values                                                                                   | Infisical only (`saha-textile-tools · prod · /release-console`), read by the console from its key file                           |
-| Server figures while no console answers                                                      | Each agent's own volume, for 7 days                                                                                              |
+| What                                                                                                                     | Where                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Accounts (names, pictures, PIN and password hashes, lock state), projects, key links, audit trail, stats and run history | `console.db` (SQLite) in the console's data folder: the Docker volume `saha_textile_release_console_data`, or `CONSOLE_DATA_DIR` |
+| Key values                                                                                                               | Infisical only (`saha-textile-tools · prod · /release-console`), read by the console from its key file                           |
+| Server figures while no console answers                                                                                  | Each agent's own volume, for 7 days                                                                                              |
 
 ## Checks
 
@@ -250,7 +250,7 @@ The shop's CI skips the console. A separate `console` job runs `pnpm check:conso
 
 ## Limitations
 
-- The console has one operator. It has no roles and no second account.
+- Every account has the same full rights. There are no roles, so nobody can be given a view-only account.
 - It is in English only.
 - Screens exist for GitHub, DigitalOcean, Cloudflare and Infisical Cloud. Another vendor can be chosen for a repository and shows **Screens later**.
 - Traces, the helper's inspection tools and Live deploy's Local tab read the Mac only.

@@ -3,7 +3,7 @@ title: The console on its own server
 description: Running the Release Console on the tools server behind Cloudflare Access; its settings, what stays on the Mac, the two-step confirmation of cloud changes, moving the console between the server and the Mac, Deploy tools, the tools server's agent and the daily volume snapshot.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 search_keywords: release console server mode tools server cloudflare access CONSOLE_MODE on the mac only cloud change confirm token 5 seconds console:move console:tunnel deploy tools volume snapshot fleet reader service token
 source_of_truth:
     - apps/release-console-api/src/server-mode
@@ -30,7 +30,7 @@ The image that runs on the Mac also runs on a small server of its own, the **too
 
 ## What runs on the server
 
-`docker/release-console/server.compose.yaml` runs the same image with no published port. A Cloudflare tunnel is the only way in, and Cloudflare Access sits in front of it. People pass Access with a Cloudflare passkey (Touch ID, Face ID or a security key); no app is installed and no WARP is needed. The console's own sign-in comes after it, and your PIN or password still guards every change.
+`docker/release-console/server.compose.yaml` runs the same image with no published port. A Cloudflare tunnel is the only way in, and Cloudflare Access sits in front of it. People pass Access with a Cloudflare passkey (Touch ID, Face ID or a security key); no app is installed and no WARP is needed. The console's own sign-in (your login ID, then your PIN) comes after it, and your PIN or password still guards every change.
 
 | Part                                                       | What it is                                                                                                                                                                                 |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -218,11 +218,13 @@ Console settings opens with **Where the console runs**: where this console runs 
 
 ### What moves
 
-| Moves                                                                                                           | Never moves                                        |
-| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| The history, alerts, the agents' public keys, projects, settings, devices, the audit and the pushed-events list | The PIN, the password, the lock state, a key value |
+| Moves                                                                                                                                                    | Never moves                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| The history, alerts, the agents' public keys, projects, settings, people (name, email, login ID, picture), devices, the audit and the pushed-events list | Anyone's PIN, password or lock state, passkeys, joining codes, a key value |
 
-Each side asks its own PIN. The receiving console checks the copy (size, SHA-256, whole, same version, made by Move), saves its own data first (`pnpm console:move undo` puts it back) and refuses a copy older than what it holds unless `--force`.
+A person known to both consoles, matched by id, then email, then login ID, keeps the PIN, password and passkeys they have on the console they are brought into. Everyone else arrives without a PIN: a person already there gives them a code with **Reset PIN…**, or, when nobody there can sign in, the command under [A forgotten PIN](./running-and-signing-in.md#a-forgotten-pin) makes one. A device that arrives without its passkey says so in its row and is added again. A person or device removed on the receiving console stays removed.
+
+Each side asks for your login ID and the PIN you have there; from the screen, only the PIN. The receiving console checks the copy (size, SHA-256, whole, same version, made by Move), saves its own data first (`pnpm console:move undo` puts it back) and refuses a copy older than what it holds unless `--force`.
 
 ### No gap in the figures
 

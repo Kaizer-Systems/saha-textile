@@ -3,7 +3,7 @@ title: Alerts and push notifications
 description: The alert rules the Release Console judges on this Mac and on servers, the Watch › Problems › Alerts screen, acknowledging and snoozing, and push notifications; every kind that is pushed, its level, quiet hours, each device's choice and what lock screens show.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: release console alerts rules firing acknowledge snooze told deliveries push notifications web push vapid quiet hours critical warning info what gets pushed show server and container names inbox attention
 source_of_truth:
     - apps/release-console-api/src/local/local-alerts.ts
@@ -20,7 +20,7 @@ source_of_truth:
 
 # Alerts and push notifications
 
-The console watches this Mac's stack and every linked server against a fixed set of rules. What a rule finds becomes an alert on **Watch › Problems › Alerts**, counts in Attention and the badges, and reaches each of the operator's devices as a push notification. This page lists the rules, describes the Alerts screen and gives the full list of what is pushed.
+The console watches this Mac's stack and every linked server against a fixed set of rules. What a rule finds becomes an alert on **Watch › Problems › Alerts**, counts in Attention and the badges, and reaches every listed device, whoever's it is, as a push notification. This page lists the rules, describes the Alerts screen and gives the full list of what is pushed.
 
 ## How an alert lives
 

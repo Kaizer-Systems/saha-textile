@@ -21,7 +21,8 @@ const STORE_WARNING_EVERY_MS = 60_000;
  * one, not one per copy. The client connects once the server is ready (`attachRequestLimitStore`) and gives up at
  * once while Redis is away (`enableOfflineQueue: false`, one try), and after half a second when Redis is connected but
  * silent (a frozen server): the limiter then lets the request through (`skipOnError`), so a Redis outage never blocks
- * shoppers. Sign-in, one-time code and catalogue limits stay in MongoDB.
+ * shoppers. A count given up on is not sent again on the next connection: after a cut network, minutes of them came at
+ * once and used up the limit. Sign-in, one-time code and catalogue limits stay in MongoDB.
  */
 export function requestLimitStore(
 	config: Pick<AppConfig, 'redis'>,
@@ -32,6 +33,7 @@ export function requestLimitStore(
 		enableOfflineQueue: false,
 		maxRetriesPerRequest: 1,
 		commandTimeout: COUNT_WITHIN_MS,
+		autoResendUnfulfilledCommands: false,
 		lazyConnect: true,
 	});
 	let warnedAt = Number.NEGATIVE_INFINITY;

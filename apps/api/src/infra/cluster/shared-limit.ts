@@ -117,6 +117,8 @@ export class RedisCounterStore implements SharedCounterStore {
 			enableOfflineQueue: false,
 			maxRetriesPerRequest: 1,
 			commandTimeout: COUNT_WITHIN_MS,
+			// Its request was let through already: counted later, minutes of them at once would use up the limit.
+			autoResendUnfulfilledCommands: false,
 			lazyConnect: true,
 		});
 		// Each failed count is reported by SharedLimit; the client's own error events would only repeat it.

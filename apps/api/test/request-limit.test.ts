@@ -12,6 +12,7 @@ import {
 	requestLimitStore,
 } from '../src/common/request-limit';
 import { loadConfig } from '../src/config/app-config';
+import { RedisCounterStore } from '../src/infra/cluster/shared-limit';
 
 /**
  * The general request limit (N-06): one count in Redis shared by every API copy, and a Redis outage lets requests
@@ -54,7 +55,7 @@ async function copy(settings: ReturnType<typeof config>) {
  * every process is paused does.
  */
 async function redisThatFreezes() {
-	const state = { frozen: false };
+	const state = { frozen: false, counted: 0 };
 	const sockets = new Set<Socket>();
 	const server: Server = createServer((socket) => {
 		sockets.add(socket);
@@ -62,14 +63,24 @@ async function redisThatFreezes() {
 		socket.on('data', (data) => {
 			if (state.frozen) return;
 			// One reply for each command sent; the count script's reply is the count and the window's time left.
-			for (const command of data.toString().split(/^(?=\*\d+\r\n)/m))
-				socket.write(/^\$(4|7)\r\n(EVAL|EVALSHA)\r$/im.test(command) ? '*2\r\n:1\r\n:60000\r\n' : '+OK\r\n');
+			for (const command of data.toString().split(/^(?=\*\d+\r\n)/m)) {
+				const count = /^\$(4|7)\r\n(EVAL|EVALSHA)\r$/im.test(command);
+				if (count) state.counted += 1;
+				socket.write(count ? '*2\r\n:1\r\n:60000\r\n' : '+OK\r\n');
+			}
 		});
 	});
 	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 	return {
 		port: (server.address() as AddressInfo).port,
 		freeze: () => void (state.frozen = true),
+		/** Answers again; the connections it was silent on are gone. */
+		thaw: () => {
+			state.frozen = false;
+			sockets.forEach((socket) => socket.destroy());
+			sockets.clear();
+		},
+		counted: () => state.counted,
 		close: () => {
 			sockets.forEach((socket) => socket.destroy());
 			return new Promise<void>((done) => server.close(() => done()));
@@ -94,6 +105,38 @@ describe('the general request limit', () => {
 			await redis.close();
 		}
 	}, 5_000);
+
+	it.each(['general', 'shared'])(
+		'never counts later what it gave up on while Redis was silent (the %s limit)',
+		async (limit) => {
+			const redis = await redisThatFreezes();
+			const settings = config({ REDIS_HOST: '127.0.0.1', REDIS_PORT: String(redis.port) });
+			const counter = limit === 'shared' ? RedisCounterStore.connect(settings.redis) : null;
+			try {
+				counter?.open();
+				const general = counter ? null : await copy(settings);
+				const take = async () =>
+					counter
+						? (await counter.hit('ops:203.0.113.9', 60_000)).count
+						: Number(
+								(await general?.app.inject({ method: 'POST', url: '/auth/storefront/login/password' }))
+									?.headers['x-ratelimit-remaining'],
+							);
+				await vi.waitFor(async () => expect(await take()).toBe(counter ? 1 : 99), { timeout: 3_000 });
+				redis.freeze();
+				await Promise.all([1, 2, 3].map(() => take().catch(() => undefined)));
+				const before = redis.counted();
+				redis.thaw();
+				// The next count that is answered is the only one Redis hears of.
+				await vi.waitFor(async () => expect(await take()).toBe(counter ? 1 : 99), { timeout: 3_000 });
+				expect(redis.counted() - before).toBe(1);
+			} finally {
+				await counter?.close();
+				await redis.close();
+			}
+		},
+		10_000,
+	);
 
 	it('counts in Redis under the shared prefix, lets requests through when Redis fails, and keeps its rules', () => {
 		const settings = config({ RATE_LIMIT_MAX: '7', RATE_LIMIT_WINDOW: '30 seconds' });

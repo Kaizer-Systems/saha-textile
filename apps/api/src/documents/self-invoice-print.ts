@@ -118,7 +118,7 @@ export function paymentVoucherData(
 			amountInWords: rupeesInWords(voucher.amountINR),
 			billAmount: tds ? money(roundMoney(voucher.amountINR + tds.amountINR)) : '',
 			tdsDeducted: tds
-				? `${money(tds.amountINR)} · s.${tds.code} ${tds.name} (${tds.ratePercent}%) on ${money(tds.baseINR)}`
+				? `${money(tds.amountINR)} · s.${tds.code} ${tds.name} (${tds.ratePercent}%) on ${money(tds.taxedINR ?? tds.baseINR)}`
 				: '',
 		},
 		parties: {

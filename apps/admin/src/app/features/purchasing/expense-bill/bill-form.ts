@@ -18,7 +18,12 @@ import { firstValueFrom, map } from 'rxjs';
 import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
+import {
+	EXPENSE_BILL_KEYS,
+	ExpenseBillsGateway,
+	expenseBillProblemKey,
+	owedOn,
+} from '@core/purchasing/expense-bills.gateway';
 import { ShortDatePipe, apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -29,7 +34,7 @@ import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
+import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { claimedCredit } from '@features/purchasing/shared/claimed-credit';
@@ -103,11 +108,6 @@ export function withSacRates(
 		return { ...line, gstRatePct: rate };
 	});
 	return changed ? next : lines;
-}
-
-/** What is still owed on a bill: its total less what was paid and what their credit notes took off (H4). */
-export function owedOn(bill: Pick<ExpenseBill, 'totalINR' | 'paidINR' | 'creditedINR'>): number {
-	return Math.round((bill.totalINR - bill.paidINR - (bill.creditedINR ?? 0)) * 100) / 100;
 }
 
 /**
@@ -570,6 +570,7 @@ export class ExpenseBillFormPage {
 			// The bill the server answered with: the query's copy may not have caught up yet.
 			const left = owedOn(paid);
 			this.amount.set(String(left));
+			this.typed.set(null);
 			this.notifier.showSuccess(this.transloco.translate('eb_set_off_done', { amount: this.inr(amountINR) }));
 			if (left < 0.005) this.modal?.close();
 		});
@@ -822,11 +823,24 @@ export class ExpenseBillFormPage {
 		const share = bill && bill.totalINR > 0 ? bill.taxableINR / bill.totalINR : 1;
 		return Math.round(this.owed() * share * 100) / 100;
 	});
+	/** The bill before GST, less its credit notes: TDS is worked on no more than this over all of its payments. */
+	readonly tdsPaper = computed(() => {
+		const bill = this.bill.data();
+		const share = bill && bill.totalINR > 0 ? bill.taxableINR / bill.totalINR : 1;
+		return Math.round(((bill?.paidINR ?? 0) + this.owed()) * share * 100) / 100;
+	});
 
-	/** B2: what reaches the payee is what is owed less the TDS. */
+	/** The amount a person typed for this payment; null while it is the one the pop-up filled in. */
+	private readonly typed = signal<number | null>(null);
+	setAmount(text: string): void {
+		this.amount.set(text);
+		this.typed.set(parseRupees(text));
+	}
+
+	/** B2: what reaches the payee is what was typed, or what is owed less the TDS. */
 	pickTds(picked: TdsPicked | null): void {
 		this.tds.set(picked);
-		this.amount.set(String(Math.round((this.owed() - (picked?.amountINR ?? 0)) * 100) / 100));
+		this.amount.set(amountBeside(picked, this.owed(), this.typed()));
 	}
 
 	/**
@@ -884,6 +898,7 @@ export class ExpenseBillFormPage {
 		const bill = this.bill.data();
 		if (!bill) return;
 		this.amount.set(String(this.owed()));
+		this.typed.set(null);
 		this.paidOn.set(this.today);
 		this.mode.set('bank_transfer');
 		this.reference.set('');

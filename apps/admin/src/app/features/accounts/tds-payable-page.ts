@@ -269,7 +269,7 @@ export class TdsPayablePage {
 				d.partyName,
 				d.partyPan || t('tds_no_pan'),
 				`${d.code} · ${d.name}`,
-				d.baseINR,
+				d.taxedINR ?? d.baseINR,
 				d.ratePercent,
 				d.amountINR,
 				d.source.number,

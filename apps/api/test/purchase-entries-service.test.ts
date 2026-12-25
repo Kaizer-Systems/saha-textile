@@ -1203,6 +1203,9 @@ describe('the list and the story', () => {
 			[10, 0],
 			[10, 1_000],
 		]);
+		// Before GST, for the TDS of a payment made from the supplier's page.
+		const before = (entryOf()['totals'] as Row)['taxableINR'];
+		expect(listed.items.map((row) => row['taxableINR'])).toEqual([before, before]);
 		expect(listed.tiles).toMatchObject({
 			boughtThisMonthINR: 1_050.5,
 			postedThisMonth: 1,

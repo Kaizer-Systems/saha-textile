@@ -58,6 +58,7 @@ const SUPPLIERS: Record<string, unknown> = {
 	sup_landlord: { id: 'sup_landlord', legalName: 'Sen Properties', pan: 'ABCPS1234K', gstin: null },
 	sup_ca: { id: 'sup_ca', legalName: 'Ghosh & Co', pan: '', gstin: '19AAAFG1234A1Z5' },
 	sup_painter: { id: 'sup_painter', legalName: 'Raju Painter', pan: '', gstin: null },
+	sup_austin: { id: 'sup_austin', legalName: 'Austin Design', pan: '', gstin: null, abroad: { countryCode: 'US' } },
 };
 const voucher = (date: string, amountINR: number, tdsINR: number, status = 'paid', bill = '') => ({
 	date,
@@ -319,6 +320,30 @@ describe('what a payee was paid this year (audit A-69)', () => {
 });
 
 describe('whether a payment takes TDS (B2)', () => {
+	it('says what TDS was worked on already with a paper’s payments that stand, never with another paper’s', async () => {
+		const paidOn = (id: string, bill: string, tdsINR: number, status = 'paid') => ({
+			...voucher('2026-11-05', 20_000, tdsINR, status, bill),
+			id,
+		});
+		const { service, store } = build({
+			paid: {
+				sup_landlord: [
+					paidOn('pv_1', 'eb_1', 800),
+					paidOn('pv_2', 'eb_1', 0),
+					paidOn('pv_3', 'eb_1', 800, 'cancelled'),
+					paidOn('pv_4', 'eb_2', 800),
+				],
+			},
+			deductions: [],
+		});
+		store.forSource.mockImplementation((async (_type: string, id: string) =>
+			deduction(`tds_${id}`, '2026-11-05', { baseINR: id === 'pv_1' ? 40_000 : 9_000 })) as never);
+		const ask = { key: 'professional_fees', baseINR: 60_000, supplierId: 'sup_landlord', day: '2026-11-28' };
+		expect((await service.quote({ ...ask, paperId: 'eb_1' })).workedOnPaperINR).toBe(40_000);
+		expect(await service.quote(ask)).not.toHaveProperty('workedOnPaperINR');
+		expect(await service.quote({ ...ask, paperId: 'eb_3' })).not.toHaveProperty('workedOnPaperINR');
+	});
+
 	it('counts this year’s and this month’s paid vouchers, TDS included, and crosses the month’s limit', async () => {
 		const quote = await build().service.quote({
 			key: 'rent_building',
@@ -482,6 +507,8 @@ describe('whether a payment takes TDS (B2)', () => {
 		expect(await refused('old_rent', 'sup_landlord')).toBe('tds_section_unknown');
 		expect(await refused('partner_payments', 'sup_landlord')).toBe('tds_section_unknown');
 		expect(await refused('rent_building', 'sup_gone')).toBe('tds_supplier_unknown');
+		// The sections are for payees in India: a supplier abroad is under none of them, in whatever currency it bills.
+		expect(await refused('rent_building', 'sup_austin')).toBe('tds_supplier_abroad');
 	});
 });
 
@@ -511,6 +538,22 @@ describe('a payment’s deduction kept and dropped (B2)', () => {
 		});
 		expect(kept.id).toMatch(/^tds_[0-9a-f-]{36}$/);
 		expect(store.insertDeduction).toHaveBeenCalledWith(kept, { session: 'tx' });
+	});
+
+	it('keeps what the rate was applied to when it is not the payment: the rent of a year deducted once', async () => {
+		const { service } = build();
+		const kept = async (baseINR: number, key: string, day: string) =>
+			(await service.prepare({ key, baseINR }, 'sup_landlord', day)).keep(
+				{ type: 'supplierPayment', id: 'pay_y', number: 'PE/26-27/000010' },
+				null,
+				{ session: 'tx' } as never,
+			);
+		expect(await kept(51_000, 'rent_by_individual', '2027-03-20')).toMatchObject({
+			baseINR: 51_000,
+			taxedINR: 175_000,
+			amountINR: 3_500,
+		});
+		expect(await kept(25_000, 'rent_building', '2026-11-20')).not.toHaveProperty('taxedINR');
 	});
 
 	it('refuses TDS on a payment under the limits, at preparing or keeping', async () => {

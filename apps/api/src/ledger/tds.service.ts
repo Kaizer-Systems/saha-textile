@@ -352,6 +352,16 @@ export class TdsService {
 		return so;
 	}
 
+	/** What TDS was worked on already with a paper's payments that stand: its deductions, never the payments' own amounts. */
+	private async workedOnPaper(supplierId: string, paperId: string): Promise<number> {
+		let worked = 0;
+		for (const voucher of await this.vouchers.forSupplier(supplierId)) {
+			if (voucher.against.id !== paperId || voucher.status !== 'paid') continue;
+			worked = roundMoney(worked + ((await this.ofVoucher(voucher))?.baseINR ?? 0));
+		}
+		return worked;
+	}
+
 	/** B2: whether TDS applies to a payment, at what rate, and the TDS. */
 	async work(
 		tds: TdsOnPayment,
@@ -368,6 +378,8 @@ export class TdsService {
 		const rule = sections.find((section) => section.entry.key === tds.key)?.ref ?? null;
 		const supplier = await this.suppliers.findById(supplierId);
 		if (!supplier) throw refuse('tds_supplier_unknown');
+		// The sections in RS-TDS are for payees resident in India: a payment abroad falls under none of them.
+		if (supplier.abroad) throw refuse('tds_supplier_abroad');
 		const pan = panOf(supplier);
 		// Owner lock: a payee without a PAN pays the rate the rules give (206AA); with no such rule installed, none is guessed.
 		if (!pan && choice.noPanRatePercent == null) throw refuse('tds_no_pan_rate_not_installed');
@@ -411,6 +423,7 @@ export class TdsService {
 			duty: { liable: boolean; basis: string };
 		};
 		const needsTan = tdsNeedsTan(section.entry);
+		const workedOnPaperINR = query.paperId ? await this.workedOnPaper(query.supplierId, query.paperId) : 0;
 		const earlier = earlierUntaxed(worked.choice, worked.quote, {
 			baseINR: query.baseINR,
 			paidThisYearINR: worked.paid.year,
@@ -419,6 +432,7 @@ export class TdsService {
 		return {
 			...worked.quote,
 			...(earlier ? { earlierUntaxed: earlier } : {}),
+			...(workedOnPaperINR ? { workedOnPaperINR } : {}),
 			// MC-01: a proprietor under last year's limits need not deduct; deducting stays allowed by choice.
 			duty: await this.dutyWords(section.entry, section.duty, query.day),
 			paidThisYearINR: worked.paid.year,
@@ -461,6 +475,7 @@ export class TdsService {
 			code: worked.choice.code,
 			name: worked.choice.name,
 			baseINR: worked.baseINR,
+			...(worked.quote.taxedINR === worked.baseINR ? {} : { taxedINR: worked.quote.taxedINR }),
 			ratePercent: worked.quote.ratePercent,
 			amountINR: worked.amountINR,
 			noPan: worked.quote.noPan,

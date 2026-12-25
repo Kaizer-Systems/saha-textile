@@ -119,6 +119,30 @@ describe('TDS in the payment pop-up (B2)', () => {
 		expect([pay.tds(), pay.amount(), pay.amountProblem()]).toEqual([null, '50000', null]);
 	});
 
+	it('keeps the part of a bill a person typed when the TDS is picked, and forgets it for another bill', () => {
+		const { fixture, pay, block } = popup([ENTRY, EXPENSE]);
+		const box = fixture.nativeElement.querySelector('#payment_amount') as HTMLInputElement;
+		box.value = '20000';
+		box.dispatchEvent(new Event('input'));
+		block().triggerEventHandler('picked', FEES);
+		expect([pay.amount(), pay.amountProblem(), pay.canSave()]).toEqual(['20000', null, true]);
+		block().triggerEventHandler('picked', null);
+		expect(pay.amount()).toBe('20000');
+		// All of it typed by hand leaves no room for the TDS: what reaches the payee is what is left less the TDS.
+		pay.setAmount('50000');
+		block().triggerEventHandler('picked', FEES);
+		expect(pay.amount()).toBe('49576');
+		pay.choose('eb_1');
+		expect(pay.amount()).toBe('11376');
+	});
+
+	it('tells the TDS box which bill it is and how much of it is before GST, credit notes left out', () => {
+		// ₹59,000 with ₹5,900 of it credited: ₹9,000 paid and ₹44,100 left.
+		const { pay, block } = popup([{ ...ENTRY, leftINR: 44_100 }]);
+		expect(block().properties).toMatchObject({ paperId: 'pe_1', paperINR: 45_000, base: 37_372.88 });
+		expect([pay.tdsPaper(), popup([]).pay.tdsPaper()]).toEqual([45_000, 0]);
+	});
+
 	it('pays nothing while a ticked “Deduct TDS” waits for its section or the server’s answer', async () => {
 		const { fixture, pay, block, payPurchaseEntry } = popup([ENTRY]);
 		const button = () => fixture.nativeElement.querySelector('.modal-footer .btn-theme') as HTMLButtonElement;
@@ -222,7 +246,7 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 		]);
 	});
 
-	it('from a supplier’s page: the payee on every bill, and an expense bill’s amount before GST', async () => {
+	it('from a supplier’s page: the payee, what is before GST and what is left after credit notes, on every bill', async () => {
 		const started: PayableBill[][] = [];
 		await recordSupplierPayment('sup_1', {
 			gateway: {
@@ -234,6 +258,7 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 								number: 'PE/1',
 								billNumber: 'B1',
 								status: 'posted',
+								taxableINR: 400,
 								totalINR: 500,
 								paidINR: 0,
 								leftINR: 500,
@@ -253,6 +278,7 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 							totalINR: 11_800,
 							taxableINR: 10_000,
 							paidINR: 0,
+							creditedINR: 1_180,
 							dueOn: '2026-11-10',
 							billDate: '2026-11-01',
 							version: 2,
@@ -269,9 +295,9 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 			queryClient: { invalidateQueries: vi.fn() } as never,
 			t: (key: string) => key,
 		});
-		expect(started[0]?.map((bill) => [bill.id, bill.supplierId, bill.taxableINR])).toEqual([
-			['pe_1', 'sup_1', undefined],
-			['eb_1', 'sup_1', 10_000],
+		expect(started[0]?.map((bill) => [bill.id, bill.supplierId, bill.taxableINR, bill.leftINR])).toEqual([
+			['pe_1', 'sup_1', 400, 500],
+			['eb_1', 'sup_1', 10_000, 10_620],
 		]);
 	});
 });

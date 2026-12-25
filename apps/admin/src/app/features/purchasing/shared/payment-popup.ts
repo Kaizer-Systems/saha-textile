@@ -14,7 +14,7 @@ import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
-import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
+import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -74,6 +74,8 @@ export class PaymentPopup {
 	readonly billId = signal<string>('');
 	readonly bill = computed(() => this.bills().find((bill) => bill.id === this.billId()) ?? null);
 	readonly amount = signal('');
+	/** The amount a person typed for this bill; null while it is the one the pop-up filled in. */
+	private readonly typed = signal<number | null>(null);
 	readonly paidOn = signal(istDay(new Date()));
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly reference = signal('');
@@ -109,18 +111,30 @@ export class PaymentPopup {
 		return null;
 	});
 	/** B2: the share of the bill before GST that what is left to pay settles. */
-	readonly tdsBase = computed(() => {
+	readonly tdsBase = computed(() => this.beforeGst(this.bill()?.leftINR ?? 0));
+	/** The bill before GST, less what was credited: TDS is worked on no more than this over all of its payments. */
+	readonly tdsPaper = computed(() => {
 		const bill = this.bill();
-		if (!bill) return 0;
-		const share = bill.taxableINR === undefined ? 1 : bill.taxableINR / bill.totalINR;
-		return Math.round(bill.leftINR * share * 100) / 100;
+		return bill ? this.beforeGst(bill.paidINR + bill.leftINR) : 0;
 	});
 
-	/** B2: TDS chosen: what reaches the payee is what is left less the TDS. */
+	/** The share before GST of so much of the bill. */
+	private beforeGst(amountINR: number): number {
+		const bill = this.bill();
+		const share = bill?.taxableINR === undefined ? 1 : bill.taxableINR / bill.totalINR;
+		return Math.round(amountINR * share * 100) / 100;
+	}
+
+	setAmount(text: string): void {
+		this.amount.set(text);
+		this.typed.set(parseRupees(text));
+	}
+
+	/** B2: TDS chosen: what reaches the payee is what was typed, or what is left less the TDS. */
 	pickTds(picked: TdsPicked | null): void {
 		this.tds.set(picked);
 		const bill = this.bill();
-		if (bill) this.amount.set(String(Math.round((bill.leftINR - (picked?.amountINR ?? 0)) * 100) / 100));
+		if (bill) this.amount.set(amountBeside(picked, bill.leftINR, this.typed()));
 	}
 
 	start(bills: readonly PayableBill[], billId: string | null = null): void {
@@ -143,6 +157,7 @@ export class PaymentPopup {
 	/** Choosing a bill fills the amount with what is left on it. */
 	choose(id: string): void {
 		this.billId.set(id);
+		this.typed.set(null);
 		const bill = this.bill();
 		// A bill whose payee is not known shows no "Deduct TDS": nothing picked for another bill goes with it.
 		if (!bill?.supplierId) {

@@ -149,8 +149,22 @@ describe('TDS when paying a self-invoice (B2)', () => {
 		expect(modal('#tds_base')?.value).toBe('60000');
 		await pick('rent');
 		expect(tds.quote.mock.calls).toEqual([
-			[{ key: 'rent', baseINR: 60_000, supplierId: 'sup_bose', day: page.paidOn() }],
+			[{ key: 'rent', baseINR: 60_000, supplierId: 'sup_bose', day: page.paidOn(), paperId: 'si_1' }],
 		]);
+	});
+
+	it('keeps the part of the rent a person typed when the TDS is picked, and asks for the whole on the next payment', async () => {
+		const { page, modal, openPay, pick, redraw } = await selfInvoice();
+		await openPay();
+		const amount = modal<HTMLInputElement>('#si_pay_amount') as HTMLInputElement;
+		amount.value = '20000';
+		amount.dispatchEvent(new Event('input'));
+		modal('#tds_on')?.click();
+		await redraw();
+		await pick('rent');
+		expect([page.amount(), page.tds()?.amountINR, page.settles()]).toEqual(['20000', 6_000, false]);
+		await openPay();
+		expect(page.amount()).toBe('60000');
 	});
 
 	it('pays nothing while “Deduct TDS” is ticked without a section, and starts the next payment without waiting', async () => {

@@ -2,7 +2,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { EXPENSE_BILL_KEYS, type ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL_KEYS, owedOn, type ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -70,12 +70,13 @@ export async function recordSupplierPayment(
 					totalINR: row.totalINR,
 					paidINR: row.paidINR,
 					leftINR: row.leftINR,
-					// Brief 26 B2: the payee, for TDS.
+					// Brief 26 B2: the payee and the bill before GST, for TDS.
 					supplierId,
+					taxableINR: row.taxableINR,
 				},
 			}));
 		const expenses = expenseBills
-			.map((row) => ({ row, leftINR: Math.round((row.totalINR - row.paidINR) * 100) / 100 }))
+			.map((row) => ({ row, leftINR: owedOn(row) }))
 			.filter(({ row, leftINR }) => row.supplierId === supplierId && leftINR > 0.005)
 			.map(({ row, leftINR }) => ({
 				// Bills saved before due dates were kept fall back to the bill date, as the supplier page does.

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import { TdsDeduct, tdsWriteOf, type TdsPicked } from './tds-deduct';
+import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked } from './tds-deduct';
 
 import type { TdsChoice, TdsQuote, TdsQuoteQuery } from '@saha-textile/contracts';
 
@@ -25,6 +25,7 @@ const WORDS = {
 	tds_no_pan_rate: 'No PAN: the higher rate',
 	tds_under_limits: 'Under the limits: {{paid}} paid this year',
 	tds_problem_failed: 'Could not work out the TDS',
+	tds_problem_tds_supplier_abroad: 'Payees in India only',
 	tds_pick_or_untick: 'Pick the section, or untick',
 };
 
@@ -95,6 +96,59 @@ async function block(gateway: { choices?: () => unknown; quote?: () => unknown }
 	};
 	return { fixture, deduct: fixture.componentInstance, tds, picked, el, find, text, tick, pick, enter };
 }
+
+describe('Deduct TDS on a paper paid in parts', () => {
+	it('never offers again what an earlier payment of the same paper had TDS on, and starts anew for another paper', async () => {
+		let answer = quote();
+		const { fixture, deduct, tds, picked, tick, pick, enter } = await block({ quote: () => of(answer) });
+		const settle = async (inputs: Record<string, unknown>) => {
+			for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+			for (let i = 0; i < 4; i++) {
+				fixture.detectChanges();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+		};
+		// ₹1,00,000 before GST, ₹80,000 of it with TDS on already; what is left to pay is ₹50,000 of it.
+		await settle({ paperId: 'eb_1', paperINR: 100_000 });
+		await tick();
+		expect(deduct.baseText()).toBe('50000');
+		answer = quote({ workedOnPaperINR: 80_000 });
+		await pick('contract');
+		expect([deduct.baseText(), picked.at(-1)]).toEqual([
+			'20000',
+			{ key: 'contract', baseINR: 20_000, amountINR: 500 },
+		]);
+		expect(tds.quote.mock.calls.map(([query]) => [query.paperId, query.baseINR])).toEqual([
+			['eb_1', 50_000],
+			['eb_1', 20_000],
+		]);
+		// All of it had TDS: nothing is left to deduct on, so the payment waits for an amount or the box unticked.
+		answer = quote({ workedOnPaperINR: 100_000 });
+		await pick('fees');
+		expect([deduct.baseText(), picked.at(-1), deduct.waits()]).toEqual(['0', null, 'pick']);
+		// One typed by hand is asked about as typed: the CA may want it.
+		await enter('70000');
+		expect([Number(deduct.baseText()), picked.at(-1)?.baseINR]).toEqual([70_000, 70_000]);
+		// Another bill, of which nothing had TDS: the amount typed for the first one doesn't come along.
+		answer = quote();
+		await settle({ paperId: 'eb_2', base: 30_000, paperINR: 30_000 });
+		expect([deduct.baseText(), picked.at(-1)?.baseINR]).toEqual(['30000', 30_000]);
+	});
+
+	it('keeps the amount a person typed for the payee while it fits beside the TDS', () => {
+		const picked = { key: 'contract', baseINR: 40_000, amountINR: 800 };
+		expect(
+			[
+				[null, null],
+				[null, 20_000],
+				[picked, null],
+				[picked, 20_000],
+				[picked, 46_400],
+				[picked, 47_200],
+			].map(([tds, typed]) => amountBeside(tds as typeof picked | null, 47_200, typed as number | null)),
+		).toEqual(['47200', '20000', '46400', '20000', '46400', '46400']);
+	});
+});
 
 describe('Deduct TDS while the amount it is on changes', () => {
 	it('offers the new amount while nobody typed another, keeping the TDS picked until the new one is known', async () => {
@@ -383,6 +437,21 @@ describe('Deduct TDS (B2)', () => {
 			null,
 			null,
 			'Could not work out the TDS',
+		]);
+	});
+
+	it('says why in words when the server refuses to work the TDS out', async () => {
+		const refused = {
+			status: 400,
+			error: { error: { code: 'validation_failed', issues: [{ message: 'tds_supplier_abroad' }] } },
+		};
+		const { tick, pick, text, picked, deduct } = await block({ quote: () => throwError(() => refused) });
+		await tick();
+		await pick('fees');
+		expect([text('.alert-danger'), picked.at(-1), deduct.waits()]).toEqual([
+			'Payees in India only',
+			null,
+			'answer',
 		]);
 	});
 });

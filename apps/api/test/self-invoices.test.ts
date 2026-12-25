@@ -700,6 +700,16 @@ describe('prints and routes', () => {
 			'₹800.00 · s.393 Contractor, others (2%) on ₹40,000.00',
 			'₹41,200.00',
 		]);
+		// A year's rent deducted on once (194-IB): the rate was applied to the year's rent, not to this month's.
+		const once = paymentVoucherData({ ...voucher, amountINR: 56_400, tdsINR: 3_600 }, seller, {
+			code: '393',
+			name: 'Rent',
+			ratePercent: 2,
+			baseINR: 60_000,
+			taxedINR: 180_000,
+			amountINR: 3_600,
+		} as never);
+		expect(once.values['tdsDeducted']).toBe('₹3,600.00 · s.393 Rent (2%) on ₹1,80,000.00');
 	});
 
 	it('passes each route to the service, prints and logs the print', async () => {

@@ -124,9 +124,9 @@
 		</div>
 		}
 	</div>
-	} @if (problem()) {
+	} @if (why(); as words) {
 	<div class="col-12">
-		<div class="alert alert-danger mb-0 py-2">{{ 'tds_problem_failed' | transloco }}</div>
+		<div class="alert alert-danger mb-0 py-2">{{ words.key | transloco: words.params }}</div>
 	</div>
 	} }
 </div>

@@ -76,7 +76,7 @@
 					ngbAutofocus
 					[class.is-invalid]="!!amountProblem()"
 					[ngModel]="amount()"
-					(ngModelChange)="amount.set($event)"
+					(ngModelChange)="setAmount($event)"
 				/>
 			</div>
 			@if (amountProblem(); as problem) {
@@ -203,6 +203,8 @@
 		[supplierId]="chosen.supplierId"
 		[day]="paidOn()"
 		[base]="tdsBase()"
+		[paperId]="chosen.id"
+		[paperINR]="tdsPaper()"
 		(picked)="pickTds($event)"
 		(asking)="tdsWait.set($event)"
 	/>

@@ -907,7 +907,7 @@
 							inputmode="decimal"
 							autocomplete="off"
 							[ngModel]="amount()"
-							(ngModelChange)="amount.set($event)"
+							(ngModelChange)="setAmount($event)"
 						/>
 					</div>
 				</div>
@@ -1046,6 +1046,8 @@
 				[supplierId]="v.supplierId"
 				[day]="paidOn()"
 				[base]="tdsBase()"
+				[paperId]="v.id"
+				[paperINR]="tdsPaper()"
 				(picked)="pickTds($event)"
 				(asking)="tdsWait.set($event)"
 			/>

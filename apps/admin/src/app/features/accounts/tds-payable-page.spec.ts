@@ -490,6 +490,28 @@ describe('the 26Q working (B3)', () => {
 		expect((el.querySelector('#tds_26q_export') as HTMLButtonElement).disabled).toBe(true);
 	});
 
+	it('shows the amount the rate was applied to, on the page and in the spreadsheet, when it is not the payment', async () => {
+		const goods = deduction('d3', {
+			code: '194Q',
+			name: 'Goods',
+			baseINR: 5_100_000,
+			taxedINR: 100_000,
+			ratePercent: 0.1,
+			amountINR: 100,
+		});
+		const { el, rows } = await payable({ deductions: () => of([goods]) });
+		expect(rows('tds_26q')[0]?.slice(3, 7)).toEqual(['194Q · Goods', '₹1,00,000.00', '0.1%', '₹100.00']);
+		const files: Blob[] = [];
+		URL.createObjectURL = vi.fn((blob: Blob) => {
+			files.push(blob);
+			return 'blob:26q';
+		});
+		URL.revokeObjectURL = vi.fn();
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+		(el.querySelector('#tds_26q_export') as HTMLButtonElement).click();
+		expect(await (files[0] as Blob).text()).toContain(',194Q · Goods,100000,0.1,100,');
+	});
+
 	it('exports the quarter as a spreadsheet for the CA, naming a missing PAN', async () => {
 		const { el } = await payable();
 		const files: Blob[] = [];

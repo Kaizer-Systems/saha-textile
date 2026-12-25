@@ -1377,6 +1377,7 @@ export class PurchaseEntriesService {
 				pieces: entry.lines
 					.filter((line) => line.soldBy === 'piece')
 					.reduce((total, line) => total + line.quantity, 0),
+				taxableINR: entry.totals.taxableINR,
 				totalINR: entry.totals.totalINR,
 				leftINR: entry.status === 'posted' ? Math.max(0, entryOutstanding(entry)) : 0,
 			})),

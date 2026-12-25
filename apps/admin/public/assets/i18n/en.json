@@ -17656,6 +17656,7 @@
 	"bank_problem_bank_link_one_way": "Tick the entries this line belongs to, or pick the gateway it was paid to, not both.",
 	"tds_problem_tds_section_unknown": "That TDS section is not in the rules for that day. Pick another.",
 	"tds_problem_tds_supplier_unknown": "That supplier no longer exists.",
+	"tds_problem_tds_supplier_abroad": "This supplier is outside India: these TDS sections are for payees in India only. Untick “Deduct TDS”, and ask your CA what a payment abroad needs.",
 	"tds_problem_tds_under_limit": "No TDS is due on this payment yet: it is under the section's limit. Untick “Deduct TDS” and pay again.",
 	"tds_problem_tds_statement_unreadable": "This isn't a 26AS text file or an AIS CSV that can be read. Unzip the TRACES download and choose the .txt file inside.",
 	"tds_problem_tds_receivable_unknown": "That deduction is gone. Reload the page.",

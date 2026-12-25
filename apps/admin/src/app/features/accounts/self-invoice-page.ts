@@ -30,7 +30,7 @@ import { askingOverLimit } from './cash-over-limit';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
-import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from './tds-deduct';
+import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } from './tds-deduct';
 
 import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -153,10 +153,17 @@ export class SelfInvoicePage {
 	/** What a ticked "Deduct TDS" still waits for; nothing is paid until its TDS is known, or the tick is taken off. */
 	readonly tdsWait = signal<TdsWait | null>(null);
 
-	/** B2: what reaches the payee is what is owed less the TDS. */
+	/** The amount a person typed for this payment; null while it is the one the pop-up filled in. */
+	private readonly typed = signal<number | null>(null);
+	setAmount(text: string): void {
+		this.amount.set(text);
+		this.typed.set(parseRupees(text));
+	}
+
+	/** B2: what reaches the payee is what was typed, or what is owed less the TDS. */
 	pickTds(picked: TdsPicked | null): void {
 		this.tds.set(picked);
-		this.amount.set(String(Math.round((this.owed() - (picked?.amountINR ?? 0)) * 100) / 100));
+		this.amount.set(amountBeside(picked, this.owed(), this.typed()));
 	}
 
 	readonly canConfirm = computed(() => {
@@ -225,6 +232,7 @@ export class SelfInvoicePage {
 
 	async openPay(template: TemplateRef<unknown>): Promise<void> {
 		this.amount.set(String(this.owed()));
+		this.typed.set(null);
 		this.paidOn.set(this.today);
 		this.mode.set('bank_transfer');
 		this.reference.set('');

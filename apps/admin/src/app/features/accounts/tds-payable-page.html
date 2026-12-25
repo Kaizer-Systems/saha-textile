@@ -137,7 +137,7 @@
 					<td>{{ d.partyName }}</td>
 					<td [class.text-danger]="!d.partyPan">{{ d.partyPan || ('tds_no_pan' | transloco) }}</td>
 					<td>{{ d.code }} · {{ d.name }}</td>
-					<td class="text-end">{{ inr(d.baseINR) }}</td>
+					<td class="text-end">{{ inr(d.taxedINR ?? d.baseINR) }}</td>
 					<td class="text-end">{{ d.ratePercent }}%</td>
 					<td class="text-end">{{ inr(d.amountINR) }}</td>
 					<td>{{ d.source.number }}</td>

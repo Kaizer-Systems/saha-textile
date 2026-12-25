@@ -192,7 +192,7 @@ describe('TDS when paying an expense bill (B2)', () => {
 		await deduct();
 		expect(modal('#tds_base')?.value).toBe('42372.88');
 		expect(tds.quote.mock.calls).toEqual([
-			[{ key: 'rent', baseINR: 42_372.88, supplierId: 'sup_wb', day: page.paidOn() }],
+			[{ key: 'rent', baseINR: 42_372.88, supplierId: 'sup_wb', day: page.paidOn(), paperId: page.id() }],
 		]);
 		expect(tds.choices.mock.calls).toEqual([[page.paidOn()]]);
 	});
@@ -217,6 +217,23 @@ describe('TDS when paying an expense bill (B2)', () => {
 			version: 3,
 			tds: { key: 'rent', baseINR: 50_000 },
 		});
+	});
+
+	it('keeps the part of the bill a person typed when the TDS is picked, and asks for the whole on the next payment', async () => {
+		const { page, modal, openPay, deduct, redraw } = await payBill(bill({ creditedINR: 5_900 }));
+		await openPay();
+		// Their credit note leaves ₹45,000 of the bill before GST.
+		expect([page.amount(), page.tdsPaper(), page.tdsBase()]).toEqual(['53100', 45_000, 45_000]);
+		const amount = modal<HTMLInputElement>('#eb_pay_amount') as HTMLInputElement;
+		amount.value = '20000';
+		amount.dispatchEvent(new Event('input'));
+		await deduct();
+		await redraw();
+		expect([page.amount(), page.canConfirm(), page.settles()]).toEqual(['20000', false, false]);
+		page.pickTds(null);
+		expect(page.amount()).toBe('20000');
+		await openPay();
+		expect(page.amount()).toBe('53100');
 	});
 
 	it('pays the whole again when the TDS is taken off, and starts each payment without TDS', async () => {

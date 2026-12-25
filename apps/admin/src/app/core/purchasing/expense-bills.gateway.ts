@@ -38,6 +38,11 @@ export interface ExpenseBillListQuery {
 /** Every page that saves a bill says why the API refused it in its own words, so no second, raw toast. */
 const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
+/** What is still owed on a bill: its total less what was paid and what their credit notes took off (H4). */
+export function owedOn(bill: Pick<ExpenseBill, 'totalINR' | 'paidINR' | 'creditedINR'>): number {
+	return Math.round((bill.totalINR - bill.paidINR - (bill.creditedINR ?? 0)) * 100) / 100;
+}
+
 export const EXPENSE_BILL_KEYS = {
 	all: ['expense-bills'] as const,
 	list: (query: ExpenseBillListQuery) => ['expense-bills', 'list', query] as const,

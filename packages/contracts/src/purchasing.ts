@@ -886,6 +886,8 @@ export const PurchaseEntryListRow = PurchaseEntry.pick({
 	createdAt: true,
 }).extend({
 	pieces: z.number().int(),
+	/** The bill before GST: what TDS is worked on when it is paid from the supplier's page. */
+	taxableINR: PriceINR,
 	totalINR: PriceINR,
 	/** Still to pay after payments and settled debit notes (0 for drafts and void entries). */
 	leftINR: z.number(),

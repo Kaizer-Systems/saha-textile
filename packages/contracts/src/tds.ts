@@ -42,6 +42,8 @@ export const TdsQuoteQuery = z.object({
 	day: IsoDate,
 	/** MC-01, 194-IB: this payment is the tenancy's last month, when its TDS is deducted. */
 	tenancyEnds: z.stringbool().optional(),
+	/** The bill, purchase entry or self-invoice being paid: what TDS was worked on with its earlier payments is said. */
+	paperId: Id.optional(),
 });
 export type TdsQuoteQuery = z.infer<typeof TdsQuoteQuery>;
 
@@ -85,6 +87,8 @@ export const TdsQuote = z.object({
 	 * the TDS worked out stays on this payment, and the person types a larger amount when their CA wants the whole.
 	 */
 	earlierUntaxed: z.object({ amountINR: PriceINR, wholeINR: PriceINR, wholeTdsINR: PriceINR }).optional(),
+	/** What TDS was worked on already with this paper's earlier payments, so it is never offered again; absent when none. */
+	workedOnPaperINR: PriceINR.optional(),
 });
 export type TdsQuote = z.infer<typeof TdsQuote>;
 
@@ -100,6 +104,11 @@ export const TdsDeduction = z.object({
 	code: z.string(),
 	name: z.string(),
 	baseINR: PriceINR,
+	/**
+	 * What the rate was applied to when that is not `baseINR`: the part above the year's limit (194Q), or the whole year's
+	 * rent deducted on once (194-IB). Absent when it is.
+	 */
+	taxedINR: PriceINR.optional(),
 	ratePercent: z.number(),
 	amountINR: PriceINR,
 	noPan: z.boolean(),

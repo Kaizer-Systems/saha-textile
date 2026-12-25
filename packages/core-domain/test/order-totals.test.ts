@@ -1,4 +1,4 @@
-import { OrderCurrencyRecord } from '@saha-textile/contracts';
+import type { OrderCurrencyRecord, OrderLine } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -12,19 +12,27 @@ import {
 	splitShares,
 } from '../src/index';
 
-const kept = (code: string, inrPerUnit: number, markupPercent: number) =>
-	OrderCurrencyRecord.parse({
-		code,
-		rateFromINR: 1 / inrPerUnit,
-		inrPerUnit,
-		source: 'fetch',
-		rateSetAt: null,
-		markupPercent,
-		pricedAt: '2026-12-01T05:00:00.000Z',
-	});
+const kept = (code: string, inrPerUnit: number, markupPercent: number): OrderCurrencyRecord => ({
+	code,
+	rateFromINR: 1 / inrPerUnit,
+	inrPerUnit,
+	source: 'fetch',
+	rateSetAt: null,
+	markupPercent,
+	pricedAt: '2026-12-01T05:00:00.000Z',
+});
 const POUNDS = { currency: 'GBP', currencyRecord: kept('GBP', 114.37, 6) };
 const RUPEES = { currency: 'INR', currencyRecord: kept('INR', 1, 0) };
-const line = (lineTotalINR: number, lineTotalPaid: number) => ({ lineTotalINR, lineTotalPaid }) as never;
+const line = (lineTotalINR: number, lineTotalPaid: number): OrderLine => ({
+	productId: 'prd_saree',
+	title: { en: 'Saree' },
+	sku: 'SAREE',
+	quantity: 1,
+	unitPriceINR: lineTotalINR,
+	unitPricePaid: lineTotalPaid,
+	lineTotalINR,
+	lineTotalPaid,
+});
 
 /** The same numbers on every run. */
 function randoms(seed: number) {

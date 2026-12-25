@@ -9772,6 +9772,7 @@
 	"user_loc_saved": "লোকেশন সেভ হয়েছে",
 	"user_loc_save_failed": "লোকেশন সেভ হয়নি। আবার চেষ্টা করুন।",
 	"search_hint_setting_locations": "গুদাম, দোকান আর অফিস: ধরন, ঠিকানা, GSTIN, নম্বরের সিরিজ, ক্যাশ বাক্স।",
+	"search_hint_setting_document_numbering": "প্রতিটি নথির নম্বর কীভাবে লেখা হয়, গোনা কবে নতুন করে শুরু হয়, আর বছরের শুরুর নম্বর।",
 	"accounts_ledgers": "লেজার",
 	"accounts_vouchers": "ভাউচার",
 	"vf_from": "যেখান থেকে",

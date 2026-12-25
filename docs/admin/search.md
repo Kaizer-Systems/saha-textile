@@ -54,7 +54,7 @@ When nothing matches, each word of four letters or more is compared with the tit
 
 ## Who sees what
 
-An entry is listed only when the signed-in operator holds one of its permission codes. A menu row's codes are its `permission` list or, for a page that any one of several codes opens (Payroll › Attendance), its `acl_permission` list; a child menu row without its own codes uses its parent's. The sidebar also hides the pages of whole-company figures (`every_location` in the menu, such as Insights) from someone who does not see every location; the search does not read that mark, so it still lists them. The list is only a list: the API checks every request.
+An entry is listed only when the signed-in operator holds one of its permission codes. A menu row's codes are its `permission` list or, for a page that any one of several codes opens (Payroll › Attendance), its `acl_permission` list; a child menu row without its own codes uses its parent's. The sidebar also hides the pages of whole-company figures (`every_location` in the menu, such as Insights) from someone who does not see every location; the search follows the same mark. The list is only a list: the API checks every request.
 
 ## The dropdown
 

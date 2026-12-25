@@ -9772,6 +9772,7 @@
 	"user_loc_saved": "Locations saved",
 	"user_loc_save_failed": "Couldn’t save the locations. Try again.",
 	"search_hint_setting_locations": "Warehouses, stores and offices: kinds, address, GSTIN, number series, cash boxes.",
+	"search_hint_setting_document_numbering": "How each document's number is written, when its count starts again, and the opening number of a year.",
 	"accounts_ledgers": "Ledgers",
 	"accounts_vouchers": "Vouchers",
 	"vf_from": "From",

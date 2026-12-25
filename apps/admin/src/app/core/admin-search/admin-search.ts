@@ -24,6 +24,8 @@ export interface AdminSearchEntry {
 	keywords: string[];
 	/** Any one of these opens the place; empty means everyone signed in. */
 	permissions: string[];
+	/** A page of whole-company figures: only for someone who sees every location, as in the sidebar. */
+	everyLocation?: true;
 }
 
 /** The language-file key for a menu title, the same way the sidebar reads it. */
@@ -96,6 +98,7 @@ const KEYWORDS: Record<string, string[]> = {
 	setting_purchases: ['books', 'closed', 'margin', 'approval', 'steps', 'terms', 'gst'],
 	setting_shop_details: ['gstin', 'legal', 'address', 'pan', 'letterhead', 'company', 'documents'],
 	setting_document_formats: ['invoice', 'print', 'pdf', 'layout', 'packing slip', 'challan', 'voucher', 'template'],
+	setting_document_numbering: ['number', 'series', 'prefix', 'format', 'opening'],
 	setting_notifications: ['sms', 'whatsapp', 'email', 'otp', 'msg91', 'template'],
 };
 
@@ -222,6 +225,7 @@ export function searchEntries(menu: IMenu[]): AdminSearchEntry[] {
 					icon: item.icon ?? icon,
 					keywords: KEYWORDS[id] ?? [],
 					permissions,
+					...(item.every_location ? { everyLocation: true } : {}),
 				});
 			}
 			if (item.children?.length) {
@@ -233,9 +237,13 @@ export function searchEntries(menu: IMenu[]): AdminSearchEntry[] {
 	return [...entries, ...SECTIONS];
 }
 
-/** Whether the signed-in operator can open the place (the same rule the sidebar uses). */
-export const canOpen = (entry: AdminSearchEntry, held: readonly string[]): boolean =>
-	!entry.permissions.length || entry.permissions.some((code) => held.includes(code));
+/**
+ * Whether the signed-in operator can open the place, by the sidebar's two rules: one of its permissions, and every
+ * location for a page of whole-company figures.
+ */
+export const canOpen = (entry: AdminSearchEntry, held: readonly string[], seesEvery: boolean): boolean =>
+	(!entry.permissions.length || entry.permissions.some((code) => held.includes(code))) &&
+	(!entry.everyLocation || seesEvery);
 
 /** Lower case words, Bengali vowel signs kept. */
 export const words = (text: string): string[] =>

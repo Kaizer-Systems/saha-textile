@@ -3,9 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Subject, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
 
@@ -24,6 +26,8 @@ const setup = (platform = 'browser') => {
 			{ provide: PLATFORM_ID, useValue: platform },
 			{ provide: AuthStore, useValue: { permissions: signal(ALL) } },
 			{ provide: NavService, useValue: { search: false } },
+			provideTanStackQuery(new QueryClient()),
+			{ provide: LocationsGateway, useValue: { chip: () => of({ choices: [], lookOnly: [], elsewhere: [] }) } },
 			{
 				provide: TranslocoService,
 				useValue: {

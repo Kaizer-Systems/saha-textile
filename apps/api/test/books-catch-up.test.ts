@@ -22,6 +22,8 @@ function setup(
 		since?: Record<string, Row[]>;
 		/** An order's payment as it stands once its posting takes its turn; null: no longer there. */
 		paymentNow?: Record<string, Row | null>;
+		/** Returns of the second entry, besides the one it always has. */
+		returned?: Row[];
 	} = {},
 ) {
 	const posted = new Set(options.posted ?? []);
@@ -42,6 +44,7 @@ function setup(
 		purchaseReturnSettled: vi.fn(
 			async (doc: Row, settlement: Row) => void calls.push(`refund:${String(settlement['id'])}`),
 		),
+		keptOutWrittenOff: vi.fn(record('written off')),
 		businessReceipt: vi.fn(record('business')),
 		bouncedOpening: vi.fn(record('money')),
 		bouncedTds: vi.fn(record('tds')),
@@ -128,7 +131,10 @@ function setup(
 				],
 			},
 		],
-		pe_2: [{ id: 'prt_2', number: 'DN/2', status: 'sent', sentAt: null, updatedAt: at, settlements: [] }],
+		pe_2: [
+			{ id: 'prt_2', number: 'DN/2', status: 'sent', sentAt: null, updatedAt: at, settlements: [] },
+			...(options.returned ?? []),
+		],
 	};
 	const accountRows: Record<string, Row[]> = {
 		biz_1: [
@@ -451,6 +457,38 @@ describe('documents saved before the books took them', () => {
 		});
 	});
 
+	it('posts pieces the supplier did not take back as written off, on that day and once, never as sent', async () => {
+		const writtenOff = (n: number, number: string | null) => ({
+			id: `prt_${n}`,
+			number,
+			status: 'cancelled',
+			settlements: [],
+			writeOff: { id: `prw_${n}`, on: '2026-11-08' },
+		});
+		// The first was sent and came back; the second never left, so it has no number of its own; the third is posted.
+		const returned = [writtenOff(3, 'DN/3'), writtenOff(4, null), writtenOff(5, 'DN/5')];
+		const { service, books } = setup({
+			returned,
+			posted: ['purchaseReturn:prt_5:written_off:prw_5'],
+			failing: { prt_4: 'voucher_problem:period_locked' },
+		});
+		// The two returns that were sent, and the two write-offs not posted yet.
+		expect((await service.summary(owner)).waiting.purchaseReturns).toBe(4);
+		const result = await service.run(owner);
+		expect(result.posted.purchaseReturns).toBe(3);
+		expect(result.skipped).toContainEqual({
+			kind: 'purchaseReturns',
+			number: 'PE/2',
+			date: '2026-11-08',
+			reason: 'voucher_problem:period_locked',
+		});
+		expect(books.keptOutWrittenOff.mock.calls).toEqual([
+			[returned[0], false, {}, 'adm_owner'],
+			[returned[1], false, {}, 'adm_owner'],
+		]);
+		expect(books.purchaseReturnSent.mock.calls.map(([doc]) => (doc as Row)['id'])).toEqual(['prt_1', 'prt_2']);
+	});
+
 	it('posts with no one named when the books let an unnamed caller through', async () => {
 		const { service, books } = setup();
 		await service.run(undefined);
@@ -480,6 +518,7 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 			rows?: Row[];
 			/** The rows a receipt has once its posting takes the account's turn. */
 			since?: Row[];
+			startup?: { register: (task: { name: string; safeTwice: string; run: () => Promise<void> }) => void };
 		} = {},
 	) {
 		const vouchers: Record<string, unknown> = options.vouchers ?? {
@@ -561,6 +600,7 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 			{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 'tx' }) } as never,
 			{ booksSetUp: async () => !options.notSetUp } as never,
 			{ takeTurns: async () => undefined } as never,
+			(options.startup ?? null) as never,
 		);
 		return { service, post, ensureRoleLedger };
 	}
@@ -616,6 +656,24 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 		const bounced = [back('receiptBounced', 'rcpt_old')];
 		const returned = release({ refuse, rows: bounced, since: bounced });
 		expect((await returned.service.releaseReceiptTdsLegs()).posted).toEqual(['RC/7']);
+	});
+
+	it('is registered as start-up work every copy may do, as each leg has its key', async () => {
+		const register = vi.fn();
+		const { service, post } = release({ startup: { register } });
+		service.onModuleInit();
+		expect(register).toHaveBeenCalledExactlyOnceWith({
+			name: 'ledger-receipt-tds-legs',
+			safeTwice: 'keyed',
+			run: expect.any(Function),
+		});
+		expect(post).not.toHaveBeenCalled();
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		await register.mock.calls[0]?.[0].run();
+		expect(log).toHaveBeenCalledWith('F-15: the TDS leg posted for receipts RC/7, RC/11');
+		vi.restoreAllMocks();
+		// Without the start-up list (a script), nothing is registered and nothing fails.
+		expect(() => release().service.onModuleInit()).not.toThrow();
 	});
 
 	it('runs at every start and logs what it posted and what waits, never stopping the start', async () => {

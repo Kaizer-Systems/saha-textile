@@ -76,9 +76,9 @@ Saving writes the audit line `storefront.settings.share`. Turning the button off
 | ------------ | ----------------------------------- | ----------------------------------------- |
 | `GET`, `PUT` | `/admin/storefront-settings/search` | `theme_option.index`, `theme_option.edit` |
 | `GET`, `PUT` | `/admin/storefront-settings/share`  | `theme_option.index`, `theme_option.edit` |
-| `GET`, `PUT` | `/admin/youtube/settings`           | `setting.index`, `setting.edit`           |
-| `GET`        | `/admin/youtube/status`             | `setting.index`                           |
-| `POST`       | `/admin/youtube/refresh`            | `setting.edit`                            |
+| `GET`, `PUT` | `/admin/youtube/settings`           | `theme_option.index`, `theme_option.edit` |
+| `GET`        | `/admin/youtube/status`             | `theme_option.index`                      |
+| `POST`       | `/admin/youtube/refresh`            | `theme_option.edit`                       |
 
 The shop reads the share settings through `GET /catalog/share-settings`. The shapes are `StorefrontSearchSettings`, `StorefrontShareSettings` and `YouTubeSettings` in `packages/contracts/src/site-settings.ts`.
 
@@ -137,4 +137,3 @@ The remaining values in the file (logos, site title, colours, header and footer 
 - Theme Options saves nothing, and the admin's file and the shop's file are separate copies. A value on the Theme Options screen may differ from what the shop shows.
 - The values the shop reads from `site-config.json` change only with a release of the shop.
 - The safe checkout and secure checkout pictures are drawn only for a product that carries its own flag for them, and the product data the API sends carries neither, so the pictures do not show.
-- The YouTube tab is read with `setting.index` and saved with `setting.edit`, while the page and its Save button ask for `theme_option.index` and `theme_option.edit`. Someone who holds only the Store Front permissions sees the tab without its values and cannot save it.

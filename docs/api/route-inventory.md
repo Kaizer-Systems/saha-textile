@@ -489,10 +489,10 @@ Banners, Brand Kit, home hero, YouTube rail, the image size ladder and profiles,
 | `GET`    | `/admin/settings/home-hero`           | `theme_option.index` | The selected home hero layout                                                             |
 | `PUT`    | `/admin/settings/home-hero`           | `theme_option.edit`  | Select the home hero layout                                                               |
 | `POST`   | `/admin/youtube/validate`             | `product.edit`       | Normalise a pasted YouTube link and confirm the video                                     |
-| `GET`    | `/admin/youtube/settings`             | `setting.index`      | YouTube rail settings                                                                     |
-| `GET`    | `/admin/youtube/status`               | `setting.index`      | When the YouTube cache was last refreshed, and its last error                             |
-| `POST`   | `/admin/youtube/refresh`              | `setting.edit`       | Run the daily YouTube refresh now                                                         |
-| `PUT`    | `/admin/youtube/settings`             | `setting.edit`       | Edit the rail: handle, display count, placements                                          |
+| `GET`    | `/admin/youtube/settings`             | `theme_option.index` | YouTube rail settings                                                                     |
+| `GET`    | `/admin/youtube/status`               | `theme_option.index` | When the YouTube cache was last refreshed, and its last error                             |
+| `POST`   | `/admin/youtube/refresh`              | `theme_option.edit`  | Run the daily YouTube refresh now                                                         |
+| `PUT`    | `/admin/youtube/settings`             | `theme_option.edit`  | Edit the rail: handle, display count, placements                                          |
 | `GET`    | `/admin/media/profiles`               | `attachment.index`   | Image profiles, built-in first, each with how many photos hold a version of it            |
 | `GET`    | `/admin/media/profiles/:key`          | `attachment.index`   | One image profile with its photo count                                                    |
 | `POST`   | `/admin/media/profiles`               | `setting.edit`       | Add an image profile; its key is made from the name                                       |

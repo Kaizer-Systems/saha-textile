@@ -50,7 +50,7 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 
 - **Phones and tablets:** each order is a card (`OrderCard`): number and date, the pictures fanned out beside the first item's name and "+ N more", chips for sets, pieces and free items, the status pill with "since" or "on" its date, a five-step progress bar (`OrderProgress`) and the total. The whole card opens the order. Tablets show two per row.
 - **Laptops:** the table, with the picture stack (`ThumbStack`) in the Items column and the progress bar under the status.
-- **An unpaid order that a newer one replaced** reads "Replaced by" with the newer order's number under its **Cancelled** pill (`replacedByOrder`), on cards and in the table; its own page says the newer order took its place. See [A changed checkout takes the first order's place](/business-flows/checkout#a-changed-checkout-takes-the-first-orders-place).
+- **An unpaid order that a newer one replaced** reads "Replaced by" with the newer order's number under its **Cancelled** pill (`replacedByOrder`), on cards and in the table; its own page says the newer order took its place, or that we made the order again in ₹ when staff [switched it to rupees](/admin/orders-list-and-order-page#switch-an-order-to-rupees). See [A changed checkout takes the first order's place](/business-flows/checkout#a-changed-checkout-takes-the-first-orders-place).
 
 ## One order (`/account/order/details/:number`)
 

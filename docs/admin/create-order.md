@@ -137,7 +137,7 @@ A card that cannot be used is greyed with its reason, from `methodsOff` in the q
 | `overLimit`       | The order goes over the credit limit. **Allow once** needs the credit override permission (`business.approve`) and a reason of at least three characters. |
 | `foreignCurrency` | With `manualPaymentCurrency` set to `orderCurrency`, UPI, card, bank transfer and cash on delivery are off for an order in another currency.              |
 
-The quote also carries `warnings`: `indiaBillingForeignCurrency` (a buyer billed in India asked in another currency, which PayPal India refuses; the screen offers **Switch to ₹**) and `smsNotIndianMobile` (the billing mobile is not Indian, so no SMS goes).
+The quote also carries `warnings`: `indiaBillingForeignCurrency` (a buyer billed in India asked in another currency, which PayPal India refuses; the screen offers **Switch to ₹**, which quotes the same cart in rupees; an order already placed is [made again](./orders-list-and-order-page.md#switch-an-order-to-rupees) instead) and `smsNotIndianMobile` (the billing mobile is not Indian, so no SMS goes).
 
 ## Place order
 

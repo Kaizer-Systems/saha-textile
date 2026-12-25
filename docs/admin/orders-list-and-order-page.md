@@ -15,6 +15,8 @@ source_of_truth:
     - apps/api/src/admin-orders/admin-orders.controller.ts
     - apps/api/src/admin-orders/admin-orders.service.ts
     - apps/api/src/admin-orders/payment-requests.service.ts
+    - apps/api/src/admin-orders/rupee-order.service.ts
+    - packages/core-domain/src/orders/rupee-order.ts
     - apps/api/src/admin-orders/pay-links.ts
     - apps/api/src/admin-orders/payment-request-sweep.ts
     - apps/api/src/admin-orders/money-held.controller.ts
@@ -167,7 +169,7 @@ The payment goes to **Void** and shows why and since when. The order's balance i
 - **Who the gateway can reach.** Each gateway says where its own request reaches the billing contact (`PaymentRequestPort.requestReach`). PayPal emails only, so a request in another currency needs an email address (`needs_email`). The INR gateway (CCAvenue) emails, and texts only a 10-digit Indian mobile, so a rupee request needs an email address or an Indian mobile (`needs_email_or_indian_mobile`). We send neither gateway a phone for the payment itself, so a rupee order with a foreign mobile and an email goes by the gateway's email. "and by SMS to …" under **Send by the gateway to** shows only when the gateway itself texts that mobile. Our own **Send as SMS** carries our link to a mobile in any country.
 - **Whole rupees.** A request for all that is due asks for exactly that. A part amount typed by staff must be whole rupees.
 - **How long it lasts.** A rupee request lasts the days staff pick: 1, 3, 7, 14 or 30. A request in another currency keeps one price for `foreignLinkHours` (24 unless changed) from the moment it is sent; the pop-up shows the hours.
-- **A buyer billed in India asked in another currency** is warned, with **Switch to ₹**: PayPal India takes only payers outside India.
+- **A buyer billed in India asked in another currency** is warned, with **Switch to ₹**: PayPal India takes only payers outside India. The switch makes the order again in rupees ([below](#switch-an-order-to-rupees)).
 - **One request at a time.** A new request replaces and cancels the old one. **Request again** on an ended request shows the old request's rate and total beside the new one.
 - **Known before the gateway is asked.** The request is saved as `making` (chip **Being made**) with its number, then the gateway is asked, then it becomes the order's open request. When the gateway's answer never came, the request stays "Being made" and a second one is refused (`request_being_made`), so the customer never gets two links for one amount. The timed job below looks the request up at the gateway by its number two minutes later. PayPal gives the invoice with its link, so it becomes the open request. Ten minutes after it was made, a request the gateway shows nothing of is marked **Failed**, and so is a CCAvenue one, whose lookup gives no link to send; a payment made on it is still recorded, as for a request that has ended.
 - **The rest of a wallet payment.** When the customer's wallet pays part of a link on the pay page, the request for the rest is marked with the link it belongs to (`restOf`), and only the wallet's payment puts it in that link's place, in the same transaction. One still being made two minutes later belongs to a payment that did not happen: the job stops it at the gateway and marks it **Cancelled**, and the customer's link stays open for its full amount. A payment already made on it is recorded.
@@ -200,6 +202,20 @@ A request that has ended keeps its end: **Check payment status** and the timed j
 **Cancel request** first claims the request with one conditional write, held for 60 seconds on the database's clock (`PAYMENT_REQUEST_CANCEL_CLAIM_MS`). The same cancel sent to two API copies at once asks the gateway once, and the other copy answers `request_not_active`. A cancel the gateway refuses gives the claim back.
 
 A request in pounds or dollars keeps the rate it was sent at: when the shopper pays part from their wallet on the pay page, the wallet's part and the rest are priced at that rate, so the figures add up to the link's amount.
+
+### Switch an order to rupees
+
+An order's currency and rate are fixed when it is placed. **Switch to ₹** in Request online payment (`POST /admin/orders/:id/switch-to-rupees`) therefore cancels an unpaid order in another currency and makes the same order again in rupees. It asks first, with the new total, and then opens the new order with its rupee request ready to send.
+
+- **Who:** a person with both `order.cancel` and `order.create` who may work at every location of the order.
+- **Which orders:** one that waits for its payment, or an open one, with no money and no gift cards on it. A set-off counts as money.
+- **The same rupee prices.** The new order asks what the first one came to in rupees: its lines, delivery charge and coupons as they were. Today's prices do not change it.
+- **One transaction.** The first order's pieces, coupon uses and payment request are free at the moment the new order takes them. A shop order whose hold had ended may find its pieces at another place, and is refused when the shop has too few in all.
+- **One new order for one order.** The new order's idempotency key is `rupees:<order id>`, so a second press, or another copy of the API, answers with the order already made.
+- **The gateway is asked first.** An open request is checked before anything changes. A payment found there is recorded and the switch is refused. One that arrives later is on a cancelled order and goes back in full.
+- **Each order's history names the other.** The first order's page on the shop says it was made again in rupees, with the new number, and the shopper gets no "your order is cancelled" message.
+
+**Switch to ₹** on Create order only changes the currency being quoted: no order exists yet.
 
 ## Shipping charge, shipments and documents
 
@@ -268,25 +284,26 @@ The routes for stock-out notes, invoices, parcels, cancels and held money are in
 
 ## Refusals
 
-| Code                                                                        | Status        | Meaning                                                                                                            |
-| --------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `order_missing`                                                             | 404           | The order does not exist, or is outside the person's locations.                                                    |
-| `status_step_not_allowed`                                                   | 403           | The person lacks the permission the chosen step needs; `params.permission` names it.                               |
-| `method_off`                                                                | 409           | The payment method, or payment links, are switched off.                                                            |
-| `order_cancelled`                                                           | 409           | A payment cannot be recorded on a cancelled order.                                                                 |
-| `payment_over_balance`                                                      | 409           | More than is due: mark it as an advance.                                                                           |
-| `payment_missing`, `payment_not_pending`                                    | 404, 409      | The payment does not exist, or is not waiting.                                                                     |
-| `abroad_export_off`, `abroad_bank_transfer_only`, `abroad_nothing_credited` | 409, 400, 400 | Money from abroad is taken only while export is on, only as a bank transfer, and only when something was credited. |
-| `nothing_due`, `more_than_due`, `whole_rupees`                              | 409           | A request needs an amount due, no more than is due, and whole rupees for a part amount.                            |
-| `gateway_not_configured`                                                    | 409           | The gateway for the currency is not set up.                                                                        |
-| `no_contact`                                                                | 409           | The billing contact has no email or mobile.                                                                        |
-| `needs_email`, `needs_email_or_indian_mobile`                               | 409           | The gateway can deliver its own request to nobody: PayPal needs an email; CCAvenue an email or an Indian mobile.   |
-| `request_missing`, `request_not_active`                                     | 404, 409      | The request does not exist, or has ended.                                                                          |
-| `request_being_made`                                                        | 409           | Another request of the order waits for the gateway's answer.                                                       |
-| `message_unavailable`                                                       | 409           | The SMS or email cannot be sent; `params` says why.                                                                |
-| `no_addresses`, `invoice_address_india`, `invoice_address_after_invoice`    | 409, 400, 409 | The order has no addresses, the invoice address is outside the company's own country, or a tax invoice is issued.  |
-| `stale_revision`                                                            | 409           | Someone else changed the order first.                                                                              |
-| `location_out_of_scope`                                                     | 403           | The person can only look at the order's location.                                                                  |
+| Code                                                                              | Status        | Meaning                                                                                                                                       |
+| --------------------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `order_missing`                                                                   | 404           | The order does not exist, or is outside the person's locations.                                                                               |
+| `status_step_not_allowed`                                                         | 403           | The person lacks the permission the chosen step needs; `params.permission` names it.                                                          |
+| `method_off`                                                                      | 409           | The payment method, or payment links, are switched off.                                                                                       |
+| `order_cancelled`                                                                 | 409           | A payment cannot be recorded on a cancelled order.                                                                                            |
+| `payment_over_balance`                                                            | 409           | More than is due: mark it as an advance.                                                                                                      |
+| `payment_missing`, `payment_not_pending`                                          | 404, 409      | The payment does not exist, or is not waiting.                                                                                                |
+| `abroad_export_off`, `abroad_bank_transfer_only`, `abroad_nothing_credited`       | 409, 400, 400 | Money from abroad is taken only while export is on, only as a bank transfer, and only when something was credited.                            |
+| `nothing_due`, `more_than_due`, `whole_rupees`                                    | 409           | A request needs an amount due, no more than is due, and whole rupees for a part amount.                                                       |
+| `gateway_not_configured`                                                          | 409           | The gateway for the currency is not set up.                                                                                                   |
+| `no_contact`                                                                      | 409           | The billing contact has no email or mobile.                                                                                                   |
+| `needs_email`, `needs_email_or_indian_mobile`                                     | 409           | The gateway can deliver its own request to nobody: PayPal needs an email; CCAvenue an email or an Indian mobile.                              |
+| `order_in_rupees`, `order_not_waiting`, `order_has_gift_cards`, `order_has_money` | 409           | The order cannot be made again in rupees: it is in rupees already, no longer waits for its payment, has gift cards on it, or has money on it. |
+| `request_missing`, `request_not_active`                                           | 404, 409      | The request does not exist, or has ended.                                                                                                     |
+| `request_being_made`                                                              | 409           | Another request of the order waits for the gateway's answer.                                                                                  |
+| `message_unavailable`                                                             | 409           | The SMS or email cannot be sent; `params` says why.                                                                                           |
+| `no_addresses`, `invoice_address_india`, `invoice_address_after_invoice`          | 409, 400, 409 | The order has no addresses, the invoice address is outside the company's own country, or a tax invoice is issued.                             |
+| `stale_revision`                                                                  | 409           | Someone else changed the order first.                                                                                                         |
+| `location_out_of_scope`                                                           | 403           | The person can only look at the order's location.                                                                                             |
 
 ## Limitations
 

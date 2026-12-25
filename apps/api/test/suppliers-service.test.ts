@@ -1,4 +1,5 @@
 import { gstinCheckCharacter } from '@saha-textile/contracts';
+import { GstinTakenError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { refuse } from '../src/purchasing/purchasing-support';
@@ -318,8 +319,22 @@ describe('suppliers', () => {
 	});
 
 	it('adds and changes suppliers, refusing a GSTIN another supplier has', async () => {
-		const { service, saved, records } = setup();
+		const { service, saved, records, repo } = setup();
 		await expect(service.create(write(), 'u1')).rejects.toMatchObject({ response: { message: 'gstin_taken' } });
+		// Free when checked, taken by another save in the same moment: the same refusal, naming who has it by now.
+		repo.save.mockRejectedValueOnce(new GstinTakenError(SAME_PAN));
+		const late = write({ gstin: SAME_PAN, stateCode: '10' });
+		await expect(service.create(late, 'u1')).rejects.toMatchObject({
+			response: {
+				message: 'gstin_taken',
+				issues: [{ message: `Another business already has GSTIN ${SAME_PAN}.` }],
+			},
+		});
+		for (const failure of [new Error('db down'), new GstinTakenError(null)]) {
+			repo.save.mockRejectedValueOnce(failure);
+			const none = { kind: 'unregistered', gstin: null };
+			await expect(service.create(write(none), 'u1')).rejects.toBe(failure);
+		}
 		const added = await service.create(write({ gstin: SAME_PAN, stateCode: '10' }), 'u1');
 		expect(added).toMatchObject({ stateCode: '10', pan: 'AAAPB1234C', taxType: 'inter_state', stateName: 'Bihar' });
 		const unregistered = await service.create(

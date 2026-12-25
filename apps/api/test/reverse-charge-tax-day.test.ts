@@ -25,21 +25,23 @@ const setOff = (date: string, amountINR: number) => ({ id: `so_${date}`, date, a
 const bill = (id: string, setOffs: object[]) =>
 	({ id, supplierId: 'sup_1', selfInvoiceId: `si_${id}`, businessSetOffs: [], setOffs }) as unknown as ExpenseBill;
 
-function follow(paid: ExpenseBill, others: ExpenseBill[] = []) {
+interface Around {
+	others?: ExpenseBill[];
+	/** The bill's self-invoice where it isn't the one issued on 10 November. */
+	invoice?: Record<string, unknown> | null;
+	/** Payments made against the bill itself. */
+	paidOnBill?: { id: string; status: string; date: string }[];
+	/** Returns filed. */
+	filings?: Record<string, unknown>[];
+	change?: { paidOn?: string; without?: string };
+}
+function build(paid: ExpenseBill, { others = [], invoice, paidOnBill = [], filings = [] }: Around = {}) {
 	const save = vi.fn(async () => undefined);
+	const issued = { id: 'si_1', status: 'issued', date: '2026-11-10', gstRegistrationId: 'gst_1', version: 3 };
 	const service = new BillTaxDay(
+		{ get: async () => (invoice === null ? null : { ...issued, ...invoice }), save } as never,
 		{
-			get: async () => ({
-				id: 'si_1',
-				status: 'issued',
-				date: '2026-11-10',
-				gstRegistrationId: 'gst_1',
-				version: 3,
-			}),
-			save,
-		} as never,
-		{
-			forDocument: async () => [],
+			forDocument: async () => paidOnBill,
 			forSupplier: async () => [
 				{
 					id: 'pv_1',
@@ -59,7 +61,7 @@ function follow(paid: ExpenseBill, others: ExpenseBill[] = []) {
 			],
 		} as never,
 		{ list: async () => [paid, ...others] } as never,
-		{ list: async () => [] } as never,
+		{ list: async () => filings } as never,
 		{ ruleSetEntries: async () => RULES } as never,
 		{
 			forBusiness: async () => [
@@ -69,7 +71,11 @@ function follow(paid: ExpenseBill, others: ExpenseBill[] = []) {
 			],
 		} as never,
 	);
-	return { save, done: service.follow(paid, {}, SAVE, CONTEXT) };
+	return { save, service };
+}
+function follow(paid: ExpenseBill, around: Around = {}) {
+	const { save, service } = build(paid, around);
+	return { save, done: service.follow(paid, around.change ?? {}, SAVE, CONTEXT) };
 }
 
 describe('the tax day of a bill paid with money the supplier held', () => {
@@ -90,11 +96,77 @@ describe('the tax day of a bill paid with money the supplier held', () => {
 	});
 
 	it('counts what the supplier’s other bills used first: 500 went on one, so 200 comes out of October’s', async () => {
-		const { save, done } = follow(bill('eb_1', [setOff('2026-11-12', 200)]), [
-			bill('eb_2', [setOff('2026-11-05', 500)]),
-			{ ...bill('eb_3', []), setOffs: undefined } as unknown as ExpenseBill,
-		]);
+		const { save, done } = follow(bill('eb_1', [setOff('2026-11-12', 200)]), {
+			others: [
+				bill('eb_2', [setOff('2026-11-05', 500)]),
+				{ ...bill('eb_3', []), setOffs: undefined } as unknown as ExpenseBill,
+			],
+		});
 		await done;
 		expect(save).toHaveBeenCalledWith(expect.objectContaining({ taxOn: '2026-10-20' }), 3, CONTEXT);
+	});
+});
+
+describe('the tax day of a bill paid through its own payment vouchers', () => {
+	const PAID = [
+		{ id: 'pv_7', status: 'paid', date: '2026-10-28' },
+		{ id: 'pv_8', status: 'cancelled', date: '2026-09-02' },
+	];
+
+	it('is the first day it was paid, and goes back when that payment is cancelled', async () => {
+		const paid = follow(bill('eb_1', []), { paidOnBill: PAID });
+		await paid.done;
+		expect(paid.save).toHaveBeenCalledWith(expect.objectContaining({ taxOn: '2026-10-28' }), 3, CONTEXT);
+		const cancelled = follow(bill('eb_1', []), {
+			paidOnBill: PAID,
+			invoice: { taxOn: '2026-10-28' },
+			change: { without: 'pv_7' },
+		});
+		await cancelled.done;
+		expect(cancelled.save).toHaveBeenCalledWith(expect.objectContaining({ taxOn: '2026-11-10' }), 3, CONTEXT);
+	});
+
+	it('is nothing to keep for a self-invoice that is no longer issued, or has no day yet', async () => {
+		for (const invoice of [null, { status: 'cancelled' }, { date: null }]) {
+			const { save, done } = follow(bill('eb_1', []), { paidOnBill: PAID, invoice });
+			await done;
+			expect(save).not.toHaveBeenCalled();
+		}
+	});
+
+	it('refuses the payment when someone else saved the self-invoice at that moment', async () => {
+		const { save, service } = build(bill('eb_1', []), { paidOnBill: PAID });
+		save.mockRejectedValueOnce(new Error('self_invoice_changed'));
+		await expect(service.follow(bill('eb_1', []), {}, SAVE, CONTEXT)).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'self_invoice_changed' },
+		});
+	});
+});
+
+describe('whether the return holding a bill’s reverse-charge tax is filed', () => {
+	const filing = (returnType: string, month: string, gstRegistrationId = 'gst_1') => ({
+		gstRegistrationId,
+		returnType,
+		month,
+		months: [month],
+	});
+	const filed = (around: Around, over: object = {}) =>
+		build(bill('eb_1', []), around).service.inFiledReturn({ ...bill('eb_1', []), ...over });
+
+	it('goes by the day the tax counts on, else the self-invoice’s own, and by that registration’s return', async () => {
+		expect(await filed({ filings: [filing('GSTR-3B', '2026-11')] })).toBe(true);
+		expect(await filed({ filings: [filing('CMP-08', '2026-11')] })).toBe(true);
+		expect(await filed({ filings: [filing('GSTR-3B', '2026-11')], invoice: { taxOn: '2026-12-02' } })).toBe(false);
+		expect(await filed({ filings: [filing('GSTR-1', '2026-11'), filing('GSTR-3B', '2026-11', 'gst_2')] })).toBe(
+			false,
+		);
+	});
+
+	it('is no for a bill with no self-invoice, one that is gone, and one without a day', async () => {
+		const filings = [filing('GSTR-3B', '2026-11')];
+		expect(await filed({ filings }, { selfInvoiceId: null })).toBe(false);
+		expect(await filed({ filings, invoice: null })).toBe(false);
+		expect(await filed({ filings, invoice: { date: null } })).toBe(false);
 	});
 });

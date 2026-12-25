@@ -1,9 +1,15 @@
-import { Order, OrderSettings, type LedgerEntry, type OrderPayment, type Shipment } from '@saha-textile/contracts';
+import {
+	Order,
+	OrderSettings,
+	readOrderSettings,
+	type LedgerEntry,
+	type OrderPayment,
+	type Shipment,
+} from '@saha-textile/contracts';
 import {
 	NOT_CONNECTED_EINVOICE,
 	NOT_CONNECTED_EWAYBILL,
 	orderSettingsInUse,
-	readOrderSettings,
 	type NotificationMessage,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';

@@ -1,6 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { OrderSettings } from '@saha-textile/contracts';
-import { readOrderSettings } from '@saha-textile/core-domain';
+import { OrderSettings, readOrderSettings } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OrderSettingsService } from '../src/orders-setup/order-settings.service';

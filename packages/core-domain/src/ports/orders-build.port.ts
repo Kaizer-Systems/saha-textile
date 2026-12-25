@@ -15,6 +15,7 @@ import type {
 	OrderListQuery,
 	OrderPayment,
 	OrderSettings,
+	OrderSettingsRead,
 	PaymentAttempt,
 	PaymentRequest,
 	PinLookup,
@@ -23,7 +24,6 @@ import type {
 	ShipmentStatus,
 } from '@saha-textile/contracts';
 
-import type { OrderSettingsRead } from '../orders/order-settings-read';
 import type { TransactionContext } from './transaction-manager.port';
 
 /**

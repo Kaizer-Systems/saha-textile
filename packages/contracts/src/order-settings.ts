@@ -119,6 +119,38 @@ export const OrderSettings = z.object({
 });
 export type OrderSettings = z.infer<typeof OrderSettings>;
 
+/** One named order setting. */
+export type OrderSettingName = keyof OrderSettings;
+
+/** The saved order settings as they read: each setting that cannot be read is named, and holds its starting value. */
+export interface OrderSettingsRead {
+	settings: OrderSettings;
+	unreadable: OrderSettingName[];
+	/** What is wrong with them, in the shape's own words (never the saved value); empty when every one reads. */
+	reason: string;
+}
+
+const SETTING_NAMES = Object.keys(OrderSettings.shape) as OrderSettingName[];
+
+/**
+ * Reads a saved record setting by setting, so one that cannot be read leaves the others as the owner saved them. Nothing
+ * saved yet (null, undefined) is the starting values; a record that is not a set of settings leaves all of them unread.
+ */
+export function readOrderSettings(saved: unknown): OrderSettingsRead {
+	const whole = OrderSettings.safeParse(saved ?? {});
+	if (whole.success) return { settings: whole.data, unreadable: [], reason: '' };
+	const record = typeof saved === 'object' && !Array.isArray(saved) ? (saved as Record<string, unknown>) : null;
+	const settings = OrderSettings.parse({});
+	const unreadable: OrderSettingName[] = [];
+	for (const name of SETTING_NAMES) {
+		const one = record ? OrderSettings.shape[name].safeParse(record[name]) : null;
+		if (one?.success) Object.assign(settings, { [name]: one.data });
+		else unreadable.push(name);
+	}
+	const reason = whole.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`.trim()).join('; ');
+	return { settings, unreadable, reason };
+}
+
 /**
  * The order settings as `GET /admin/order-settings` answers them. `unreadable`: the names of saved settings that cannot
  * be read, each shown here at its starting value and used nowhere until it is saved again.

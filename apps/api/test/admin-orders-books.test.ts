@@ -3,6 +3,7 @@ import {
 	type ManualPaymentWrite,
 	Order,
 	OrderSettings,
+	readOrderSettings,
 	type OrderPayment,
 	type PaymentRequest,
 	type Shipment,
@@ -11,7 +12,6 @@ import {
 	NOT_CONNECTED_EINVOICE,
 	NOT_CONNECTED_EWAYBILL,
 	orderSettingsInUse,
-	readOrderSettings,
 	type EInvoicePort,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';

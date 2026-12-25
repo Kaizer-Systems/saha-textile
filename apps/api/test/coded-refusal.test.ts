@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { ArgumentsHost } from '@nestjs/common';
-import { orderSettingsInUse, readOrderSettings } from '@saha-textile/core-domain';
+import { readOrderSettings } from '@saha-textile/contracts';
+import { orderSettingsInUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { codedRefusal, staleSaveRefusal } from '../src/common/coded-refusal';

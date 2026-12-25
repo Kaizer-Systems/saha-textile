@@ -21,6 +21,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { OrderSend } from './order-send';
 import { askReason } from '../shared/popups';
@@ -54,6 +55,7 @@ export const stillToCome = (line: PurchaseOrderLine) => Math.max(0, line.quantit
 	selector: 'app-order-view',
 	templateUrl: './order-view.html',
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,

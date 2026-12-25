@@ -27,6 +27,7 @@ import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { ENTRY_STEPS, entryStep } from './entry-steps';
 import { VoidRefused } from './void-refused';
@@ -50,6 +51,7 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 	selector: 'app-entry-view',
 	templateUrl: './entry-view.html',
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,

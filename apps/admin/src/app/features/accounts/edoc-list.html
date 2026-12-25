@@ -92,7 +92,9 @@
 					<td class="text-nowrap">{{ row.ackNo ?? '—' }}</td>
 					} @else {
 					<td class="text-nowrap">{{ row.ewbNumber ?? '—' }}</td>
-					<td class="text-nowrap">{{ row.validUntil ? (row.validUntil | date: 'd MMM, h:mm a') : '—' }}</td>
+					<td
+						[innerHTML]="(row.validUntil ? (row.validUntil | date: 'd MMM, h:mm a') : '—') | wholeNumbers"
+					></td>
 					}
 					<td class="text-end text-nowrap">
 						{{ row.valueINR === null ? '—' : '₹' + (row.valueINR | number: '1.2-2') }}

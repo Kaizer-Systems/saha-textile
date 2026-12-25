@@ -587,6 +587,10 @@ app-credit-note-page .theme-table.table-sm {
 		padding-right: 4px !important;
 		font-size: 13px;
 	}
+
+	> thead > tr > th.holds-name {
+		min-width: 130px;
+	}
 }
 
 // A table wider than its place on a tablet or a phone (`RowCards`): each row is a card as the shared list draws them,

@@ -13,6 +13,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
 import { countQuantity } from './count-quantity';
@@ -33,6 +34,7 @@ export const isOwnRequest = (request: Pick<AdjustmentRequest, 'requestedBy'>, me
 	selector: 'app-approvals',
 	templateUrl: './approvals.html',
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		PageWrapper,
 		Pagination,

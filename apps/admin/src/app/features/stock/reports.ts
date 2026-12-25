@@ -26,6 +26,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
@@ -84,6 +85,7 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 	selector: 'app-reports',
 	templateUrl: './reports.html',
 	imports: [
+		WholeNumbersPipe,
 		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,

@@ -30,7 +30,7 @@
 			<tbody>
 				@for (row of rows(); track row.id) {
 				<tr>
-					<td class="text-nowrap">{{ row.at | date: 'd MMM, h:mm a' }}</td>
+					<td [innerHTML]="row.at | date: 'd MMM, h:mm a' | wholeNumbers"></td>
 					<td class="text-nowrap">{{ row.gstin }}</td>
 					<td>{{ 'edoc_path_' + row.path + '_name' | transloco }}</td>
 					<td>{{ 'edoc_action_' + row.action | transloco }}</td>

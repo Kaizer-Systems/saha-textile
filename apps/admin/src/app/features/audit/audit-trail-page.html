@@ -105,7 +105,7 @@
 					[id]="'atr_row_' + e.id"
 					(click)="show(detail, e)"
 				>
-					<td class="text-nowrap">{{ when(e.createdAt) }}</td>
+					<td [innerHTML]="when(e.createdAt) | wholeNumbers"></td>
 					<td>
 						<span
 							class="name-lines"

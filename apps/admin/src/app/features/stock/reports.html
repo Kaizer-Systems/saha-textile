@@ -318,7 +318,7 @@
 			<tbody>
 				@for (row of movements.data()?.items ?? []; track row.id) {
 				<tr>
-					<td>{{ row.createdAt | shortDateTime }}</td>
+					<td [innerHTML]="row.createdAt | shortDateTime | wholeNumbers"></td>
 					<td>
 						<a
 							class="name-lines"

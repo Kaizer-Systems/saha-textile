@@ -98,7 +98,7 @@
 							{{ askedBy(r) }}
 						</span>
 					</td>
-					<td class="text-nowrap">{{ when(r.since) }}</td>
+					<td [innerHTML]="when(r.since) | wholeNumbers"></td>
 					<td>
 						<ul>
 							@if (r.answerable) {

@@ -13,6 +13,7 @@ import { refusalCodes, shippingProblemKey, staleSave, staleSaveText } from '@cor
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import type { AdminCurrencyRow, AdminFxOverview, FxRateSource, FxSettings } from '@saha-textile/contracts';
@@ -35,7 +36,7 @@ interface FxDraft {
 	selector: 'app-currency',
 	templateUrl: './currency.html',
 	styleUrls: ['./currency.scss'],
-	imports: [PageWrapper, FormFields, FormsModule, RouterModule, TranslocoModule],
+	imports: [WholeNumbersPipe, PageWrapper, FormFields, FormsModule, RouterModule, TranslocoModule],
 })
 export class Currency {
 	private readonly gateway = inject(FxGateway);

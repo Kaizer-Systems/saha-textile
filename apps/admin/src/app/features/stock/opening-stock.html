@@ -237,7 +237,7 @@
 							<i class="ri-printer-line"></i>
 						</a>
 					</td>
-					<td>{{ load.postedAt | shortDateTime }}</td>
+					<td [innerHTML]="load.postedAt | shortDateTime | wholeNumbers"></td>
 					<td>
 						<span
 							class="name-lines"

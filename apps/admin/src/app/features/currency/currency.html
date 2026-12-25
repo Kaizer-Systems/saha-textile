@@ -263,7 +263,7 @@
 											{{ setBy(row) }}
 										</span>
 									</td>
-									<td>{{ when(row.setAt) }}</td>
+									<td [innerHTML]="when(row.setAt) | wholeNumbers"></td>
 									<td>{{ example(row, data.exampleINR) }}</td>
 									<td>
 										<div [class]="row.stored && row.enabled ? 'status-success' : 'status-pending'">

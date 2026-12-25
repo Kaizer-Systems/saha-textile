@@ -11,6 +11,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { EWayBillActionsView, ewbWhen } from '@shared/ui/ewb-actions/ewb-actions';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
@@ -51,7 +52,16 @@ export function periodRange(q: DashboardPeriodQuery, now = new Date()): { from?:
  */
 @Component({
 	selector: 'app-edoc-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, AdminDatePipe, DecimalPipe, EWayBillActionsView],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		PeriodPicker,
+		AdminDatePipe,
+		DecimalPipe,
+		EWayBillActionsView,
+	],
 	templateUrl: './edoc-list.html',
 })
 export class EDocListPage {

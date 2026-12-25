@@ -49,7 +49,7 @@
 			<tbody>
 				@for (request of query.data()?.items ?? []; track request.id) {
 				<tr>
-					<td>{{ request.requestedAt | shortDateTime }}</td>
+					<td [innerHTML]="request.requestedAt | shortDateTime | wholeNumbers"></td>
 					<td>
 						<span
 							class="name-lines"

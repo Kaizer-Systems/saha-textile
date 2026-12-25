@@ -132,8 +132,10 @@
 			<tbody>
 				@for (row of comingUp(); track row.layoutId + row.from) {
 				<tr>
-					<td class="text-nowrap">{{ row.from | date: 'd MMM y, h:mm a' : '+0530' }}</td>
-					<td class="text-nowrap">{{ row.until ? (row.until | date: 'd MMM y, h:mm a' : '+0530') : '—' }}</td>
+					<td [innerHTML]="row.from | date: 'd MMM y, h:mm a' : '+0530' | wholeNumbers"></td>
+					<td
+						[innerHTML]="(row.until ? (row.until | date: 'd MMM y, h:mm a' : '+0530') : '—') | wholeNumbers"
+					></td>
 					<td>
 						<a [routerLink]="['/page-builder', row.pageType]">
 							{{ 'pb_page_' + row.pageType | transloco }}

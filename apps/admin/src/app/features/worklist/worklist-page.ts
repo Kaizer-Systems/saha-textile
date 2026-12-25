@@ -14,7 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { WHOLE_PIECE } from '@shared/pipes/whole-numbers.pipe';
+import { WHOLE_PIECE, WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import type { WorklistRow } from '@saha-textile/contracts';
@@ -42,7 +42,7 @@ export const WORKLIST_AREAS = [
  */
 @Component({
 	selector: 'app-worklist-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, RouterLink, ExportMenu],
 	templateUrl: './worklist-page.html',
 })
 export class WorklistPage {

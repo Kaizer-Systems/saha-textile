@@ -258,7 +258,7 @@
 					<tbody>
 						@for (row of activity.data() ?? []; track row.id) {
 						<tr>
-							<td>{{ row.at | shortDateTime }}</td>
+							<td [innerHTML]="row.at | shortDateTime | wholeNumbers"></td>
 							<td>
 								<span
 									class="name-lines"

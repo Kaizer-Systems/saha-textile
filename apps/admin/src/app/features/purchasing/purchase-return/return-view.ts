@@ -21,6 +21,7 @@ import { inSentence } from '@features/accounts/voucher-view';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { ReturnSend } from './return-send';
 import { ReturnUndoPopup } from './return-undo-popup';
@@ -47,6 +48,7 @@ export const returnStep = (doc: Pick<PurchaseReturn, 'status' | 'writeOff' | 'ca
 	selector: 'app-return-view',
 	templateUrl: './return-view.html',
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,

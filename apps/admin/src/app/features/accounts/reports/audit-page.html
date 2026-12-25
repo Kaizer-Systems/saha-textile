@@ -70,7 +70,7 @@
 			<tbody>
 				@for (row of r.rows; track row.id) {
 				<tr>
-					<td class="text-nowrap">{{ when(row.at) }}</td>
+					<td [innerHTML]="when(row.at) | wholeNumbers"></td>
 					<td>
 						<span
 							class="name-lines"

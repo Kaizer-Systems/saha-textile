@@ -144,7 +144,7 @@
 			<tbody>
 				@for (row of d.history; track row.id) {
 				<tr>
-					<td>{{ row.at | shortDateTime }}</td>
+					<td [innerHTML]="row.at | shortDateTime | wholeNumbers"></td>
 					<td>
 						<div [class]="'status-' + pill(row)">
 							<span>{{ 'movement_' + row.source | transloco }}</span>

@@ -56,6 +56,7 @@ const SCREENS = [
 	'/setting/communications',
 	'/setting/languages',
 	'/setting/countries-not-offered',
+	'/setting/offer-sms-hours',
 	'/setting/image-profiles',
 	'/setting/image-profiles/edit/product_3x4',
 	'/setting/image-profiles/create',

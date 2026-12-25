@@ -13,6 +13,7 @@ import { MediaGateway } from '@core/media/media.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
+import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 
 import { EditEvent } from './edit-event';
 import { Events, istLabel } from './events';
@@ -137,6 +138,7 @@ function setup(params: Record<string, string> = { id: 'evt_1' }, start = shopEve
 		],
 	});
 	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(AdvancedDropdown, { set: { imports: [], template: '<div #dropdownContainer></div>' } });
 	const fixture = TestBed.createComponent(FormEvent);
 	const c = fixture.componentInstance;
 	const confirm = { openModal: vi.fn(async () => undefined) };
@@ -297,6 +299,22 @@ describe('the event form: pickers, rules and exceptions', () => {
 		expect(c.isHeld('p1')).toBe(false);
 		expect(c.istText('')).toBe('');
 		expect(c.istText('2026-12-01T10:00')).toBe('1 Dec 2026, 10:00 IST');
+	});
+
+	it('keeps every saved category rule when the box of categories opens with them', () => {
+		const { c } = setup({ type: 'sale' });
+		const rule = (value: number) => ({ ...line().rule, kind: 'percent' as const, value });
+		const saved = [line({ categoryId: 'cat_2', rule: rule(30) }), line({ categoryId: 'cat_1', rule: rule(45) })];
+		c.saleCategories.set(saved);
+		const box = TestBed.createComponent(AdvancedDropdown);
+		box.componentInstance.selectedItem.subscribe((ids) => c.pickSaleCategories(ids.map(String)));
+		box.componentRef.setInput('options', [{ id: 'cat_1' }, { id: 'cat_2' }]);
+		box.componentRef.setInput('selectedOption', c.saleCategoryIds());
+		box.detectChanges();
+		expect(c.saleCategories()).toEqual(saved);
+		box.componentInstance.onSelect({ id: 'cat_3' });
+		expect(c.saleCategories().slice(0, 2)).toEqual(saved);
+		expect(c.saleCategoryIds()).toEqual(['cat_2', 'cat_1', 'cat_3']);
 	});
 
 	it('adds and removes sale lines, and edits their rules and colour prices', () => {

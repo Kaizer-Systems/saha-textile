@@ -16,6 +16,7 @@ import { AttributeService } from '@data-access/services/attribute.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
+import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 
 import { FormProduct } from './form-product';
 
@@ -176,6 +177,7 @@ const render = (
 		],
 	});
 	TestBed.overrideComponent(FormProduct, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(AdvancedDropdown, { set: { imports: [], template: '<div #dropdownContainer></div>' } });
 	const fixture = TestBed.createComponent(FormProduct);
 	fixture.componentRef.setInput('type', options.type ?? 'edit');
 	fixture.detectChanges();
@@ -772,6 +774,29 @@ describe('FormProduct inventory and HSN (F01, F02, A01)', () => {
 		expect(page.form.get('hsn_code')?.value).toBe('5407');
 		expect(page.hsnChangedFrom()).toBe('5007');
 		expect(page.returnableNow()).toBe(false);
+		open.mockRestore();
+	});
+
+	it('keeps the saved main category when the box opens, and asks about the HSN once it is taken off', () => {
+		const { page } = editing({ content: content({ categoryIds: ['tant', 'banarasi'] }) });
+		categories.set(tree());
+		page.form.get('hsn_code')?.setValue('5208');
+		const open = vi.spyOn(TestBed.inject(NgbModal), 'open').mockReturnValue({
+			componentInstance: { start: vi.fn() },
+			result: Promise.reject(new Error('closed')),
+		} as never);
+		const box = TestBed.createComponent(AdvancedDropdown);
+		box.componentInstance.selectedItem.subscribe((ids) => page.selectCategoryItem(ids.map(String)));
+		box.componentRef.setInput('subArrayKey', 'subcategories');
+		box.componentRef.setInput('options', tree().data);
+		box.componentRef.setInput('selectedOption', page.selectedCategories);
+		box.detectChanges();
+		expect(page.form.get('categories')?.value).toEqual(['tant', 'banarasi']);
+		expect(open).not.toHaveBeenCalled();
+		box.componentInstance.removeItem({ id: 'tant' });
+		expect(page.form.get('categories')?.value).toEqual(['banarasi']);
+		expect(page.form.get('hsn_code')?.value).toBe('5007');
+		expect(open).toHaveBeenCalledTimes(1);
 		open.mockRestore();
 	});
 

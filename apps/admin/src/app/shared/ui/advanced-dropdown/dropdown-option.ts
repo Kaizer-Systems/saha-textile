@@ -4,8 +4,6 @@
  */
 export interface DropdownOption {
 	id?: string | number | null;
-	/** Set on the row when it is ticked in the list. */
-	selected?: boolean;
 }
 
 /** The id type of a screen's rows: what the dropdown hands back when choices change. */

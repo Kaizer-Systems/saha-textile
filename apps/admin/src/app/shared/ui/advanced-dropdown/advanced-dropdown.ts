@@ -8,6 +8,9 @@ import { ClickOutsideDirective } from '@shared/directives/out-side-directive';
 import { DropdownList } from './dropdown-list/dropdown-list';
 import { childrenOf, type DropdownOption, type DropdownOptionId, labelOf } from './dropdown-option';
 
+/** Ids are compared as text: the catalogue's ids are words such as `cat_2051`, not numbers. */
+const sameId = (one: unknown, other: unknown): boolean => String(one) === String(other);
+
 @Component({
 	selector: 'app-advanced-dropdown',
 	templateUrl: './advanced-dropdown.html',
@@ -37,6 +40,10 @@ export class AdvancedDropdown<T extends DropdownOption = DropdownOption> {
 	public breadCrumbValues: T[] = [];
 	public term = new FormControl('');
 
+	/** The choice the page last handed over, and the one that stands: that one, or what was picked since. */
+	private given?: readonly unknown[];
+	private wanted: readonly unknown[] = [];
+
 	constructor() {
 		this.term.valueChanges.subscribe((data) => {
 			if (data) {
@@ -48,30 +55,37 @@ export class AdvancedDropdown<T extends DropdownOption = DropdownOption> {
 		});
 	}
 
+	/**
+	 * A new choice from the page is shown in the order it came: a product's first category is its main one. Only a
+	 * press is told to the page, never this: a page that heard a saved choice row by row took each half list for a pick,
+	 * and a sale lost the rules of the categories still to come. When only the list itself is read again, what was
+	 * picked meanwhile stays.
+	 */
 	ngOnChanges() {
 		this.optionsData = this.options();
-		this.selectedPills = [];
-		this.selectedIds = [];
-		const selectedOption = this.selectedOption();
-		if (selectedOption?.length) {
-			this.getSelectedData(selectedOption);
-		} else {
-			this.selectedPills = [];
-			this.selectedIds = [];
+		if (this.selectedOption() !== this.given) {
+			this.given = this.selectedOption();
+			this.wanted = this.given ?? [];
 		}
+		const rows = this.flat(this.options());
+		this.show(this.wanted.flatMap((id) => rows.find((row) => sameId(row.id, id)) ?? []));
 	}
 
-	/** Ids are compared as text: the catalogue's ids are words such as `cat_2051`, not numbers. */
-	getSelectedData(value: readonly unknown[]) {
-		const ids = value.map((x) => String(x));
-		this.options().forEach((item) => this.recursiveSelected(item, ids));
+	/** The rows and every row under them. */
+	private flat(rows: readonly T[]): T[] {
+		return rows.flatMap((row) => [row, ...this.flat(this.children(row))]);
 	}
 
-	recursiveSelected(item: T, value: readonly string[]) {
-		if (item.id && value.includes(String(item.id))) {
-			this.onSelect(item);
-		}
-		this.children(item).forEach((child) => this.recursiveSelected(child, value));
+	/** New lists each time, so whoever holds the last one can compare the two. */
+	private show(rows: T[]): void {
+		this.selectedPills = rows;
+		this.selectedIds = rows.map((row) => row.id as DropdownOptionId<T>);
+	}
+
+	private pick(rows: T[]): void {
+		this.show(rows);
+		this.wanted = this.selectedIds;
+		this.selectedItem.emit(this.selectedIds);
 	}
 
 	/** A row matches the search (`term`, lower case) when its label does, or any row under it. */
@@ -102,28 +116,15 @@ export class AdvancedDropdown<T extends DropdownOption = DropdownOption> {
 		}
 	}
 
+	/** A press picks a row, or takes it off when it is picked already; a box for one row holds the last one pressed. */
 	onSelect(data: T) {
-		if (this.selectSingle()) {
-			this.selectedPills = [];
-			this.selectedIds = [];
-			this.selectedPills.push(data);
-			this.selectedIds.push(data.id as DropdownOptionId<T>);
-		} else if (this.selectedPills.indexOf(data) < 0) {
-			this.selectedPills.push(data);
-			this.selectedIds.push(data.id as DropdownOptionId<T>);
-		} else {
-			if (!data.selected) {
-				this.removeItem(data);
-			}
-		}
-
-		this.selectedItem.emit(this.selectedIds);
+		if (this.selectSingle()) this.pick([data]);
+		else if (this.selectedPills.some((row) => sameId(row.id, data.id))) this.removeItem(data);
+		else this.pick([...this.selectedPills, data]);
 	}
 
 	removeItem(data: T) {
-		this.selectedPills.splice(this.selectedPills.indexOf(data), 1);
-		this.selectedIds.splice(this.selectedIds.indexOf(data.id as DropdownOptionId<T>), 1);
-		this.selectedItem.emit(this.selectedIds);
+		this.pick(this.selectedPills.filter((row) => !sameId(row.id, data.id)));
 	}
 
 	subItemClicked(data: T) {

@@ -4,7 +4,7 @@
 		href="javascript:void(0)"
 		class="select-btn"
 		[class.selected]="selectedPillIds().includes(data().id)"
-		(click)="select(data())"
+		(click)="selected.emit(data())"
 	>
 		{{ selectedPillIds().includes(data().id) ? 'Selected' : 'Select' }}
 	</a>

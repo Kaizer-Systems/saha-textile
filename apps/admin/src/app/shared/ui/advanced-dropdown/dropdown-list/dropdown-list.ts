@@ -22,11 +22,6 @@ export class DropdownList<T extends DropdownOption = DropdownOption> {
 	readonly label = computed(() => labelOf(this.data(), this.key()));
 	readonly hasChildren = computed(() => childrenOf(this.data(), this.subArrayKey()).length > 0);
 
-	select(data: T) {
-		data.selected = !data.selected;
-		this.selected.emit(data);
-	}
-
 	onArrowClick(event: Event, data: T) {
 		event.stopPropagation();
 		this.subItemClicked.emit(data);

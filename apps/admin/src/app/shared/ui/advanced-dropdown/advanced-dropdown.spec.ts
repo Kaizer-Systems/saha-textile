@@ -64,20 +64,12 @@ describe('AdvancedDropdown selection', () => {
 
 	it('adds, and removes on a second press', () => {
 		const { dropdown, seen } = render();
-		const item = { id: 9, name: 'x', selected: false };
+		const item = { id: 9, name: 'x' };
 		dropdown.onSelect(item);
 		expect(dropdown.selectedIds).toEqual([9]);
 		dropdown.onSelect(item);
 		expect(dropdown.selectedIds).toEqual([]);
-		expect(seen.length).toBeGreaterThan(1);
-	});
-
-	it('keeps an item that is flagged selected', () => {
-		const { dropdown } = render();
-		const item = { id: 9, name: 'x', selected: true };
-		dropdown.onSelect(item);
-		dropdown.onSelect(item);
-		expect(dropdown.selectedIds).toEqual([9]);
+		expect(seen).toEqual([[9], []]);
 	});
 
 	it('holds one item in single mode', () => {
@@ -85,6 +77,73 @@ describe('AdvancedDropdown selection', () => {
 		dropdown.onSelect({ id: 1 });
 		dropdown.onSelect({ id: 2 });
 		expect(dropdown.selectedIds).toEqual([2]);
+	});
+});
+
+describe('AdvancedDropdown with a saved choice', () => {
+	const tree = () => [
+		{ id: 'cat_1', name: 'Sarees', subcategories: [{ id: 'cat_2', name: 'Silk', subcategories: [] }] },
+		{ id: 'cat_3', name: 'Dress', subcategories: [] },
+	];
+
+	/** The box as a page draws it: whoever listens is there from the start. */
+	const draw = (selectedOption: string[], rows: Row[] = tree()) => {
+		const drawn = render({ options: [], selectedOption });
+		const load = (options: Row[]) => {
+			drawn.fixture.componentRef.setInput('options', options);
+			drawn.fixture.detectChanges();
+			drawn.dropdown.ngOnChanges();
+		};
+		load(rows);
+		return { ...drawn, load, names: () => drawn.dropdown.selectedPills.map((pill) => pill.name) };
+	};
+
+	it('keeps the order it was saved in: the first category of a product is its main one', () => {
+		const { dropdown, names } = draw(['cat_3', 'cat_2', 'cat_1']);
+		expect(dropdown.selectedIds).toEqual(['cat_3', 'cat_2', 'cat_1']);
+		expect(names()).toEqual(['Dress', 'Silk', 'Sarees']);
+	});
+
+	it('says nothing while it opens, so a page keeps what it loaded', () => {
+		expect(draw(['cat_2', 'cat_3']).seen).toEqual([]);
+	});
+
+	it('leaves out a saved row the list no longer has', () => {
+		expect(draw(['cat_9', 'cat_3']).dropdown.selectedIds).toEqual(['cat_3']);
+	});
+
+	it('hands over a new list with each press, so a page can compare it with the one before', () => {
+		const { dropdown } = draw(['cat_1']);
+		const heard: unknown[] = [];
+		dropdown.selectedItem.subscribe((ids) => heard.push(ids));
+		dropdown.onSelect(tree()[1]!);
+		dropdown.removeItem(dropdown.selectedPills[0]!);
+		expect(heard).toEqual([['cat_1', 'cat_3'], ['cat_3']]);
+	});
+
+	it('takes a saved row off with one press, also when the list was read again since', () => {
+		const { dropdown, seen } = draw(['cat_3', 'cat_1']);
+		dropdown.onSelect(tree()[1]!);
+		expect(seen).toEqual([['cat_1']]);
+	});
+
+	it('keeps what was picked when the list itself is read again', () => {
+		const { dropdown, load, names } = draw(['cat_1']);
+		dropdown.onSelect(tree()[1]!);
+		load([
+			{ id: 'cat_3', name: 'Dress materials' },
+			{ id: 'cat_1', name: 'Sarees' },
+		]);
+		expect(names()).toEqual(['Sarees', 'Dress materials']);
+	});
+
+	it('follows its page when the page hands over another choice', () => {
+		const { fixture, dropdown } = draw(['cat_1']);
+		dropdown.onSelect(tree()[1]!);
+		fixture.componentRef.setInput('selectedOption', []);
+		fixture.detectChanges();
+		dropdown.ngOnChanges();
+		expect(dropdown.selectedIds).toEqual([]);
 	});
 });
 
@@ -157,7 +216,7 @@ describe('AdvancedDropdown navigation', () => {
 });
 
 describe('DropdownList', () => {
-	it('toggles an item and passes arrow clicks up', () => {
+	it('passes presses and arrow clicks up, and leaves the row as it is', () => {
 		TestBed.resetTestingModule();
 		TestBed.overrideComponent(DropdownList, { set: { imports: [], template: '' } });
 		const list = TestBed.createComponent(DropdownList).componentInstance;
@@ -165,9 +224,8 @@ describe('DropdownList', () => {
 		const opened: unknown[] = [];
 		list.selected.subscribe((value) => selected.push(value));
 		list.subItemClicked.subscribe((value) => opened.push(value));
-		const item = { id: 1, selected: false };
-		list.select(item);
-		expect(item.selected).toBe(true);
+		const item = Object.freeze({ id: 1 });
+		list.selected.emit(item);
 		expect(selected).toEqual([item]);
 		const event = new Event('click');
 		list.onArrowClick(event, item);

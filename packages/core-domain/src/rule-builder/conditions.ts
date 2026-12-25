@@ -72,6 +72,11 @@ export function ruleValueMatchesShape(value: unknown, shape: RuleValueShape): bo
 /** A fact a condition or a band reads: a yes/no, a number, a text or id, the list a line belongs to, or nothing. */
 export type RuleFactValue = boolean | number | string | string[] | null;
 
+/** Of a builder's readers, the fields whose reader can answer null: a fact that may not be there (no MRP kept). */
+export type EmptyFactOf<Readers extends Readonly<Record<string, (...args: never[]) => RuleFactValue>>> = {
+	[F in keyof Readers]: null extends ReturnType<Readers[F]> ? F : never;
+}[keyof Readers];
+
 /** What a builder gives the shared conditions: the type of each field and how to read a field's fact. */
 export interface RuleFacts<F extends string> {
 	types: Readonly<Record<F, RuleFieldType>>;

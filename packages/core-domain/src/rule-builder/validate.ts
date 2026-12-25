@@ -21,6 +21,7 @@ export type RuleTreeIssueCode =
 	| 'bands_gap'
 	| 'bands_overlap'
 	| 'bands_uncovered'
+	| 'bands_value_missing'
 	| 'duplicate_block_id';
 
 export interface RuleIssue<C extends string = string> {
@@ -39,6 +40,8 @@ export interface RuleTreeChecks<F extends string, V, B extends string, R> {
 	types: Readonly<Record<F, RuleFieldType>>;
 	/** A field this step can't read (a line's fact in a whole-cart step). */
 	outOfScope(field: F | B): boolean;
+	/** Whether a field may have no value (a line without an MRP): such a line falls outside every band. */
+	canBeEmpty(field: B): boolean;
 	/** A condition that can never hold (a discount above 100 %, a backwards range). */
 	impossible(type: RuleFieldType, op: RuleOperator, value: V, field: F): boolean;
 	/** The builder's own checks of a result. */
@@ -143,7 +146,16 @@ export function checkRuleNode<F extends string, V, B extends string, R>(
 			// Where the bands stop short: below the first band's start (above 0), above the last band's end.
 			const below = first !== undefined && first.from !== null && first.from > 0 ? first.from : null;
 			const above = last !== undefined && last.to !== null ? last.to : null;
-			if ((below !== null || above !== null) && node.otherwise === null) {
+			if (node.otherwise === null && node.field !== null && checks.canBeEmpty(node.field)) {
+				// Named before the values the bands stop short of: its Otherwise answers for those too.
+				issues.push({
+					code: 'bands_value_missing',
+					severity: 'error',
+					blockId: node.id,
+					stepId,
+					params: { field: node.field },
+				});
+			} else if ((below !== null || above !== null) && node.otherwise === null) {
 				issues.push({
 					code: 'bands_uncovered',
 					severity: 'error',

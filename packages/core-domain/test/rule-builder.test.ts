@@ -160,6 +160,7 @@ describe('shared rule builder: checks', () => {
 				stepId: 's',
 				types: { day: 'date', n: 'number', tags: 'text' },
 				outOfScope: (field) => field === 'n',
+				canBeEmpty: () => false,
 				impossible: () => false,
 				checkResult: (result) => results.push(result),
 				seeId: () => undefined,

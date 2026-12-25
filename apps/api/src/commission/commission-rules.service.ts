@@ -642,7 +642,10 @@ export class CommissionRulesService {
 		});
 	}
 
-	/** What a saved test sale gives with a body; null when it can no longer be worked out (a branch gave no result). */
+	/**
+	 * What a saved test sale gives with a body that passed its checks, so every line has a result; null while no shop
+	 * has a counter to price it at.
+	 */
 	private async testSaleAmount(
 		body: CommissionRuleSetBody,
 		test: CommissionRuleSet['testSales'][number],
@@ -657,8 +660,7 @@ export class CommissionRulesService {
 			paidBy: ['cash'],
 			buyerHasGstin: false,
 		});
-		const outcome = evaluateCommission(body, sale);
-		return outcome.status === 'worked' ? outcome.totalINR : null;
+		return evaluateCommission(body, sale).totalINR;
 	}
 
 	private async require(id: string): Promise<CommissionRuleSet> {

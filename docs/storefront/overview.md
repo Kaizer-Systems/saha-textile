@@ -4,7 +4,7 @@ wide: true
 description: What the storefront is, what a shopper can do in it, how its code is organised, and which page of this section describes each part.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
@@ -16,6 +16,8 @@ source_of_truth:
     - apps/storefront/src/app/shared/data/menu.ts
     - apps/storefront/src/app/shared/ui/menu/menu.ts
     - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
+    - apps/storefront/src/app/shared/directives/server-slides.directive.ts
+    - apps/storefront/src/app/features/themes/widgets/product/product.scss
     - apps/storefront/src/app/data-access/services
     - apps/storefront/public/assets/data
 ---
@@ -137,6 +139,8 @@ A fixed entry is added in `shared/data/menu.ts` with a translation key in both l
 ## Card sliders
 
 Every slider of cards (Home's product rows, videos and posts, You may also like, the products a shopper has viewed, the Page Builder's rows, category rows, a product page's posts and videos, About us) passes its settings through `fitSlides` (`shared/pipes/fit-slides.pipe.ts`): `[options]="slider | fitSlides: cards.length"`. Cards per view stay what the screen width sets, however few cards there are, so two bestsellers are as wide as twenty new arrivals. Owl would otherwise lower cards per view to the number of cards and stretch each one; `skip_validateItems` stops that. At every breakpoint where all the cards already fit, looping (which would repeat the cards to fill the row), arrows, dots, autoplay and dragging are switched off, and the cards sit at the row's start. Rows with more cards than fit keep their settings exactly. Every slider of cards uses the pipe; single-picture sliders (the hero, the product photo) do not need it.
+
+The server draws a slider without knowing its width, and Owl's list of slides depends on the width: six products fit a computer's row and need no looped copies, while a phone scrolls them and does. `ServerSlidesDirective` (`shared/directives/server-slides.directive.ts`) starts the browser's slider from the list the server wrote and gives it its width before the first paint, so every card stays in the slide it was drawn in and copies are only added or removed around the cards. Until a product row starts, `features/themes/widgets/product/product.scss` lays the server's slides out as the started row, on every page that shows one; its counts and gaps mirror `shared/data/owl-carousel.ts`, and the count outside the breakpoints there is the one the server draws by.
 
 ## Account
 

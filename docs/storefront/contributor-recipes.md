@@ -3,7 +3,7 @@ title: Storefront contributor recipes
 description: Step-by-step recipes for routes, server queries, client state, translations and server-safe UI.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/app/pages
     - apps/storefront/src/app/features
@@ -13,6 +13,7 @@ source_of_truth:
     - apps/storefront/src/app/core/navigation/quiet-pages.ts
     - apps/storefront/src/app/core/i18n/locale.ts
     - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
+    - apps/storefront/src/app/shared/directives/server-slides.directive.ts
     - apps/storefront/src/app/shared/ui/menu/menu.ts
 ---
 
@@ -40,7 +41,8 @@ Each recipe is a step-by-step checklist for one common storefront change. Choose
 
 1. Pass the slider's settings through `fitSlides`: `[options]="slider | fitSlides: cards.length"` (`shared/pipes/fit-slides.pipe.ts`).
 2. Leave single-picture sliders (the hero, the product photo) out of it.
-3. Check the row with two cards and with twenty at 390, 768 and 1440 px: the cards keep the width the screen gives them, and a row whose cards all fit shows no arrows, dots or repeated cards.
+3. Import `ServerSlidesDirective` (`shared/directives/server-slides.directive.ts`) beside `CarouselModule`, so the browser starts from the slides the server drew.
+4. Check the row with two cards, with six and with twenty at 390, 768 and 1440 px: the cards keep the width the screen gives them, and a row whose cards all fit shows no arrows, dots or repeated cards.
 
 ## Recipe: add a header menu entry
 

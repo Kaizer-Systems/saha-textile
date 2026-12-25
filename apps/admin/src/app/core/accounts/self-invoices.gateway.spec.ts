@@ -60,6 +60,18 @@ describe('self-invoices gateway (D2–D4)', () => {
 		expect(SELF_INVOICE_KEYS.voucherList({ page: 2 } as never)).toEqual(['payment-vouchers', 'list', { page: 2 }]);
 	});
 
+	it('asks for the form of the location it is made at, and sends why a second one of the month is issued', () => {
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(SelfInvoicesGateway);
+		const http = TestBed.inject(HttpTestingController);
+		gateway.form('2026-11-01', 'loc_1').subscribe();
+		const form = http.expectOne((r) => r.url.endsWith('/admin/accounts/self-invoices/form')).request;
+		expect(form.params.get('locationId')).toBe('loc_1');
+		gateway.issue('s1', 2, 'A second shop').subscribe();
+		const issue = http.expectOne((r) => r.url.endsWith('/admin/accounts/self-invoices/s1/issue')).request;
+		expect(issue.body).toEqual({ version: 2, sameMonthReason: 'A second shop' });
+	});
+
 	it('turns refusal codes into word keys', () => {
 		expect(selfInvoiceProblemKey('overpayment')).toEqual({ key: 'si_problem_overpayment', params: {} });
 		expect(selfInvoiceProblemKey('self_invoice_changed')).toEqual({

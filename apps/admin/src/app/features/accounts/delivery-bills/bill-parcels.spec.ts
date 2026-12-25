@@ -144,6 +144,7 @@ function setup(
 describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 	it('shows nothing for a supplier that doesn’t deliver our parcels, and says nothing before the bill is read', async () => {
 		const made = setup({ view: view({}, { deliversParcels: false }) });
+		expect(made.card.repeatOf(0)).toBeNull();
 		expect([made.card.view(), made.card.month(), made.card.summary(), made.card.oneSumNote()]).toEqual([
 			null,
 			'',

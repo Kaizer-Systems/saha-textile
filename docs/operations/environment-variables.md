@@ -3,7 +3,7 @@ title: Environment variables
 description: Reference of every setting the API, worker, storefront server, browser apps, deploy scripts, Release Console and developer tools read, with what each is for, who reads it and whether a deploy may run without it.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: environment variables settings env reference api.env release.env NODE_ENV DEPLOY_ENV JWT CSRF MONGODB REDIS MEILISEARCH SPACES MSG91 CCAVENUE PAYPAL OPS_TOKEN SHOP_SERVER_TOKEN ST_PAGE_QUEUE config.json backup.env required optional default
 source_of_truth:
     - apps/api/src/config/app-config.ts

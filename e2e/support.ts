@@ -23,7 +23,7 @@ export const ADMIN_STATE = 'node_modules/.cache/playwright/admin-state.json';
  * version is the shop's own, so raising it (a new tool in a category) does not silently switch
  * Functional off for every test, as YouTube joining the list did on 2026-11-10.
  */
-const ACCEPTED_COOKIES = {
+export const ACCEPTED_COOKIES = {
 	name: 'st_consent',
 	value: encodeURIComponent(
 		JSON.stringify({
@@ -70,9 +70,18 @@ export { expect };
  */
 export async function needsShopBuild(request: APIRequestContext, why: string): Promise<void> {
 	const worker = await request.get(`${SHOP}/sw.js`);
-	if (process.env['E2E_PRODUCTION_BUILDS'] === '1')
-		expect(worker.ok(), 'the production stack must serve its service worker').toBe(true);
-	else base.skip(!worker.ok(), `needs a production build: ${why}`);
+	needsBuild(worker.ok(), 'the production stack must serve its service worker', why);
+}
+
+/** The same for the admin: only a development server puts Vite's own script in the page. */
+export async function needsAdminBuild(request: APIRequestContext, why: string): Promise<void> {
+	const page = await (await request.get(`${ADMIN}/`, { ignoreHTTPSErrors: true })).text();
+	needsBuild(!page.includes('/@vite/client'), 'the production stack must serve the admin as built', why);
+}
+
+function needsBuild(built: boolean, onTheStack: string, why: string): void {
+	if (process.env['E2E_PRODUCTION_BUILDS'] === '1') expect(built, onTheStack).toBe(true);
+	else base.skip(!built, `needs a production build: ${why}`);
 }
 
 /**
@@ -126,6 +135,20 @@ export async function signInWithCode(page: Page, email: string): Promise<void> {
 	]);
 	expect(answer.status(), `the sign-in answered ${answer.status()}: ${await answer.text()}`).toBe(200);
 	await page.waitForURL((url) => !url.pathname.includes('/auth/login'), { timeout: 0 });
+}
+
+/**
+ * Signs a seeded shopper in without the login page, for a case about something else: the same one-time code, asked for
+ * and given at the API by this browser, so the session is its own. Signing in itself is `signInWithCode`'s.
+ */
+export async function signedIn(page: Page, email: string): Promise<void> {
+	const login = `${API_URL}/auth/storefront/login/email-otp`;
+	const askedAt = new Date();
+	const asked = await page.request.post(`${login}/request`, { data: { email, purpose: 'login' } });
+	expect(asked.status(), `asking for the code answered ${asked.status()}: ${await asked.text()}`).toBe(202);
+	await signInCodeStored(email, askedAt);
+	const answer = await page.request.post(`${login}/verify`, { data: { email, code: '123456', rememberMe: false } });
+	expect(answer.status(), `the sign-in answered ${answer.status()}: ${await answer.text()}`).toBe(200);
 }
 
 /**

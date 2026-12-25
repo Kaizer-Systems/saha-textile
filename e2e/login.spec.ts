@@ -1,3 +1,5 @@
+import { randomInt, randomUUID } from 'node:crypto';
+
 import type { Page } from '@playwright/test';
 
 import { withDatabase } from './database';
@@ -35,7 +37,7 @@ test('a corrected address is the one sent after a refused sign-in', async ({ pag
 test('Verify pressed twice while signing up sends one code, and it proves the address @desktop-only', async ({
 	page,
 }) => {
-	const email = `e2e-signup-${Date.now()}@example.test`;
+	const email = aNewEmail('signup');
 	const asked: number[] = [];
 	page.on('response', (response) => {
 		if (response.url().endsWith('/auth/storefront/signup/otp/request')) asked.push(response.status());
@@ -55,7 +57,7 @@ test('Verify pressed twice while signing up sends one code, and it proves the ad
 test('a second tab goes on with the open sign-up: no second code, and the first one proves the address @desktop-only', async ({
 	page,
 }) => {
-	const email = `e2e-two-tabs-${Date.now()}@example.test`;
+	const email = aNewEmail('two-tabs');
 	await openSignUp(page, email);
 	const other = await page.context().newPage();
 	await openSignUp(other, email);
@@ -76,7 +78,7 @@ test('a second tab goes on with the open sign-up: no second code, and the first 
 });
 
 test('the name typed last goes with Sign Up, and the account carries it @desktop-only', async ({ page }) => {
-	const email = `e2e-name-last-${Date.now()}@example.test`;
+	const email = aNewEmail('name-last');
 	await openSignUp(page, email, '');
 	await page.locator('#phone').fill(aNewMobile());
 	await verifyEmail(page).click();
@@ -97,7 +99,7 @@ test('the name typed last goes with Sign Up, and the account carries it @desktop
 });
 
 test('one of two sign-up tabs is left, and the other finishes the sign-up @desktop-only', async ({ page }) => {
-	const email = `e2e-one-left-${Date.now()}@example.test`;
+	const email = aNewEmail('one-left');
 	await openSignUp(page, email);
 	await page.locator('#phone').fill(aNewMobile());
 	await verifyEmail(page).click();
@@ -127,7 +129,7 @@ test('one of two sign-up tabs is left, and the other finishes the sign-up @deskt
 });
 
 test('Verify begins a new sign-up with the same press once the first one is gone @desktop-only', async ({ page }) => {
-	const email = `e2e-started-again-${Date.now()}@example.test`;
+	const email = aNewEmail('started-again');
 	const mobile = aNewMobile();
 	await openSignUp(page, email);
 	await page.locator('#phone').fill(mobile);
@@ -158,8 +160,9 @@ async function openSignUp(page: Page, email: string, name = 'Ishita Roy'): Promi
 	await page.locator('#email').fill(email);
 }
 
-/** An Indian mobile number no account has. */
-const aNewMobile = () => `9${String(Date.now()).slice(-9)}`;
+/** An address and an Indian mobile number no account and no other case has: two cases can start in the same millisecond. */
+const aNewEmail = (what: string) => `e2e-${what}-${randomUUID()}@example.test`;
+const aNewMobile = () => `9${String(randomInt(1_000_000_000)).padStart(9, '0')}`;
 
 /** The fields the server has a proof for. */
 const verified = (page: Page) => page.locator('.badge', { hasText: 'Verified' });

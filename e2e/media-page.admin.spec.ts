@@ -674,10 +674,12 @@ test.describe('Media page (step 1)', () => {
 		const { ids } = (await answer.json()) as { ids: string[] };
 		await page.goto(`${ADMIN}/media/files?missing=bn`, { waitUntil: 'networkidle' });
 		await expect(page.locator('app-missing-language-notice .alert')).toContainText('বাংলা');
-		const listed = await page
-			.locator('tr[data-file]')
-			.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-file')));
-		expect(listed.sort()).toEqual([...ids].sort().slice(0, 200));
+		// The note stands above the list from the start; the rows come with the list's own answer.
+		const listed = () =>
+			page
+				.locator('tr[data-file]')
+				.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-file')).sort());
+		await expect.poll(listed, { message: 'the photos in the list' }).toEqual([...ids].sort().slice(0, 200));
 		await page.locator('#missing_language_show_all').click();
 		await expect(page).not.toHaveURL(/missing=/);
 		await expect(page.locator('app-missing-language-notice .alert')).toHaveCount(0);

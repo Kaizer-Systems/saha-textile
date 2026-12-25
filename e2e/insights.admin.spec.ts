@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi, ensureShopTakesUpi } from './business-setup';
 import { placeOrder } from './order-steps';
@@ -186,17 +186,33 @@ test.describe('Business Insights, once something is sold', () => {
 	test('Best sellers plays month by month, kinds show their share of each month, What sells draws rings, and the builder names filters a source ignores', async ({
 		page,
 	}) => {
+		await page.clock.install();
 		await page.goto(`${ADMIN}/insights/sales?preset=this_fy`);
 		await cardsSettle(page);
 		const best = page.locator('#ins_e3');
+		const [play, pause] = [best.locator('#ins_race_play'), best.locator('#ins_race_pause')];
 		await expect(best.locator('.ins-blank')).toHaveCount(0);
-		await best.locator('#ins_race_play').click();
-		await expect(best.locator('#ins_race_pause')).toBeVisible();
-		// The race steps once a second and stops on its last month: with the two months a test database holds it ends
-		// about a second after Play, while the card's tools still settle from the Stop button joining them, so waiting
-		// for Pause to hold still outlasted the race. Pause is pressed as soon as it shows.
-		await best.locator('#ins_race_pause').click({ force: true });
-		await expect(best.locator('#ins_race_play')).toBeVisible();
+		// The race steps once a second and stops on its last month: with the two months a test database holds that is a
+		// second after Play, sooner than a busy machine presses Pause. So the page's clock stands still from here and
+		// moves only when this says so: a moment after each press, for the page to draw it, and then the race's seconds.
+		await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+		const press = async (button: Locator) => {
+			await button.click();
+			await page.clock.runFor(100);
+		};
+		await press(play);
+		await press(pause);
+		await expect(play).toBeVisible();
+		// Paused, it stays on its month however long that takes; played on, it reaches the last one and stops there.
+		await page.clock.runFor(5_000);
+		await expect(best.locator('#ins_race_stop')).toBeVisible();
+		await press(play);
+		await expect(pause).toBeVisible();
+		await expect(async () => {
+			await page.clock.runFor(1_000);
+			await expect(play).toBeVisible({ timeout: 250 });
+		}).toPass();
+		await page.clock.resume();
 		await best.locator('#ins_race_stop').click();
 		await expect(best.locator('#ins_race_stop')).toHaveCount(0);
 		const months = page.locator('#ins_e15');

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 import { firstScreen, lowContrast, type ContrastOptions } from './colour-checks';
-import { ADMIN, ADMIN_STATE, API_URL } from './support';
+import { ADMIN, ADMIN_STATE, API_URL, needsAdminBuild } from './support';
 
 /**
  * The admin's light and dark modes, the same guards as the shop's `dark-mode.spec.ts`:
@@ -229,6 +229,7 @@ test.describe('Admin dark mode', () => {
 	});
 
 	test('the main stylesheet carries no dark rules', async ({ request }) => {
+		await needsAdminBuild(request, 'a development server sends its styles in scripts, with no stylesheet to read');
 		const html = await (await request.get(`${ADMIN}/`, { ignoreHTTPSErrors: true })).text();
 		const sheets = [...html.matchAll(/href="([^"]+\.css)"/g)].map((match) => match[1]!);
 		expect(sheets.length).toBeGreaterThan(0);

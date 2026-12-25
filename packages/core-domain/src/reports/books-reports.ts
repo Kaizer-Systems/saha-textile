@@ -2,6 +2,7 @@
  * Customer and supplier outstanding with ageing (accounts brief U5) and the audit report's categories (U8). Pure.
  */
 import type {
+	BusinessSetOffShare,
 	ExpenseBill,
 	PaymentVoucher,
 	PurchaseEntry,
@@ -108,6 +109,14 @@ const standsAsAt = (span: BooksSpan, asAt: string): boolean =>
 const toPaise = (inr: number) => Math.round(inr * 100);
 const dayOf = (moment: string | null): string | null => (moment ? istDay(moment) : null);
 
+/** A paper's set-offs against what the same business owes us, each from its day until the day it was undone. */
+const setOffSpans = (rows: readonly BusinessSetOffShare[] | undefined): (BooksSpan & { amountPaise: number })[] =>
+	(rows ?? []).map((row) => ({
+		on: row.date,
+		undoneOn: row.undone?.on ?? null,
+		amountPaise: toPaise(row.amountINR),
+	}));
+
 /** What a supplier's books held on one document: the documents and settlements `supplierRowsAsAt` reads. */
 export interface SupplierBooks {
 	/** Purchase entries (posted or void; drafts are left out). */
@@ -133,7 +142,8 @@ export interface SupplierBooks {
  * - a self-invoice from its issue day until the day it was cancelled, its taxable value only (the reverse-charge tax
  *   is ours to pay), less its payment vouchers with TDS; one an expense bill from abroad made is that bill's own
  *   posting and is counted with the bill;
- * - the business account's set-offs and their reversals.
+ * - the business account's set-offs recorded before set-offs settled bills, and their reversals (a later one is on
+ *   the bills it settled, from its day until the day it was undone).
  * Money paid before a bill (an advance) sits in Advances to suppliers until it is set against a bill, so it is not
  * taken off here. A bill paid beyond what it owed and an unallocated set-off settle the oldest dues first.
  */
@@ -163,7 +173,14 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 						paidOn: p.paidOn,
 						amountPaise: toPaise(p.amountINR) + toPaise(p.tdsINR),
 						reversedOn: dayOf(p.reversedAt),
-					})),
+					}))
+					.concat(
+						setOffSpans(entry.businessSetOffs).map(({ on, undoneOn, amountPaise }) => ({
+							paidOn: on,
+							amountPaise,
+							reversedOn: undoneOn,
+						})),
+					),
 				books.returns
 					// B7-ED5: a cancelled return stands only before the day it was cancelled.
 					.filter(
@@ -202,6 +219,7 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 						undoneOn: null,
 						amountPaise: toPaise(o.amountINR),
 					})),
+					...setOffSpans(bill.businessSetOffs),
 				]),
 		});
 	}
@@ -210,7 +228,9 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 		if (!standsAsAt({ on: invoice.date, undoneOn: dayOf(invoice.cancelledAt) }, asAt)) continue;
 		rows.push({
 			dueOn: invoice.date,
-			amountPaise: toPaise(invoice.taxableINR) - settled(paidBy('selfInvoice', invoice.id)),
+			amountPaise:
+				toPaise(invoice.taxableINR) -
+				settled([...paidBy('selfInvoice', invoice.id), ...setOffSpans(invoice.businessSetOffs)]),
 		});
 	}
 	for (const row of books.accountRows)

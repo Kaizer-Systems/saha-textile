@@ -227,20 +227,24 @@ export type SetOffRefusal =
 export interface SetOffCheckInput {
 	setting: { mode: 'never' } | { mode: 'agreement'; signedOn: string; validUntil: string | null };
 	basis: 'standingAgreement' | 'oneOff';
+	/** The day the one-off agreement was signed. */
+	oneOffSignedOn?: string;
 	receivableINR: number;
 	payableINR: number;
 	amountINR: number;
-	today: string;
+	/** The set-off's own day, never today: an agreement that has ended since still covers a set-off dated inside it. */
+	on: string;
 }
 
 /** At most the smaller of the two balances, only under a written agreement (standing or one-off). */
 export function checkSetOff(input: SetOffCheckInput): SetOffRefusal | null {
 	const limit = Math.min(input.receivableINR, input.payableINR);
 	if (limit <= 0) return 'nothingToSetOff';
+	if (input.oneOffSignedOn && input.oneOffSignedOn > input.on) return 'agreementNotYetSigned';
 	if (input.basis === 'standingAgreement') {
 		if (input.setting.mode !== 'agreement') return 'notAllowed';
-		if (input.setting.signedOn > input.today) return 'agreementNotYetSigned';
-		if (input.setting.validUntil && input.setting.validUntil < input.today) return 'agreementExpired';
+		if (input.setting.signedOn > input.on) return 'agreementNotYetSigned';
+		if (input.setting.validUntil && input.setting.validUntil < input.on) return 'agreementExpired';
 	}
 	if (input.amountINR > limit + 0.005) return 'moreThanSmallerBalance';
 	return null;

@@ -1413,6 +1413,19 @@ export class MongoLedgerRepository implements LedgerRepository {
 		return doc ? LedgerEntry.parse(doc) : null;
 	}
 
+	async setOffsOf(businessIds: readonly string[]): Promise<LedgerEntry[]> {
+		const docs = await LedgerEntryModel.find({
+			businessId: { $in: [...businessIds] },
+			side: 'receivable',
+			kind: { $in: ['setOff', 'reversal'] },
+		})
+			.sort({ at: 1, _id: 1 })
+			.session(joined())
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => LedgerEntry.parse(fromDoc(doc)));
+	}
+
 	async forDocument(documentId: string, context?: TransactionContext): Promise<LedgerEntry[]> {
 		const docs = await LedgerEntryModel.find({ documentId })
 			.sort({ at: 1, _id: 1 })

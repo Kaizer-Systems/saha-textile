@@ -266,6 +266,11 @@ export const SupplierStatementRow = z.object({
 		'expense_bill_cancelled',
 		'expense_bill_payment',
 		'expense_bill_payment_cancelled',
+		/** An expense bill set against money its supplier was paid ahead. */
+		'advance_set_off',
+		/** A set-off against what the same business owes us, on one paper; and its undo. */
+		'business_set_off',
+		'business_set_off_undone',
 	]),
 	documentId: Id,
 	documentNumber: z.string(),
@@ -644,6 +649,25 @@ export const PurchaseEntryTotals = z.object({
 });
 export type PurchaseEntryTotals = z.infer<typeof PurchaseEntryTotals>;
 
+/**
+ * What a set-off between a business's customer account and its supplier account settled of one paper of ours to pay (a
+ * purchase entry, an expense bill, a self-invoice): one more payment of that paper, with no money moved. Copied values,
+ * written in the set-off's own transaction and never edited: the set-off's id, its number, its day and this paper's
+ * part (TDS deducted with it included, as it is in `paidINR`). An undo marks the row in its own transaction, so what the
+ * paper was settled by on a past day can still be read.
+ */
+export const BusinessSetOffShare = z.object({
+	setOffId: Id,
+	number: z.string(),
+	date: IsoDate,
+	amountINR: z.number().positive(),
+	/** The set-off was undone: the day, why, who, and the number of the entry that turned it round. */
+	undone: z
+		.object({ on: IsoDate, reason: z.string(), at: IsoDateTime, by: Id.nullable(), number: z.string().nullable() })
+		.optional(),
+});
+export type BusinessSetOffShare = z.infer<typeof BusinessSetOffShare>;
+
 export const PurchaseEntry = z.object({
 	id: Id,
 	number: z.string().nullable(),
@@ -687,6 +711,8 @@ export const PurchaseEntry = z.object({
 	 * back and claims written off. Left to pay = total − paid − credited.
 	 */
 	creditedINR: z.number().default(0),
+	/** Set-offs against what the same business owes us (counted in `paidINR`). */
+	businessSetOffs: z.array(BusinessSetOffShare).optional(),
 	createdBy: Id.nullable(),
 	checkedBy: Id.nullable(),
 	checkedAt: IsoDateTime.nullable(),

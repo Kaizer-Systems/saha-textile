@@ -4,7 +4,15 @@ import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } fro
 import { EnteredINR, FormKey, Id, IsoDateTime, PriceINR } from './common';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
-import { IsoDate, PurchaseTaxType, Supplier, SupplierKind, SupplierWrite, supplierPlaceIssues } from './purchasing';
+import {
+	IsoDate,
+	PurchaseTaxType,
+	Supplier,
+	SupplierKind,
+	supplierPlaceIssues,
+	SupplierWrite,
+	TdsOnPayment,
+} from './purchasing';
 
 /**
  * Businesses: customers and suppliers as companies in one record (owner, 2026-11-20; brief bz01–bz06,
@@ -76,6 +84,10 @@ export const SetOffSetting = z.discriminatedUnion('mode', [
 	}),
 ]);
 export type SetOffSetting = z.infer<typeof SetOffSetting>;
+
+/** The papers of ours to pay that a set-off can settle. */
+export const SetOffBillKind = z.enum(['purchaseEntry', 'expenseBill', 'selfInvoice']);
+export type SetOffBillKind = z.infer<typeof SetOffBillKind>;
 
 /** What a business that sells to us carries for the purchases module (the supplier form's own fields). */
 export const BusinessSupplierSide = z.object({
@@ -276,6 +288,25 @@ export const LedgerEntry = z.object({
 	reversalOf: Id.nullable().default(null),
 	/** A one-off set-off's own signed agreement (a standing one lives on the business). */
 	agreement: z.object({ reference: z.string(), signedOn: IsoDate, mediaId: Id }).nullable().default(null),
+	/**
+	 * A set-off entered in the books: its own record, kept as issued on purpose (its undo is the row that reverses this
+	 * one). The bills it settled with each one's part (TDS included), the orders with the payment each keeps, the TDS
+	 * deducted, and its entry in the books. Absent on a set-off recorded before set-offs were entered there: that one
+	 * settled no bill or order, and has a row on the supplier account too.
+	 */
+	setOff: z
+		.object({
+			voucherId: Id,
+			on: IsoDate,
+			tdsINR: z.number().nonnegative().default(0),
+			bills: z.array(
+				z.object({ kind: SetOffBillKind, id: Id, number: z.string(), amountINR: z.number().positive() }),
+			),
+			orders: z.array(
+				z.object({ orderId: Id, orderNumber: z.string(), paymentId: Id, amountINR: z.number().positive() }),
+			),
+		})
+		.optional(),
 	at: IsoDateTime,
 	by: z.string(),
 });
@@ -350,7 +381,13 @@ export const BusinessOpenOrder = z.object({
 });
 export type BusinessOpenOrder = z.infer<typeof BusinessOpenOrder>;
 
-/** A set-off entry (so02, so03): at most the smaller balance; shown in both accounts as one journal. */
+/** The most papers one set-off names on a side: they are all written in one transaction. */
+export const SET_OFF_PAPERS_MAX = 50;
+
+/**
+ * A set-off entry (so02, so03): what the business owes us on its tax invoices against what we owe it on its bills, at
+ * most the smaller of the two. One journal in the books, one more payment on every bill and order it settles.
+ */
 export const SetOffWrite = z.object({
 	/** Made by the form when it opens and sent with every press, so one set-off is recorded once. */
 	requestKey: FormKey,
@@ -368,11 +405,70 @@ export const SetOffWrite = z.object({
 	note: z.string().trim().min(3).max(500),
 	/** The day of the entry (so02); today when left out. */
 	on: IsoDate.nullable().default(null),
+	/** The bills it settles, each with its part; they add up to the amount and the TDS. Left empty: the oldest first. */
+	bills: z
+		.array(z.object({ kind: SetOffBillKind, id: Id, amountINR: EnteredINR.positive() }))
+		.max(SET_OFF_PAPERS_MAX)
+		.default([]),
+	/** The orders whose tax invoices it settles, adding up to the amount. Left empty: the oldest first. */
+	orders: z
+		.array(z.object({ orderId: Id, amountINR: EnteredINR.positive() }))
+		.max(SET_OFF_PAPERS_MAX)
+		.default([]),
+	/** TDS deducted from what we owe with this set-off, as with any payment: it settles the bills beside the amount. */
+	tds: TdsOnPayment.nullable().default(null),
 });
 export type SetOffWrite = z.infer<typeof SetOffWrite>;
 
-export const SetOffReverseWrite = z.object({ reason: z.string().trim().min(3).max(500) });
+export const SetOffReverseWrite = z.object({
+	reason: z.string().trim().min(3).max(500),
+	/** The day the undo is dated in the books; today when left out. */
+	on: IsoDate.nullable().default(null),
+});
 export type SetOffReverseWrite = z.infer<typeof SetOffReverseWrite>;
+
+/** Why a bill or an order of the business is not offered for a set-off. */
+export const SetOffLeftOut = z.enum(['currency', 'after_day']);
+export type SetOffLeftOut = z.infer<typeof SetOffLeftOut>;
+
+/** What a set-off on one day could settle, both sides, oldest first (the pop-up's own reading). */
+export const SetOffChoices = z.object({
+	on: IsoDate,
+	bills: z.array(
+		z.object({
+			kind: SetOffBillKind,
+			id: Id,
+			number: z.string(),
+			/** The supplier's own number of it. */
+			billNumber: z.string(),
+			date: IsoDate,
+			dueOn: IsoDate,
+			leftINR: z.number().positive(),
+			/** The part of `leftINR` before GST: what TDS is worked on. */
+			leftBeforeGstINR: z.number().nonnegative(),
+		}),
+	),
+	orders: z.array(
+		z.object({
+			orderId: Id,
+			orderNumber: z.string(),
+			invoiceNumbers: z.array(z.string()),
+			/** Its oldest unpaid tax invoice's day, and the day that falls due. */
+			date: IsoDate,
+			dueOn: IsoDate.nullable(),
+			leftINR: z.number().positive(),
+		}),
+	),
+	/** Papers still unpaid that can't be set off, and why. */
+	leftOut: z.array(z.object({ number: z.string(), why: SetOffLeftOut })),
+	/** What the business's tax invoices still owe us, what we owe it on bills, and the advance it holds of ours. */
+	owesUsINR: z.number().nonnegative(),
+	weOweINR: z.number().nonnegative(),
+	advanceINR: z.number().nonnegative(),
+	/** The most a set-off can come to: the smaller side. */
+	mostINR: z.number().nonnegative(),
+});
+export type SetOffChoices = z.infer<typeof SetOffChoices>;
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Lists                                                                                           */

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { BOOKS_INR_MAX, EnteredINR, FormKey, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { DocumentUndo, DocumentUndone, VoucherAttachment } from './ledger';
-import { IsoDate } from './purchasing';
+import { BusinessSetOffShare, IsoDate } from './purchasing';
 import { RcmChoice, RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
 
 /**
@@ -187,6 +187,8 @@ export const ExpenseBill = ExpenseBillWrite.extend({
 	creditNotesUndone: z.array(ExpenseBillCreditNote.extend({ undone: DocumentUndone })).optional(),
 	/** Revision 10, H3: what was set against the supplier's advance (counted in `paidINR`). */
 	setOffs: z.array(z.object({ date: IsoDate, amountINR: z.number().positive(), journalVoucherId: Id })).optional(),
+	/** Set-offs against what the same business owes us (counted in `paidINR`); an advance's are in `setOffs`. */
+	businessSetOffs: z.array(BusinessSetOffShare).optional(),
 	cancelledAt: IsoDateTime.nullable().default(null),
 	cancelReason: z.string().nullable().default(null),
 	createdAt: IsoDateTime,

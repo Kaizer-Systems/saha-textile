@@ -64,6 +64,7 @@ const ownPosting = (
  * - expenseBill: cancel (expense-bills/expense-bills.ts cancel)
  * - advanceSetOff: Undo this set-off, on the bill; prepaidUse: Undo this use, on the supplier's page
  *   (expense-bills/supplier-prepayments.ts undoSetOff, undoUse)
+ * - businessSetOff: Undo this set-off, on the business's page (business-set-off/business-set-off.service.ts undo)
  * - expenseBillCreditNote: Undo this credit note (expense-bills/expense-bills.ts undoCreditNote); refused once its
  *   month's GST return is filed
  * - feeInvoice: Undo the match (expense-bills/fee-invoices.ts unmatch); refused while the bill it made stands, and
@@ -133,6 +134,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	expenseBillCreditNote: document('purchases'),
 	advanceSetOff: document('purchases'),
 	prepaidUse: document('purchases'),
+	businessSetOff: document('journal'),
 	feeInvoice: document('purchases'),
 	selfInvoice: document('purchases'),
 	paymentVoucher: document('purchases'),

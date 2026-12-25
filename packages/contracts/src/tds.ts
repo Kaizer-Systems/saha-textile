@@ -104,7 +104,8 @@ export const TdsDeduction = z.object({
 	amountINR: PriceINR,
 	noPan: z.boolean(),
 	source: z.object({
-		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment']),
+		/** `businessSetOff`: kept under the set-off's id (what we owe settled against what the business owes us). */
+		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment', 'businessSetOff']),
 		id: Id,
 		number: z.string(),
 	}),

@@ -291,6 +291,8 @@ const SOURCES: readonly Source[] = [
 		match: (from, to) => ({
 			...between('date', from, to),
 			replaced: { $ne: true },
+			// A set-off's entry and its undo are on the list as the set-off (the source below), named for the business.
+			'source.type': { $ne: 'businessSetOff' },
 			$or: [{ kind: 'journal' }, { reversalOfId: { $ne: null } }, { narration: ITC }],
 		}),
 		chips: { all: {}, reversals: { reversalOfId: { $ne: null } }, itc_reversed: { narration: ITC } },
@@ -304,7 +306,7 @@ const SOURCES: readonly Source[] = [
 		day: 'journals',
 		model: LedgerEntryModel as unknown as ReadModel,
 		collection: COLLECTION_NAMES.LedgerEntry,
-		// A set-off is two entries (what we owe and what is owed to us): the receivable side stands for it.
+		// The customer account's row stands for a set-off: it holds the set-off's number, business and amount.
 		match: (from, to) => ({
 			kind: { $in: ['setOff', 'reversal'] },
 			side: 'receivable',

@@ -272,6 +272,9 @@ vi.mock('../src/migrations/open-orders-own-figures', () => ({
 vi.mock('../src/migrations/invoice-emails-approved', () => ({
 	approveInvoiceEmails: step('approveInvoiceEmails'),
 }));
+vi.mock('../src/migrations/set-offs-outside-the-books', () => ({
+	listSetOffsOutsideBooks: step('listSetOffsOutsideBooks'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -377,6 +380,7 @@ describe('the release data migrations list', () => {
 			'takeDemoTagsOffProducts',
 			'bringOpenedOrdersToTheirOwnFigures',
 			'approveInvoiceEmails',
+			'listSetOffsOutsideBooks',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

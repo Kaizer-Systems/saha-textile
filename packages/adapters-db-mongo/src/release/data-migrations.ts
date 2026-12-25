@@ -94,6 +94,7 @@ import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
 import { fillSearchWordNameKeys } from '../migrations/search-word-name-keys';
+import { listSetOffsOutsideBooks } from '../migrations/set-offs-outside-the-books';
 import { takeDemoTagsOffProducts } from '../migrations/demo-tags-off-products';
 import { bringOpenedOrdersToTheirOwnFigures } from '../migrations/open-orders-own-figures';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
@@ -817,5 +818,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Invoice emails (owner, 25 Dec 2026: both on from the start). MSG91 has approved the template of the payment reminder and the new version of the tax invoice’s, so both emails start switched on in Settings › Communications. The payment reminder’s row in Settings › Notifications still said waiting for approval and is marked approved here; the tax invoice’s said approved already. No switch is written: only one a person changed is stored, and it stays as that person left it; one switched off is named. Nothing is sent by this step. After it, the tax invoice still goes only when staff press Send tax invoice; an unpaid invoice on credit that staff sent before gets the one reminder its days are in, never the ones it missed, and an invoice nobody has sent gets none. Safe to run twice: a row that is no longer waiting is left alone',
 		half: 'expand',
 		up: () => approveInvoiceEmails(),
+	},
+	{
+		id: '0132-set-offs-outside-the-books',
+		description:
+			'Set-off between a business’s two accounts (25 Dec 2026): a set-off is entered in the books now (Sundry creditors against Sundry debtors) and settles the bills and invoices it names. One recorded before changed only the business’s two accounts, so its bills and orders still ask for the money and the books hold both sides whole. This step lists each one that stands, with its number, day, amount and business, in the release’s words and in Governance › Audit; a person undoes it on the business’s page and records it again. It posts nothing and changes no account, bill, order or month. Run twice, it lists them again',
+		half: 'expand',
+		up: () => listSetOffsOutsideBooks(),
 	},
 ];

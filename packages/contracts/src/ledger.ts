@@ -118,6 +118,8 @@ export const VOUCHER_SOURCE_TYPES = [
 	'creditNoteInputTax',
 	'creditNoteInputTaxCancel',
 	'debitNoteInputTax',
+	/** What a business owes us set off against what we owe it. */
+	'businessSetOff',
 	// Stock
 	'stockAdjustment',
 	'stockTransfer',

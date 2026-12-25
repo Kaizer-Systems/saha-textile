@@ -582,7 +582,7 @@ describe('payment policies: the remaining cases', () => {
 				receivableINR: 500,
 				payableINR: 300,
 				amountINR: 100,
-				today: '2026-11-20',
+				on: '2026-11-20',
 				...over,
 			});
 		expect(setOff({ payableINR: 0 })).toBe('nothingToSetOff');

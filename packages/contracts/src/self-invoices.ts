@@ -3,7 +3,14 @@ import { z } from 'zod';
 import { TemplateCode } from './accounts-templates';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { RoleKey, VoucherAttachment } from './ledger';
-import { CashOverLimit, CashOverLimitPick, IsoDate, PaymentMode, TdsOnPayment } from './purchasing';
+import {
+	BusinessSetOffShare,
+	CashOverLimit,
+	CashOverLimitPick,
+	IsoDate,
+	PaymentMode,
+	TdsOnPayment,
+} from './purchasing';
 
 /**
  * Reverse charge (accounts brief D, Rules 47A and 52): something we bought on which we pay the GST ourselves: from a
@@ -90,6 +97,8 @@ export const SelfInvoice = z.object({
 	paidINR: PriceINR,
 	/** The payment vouchers issued with its payments (A7's Paid column). */
 	paymentVouchers: z.array(z.object({ id: Id, number: z.string() })).default([]),
+	/** Set-offs against what the same business owes us (counted in `paidINR`). */
+	businessSetOffs: z.array(BusinessSetOffShare).optional(),
 	/** Issued after Rule 47A's last day (`dueBy`). */
 	late: z.boolean(),
 	/**

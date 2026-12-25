@@ -1,4 +1,5 @@
 import type {
+	BusinessSetOffShare,
 	ExpenseBill,
 	PaymentVoucher,
 	PurchaseEntry,
@@ -8,6 +9,7 @@ import type {
 	SupplierStatementRow,
 } from '@saha-textile/contracts';
 
+import { voucherSettledINR } from '../ledger/expense-bills';
 import { fromPaise, toPaise } from './money';
 
 /**
@@ -61,7 +63,9 @@ export function paymentsTotal(payments: readonly SupplierPayment[]): number {
  * The statement: every bill, debit note, settlement and payment in date order with a running
  * balance. Same-day rows go bills first, then debit notes, then money, so a bill paid the day
  * it arrived never shows a negative balance in between. Self-invoices made for their reverse-charge supplies, and
- * the payment vouchers that paid them, sit on the same statement (accounts brief D).
+ * the payment vouchers that paid them, sit on the same statement (accounts brief D). A payment's row is what it settled,
+ * the TDS kept back included, so the last balance is what is owed. A set-off against what the same business owes us is
+ * one row on each paper it settled, on its day; its undo is another, on the day it was undone.
  */
 export function supplierStatement(input: {
 	entries: readonly PurchaseEntry[];
@@ -76,6 +80,31 @@ export function supplierStatement(input: {
 	const rows: Row[] = [];
 	const push = (row: Omit<Row, 'billINR' | 'paidOrCreditedINR'>) =>
 		rows.push({ ...row, billINR: fromPaise(row.billPaise), paidOrCreditedINR: fromPaise(row.creditPaise) });
+	const pushSetOffs = (shares: readonly BusinessSetOffShare[] | undefined, paper: string) => {
+		for (const share of shares ?? []) {
+			const row = { documentId: share.setOffId, documentNumber: share.number };
+			push({
+				...row,
+				date: share.date,
+				kind: 'business_set_off',
+				details: paper,
+				order: 3,
+				billPaise: 0,
+				creditPaise: toPaise(share.amountINR),
+			});
+			if (share.undone)
+				push({
+					...row,
+					documentNumber: share.undone.number ?? share.number,
+					date: share.undone.on,
+					kind: 'business_set_off_undone',
+					details: share.undone.reason,
+					order: 4,
+					billPaise: toPaise(share.amountINR),
+					creditPaise: 0,
+				});
+		}
+	};
 
 	for (const entry of input.entries) {
 		if (entry.status !== 'posted' && entry.status !== 'void') continue;
@@ -89,6 +118,7 @@ export function supplierStatement(input: {
 			billPaise: toPaise(entry.totals.totalINR),
 			creditPaise: 0,
 		});
+		pushSetOffs(entry.businessSetOffs, entry.number ?? entry.billNumber);
 		if (entry.status === 'void' && entry.voidedAt) {
 			push({
 				date: entry.voidedAt.slice(0, 10),
@@ -165,7 +195,7 @@ export function supplierStatement(input: {
 			details: payment.mode,
 			order: 3,
 			billPaise: 0,
-			creditPaise: toPaise(payment.amountINR),
+			creditPaise: toPaise(payment.amountINR) + toPaise(payment.tdsINR),
 		});
 		if (payment.reversedAt) {
 			push({
@@ -175,7 +205,7 @@ export function supplierStatement(input: {
 				documentNumber: payment.reference ?? '',
 				details: payment.reverseReason ?? '',
 				order: 4,
-				billPaise: toPaise(payment.amountINR),
+				billPaise: toPaise(payment.amountINR) + toPaise(payment.tdsINR),
 				creditPaise: 0,
 			});
 		}
@@ -192,6 +222,7 @@ export function supplierStatement(input: {
 			billPaise: toPaise(invoice.taxableINR),
 			creditPaise: 0,
 		});
+		pushSetOffs(invoice.businessSetOffs, invoice.number);
 		if (invoice.cancelledAt)
 			push({
 				...row,
@@ -212,7 +243,7 @@ export function supplierStatement(input: {
 			details: voucher.against.number,
 			order: 3,
 			billPaise: 0,
-			creditPaise: toPaise(voucher.amountINR),
+			creditPaise: toPaise(voucherSettledINR(voucher)),
 		});
 		if (voucher.cancelledAt)
 			push({
@@ -221,7 +252,7 @@ export function supplierStatement(input: {
 				kind: 'self_invoice_payment_cancelled',
 				details: voucher.cancelReason ?? '',
 				order: 4,
-				billPaise: toPaise(voucher.amountINR),
+				billPaise: toPaise(voucherSettledINR(voucher)),
 				creditPaise: 0,
 			});
 	}
@@ -238,6 +269,26 @@ export function supplierStatement(input: {
 			billPaise: toPaise(bill.totalINR),
 			creditPaise: 0,
 		});
+		pushSetOffs(bill.businessSetOffs, bill.number);
+		for (const note of bill.creditNotes ?? [])
+			push({
+				...row,
+				date: note.date,
+				kind: 'credit_note',
+				details: `Their credit note ${note.number}`,
+				order: 2,
+				billPaise: 0,
+				creditPaise: toPaise(note.totalINR),
+			});
+		for (const use of bill.setOffs ?? [])
+			push({
+				...row,
+				date: use.date,
+				kind: 'advance_set_off',
+				order: 3,
+				billPaise: 0,
+				creditPaise: toPaise(use.amountINR),
+			});
 		if (bill.cancelledAt)
 			push({
 				...row,
@@ -258,7 +309,7 @@ export function supplierStatement(input: {
 			details: voucher.against.number,
 			order: 3,
 			billPaise: 0,
-			creditPaise: toPaise(voucher.amountINR),
+			creditPaise: toPaise(voucherSettledINR(voucher)),
 		});
 		if (voucher.cancelledAt)
 			push({
@@ -267,7 +318,7 @@ export function supplierStatement(input: {
 				kind: 'expense_bill_payment_cancelled',
 				details: voucher.cancelReason ?? '',
 				order: 4,
-				billPaise: toPaise(voucher.amountINR),
+				billPaise: toPaise(voucherSettledINR(voucher)),
 				creditPaise: 0,
 			});
 	}

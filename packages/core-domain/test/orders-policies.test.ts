@@ -334,7 +334,7 @@ describe('credit, set-off and receipts (K5, K9)', () => {
 	});
 
 	it('sets off at most the smaller balance, only under an agreement', () => {
-		const base = { receivableINR: 50_000, payableINR: 20_000, amountINR: 20_000, today: '2026-11-20' };
+		const base = { receivableINR: 50_000, payableINR: 20_000, amountINR: 20_000, on: '2026-11-20' };
 		expect(checkSetOff({ ...base, setting: { mode: 'never' }, basis: 'standingAgreement' })).toBe('notAllowed');
 		const agreement = { mode: 'agreement' as const, signedOn: '2026-04-01', validUntil: '2027-03-31' };
 		expect(checkSetOff({ ...base, setting: agreement, basis: 'standingAgreement' })).toBeNull();
@@ -345,6 +345,10 @@ describe('credit, set-off and receipts (K5, K9)', () => {
 			checkSetOff({ ...base, setting: { ...agreement, validUntil: '2026-10-31' }, basis: 'standingAgreement' }),
 		).toBe('agreementExpired');
 		expect(checkSetOff({ ...base, setting: { mode: 'never' }, basis: 'oneOff' })).toBeNull();
+		// A one-off signed after the set-off's own day covers nothing on that day.
+		const oneOff = { ...base, setting: { mode: 'never' as const }, basis: 'oneOff' as const };
+		expect(checkSetOff({ ...oneOff, oneOffSignedOn: '2026-11-20' })).toBeNull();
+		expect(checkSetOff({ ...oneOff, oneOffSignedOn: '2026-11-21' })).toBe('agreementNotYetSigned');
 	});
 
 	it('settles the oldest open orders first (bz06)', () => {

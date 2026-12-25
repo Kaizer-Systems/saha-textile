@@ -273,6 +273,8 @@ export const FEATURE_NEEDS: Readonly<Partial<Record<FeatureKey, readonly Feature
 	lwf: ['payroll'],
 	// Wallet brief W24: PayPal set-off needs PayPal, and business accounts to owe on invoices.
 	paypal_set_off: ['paypal', 'business_accounts'],
+	// What a business owes us needs its account with us.
+	business_set_off: ['business_accounts'],
 };
 
 export type SwitchRefusal =

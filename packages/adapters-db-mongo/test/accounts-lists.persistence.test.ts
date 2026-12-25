@@ -60,7 +60,14 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 			...over,
 		});
 	const entry = (id: string, over: Record<string, unknown>) =>
-		raw(LedgerEntryModel, { _id: id, side: 'receivable', businessId: 'biz_1', by: 'adm_1', ...over });
+		raw(LedgerEntryModel, {
+			_id: id,
+			side: 'receivable',
+			businessId: 'biz_1',
+			by: 'adm_1',
+			documentType: over['kind'] === 'receipt' ? 'receipt' : 'journal',
+			...over,
+		});
 	const adjustment = (id: string, over: Record<string, unknown>) =>
 		raw(StockAdjustmentModel, {
 			_id: id,
@@ -182,6 +189,20 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 				businessId: 'biz_gone',
 				amountINR: 3000,
 				at: '2026-11-19T06:00:00.000Z',
+			}),
+			// The books' own entries of the set-off and its reversal above: on the list as the set-off, not twice.
+			voucher('jv_so', {
+				kind: 'document',
+				number: 'JV/26-27/000012',
+				date: '2026-11-20',
+				source: { type: 'businessSetOff', id: 'jv_setoff_1', number: null },
+			}),
+			voucher('jv_so_undo', {
+				kind: 'document',
+				number: 'JV/26-27/000011',
+				date: '2026-11-19',
+				reversalOfId: 'jv_so_0',
+				source: { type: 'businessSetOff', id: 'jv_setoff_0', number: null },
 			}),
 			voucher('jv_r', {
 				kind: 'receipt',

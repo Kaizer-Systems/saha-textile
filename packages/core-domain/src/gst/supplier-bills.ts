@@ -7,6 +7,7 @@ import type {
 	SupplierPayment,
 } from '@saha-textile/contracts';
 
+import { standingSetOffs } from '../orders/business-set-off';
 import { istDay } from '../purchasing/fiscal-year';
 import type { Rule37Bill } from './credit-moves';
 import { noteNumberKey, type BooksBill } from './gstr2b-rules';
@@ -94,6 +95,13 @@ export function branchInvoiceBill(
 }
 
 /**
+ * A bill set off against what the same supplier owes us is paid on the set-off's day: rule 37 asks for the value and
+ * the tax to be paid to the supplier, and a set-off pays them by letting go of what they owe.
+ */
+const setOffPayments = (rows: PurchaseEntry['businessSetOffs']): Rule37Bill['payments'] =>
+	standingSetOffs(rows).map(({ on, amountINR }) => ({ paidOn: on, paise: paise(amountINR) }));
+
+/**
  * Rule 37's view of a purchase entry: paid by what reached the supplier and the TDS deducted from it (audit V-03, CA
  * round 4 J1.1 (a): the TDS is paid to the Government on the supplier's behalf), lowered by our debit notes.
  */
@@ -104,13 +112,19 @@ export function purchaseUnpaid(e: PurchaseEntry, payments: readonly SupplierPaym
 		dueOn,
 		totalPaise: paise(e.totals.totalINR),
 		creditedPaise: paise(e.creditedINR),
-		payments: payments
-			.filter((p) => !p.reversedAt)
-			.map((p) => ({ paidOn: p.paidOn, paise: paise(p.amountINR + p.tdsINR) })),
+		payments: [
+			...payments
+				.filter((p) => !p.reversedAt)
+				.map((p) => ({ paidOn: p.paidOn, paise: paise(p.amountINR + p.tdsINR) })),
+			...setOffPayments(e.businessSetOffs),
+		],
 	};
 }
 
-/** Rule 37's view of an expense bill: paid by its payment vouchers and the advance set against it, less credit notes. */
+/**
+ * Rule 37's view of an expense bill: paid by its payment vouchers, the advance and the set-offs against it, less credit
+ * notes.
+ */
 export function expenseUnpaid(b: ExpenseBill, vouchers: readonly PaymentVoucher[], dueOn: string): Rule37Bill {
 	return {
 		entryId: b.id,
@@ -123,6 +137,7 @@ export function expenseUnpaid(b: ExpenseBill, vouchers: readonly PaymentVoucher[
 				.filter((v) => v.status === 'paid')
 				.map((v) => ({ paidOn: v.date, paise: paise(v.amountINR + v.tdsINR) })),
 			...(b.setOffs ?? []).map((s) => ({ paidOn: s.date, paise: paise(s.amountINR) })),
+			...setOffPayments(b.businessSetOffs),
 		],
 	};
 }

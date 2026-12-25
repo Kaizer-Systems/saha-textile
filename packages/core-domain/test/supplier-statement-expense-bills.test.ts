@@ -21,6 +21,7 @@ const voucher = (patch: Record<string, unknown> = {}) =>
 		number: 'PV/26-27/000009',
 		date: '2026-11-10',
 		amountINR: 20_000,
+		tdsINR: 0,
 		against: { kind: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000001' },
 		cancelledAt: null,
 		cancelReason: null,

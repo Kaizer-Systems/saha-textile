@@ -172,6 +172,8 @@ const LedgerEntrySchema = new Schema<OrdersBuildDoc>(
 		note: { type: String },
 		/** A one-off set-off's signed agreement; declared so a photo's "used by" count asks only for its own id. */
 		agreement: { type: Schema.Types.Mixed },
+		/** A set-off entered in the books: its own record. Declared so the one recorded before that can be asked for. */
+		setOff: { type: Schema.Types.Mixed },
 		/** The row this one turns round; declared so "was this row reversed" asks about that row alone. */
 		reversalOf: { type: String },
 	},

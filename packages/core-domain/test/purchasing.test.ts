@@ -570,6 +570,7 @@ describe('supplier account (s03)', () => {
 			id: `pay_${amount}_${paidOn}`,
 			purchaseEntryId: 'e1',
 			amountINR: amount,
+			tdsINR: 0,
 			paidOn,
 			mode: 'bank_transfer',
 			reference: 'UTR1',
@@ -627,6 +628,13 @@ describe('supplier account (s03)', () => {
 		expect(
 			paymentsTotal([payment(1000, '2026-11-02'), payment(500, '2026-11-03', '2026-11-04T10:00:00.000Z')]),
 		).toBe(1000);
+	});
+
+	it('counts the TDS kept back as settled, so the last balance is what is owed', () => {
+		const paid = { ...payment(9_800, '2026-11-01'), tdsINR: 200 };
+		const undone = { ...payment(490, '2026-11-02', '2026-11-03T10:00:00.000Z'), tdsINR: 10 };
+		const rows = supplierStatement({ entries: [entry('e1', 10_000)], payments: [paid, undone], returns: [] });
+		expect(rows.map((row) => row.balanceINR)).toEqual([10_000, 0, -500, 0]);
 	});
 
 	it('runs a statement in date order with bills before money on the same day', () => {

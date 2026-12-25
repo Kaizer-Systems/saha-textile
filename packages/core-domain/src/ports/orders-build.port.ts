@@ -374,6 +374,11 @@ export interface LedgerRepository {
 	forDocument(documentId: string, context?: TransactionContext): Promise<LedgerEntry[]>;
 	/** The row of a business's account that turned this one round, if one did; joins the caller's transaction. */
 	findReversalOf(businessId: string, id: string, context?: TransactionContext): Promise<LedgerEntry | null>;
+	/**
+	 * The set-offs on these businesses' customer accounts and every reversing row there, oldest first; joins the
+	 * caller's transaction (core `standingSetOffRows` says which still stand).
+	 */
+	setOffsOf(businessIds: readonly string[]): Promise<LedgerEntry[]>;
 }
 
 export interface PriceZoneRepository {

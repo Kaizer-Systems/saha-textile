@@ -409,6 +409,11 @@ export const FeatureKey = z.enum([
 	'tax_invoices',
 	// Wallet brief W24: a PayPal refund may be set off against unpaid invoices (off until the CA answers A2.9).
 	'paypal_set_off',
+	/**
+	 * What a business owes us set off against what we owe it, under a written agreement with it. Off until a company that
+	 * uses it turns it on; turned off again, set-offs already recorded stay, and can be read and undone.
+	 */
+	'business_set_off',
 ]);
 export type FeatureKey = z.infer<typeof FeatureKey>;
 export const FEATURE_KEYS = FeatureKey.options;

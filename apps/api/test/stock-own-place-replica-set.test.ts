@@ -7,6 +7,7 @@ import {
 	TransferReceiveWrite,
 	TransferRequestWrite,
 } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -53,7 +54,8 @@ describe.skipIf(!canRun())('a place gives out only the pieces it has', () => {
 	let warehouse = '';
 	let store = '';
 	let asker = principal('adm_asks', ['stock.adjust']);
-	const today = () => new Date().toISOString().slice(0, 10);
+	/** Today in India, where the books are kept: before 05:30 it is still yesterday in UTC. */
+	const today = () => istDay(new Date());
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);

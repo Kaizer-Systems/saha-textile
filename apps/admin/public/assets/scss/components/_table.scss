@@ -161,6 +161,11 @@ table .name-lines,
 	-webkit-line-clamp: 2;
 }
 
+// A pill on a card stays whole, as in its column.
+#table_cards :is([class*='status-'], .badge, .btn) {
+	white-space: nowrap;
+}
+
 // A word stays whole in every table: the page's own rule may break one that is a hair wider than its column.
 .table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
 	overflow-wrap: normal;
@@ -206,6 +211,14 @@ table .name-lines,
 			> :nth-child(#{$place})
 			:is([class*='status-'], .badge, .btn) {
 			white-space: nowrap;
+		}
+
+		// Broken evenly, "9:57 pm" goes under its day whole, and "ref RCPT-77" under its method.
+		&:has(> thead > tr > th:nth-child(#{$place}):is(.holds-moment, .holds-pill))
+			> tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place}) {
+			text-wrap: balance;
 		}
 
 		@each $kind, $most in $column-most {

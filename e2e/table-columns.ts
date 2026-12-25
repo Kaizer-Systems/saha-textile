@@ -54,6 +54,7 @@ export function longData(language: keyof typeof LONG): (route: Route) => Promise
  *
  * - nothing runs past its own cell, neither words nor a button, a pill or a box;
  * - no word, and no figure, date, document number, pill or button breaks onto a second line;
+ * - a time keeps its am or pm, and a reference stays whole at its hyphens;
  * - a heading breaks between its words only;
  * - a name takes two lines at most;
  * - a thumbnail stands beside its name, with no words over or under it;
@@ -110,6 +111,61 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 			return [...range.getClientRects()].filter((rect) => !hidden(text.parentElement, rect));
 		};
 
+		type Look = { say: (what: string) => void; holds?: string; heading?: boolean; inStep?: boolean };
+		/** One cell of a table, or one value on a card: `inStep` when its column's heading speaks for it. */
+		const look = (cell: Element, { say, holds = '', heading = false, inStep = false }: Look): void => {
+			const box = cell.getBoundingClientRect();
+			const texts = textsOf(cell);
+
+			for (const piece of cell.querySelectorAll('button, .btn, input, select, .badge, img, [class*="status-"]')) {
+				const edge = piece.getBoundingClientRect();
+				if (
+					seen(piece) &&
+					!cut(piece.parentElement, cell) &&
+					(edge.right > box.right + 1 || edge.left < box.left - 1)
+				)
+					say(`runs past its cell (${piece.tagName.toLowerCase()})`);
+			}
+			for (const text of texts) {
+				const rects = rectsOf(text);
+				if (
+					!cut(text.parentElement, cell) &&
+					rects.some((rect) => rect.right > box.right + 1 || rect.left < box.left - 1)
+				)
+					say(`runs past its cell ("${text.data.trim().slice(0, 30)}")`);
+				// "RCPT-77" and "9:57 pm" stay whole, hyphen and space included.
+				for (const piece of text.data.matchAll(/\d{1,2}:\d{2}\s[ap]m\b|[A-Z]+[\w/]*-[\w/-]*\d[\w/-]*/gi))
+					if (lines(rectsOf(text, piece.index, piece.index + piece[0].length)) > 1)
+						say(`breaks inside a number or a time ("${piece[0]}")`);
+				// A word may break after a hyphen or a slash of its own, and nowhere else.
+				for (const word of text.data.matchAll(/[^\s\-–—/·()]+/g))
+					if (lines(rectsOf(text, word.index, word.index + word[0].length)) > 1)
+						say(`breaks inside a word ("${word[0]}")`);
+				const whole = ONE_LINE.test(holds) || text.parentElement?.closest(PILL);
+				if (!heading && inStep && whole && lines(rects) > 1)
+					say(`takes ${lines(rects)} lines ("${text.data.trim().slice(0, 40)}")`);
+			}
+
+			const [first] = texts;
+			if (!heading && inStep && /\bholds-(name|person)\b/.test(holds) && first && lines(rectsOf(first)) > 2)
+				say(`is a name on ${lines(rectsOf(first))} lines`);
+
+			for (const picture of heading ? [] : cell.querySelectorAll('img')) {
+				const at = picture.getBoundingClientRect();
+				if (!seen(picture) || at.width < 24) continue;
+				const stacked = texts
+					.flatMap((text) => rectsOf(text))
+					.some(
+						(rect) =>
+							rect.width > 0.5 &&
+							rect.left < at.right - 1 &&
+							rect.right > at.left + 1 &&
+							(rect.bottom <= at.top + 2 || rect.top >= at.bottom - 2),
+					);
+				if (stacked) say('has its thumbnail between its words instead of beside them');
+			}
+		};
+
 		for (const table of document.querySelectorAll('table')) {
 			if (!seen(table)) continue;
 			const headings = [...table.querySelectorAll(':scope > thead > tr:last-child > *')];
@@ -123,62 +179,12 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 				const cells = [...row.children].filter(seen);
 				const inStep = !cells.some((cell) => (cell as HTMLTableCellElement).colSpan > 1);
 				for (const cell of cells) {
-					const box = cell.getBoundingClientRect();
-					const heading = cell.closest('thead') !== null;
-					const holds = headings[(cell as HTMLTableCellElement).cellIndex]?.className ?? '';
-					const texts = textsOf(cell);
-
-					for (const piece of cell.querySelectorAll(
-						'button, .btn, input, select, .badge, img, [class*="status-"]',
-					)) {
-						const edge = piece.getBoundingClientRect();
-						if (
-							seen(piece) &&
-							!cut(piece.parentElement, cell) &&
-							(edge.right > box.right + 1 || edge.left < box.left - 1)
-						)
-							say(cell, `runs past its cell (${piece.tagName.toLowerCase()})`);
-					}
-					for (const text of texts) {
-						const rects = rectsOf(text);
-						if (
-							!cut(text.parentElement, cell) &&
-							rects.some((rect) => rect.right > box.right + 1 || rect.left < box.left - 1)
-						)
-							say(cell, `runs past its cell ("${text.data.trim().slice(0, 30)}")`);
-						// A word may break after a hyphen or a slash of its own, and nowhere else.
-						for (const word of text.data.matchAll(/[^\s\-–—/·()]+/g))
-							if (lines(rectsOf(text, word.index, word.index + word[0].length)) > 1)
-								say(cell, `breaks inside a word ("${word[0]}")`);
-						const whole = ONE_LINE.test(holds) || text.parentElement?.closest(PILL);
-						if (!heading && inStep && whole && lines(rects) > 1)
-							say(cell, `takes ${lines(rects)} lines ("${text.data.trim().slice(0, 40)}")`);
-					}
-
-					const [first] = texts;
-					if (
-						!heading &&
-						inStep &&
-						/\bholds-(name|person)\b/.test(holds) &&
-						first &&
-						lines(rectsOf(first)) > 2
-					)
-						say(cell, `is a name on ${lines(rectsOf(first))} lines`);
-
-					for (const picture of heading ? [] : cell.querySelectorAll('img')) {
-						const at = picture.getBoundingClientRect();
-						if (!seen(picture) || at.width < 24) continue;
-						const stacked = texts
-							.flatMap((text) => rectsOf(text))
-							.some(
-								(rect) =>
-									rect.width > 0.5 &&
-									rect.left < at.right - 1 &&
-									rect.right > at.left + 1 &&
-									(rect.bottom <= at.top + 2 || rect.top >= at.bottom - 2),
-							);
-						if (stacked) say(cell, 'has its thumbnail between its words instead of beside them');
-					}
+					look(cell, {
+						say: (what) => say(cell, what),
+						holds: headings[(cell as HTMLTableCellElement).cellIndex]?.className ?? '',
+						heading: cell.closest('thead') !== null,
+						inStep,
+					});
 				}
 			}
 
@@ -187,6 +193,13 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 			if (whole && past > 1 && !table.matches(scrolls))
 				faults.push(`[${name}] the table is ${past} px wider than its place`);
 		}
+		// The shared list's cards on a tablet and a phone: the name on top, and each column's value.
+		for (const card of document.querySelectorAll('#table_cards .name-lines, #table_cards .row > *'))
+			if (seen(card))
+				look(card, {
+					say: (what) => faults.push(`[a card] "${words(card).slice(0, 60)}" ${what}`),
+					inStep: true,
+				});
 		return [...new Set(faults)];
 	}, whole);
 }

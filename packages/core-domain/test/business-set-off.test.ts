@@ -162,6 +162,29 @@ describe('the entry in the books', () => {
 		const all = businessSetOffPosting([{ locationId: 'loc_a', amountINR: 5 }], 5);
 		expect(all.map((row) => row.ledger.role)).toEqual(['creditors_control', 'tds_payable']);
 	});
+
+	it('takes the TDS the customer deducted off debtors into TDS receivable, beside ours', () => {
+		// Set off 10,400: our bill of 10,500 less our TDS of 100, their order of 10,504 less their TDS of 104.
+		expect(businessSetOffPosting([{ locationId: 'loc_a', amountINR: 10_500 }], 100, 104)).toEqual([
+			{ ledger: { role: 'creditors_control' }, locationId: 'loc_a', debitPaise: 1_050_000 },
+			{ ledger: { role: 'tds_receivable' }, locationId: 'loc_a', debitPaise: 10_400 },
+			{ ledger: { role: 'debtors_control' }, locationId: 'loc_a', creditPaise: 1_050_400 },
+			{ ledger: { role: 'tds_payable' }, locationId: 'loc_a', creditPaise: 10_000 },
+		]);
+		const rows = businessSetOffPosting(
+			[
+				{ locationId: 'loc_a', amountINR: 33.33 },
+				{ locationId: 'loc_b', amountINR: 66.68 },
+			],
+			10.01,
+			0.05,
+		);
+		expect(rows.filter((row) => row.ledger.role === 'tds_receivable').map((row) => row.debitPaise)).toEqual([2, 3]);
+		for (const place of ['loc_a', 'loc_b']) {
+			const own = rows.filter((row) => row.locationId === place);
+			expect(total(own, 'debitPaise')).toBe(total(own, 'creditPaise'));
+		}
+	});
 });
 
 describe('a paper’s own rows', () => {

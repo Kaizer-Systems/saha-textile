@@ -299,7 +299,7 @@ export const LedgerEntry = z.object({
 	/**
 	 * A set-off entered in the books: its own record, kept as issued on purpose (its undo is the row that reverses this
 	 * one). The bills it settled with each one's part (TDS included), the orders with the payment each keeps, the TDS
-	 * deducted, and its entry in the books. Absent on a set-off recorded before set-offs were entered there: that one
+	 * deducted by us and by them, and its entry in the books. Absent on a set-off recorded before set-offs were entered there: that one
 	 * settled no bill or order, and has a row on the supplier account too.
 	 */
 	setOff: z
@@ -307,6 +307,8 @@ export const LedgerEntry = z.object({
 			voucherId: Id,
 			on: IsoDate,
 			tdsINR: z.number().nonnegative().default(0),
+			/** TDS the customer deducted from what it owes us: it settled their orders beside the set-off. */
+			tdsDeducted: z.object({ amountINR: z.number().positive(), section: z.string() }).nullable().default(null),
 			bills: z.array(
 				z.object({ kind: SetOffBillKind, id: Id, number: z.string(), amountINR: z.number().positive() }),
 			),
@@ -353,6 +355,12 @@ export const LedgerStatement = z.object({
 });
 export type LedgerStatement = z.infer<typeof LedgerStatement>;
 
+/** TDS a customer deducted from what it owes us, as its certificate will name it: the tax is ours to claim. */
+const TdsDeductedByCustomer = z.object({
+	amountINR: EnteredINR.positive().max(100_000_000),
+	section: z.string().trim().min(2).max(20),
+});
+
 /** A receipt on account (bz06): it settles the oldest open orders first unless split by hand. */
 export const BusinessReceiptWrite = z.object({
 	/** Revision 9 adds a card machine's payment (F4). */
@@ -376,13 +384,7 @@ export const BusinessReceiptWrite = z.object({
 	 * Revision 10, H7: TDS the customer deducted: the orders are settled by the amount and this, the bank got the
 	 * amount, and this is TDS receivable.
 	 */
-	tdsDeducted: z
-		.object({
-			amountINR: EnteredINR.positive().max(100_000_000),
-			section: z.string().trim().min(2).max(20),
-		})
-		.nullable()
-		.optional(),
+	tdsDeducted: TdsDeductedByCustomer.nullable().optional(),
 	/** Empty: oldest first. Otherwise the amount set against each order. */
 	allocations: z
 		.array(z.object({ orderId: Id, amountINR: EnteredINR.positive() }))
@@ -432,13 +434,18 @@ export const SetOffWrite = z.object({
 		.array(z.object({ kind: SetOffBillKind, id: Id, amountINR: EnteredINR.positive() }))
 		.max(SET_OFF_PAPERS_MAX)
 		.default([]),
-	/** The orders whose tax invoices it settles, adding up to the amount. Left empty: the oldest first. */
+	/**
+	 * The orders whose tax invoices it settles, adding up to the amount and the TDS they deducted. Left empty: the
+	 * oldest first.
+	 */
 	orders: z
 		.array(z.object({ orderId: Id, amountINR: EnteredINR.positive() }))
 		.max(SET_OFF_PAPERS_MAX)
 		.default([]),
 	/** TDS deducted from what we owe with this set-off, as with any payment: it settles the bills beside the amount. */
 	tds: TdsOnPayment.nullable().default(null),
+	/** TDS the customer deducted from what it owes us, as with a receipt: it settles their orders beside the amount. */
+	tdsDeducted: TdsDeductedByCustomer.nullable().default(null),
 });
 export type SetOffWrite = z.infer<typeof SetOffWrite>;
 

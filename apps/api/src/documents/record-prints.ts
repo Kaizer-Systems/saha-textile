@@ -202,10 +202,12 @@ const SIDE_ACCOUNT: Readonly<Record<LedgerEntry['side'], string>> = {
 	payable: 'Payable to',
 };
 
+const numbersOf = (papers: readonly { number: string }[] = []): string[] => papers.map(({ number }) => number);
+
 /**
  * A journal voucher (JV series): one set-off or its reversal, both of its entries. A negative entry lowers the
  * account it sits in: a receivable is credited, a payable debited. `setOff`: what it settled, for one entered in the
- * books: the TDS deducted with it has a line of its own, and the narration names its bills and orders.
+ * books: the TDS deducted with it, by us or by them, has a line of its own, and the narration names its papers.
  */
 export function journalData(
 	business: Business,
@@ -227,17 +229,22 @@ export function journalData(
 		};
 	});
 	const reversed = first?.kind === 'reversal';
-	if (setOff && setOff.tdsINR > 0) {
-		const amount = money(setOff.tdsINR);
+	// The TDS we deducted is credited and theirs debited; a reversal turns both round.
+	const taxes = [
+		{ account: 'TDS payable', amountINR: setOff?.tdsINR ?? 0, debit: reversed },
+		{ account: 'TDS receivable', amountINR: setOff?.tdsDeducted?.amountINR ?? 0, debit: !reversed },
+	];
+	for (const { account, amountINR, debit } of taxes) {
+		if (!amountINR) continue;
+		const amount = money(amountINR);
 		rows.push({
 			kind: 'line',
 			depth: 0,
-			cells: { account: 'TDS payable', debit: reversed ? amount : '', credit: reversed ? '' : amount },
+			cells: { account, debit: debit ? amount : '', credit: debit ? '' : amount },
 		});
 	}
-	const papers = setOff
-		? `${setOff.bills.map((bill) => bill.number).join(', ')} against ${setOff.orders.map((order) => order.orderNumber).join(', ')}`
-		: '';
+	const theirs = [...(setOff?.orders ?? []).map((order) => order.orderNumber), ...numbersOf(setOff?.openings)];
+	const papers = setOff ? `${numbersOf(setOff.bills).join(', ')} against ${theirs.join(', ')}` : '';
 	return {
 		doc: 'journal',
 		title: 'Journal voucher',

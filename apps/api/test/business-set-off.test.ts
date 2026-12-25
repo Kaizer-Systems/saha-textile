@@ -348,11 +348,16 @@ function service(
 			})),
 			undoHold: vi.fn(async () => null),
 			undoByKeys: vi.fn(async () => over.reversal ?? null),
+			ensureRoleLedger: vi.fn(async () => 'led_tds_receivable'),
 		},
 		tds: {
 			prepare: vi.fn(async () => null),
 			reverse: vi.fn(async () => undefined),
 			workedOn: vi.fn(async (_id: string) => over.worked ?? new Map<string, number>()),
+		},
+		deducted: {
+			insertReceivable: vi.fn(async (_row: unknown) => undefined),
+			reverseReceivables: vi.fn(async () => undefined),
 		},
 		templates: { booksSetUp: vi.fn(async () => true) },
 		accounts: {
@@ -509,6 +514,29 @@ describe('recording and undoing a set-off', () => {
 		expect(await again({ bills: picked, orders: [{ orderId: 'ord_1', amountINR: 100 }] })).toHaveLength(1);
 		expect(await code(again({ bills: picked.slice(1) }))).toBe('setoff_already_recorded');
 		expect(await code(again({ on: '2026-11-19' }))).toBe('setoff_already_recorded');
+	});
+
+	it('answers it with the TDS they deducted as it was, and refuses another figure of it', async () => {
+		const setOff = {
+			voucherId: 'jv_1',
+			on: '2026-11-20',
+			tdsINR: 0,
+			tdsDeducted: { amountINR: 2, section: '194C' },
+			bills: [{ kind: 'purchaseEntry', id: 'pe_1', number: 'PE/1', amountINR: 98 }],
+			orders: [ORDER_SHARE],
+		};
+		// Set off 98 and 2 of TDS they deducted: their order is settled by 100.
+		const { made } = service({ rows: [{ ...ROW, setOff }] });
+		const again = (amountINR: number, tdsINR: number) =>
+			made.record(
+				'biz_1',
+				{ ...(WRITE as object), amountINR, tdsDeducted: { amountINR: tdsINR, section: '194C' } } as never,
+				ACTOR,
+				NOW,
+			);
+		expect(await again(98, 2)).toHaveLength(1);
+		const other = await again(97, 3).catch((error: ConflictException) => error.getResponse());
+		expect(other).toMatchObject({ issues: [{ code: 'setoff_already_recorded', params: { amountINR: 98 } }] });
 	});
 
 	it('refuses while the books are not set up, or have nowhere to post it', async () => {

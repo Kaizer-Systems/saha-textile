@@ -303,6 +303,93 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(await agree()).toMatchObject({ [biz]: { owesUs: 90_000, weOwe: 118_000 } });
 	});
 
+	it('settles their orders by the TDS they deducted too, keeps it for our 26AS, and gives it back on undo', async () => {
+		const biz = await business({}, { signedOn: '2026-04-01' });
+		const bill = await shop.bill(biz, 100_000, '2026-11-02');
+		await shop.order('theirs', biz, 90_000);
+		const theirs = async () =>
+			(await new MongoTdsRepository().receivables('2026-10-01', '2026-12-31')).filter(
+				(row) => row.businessId === biz,
+			);
+		const before = await shop.trial(TODAY);
+		const moved = async (role: string) => ((await shop.trial(TODAY))[role] ?? 0) - (before[role] ?? 0);
+
+		// They keep back ₹900 as TDS: ₹50,000 set off settles ₹50,900 of their order and ₹50,000 of our bill.
+		const own = await shop.record(biz, 50_000, { tdsDeducted: { amountINR: 900, section: '194Q' } });
+		expect([await shop.due('theirs'), await shop.left(bill.id)]).toEqual([39_100, 68_000]);
+		expect(own).toMatchObject({
+			amountINR: -50_900,
+			setOff: { tdsINR: 0, tdsDeducted: { amountINR: 900, section: '194Q' }, orders: [{ amountINR: 50_900 }] },
+		});
+		expect(await Promise.all(['creditors_control', 'debtors_control', 'tds_receivable'].map(moved))).toEqual([
+			rs(50_000),
+			-rs(50_900),
+			rs(900),
+		]);
+		expect(await theirs()).toEqual([
+			expect.objectContaining({
+				date: TODAY,
+				section: '194Q',
+				amountINR: 900,
+				receiptId: own.documentId,
+				receiptNumber: own.documentNumber,
+				in26as: false,
+				reversed: false,
+			}),
+		]);
+		expect(await agree()).toMatchObject({ [biz]: { owesUs: 39_100, weOwe: 68_000 } });
+
+		// TDS on both sides of one set-off: ₹36,000 with ₹400 kept back by them, and ₹700 by us, 2% of ₹35,000.
+		const both = await shop.record(biz, 36_000, {
+			tds: { key: 'contractor_other_payment', baseINR: 35_000 },
+			tdsDeducted: { amountINR: 400, section: '194C' },
+		});
+		expect(both.setOff).toMatchObject({ tdsINR: 700, tdsDeducted: { amountINR: 400 } });
+		expect([await shop.due('theirs'), await shop.left(bill.id)]).toEqual([2_700, 31_300]);
+		expect(
+			await Promise.all(['creditors_control', 'debtors_control', 'tds_receivable', 'tds_payable'].map(moved)),
+		).toEqual([rs(86_700), -rs(87_300), rs(1_300), -rs(700)]);
+		await agree();
+
+		// What they owe is the most the set-off and their TDS come to together.
+		const last = (amountINR: number, tdsINR: number) =>
+			shop.record(biz, amountINR, { tdsDeducted: { amountINR: tdsINR, section: '194C' } });
+		expect(await refusal(last(2_600, 101))).toBe('setoff_moreThanSmallerBalance');
+		// Picked by hand, their orders come to the set-off and the TDS.
+		const picked = (amountINR: number) => ({
+			tdsDeducted: { amountINR: 100, section: '194C' },
+			orders: [{ orderId: 'theirs', amountINR }],
+		});
+		expect(await refusal(shop.record(biz, 2_600, picked(2_600)))).toBe('setoff_papersDiffer');
+		const rest = await shop.record(biz, 2_600, picked(2_700));
+		expect(await shop.due('theirs')).toBe(0);
+		await agree();
+
+		// One undo gives all of it back, on both sides, and the deduction leaves the list as undone.
+		for (const row of [rest, both, own]) {
+			await shop.undo(biz, row);
+			await agree();
+		}
+		expect([await shop.due('theirs'), await shop.left(bill.id)]).toEqual([90_000, 118_000]);
+		expect(await Promise.all(['tds_receivable', 'tds_payable'].map(moved))).toEqual([0, 0]);
+		expect((await theirs()).map((row) => row.reversed)).toEqual([true, true, true]);
+	});
+
+	it('keeps the TDS they deducted once, however often the set-off is pressed', async () => {
+		const biz = await business();
+		await shop.bill(biz, 1_000, '2026-11-02');
+		await shop.order('theirs-once', biz, 1_180);
+		const sent = { tdsDeducted: { amountINR: 20, section: '194C' }, requestKey: key() };
+		const pressed = await raceAtOnce(3, () => shop.record(biz, 1_000, sent));
+		expect(pressed.map((each) => each.ok)).toEqual([true, true, true]);
+		await shop.record(biz, 1_000, sent);
+		expect(await refusal(shop.record(biz, 1_000, { ...sent, tdsDeducted: null }))).toBe('setoff_already_recorded');
+		expect(await shop.due('theirs-once')).toBe(160);
+		const rows = await new MongoTdsRepository().receivables(TODAY, TODAY);
+		expect(rows.filter((row) => row.businessId === biz)).toHaveLength(1);
+		await agree();
+	});
+
 	it('pays a bill under reverse charge: its tax counts from the set-off’s day, and as before once undone', async () => {
 		const biz = await business({ kind: 'unregistered', gstin: null });
 		const bill = await shop.bill(biz, 30_000, '2026-09-01', {

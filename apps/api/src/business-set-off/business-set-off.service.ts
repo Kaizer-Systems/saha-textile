@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	LedgerEntry,
+	TdsReceivable,
 	type Business,
 	type SetOffChoices,
 	type SetOffLeftOut,
@@ -24,6 +25,7 @@ import {
 	type LocationRepository,
 	type SetOffRefusal,
 	type SetOffSpreadRefusal,
+	type TdsRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -37,6 +39,7 @@ import {
 	COMPANY_REPOSITORY,
 	LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
+	TDS_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -68,6 +71,9 @@ const refuse = (code: Refusal, words: string, path = 'amountINR', params?: Recor
 /** The key its entry is posted under: a set-off enters the books once. */
 const bookKey = (documentId: string): string => `businessSetOff:${documentId}`;
 
+/** The TDS the customer deducted from what it owes us, or nought. */
+const theirTdsOf = (input: Pick<SetOffWrite, 'tdsDeducted'>): number => input.tdsDeducted?.amountINR ?? 0;
+
 /** A bill among the picks, whichever kind it is. */
 const billKey = (bill: { kind: string; id: string }): string => `${bill.kind}:${bill.id}`;
 
@@ -95,8 +101,10 @@ export class BusinessSetOffService {
 		private readonly orders: SetOffOrders,
 		private readonly numbers: DocumentNumbersService,
 		@Inject(LedgerService)
-		private readonly books: Pick<LedgerService, 'post' | 'undoHold' | 'undoByKeys'>,
+		private readonly books: Pick<LedgerService, 'post' | 'undoHold' | 'undoByKeys' | 'ensureRoleLedger'>,
 		@Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse' | 'workedOn'>,
+		@Inject(TDS_REPOSITORY)
+		private readonly deducted: Pick<TdsRepository, 'insertReceivable' | 'reverseReceivables'>,
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'booksSetUp'>,
 		@Inject(LEDGER_REPOSITORY)
 		private readonly accounts: Pick<LedgerRepository, 'append' | 'balance' | 'forDocument' | 'findReversalOf'>,
@@ -181,7 +189,9 @@ export class BusinessSetOffService {
 			!picked.length || [...picked].sort().join() === [...had].sort().join();
 		const again =
 			row.businessId === id &&
-			row.amountINR === -input.amountINR &&
+			// The TDS they deducted takes off their account with the set-off, in the one row.
+			row.amountINR === -roundMoney(input.amountINR + theirTdsOf(input)) &&
+			(kept?.tdsDeducted?.amountINR ?? 0) === theirTdsOf(input) &&
 			(!input.on || input.on === kept?.on) &&
 			same(
 				input.bills.map((bill) => `${billKey(bill)}=${bill.amountINR}`),
@@ -196,7 +206,7 @@ export class BusinessSetOffService {
 			);
 		if (!again)
 			throw refuse('already_recorded', 'This set-off was already recorded with other figures', 'amountINR', {
-				amountINR: Math.abs(row.amountINR),
+				amountINR: roundMoney(Math.abs(row.amountINR) - (kept?.tdsDeducted?.amountINR ?? 0)),
 				number: row.documentNumber ?? '',
 			});
 		return rows;
@@ -226,7 +236,7 @@ export class BusinessSetOffService {
 		);
 		const orderShares = side(
 			sides.customer.orders.map(({ orderId, date, leftINR }) => ({ id: orderId, date, leftINR })),
-			input.amountINR,
+			roundMoney(input.amountINR + theirTdsOf(input)),
 			input.orders.map(({ orderId, amountINR }) => ({ id: orderId, amountINR })),
 			'orders',
 		);
@@ -255,8 +265,9 @@ export class BusinessSetOffService {
 					: { mode: 'never' },
 			basis: input.basis.kind,
 			...(input.basis.kind === 'oneOff' ? { oneOffSignedOn: input.basis.signedOn } : {}),
-			receivableINR: sides.owesUsINR,
-			// TDS settles the bills beside the set-off, so it takes from what we owe first.
+			// TDS settles a side beside the set-off, so it takes from what that side owes first: theirs from what they owe
+			// us, ours from what we owe them.
+			receivableINR: roundMoney(sides.owesUsINR - theirTdsOf(input)),
 			payableINR: roundMoney(sides.weOweINR - tdsINR),
 			amountINR: input.amountINR,
 			on,
@@ -290,6 +301,8 @@ export class BusinessSetOffService {
 			const sides = await this.sidesOf(id, on);
 			this.check(business, input, on, sides, tdsINR);
 			const settled = this.spread(sides, input, tdsINR);
+			if (input.tdsDeducted)
+				await this.books.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', actor.id);
 			const voucher = await this.books.post(
 				{
 					date: on,
@@ -300,6 +313,7 @@ export class BusinessSetOffService {
 							amountINR: bill.amountINR,
 						})),
 						tdsINR,
+						theirTdsOf(input),
 					).map((line) => ({ ...line, narration: business.legalName })),
 					source: { type: 'businessSetOff', id: documentId },
 					idempotencyKey: bookKey(documentId),
@@ -320,6 +334,24 @@ export class BusinessSetOffService {
 					context,
 				);
 			await tds?.keep({ type: 'businessSetOff', id: documentId, number }, actor.id, context);
+			// It joins the list checked against our 26AS, as one deducted from a receipt does. The name is kept as issued on
+			// purpose: it is who deducted it, on that day.
+			if (input.tdsDeducted)
+				await this.deducted.insertReceivable(
+					TdsReceivable.parse({
+						id: `tdsr_${documentId}`,
+						date: on,
+						businessId: id,
+						partyName: business.legalName,
+						section: input.tdsDeducted.section,
+						amountINR: input.tdsDeducted.amountINR,
+						receiptId: documentId,
+						receiptNumber: number,
+						createdAt: at,
+						createdBy: actor.id,
+					}),
+					context,
+				);
 			const orders = [];
 			const openings = [];
 			for (const { orderId, orderNumber, amountINR, opening } of settled.orders)
@@ -352,7 +384,8 @@ export class BusinessSetOffService {
 					businessId: id,
 					side: 'receivable',
 					kind: 'setOff',
-					amountINR: -input.amountINR,
+					// What their orders were settled by: the set-off and the TDS they deducted.
+					amountINR: -roundMoney(input.amountINR + theirTdsOf(input)),
 					documentType: 'journal',
 					documentId,
 					documentNumber: number,
@@ -369,6 +402,7 @@ export class BusinessSetOffService {
 						voucherId: voucher.id,
 						on,
 						tdsINR,
+						tdsDeducted: input.tdsDeducted,
 						bills: settled.bills.map(({ kind, id: billId, number: billNumber, amountINR }) => ({
 							kind,
 							id: billId,
@@ -389,6 +423,7 @@ export class BusinessSetOffService {
 			await auditOrdersChange(this.audit, actor.id, 'business.setoff', 'business', id, {
 				amountINR: input.amountINR,
 				tdsINR,
+				tdsDeductedINR: theirTdsOf(input),
 				number: (rows as [LedgerEntry])[0].documentNumber,
 				date: on,
 			});
@@ -501,6 +536,7 @@ export class BusinessSetOffService {
 		for (const bill of setOff.bills)
 			await this.bills.undo(bill.kind, bill.id, row.documentId, undone, { by: actor.id, at }, context);
 		if (setOff.tdsINR > 0) await this.tds.reverse('businessSetOff', row.documentId, context);
+		if (setOff.tdsDeducted) await this.deducted.reverseReceivables(row.documentId, context);
 		for (const order of setOff.orders)
 			await this.orders.undo(order, { ...undo, voucherId: reversal.id }, actor, context, now);
 		for (const opening of setOff.openings)

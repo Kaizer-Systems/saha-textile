@@ -275,6 +275,7 @@ export const TdsReceivable = z.object({
 	/** The section they deducted under, as their certificate names it ("194Q", "194C"). */
 	section: z.string(),
 	amountINR: PriceINR,
+	/** What it was deducted from: the receipt, or the set-off between the business's two accounts, and its number. */
 	receiptId: Id,
 	receiptNumber: z.string(),
 	in26as: z.boolean().default(false),

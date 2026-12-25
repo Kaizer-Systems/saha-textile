@@ -103,6 +103,38 @@ describe('receipts on account and journal vouchers, edges', () => {
 		const reversal = journalData(business as never, [{ ...entry, kind: 'reversal', note: null }] as never, seller);
 		expect(reversal.values['narration']).toBe('Set-off reversed');
 		expect(reversal.rows?.[0]?.cells['account']).toBe('Receivable from Boutique Nila');
+		// Set off 10,400 with TDS on both sides: each has its line, and the entry comes to the same on both sides.
+		const tds = { tdsINR: 100, tdsDeducted: { amountINR: 104, section: '194C' } };
+		const papers = {
+			bills: [{ number: 'PE/1' }],
+			orders: [{ orderNumber: 'ST-7' }],
+			openings: [{ number: 'NT/118' }],
+		};
+		const both = (kind: string, sign: number) =>
+			journalData(
+				business as never,
+				[
+					{ ...entry, kind, amountINR: -10_504 * sign },
+					{ ...entry, kind, side: 'payable', amountINR: -10_500 * sign },
+				] as never,
+				seller,
+				{ ...tds, ...papers } as never,
+			);
+		const cells = (kind: string, sign: number) =>
+			both(kind, sign).rows?.map((row) => [row.cells['account'], row.cells['debit'], row.cells['credit']]);
+		expect(cells('setOff', 1)).toEqual([
+			['Receivable from Boutique Nila', '', '₹10,504.00'],
+			['Payable to Boutique Nila', '₹10,500.00', ''],
+			['TDS payable', '', '₹100.00'],
+			['TDS receivable', '₹104.00', ''],
+		]);
+		expect(cells('reversal', -1)).toEqual([
+			['Receivable from Boutique Nila', '₹10,504.00', ''],
+			['Payable to Boutique Nila', '', '₹10,500.00'],
+			['TDS payable', '₹100.00', ''],
+			['TDS receivable', '', '₹104.00'],
+		]);
+		expect(both('setOff', 1).values['narration']).toBe('Set-off: PE/1 against ST-7, NT/118');
 		const empty = journalData(business as never, [], seller);
 		expect(empty).toMatchObject({ number: '', date: '' });
 		expect(empty.values).toMatchObject({ voucherNo: '', date: '', narration: 'Set-off' });

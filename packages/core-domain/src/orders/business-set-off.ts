@@ -85,29 +85,41 @@ export function setOffSides(input: {
 
 /**
  * The entry of a set-off, location by location: Sundry creditors debited with what its bills are settled by, Sundry
- * debtors credited with the set-off, and the TDS deducted from it waiting in TDS payable. Each location's lines balance
- * by themselves, so a location's own trial balance does too; the TDS is shared between them by what each settles.
+ * debtors credited with what the customer's orders are settled by, the TDS we deducted waiting in TDS payable and the
+ * TDS they deducted (`theirTdsINR`) ours to claim in TDS receivable. Each location's lines balance by themselves, so a
+ * location's own trial balance does too; both TDS are shared between them by what each settles.
  */
 export function businessSetOffPosting(
 	settled: readonly { locationId: string; amountINR: number }[],
 	tdsINR: number,
+	theirTdsINR = 0,
 ): { ledger: { role: string }; locationId: string; debitPaise?: number; creditPaise?: number }[] {
 	const byPlace = new Map<string, number>();
 	for (const { locationId, amountINR } of settled)
 		byPlace.set(locationId, (byPlace.get(locationId) ?? 0) + toPaise(amountINR));
 	const whole = [...byPlace.values()].reduce((sum, paise) => sum + paise, 0);
-	const tds = toPaise(tdsINR);
+	// By what has been settled so far, so the shares always add up to the TDS to the paisa.
+	const shared = (totalPaise: number) => {
+		let given = 0;
+		return (upTo: number): number => {
+			const share = Math.round((totalPaise * upTo) / whole) - given;
+			given += share;
+			return share;
+		};
+	};
+	const ourShare = shared(toPaise(tdsINR));
+	const theirShare = shared(toPaise(theirTdsINR));
 	let upTo = 0;
-	let given = 0;
 	return [...byPlace].flatMap(([locationId, paise]) => {
 		upTo += paise;
-		// By what has been settled so far, so the shares always add up to the TDS to the paisa.
-		const share = Math.round((tds * upTo) / whole) - given;
-		given += share;
+		const ours = ourShare(upTo);
+		const theirs = theirShare(upTo);
+		const owed = paise - ours + theirs;
 		return [
 			{ ledger: { role: 'creditors_control' }, locationId, debitPaise: paise },
-			...(paise > share ? [{ ledger: { role: 'debtors_control' }, locationId, creditPaise: paise - share }] : []),
-			...(share > 0 ? [{ ledger: { role: 'tds_payable' }, locationId, creditPaise: share }] : []),
+			...(theirs > 0 ? [{ ledger: { role: 'tds_receivable' }, locationId, debitPaise: theirs }] : []),
+			...(owed > 0 ? [{ ledger: { role: 'debtors_control' }, locationId, creditPaise: owed }] : []),
+			...(ours > 0 ? [{ ledger: { role: 'tds_payable' }, locationId, creditPaise: ours }] : []),
 		];
 	});
 }

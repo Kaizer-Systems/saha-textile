@@ -113,7 +113,10 @@ function setup(
 					{ locationId: 'loc_godown', active: true, kind: 'petty' },
 				],
 		} as never,
-		{ findById: async (id: string) => (id === 'p_gone' ? null : { categoryIds: ['cat_1'] }) } as never,
+		{
+			findById: async (id: string) =>
+				id === 'p_gone' ? null : { categoryIds: ['cat_1'], soldBy: id === 'p_f' ? 'metre' : 'piece' },
+		} as never,
 		{ get: async () => over.returns ?? null } as never,
 		{
 			price: async (cart: { lines: Array<{ productId: string }> }, at: Date, locationId: string) => {
@@ -370,16 +373,23 @@ describe('making a version active', () => {
 		expect(memory.ruleSets.get('crs_new')?.testSales.map((one) => one.expectedINR)).toEqual([15, 15]);
 	});
 
-	it('refuses a set whose checks fail, and says when a test sale can no longer be worked out', async () => {
+	it('refuses a set whose checks fail, and works a test sale with no shop or day at the first counter, today', async () => {
 		const { memory, service, askedAt } = setup();
 		memory.ruleSets.set('crs_blank', ruleSet({ id: 'crs_blank', draft: { ...ONE_PERCENT, steps: [] } }));
 		await expect(service.activate('crs_blank', { revision: 0, acceptChanges: [] }, null)).resolves.toMatchObject({
 			outcome: 'invalid',
 			issues: [{ code: 'no_steps' }],
 		});
-		// Bands on the MRP with nothing for a piece that has none: this saree gets no result.
+		// Bands on the MRP with nothing for a piece that has none, as this saree.
 		const byMrp = structuredClone(BY_VALUE);
-		(byMrp.steps[0]?.node as { field: string }).field = 'line.mrp';
+		const bands = byMrp.steps[0]?.node as { field: string; otherwise: unknown };
+		bands.field = 'line.mrp';
+		memory.ruleSets.set('crs_gap', ruleSet({ id: 'crs_gap', draft: byMrp }));
+		await expect(service.activate('crs_gap', { revision: 0, acceptChanges: [] }, null)).resolves.toMatchObject({
+			outcome: 'invalid',
+			issues: [{ code: 'bands_value_missing' }],
+		});
+		bands.otherwise = { kind: 'result', id: 'none', result: { kind: 'nothing' } };
 		// No shop and no day named: the first shop with a counter, today.
 		memory.ruleSets.set(
 			'crs_gap',
@@ -387,7 +397,7 @@ describe('making a version active', () => {
 		);
 		await expect(service.activate('crs_gap', { revision: 0, acceptChanges: [] }, null)).resolves.toEqual({
 			outcome: 'testSalesChanged',
-			changes: [{ testSaleId: 'ts_1', name: 'One cotton saree', fromINR: 10, toINR: null }],
+			changes: [{ testSaleId: 'ts_1', name: 'One cotton saree', fromINR: 10, toINR: 0 }],
 		});
 		expect(askedAt).toEqual([{ day: TODAY, locationId: 'loc_mad' }]);
 	});

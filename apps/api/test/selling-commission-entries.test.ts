@@ -25,7 +25,7 @@ const NOW = new Date('2026-11-20T06:00:00.000Z');
 const LINES = [
 	{ lineId: 'a', title: 'Cotton saree', quantity: 4, unit: 'PCS', unitPriceINR: 2_500, taxableINR: 10_000 },
 	// Fabric is kept in tenths of a metre: 2.5 m at ₹200 a metre.
-	{ lineId: 'f', title: 'Khadi fabric', quantity: 25, unit: 'MTR', unitPriceINR: 20, taxableINR: 500 },
+	{ lineId: 'f', title: 'Khadi fabric', quantity: 25, unit: 'MTR', unitPriceINR: 20, taxableINR: 500, totalINR: 500 },
 ];
 const INVOICE = {
 	id: 'ti_1',
@@ -209,9 +209,10 @@ describe('a bill’s lines and what they earn', () => {
 		).toHaveLength(1);
 	});
 
-	it('counts pieces gone from the notes in force only', () => {
+	it('counts pieces gone from the notes in force only, never a note’s delivery charge as a piece', () => {
+		const [piece] = creditNote().lines as [CreditNote['lines'][number]];
 		const gone = piecesGone([
-			creditNote(),
+			creditNote({ lines: [piece, { ...piece, lineId: 'delivery', delivery: true }] }),
 			creditNote({ id: 'cn_2', status: 'cancelled' }),
 			creditNote({ id: 'cn_3', debitNoteId: 'dn_1' }),
 		]);

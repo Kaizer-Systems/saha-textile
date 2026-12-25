@@ -28,8 +28,13 @@ const detail = (exportShipment: boolean) =>
 		...(exportShipment ? { exportOn: true, exportShipment: true } : {}),
 	}) as unknown as AdminOrderDetail;
 
+/** The pop-up reads the order again as it opens (owner, 23 Dec 2026). */
+const settled = () => new Promise<void>((done) => setTimeout(done));
+
 function setup() {
 	const orders = {
+		// The server still has the order as the page shows it.
+		detail: vi.fn((_id: string) => of(popup.detail())),
 		changeStatus: vi.fn((..._args: [string, { shipped?: Record<string, unknown> | null }]) => of({ id: 'ord_1' })),
 		addParcel: vi.fn((..._args: [string, { shipped?: Record<string, unknown> | null }]) => of({ id: 'ord_1' })),
 	};
@@ -49,7 +54,8 @@ function setup() {
 		],
 	});
 	const fixture = TestBed.createComponent(OrderStatusPopup);
-	return { fixture, popup: fixture.componentInstance, orders, el: fixture.nativeElement as HTMLElement };
+	const popup: OrderStatusPopup = fixture.componentInstance;
+	return { fixture, popup, orders, el: fixture.nativeElement as HTMLElement };
 }
 
 const courier = (popup: OrderStatusPopup) => {
@@ -61,6 +67,8 @@ describe('Shipped › Export', () => {
 	it('is not there while export is off, and Shipped sends no export details', async () => {
 		const { fixture, popup, orders, el } = setup();
 		popup.start(detail(false));
+		await settled();
+		popup.pickStatus({ value: 'shipped' } as never);
 		fixture.detectChanges();
 		expect(el.querySelector('#ship_export')).toBeNull();
 		courier(popup);
@@ -71,6 +79,8 @@ describe('Shipped › Export', () => {
 	it('shows the drawn block for a parcel going abroad and needs the shipping bill and port', async () => {
 		const { fixture, popup, orders, el } = setup();
 		popup.start(detail(true));
+		await settled();
+		popup.pickStatus({ value: 'shipped' } as never);
 		fixture.detectChanges();
 		const block = el.querySelector('#ship_export') as HTMLElement;
 		expect(block.className).toContain('border');
@@ -101,6 +111,7 @@ describe('Shipped › Export', () => {
 	it('asks for it on a later parcel too', async () => {
 		const { popup, orders } = setup();
 		popup.startParcel(detail(true));
+		await settled();
 		courier(popup);
 		expect(popup.canSave()).toBe(false);
 		popup.billNumber.set('5512310');

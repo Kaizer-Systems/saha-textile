@@ -73,9 +73,19 @@ const refused = voucher({
 	refusal: 'Invalid reference number',
 	amountINR: 3_250,
 	receiptNumber: 'RC/26-27/000082',
+	// What the server says may be done with a refusal (core-domain `refundVoucherActions`).
+	actions: ['ask_gateway', 'pay_by_bank'],
 });
 
-function setup(
+/** The pop-up reads the order again as it opens (owner, 23 Dec 2026) and offers its steps when that read is back. */
+const settled = () => new Promise<void>((done) => setTimeout(done));
+async function begin(popup: OrderStatusPopup, order: unknown) {
+	popup.start(order as AdminOrderDetail);
+	await settled();
+	popup.pickStatus({ value: 'cancelled' } as never);
+}
+
+async function setup(
 	options: {
 		answer?: unknown[];
 		retry?: 'refunded' | 'failed' | 'down';
@@ -98,24 +108,27 @@ function setup(
 		setOff: vi.fn(() => of({ rows: [] })),
 	};
 	const orders = {
-		detail: vi.fn(() =>
-			options.after === 'down'
-				? throwError(() => new Error('down'))
-				: of({
-						order: {
-							history: [
-								{ kind: 'status', to: 'processing', messages: [{ channel: 'email' }] },
-								{
-									kind: 'status',
-									to: 'cancelled',
-									messages:
-										options.after === 'none'
-											? []
-											: [{ channel: 'email', template: 'order_cancelled' }],
-								},
-							],
-						},
-					}),
+		// Until the cancel is answered the server has the order as the page shows it; then the one with its history.
+		detail: vi.fn((_id: string) =>
+			!popup.answered()
+				? of(popup.detail())
+				: options.after === 'down'
+					? throwError(() => new Error('down'))
+					: of({
+							order: {
+								history: [
+									{ kind: 'status', to: 'processing', messages: [{ channel: 'email' }] },
+									{
+										kind: 'status',
+										to: 'cancelled',
+										messages:
+											options.after === 'none'
+												? []
+												: [{ channel: 'email', template: 'order_cancelled' }],
+									},
+								],
+							},
+						}),
 		),
 	};
 	const starts: unknown[][] = [];
@@ -152,15 +165,15 @@ function setup(
 		],
 	});
 	const fixture = TestBed.createComponent(OrderStatusPopup);
-	const popup = fixture.componentInstance;
-	popup.start(detail);
-	popup.to.set('cancelled');
+	const popup: OrderStatusPopup = fixture.componentInstance;
+	await begin(popup, detail);
+	orders.detail.mockClear();
 	return { fixture, popup, close, refunds, orders, modals, router, starts };
 }
 
 describe('Cancel and refund after the server answered (B7-RF3)', () => {
 	it('reads nothing before the answer, and has nothing to retry or pay', async () => {
-		const { popup, refunds, modals } = setup();
+		const { popup, refunds, modals } = await setup();
 		expect([popup.answered(), popup.alert(), popup.resultTable(), popup.resultRows(), popup.firstOpen()]).toEqual([
 			false,
 			null,
@@ -178,9 +191,9 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 		expect(modals.open).not.toHaveBeenCalled();
 	});
 
-	it('names the order when the buyer has no name, and nobody before the popup has an order', () => {
-		const { popup } = setup();
-		popup.start({ ...detail, order: { ...detail.order, buyer: null } } as never);
+	it('names the order when the buyer has no name, and nobody before the popup has an order', async () => {
+		const { popup } = await setup();
+		await begin(popup, { ...detail, order: { ...detail.order, buyer: null } });
 		popup.answer.set([refused] as never);
 		expect(popup.alert()?.detail).toContain('is still due to ST-2612-000064.');
 		const fresh = TestBed.createComponent(OrderStatusPopup).componentInstance;
@@ -190,7 +203,7 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 	});
 
 	it('stays open on what happened when the gateway refused one refund, the cancel email named', async () => {
-		const { fixture, popup, close, orders } = setup();
+		const { fixture, popup, close, orders } = await setup();
 		await popup.save();
 		expect(close).not.toHaveBeenCalled();
 		expect(popup.answered()).toBe(true);
@@ -223,46 +236,56 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 		expect(close).toHaveBeenCalledWith([voucher(), refused]);
 	});
 
-	it('names no email when none went or the order could not be read, and offers no Try again for a bank voucher', async () => {
+	it('names no email when none went or the order could not be read, and offers only what the voucher allows now', async () => {
 		for (const after of ['none', 'down'] as const) {
-			const { popup } = setup({ after });
+			const { popup } = await setup({ after });
 			await popup.save();
 			await new Promise((resolve) => setTimeout(resolve));
 			expect(popup.emailed()).toBe(false);
 			expect(popup.happened().at(-1)?.title).toContain('rf_change_voucher_title');
 		}
-		const bank = setup({ answer: [voucher({ ...refused, how: 'bank_transfer', status: 'waiting_for_gateway' })] });
-		await bank.popup.save();
-		bank.fixture.detectChanges();
-		const footer = [...(bank.fixture.nativeElement as HTMLElement).querySelectorAll('.modal-footer button')];
-		expect(footer.map((b) => b.textContent?.trim())).toEqual(['close', 'rf_pay_by_bank']);
+		// A bank refund still to send, and a gateway that hasn't answered: never paid by bank until it has (23 Dec 2026).
+		for (const [patch, offered] of [
+			[
+				{ how: 'bank_transfer', status: 'to_send', actions: ['send', 'pay_by_bank'] },
+				['close', 'rf_pay_by_bank', 'rf_send_now'],
+			],
+			[{ status: 'waiting_for_gateway', actions: ['ask_gateway'] }, ['close', 'rf_ask_gateway_again']],
+			[{ how: 'wallet', status: 'failed', actions: [] }, ['close']],
+		] as const) {
+			const { popup, fixture } = await setup({ answer: [voucher({ ...refused, ...patch })] });
+			await popup.save();
+			fixture.detectChanges();
+			const footer = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.modal-footer button')];
+			expect(footer.map((b) => b.textContent?.trim())).toEqual(offered);
+		}
 	});
 
 	it('tries the gateway again: refused again it stays open with the new words, accepted it closes', async () => {
-		const again = setup({ retry: 'failed' });
+		const again = await setup({ retry: 'failed' });
 		await again.popup.save();
 		await again.popup.retryOpen();
 		expect(again.refunds.retry).toHaveBeenCalledWith('rf_18');
 		expect(again.popup.firstOpen()?.refusal).toBe('E31');
 		expect(again.close).not.toHaveBeenCalled();
-		const down = setup({ retry: 'down' });
+		const down = await setup({ retry: 'down' });
 		await down.popup.save();
 		await down.popup.retryOpen();
 		expect(down.popup.error()).toContain('rf_problem_refund_voucher_already_refunded');
-		const ok = setup();
+		const ok = await setup();
 		await ok.popup.save();
 		await ok.popup.retryOpen();
 		expect(ok.close).toHaveBeenCalledWith([voucher(), { ...refused, status: 'refunded', refusal: null }]);
 	});
 
 	it('pays it by bank transfer in the voucher page’s own popup, and closes once it went through', async () => {
-		const closed = setup();
+		const closed = await setup();
 		await closed.popup.save();
 		await closed.popup.payByBank();
 		expect(closed.modals.open).toHaveBeenCalledWith(RefundByHandPopup, { centered: true });
 		expect(closed.starts).toEqual([['rf_18']]);
 		expect(closed.close).not.toHaveBeenCalled();
-		const paid = setup({ byHand: { ...refused, how: 'bank_transfer', status: 'refunded', refusal: null } });
+		const paid = await setup({ byHand: { ...refused, how: 'bank_transfer', status: 'refunded', refusal: null } });
 		await paid.popup.save();
 		await paid.popup.payByBank();
 		expect(paid.close).toHaveBeenCalledWith([
@@ -272,7 +295,7 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 	});
 
 	it('opens a refused voucher from its row, closing on the answer first; Close closes on it too', async () => {
-		const { popup, close, router } = setup();
+		const { popup, close, router } = await setup();
 		await popup.save();
 		popup.openVoucher('rf_18');
 		expect(close).toHaveBeenCalledWith([voucher(), refused]);
@@ -291,16 +314,15 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 			expiresOn,
 			refundedINR: 0,
 		});
-		const { fixture, popup } = setup({ answer: [refused] });
-		popup.start({
+		const { fixture, popup } = await setup({ answer: [refused] });
+		await begin(popup, {
 			...detail,
 			order: {
 				...detail.order,
 				giftCardDiscounts: [promo('PHMQ', 1_000, '2099-03-31'), promo('OLDX', 300, '2026-01-01')],
 			},
 			payments: [online],
-		} as never);
-		popup.to.set('cancelled');
+		});
 		// Not the gift card payment's: nothing of it is counted there.
 		expect(popup.giftCardRefund()).toBeNull();
 		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.backINR, r.promo?.last4 ?? null])).toEqual([
@@ -338,13 +360,14 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 			refundedINR: 0,
 		});
 		// ST-2612-000064 with its promotion (CZQP) ended on 20 Dec: the server names no lot for it.
-		const { fixture, popup } = setup({ answer: [voucher({ giftCardLots: [], date: '2026-12-23' }), refused] });
-		popup.start({
+		const { fixture, popup } = await setup({
+			answer: [voucher({ giftCardLots: [], date: '2026-12-23' }), refused],
+		});
+		await begin(popup, {
 			...detail,
 			payments: [{ ...giftCard, giftCardDraws: [draw('CZQP', 'promotional', 1_750, '2026-12-20')] }, online],
 			giftCardRefunds: { pay_gc: [] },
-		} as never);
-		popup.to.set('cancelled');
+		});
 		expect(popup.giftCardRefund()).toEqual({ backINR: 0, keptINR: 1_750, cards: 'CZQP' });
 		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.backINR, r.kept?.amountINR ?? null])).toEqual([
 			['card', 0, 1_750],
@@ -384,16 +407,15 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 			backINR: 1_000,
 			why: { rule: 'card_date', cardExpiresOn: '2027-03-31' },
 		};
-		const mixed = setup();
-		mixed.popup.start({
+		const mixed = await setup();
+		await begin(mixed.popup, {
 			...detail,
 			payments: [
 				{ ...giftCard, giftCardDraws: [draw('AB12', 'loaded', 1_000), draw('CZQP', 'promotional', 750)] },
 				online,
 			],
 			giftCardRefunds: { pay_gc: [ownLot, promoLot] },
-		} as never);
-		mixed.popup.to.set('cancelled');
+		});
 		expect(mixed.popup.giftCardRefund()).toEqual({ backINR: 1_750, keptINR: 0, cards: '' });
 		mixed.fixture.detectChanges();
 		const both = (mixed.fixture.nativeElement as HTMLElement).textContent ?? '';
@@ -403,7 +425,7 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 	});
 
 	it('closes at once with the green toast’s answer when every refund went through', async () => {
-		const { popup, close } = setup({ answer: [voucher(), voucher({ id: 'rf_k', status: 'kept' })] });
+		const { popup, close } = await setup({ answer: [voucher(), voucher({ id: 'rf_k', status: 'kept' })] });
 		await popup.save();
 		expect(close).toHaveBeenCalledWith([voucher(), voucher({ id: 'rf_k', status: 'kept' })]);
 		expect(popup.answered()).toBe(false);

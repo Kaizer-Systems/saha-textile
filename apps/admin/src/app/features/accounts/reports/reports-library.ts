@@ -55,6 +55,7 @@ export const REPORT_LIBRARY: readonly { group: string; items: readonly LibraryIt
 			{ key: 'supplier_ageing', link: '/accounts/reports/ageing/suppliers' },
 			{ key: 'business_statements', link: '/businesses' },
 			{ key: 'supplier_outstanding', link: '/stock/reports', query: { tab: 'unpaid' } },
+			{ key: 'small_supplier_dues', link: '/accounts/reports/small-supplier-dues' },
 		],
 	},
 	{

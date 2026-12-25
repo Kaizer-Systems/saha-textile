@@ -31,6 +31,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { ENTRY_STEPS, entryStep } from './entry-steps';
 import { VoidRefused } from './void-refused';
 import { claimedCredit } from '../shared/claimed-credit';
+import { PayByLawNotice } from '../shared/pay-by-law';
 import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
 import { injectPurchasePlaces } from '../shared/purchase-places';
@@ -52,6 +53,7 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,
+		PayByLawNotice,
 		RouterModule,
 		RupeesPipe,
 		ShortDatePipe,

@@ -66,6 +66,10 @@
 	</div>
 </section>
 
+<app-pay-by-law
+	[supplierId]="data.supplier.id"
+	[owed]="data.owedINR > 0"
+/>
 <div class="row g-2">
 	<div class="col-xxl-9">
 		<app-page-wrapper
@@ -366,7 +370,16 @@
 							<label>{{ 'supplier_terms' | transloco }}:</label>
 							<h4>{{ terms() }}</h4>
 						</li>
-						@if (!data.supplier.active) {
+						@if (data.supplier.msme !== undefined && !data.supplier.abroad) {
+						<li>
+							<label>{{ 'supplier_msme' | transloco }}:</label>
+							<h4 id="supplier_msme_details">
+								@if (data.supplier.msme; as msme) { {{ msme.udyam }} · {{ 'msme_size_' + msme.size |
+								transloco }} · {{ 'msme_activity_' + msme.activity | transloco }} } @else { {{
+								'supplier_msme_none' | transloco }} }
+							</h4>
+						</li>
+						} @if (!data.supplier.active) {
 						<li>
 							<label>{{ 'status' | transloco }}:</label>
 							<h4>{{ 'supplier_inactive' | transloco }}</h4>

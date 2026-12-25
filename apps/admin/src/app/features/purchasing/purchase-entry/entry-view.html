@@ -112,6 +112,11 @@
 				shortDate) } }} } @if (booked.inputTaxClaimedOn) { {{ 'pe_input_claimed_in' | transloco: { month:
 				monthWords(booked.inputTaxClaimedOn) } }} }
 			</small>
+			} @if (current.status === 'posted') {
+			<app-pay-by-law
+				[supplierId]="current.supplierId"
+				[paperId]="current.id"
+			/>
 			}
 			<ul class="nav nav-tabs mb-3">
 				@for (item of tabs; track item) {

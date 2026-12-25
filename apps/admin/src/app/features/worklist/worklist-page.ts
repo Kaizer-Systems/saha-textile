@@ -167,6 +167,13 @@ export class WorklistPage {
 				},
 			);
 		}
+		// A small supplier's bill to pay by its last legal day, or how late it is.
+		if (r.kind === 'pay_by_law')
+			return this.transloco.translate(r.params['late'] ? 'wl_what_pay_by_law_late' : 'wl_what_pay_by_law', {
+				...r.params,
+				amount: rupees(Number(r.params['amount'])),
+				day: shortDate(String(r.params['day'])),
+			});
 		// IB-3: a voucher whose planned reversal the books have not taken, with the day it was due.
 		if (r.kind === 'reversal_waiting')
 			return this.transloco.translate(`wl_what_reversal_waiting_${String(r.params['why'])}`, {

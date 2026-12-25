@@ -199,6 +199,10 @@ export default [
 		loadComponent: () => import('./reports/cash-paid-over-limit-page').then((m) => m.CashPaidOverLimitPage),
 	},
 	{
+		path: 'reports/small-supplier-dues',
+		loadComponent: () => import('./reports/small-supplier-dues-page').then((m) => m.SmallSupplierDuesPage),
+	},
+	{
 		path: 'reports/new',
 		loadComponent: () => import('./reports/report-builder-page').then((m) => m.ReportBuilderPage),
 	},

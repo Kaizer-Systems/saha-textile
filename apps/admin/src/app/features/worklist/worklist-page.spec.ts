@@ -115,6 +115,8 @@ async function worklist(options: Options = {}) {
 						pnc_change_cancel: 'cancel it',
 						wl_what_transfer_request: '{{ from }} to {{ to }}',
 						wl_what_expense_claim: '{{ name }} claims {{ amount }}',
+						wl_what_pay_by_law: '{{name}}, bill {{number}}: {{amount}} by {{day}}',
+						wl_what_pay_by_law_late: '{{name}}, bill {{number}}: {{amount}} was due by {{day}}',
 						wl_what_cash_over_limit:
 							'{{name}} holds ₹{{held}}, above its ₹{{limit}} cash limit: deposit to bank',
 						wl_what_cash_deposit: 'Bank deposit of ₹{{amount}} from {{from}} to {{to}}',
@@ -178,6 +180,25 @@ async function worklist(options: Options = {}) {
 
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 const id = (rowId: string) => rowId.replace(/[:/]/g, (c) => `\\${c}`);
+
+describe('a small supplier’s bill to pay by its last legal day', () => {
+	it('says the day to pay it by, and that the day has gone by', async () => {
+		const bill = (late: number): WorklistRow => ({
+			id: 'pay_by_law:purchaseEntry:pe_1',
+			kind: 'pay_by_law',
+			needs: 'fix',
+			area: 'purchases',
+			params: { name: 'Nadia Weavers', number: 'NW-12', amount: 47_200, day: '2026-11-16', late },
+			askedBy: null,
+			since: '2026-11-01',
+			open: { path: ['/purchase-entries', 'pe_1'], query: {} },
+			answerable: false,
+		});
+		const { page } = await worklist({ rows: [bill(0)] });
+		expect(page.what(bill(0))).toBe('Nadia Weavers, bill NW-12: ₹47,200 by 16 Nov 2026');
+		expect(page.what(bill(4))).toBe('Nadia Weavers, bill NW-12: ₹47,200 was due by 16 Nov 2026');
+	});
+});
 
 describe('the worklist (WL1)', () => {
 	it('lists everything waiting, each with what it needs, where it is from, what it says, who asked and since when', async () => {

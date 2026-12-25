@@ -25,7 +25,7 @@ import {
 	owedOn,
 } from '@core/purchasing/expense-bills.gateway';
 import { ShortDatePipe, apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
-import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
+import { PURCHASING_KEYS, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { BookOnDeclined, askBookOn, bookOnOffer, sendOrBookOn } from '@features/accounts/book-on';
@@ -38,6 +38,7 @@ import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } fro
 import { monthLabel } from '@features/payroll/payroll-format';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { claimedCredit } from '@features/purchasing/shared/claimed-credit';
+import { PayByLawNotice } from '@features/purchasing/shared/pay-by-law';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -180,6 +181,7 @@ export function expenseLineWrite(
 		AttachmentsBox,
 		BillParcels,
 		PageWrapper,
+		PayByLawNotice,
 		TranslocoModule,
 		FormsModule,
 		RouterLink,
@@ -673,6 +675,7 @@ export class ExpenseBillFormPage {
 	private async settle(bill: ExpenseBill): Promise<void> {
 		this.queries.setQueryData(EXPENSE_BILL_KEYS.one(bill.id), bill);
 		await this.queries.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.all });
+		void this.queries.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 	}
 
 	save(): Promise<void> {

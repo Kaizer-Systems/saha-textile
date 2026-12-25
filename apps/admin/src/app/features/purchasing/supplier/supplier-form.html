@@ -295,6 +295,102 @@
 			<p class="help-text">{{ 'supplier_terms_help' | transloco }}</p>
 		</app-form-fields>
 
+		@if (!isAbroad()) {
+		<!-- Their Udyam registration: a micro or small enterprise is to be paid within the time the law gives. -->
+		<app-form-fields
+			[label]="'supplier_msme'"
+			[for]="'supplier_msme'"
+		>
+			<select
+				class="form-select"
+				id="supplier_msme"
+				formControlName="registration"
+			>
+				@if (!asked()) {
+				<option value="">{{ 'supplier_msme_not_asked' | transloco }}</option>
+				}
+				<option value="none">{{ 'supplier_msme_none' | transloco }}</option>
+				<option value="udyam">{{ 'supplier_msme_registered' | transloco }}</option>
+			</select>
+			<p class="help-text">{{ 'supplier_msme_help' | transloco }}</p>
+		</app-form-fields>
+		@if (form.controls.registration.value === 'udyam') {
+		<app-form-fields
+			[label]="'co_udyam'"
+			[for]="'supplier_udyam'"
+			[required]="true"
+		>
+			<input
+				class="form-control text-uppercase"
+				id="supplier_udyam"
+				type="text"
+				maxlength="25"
+				autocomplete="off"
+				spellcheck="false"
+				formControlName="udyam"
+				[class.is-invalid]="udyamWrong() || !!serverErrors()['msme']"
+			/>
+			@if (udyamWrong()) {
+			<div class="invalid-feedback d-block">{{ 'supplier_udyam_shape' | transloco }}</div>
+			} @if (serverErrors()['msme']; as problem) {
+			<div class="invalid-feedback d-block">{{ problem }}</div>
+			}
+		</app-form-fields>
+		<app-form-fields
+			[label]="'supplier_msme_size'"
+			[for]="'supplier_msme_size'"
+			[required]="true"
+		>
+			<select
+				class="form-select"
+				id="supplier_msme_size"
+				formControlName="msmeSize"
+			>
+				<option value="">—</option>
+				@for (size of sizes; track size) {
+				<option [value]="size">{{ 'msme_size_' + size | transloco }}</option>
+				}
+			</select>
+			<p class="help-text">{{ 'supplier_msme_size_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'supplier_msme_activity'"
+			[for]="'supplier_msme_activity'"
+			[required]="true"
+		>
+			<select
+				class="form-select"
+				id="supplier_msme_activity"
+				formControlName="msmeActivity"
+			>
+				<option value="">—</option>
+				@for (activity of activities; track activity) {
+				<option [value]="activity">{{ 'msme_activity_' + activity | transloco }}</option>
+				}
+			</select>
+			<p class="help-text">{{ 'supplier_msme_activity_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'supplier_agreed_days'"
+			[for]="'supplier_agreed_days'"
+		>
+			<div class="input-group">
+				<input
+					numbersOnly
+					class="form-control"
+					id="supplier_agreed_days"
+					type="number"
+					min="1"
+					max="365"
+					step="1"
+					formControlName="agreedDays"
+				/>
+				<span class="input-group-text">{{ 'days_after_goods_taken' | transloco }}</span>
+			</div>
+			<p class="help-text">{{ 'supplier_agreed_days_help' | transloco }}</p>
+		</app-form-fields>
+		} }
+
 		<!-- Brief 26 revision 10 (H1, H3): how a recharge paid before their bills is billed, chosen per supplier. -->
 		<app-form-fields
 			[label]="'supplier_recharge'"

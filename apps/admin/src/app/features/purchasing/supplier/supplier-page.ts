@@ -24,6 +24,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { askUndo } from '@features/accounts/document-undo';
 import { inWords } from '@features/business/opening-words';
 import { PartyOpeningsCard } from '@features/business/party-openings-card';
+import { PayByLawNotice } from '@features/purchasing/shared/pay-by-law';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -82,6 +83,7 @@ export function statementLink(row: SupplierStatementRow, supplierId: string): st
 		HasPermissionDirective,
 		PageWrapper,
 		PartyOpeningsCard,
+		PayByLawNotice,
 		PluralPipe,
 		RouterModule,
 		RupeesPipe,

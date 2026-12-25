@@ -1,4 +1,6 @@
+import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -10,6 +12,7 @@ import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
+import { PayByLawNotice } from './pay-by-law';
 import { PaymentPopup, type PayableBill } from './payment-popup';
 
 /** Record a payment from the supplier page against an expense bill (brief 25 EB2), beside purchase entries. */
@@ -86,6 +89,11 @@ function setup(
 			{ provide: LedgerGateway, useValue: { chart } },
 			{ provide: PartyOpeningsGateway, useValue: { pay: payOpening } },
 		],
+	});
+	// The last legal day has its own spec; what the pop-up asks it about is read below.
+	TestBed.overrideComponent(PaymentPopup, {
+		remove: { imports: [PayByLawNotice] },
+		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(PaymentPopup);
 	fixture.detectChanges();
@@ -245,6 +253,9 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		await redraw();
 		expect(popup.takesProof()).toBe(false);
 		expect(fixture.nativeElement.textContent).not.toContain('payment_proof');
+		// The last legal day of this bill is asked of the party it is owed to.
+		const notice = () => fixture.debugElement.query(By.css('app-pay-by-law'));
+		expect(notice().properties).toMatchObject({ supplierId: 'biz_1', paperId: 'open_1' });
 		await enter(redraw, el(fixture, '#payment_amount'), '20000');
 		await enter(redraw, el(fixture, '#payment_paid_on'), '2026-11-24');
 		await enter(redraw, el(fixture, '#payment_paid_from'), 'sbi');

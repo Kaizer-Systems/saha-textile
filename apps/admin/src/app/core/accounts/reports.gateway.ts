@@ -16,6 +16,7 @@ import type {
 	OutstandingAgeing,
 	PeriodQuery,
 	Ratios,
+	SmallSupplierDues,
 	PlByLocation,
 	PlByLocationFileQuery,
 	PlByLocationQuery,
@@ -49,6 +50,7 @@ export const REPORT_KEYS = {
 	statutoryDues: (within: number) => ['reports', 'statutory-dues', within] as const,
 	form3cd: (year: string) => ['reports', 'form-3cd-quantities', year] as const,
 	cashPaidOverLimit: (year: string) => ['reports', 'cash-paid-over-limit', year] as const,
+	smallSupplierDues: (year: string) => ['reports', 'small-supplier-dues', year] as const,
 };
 
 /** Reports (accounts brief U, V): statements, the builder and saved reports. */
@@ -84,6 +86,11 @@ export class ReportsGateway {
 	/** Form 3CD clause 35: the quantities of goods traded in a books year (`2026-27`). */
 	form3cdQuantities(year: string): Observable<Clause35Report> {
 		return this.http.get<Clause35Report>(this.api('form-3cd-quantities'), { params: { year } });
+	}
+
+	/** Unpaid to micro and small suppliers when a year ended, each bill with its last legal day. */
+	smallSupplierDues(year: string): Observable<SmallSupplierDues> {
+		return this.http.get<SmallSupplierDues>(this.api('small-supplier-dues'), { params: { year } });
 	}
 
 	/** Cash paid to one person above the day's income-tax limit in a books year, with the answer of each payment. */

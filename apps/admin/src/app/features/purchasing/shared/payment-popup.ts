@@ -20,6 +20,8 @@ import { openingProblem } from '@features/business/opening-words';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
+import { PayByLawNotice } from './pay-by-law';
+
 import type { Ledger, PaymentMode } from '@saha-textile/contracts';
 
 /** A posted bill that still has something to pay, as the popup lists it. */
@@ -68,7 +70,7 @@ export function parseRupees(text: string): number | null {
 @Component({
 	selector: 'app-payment-popup',
 	templateUrl: './payment-popup.html',
-	imports: [NumberDirective, FormsModule, RupeesPipe, TranslocoModule, TdsDeduct],
+	imports: [NumberDirective, FormsModule, PayByLawNotice, RupeesPipe, TranslocoModule, TdsDeduct],
 })
 export class PaymentPopup {
 	readonly modal = inject(NgbActiveModal);

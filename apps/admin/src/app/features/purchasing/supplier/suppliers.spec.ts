@@ -261,6 +261,62 @@ describe('SupplierList', () => {
 	});
 });
 
+describe('SupplierForm, their Udyam (MSME) registration', () => {
+	const MSME = { udyam: 'UDYAM-WB-10-0012345', size: 'micro', activity: 'trader', agreedDays: 30 } as const;
+	const filled = {
+		legalName: 'Nadia',
+		line: 'Santipur',
+		pin: '741404',
+		stateCode: '19',
+		kind: 'unregistered',
+	} as const;
+
+	it('is not sent while nobody has asked, and null for a supplier with none', () => {
+		const { page } = render(SupplierForm, {});
+		page.form.patchValue(filled);
+		expect([page.asked(), 'msme' in page.body(), page.canSave()]).toEqual([false, false, true]);
+		page.form.patchValue({ registration: 'none' });
+		expect([page.body().msme, page.canSave()]).toEqual([null, true]);
+	});
+
+	it('waits for the number in its shape, the size and what they do; the days agreed may stay empty', () => {
+		const { page } = render(SupplierForm, {});
+		page.form.patchValue({ ...filled, registration: 'udyam' });
+		expect([page.canSave(), page.udyamWrong()]).toEqual([false, false]);
+		page.form.patchValue({ udyam: 'UDYAM-WB-10' });
+		expect([page.canSave(), page.udyamWrong()]).toEqual([false, true]);
+		page.form.patchValue({ udyam: ' udyam-wb-10-0012345 ' });
+		expect([page.canSave(), page.udyamWrong()]).toEqual([false, false]);
+		page.form.patchValue({ msmeSize: 'micro' });
+		expect(page.canSave()).toBe(false);
+		page.form.patchValue({ msmeActivity: 'manufacturer' });
+		expect(page.canSave()).toBe(true);
+		expect(page.body().msme).toEqual({ ...MSME, activity: 'manufacturer', agreedDays: null });
+		page.form.patchValue({ agreedDays: '45' });
+		expect(page.body().msme?.agreedDays).toBe(45);
+		page.form.patchValue({ agreedDays: '0' });
+		expect(page.canSave()).toBe(false);
+	});
+
+	it('opens on what they answered, and a supplier abroad is never asked', async () => {
+		const read = async (msme: unknown) => {
+			const { page } = render(SupplierForm, { supplier: () => of(row({ msme } as never)) }, 'sup_1');
+			await Promise.resolve();
+			await Promise.resolve();
+			const { registration, udyam, msmeSize, msmeActivity, agreedDays } = page.form.getRawValue();
+			return { page, answer: [page.asked(), registration, udyam, msmeSize, msmeActivity, agreedDays] };
+		};
+		const { page, answer } = await read(MSME);
+		expect(answer).toEqual([true, 'udyam', MSME.udyam, 'micro', 'trader', '30']);
+		expect((await read({ ...MSME, agreedDays: null })).answer.at(-1)).toBe('');
+		expect((await read(null)).answer).toEqual([true, 'none', '', '', '', '']);
+		expect((await read(undefined)).answer.slice(0, 2)).toEqual([false, '']);
+		page.form.patchValue({ where: 'US', currency: 'USD' });
+		page.onWhereChange();
+		expect('msme' in page.body()).toBe(false);
+	});
+});
+
 describe('SupplierForm', () => {
 	it('starts new suppliers on the default terms and takes State and PAN from the GSTIN', () => {
 		const { page } = render(SupplierForm, {});

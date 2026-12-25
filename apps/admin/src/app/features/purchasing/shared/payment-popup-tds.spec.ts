@@ -19,6 +19,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { TdsDeduct } from '@features/accounts/tds-deduct';
 import { EntryView } from '@features/purchasing/purchase-entry/entry-view';
 
+import { PayByLawNotice } from './pay-by-law';
 import { PaymentPopup, type PayableBill } from './payment-popup';
 import { recordSupplierPayment } from './supplier-actions';
 
@@ -84,7 +85,7 @@ function popup(bills: readonly PayableBill[], billId: string | null = null) {
 		],
 	});
 	TestBed.overrideComponent(PaymentPopup, {
-		remove: { imports: [TdsDeduct] },
+		remove: { imports: [PayByLawNotice, TdsDeduct] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(PaymentPopup);
@@ -285,6 +286,7 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 						},
 					]),
 			} as never,
+			openings: { list: () => of({ items: [] }) } as never,
 			modals: {
 				open: () => ({
 					componentInstance: { start: (bills: PayableBill[]) => started.push(bills) },

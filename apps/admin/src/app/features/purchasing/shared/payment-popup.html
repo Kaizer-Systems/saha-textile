@@ -208,7 +208,13 @@
 		(picked)="pickTds($event)"
 		(asking)="tdsWait.set($event)"
 	/>
-	} }
+	} } @if (bill(); as chosen) {
+	<app-pay-by-law
+		class="d-block mt-3"
+		[supplierId]="chosen.supplierId ?? chosen.opening?.businessId ?? null"
+		[paperId]="chosen.id"
+	/>
+	}
 	<div class="alert alert-info d-flex align-items-center mt-3 mb-0 gap-2">
 		<i class="ri-information-line"></i>
 		<span>{{ 'sp_pay_note' | transloco }}</span>

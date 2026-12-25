@@ -101,7 +101,12 @@
 			}
 		</div>
 	</div>
-	@if (againstBillId()) {
+	@if (status() === 'posted') {
+	<app-pay-by-law
+		[supplierId]="supplierId()"
+		[paperId]="id()"
+	/>
+	} @if (againstBillId()) {
 	<!-- H4: a debit note is a further bill linked to the first. -->
 	<div
 		class="alert alert-info d-flex align-items-center gap-2"

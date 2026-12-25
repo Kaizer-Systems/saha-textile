@@ -222,6 +222,7 @@ describe('the reports library (U1)', () => {
 				?.getAttribute('href') ?? null;
 		expect(href('Balance sheet')).toBe('/accounts/reports/statement/balanceSheet');
 		expect(href('report_supplier_outstanding')).toBe('/stock/reports?tab=unpaid');
+		expect(href('report_small_supplier_dues')).toBe('/accounts/reports/small-supplier-dues');
 		expect(href('report_sales_builder')).toBe('/accounts/reports/new?data=invoices');
 		expect(href('Weekly sales')).toBe('/accounts/reports/saved/s3');
 		expect(href('report_customer_ageing')).toBe('/accounts/reports/ageing/customers');
@@ -245,6 +246,7 @@ describe('the reports library (U1)', () => {
 			'supplier_ageing',
 			'business_statements',
 			'supplier_outstanding',
+			'small_supplier_dues',
 		]);
 		expect(el(fixture, '#reports_new')?.getAttribute('href')).toBe('/accounts/reports/new');
 	});

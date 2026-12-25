@@ -49,6 +49,7 @@ import type {
 	SupplierListResponse,
 	SupplierPayment,
 	SupplierPaymentWrite,
+	SupplierPayByLaw,
 	SupplierSummary,
 	SupplierWrite,
 	PurchaseDifference,
@@ -161,6 +162,10 @@ export class PurchasingGateway {
 	}
 	supplierSummary(id: string): Observable<SupplierSummary> {
 		return this.http.get<SupplierSummary>(this.api(`suppliers/${this.id(id)}/summary`));
+	}
+	/** The last day the law gives to pay each unpaid bill of a micro or small supplier; beside a bill, so quiet. */
+	payByLaw(id: string): Observable<SupplierPayByLaw> {
+		return this.http.get<SupplierPayByLaw>(this.api(`suppliers/${this.id(id)}/pay-by-law`), QUIET);
 	}
 	states(): Observable<Array<{ code: string; name: string }>> {
 		return this.http.get<Array<{ code: string; name: string }>>(this.api('suppliers/states'));

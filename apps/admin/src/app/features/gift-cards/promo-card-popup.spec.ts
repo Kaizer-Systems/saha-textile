@@ -80,8 +80,9 @@ describe('Issue a promotional card', () => {
 		expect(popup.dayShown('2026-12-31')).toContain('2026');
 	});
 
-	it('finds customers from two letters, and finds none when the search fails', async () => {
-		const { popup, customers } = render();
+	it('finds customers from two letters, and says so when the search fails', async () => {
+		const { popup, customers, fixture, el } = render();
+		const said = () => (fixture.detectChanges(), el.querySelector('#gc_promo_unread')?.textContent?.trim());
 		popup.query.set(' m ');
 		await popup.find();
 		expect(customers.list).not.toHaveBeenCalled();
@@ -95,7 +96,14 @@ describe('Issue a promotional card', () => {
 		);
 		customers.list.mockReturnValueOnce(throwError(() => new Error('down')));
 		await popup.find();
-		expect(popup.found()).toEqual([]);
+		expect([popup.found(), said()]).toEqual([[], 'list_unread']);
+		await popup.find();
+		expect([popup.found().length, said()]).toEqual([1, undefined]);
+		customers.list.mockReturnValueOnce(throwError(() => new Error('down')));
+		await popup.find();
+		popup.query.set('m');
+		await popup.find();
+		expect(said()).toBeUndefined();
 	});
 
 	it('issues to a customer’s account, then shows the code once and closes with the card', async () => {

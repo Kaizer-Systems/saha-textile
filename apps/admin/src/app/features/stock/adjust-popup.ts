@@ -108,6 +108,8 @@ export class AdjustPopup {
 	readonly holds = signal<Array<{ id: string; quantity: number; reason: HoldReason; note: string; since: string }>>(
 		[],
 	);
+	/** The holds could not be read, so nobody knows whether any are there. */
+	readonly holdsUnread = signal(false);
 	readonly note = signal('');
 	readonly photos = signal<FmPicked[]>([]);
 	readonly preview = signal<AdjustmentPreview | null>(null);
@@ -205,8 +207,10 @@ export class AdjustPopup {
 		const row = this.row() as StockListRow;
 		try {
 			this.holds.set(await firstValueFrom(this.gateway.holdsOf(row.variantId, this.where())));
+			this.holdsUnread.set(false);
 		} catch {
 			this.holds.set([]);
+			this.holdsUnread.set(true);
 		}
 	}
 

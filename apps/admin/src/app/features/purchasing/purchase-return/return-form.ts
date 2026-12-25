@@ -110,6 +110,8 @@ export class ReturnForm {
 	/* the posted entry picker, when the return did not start from an entry */
 	readonly entrySearch = signal('');
 	readonly entryOptions = signal<PurchaseEntryListRow[]>([]);
+	/** The entries could not be read: the list says so, never "nothing found". */
+	readonly entriesUnread = signal(false);
 	readonly entrySelect = computed<Select2Data>(() =>
 		this.entryOptions().map((row) => ({
 			value: row.id,
@@ -209,8 +211,10 @@ export class ReturnForm {
 				this.gateway.entries({ filter: 'all', page: 1, pageSize: 30, ...(q ? { q } : {}) }),
 			);
 			this.entryOptions.set(page.items.filter((row) => row.status === 'posted'));
+			this.entriesUnread.set(false);
 		} catch {
 			this.entryOptions.set([]);
+			this.entriesUnread.set(true);
 		}
 	}
 

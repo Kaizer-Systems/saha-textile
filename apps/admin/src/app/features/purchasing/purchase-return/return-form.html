@@ -41,7 +41,7 @@
 						[data]="entrySelect()"
 						[customSearchEnabled]="true"
 						[placeholder]="'pick_posted_entry' | transloco"
-						noResultMessage="{{ 'no_data_found' | transloco }}"
+						noResultMessage="{{ (entriesUnread() ? 'list_unread' : 'no_data_found') | transloco }}"
 						(search)="searchEntries($event)"
 						(update)="chooseEntry($event)"
 					/>

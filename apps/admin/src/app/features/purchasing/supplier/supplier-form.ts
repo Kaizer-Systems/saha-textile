@@ -168,6 +168,8 @@ export class SupplierForm {
 	/** H3: the expense ledgers "Used this month" can move a prepaid recharge to (the expense bill form's list). */
 	private readonly bills = inject(ExpenseBillsGateway);
 	readonly expenseLedgers = signal<{ id: string; name: string }[]>([]);
+	/** They could not be read: said under the empty list. */
+	readonly ledgersUnread = signal(false);
 
 	readonly gstinValue = signal('');
 	readonly check = signal<SupplierGstinCheck | 'failed' | null>(null);
@@ -418,6 +420,7 @@ export class SupplierForm {
 	async onRechargeChange(): Promise<void> {
 		if (this.form.controls.rechargeStyle.value !== 'prepaid' || this.expenseLedgers().length) return;
 		const form = await firstValueFrom(this.bills.form()).catch(() => null);
+		this.ledgersUnread.set(!form);
 		this.expenseLedgers.set(form?.ledgers ?? []);
 	}
 

@@ -110,6 +110,14 @@
 			<option [value]="c.id">{{ name(c) }}</option>
 			}
 		</select>
+		@if (unread()) {
+		<p
+			class="help-text mb-0"
+			id="gc_promo_unread"
+		>
+			{{ 'list_unread' | transloco }}
+		</p>
+		}
 	</div>
 	}
 	<div class="mb-3">

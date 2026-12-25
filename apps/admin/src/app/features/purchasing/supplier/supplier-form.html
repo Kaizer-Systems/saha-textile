@@ -424,7 +424,9 @@
 				<option [value]="ledger.id">{{ ledger.name }}</option>
 				}
 			</select>
-			<p class="help-text">{{ 'supplier_used_up_help' | transloco }}</p>
+			<p class="help-text">
+				{{ (ledgersUnread() ? 'supplier_used_up_unread' : 'supplier_used_up_help') | transloco }}
+			</p>
 		</app-form-fields>
 		}
 

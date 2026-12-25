@@ -186,6 +186,13 @@
 			</select>
 		</div>
 	</div>
+	} @else if ((action() === 'release' || action() === 'remove') && holdsUnread()) {
+	<p
+		class="help-text mb-4"
+		id="adjust_holds_unread"
+	>
+		{{ 'adjust_holds_unread' | transloco }}
+	</p>
 	}
 	<div class="row align-items-start g-2 mb-4">
 		<label

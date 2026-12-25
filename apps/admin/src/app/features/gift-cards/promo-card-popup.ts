@@ -36,6 +36,8 @@ export class PromoCardPopup {
 	readonly to = signal<'customer' | 'code'>('customer');
 	readonly query = signal('');
 	readonly found = signal<AdminCustomer[]>([]);
+	/** The customers could not be read: said under the empty list. */
+	readonly unread = signal(false);
 	readonly customerId = signal('');
 	readonly expiresOn = signal('');
 	readonly busy = signal(false);
@@ -59,8 +61,10 @@ export class PromoCardPopup {
 
 	async find(): Promise<void> {
 		const q = this.query().trim();
+		this.unread.set(false);
 		if (q.length < 2) return this.found.set([]);
 		const page = await firstValueFrom(this.customers.list({ q, pageSize: 10 })).catch(() => null);
+		this.unread.set(!page);
 		this.found.set(page?.items ?? []);
 	}
 

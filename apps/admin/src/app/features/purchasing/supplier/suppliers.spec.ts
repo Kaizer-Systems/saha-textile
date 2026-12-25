@@ -438,12 +438,14 @@ describe('SupplierForm', () => {
 		page.form.controls.rechargeStyle.setValue('');
 		await page.save();
 		expect(saveSupplier).toHaveBeenLastCalledWith(null, expect.objectContaining({ rechargeStyle: null }));
-		// The ledgers can't be read: the list stays empty.
+		// The ledgers can't be read: the list stays empty and says so, and choosing prepaid again reads it again.
 		billsForm.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		const down = render(SupplierForm, {});
 		down.page.form.controls.rechargeStyle.setValue('prepaid');
 		await down.page.onRechargeChange();
-		expect(down.page.expenseLedgers()).toEqual([]);
+		expect([down.page.expenseLedgers(), down.page.ledgersUnread()]).toEqual([[], true]);
+		await down.page.onRechargeChange();
+		expect([down.page.expenseLedgers().length, down.page.ledgersUnread()]).toEqual([1, false]);
 	});
 
 	it('loads a prepaid supplier with its expense ledger', async () => {

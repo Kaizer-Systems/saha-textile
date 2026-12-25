@@ -558,7 +558,7 @@ th {
 // Ten columns or more (a purchase register), a set's products beside their live preview and a credit note's lines beside
 // its totals, and an order's parcels with their delivery challans: closer still.
 .theme-table:has(> thead > tr > th:nth-child(10)),
-.theme-table:has(app-order-parcel-challans),
+.theme-table.table-sm:has(app-order-parcel-challans),
 app-bundle-builder .theme-table.table,
 app-credit-note-page .theme-table.table-sm {
 	> thead > tr > th,

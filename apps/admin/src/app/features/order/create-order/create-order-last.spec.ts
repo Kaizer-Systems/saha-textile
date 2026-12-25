@@ -27,6 +27,7 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 	...(await original<typeof import('@core/orders/orders.gateway')>()),
 	injectAdminCardsQuery: () => ({ data: () => undefined, isPending: () => false }),
 	injectAdminCartQuery: () => ({ data: signal(undefined), isFetching: () => false }),
+	injectAdminCartPlacesQuery: () => ({ data: signal(undefined), isPlaceholderData: () => false }),
 	injectOrderCurrenciesQuery: () => ({ data: () => undefined }),
 }));
 

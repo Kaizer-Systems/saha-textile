@@ -32,6 +32,11 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 		return { data: signal(undefined), isPending: () => false };
 	},
 	injectAdminCartQuery: (body: () => unknown) => (body(), { data: cart, isFetching: () => false }),
+	// Picture 11's places have their own tests in create-order-more.spec.ts; here none are known.
+	injectAdminCartPlacesQuery: (body: () => unknown) => (
+		body(),
+		{ data: signal(undefined), isPlaceholderData: () => false }
+	),
 }));
 
 const card = (over: Partial<AdminProductCard> = {}): AdminProductCard => ({

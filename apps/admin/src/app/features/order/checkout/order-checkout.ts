@@ -683,16 +683,17 @@ export class OrderCheckout {
 
 	/**
 	 * A refusal about the held money, at the quote or at Place order: the draft lets go of it (the quote then prices the
-	 * order without it), and the page says what happened. True when the refusal was one of these.
+	 * order without it), and the page says what happened: the words, or null when the refusal was another.
 	 */
-	private heldRefused(error: unknown): boolean {
+	private heldRefused(error: unknown): { key: string; number: string } | null {
 		const key = HELD_REFUSALS[orderRefusal(error).code];
 		const held = this.draft.heldFrom();
-		if (!key) return false;
-		this.heldGone.set({ key, number: held?.orderNumber ?? this.heldGone()?.number ?? '' });
+		if (!key) return null;
+		const gone = { key, number: held?.orderNumber ?? this.heldGone()?.number ?? '' };
+		this.heldGone.set(gone);
 		this.amount.set('');
 		this.draft.dropHeld();
-		return true;
+		return gone;
 	}
 
 	/** The alert's ×: staff choose not to use the held money on this order; it stays held on the first one. */
@@ -850,6 +851,7 @@ export class OrderCheckout {
 			await this.router.navigate(['/order/details', order.id]);
 		} catch (error) {
 			const moved = amountChanged(error);
+			const gone = moved ? null : this.heldRefused(error);
 			if (moved) {
 				// W5 at the admin: nothing is placed; the new figures come in and the sentence says what changed.
 				const walletMoved = moved.walletTakesBefore !== moved.walletTakesAfter;
@@ -861,9 +863,9 @@ export class OrderCheckout {
 				);
 				this.amount.set('');
 				void this.quote.refetch();
-			} else if (this.heldRefused(error)) {
+			} else if (gone) {
 				// Nothing is placed: the order is priced again without the held money, and the alert says why.
-				this.error.set(this.t(this.heldGone()?.key ?? 'ord_held_gone', { number: this.heldGone()?.number }));
+				this.error.set(this.t(gone.key, { number: gone.number }));
 			} else if (orderRefusal(error).code === 'coupon_used_up') {
 				// Its last use went to another order meanwhile. Nothing is placed: the order is priced again without it.
 				const { coupon, limit } = orderRefusal(error).params;

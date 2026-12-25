@@ -268,7 +268,7 @@ describe('addresses', () => {
 	/** A row saved before the country rules is corrected through the form, never carried forward unchecked. */
 	it('refuses a small change to a row that lacks what an address needs now, naming it', async () => {
 		const h = harness();
-		const { mobile: _mobile, countryCode: _code, ...old } = address('adr_old');
+		const { mobile: _mobile, countryCode: _code, label: _label, ...old } = address('adr_old');
 		h.rows.set(OWNER, customer(OWNER, [old as Address]));
 		const refusal = await h.addresses
 			.update('adr_old', { city: 'Howrah' }, principal(OWNER))
@@ -276,7 +276,7 @@ describe('addresses', () => {
 
 		expect(refusal).toMatchObject({ status: 400 });
 		const { issues } = (refusal as { response: { issues: { path: string }[] } }).response;
-		expect(issues.map((issue) => issue.path)).toEqual(expect.arrayContaining(['countryCode', 'mobile']));
+		expect(issues.map((issue) => issue.path)).toEqual(expect.arrayContaining(['countryCode', 'mobile', 'label']));
 		expect(h.rows.get(OWNER)?.addresses[0]?.city).toBe('Kolkata');
 	});
 

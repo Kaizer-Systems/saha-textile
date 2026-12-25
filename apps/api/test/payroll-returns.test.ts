@@ -142,6 +142,7 @@ function build(
 		insertFails?: unknown;
 		dueRules?: unknown[];
 		noRules?: boolean;
+		rules?: ReturnType<typeof rulesOf>;
 	} = {},
 ) {
 	const runs = options.runs ?? RUNS;
@@ -176,7 +177,7 @@ function build(
 			get: async () =>
 				options.shop === undefined ? { legalName: 'K.R. Marketing', tradeName: 'Saha Textile' } : options.shop,
 		} as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{ forMonth: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
 		advances as never,
 		formats as never,
 		null,
@@ -217,7 +218,7 @@ describe('payslips (S6)', () => {
 			],
 			grossPaise: 3_200_000,
 			deductions: [
-				{ key: 'pf', paise: 180_000, wagesPaise: 1_500_000, recovery: null },
+				{ key: 'pf', paise: 180_000, wagesPaise: 1_500_000, ratePct: 12, recovery: null },
 				{ key: 'pt', paise: 15_000, wagesPaise: null, recovery: null },
 			],
 			totalDeductionsPaise: 195_000,
@@ -229,6 +230,13 @@ describe('payslips (S6)', () => {
 			status: 'paid',
 		});
 		expect(slip.netWords).toMatch(/thirty thousand fifty/i);
+	});
+
+	it('gives PF the rate of the month’s own payroll rules, not one written in words', async () => {
+		const rules = rulesOf({ ...BUILT_IN_PAYROLL_RULES, pfRatePct: 10 });
+		const slip = await build({ rules }).service.payslip('2026-11', 'emp_priya');
+		expect(slip.deductions.find((d) => d.key === 'pf')).toMatchObject({ ratePct: 10 });
+		expect(slip.deductions.filter((d) => d.ratePct !== undefined).map((d) => d.key)).toEqual(['pf']);
 	});
 
 	it('works the heads out for an older row, and counts which recovery of her advance this month is', async () => {

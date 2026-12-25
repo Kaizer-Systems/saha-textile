@@ -267,6 +267,7 @@ export class PayrollReturnsService {
 				key: 'pf' as const,
 				paise: row.pfEmployeePaise,
 				wagesPaise: Math.min(row.pfWagesPaise, pay.pfWageCapPaise),
+				ratePct: pay.pfRatePct,
 				recovery: null,
 			},
 			{ key: 'esi' as const, paise: row.esiEmployeePaise, wagesPaise: null, recovery: null },

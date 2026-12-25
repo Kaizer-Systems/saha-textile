@@ -87,11 +87,11 @@
 									@for (d of p.deductions; track d.key) {
 									<tr>
 										<td>
-											@switch (d.key) { @case ('pf') { {{ 'payroll_deduct_pf' | transloco: {
-											wages: money(d.wagesPaise ?? 0) } }} } @case ('advance') { @if (d.recovery;
-											as r) { {{ 'payroll_deduct_advance_n' | transloco: { n: r.n, of: r.of } }} }
-											@else { {{ 'payroll_deduct_advance' | transloco }} } } @default { {{
-											'payroll_deduct_' + d.key | transloco }} } }
+											@switch (d.key) { @case ('pf') { {{ 'payroll_deduct_pf' | transloco: { rate:
+											d.ratePct, wages: money(d.wagesPaise ?? 0) } }} } @case ('advance') { @if
+											(d.recovery; as r) { {{ 'payroll_deduct_advance_n' | transloco: { n: r.n,
+											of: r.of } }} } @else { {{ 'payroll_deduct_advance' | transloco }} } }
+											@default { {{ 'payroll_deduct_' + d.key | transloco }} } }
 										</td>
 										<td class="text-end text-nowrap">{{ money(d.paise) }}</td>
 									</tr>

@@ -15163,7 +15163,7 @@
 	"payroll_earnings": "আয়",
 	"payroll_deductions": "কাটা",
 	"payroll_gross_days": "মোট বেতন ({{days}} দিনের মধ্যে {{paid}} দিন)",
-	"payroll_deduct_pf": "প্রভিডেন্ট ফান্ড (মজুরি {{wages}}-এর 12%, 50% নিয়ম)",
+	"payroll_deduct_pf": "প্রভিডেন্ট ফান্ড (মজুরি {{wages}}-এর {{rate}}%, শ্রম বিধি যেভাবে মজুরি ধরে)",
 	"payroll_deduct_esi": "কর্মচারী রাজ্য বিমা (ESI)",
 	"payroll_deduct_pt": "বৃত্তি কর",
 	"payroll_deduct_tds": "আয়কর (TDS)",

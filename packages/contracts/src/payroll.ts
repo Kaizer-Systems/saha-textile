@@ -1660,6 +1660,8 @@ export const Payslip = z.object({
 			paise: z.number().int(),
 			/** PF: the wages it was worked out on. Advance: which recovery of how many. */
 			wagesPaise: z.number().int().nullable().default(null),
+			/** PF: the rate of those wages it was worked out at, from the payroll rules of the month. */
+			ratePct: z.number().nonnegative().optional(),
 			recovery: z.object({ n: z.number().int(), of: z.number().int() }).nullable().default(null),
 		}),
 	),

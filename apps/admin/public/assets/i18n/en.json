@@ -15163,7 +15163,7 @@
 	"payroll_earnings": "Earnings",
 	"payroll_deductions": "Deductions",
 	"payroll_gross_days": "Gross ({{paid}} of {{days}} days)",
-	"payroll_deduct_pf": "Provident fund (12% of wages {{wages}}, the 50% rule)",
+	"payroll_deduct_pf": "Provident fund ({{rate}}% of wages {{wages}}, as the Labour Codes count wages)",
 	"payroll_deduct_esi": "ESI",
 	"payroll_deduct_pt": "Professional tax",
 	"payroll_deduct_tds": "Income tax (TDS)",

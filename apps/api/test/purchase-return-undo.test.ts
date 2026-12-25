@@ -254,6 +254,13 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 			layerFound: false,
 			allowed: false,
 		});
+		// Drawn from two layers when it was sent, and one of them is no longer the entry's: not all there.
+		const drawn = [
+			{ layerId: 'layer_pe9_1', quantity: 1 },
+			{ layerId: 'layer_gone', quantity: 1 },
+		];
+		const partly = setup({ doc: { lines: [line({ drawn })] } });
+		expect((await partly.service.checks('pr_1', undefined)).layerFound).toBe(false);
 		// A claim for goods that never came moved no stock, so it needs no layer.
 		const claim = setup({ doc: { kind: 'short_supply' }, layers: [] });
 		expect((await claim.service.checks('pr_1', undefined)).layerFound).toBe(true);

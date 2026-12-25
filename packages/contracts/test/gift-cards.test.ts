@@ -149,7 +149,13 @@ describe('a gift card in the bag', () => {
 		});
 		expect(request.useGiftCards).toBeUndefined();
 		expect(request.expected?.giftCardTakes).toBeUndefined();
-		const place = { ...request, useGiftCards: true, expected: null, idempotencyKey: 'k'.repeat(20) };
+		const place = {
+			...request,
+			useGiftCards: true,
+			expected: null,
+			idempotencyKey: 'k'.repeat(20),
+			seen: 'a'.repeat(43),
+		};
 		expect(issueOf(CheckoutPlace.safeParse(place))).toBe('checkout_expected_needed');
 		expect(
 			OrderBalance.parse({

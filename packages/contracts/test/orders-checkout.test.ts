@@ -130,7 +130,8 @@ describe('document numbers (DEC-NUMBERING)', () => {
 		const settings = DocumentNumberingSettings.parse(DEFAULT_DOCUMENT_NUMBERING);
 		for (const type of NumberedDocumentType.options) expect(settings.series[type]).toBeDefined();
 		expect(settings.series.taxInvoice).toMatchObject({ prefix: 'TI', digits: 6, reset: 'fy' });
-		expect(settings.series.purchaseEntry.digits).toBe(5);
+		// Six digits on every paper: a series stays 16 characters or fewer, the longest a GST document number may be.
+		expect(settings.series.purchaseEntry.digits).toBe(6);
 		expect(settings.order).toMatchObject({ kind: 'yearMonthRandom', prefix: 'ST', randomDigits: 6 });
 	});
 

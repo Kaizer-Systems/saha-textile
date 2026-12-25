@@ -173,6 +173,8 @@ const KNOWN = new Set([
 	'expense_bill_self_invoice_filed',
 	'self_invoices_unavailable',
 	'expense_bill_paid',
+	// Part of it was settled by a set-off with the same business's customer account.
+	'expense_bill_set_off',
 	'expense_bill_not_posted',
 	'expense_bill_paid_before_bill',
 	'overpayment',

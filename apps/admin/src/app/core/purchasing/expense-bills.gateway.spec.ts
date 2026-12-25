@@ -33,6 +33,7 @@ describe('the expense bills gateway', () => {
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/expense-bills`;
 		const write = { supplierId: 'sup_1' } as never;
+		const undo = { reason: 'Entered twice', version: 4 };
 		const calls: [() => unknown, string, string, unknown][] = [
 			[() => gateway.list({ status: 'all' }), 'GET', '', null],
 			[
@@ -46,9 +47,53 @@ describe('the expense bills gateway', () => {
 			[() => gateway.form(), 'GET', '/form', null],
 			[() => gateway.create(write), 'POST', '', write],
 			[() => gateway.update('eb/1', write, 4), 'PUT', '/eb%2F1', { supplierId: 'sup_1', version: 4 }],
-			[() => gateway.post('eb/1'), 'POST', '/eb%2F1/post', {}],
+			[() => gateway.post('eb/1'), 'POST', '/eb%2F1/post', { bookOn: null }],
 			[() => gateway.cancel('eb/1', 'Entered twice'), 'POST', '/eb%2F1/cancel', { reason: 'Entered twice' }],
+			[() => gateway.list({ status: 'all', supplierId: 'sup_1' }), 'GET', '?supplierId=sup_1', null],
+			[
+				() => gateway.reverseChargeRules('2026-11-25', 'loc_1'),
+				'GET',
+				'/reverse-charge-rules?on=2026-11-25&locationId=loc_1',
+				null,
+			],
+			[() => gateway.attachments('eb/1'), 'GET', '/eb%2F1/attachments', null],
+			[() => gateway.attach('eb/1', { assetIds: [] } as never), 'POST', '/eb%2F1/attachments', { assetIds: [] }],
+			[
+				() => gateway.creditNote('eb/1', { number: 'CN' } as never),
+				'POST',
+				'/eb%2F1/credit-notes',
+				{ number: 'CN' },
+			],
+			[() => gateway.undoCreditNote('eb/1', 'cn/2', undo), 'POST', '/eb%2F1/credit-notes/cn%2F2/undo', undo],
+			[() => gateway.setOff('eb/1', { amountINR: 5 } as never), 'POST', '/eb%2F1/set-off', { amountINR: 5 }],
+			[() => gateway.undoSetOff('eb/1', 'jv/3', undo), 'POST', '/eb%2F1/set-offs/jv%2F3/undo', undo],
 		];
+		const others: [() => unknown, string, string, unknown][] = [
+			[() => gateway.gstRates('2026-11-25'), 'GET', '/admin/accounts/gst/rates?on=2026-11-25', null],
+			[() => gateway.hsnRates('2026-11-25'), 'GET', '/admin/accounts/gst/hsn-rates?on=2026-11-25', null],
+			[() => gateway.prepayments('sup/1'), 'GET', '/admin/suppliers/sup%2F1/prepayments', null],
+			[
+				() => gateway.payAdvance('sup/1', { a: 1 } as never),
+				'POST',
+				'/admin/suppliers/sup%2F1/advances',
+				{ a: 1 },
+			],
+			[() => gateway.useUp('sup/1', { a: 1 } as never), 'POST', '/admin/suppliers/sup%2F1/prepaid-use', { a: 1 }],
+			[
+				() => gateway.undoUse('sup/1', 'u/1', undo),
+				'POST',
+				'/admin/suppliers/sup%2F1/prepaid-use/u%2F1/undo',
+				undo,
+			],
+		];
+		for (const [call, method, path, sent] of others) {
+			(call() as { subscribe: () => void }).subscribe();
+			const request = http.expectOne(
+				(req) => req.method === method && req.urlWithParams === runtimeConfig.apiUrl + path,
+			);
+			expect(request.request.body).toEqual(sent);
+			request.flush({});
+		}
 		for (const [call, method, path, sent] of calls) {
 			(call() as { subscribe: () => void }).subscribe();
 			const request = http.expectOne((req) => req.method === method && req.urlWithParams === api + path);
@@ -77,5 +122,15 @@ describe('the expense bills gateway', () => {
 			params: {},
 		});
 		expect(expenseBillProblemKey('Network down')).toBeNull();
+		expect(expenseBillProblemKey('expense_bill_asset_disposed', { tag: 7 })).toEqual({
+			key: 'eb_problem_expense_bill_asset_disposed',
+			params: { tag: '7' },
+		});
+		expect(EXPENSE_BILL_KEYS.reverseCharge('2026-11-25', 'loc_1')).toEqual([
+			'expense-bills',
+			'reverse-charge',
+			'2026-11-25',
+			'loc_1',
+		]);
 	});
 });

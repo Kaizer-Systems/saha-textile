@@ -57,6 +57,7 @@ vi.mock('@core/business/businesses.gateway', async (original) => {
 		injectBusinessBalancesQuery: (id: () => unknown) => make(() => h.balances, id),
 		injectBusinessesQuery: (query: () => unknown) => make(() => h.list, query),
 		injectZoneChoicesQuery: (enabled?: () => unknown) => make(() => h.zones, enabled),
+		injectSetOffSwitchQuery: (enabled: () => unknown) => make(() => ({ on: false }), enabled),
 	};
 });
 // Settings › Shop details: new businesses start in the company's home State (audit MC-05).

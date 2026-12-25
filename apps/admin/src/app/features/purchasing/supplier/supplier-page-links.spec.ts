@@ -46,8 +46,13 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 	// Revision 10, H3: the supplier's advances held and prepaid recharges.
 	const bills = {
 		list: vi.fn(() => of({ items: [], total: 0 })),
-		prepayments: vi.fn(() => of({ advanceHeldINR: 0, prepaidINR: 3_250 })),
+		prepayments: vi.fn(() =>
+			of({ advanceHeldINR: 0, prepaidINR: 3_250, used: ['u1', 'u2', 'u3', 'u4'].map((id) => ({ id })) }),
+		),
+		undoUse: vi.fn((_supplier: string, _use: string, _write: unknown) => of({})),
 	};
+	const modals = { open: vi.fn((): unknown => undefined) };
+	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [SupplierPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
@@ -61,8 +66,8 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 			{ provide: PurchasingGateway, useValue: gateway },
 			{ provide: ExpenseBillsGateway, useValue: bills },
 			{ provide: StockGateway, useValue: { settings: () => of({ unpaidAlertDays: 120 }) } },
-			{ provide: NgbModal, useValue: { open: vi.fn() } },
-			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
+			{ provide: NgbModal, useValue: modals },
+			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
 				useValue: { permissions: signal(options.permissions ?? ['setting.index', 'purchase_return.index']) },
@@ -71,17 +76,20 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 	});
 	TestBed.overrideComponent(SupplierPage, { set: { template: '' } });
 	const fixture = TestBed.createComponent(SupplierPage);
-	return { fixture, page: fixture.componentInstance, router, gateway, bills };
+	return { fixture, page: fixture.componentInstance, router, gateway, bills, modals, notifier };
 }
 
 describe('the supplier page', () => {
 	it('links every statement row to its document, self-invoices and their vouchers included', () => {
-		expect(statementLink(row('self_invoice'))).toEqual(['/accounts/self-invoices', 'doc_1']);
-		expect(statementLink(row('self_invoice_cancelled'))).toEqual(['/accounts/self-invoices', 'doc_1']);
-		expect(statementLink(row('self_invoice_payment'))).toEqual(['/accounts/payment-vouchers', 'doc_1']);
-		expect(statementLink(row('self_invoice_payment_cancelled'))).toEqual(['/accounts/payment-vouchers', 'doc_1']);
+		expect(statementLink(row('self_invoice'), 'sup_1')).toEqual(['/accounts/self-invoices', 'doc_1']);
+		expect(statementLink(row('self_invoice_cancelled'), 'sup_1')).toEqual(['/accounts/self-invoices', 'doc_1']);
+		expect(statementLink(row('self_invoice_payment'), 'sup_1')).toEqual(['/accounts/payment-vouchers', 'doc_1']);
+		expect(statementLink(row('self_invoice_payment_cancelled'), 'sup_1')).toEqual([
+			'/accounts/payment-vouchers',
+			'doc_1',
+		]);
 		for (const kind of ['bill', 'payment', 'payment_reversed'])
-			expect(statementLink(row(kind))).toEqual(['/purchase-entries', 'doc_1']);
+			expect(statementLink(row(kind), 'sup_1')).toEqual(['/purchase-entries', 'doc_1']);
 		for (const kind of [
 			'debit_note',
 			'debit_note_cancelled',
@@ -89,8 +97,8 @@ describe('the supplier page', () => {
 			'refund_received',
 			'claim_written_off',
 		])
-			expect(statementLink(row(kind))).toEqual(['/purchase-returns', 'doc_1']);
-		expect(statementLink(row('something_else'))).toBeNull();
+			expect(statementLink(row(kind), 'sup_1')).toEqual(['/purchase-returns', 'doc_1']);
+		expect(statementLink(row('something_else'), 'sup_1')).toBeNull();
 	});
 
 	it('reads the supplier, its terms and tax, payments, each tab, and the alert days', async () => {
@@ -108,7 +116,11 @@ describe('the supplier page', () => {
 		expect(page.terms()).toBeTruthy();
 		expect(page.taxKey()).toBe('tax_cgst_sgst');
 		expect(page.payments().map((r) => r.kind)).toEqual(['payment', 'payment_reversed']);
-		expect(page.link).toBe(statementLink);
+		// A set-off between the business's two accounts opens on the business's page, this supplier's own.
+		expect([page.link(row('business_set_off')), page.link(row('business_set_off_undone'))]).toEqual([
+			['/businesses', 'sup_1'],
+			['/businesses', 'sup_1'],
+		]);
 		for (const tab of ['purchases', 'returns', 'activity'] as const) {
 			page.tab.set(tab);
 			fixture.detectChanges();
@@ -147,6 +159,24 @@ describe('the supplier page', () => {
 		expect(empty.page.id()).toBe('');
 		empty.page.exportStatement();
 		expect(actions.exportSupplierStatement).not.toHaveBeenCalled();
+	});
+
+	it('shows the last three uses of its recharges, or all, and undoes one with its reason', async () => {
+		const { fixture, page, bills, notifier, modals } = setup({ permissions: ['accounts.index'] });
+		expect(page.usesShown()).toEqual([]);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.usesShown()).toHaveLength(3));
+		page.everyUse.set(true);
+		expect(page.usesShown()).toHaveLength(4);
+		const popup = { start: vi.fn() };
+		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.resolve(true) });
+		await page.undoUse({ id: 'u4', date: '2026-11-30', amountINR: 400 });
+		await (popup.start.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> }).act('Typed twice');
+		expect(bills.undoUse).toHaveBeenCalledWith('sup_1', 'u4', { reason: 'Typed twice' });
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
+		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.reject(new Error('closed')) });
+		await page.undoUse({ id: 'u4', date: '2026-11-30', amountINR: 400 });
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
 	});
 
 	it('reads the supplier’s advances and recharges for someone who may read the accounts (revision 10, H3)', async () => {

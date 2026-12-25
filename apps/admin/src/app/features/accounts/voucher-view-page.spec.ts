@@ -13,7 +13,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { rupees } from './ledger-helpers';
-import { VoucherViewPage, documentLink, inSentence } from './voucher-view';
+import { VoucherViewPage, documentLink, inSentence, postedWordsOf } from './voucher-view';
 
 /** One voucher with its lines, and Reverse on a date with a reason (accounts brief Q3, Q5). */
 
@@ -314,6 +314,7 @@ describe('an entry a document posted (E3)', () => {
 			'2026-10',
 		]);
 		expect(documentLink({ type: 'fixedAsset', id: 'fa_1' })).toEqual(['/accounts/assets', 'fa_1']);
+		expect(documentLink({ type: 'businessSetOff', id: 'jv_setoff_1' })).toEqual(['/businesses']);
 	});
 
 	it('links a document with a page of its own but no number by its kind, and names kinds inside a sentence', async () => {
@@ -330,6 +331,26 @@ describe('an entry a document posted (E3)', () => {
 		]).toEqual(['refund voucher', 'GST challan', 'X', 'রিফান্ড ভাউচার']);
 		const plain = await opened({ voucher: { ...VOUCHER, source: null } });
 		expect(plain.page.sourceDocument()).toBeNull();
+	});
+
+	it('names a purchase return’s write-off by the return, and a transfer’s later entries by the general words', async () => {
+		const { page } = await opened({
+			voucher: {
+				...VOUCHER,
+				source: { type: 'purchaseReturn', id: 'pr_1', number: null },
+				postedByDocument: true,
+			},
+		});
+		expect(page.sourceDocument()).toMatchObject({ kind: 'accounts_doc_purchaseReturn', number: null });
+		const words = (type: string | null, idempotencyKey: string | null, number: string | null = 'X/1') =>
+			postedWordsOf({ source: type ? { type, id: 'd', number } : null, idempotencyKey } as never);
+		expect([
+			words('purchaseReturn', null, null),
+			words('stockTransfer', 'transfer:1:dispatch'),
+			words('stockTransfer', 'transfer:1:receive'),
+			words('stockTransfer', null),
+			words(null, null),
+		]).toEqual(['purchaseReturnWrittenOff', 'stockTransfer', '', '', '']);
 	});
 
 	it('names the refusal when the server says a document posted it', async () => {

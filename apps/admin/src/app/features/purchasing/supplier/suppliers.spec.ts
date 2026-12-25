@@ -424,10 +424,10 @@ describe('supplier page (s03)', () => {
 	});
 
 	it('links each statement row to its document', () => {
-		expect(statementLink(statementRow('bill'))).toEqual(['/purchase-entries', 'doc_1']);
-		expect(statementLink(statementRow('payment'))).toEqual(['/purchase-entries', 'doc_1']);
-		expect(statementLink(statementRow('debit_note'))).toEqual(['/purchase-returns', 'doc_1']);
-		expect(statementLink(statementRow('claim_written_off'))).toEqual(['/purchase-returns', 'doc_1']);
+		expect(statementLink(statementRow('bill'), 'sup_1')).toEqual(['/purchase-entries', 'doc_1']);
+		expect(statementLink(statementRow('payment'), 'sup_1')).toEqual(['/purchase-entries', 'doc_1']);
+		expect(statementLink(statementRow('debit_note'), 'sup_1')).toEqual(['/purchase-returns', 'doc_1']);
+		expect(statementLink(statementRow('claim_written_off'), 'sup_1')).toEqual(['/purchase-returns', 'doc_1']);
 	});
 
 	it('records a payment against the oldest due unpaid bill, and says when nothing is owed', async () => {

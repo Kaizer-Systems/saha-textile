@@ -23,6 +23,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { askBounced } from '@features/accounts/receipt-bounced-popup';
+import { indiaToday } from '@features/order/details/order-status-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { exportSupplierStatement, recordSupplierPayment } from '@features/purchasing/shared/supplier-actions';
 import { statementLink } from '@features/purchasing/supplier/supplier-page';
@@ -31,6 +32,7 @@ import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/
 
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessSetOffPopup } from './business-setoff-popup';
+import { setOffProblem } from './business-setoff-words';
 import { BusinessStandingPopup } from './business-standing-popup';
 import { CustomerMoneyHeld } from '../customer/customer-money-held/customer-money-held';
 import { CustomerWallet } from '../customer/customer-wallet/customer-wallet';
@@ -61,7 +63,7 @@ export function statementCsv(rows: readonly LedgerStatementRow[], heads: readonl
 /**
  * One business (bz03, bz04): details, its customer account (orders on account, receipts, the running
  * balance with due dates), a link to its supplier statement, and the two balances side by side for
- * information only (K5: never set off here). Record a receipt, Export statement, Change standing.
+ * information, with a set-off between them while the company allows one. Record a receipt, Export statement, Change standing.
  */
 @Component({
 	selector: 'app-business-page',
@@ -133,8 +135,11 @@ export class BusinessPage {
 					.filter((id): id is string => !!id),
 			),
 	);
-	/** The supplier side's own entries (set-offs and reversals), "the same entry in the supplier account". */
-	readonly supplierEntries = computed(() => this.payable.data()?.rows ?? []);
+	/**
+	 * The entries only the supplier account holds: set-offs recorded before they entered the books, and their reversals.
+	 * A set-off entered there is on its bills, so the supplier's statement above already shows it.
+	 */
+	readonly supplierEntries = computed(() => (this.payable.data()?.rows ?? []).filter((row) => !row.setOff));
 	/** Set-offs on the customer account that can still be reversed. */
 	readonly setOffRows = computed(() => (this.receivable.data()?.rows ?? []).filter((row) => this.canReverse(row)));
 	/** Never below ₹0: an account past its limit (an approved one-off) shows ₹0 available; Used says by how much. */
@@ -223,6 +228,17 @@ export class BusinessPage {
 		return row.documentNumber ? `${kind} · ${row.documentNumber}` : kind;
 	}
 
+	/** What a set-off settled, bill by bill and order by order, and the TDS deducted with it; null for any other row. */
+	setOffPapers(row: LedgerStatementRow): string | null {
+		if (row.kind !== 'setOff' || !row.setOff) return null;
+		const { bills, orders, tdsINR } = row.setOff;
+		return this.transloco.translate(tdsINR ? 'biz_setoff_row_papers_tds' : 'biz_setoff_row_papers', {
+			bills: bills.map((bill) => `${bill.number} ${rupees(bill.amountINR)}`).join(', '),
+			orders: orders.map((order) => `${order.orderNumber} ${rupees(order.amountINR)}`).join(', '),
+			tds: rupees(tdsINR),
+		});
+	}
+
 	canReverse(row: LedgerStatementRow): boolean {
 		return row.kind === 'setOff' && !this.reversedIds().has(row.id);
 	}
@@ -230,29 +246,42 @@ export class BusinessPage {
 	/** Record a set-off (so02, so03): at most the smaller balance, under an agreement. */
 	async recordSetOff(): Promise<void> {
 		const business = this.business();
-		const balances = this.balances.data();
-		if (!business || !balances) return;
+		if (!business) return;
 		const popup = this.modals.open(BusinessSetOffPopup, {
 			centered: true,
 			size: 'lg',
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'business_setoff_popup_title',
 		});
-		(popup.componentInstance as BusinessSetOffPopup).start(business, balances);
+		void (popup.componentInstance as BusinessSetOffPopup).start(business);
 		if (await popup.result.catch(() => null)) await this.refresh('biz_setoff_saved');
 	}
 
-	/** so04: "Reverse this set-off" makes a reversing entry with its own reason, in both accounts. */
+	/** so04: "Reverse this set-off" on a day, with its reason: a reversing entry, both accounts and its papers as before. */
 	async reverseSetOff(row: LedgerStatementRow): Promise<void> {
 		const id = this.id();
 		if (!id) return;
+		const on = signal(indiaToday());
 		const done = await askReason(this.modals, {
 			title: 'biz_reverse_setoff',
 			body: 'biz_reverse_setoff_body',
 			params: { number: row.documentNumber ?? '' },
 			label: 'biz_reason',
+			day: {
+				label: 'biz_setoff_undo_day',
+				min: row.setOff?.on ?? row.at.slice(0, 10),
+				max: indiaToday(),
+				value: on,
+			},
 			confirm: 'biz_reverse_setoff',
-			act: (reason) => firstValueFrom(this.gateway.reverseSetOff(id, row.documentId, { reason })),
+			act: async (reason) => {
+				try {
+					return await firstValueFrom(this.gateway.reverseSetOff(id, row.documentId, { reason, on: on() }));
+				} catch (error) {
+					// The pop-up shows a refusal's message: hand it the sentence, never the code.
+					throw { error: { message: setOffProblem(this.transloco, error) } };
+				}
+			},
 		});
 		if (done) await this.refresh('biz_setoff_reversed');
 	}

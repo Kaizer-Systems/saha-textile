@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, type WritableSignal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -15,6 +15,8 @@ export interface ReasonAsk {
 	confirm: string;
 	/** `btn-danger` for a refusal or a write-off, `btn-theme` otherwise. */
 	confirmClass?: string;
+	/** Asks the day it is dated too, from `min` to `max`, into the caller's own `value`; left out, only the reason. */
+	day?: { label: string; min: string; max: string; value: WritableSignal<string> };
 	/** Run on confirm; a refusal keeps the popup open with its sentence. */
 	act: (reason: string) => Promise<unknown>;
 }
@@ -46,7 +48,7 @@ export class ReasonPopup {
 	}
 
 	canConfirm(): boolean {
-		return this.reason().trim().length >= MIN_REASON && !this.busy();
+		return this.reason().trim().length >= MIN_REASON && !this.busy() && this.ask()?.day?.value() !== '';
 	}
 
 	async confirm(): Promise<void> {

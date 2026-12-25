@@ -37,7 +37,28 @@
 			}
 		</div>
 	</div>
-	@if (error(); as problem) {
+	@if (asking.day; as asked) {
+	<div class="row align-items-start g-2 mb-2">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="reason_popup_day"
+		>
+			{{ asked.label | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<div class="col-sm-9">
+			<input
+				class="form-control"
+				id="reason_popup_day"
+				type="date"
+				[min]="asked.min"
+				[max]="asked.max"
+				[value]="asked.value()"
+				(input)="asked.value.set($any($event.target).value)"
+			/>
+		</div>
+	</div>
+	} @if (error(); as problem) {
 	<div
 		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
 		role="alert"

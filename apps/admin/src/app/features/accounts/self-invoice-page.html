@@ -149,7 +149,22 @@
 									<td>{{ p.reference ?? '—' }}</td>
 									<td class="text-end text-nowrap">{{ inr(p.amountINR) }}</td>
 								</tr>
-								} @empty {
+								}
+								<!-- A set-off between the business's two accounts: undone on the business's page. -->
+								@for (s of invoice.data()?.businessSetOffs ?? []; track s.setOffId) {
+								<tr [class.text-muted]="!!s.undone">
+									<td class="text-nowrap">
+										<a [routerLink]="['/businesses', invoice.data()?.supplierId]">{{ s.number }}</a>
+									</td>
+									<td class="text-nowrap">{{ day(s.date) }}</td>
+									<td>{{ 'biz_entry_setOff' | transloco }}</td>
+									<td>
+										{{ s.undone ? ('payment_reversed_on' | transloco: { reason: s.undone.reason }) :
+										'—' }}
+									</td>
+									<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
+								</tr>
+								} @if (!vouchers.data()?.length && !invoice.data()?.businessSetOffs?.length) {
 								<tr>
 									<td
 										colspan="5"

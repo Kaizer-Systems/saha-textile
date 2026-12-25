@@ -17,13 +17,14 @@ import { BusinessForm } from './business-form';
 import { businessFilterQuery, toBusinessRow } from './business-list';
 import { statementCsv } from './business-page';
 import { BusinessReceiptPopup, oldestFirst } from './business-receipt-popup';
-import { BusinessSetOffPopup, standingAgreement } from './business-setoff-popup';
+import { standingAgreement } from './business-setoff-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
 
 import type { Business, BusinessListRow } from '@saha-textile/contracts';
 
 vi.mock('@core/business/businesses.gateway', async (original) => ({
 	...(await original<typeof import('@core/business/businesses.gateway')>()),
+	injectSetOffSwitchQuery: () => ({ data: signal({ on: false }) }),
 	injectZoneChoicesQuery: () => ({
 		data: signal([
 			{ id: 'zone_w', name: 'Wholesale', system: false, status: 'live' },
@@ -303,40 +304,5 @@ describe('set-off (so01–so03)', () => {
 		});
 		expect(standingAgreement({ setOff: agreement } as Business, '2027-04-02')).toBeNull();
 		expect(standingAgreement({ setOff: { mode: 'never' } } as Business, '2026-11-20')).toBeNull();
-	});
-
-	it('caps the amount at the smaller balance and needs a note, then records it under the agreement', async () => {
-		const gateway = { recordSetOff: vi.fn(() => of({})) };
-		const modal = { close: vi.fn(), dismiss: vi.fn() };
-		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({
-			providers: [
-				{ provide: BusinessesGateway, useValue: gateway },
-				{ provide: NgbActiveModal, useValue: modal },
-				{ provide: NgbModal, useValue: { open: vi.fn() } },
-				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
-			],
-		});
-		TestBed.overrideComponent(BusinessSetOffPopup, { set: { imports: [], template: '' } });
-		const popup = TestBed.createComponent(BusinessSetOffPopup).componentInstance;
-		popup.start({ id: 'biz_1', setOff: agreement } as Business, { theyOweUsINR: 18_400, weOweThemINR: 124_500 });
-		expect(popup.amount()).toBe('18400');
-		expect(popup.canSave()).toBe(false);
-		popup.note.set('Settles an order against a purchase entry');
-		expect(popup.canSave()).toBe(true);
-		popup.amount.set('18401');
-		expect(popup.canSave()).toBe(false);
-		popup.amount.set('18400');
-		await popup.save();
-		expect(gateway.recordSetOff).toHaveBeenCalledWith(
-			'biz_1',
-			expect.objectContaining({
-				requestKey: expect.stringMatching(/^setoff-/),
-				amountINR: 18_400,
-				basis: { kind: 'standingAgreement' },
-			}),
-		);
-		expect(popup.afterUs()).toBe(0);
-		expect(popup.afterThem()).toBe(106_100);
 	});
 });

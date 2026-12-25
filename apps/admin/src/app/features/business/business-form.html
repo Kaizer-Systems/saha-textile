@@ -499,6 +499,7 @@
 				[label]="'biz_setoff_setting'"
 				[for]="'setoff_never'"
 			>
+				@if (setOffOn() || setOffKept()) {
 				<div class="d-grid gap-2">
 					@for (mode of setOffModes; track mode) {
 					<div
@@ -512,6 +513,7 @@
 								name="business_setoff"
 								[id]="'setoff_' + mode"
 								[checked]="setOffMode() === mode"
+								[disabled]="mode === 'agreement' && !setOffOn()"
 								(change)="setOffMode.set(mode)"
 							/>
 							<label
@@ -527,6 +529,9 @@
 					</div>
 					}
 				</div>
+				} @if (!setOffOn()) {
+				<p class="small text-muted mb-0">{{ 'biz_setoff_closed' | transloco }}</p>
+				}
 			</app-form-fields>
 			@if (setOffMode() === 'agreement') {
 			<app-form-fields

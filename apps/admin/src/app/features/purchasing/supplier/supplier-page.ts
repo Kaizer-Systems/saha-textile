@@ -35,7 +35,9 @@ import type { SupplierStatementRow } from '@saha-textile/contracts';
 export type SupplierTab = 'purchases' | 'payments' | 'returns' | 'statement' | 'activity';
 
 /** Where a statement row's document opens. */
-export function statementLink(row: SupplierStatementRow): string[] | null {
+export function statementLink(row: SupplierStatementRow, supplierId: string): string[] | null {
+	// A set-off between the business's two accounts is read, and undone, on the business's own page.
+	if (row.kind === 'business_set_off' || row.kind === 'business_set_off_undone') return ['/businesses', supplierId];
 	// Reverse charge (accounts brief D): the self-invoice, or the payment voucher that paid it.
 	if (row.kind === 'self_invoice' || row.kind === 'self_invoice_cancelled') {
 		return ['/accounts/self-invoices', row.documentId];
@@ -142,7 +144,7 @@ export class SupplierPage {
 		return supplier.taxType === 'intra_state' ? 'tax_cgst_sgst' : 'tax_igst';
 	});
 
-	link = statementLink;
+	link = (row: SupplierStatementRow) => statementLink(row, this.id());
 
 	/** Revision 10, H3: the supplier's advances held and prepaid recharges, when they pay before their bills. */
 	readonly prepayments = injectQuery(() => ({

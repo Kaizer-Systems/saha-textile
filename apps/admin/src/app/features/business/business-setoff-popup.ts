@@ -5,13 +5,16 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
-import { RupeesPipe, apiProblem, requestKey, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, requestKey, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import type { Business, SetOffWrite } from '@saha-textile/contracts';
+import { setOffProblem } from './business-setoff-words';
+
+import type { Business, SetOffBillKind, SetOffChoices, SetOffWrite } from '@saha-textile/contracts';
 
 /** A standing agreement that covers today, or null (then a one-off entry needs its own signed copy). */
 export function standingAgreement(business: Business, today: string) {
@@ -21,11 +24,67 @@ export function standingAgreement(business: Business, today: string) {
 	return setting;
 }
 
+/** The two sides of a set-off: our bills from them, and their orders on our tax invoices. */
+export type SetOffSideKey = 'bills' | 'orders';
+const SIDES: readonly SetOffSideKey[] = ['bills', 'orders'];
+
+/** One paper a set-off can settle, and this set-off's part of it as typed. */
+export interface SetOffShareRow {
+	key: string;
+	id: string;
+	kind: SetOffBillKind | 'order';
+	number: string;
+	/** Under its number: the supplier's own number of a bill, or an order's tax invoices. */
+	sub: string;
+	dueOn: string | null;
+	leftINR: number;
+	leftBeforeGstINR: number;
+	amount: string;
+}
+
+/** Rupees to the paisa, so sums of typed figures compare exactly. */
+const paisa = (value: number): number => Math.round(value * 100) / 100;
+
+const billRow = (bill: SetOffChoices['bills'][number]): SetOffShareRow => ({
+	key: `${bill.kind}:${bill.id}`,
+	id: bill.id,
+	kind: bill.kind,
+	number: bill.number,
+	sub: bill.billNumber,
+	dueOn: bill.dueOn,
+	leftINR: bill.leftINR,
+	leftBeforeGstINR: bill.leftBeforeGstINR,
+	amount: '',
+});
+
+const orderRow = (order: SetOffChoices['orders'][number]): SetOffShareRow => ({
+	key: order.orderId,
+	id: order.orderId,
+	kind: 'order',
+	number: order.orderNumber,
+	sub: order.invoiceNumbers.join(', '),
+	dueOn: order.dueOn,
+	leftINR: order.leftINR,
+	leftBeforeGstINR: order.leftINR,
+	amount: '',
+});
+
+/** The papers come oldest first: each takes what is left of it until the set-off runs out, as the server fills them. */
+export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): SetOffShareRow[] {
+	let left = Math.max(0, totalINR);
+	return rows.map((row) => {
+		const share = paisa(Math.min(left, row.leftINR));
+		left = paisa(left - share);
+		return { ...row, amount: share > 0 ? String(share) : '' };
+	});
+}
+
 /**
- * Record a set-off (brief so02, so03; owner message 18: kept ready for other businesses, and off for
- * Saha Textile): at most the smaller of the two balances, one journal entry shown in both accounts. Under
- * the business's standing written agreement, or as a one-off with its own signed copy. The server
- * checks the agreement and the balances again.
+ * Record a set-off (brief so02, so03; owner, 25 Dec 2026): at most the smaller side on the day picked, with the bills
+ * and orders it settles, filled the oldest first and changed by hand when both sides agreed on particular papers, and
+ * the TDS deducted with it. One journal entry, shown in both accounts. Under the business's standing written agreement,
+ * or as a one-off with its own signed copy. Kept ready for other businesses that use this software, and off until the
+ * company's switch is on. The server checks all of it again.
  */
 @Component({
 	selector: 'app-business-setoff-popup',
@@ -51,13 +110,18 @@ export function standingAgreement(business: Business, today: string) {
 				<div class="col-md-6">
 					<ul class="list-unstyled small mb-0">
 						<li class="d-flex justify-content-between border-bottom py-1">
-							<span class="text-muted">{{ 'biz_they_owe_us' | transloco }}</span>
-							<span>{{ theyOweUs() | rupees }}</span>
+							<span class="text-muted">{{ 'biz_setoff_they_owe' | transloco }}</span>
+							<span>{{ owesUs() | rupees }}</span>
 						</li>
 						<li class="d-flex justify-content-between py-1">
-							<span class="text-muted">{{ 'biz_we_owe_them' | transloco }}</span>
-							<span>{{ weOweThem() | rupees }}</span>
+							<span class="text-muted">{{ 'biz_setoff_we_owe' | transloco }}</span>
+							<span>{{ weOwe() | rupees }}</span>
 						</li>
+						@if (choices()?.advanceINR; as advance) {
+							<li class="text-muted">
+								{{ 'biz_setoff_advance' | transloco: { amount: (advance | rupees) } }}
+							</li>
+						}
 					</ul>
 				</div>
 				<div class="col-md-6">
@@ -87,7 +151,7 @@ export function standingAgreement(business: Business, today: string) {
 							inputmode="decimal"
 							ngbAutofocus
 							[value]="amount()"
-							(input)="amount.set($any($event.target).value)"
+							(input)="setAmount($any($event.target).value)"
 						/>
 					</div>
 				</div>
@@ -104,7 +168,7 @@ export function standingAgreement(business: Business, today: string) {
 						type="date"
 						[max]="today"
 						[value]="on()"
-						(input)="on.set($any($event.target).value)"
+						(input)="setDay($any($event.target).value)"
 					/>
 				</div>
 				@if (agreement(); as standing) {
@@ -155,6 +219,22 @@ export function standingAgreement(business: Business, today: string) {
 						</div>
 						<p class="help-text mb-0">{{ 'biz_setoff_one_off_help' | transloco }}</p>
 					</div>
+					<div class="col-md-6">
+						<label
+							class="form-label"
+							for="setoff_signed_on"
+						>
+							{{ 'biz_setoff_signed_on' | transloco }}
+						</label>
+						<input
+							class="form-control"
+							id="setoff_signed_on"
+							type="date"
+							[max]="on()"
+							[value]="signedOn()"
+							(input)="signedOn.set($any($event.target).value)"
+						/>
+					</div>
 				}
 				<div class="col-12">
 					<label
@@ -173,6 +253,93 @@ export function standingAgreement(business: Business, today: string) {
 					/>
 				</div>
 			</div>
+			@if (business(); as b) {
+				@for (day of [on()]; track day) {
+					<app-tds-deduct
+						class="d-block mt-3"
+						[supplierId]="b.id"
+						[day]="day"
+						[base]="tdsBase()"
+						(picked)="pickTds($event)"
+						(asking)="tdsAsking.set($event)"
+					/>
+				}
+			}
+			@for (side of sides(); track side.key) {
+				@if (side.rows.length) {
+					<label class="form-label mt-3">{{ 'biz_setoff_settles_' + side.key | transloco }}</label>
+					<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'biz_col_document' | transloco }}</th>
+									<th>{{ 'biz_col_due' | transloco }}</th>
+									<th class="text-end">{{ 'biz_col_open' | transloco }}</th>
+									<th class="text-end">{{ 'biz_col_this_setoff' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (row of side.rows; track row.key; let index = $index) {
+									<tr>
+										<td>
+											{{ row.number }}
+											<small class="d-block text-muted">{{ row.sub }}</small>
+										</td>
+										<td>{{ day(row.dueOn) }}</td>
+										<td class="text-end text-nowrap">{{ row.leftINR | rupees }}</td>
+										<td class="text-end">
+											<input
+												numbersOnly="2"
+												class="form-control form-control-sm text-end"
+												inputmode="decimal"
+												[id]="'setoff_' + side.key + '_' + index"
+												[attr.aria-label]="shareLabel(row)"
+												[value]="row.amount"
+												(input)="setShare(side.key, index, $any($event.target).value)"
+											/>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<!-- Phones: each paper its own card, as the refund's payments are (refund-ways-table.html). -->
+					<div class="d-md-none">
+						@for (row of side.rows; track row.key; let index = $index) {
+							<div class="mb-2 rounded border p-2">
+								<div class="mb-2">
+									<h6 class="mb-0">{{ row.number }}</h6>
+									<small class="text-muted">
+										{{ row.sub }} ·
+										{{
+											'biz_setoff_card_open'
+												| transloco: { amount: (row.leftINR | rupees), day: day(row.dueOn) }
+										}}
+									</small>
+								</div>
+								<input
+									numbersOnly="2"
+									class="form-control form-control-sm text-end"
+									inputmode="decimal"
+									[id]="'setoff_card_' + side.key + '_' + index"
+									[attr.aria-label]="shareLabel(row)"
+									[value]="row.amount"
+									(input)="setShare(side.key, index, $any($event.target).value)"
+								/>
+							</div>
+						}
+					</div>
+				}
+			}
+			@if (loaded()) {
+				<p class="small text-muted mb-0">{{ 'biz_setoff_settles_help' | transloco }}</p>
+			}
+			@for (line of leftOutLines(); track line) {
+				<p class="small text-muted mb-0">{{ line }}</p>
+			}
+			@if (splitProblem(); as words) {
+				<p class="small text-danger mb-0">{{ words }}</p>
+			}
 			<ul class="list-unstyled small mt-3 mb-0">
 				<li class="mb-1">
 					<span class="text-muted">{{ 'biz_setoff_entry' | transloco }}:</span>
@@ -220,7 +387,7 @@ export function standingAgreement(business: Business, today: string) {
 			</div>
 		</div>
 	`,
-	imports: [NumberDirective, RupeesPipe, TranslocoModule],
+	imports: [NumberDirective, RupeesPipe, TdsDeduct, TranslocoModule],
 })
 export class BusinessSetOffPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -229,20 +396,34 @@ export class BusinessSetOffPopup {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly business = signal<Business | null>(null);
-	readonly theyOweUs = signal(0);
-	readonly weOweThem = signal(0);
+	/** What can be set off on the day picked, as the server reads it; null until it is read. */
+	readonly choices = signal<SetOffChoices | null>(null);
+	readonly loaded = computed(() => this.choices() !== null);
 	readonly amount = signal('');
 	readonly today = indiaToday();
 	readonly on = signal(indiaToday());
 	readonly letter = signal('');
+	/** The day the one-off agreement was signed. */
+	readonly signedOn = signal('');
 	readonly note = signal('');
 	readonly signedCopy = signal<{ assetId: string; name: string } | null>(null);
+	readonly tds = signal<TdsPicked | null>(null);
+	readonly tdsAsking = signal(false);
+	readonly shares = signal<Record<SetOffSideKey, SetOffShareRow[]>>({ bills: [], orders: [] });
+	/** The sides whose split was changed by hand: a new amount no longer refills those. */
+	readonly edited = signal<Record<SetOffSideKey, boolean>>({ bills: false, orders: false });
+	/** Once an amount is typed, another day no longer puts the most back in its place. */
+	private typed = false;
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	/** One key for this form: the same set-off sent again answers the one already recorded. */
 	private readonly requestKey = requestKey('setoff');
 
-	readonly limit = computed(() => Math.max(0, Math.min(this.theyOweUs(), this.weOweThem())));
+	readonly owesUs = computed(() => this.choices()?.owesUsINR ?? 0);
+	readonly weOwe = computed(() => this.choices()?.weOweINR ?? 0);
+	readonly tdsValue = computed(() => this.tds()?.amountINR ?? 0);
+	/** The smaller side; TDS settles our bills beside the set-off, so it takes from what we owe first. */
+	readonly limit = computed(() => Math.max(0, Math.min(this.owesUs(), paisa(this.weOwe() - this.tdsValue()))));
 	readonly agreement = computed(() => {
 		const business = this.business();
 		return business ? standingAgreement(business, this.on() || this.today) : null;
@@ -258,21 +439,132 @@ export class BusinessSetOffPopup {
 			: standing.reference;
 	});
 	readonly amountValue = computed(() => parseRupees(this.amount()));
-	readonly afterUs = computed(() => Math.max(0, this.theyOweUs() - (this.amountValue() ?? 0)));
-	readonly afterThem = computed(() => Math.max(0, this.weOweThem() - (this.amountValue() ?? 0)));
+	readonly afterUs = computed(() => Math.max(0, paisa(this.owesUs() - (this.amountValue() ?? 0))));
+	readonly afterThem = computed(() => Math.max(0, paisa(this.weOwe() - this.totalOf('bills'))));
+	readonly sides = computed(() => SIDES.map((key) => ({ key, rows: this.shares()[key] })));
+	/** What TDS is worked on: the part before GST of the bills the amount settles. */
+	readonly tdsBase = computed(() =>
+		paisa(
+			oldestFirst(this.shares().bills, this.totalOf('bills')).reduce(
+				(sum, row) => sum + (Number(row.amount) * row.leftBeforeGstINR) / row.leftINR,
+				0,
+			),
+		),
+	);
+	readonly leftOutLines = computed(() =>
+		(['currency', 'after_day'] as const).flatMap((why) => {
+			const papers = (this.choices()?.leftOut ?? []).filter((paper) => paper.why === why);
+			return papers.length
+				? [
+						this.transloco.translate(`biz_setoff_left_out_${why}`, {
+							papers: papers.map((paper) => paper.number).join(', '),
+						}),
+					]
+				: [];
+		}),
+	);
+	/** Why the split can't be saved, in words; null while it adds up. */
+	readonly splitProblem = computed(() => {
+		if (!this.loaded() || !this.amountValue() || (this.amountValue() as number) > this.limit()) return null;
+		for (const key of SIDES) {
+			const values = this.shares()[key].map((row) => ({
+				value: row.amount.trim() ? parseRupees(row.amount) : 0,
+				left: row.leftINR,
+			}));
+			if (values.some(({ value, left }) => value === null || value > left))
+				return this.transloco.translate('biz_setoff_split_over');
+			const put = paisa(values.reduce((sum, { value }) => sum + (value as number), 0));
+			if (put !== this.totalOf(key))
+				return this.transloco.translate(`biz_setoff_split_${key}`, {
+					put: rupees(put),
+					total: rupees(this.totalOf(key)),
+				});
+		}
+		return null;
+	});
 
-	start(business: Business, balances: { theyOweUsINR: number; weOweThemINR: number }): void {
+	/** What one side's papers must add up to: the bills are settled by the TDS too. */
+	private totalOf(key: SetOffSideKey): number {
+		return paisa((this.amountValue() ?? 0) + (key === 'bills' ? this.tdsValue() : 0));
+	}
+
+	async start(business: Business): Promise<void> {
 		this.business.set(business);
-		this.theyOweUs.set(Math.max(0, balances.theyOweUsINR));
-		this.weOweThem.set(Math.max(0, balances.weOweThemINR));
-		this.amount.set(String(this.limit()));
+		await this.read();
+	}
+
+	/** Reads what can be set off on the day picked: papers of a later day are left out, those of before are in. */
+	private async read(): Promise<void> {
+		const business = this.business();
+		const on = this.on();
+		if (!business || !on) return;
+		this.error.set(null);
+		try {
+			const choices = await firstValueFrom(this.gateway.setOffChoices(business.id, on));
+			// Another day was picked while this one was read: that day's answer is the one to show.
+			if (this.on() !== on) return;
+			this.choices.set(choices);
+			this.shares.set({ bills: choices.bills.map(billRow), orders: choices.orders.map(orderRow) });
+			this.edited.set({ bills: false, orders: false });
+			if (!this.typed) this.amount.set(String(this.limit()));
+			this.refill();
+		} catch (error) {
+			this.choices.set(null);
+			this.shares.set({ bills: [], orders: [] });
+			this.error.set(setOffProblem(this.transloco, error));
+		}
+	}
+
+	/** Puts each side's share on its papers again, the oldest first, where nobody changed the split by hand. */
+	private refill(): void {
+		this.shares.update((all) => ({
+			bills: this.edited().bills ? all.bills : oldestFirst(all.bills, this.totalOf('bills')),
+			orders: this.edited().orders ? all.orders : oldestFirst(all.orders, this.totalOf('orders')),
+		}));
+	}
+
+	setAmount(value: string): void {
+		this.typed = true;
+		this.amount.set(value);
+		this.refill();
+	}
+
+	setDay(value: string): void {
+		this.on.set(value);
+		this.tds.set(null);
+		this.choices.set(null);
+		void this.read();
+	}
+
+	/** TDS deducted settles the bills beside the amount; one that no longer fits under the most lowers the amount. */
+	pickTds(picked: TdsPicked | null): void {
+		this.tds.set(picked);
+		if (!this.typed || (this.amountValue() ?? 0) > this.limit()) this.amount.set(String(this.limit()));
+		this.refill();
+	}
+
+	setShare(key: SetOffSideKey, index: number, value: string): void {
+		this.edited.update((all) => ({ ...all, [key]: true }));
+		this.shares.update((all) => ({
+			...all,
+			[key]: all[key].map((row, at) => (at === index ? { ...row, amount: value } : row)),
+		}));
+	}
+
+	shareLabel(row: SetOffShareRow): string {
+		return `${this.transloco.translate('biz_col_this_setoff')} ${row.number}`;
+	}
+
+	day(value: string | null): string {
+		return value ? shortDate(value) : '—';
 	}
 
 	canSave(): boolean {
 		const value = this.amountValue();
-		if (this.busy() || value === null || value <= 0 || value > this.limit() + 0.005) return false;
-		if (this.note().trim().length < 3 || !this.on()) return false;
-		return !!this.agreement() || (!!this.signedCopy() && !!this.letter().trim());
+		if (this.busy() || this.tdsAsking() || !this.loaded() || value === null || value <= 0 || value > this.limit())
+			return false;
+		if (this.note().trim().length < 3 || this.splitProblem()) return false;
+		return !!this.agreement() || (!!this.signedCopy() && !!this.letter().trim() && !!this.signedOn());
 	}
 
 	/** The signed copy for a one-off entry, from Media (the file manager's own picker). */
@@ -304,9 +596,16 @@ export class BusinessSetOffPopup {
 				{
 					kind: 'oneOff',
 					reference: this.letter().trim(),
-					signedOn: this.on(),
+					signedOn: this.signedOn(),
 					mediaId: (copy as { assetId: string }).assetId,
 				};
+		// A split nobody changed is left to the server: it fills the oldest first by what is owed when it saves.
+		const picked = (key: SetOffSideKey) =>
+			this.edited()[key]
+				? this.shares()
+						[key].map((row) => ({ row, amountINR: parseRupees(row.amount) ?? 0 }))
+						.filter(({ amountINR }) => amountINR > 0)
+				: [];
 		this.busy.set(true);
 		this.error.set(null);
 		try {
@@ -317,17 +616,20 @@ export class BusinessSetOffPopup {
 					basis,
 					note: this.note().trim(),
 					on: this.on(),
+					bills: picked('bills').map(({ row, amountINR }) => ({
+						kind: row.kind as SetOffBillKind,
+						id: row.id,
+						amountINR,
+					})),
+					orders: picked('orders').map(({ row, amountINR }) => ({ orderId: row.id, amountINR })),
+					tds: tdsWriteOf(this.tds()),
 				}),
 			);
 			this.modal.close(true);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(setOffProblem(this.transloco, error));
 		} finally {
 			this.busy.set(false);
 		}
-	}
-
-	money(amount: number): string {
-		return rupees(amount);
 	}
 }

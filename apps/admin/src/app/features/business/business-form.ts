@@ -9,7 +9,13 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
-import { BUSINESSES_KEY, BusinessesGateway, injectZoneChoicesQuery } from '@core/business/businesses.gateway';
+import { refusalCode } from '@core/accounts/books-refusal';
+import {
+	BUSINESSES_KEY,
+	BusinessesGateway,
+	injectSetOffSwitchQuery,
+	injectZoneChoicesQuery,
+} from '@core/business/businesses.gateway';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
@@ -30,6 +36,8 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+
+import { setOffProblem } from './business-setoff-words';
 
 import type {
 	SavedAddressWrite,
@@ -247,6 +255,7 @@ export class BusinessForm {
 		this.loaded = business;
 		const setOff = business.setOff;
 		this.setOffMode.set(setOff.mode);
+		this.setOffKept.set(setOff.mode === 'agreement');
 		if (setOff.mode === 'agreement') {
 			this.setOffReference.set(setOff.reference);
 			this.setOffSignedOn.set(setOff.signedOn);
@@ -260,6 +269,11 @@ export class BusinessForm {
 	/* ------------------------------------------------------------------ set-off (so01) */
 
 	readonly setOffModes = ['never', 'agreement'] as const;
+	/** Settings › Features: an agreement can be saved only while the company's set-off switch is on. */
+	private readonly setOffSwitch = injectSetOffSwitchQuery(() => this.auth.permissions().includes('business.settle'));
+	readonly setOffOn = computed(() => this.setOffSwitch.data()?.on === true);
+	/** The business has an agreement from when the switch was on: it shows, and can still be turned off. */
+	readonly setOffKept = signal(false);
 	readonly setOffMode = signal<'never' | 'agreement'>('never');
 	readonly setOffReference = signal('');
 	readonly setOffSignedOn = signal('');
@@ -546,7 +560,12 @@ export class BusinessForm {
 				errors[field] = issue.message;
 			}
 			this.serverErrors.set(errors);
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			// The set-off setting is saved after the business: its refusal has words of its own.
+			this.notifier.showError(
+				refusalCode(error).startsWith('setoff_')
+					? setOffProblem(this.transloco, error)
+					: apiProblem(error, this.transloco.translate('ord_action_failed')),
+			);
 		} finally {
 			this.saving.set(false);
 		}

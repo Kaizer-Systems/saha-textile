@@ -155,6 +155,32 @@ describe('an issued self-invoice (D3)', () => {
 		expect(setup({ id: null }).page.id()).toBe('');
 	});
 
+	it('lists a set-off with the business’s customer account among its payments, one undone with its reason', async () => {
+		const share = { date: '2026-11-25', amountINR: 400 };
+		const { fixture, page } = setup({
+			current: {
+				supplierId: 'sup_1',
+				businessSetOffs: [
+					{ ...share, setOffId: 'so_1', number: 'JV/1' },
+					{ ...share, setOffId: 'so_2', number: 'JV/2', undone: { on: '2026-11-26', reason: 'Wrong day' } },
+				],
+			},
+		});
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.invoice.data()).toBeTruthy());
+		fixture.detectChanges();
+		const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tr')].filter((line) =>
+			line.textContent?.includes('JV/'),
+		);
+		expect(rows.map((line) => line.querySelector('a')?.getAttribute('href'))).toEqual([
+			'/businesses/sup_1',
+			'/businesses/sup_1',
+		]);
+		expect(rows.map((line) => line.classList.contains('text-muted'))).toEqual([false, true]);
+		expect(rows[0]?.textContent).toContain('biz_entry_setOff');
+		expect(rows[1]?.textContent).toContain('payment_reversed_on');
+	});
+
 	it('opens a draft in the D2 form', async () => {
 		const { fixture } = setup({ current: { status: 'draft', number: null, date: null } });
 		const router = TestBed.inject(Router);

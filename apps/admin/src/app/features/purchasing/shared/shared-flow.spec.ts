@@ -1,4 +1,4 @@
-import { type Type } from '@angular/core';
+import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -174,6 +174,22 @@ describe('ReasonPopup', () => {
 		expect(active.close).toHaveBeenLastCalledWith({ id: 'po_1' });
 		await page.confirm();
 		expect(page.error()).toBe('purchasing_action_failed');
+	});
+
+	it('asks the day too where the caller wants one, and waits until it is picked', () => {
+		const { page } = render(ReasonPopup);
+		const value = signal('2026-12-25');
+		page.start({
+			title: 't',
+			label: 'l',
+			confirm: 'c',
+			act: vi.fn(),
+			day: { label: 'd', min: '2026-12-01', max: '2026-12-25', value },
+		});
+		page.reason.set('Wrong business');
+		expect(page.canConfirm()).toBe(true);
+		value.set('');
+		expect(page.canConfirm()).toBe(false);
 	});
 });
 

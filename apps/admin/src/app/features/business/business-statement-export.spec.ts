@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { BusinessPage } from './business-page';
@@ -77,6 +78,7 @@ function mount(options: { business?: unknown; ledger?: unknown; summary?: unknow
 			{ provide: BusinessesGateway, useValue: businesses },
 			{ provide: PurchasingGateway, useValue: purchasing },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: () => ['business.settle'] } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 		],
 	});

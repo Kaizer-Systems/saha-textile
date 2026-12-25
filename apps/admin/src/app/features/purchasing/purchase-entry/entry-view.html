@@ -256,7 +256,24 @@
 								}
 							</td>
 						</tr>
-						} @empty {
+						}
+						<!-- A set-off between the business's two accounts: undone on the business's page. -->
+						@for (setOff of current.businessSetOffs ?? []; track setOff.setOffId) {
+						<tr [class.text-muted]="!!setOff.undone">
+							<td>{{ setOff.date | shortDate }}</td>
+							<td>{{ 'biz_entry_setOff' | transloco }}</td>
+							<td>—</td>
+							<td class="text-end text-nowrap">{{ setOff.amountINR | rupees }}</td>
+							<td class="text-nowrap">
+								<a [routerLink]="['/businesses', current.supplierId]">{{ setOff.number }}</a>
+							</td>
+							<td>
+								@if (setOff.undone) { {{ 'payment_reversed_on' | transloco: { reason:
+								setOff.undone.reason } }} } @else { {{ 'payment_recorded' | transloco }} }
+							</td>
+							<td></td>
+						</tr>
+						} @if (!payments.data()?.length && !current.businessSetOffs?.length) {
 						<tr>
 							<td colspan="7">
 								<div class="no-data-added">

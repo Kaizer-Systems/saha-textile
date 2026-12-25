@@ -162,7 +162,9 @@
 									<td>
 										@if (row.kind === 'setOff') {
 										<b>{{ documentWords(row) }}</b>
-										} @else { {{ documentWords(row) }} } @if (printable(row)) {
+										} @else { {{ documentWords(row) }} } @if (setOffPapers(row); as papers) {
+										<small class="d-block text-muted">{{ papers }}</small>
+										} @if (printable(row)) {
 										<a
 											href="javascript:void(0)"
 											class="ms-1"
@@ -242,7 +244,7 @@
 								<tr>
 									<td>{{ row.date | shortDate }}</td>
 									<td>
-										@if (statementLink(row); as target) {
+										@if (statementLink(row, b.id); as target) {
 										<a [routerLink]="target">{{ row.documentNumber }}</a>
 										} @else { {{ row.documentNumber }} }
 									</td>
@@ -412,18 +414,17 @@
 							[disabled]="!receivable.data()"
 							[source]="statementSource"
 						/>
-						@if (b.roles.supplier) {
+						@if (b.roles.supplier) { @if (balances.data()?.setOffOpen) {
 						<button
 							*hasPermission="'business.settle'"
 							type="button"
 							class="btn btn-outline"
-							[disabled]="!balances.data()?.setOffOpen"
 							(click)="recordSetOff()"
 						>
 							<i class="ri-arrow-left-right-line me-1"></i>
 							{{ 'biz_record_setoff' | transloco }}
 						</button>
-						@if (balances.data()?.setOffOpen === false) {
+						} @else if (balances.data()) {
 						<p
 							*hasPermission="'business.settle'"
 							class="small text-muted mb-0"

@@ -3,7 +3,7 @@ title: Accounts and tax
 description: The front door of the accounts section, with the books, money, sales and purchase documents, GST, TDS and e-invoices, and the page that documents each part.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: accounts books accounting ledger vouchers bank cash settlements invoices credit notes refunds expense bills GST TDS e-invoice e-way bill returns periods locks year close reports statements transfers commission overview map
 source_of_truth:
     - apps/admin/src/app/shared/data/menu.ts

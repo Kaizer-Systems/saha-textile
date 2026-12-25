@@ -3,7 +3,7 @@ title: Month end for the accountant
 description: Bring a month of the books to a close in order - expense bills, cash sheets, bank reconciliation, gateway and courier payouts, depreciation and drafts - then close the month for staff and lock it.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: month end close the month accountant bank reconciliation import statement match accept confirm draft entry bank reconciliation statement BRS cash sheet difference settle petty expense refill expense claim expense bill post record payment settlement payout gateway courier COD card machine fee invoice depreciation recurring entry draft voucher periods and locks lock a month closed for staff locked reopen GSTR-3B mark filed
 source_of_truth:
     - apps/admin/src/app/features/accounts/periods.html

@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/contracts/src/insights-customer-map.ts

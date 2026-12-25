@@ -3,7 +3,7 @@ title: GST returns step by step
 description: Prepare a month's GSTR-1, check input credit against GSTR-2B, prepare GSTR-3B, post the set-off and challan, and enter the ARN that locks the month - with what differs for quarterly, composition and annual returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: GST return GSTR-1 GSTR-3B GSTR-2B input credit check IMS accept pending reject prepare from the books accountant checked send for approval approve CA download JSON portal ARN mark filed lock set-off challan PMT-06 CPIN CIN QRMP IFF quarterly composition CMP-08 GSTR-4 GSTR-6 ISD GSTR-9 annual return figures changed prepare again
 source_of_truth:
     - apps/admin/src/app/features/accounts/gst

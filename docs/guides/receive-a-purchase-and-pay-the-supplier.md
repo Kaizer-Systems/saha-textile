@@ -3,7 +3,7 @@ title: Receive a purchase and pay the supplier
 description: Add a supplier, order goods, enter the supplier's bill, count what arrived, post it to stock, print labels, pay the bill with TDS where it applies, and send back what was damaged or short.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: supplier purchase order purchase entry supplier bill their bill no goods received check goods good damaged missing short supplied post to stock barcode labels record payment payment voucher tds deduct purchase return debit note settle credit note void
 source_of_truth:
     - apps/admin/src/app/features/purchasing/supplier

@@ -139,6 +139,14 @@ describe.skipIf(!hasMongoEnv())('supplier papers', () => {
 					createdAt: time(5),
 				},
 				{ _id: 'pty_2', number: 'PC/2', billMediaId: null, gst: null, createdAt: time(5) },
+				// A bill of someone who is no supplier here is held under their GSTIN alone.
+				{
+					_id: 'pty_3',
+					number: 'PC/3',
+					billMediaId: null,
+					gst: { supplierGstin: '27AAKFR1234M1ZY', billNumber: 'Q-1', billDate: day(5) },
+					createdAt: time(5),
+				},
 			);
 			await put(
 				ExpenseClaimModel,
@@ -148,7 +156,7 @@ describe.skipIf(!hasMongoEnv())('supplier papers', () => {
 			);
 
 			expect(await fillSupplierBillRegister()).toBe(
-				'7 documents hold their supplier papers in the register; none was entered twice',
+				'8 documents hold their supplier papers in the register; none was entered twice',
 			);
 			expect((await keys()).sort((a, b) => String(a).localeCompare(String(b)))).toEqual([
 				['expenseBill', 'eb_1', 'bill|supplier:sup_b|E7|2025-04-01'],
@@ -160,6 +168,7 @@ describe.skipIf(!hasMongoEnv())('supplier papers', () => {
 				['pettyExpense', 'pty_1', 'bill|supplier:sup_d|P5|2026-04-01'],
 				['pettyExpense', 'pty_1', 'photo|file:med_1'],
 				['pettyExpense', 'pty_1', 'photo|sha256:aa11'],
+				['pettyExpense', 'pty_3', 'bill|gstin:27AAKFR1234M1ZY|Q1|2026-04-01'],
 				['purchaseEntry', 'pe_1', 'bill|gstin:19DBYPS6736R1ZZ|W1|2026-04-01'],
 				['purchaseEntry', 'pe_1', 'bill|supplier:sup_a|W1|2026-04-01'],
 			]);
@@ -172,7 +181,7 @@ describe.skipIf(!hasMongoEnv())('supplier papers', () => {
 
 			const before = await allStored(SupplierBillKeyModel);
 			expect(await fillSupplierBillRegister()).toBe(
-				'7 documents hold their supplier papers in the register; none was entered twice',
+				'8 documents hold their supplier papers in the register; none was entered twice',
 			);
 			expect(await allStored(SupplierBillKeyModel)).toEqual(before);
 		});

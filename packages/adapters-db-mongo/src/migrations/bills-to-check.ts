@@ -24,7 +24,9 @@ async function parcelsChargedTwice(posted: ReadonlyMap<string, ExpenseBill>): Pr
 	const links = docs.map(({ _id, ...rest }) => BillParcels.parse({ ...rest, id: _id }));
 	const nameOf = (id: string) => posted.get(id)?.number ?? id;
 	return links.flatMap((link) => {
-		const rows = repeatedRows(link, links).map(({ row }) => link.rows[row]?.trackingNumber ?? '');
+		// A repeated row is named by its place among the link's own rows.
+		const repeated = new Set(repeatedRows(link, links).map(({ row }) => row));
+		const rows = link.rows.filter((_, at) => repeated.has(at)).map((row) => row.trackingNumber);
 		return rows.length ? [`${nameOf(link.expenseBillId)} (${[...new Set(rows)].join(', ')})`] : [];
 	});
 }

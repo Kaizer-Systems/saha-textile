@@ -93,7 +93,9 @@ describe('paying a supplier before the bill', () => {
 		expect(one.popup.canSave()).toBe(true);
 		const down = setup({ chart: 'fails' });
 		await down.popup.start('advance', MSG91);
+		down.fixture.detectChanges();
 		expect(down.popup.banks()).toEqual([]);
+		expect(down.element.querySelector('.alert')?.textContent?.trim()).toBe('en.rf_ledgers_failed');
 	});
 
 	it('moves what was used of a recharge, never more than is still prepaid', async () => {

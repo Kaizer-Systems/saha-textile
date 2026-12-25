@@ -359,6 +359,15 @@ describe('paying before the bill (H3)', () => {
 		expect(other.page.lines()[0]?.expenseLedgerId).toBe('');
 	});
 
+	it('says when it could not be read whether an advance is held, so that a bill paid ahead is not paid again', async () => {
+		const { fixture, notifier, popups } = await opened({
+			gateway: { prepayments: vi.fn(() => throwError(() => new Error('down'))) },
+		});
+		await click(fixture, '#eb_pay_open');
+		expect(popups).toHaveLength(1);
+		expect(notifier.showError.mock.calls).toEqual([['eb_advance_unread']]);
+	});
+
 	it('offers the advance held in Pay, sets the bill against it and pays what is left as usual', async () => {
 		let now = bill();
 		const setOff = vi.fn(() => {
@@ -506,6 +515,7 @@ describe('the supplier’s credit and debit notes (H4)', () => {
 			gateway: { get: vi.fn(() => throwError(() => new Error('404'))) },
 		});
 		expect(gone.page.supplierId()).toBe('');
+		expect(gone.notifier.showError.mock.calls).toEqual([['eb_against_unread']]);
 		// A supplier picked before the first bill is read stays.
 		const slow = mount({ id: '', against: 'eb_first', gateway: { get: vi.fn(() => of(first)) } });
 		slow.page.supplierId.set('sup_msg91');

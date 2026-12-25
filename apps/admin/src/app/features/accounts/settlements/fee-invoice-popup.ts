@@ -87,6 +87,10 @@ export class FeeInvoicePopup {
 	readonly date = signal(this.today);
 	readonly lines = signal<FeeLineForm[]>([blankLine()]);
 	readonly booked = signal<FeeInvoiceBooked | null>(null);
+	/** What could not be read is said where it is missing: an empty list or no figure would say something else. */
+	readonly listUnread = signal(false);
+	readonly suppliersUnread = signal(false);
+	readonly bookedUnread = signal(false);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly inr = (paise: number) => rupees(paise);
@@ -113,6 +117,7 @@ export class FeeInvoicePopup {
 			firstValueFrom(this.methods.view()).catch(() => null),
 			firstValueFrom(this.ledgers.chart()).catch(() => undefined),
 		]);
+		this.listUnread.set(!view || !chart);
 		this.providers.set(feeProviders(view?.rows ?? []));
 		this.banks.set(bankLedgers(chart));
 	}
@@ -122,24 +127,33 @@ export class FeeInvoicePopup {
 		this.methodRowId.set(methodRowId);
 		await this.readBooked();
 		if (!this.bank() || this.suppliers().length) return;
+		this.suppliersUnread.set(false);
 		const found: SupplierListRow[] = [];
-		for (let page = 1; ; page++) {
-			const query = { filter: 'all', page, pageSize: 100 } as const;
-			const { items, total } = await firstValueFrom(this.purchasing.suppliers(query)).catch(() => ({
-				items: [],
-				total: 0,
-			}));
-			found.push(...items);
-			if (!items.length || found.length >= total) break;
+		try {
+			for (let page = 1; ; page++) {
+				const query = { filter: 'all', page, pageSize: 100 } as const;
+				const { items, total } = await firstValueFrom(this.purchasing.suppliers(query));
+				found.push(...items);
+				if (!items.length || found.length >= total) break;
+			}
+			this.suppliers.set(found);
+		} catch {
+			// A list cut short could lack the very supplier: none is shown, and the next pick reads it again.
+			this.suppliersUnread.set(true);
 		}
-		this.suppliers.set(found);
 	}
 
 	/** The provider or month changed: what its payouts booked that month, read again. */
 	async readBooked(): Promise<void> {
 		const id = this.methodRowId();
+		this.bookedUnread.set(false);
 		if (!id || !this.month()) return this.booked.set(null);
-		this.booked.set(await firstValueFrom(this.gateway.feeBooked(id, this.month())).catch(() => null));
+		this.booked.set(
+			await firstValueFrom(this.gateway.feeBooked(id, this.month())).catch(() => {
+				this.bookedUnread.set(true);
+				return null;
+			}),
+		);
 	}
 
 	setLine(index: number, change: Partial<FeeLineForm>): void {

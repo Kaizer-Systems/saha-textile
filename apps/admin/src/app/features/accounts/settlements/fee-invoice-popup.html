@@ -30,6 +30,14 @@
 				<option [value]="bankInvoiceOf(b.id)">{{ b.name }}</option>
 				}
 			</select>
+			@if (listUnread()) {
+			<small
+				class="help-text d-block"
+				id="fee_list_unread"
+			>
+				{{ 'popup_list_unread' | transloco }}
+			</small>
+			}
 		</div>
 		@if (bank()) {
 		<div class="col-md-6">
@@ -50,7 +58,9 @@
 				<option [value]="s.id">{{ s.legalName }} · {{ s.stateName }}</option>
 				}
 			</select>
-			<small class="help-text d-block">{{ 'fee_bank_help' | transloco }}</small>
+			<small class="help-text d-block">
+				{{ (suppliersUnread() ? 'popup_list_unread' : 'fee_bank_help') | transloco }}
+			</small>
 		</div>
 		}
 		<div class="col-md-6">
@@ -215,6 +225,13 @@
 		</b>
 		}
 	</div>
+	} @if (bookedUnread()) {
+	<p
+		class="help-text mt-3 mb-0"
+		id="fee_booked_unread"
+	>
+		{{ 'fee_booked_unread' | transloco }}
+	</p>
 	} @if (error(); as problem) {
 	<div
 		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"

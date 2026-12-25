@@ -226,6 +226,8 @@ export class SupplierPrepayPopup {
 		if (step === 'use') this.amount.set(left > 0 ? String(left) : '');
 		if (step === 'advance') {
 			const chart = await firstValueFrom(this.ledgers.chart()).catch(() => undefined);
+			// With several banks the API asks which one paid, and there would be none here to choose.
+			if (!chart) this.error.set(this.transloco.translate('rf_ledgers_failed'));
 			this.banks.set(bankLedgers(chart));
 			this.cash.set(cashLedgers(chart));
 		}

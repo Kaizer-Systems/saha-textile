@@ -739,7 +739,10 @@ export class ExpenseBillFormPage {
 		untracked(() => void this.startAgainst(first));
 	});
 	private async startAgainst(firstId: string): Promise<void> {
-		const first = await firstValueFrom(this.gateway.get(firstId)).catch(() => null);
+		const first = await firstValueFrom(this.gateway.get(firstId)).catch(() => {
+			this.notifier.showError(this.transloco.translate('eb_against_unread'));
+			return null;
+		});
 		if (!first || this.supplierId()) return;
 		this.supplierId.set(first.supplierId);
 		this.supplierSearch.set(first.supplierName);
@@ -921,7 +924,11 @@ export class ExpenseBillFormPage {
 		// H3: an advance held offers itself first, to someone who may set the bill against it (Edit the books); a
 		// supplier with none shows nothing.
 		const held = this.canBooksEdit()
-			? await firstValueFrom(this.gateway.prepayments(bill.supplierId)).catch(() => null)
+			? await firstValueFrom(this.gateway.prepayments(bill.supplierId)).catch(() => {
+					// Not the same as none held: said, so that a bill already paid ahead is not paid once more.
+					this.notifier.showError(this.transloco.translate('eb_advance_unread'));
+					return null;
+				})
 			: null;
 		this.advanceHeld.set(held?.advanceHeldINR ?? 0);
 		this.modal = this.modals.open(template, { centered: true });

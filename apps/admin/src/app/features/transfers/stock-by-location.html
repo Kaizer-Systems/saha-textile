@@ -87,20 +87,32 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th [class.text-start]="multi()">{{ 'counter_item' | transloco }}</th>
+					<th
+						class="holds-name"
+						[class.text-start]="multi()"
+					>
+						{{ 'counter_item' | transloco }}
+					</th>
 					@for (place of v.locations; track place.id) {
-					<th class="text-end">{{ place.name }}@if (place.id === v.here) { {{ 'tr_you' | transloco }} }</th>
+					<th class="holds-entry text-end">
+						{{ place.name }}@if (place.id === v.here) { {{ 'tr_you' | transloco }} }
+					</th>
 					}
-					<th class="text-end">{{ 'tr_in_transit' | transloco }}</th>
-					<th class="text-end">{{ 'tr_all' | transloco }}</th>
-					<th></th>
+					<th class="holds-count text-end">{{ 'tr_in_transit' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'tr_all' | transloco }}</th>
+					<th class="holds-count"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (item of v.items; track item.variantId) {
 				<tr>
 					<td [class.text-start]="multi()">
-						{{ item.title }}
+						<span
+							class="name-lines"
+							[title]="item.title"
+						>
+							{{ item.title }}
+						</span>
 						<small class="d-block text-muted">{{ item.sku }}</small>
 					</td>
 					@for (place of v.locations; track place.id) { @if (multi()) {

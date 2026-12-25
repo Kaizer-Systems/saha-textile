@@ -204,21 +204,21 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'counter_item' | transloco }}</th>
-									<th>{{ 'tr_needed' | transloco }}</th>
+									<th class="holds-name">{{ 'counter_item' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_needed' | transloco }}</th>
 									@if (t.may.pack) {
-									<th>{{ 'tr_packed' | transloco }}</th>
+									<th class="holds-entry">{{ 'tr_packed' | transloco }}</th>
 									} @if (!t.may.pack && t.may.receive) {
-									<th>{{ 'tr_arrived' | transloco }}</th>
-									<th>{{ 'tr_damaged' | transloco }}</th>
-									<th>{{ 'tr_line_note' | transloco }}</th>
+									<th class="holds-entry">{{ 'tr_arrived' | transloco }}</th>
+									<th class="holds-entry">{{ 'tr_damaged' | transloco }}</th>
+									<th class="holds-choice">{{ 'tr_line_note' | transloco }}</th>
 									} @if (!t.may.pack && !t.may.receive && t.undo) {
-									<th>{{ 'tr_sent' | transloco }}</th>
-									<th>{{ 'tr_back_at' | transloco: { place: t.fromName } }}</th>
-									<th class="text-end">{{ 'tr_cost' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_sent' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_back_at' | transloco: { place: t.fromName } }}</th>
+									<th class="holds-money text-end">{{ 'tr_cost' | transloco }}</th>
 									} @if (!t.may.pack && !t.may.receive && !t.undo) {
-									<th>{{ 'tr_received' | transloco }}</th>
-									<th class="text-end">{{ 'tr_cost' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_received' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'tr_cost' | transloco }}</th>
 									}
 								</tr>
 							</thead>
@@ -226,7 +226,12 @@
 								@for (line of t.lines; track line.lineId) {
 								<tr>
 									<td>
-										{{ line.title }}
+										<span
+											class="name-lines"
+											[title]="line.title"
+										>
+											{{ line.title }}
+										</span>
 										<small class="d-block text-muted">{{ line.sku }}</small>
 									</td>
 									<td>{{ text(line.quantity, line.soldBy) }}</td>

@@ -93,23 +93,48 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 70px">{{ 'row' | transloco }}</th>
-					<th style="width: 150px">SKU</th>
-					<th style="width: 260px">{{ 'item' | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-count"
+						style="width: 70px"
+					>
+						{{ 'row' | transloco }}
+					</th>
+					<th
+						class="holds-number"
+						style="width: 150px"
+					>
+						SKU
+					</th>
+					<th
+						class="holds-name"
+						style="width: 260px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th
+						class="holds-count text-end"
 						style="width: 100px"
 					>
 						{{ 'pieces' | transloco }}
 					</th>
 					<th
-						class="text-end"
+						class="holds-entry text-end"
 						style="width: 140px"
 					>
 						{{ 'cost_each' | transloco }}
 					</th>
-					<th style="width: 130px">{{ 'received_on_date' | transloco }}</th>
-					<th style="width: 190px">{{ 'result' | transloco }}</th>
+					<th
+						class="holds-date"
+						style="width: 130px"
+					>
+						{{ 'received_on_date' | transloco }}
+					</th>
+					<th
+						class="holds-pill"
+						style="width: 190px"
+					>
+						{{ 'result' | transloco }}
+					</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -121,7 +146,14 @@
 					<td>{{ row.row }}</td>
 					<td>{{ row.sku }}</td>
 					<td>
-						@if (row.title) { {{ row.title }} } @else {
+						@if (row.title) {
+						<span
+							class="name-lines"
+							[title]="row.title"
+						>
+							{{ row.title }}
+						</span>
+						} @else {
 						<span class="text-muted">{{ 'no_such_sku' | transloco }}</span>
 						}
 					</td>
@@ -181,12 +213,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'document' | transloco }}</th>
-					<th>{{ 'posted' | transloco }}</th>
-					<th>{{ 'by' | transloco }}</th>
-					<th class="text-end">SKUs</th>
+					<th class="holds-number">{{ 'document' | transloco }}</th>
+					<th class="holds-moment">{{ 'posted' | transloco }}</th>
+					<th class="holds-person">{{ 'by' | transloco }}</th>
+					<th class="holds-count text-end">SKUs</th>
 					@if (loads.data()?.[0]?.totalValueINR !== null) {
-					<th class="text-end">{{ 'value_at_cost' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value_at_cost' | transloco }}</th>
 					}
 				</tr>
 			</thead>
@@ -206,7 +238,14 @@
 						</a>
 					</td>
 					<td>{{ load.postedAt | shortDateTime }}</td>
-					<td>{{ load.postedByName ?? '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="load.postedByName ?? '—'"
+						>
+							{{ load.postedByName ?? '—' }}
+						</span>
+					</td>
 					<td class="text-end">{{ load.skus }}</td>
 					@if (load.totalValueINR !== null) {
 					<td class="text-end text-nowrap">{{ load.totalValueINR | rupees }}</td>

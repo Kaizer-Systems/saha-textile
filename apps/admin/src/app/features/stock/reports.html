@@ -68,15 +68,20 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="sm-width"></th>
-					<th style="width: 280px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'on_hand' | transloco }}</th>
-					<th>{{ 'oldest_piece' | transloco }}</th>
-					<th>{{ 'last_sold' | transloco }}</th>
+					<th class="sm-width holds-pick"></th>
+					<th
+						class="holds-name"
+						style="width: 280px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'on_hand' | transloco }}</th>
+					<th class="holds-label">{{ 'oldest_piece' | transloco }}</th>
+					<th class="holds-date">{{ 'last_sold' | transloco }}</th>
 					@if (canSeeCost()) {
-					<th class="text-end">{{ 'value_at_cost' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value_at_cost' | transloco }}</th>
 					}
-					<th>{{ 'ideas' | transloco }}</th>
+					<th class="holds-text">{{ 'ideas' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -93,7 +98,12 @@
 					</td>
 					<td>
 						<a [routerLink]="['/stock', 'items', row.variantId]">
-							<h6 class="mb-0">{{ row.title }}</h6>
+							<h6
+								class="name-lines mb-0"
+								[title]="row.title"
+							>
+								{{ row.title }}
+							</h6>
 						</a>
 						<small class="text-muted">
 							{{ row.sku }}@if (row.optionsLabel) { · {{ row.optionsLabel }} }
@@ -210,11 +220,11 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'group_' + data.groupBy | transloco }}</th>
-					<th class="text-end">{{ 'pieces' | transloco }}</th>
-					<th class="text-end">{{ 'value_at_cost_fifo' | transloco }}</th>
-					<th class="text-end">{{ 'selling_value' | transloco }}</th>
-					<th class="text-end">{{ 'share' | transloco }}</th>
+					<th class="holds-text">{{ 'group_' + data.groupBy | transloco }}</th>
+					<th class="holds-count text-end">{{ 'pieces' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value_at_cost_fifo' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'selling_value' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'share' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -295,13 +305,13 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'when' | transloco }}</th>
-					<th>{{ 'item' | transloco }}</th>
-					<th>{{ 'what_happened' | transloco }}</th>
-					<th>{{ 'reference' | transloco }}</th>
-					<th>{{ 'who' | transloco }}</th>
-					<th class="text-end">{{ 'qty_change' | transloco }}</th>
-					<th class="text-end">{{ 'on_hand_after' | transloco }}</th>
+					<th class="holds-moment">{{ 'when' | transloco }}</th>
+					<th class="holds-name">{{ 'item' | transloco }}</th>
+					<th class="holds-text">{{ 'what_happened' | transloco }}</th>
+					<th class="holds-number">{{ 'reference' | transloco }}</th>
+					<th class="holds-person">{{ 'who' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'qty_change' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'on_hand_after' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -309,7 +319,13 @@
 				<tr>
 					<td>{{ row.createdAt | shortDateTime }}</td>
 					<td>
-						<a [routerLink]="['/stock', 'items', row.variantId]">{{ row.sku }}</a>
+						<a
+							class="name-lines"
+							[routerLink]="['/stock', 'items', row.variantId]"
+							[title]="row.sku"
+						>
+							{{ row.sku }}
+						</a>
 						<div class="small text-muted">{{ row.title }}</div>
 					</td>
 					<td>{{ 'movement_' + row.source | transloco }}</td>
@@ -317,7 +333,14 @@
 						{{ row.referenceNumber ?? (row.reasonCode ? ('reason_code_' + row.reasonCode | transloco) : '—')
 						}}
 					</td>
-					<td>{{ row.actorName ?? '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.actorName ?? '—'"
+						>
+							{{ row.actorName ?? '—' }}
+						</span>
+					</td>
 					<td class="text-end text-nowrap">{{ row.quantityDelta > 0 ? '+' : '' }}{{ row.quantityDelta }}</td>
 					<td class="text-end text-nowrap">{{ row.balanceAfter | stockQty: row.soldBy }}</td>
 				</tr>
@@ -363,24 +386,31 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'bill_date' | transloco }}</th>
-					<th>{{ 'supplier' | transloco }}</th>
-					<th>{{ 'gstin' | transloco }}</th>
-					<th>{{ 'their_bill' | transloco }}</th>
-					<th>{{ 'place_of_supply' | transloco }}</th>
-					<th class="text-end">{{ 'taxable_value' | transloco }}</th>
-					<th class="text-end">CGST</th>
-					<th class="text-end">SGST</th>
-					<th class="text-end">IGST</th>
-					<th class="text-end">{{ 'total' | transloco }}</th>
-					<th>{{ 'entry_no' | transloco }}</th>
+					<th class="holds-date">{{ 'bill_date' | transloco }}</th>
+					<th class="holds-name">{{ 'supplier' | transloco }}</th>
+					<th class="holds-number">{{ 'gstin' | transloco }}</th>
+					<th class="holds-number">{{ 'their_bill' | transloco }}</th>
+					<th class="holds-label">{{ 'place_of_supply' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'taxable_value' | transloco }}</th>
+					<th class="holds-money text-end">CGST</th>
+					<th class="holds-money text-end">SGST</th>
+					<th class="holds-money text-end">IGST</th>
+					<th class="holds-money text-end">{{ 'total' | transloco }}</th>
+					<th class="holds-number">{{ 'entry_no' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of register.data()?.rows ?? []; track row.entryNumber) {
 				<tr>
 					<td>{{ row.billDate | shortDate }}</td>
-					<td>{{ row.supplierName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.supplierName"
+						>
+							{{ row.supplierName }}
+						</span>
+					</td>
 					<td>{{ row.gstin ?? '—' }}</td>
 					<td>{{ row.billNumber }}</td>
 					<td>{{ row.placeOfSupply }}</td>
@@ -401,13 +431,13 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'entry_no' | transloco }}</th>
-					<th>{{ 'supplier' | transloco }}</th>
-					<th>{{ 'their_bill_no' | transloco }}</th>
-					<th>{{ 'bill_date' | transloco }}</th>
-					<th>{{ 'due_date' | transloco }}</th>
-					<th class="text-end">{{ 'left_to_pay' | transloco }}</th>
-					<th class="text-end">{{ 'days_since_bill' | transloco }}</th>
+					<th class="holds-number">{{ 'entry_no' | transloco }}</th>
+					<th class="holds-name">{{ 'supplier' | transloco }}</th>
+					<th class="holds-number">{{ 'their_bill_no' | transloco }}</th>
+					<th class="holds-date">{{ 'bill_date' | transloco }}</th>
+					<th class="holds-date">{{ 'due_date' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'left_to_pay' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'days_since_bill' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -416,7 +446,14 @@
 					<td>
 						<a [routerLink]="paperLink(row)">{{ row.number }}</a>
 					</td>
-					<td>{{ row.supplierName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.supplierName"
+						>
+							{{ row.supplierName }}
+						</span>
+					</td>
 					<td>{{ row.billNumber }}</td>
 					<td>{{ row.billDate | shortDate }}</td>
 					<td>{{ row.dueOn | shortDate }}</td>

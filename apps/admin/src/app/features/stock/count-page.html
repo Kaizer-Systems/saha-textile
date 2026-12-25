@@ -177,16 +177,21 @@
 			<thead>
 				<tr>
 					@if (current.status === 'review') {
-					<th class="sm-width"></th>
+					<th class="sm-width holds-pick"></th>
 					}
-					<th style="width: 280px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'at_start' | transloco }}</th>
-					<th class="text-end">{{ 'sold_during' | transloco }}</th>
-					<th class="text-end">{{ 'expected' | transloco }}</th>
-					<th class="text-end">{{ 'counted' | transloco }}</th>
-					<th class="text-end">{{ 'difference' | transloco }}</th>
-					<th class="text-end">{{ 'value' | transloco }}</th>
-					<th>{{ 'counter_note' | transloco }}</th>
+					<th
+						class="holds-count"
+						style="width: 280px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'at_start' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'sold_during' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'expected' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'counted' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'difference' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value' | transloco }}</th>
+					<th class="holds-text">{{ 'counter_note' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>

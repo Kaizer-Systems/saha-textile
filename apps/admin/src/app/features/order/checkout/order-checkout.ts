@@ -187,6 +187,18 @@ export class OrderCheckout {
 		return this.transloco.getActiveLang();
 	}
 	readonly amount = signal('');
+	/** What was typed in the box, in rupees; null while it only says what is left to pay. */
+	private readonly typedINR = signal<number | null>(null);
+	/** The text the box was filled with. While it still says that, it follows what is left to pay. */
+	private filled = '';
+	/** Less is left to pay now than was typed as received: the amount came down, and the alert says so. */
+	readonly cameDown = computed(() => {
+		const typed = this.typedINR();
+		const left = this.leftToPayINR();
+		return typed !== null && typed > left && this.amount() === String(left)
+			? { typed: rupees(typed), left: rupees(left) }
+			: null;
+	});
 	readonly reference = signal('');
 	readonly receivedOn = signal(indiaToday());
 	readonly received = signal(true);
@@ -640,11 +652,21 @@ export class OrderCheckout {
 			const preferred = rows.find((row) => row.isDefault) ?? rows[0];
 			this.deliveryPick.set(preferred ? { kind: 'saved', id: preferred.id } : { kind: 'new' });
 		});
-		// The amount typed by hand opens at the order's ₹ total (K3), less held money (picture 4) and the wallet (W1).
+		// The amount typed by hand opens at the order's ₹ total (K3), less held money (picture 4) and the wallet (W1), and
+		// follows it. One typed is what was received: it stays when the figures move, or comes down to what is left.
 		effect(() => {
-			if (!this.quote.data() || this.amount()) return;
-			this.amount.set(String(this.leftToPayINR()));
+			const text = this.amount();
+			if (!this.quote.data() || (text && text !== this.filled)) return;
+			const left = this.leftToPayINR();
+			this.filled = String(Math.min(this.typedINR() ?? left, left));
+			this.amount.set(this.filled);
 		});
+	}
+
+	/** Typed in the box; emptied, it says what is left to pay again. */
+	typeAmount(text: string): void {
+		this.amount.set(text);
+		this.typedINR.set(parseRupees(text));
 	}
 
 	/**

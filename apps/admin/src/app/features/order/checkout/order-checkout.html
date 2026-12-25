@@ -709,7 +709,7 @@
 															id="pay_amount_ck"
 															inputmode="decimal"
 															[value]="amount()"
-															(input)="amount.set($any($event.target).value)"
+															(input)="typeAmount($any($event.target).value)"
 														/>
 													</div>
 												</div>
@@ -779,7 +779,7 @@
 															id="pay_amount_ck"
 															inputmode="decimal"
 															[value]="amount()"
-															(input)="amount.set($any($event.target).value)"
+															(input)="typeAmount($any($event.target).value)"
 														/>
 													</div>
 												</div>
@@ -855,7 +855,7 @@
 															id="pay_amount_ck"
 															inputmode="decimal"
 															[value]="amount()"
-															(input)="amount.set($any($event.target).value)"
+															(input)="typeAmount($any($event.target).value)"
 														/>
 													</div>
 												</div>
@@ -1303,7 +1303,9 @@
 							role="alert"
 						>
 							<i class="ri-error-warning-line mt-1"></i>
-							<div>{{ problem }}</div>
+							<div>
+								{{ problem }} @if (cameDown(); as down) { {{ 'amount_came_down' | transloco: down }} }
+							</div>
 						</div>
 						}
 						<ng-container *hasPermission="'order.create'">

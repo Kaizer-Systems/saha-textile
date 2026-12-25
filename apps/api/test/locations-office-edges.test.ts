@@ -152,7 +152,9 @@ describe('changing a location that holds stock', () => {
 	it('does not stop being a warehouse while pieces are there', async () => {
 		const { service, repo, use } = build();
 		const office = write({ warehouse: false, store: false, office: true });
-		await expect(service.update('loc_grh', office, 'usr_owner')).rejects.toThrow('location_problem:');
+		await expect(service.update('loc_grh', office, 'usr_owner')).rejects.toThrow(
+			'location_problem:used_cannot_stop_holding_stock',
+		);
 		expect(use.usage).toHaveBeenCalledWith('loc_grh', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
 		expect(repo.save).not.toHaveBeenCalled();
 		use.usage.mockResolvedValue({ openSheets: 0, stockUnits: 0, staff: 0, openTransfers: 0, openOrders: 0 });

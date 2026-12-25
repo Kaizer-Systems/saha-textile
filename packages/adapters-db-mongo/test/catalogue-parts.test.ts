@@ -342,6 +342,21 @@ describe('catalogue links (C3)', () => {
 		expect(resolved.stale).toEqual(['orders.userId']);
 	});
 
+	it('follows a listed link whatever its field is called, and asks nothing about other fields', () => {
+		const resolved = resolveLinks(
+			[
+				{ collection: 'products', fields: [field('tags'), field('badges')] },
+				{ collection: 'productTags', fields: [] },
+			],
+			{
+				'products.tags': { to: ['productTags'] },
+			},
+		);
+		expect([...(resolved.byCollection.get('products') ?? [])]).toEqual([['tags', { to: ['productTags'] }]]);
+		expect(resolved.unresolved).toEqual([]);
+		expect(resolved.stale).toEqual([]);
+	});
+
 	it('passes when everything is settled, using the shipped list by default', () => {
 		const resolved = resolveLinks([{ collection: 'orders', fields: [field('orderId')] }]);
 		expect(resolved.unresolved).toEqual([]);

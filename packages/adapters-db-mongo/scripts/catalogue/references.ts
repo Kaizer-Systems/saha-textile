@@ -196,7 +196,10 @@ export type ResolvedLinks = {
 	stale: string[];
 };
 
-/** Works out the target of every id field, and what is left unsettled or out of date. */
+/**
+ * Works out the target of every id field, and what is left unsettled or out of date. A listed link counts whatever its
+ * field is called: `products.tags` holds ids too.
+ */
 export function resolveLinks(
 	models: ReadonlyArray<{ collection: string; fields: readonly CatalogueField[] }>,
 	links: Readonly<Record<string, FieldLink>> = FIELD_LINKS,
@@ -208,7 +211,6 @@ export function resolveLinks(
 	for (const model of models) {
 		const targets = new Map<string, FieldTarget>();
 		for (const field of model.fields) {
-			if (!isIdField(field.path)) continue;
 			const key = `${model.collection}.${field.path}`;
 			const listed = links[key];
 			if (listed) {
@@ -216,6 +218,7 @@ export function resolveLinks(
 				targets.set(field.path, targetOf(listed));
 				continue;
 			}
+			if (!isIdField(field.path)) continue;
 			const named = collectionFromName(field.path, collections);
 			if (named) targets.set(field.path, { to: [named] });
 			else unresolved.push(key);

@@ -1,3 +1,4 @@
+import type { GstReturnCredit } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { claimedOnBill, creditTotals, type Rule37Bill } from '../src/gst/credit-moves';
@@ -251,5 +252,102 @@ describe('a supplier’s note our books tie to no bill', () => {
 		expect(run([APRIL, { lines: [note(500, 'CN1', { itcAvailable: false })] }]).row(1)?.tie).toBeUndefined();
 		const before = run([APRIL, { lines: [note(500, 'CN1', { date: '2026-04-01' })] }]);
 		expect(before.row(1)?.tie).toMatchObject({ asks: true, choices: [] });
+	});
+});
+
+describe('a supplier’s note and what earlier months said of it', () => {
+	const CN2 = `${RANG}|credit|CN2`;
+
+	it('gives nothing back when it is said to be on a bill whose credit was never claimed, or one no longer known', () => {
+		const april: Step = { bills: [B1, bill('B2', 5_000)], lines: [line('B1', 900)] };
+		for (const billId of ['pe_B2', 'pe_gone']) {
+			const { credit, row } = run([april, { lines: [note(500)], ...said(billId) }]);
+			expect(credit).toEqual([900, 0, 0, 0]);
+			expect(row(1)).toMatchObject({ action: 'accept', tie: { billId, how: 'said' } });
+		}
+	});
+
+	it('answered as on none of ours, does not stop the next note from finding its bill', () => {
+		const { credit, row } = run([
+			APRIL,
+			{ lines: [note(500)], ...said(null) },
+			{ bills: [], lines: [note(900, 'CN2')] },
+		]);
+		expect(row(2, 'CN2')).toMatchObject({ action: 'accept', tie: { billId: 'pe_B1', how: 'only' } });
+		// The voided bill's credit goes back once, through the note on it.
+		expect(credit).toEqual([900, -500, -900, 0]);
+	});
+
+	it('is asked about again when the supplier amends one that was rejected', () => {
+		const amendment = note(300, 'CN1A', {
+			key: `${RANG}|amended_note|CN1A`,
+			amends: 'CN1',
+			amendsDate: '2026-05-05',
+		});
+		const { credit, row } = run([
+			APRIL,
+			{ lines: [note(500)], decisions: { [CN1]: 'reject' } },
+			{ lines: [amendment] },
+		]);
+		expect(row(2, 'CN1A')).toMatchObject({ action: 'pending', tie: { asks: true } });
+		expect(credit).toEqual([900, 0, 0, 0]);
+	});
+
+	it('waits for a person when it amends a note no 2B here holds, even one our books name', () => {
+		const amendment = note(300, 'CN1A', { key: `${RANG}|amended_note|CN1A`, amends: 'CN9' });
+		const { row } = run([APRIL, { lines: [amendment] }], {
+			noteBill: new Map([[noteNumberKey(RANG, 'CN1A'), 'pe_B1']]),
+		});
+		expect(row(1, 'CN1A')).toMatchObject({ action: 'pending' });
+		expect(row(1, 'CN1A')?.tie).toBeUndefined();
+	});
+
+	it('keeps the first month it was recorded as kept pending', () => {
+		const pending = { [CN1]: 'pending' as const };
+		const at = (month: string) =>
+			match2b({
+				month,
+				imports: [
+					{ month: '2026-05', lines: [note(500)], decisions: pending },
+					{ month: '2026-06', lines: [note(500), note(100, 'CN2')], decisions: pending },
+				],
+				bills: [B1],
+				law: LAW,
+			}).pendingSince;
+		expect(at('2026-06')).toEqual(new Map([[CN1, '2026-05']]));
+		expect(at('2026-07')).toEqual(new Map([[CN1, '2026-05']]));
+		expect(at('2026-07').has(CN2)).toBe(false);
+	});
+});
+
+describe('approved returns whose 2B is not here', () => {
+	const row = (
+		why: GstReturnCredit['why'],
+		number: string,
+		each: number,
+		billId: string | null,
+	): GstReturnCredit => ({
+		why,
+		supplierGstin: RANG,
+		supplierName: 'Rang Textiles',
+		number,
+		date: why === 'note' ? '2026-05-05' : '2026-04-10',
+		billId,
+		tax: tax(each),
+	});
+	const next = (month: string, returns: CreditByReturn[]) =>
+		match2b({ month, imports: [], bills: [], returns, unpaid: new Map(), law: LAW }).credit;
+
+	it('give back the credit of a bill cancelled since, less what a note returned on it took', () => {
+		const april = { months: ['2026-04'], credit: [row('claimed', 'B1', 900, 'pe_B1')] };
+		expect(next('2026-05', [april])).toMatchObject([{ why: 'changed', number: 'B1', tax: tax(-900) }]);
+		const may = { months: ['2026-05'], credit: [row('note', 'CN1', -500, 'pe_B1')] };
+		expect(next('2026-06', [april, may])).toMatchObject([{ why: 'changed', number: 'B1', tax: tax(-400) }]);
+	});
+
+	it('give it back also when the return never named our bill', () => {
+		expect(next('2026-05', [{ months: ['2026-04'], credit: [row('claimed', 'B7', 250, null)] }])).toMatchObject([
+			{ why: 'changed', number: 'B7', billId: null, tax: tax(-250) },
+		]);
 	});
 });

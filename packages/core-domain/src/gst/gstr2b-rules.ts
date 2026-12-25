@@ -527,18 +527,18 @@ export function reconcile2b(
 		}
 
 		// Accepted: what the bill or note stands at from here on.
-		const after = (from: TaxHeads | null) => each((head) => (from?.[head] ?? 0) + (effect?.[head] ?? 0));
-		if (line.kind !== 'invoice') {
+		const after = (from: TaxHeads | null, by: TaxHeads) => each((head) => (from?.[head] ?? 0) + by[head]);
+		if (line.kind !== 'invoice' && own && effect) {
 			// A note not accepted did nothing; one amending a note no 2B here holds stays unknown until a person decides.
-			const standing = action === 'accept' ? after(before) : amends === null ? NONE : before;
+			const standing = action === 'accept' ? after(before, effect) : amends === null ? NONE : before;
 			if (standing) soFar.notes.set(ownNote, standing).set(amendedNote, standing);
 			if (looseOn !== null && action === 'accept') {
-				soFar.loose.set(looseOn, after(soFar.loose.get(looseOn) ?? null));
-				lessen(soFar.dropped, looseOn, own ?? NONE, -1);
+				soFar.loose.set(looseOn, after(soFar.loose.get(looseOn) ?? null, effect));
+				lessen(soFar.dropped, looseOn, own, -1);
 			}
-		} else if (bill && action === 'accept' && (line.itcAvailable || before)) {
-			soFar.claimed.set(bill.entryId, after(before));
-			lessen(soFar.dropped, bill.entryId, effect ?? NONE, 1);
+		} else if (bill && effect && action === 'accept' && (line.itcAvailable || before)) {
+			soFar.claimed.set(bill.entryId, after(before, effect));
+			lessen(soFar.dropped, bill.entryId, effect, 1);
 		}
 		rows.push({
 			key: line.key,
@@ -789,7 +789,7 @@ export function match2b(input: Match2bInput): Match2b {
 			for (const [id, one] of accepted) {
 				const bill = billById.get(id);
 				if (!bill || bill.reverseCharge || here.has(one.line.key)) continue;
-				const has = claimed.get(id) ?? NONE;
+				const has = claimed.get(id) as TaxHeads;
 				if (!HEADS.some((head) => Math.min(bill[head], one.line[head]) > has[head])) continue;
 				waiting.set(one.line.key, one);
 			}

@@ -331,6 +331,8 @@ describe('MailboxesAdminService', () => {
 			w.signInStates as never,
 			config,
 			books(w),
+			// The one answer to "is this person an Administrator".
+			{ isAdministrator: async (userId: string | null) => w.superAdmins.has(userId ?? '') },
 		);
 	const callbackState = async () =>
 		new URL((await service.connectUrl('admin_1')).url).searchParams.get('state') ?? '';

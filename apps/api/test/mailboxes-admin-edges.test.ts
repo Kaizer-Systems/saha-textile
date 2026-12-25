@@ -76,6 +76,13 @@ function setup(options: { users?: User[]; pages?: User[][]; superAdmins?: string
 		} as never,
 		config as never,
 		{ record, guard: async (_box: Mailbox, work: () => Promise<unknown>) => work() } as never,
+		// An Administrator's role counts only on an active account.
+		options.superAdmins
+			? {
+					isAdministrator: async (id: string | null) =>
+						superAdmins.has(id ?? '') && users.find((user) => user.id === id)?.status === 'active',
+				}
+			: null,
 	);
 	return { service, boxes, access, tokens, gmail, record };
 }

@@ -291,6 +291,22 @@ describe('a payslip edited on a draft (PE2)', () => {
 		expect((await editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rows[0]?.grossPaise).toBe(
 			first.grossPaise,
 		);
+		// A draft prepared since the run keeps the schemes switched off for it reads them from there; PF switched off
+		// since does not reach it, and one other row on the run is left as it was.
+		store.set('2026-11', {
+			...prepared,
+			switchedOff: ['pf'],
+			rows: [first, { ...first, employeeId: 'emp_other' }],
+		});
+		const switched = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
+		expect(switched.rows.map((r) => [r.employeeId, r.pfEmployeePaise])).toEqual([
+			['emp_priya', 0],
+			['emp_other', first.pfEmployeePaise],
+		]);
+		// A draft prepared before the run kept them reads the switches as they are now: none here.
+		store.set('2026-11', { ...prepared, switchedOff: undefined });
+		const older = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
+		expect(older.rows[0]?.pfEmployeePaise).toBe(108_000);
 		store.set('2026-11', { ...(store.get('2026-11') as PayrollRun), status: 'approved' });
 		await expect(editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rejects.toSatisfy(
 			(e) => code(e) === 'payroll_run_approved',

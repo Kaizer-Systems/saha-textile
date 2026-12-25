@@ -169,6 +169,8 @@ describe('a payslip’s figures (PS2)', () => {
 			[{ head: 'Income tax (TDS)', thisMonth: '₹1,000.00', yearToDate: '₹1,900.00' }, false, false],
 			[{ head: 'Labour welfare fund', thisMonth: '₹3.00', yearToDate: '₹3.00' }, false, false],
 			[{ head: 'Advance recovery', thisMonth: '₹500.00', yearToDate: '₹500.00' }, false, false],
+			// Nothing taken back this year: a line of nothing, which the format leaves out.
+			[{ head: 'Sales commission taken back', thisMonth: '₹0.00', yearToDate: '₹0.00' }, true, false],
 			[{ head: 'Total deductions', thisMonth: '₹3,603.00', yearToDate: '₹6,303.00' }, false, true],
 		]);
 		expect(cells(data, 'employerShare')).toEqual([
@@ -442,7 +444,7 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(pages(formats)[0]?.date).toBe('');
 	});
 
-	it('sends the PDF from GET runs/:month/payslips.pdf to anyone who may see the accounts', async () => {
+	it('sends the PDF from GET runs/:month/payslips.pdf to anyone who may see payroll', async () => {
 		const file = { fileName: 'payslips-2026-11.pdf', data: new Uint8Array([1, 2]) };
 		const service = { payslipsPdf: vi.fn(async () => file) };
 		const controller = new PayrollSetupController({} as never, {} as never, service as never, {} as never);
@@ -474,7 +476,7 @@ describe('payslips as a PDF (PS4)', () => {
 			body: Buffer.from([1, 2]),
 		});
 		expect(new Reflector().get(PERMISSIONS_KEY, PayrollSetupController.prototype.payslipsPdf)).toEqual([
-			'accounts.index',
+			'payroll.index',
 		]);
 		expect(Reflect.getMetadata('path', PayrollSetupController.prototype.payslipsPdf)).toBe(
 			'runs/:month/payslips.pdf',

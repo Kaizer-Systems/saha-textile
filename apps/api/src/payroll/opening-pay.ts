@@ -107,12 +107,12 @@ export class OpeningPayService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<void> {
 		// A save that sends nothing about it leaves what is kept as it is.
-		const after = write.openingPay ?? before?.openingPay;
+		const after = write.openingPay ?? before?.openingPay ?? [];
 		const changed = yearsOf(before?.openingPay, after).filter(
 			(year) => asText(of(before?.openingPay, year)) !== asText(of(after, year)),
 		);
 		const datesMoved = !!before && (before.joinedOn !== write.joinedOn || before.leftOn !== write.leftOn);
-		if (!changed.length && !(datesMoved && after?.length)) return;
+		if (!changed.length && !(datesMoved && after.length)) return;
 		const runs = await this.runs.list();
 		const booksStartOn = (await this.company.getProfile())?.booksStartOn ?? null;
 		const runMonths = before ? monthsRunFor(runs, before.id) : new Set<string>();
@@ -125,7 +125,7 @@ export class OpeningPayService {
 		const maySettle = !!principal?.permissions.includes('accounts.lock');
 		if (!maySettle && changed.some((year) => [...settled].some((month) => financialYearOf(month) === year)))
 			throw new BadRequestException(accountsRefusal('opening_pay_settled'));
-		for (const opening of after ?? []) {
+		for (const opening of after) {
 			const problem = openingPayProblem(opening, {
 				booksStartOn,
 				roll: { joinedOn: write.joinedOn, leftOn: write.leftOn },

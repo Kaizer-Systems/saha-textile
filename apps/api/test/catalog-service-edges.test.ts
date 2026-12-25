@@ -836,7 +836,7 @@ describe('add-on templates', () => {
 });
 
 describe('catalogue controllers', () => {
-	const signedIn = { userId: 'u1' } as never;
+	const signedIn = { userId: 'u1', permissions: ['product.edit', 'product.price'] } as never;
 
 	it('hands admin product work to the service', async () => {
 		const catalog = {
@@ -856,8 +856,42 @@ describe('catalogue controllers', () => {
 		expect(catalog.discontinue).toHaveBeenLastCalledWith('p', null, null);
 		await controller.update('p', { sku: 's' } as never, signedIn);
 		await controller.update('p', { sku: 's' } as never, undefined);
-		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(1, 'p', { sku: 's' }, 'u1');
-		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(2, 'p', { sku: 's' }, null);
+		// The rights a save is checked against field by field travel with it.
+		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(1, 'p', { sku: 's' }, 'u1', {
+			price: true,
+			publish: false,
+		});
+		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(2, 'p', { sku: 's' }, null, {
+			price: false,
+			publish: false,
+		});
+	});
+
+	it('adds a product with a price only for someone who may change prices', async () => {
+		const builder = { create: vi.fn(async () => 'made') };
+		const controller = new AdminProductsController({} as never, builder as never, {} as never, {} as never);
+		const priced = { sku: 's', basePriceINR: 900 } as never;
+		expect(await controller.create(priced, signedIn)).toBe('made');
+		expect(builder.create).toHaveBeenLastCalledWith(priced, 'u1');
+		const editor = { userId: 'u2', permissions: ['product.create'] } as never;
+		const refused = (() => {
+			try {
+				return controller.create(priced, editor);
+			} catch (error) {
+				return (error as { getStatus(): number; getResponse(): unknown }).getResponse();
+			}
+		})();
+		expect(refused).toMatchObject({
+			issues: [
+				{ code: 'product_price_not_allowed', path: 'basePriceINR', params: { permission: 'product.price' } },
+			],
+		});
+		// Without a price it starts at nothing, and anyone who may add products adds it.
+		const free = { sku: 's', basePriceINR: 0 } as never;
+		await controller.create(free, editor);
+		await controller.create(free, undefined);
+		expect(builder.create).toHaveBeenLastCalledWith(free, null);
+		expect(builder.create).toHaveBeenCalledTimes(3);
 	});
 
 	it('hands add-on and redirect work to the service', async () => {

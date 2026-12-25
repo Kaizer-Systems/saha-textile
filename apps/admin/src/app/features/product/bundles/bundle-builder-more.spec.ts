@@ -443,3 +443,18 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 		expect(bundles.details).toHaveBeenCalledTimes(4);
 	});
 });
+
+describe('the bundle builder: Go Live when the save before it was refused', () => {
+	it('says the set was not saved, and does not put the old one live', async () => {
+		const { page, bundles, products, notifier } = setup();
+		await settle();
+		page.setDetail('tags', ['t2']);
+		bundles.build.mockReturnValueOnce(throwError(() => new Error('refused')));
+		await page.goLive();
+		expect(notifier.showError.mock.calls).toEqual([['bundle_not_saved']]);
+		expect(products.goLive).not.toHaveBeenCalled();
+		expect(page.dirty()).toBe(true);
+		await page.goLive();
+		expect(products.goLive).toHaveBeenCalledWith('prd_1');
+	});
+});

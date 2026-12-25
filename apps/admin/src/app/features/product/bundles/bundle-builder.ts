@@ -535,10 +535,11 @@ export class BundleBuilder {
 		if (current) this.setDetail('seo', { ...current.seo, [key]: { ...current.seo[key], [this.lang()]: text } });
 	}
 
-	async save(): Promise<void> {
+	/** True once the set is saved as it stands on the screen; a refusal is said. */
+	async save(): Promise<boolean> {
 		const draft = this.draft();
 		const details = this.details();
-		if (!draft || !details) return;
+		if (!draft || !details) return false;
 		this.saving.set(true);
 		try {
 			const { tags, ...written } = details;
@@ -549,15 +550,18 @@ export class BundleBuilder {
 			this.apply(await firstValueFrom(this.bundles.build(this.productId, draft)));
 			this.dirty.set(false);
 			this.notifier.showSuccess(this.transloco.translate('bundle_saved'));
+			return true;
 		} catch {
 			this.notifier.showError(this.transloco.translate('bundle_not_saved'));
+			return false;
 		} finally {
 			this.saving.set(false);
 		}
 	}
 
 	async goLive(): Promise<void> {
-		await this.save();
+		// Never the set as it was before a save that was refused.
+		if (!(await this.save())) return;
 		const result = await firstValueFrom(this.products.goLive(this.productId));
 		if (result.live) {
 			this.notifier.showSuccess(this.transloco.translate('bundle_live'));

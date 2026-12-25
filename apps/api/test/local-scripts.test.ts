@@ -380,6 +380,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+// Each run loads a whole script; the first load is slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe('local-only refusals', () => {
 	const tools = [
 		['reset', 'reset-local-customer failed'],

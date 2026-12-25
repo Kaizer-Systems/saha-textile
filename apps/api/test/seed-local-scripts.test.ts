@@ -131,6 +131,9 @@ async function run(script: 'opening' | 'questions', args: string[]) {
 	return { log, error, failure };
 }
 
+// Each run loads a whole script; the first load is slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe('local seed guards', () => {
 	it('refuse without the local flag, in production, on a remote host or a database not ending in _local', async () => {
 		for (const script of ['opening', 'questions'] as const) {

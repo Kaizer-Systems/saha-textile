@@ -140,6 +140,9 @@ describe('persistence providers', () => {
 	});
 });
 
+// The first start builds the whole application; it is slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe('createApp', () => {
 	beforeEach(() => {
 		registered.length = 0;

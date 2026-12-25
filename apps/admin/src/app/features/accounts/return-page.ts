@@ -55,7 +55,15 @@ export class ReturnPage {
 	/** When a step was reached, from the return's timeline; null when not yet. */
 	reached(entry: OrderReturn, step: ReturnStatus): string | null {
 		const at = entry.timeline.find((t) => t.status === step)?.at;
-		return at ? dateWords(new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : null;
+		return at
+			? dateWords(
+					new Date(at).toLocaleDateString('en-GB', {
+						timeZone: 'Asia/Kolkata',
+						day: 'numeric',
+						month: 'short',
+					}),
+				)
+			: null;
 	}
 
 	choice(lineId: string, current: { outcome: ReturnOutcome | null; note: string }) {

@@ -20,11 +20,11 @@ type Translate = (key: string, params?: Record<string, unknown>) => string;
 const DASH = '—';
 const text = (value: unknown): string => (value === null || value === undefined || value === '' ? DASH : String(value));
 
-/** "25 Nov 10:41", as Q11 draws it. */
+/** "25 Nov 10:41", as Q11 draws it, in India time. */
 export function logWhen(iso: string): string {
 	const at = new Date(iso);
-	const day = dateWords(at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
-	const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+	const day = dateWords(at.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }));
+	const time = at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 	return `${day} ${time}`;
 }
 

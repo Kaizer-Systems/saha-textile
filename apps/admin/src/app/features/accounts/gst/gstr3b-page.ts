@@ -244,7 +244,7 @@ export class Gstr3bPage {
 	}
 
 	day(date: string): string {
-		return shortDate(date.slice(0, 10));
+		return shortDate(date);
 	}
 
 	/** A ground's words; the rule set's own name for one the screens have no words for. */

@@ -162,6 +162,28 @@ describe('the import popup (BA4)', () => {
 	}
 	const file = (name: string, text: string) => ({ name, text: async () => text }) as unknown as File;
 
+	it('says which day in India each saved layout was last kept', () => {
+		TestBed.resetTestingModule();
+		const words = { bank_import_layout_saved: '{{name}} · {{date}}' };
+		TestBed.configureTestingModule({
+			imports: [
+				StatementImportPopup,
+				TranslocoTestingModule.forRoot({
+					langs: { en: words },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+			providers: [provideRouter([]), { provide: NgbActiveModal, useValue: {} }],
+		});
+		const fixture = TestBed.createComponent(StatementImportPopup);
+		// 01:30 on 1 April, still 31 March in UTC.
+		const layouts = [layout({ updatedAt: '2027-03-31T20:00:00.000Z' })] as never;
+		fixture.componentInstance.start({ accounts: [], bankAccountId: 'bank_1', layouts });
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('HDFC Bank CSV · 1 Apr 2027');
+	});
+
 	it('reads a CSV in the browser, asks for CSV in place of Excel, and carries the file to the next step', async () => {
 		const { fixture, page, close, navigate } = popup();
 		page.start({ accounts: [{ id: 'bank_1', shortName: 'HDFC' }] as never, bankAccountId: 'bank_1', layouts: [] });

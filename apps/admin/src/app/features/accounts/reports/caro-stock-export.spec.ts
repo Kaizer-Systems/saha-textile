@@ -41,7 +41,8 @@ const REPORT = {
 			id: 'sc1',
 			number: 'SC/26-27/000004',
 			label: 'Barasat, sarees',
-			postedAt: '2026-10-31T12:00:00.000Z',
+			// 01:30 on 31 October in India, still the 30th in UTC.
+			postedAt: '2026-10-30T20:00:00.000Z',
 			classes: [
 				klass('piece'),
 				klass('metre', {

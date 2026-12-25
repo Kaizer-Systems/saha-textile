@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankOfFeeInvoice } from '@saha-textile/contracts/values';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -89,7 +90,7 @@ export class SettlementsPage {
 
 	/** Revision 10, H8: providers' monthly fee invoices, a month at a time. */
 	readonly feeView = signal(false);
-	readonly feeMonth = signal(new Date().toISOString().slice(0, 7));
+	readonly feeMonth = signal(istDay(new Date()).slice(0, 7));
 	readonly fees = injectQuery(() => ({
 		queryKey: SETTLEMENT_KEYS.fees(this.feeMonth()),
 		queryFn: () => firstValueFrom(this.gateway.feeInvoices(this.feeMonth())),

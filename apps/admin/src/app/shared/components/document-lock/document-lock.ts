@@ -167,7 +167,11 @@ export class DocumentLockBanner {
 
 	/** "10:42" and how long ago the holder was last active. */
 	since(lock: DocumentLock): { time: string; n: number; unit: 'seconds' | 'minutes' } {
-		const time = new Date(lock.since).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+		const time = new Date(lock.since).toLocaleTimeString('en-GB', {
+			timeZone: 'Asia/Kolkata',
+			hour: '2-digit',
+			minute: '2-digit',
+		});
 		const seconds = Math.max(0, Math.round((Date.now() - new Date(lock.lastActiveAt).getTime()) / 1000));
 		return seconds < 60
 			? { time, n: seconds, unit: 'seconds' }

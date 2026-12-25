@@ -16,6 +16,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectMutation, injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -644,7 +645,7 @@ export class InsCard {
 		if (!url) return;
 		const link = this.page.createElement('a');
 		link.href = url;
-		link.download = `${this.key()}-${new Date().toISOString().slice(0, 10)}.png`;
+		link.download = `${this.key()}-${istDay(new Date())}.png`;
 		link.click();
 	}
 
@@ -780,7 +781,7 @@ export class InsCard {
 		const table = this.table();
 		if (!table) return null;
 		return {
-			fileName: `${this.key()}-${new Date().toISOString().slice(0, 10)}`,
+			fileName: `${this.key()}-${istDay(new Date())}`,
 			title: this.words(`ins_${this.key()}_title`),
 			header: table.columns.map((column) => column.label),
 			rows: table.rows,

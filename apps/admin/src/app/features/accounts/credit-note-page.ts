@@ -7,6 +7,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { gstStateName } from '@saha-textile/core-domain/company';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -404,7 +405,7 @@ export class CreditNotePage {
 
 	day(iso: string): string {
 		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
+			new Date(`${istDay(iso)}T00:00:00`).toLocaleDateString('en-GB', {
 				day: 'numeric',
 				month: 'short',
 				year: 'numeric',

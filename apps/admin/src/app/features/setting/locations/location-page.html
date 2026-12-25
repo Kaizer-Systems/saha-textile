@@ -183,7 +183,7 @@
 									<td>
 										<a [routerLink]="['/order/details', o.id]">{{ o.orderNumber }}</a>
 									</td>
-									<td class="text-nowrap">{{ o.placedAt.slice(0, 10) }}</td>
+									<td class="text-nowrap">{{ o.placedAt | shortDate }}</td>
 									<td>
 										<span
 											class="name-lines"
@@ -234,7 +234,7 @@
 									<td>{{ t.fromName }} → {{ t.toName }}</td>
 									<td>{{ 'tr_status_' + t.status | transloco }}</td>
 									<td class="text-end">{{ t.pieces }}</td>
-									<td class="text-nowrap">{{ t.createdAt.slice(0, 10) }}</td>
+									<td class="text-nowrap">{{ t.createdAt | shortDate }}</td>
 								</tr>
 								} @empty {
 								<tr>

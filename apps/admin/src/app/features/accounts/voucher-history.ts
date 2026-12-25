@@ -34,11 +34,13 @@ const OWN_POSTED_WORDS: readonly string[] = [
 	'creditNoteRefund',
 ];
 
-/** "18 Dec 2026, 10:02", as drawn; Bengali month words in Bengali (BN-3). */
+/** "18 Dec 2026, 10:02", as drawn, in India time; Bengali month words in Bengali (BN-3). */
 export function historyWhen(iso: string): string {
 	const at = new Date(iso);
-	const day = dateWords(at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-	const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+	const day = dateWords(
+		at.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }),
+	);
+	const time = at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 	return `${day}, ${time}`;
 }
 
@@ -51,7 +53,9 @@ export function historyDay(day: string): string {
 
 /** "19 Dec" for a moment, as the books line of an edit says it. */
 export function historyShortDay(iso: string): string {
-	return dateWords(new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
+	return dateWords(
+		new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }),
+	);
 }
 
 /** "a, b and c" in the admin's language. */

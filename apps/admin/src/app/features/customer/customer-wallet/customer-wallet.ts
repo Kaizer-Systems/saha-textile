@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 
 import { injectWalletQuery, type WalletOwnerRef, type WalletPeriod } from '@core/orders/orders.gateway';
 import { rupees, shortDate } from '@core/purchasing/purchasing-format';
@@ -78,7 +79,7 @@ export class CustomerWallet {
 				t('balance'),
 			],
 			rows: wallet.entries.map((entry) => [
-				entry.at.slice(0, 10),
+				istDay(entry.at),
 				this.what(entry),
 				entry.orderNumber,
 				entry.document.number,

@@ -81,7 +81,13 @@ export class InvoiceViewPage {
 	}
 
 	when(iso: string): string {
-		return dateWords(new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }));
+		return dateWords(
+			new Date(iso).toLocaleString('en-GB', {
+				timeZone: 'Asia/Kolkata',
+				dateStyle: 'medium',
+				timeStyle: 'short',
+			}),
+		);
 	}
 
 	/** "Nov 2026" for the period check. */

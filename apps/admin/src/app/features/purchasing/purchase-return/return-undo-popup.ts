@@ -112,7 +112,11 @@ export class ReturnUndoPopup {
 	/** "December 2026": the month the input tax is claimed again in. */
 	readonly monthShown = computed(() =>
 		dateWords(
-			new Date(`${this.day()}T12:00:00+05:30`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
+			new Date(`${this.day()}T12:00:00+05:30`).toLocaleDateString('en-GB', {
+				timeZone: 'Asia/Kolkata',
+				month: 'long',
+				year: 'numeric',
+			}),
 		),
 	);
 	readonly ready = computed(

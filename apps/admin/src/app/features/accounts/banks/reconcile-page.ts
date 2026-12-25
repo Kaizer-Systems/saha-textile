@@ -221,7 +221,7 @@ export class ReconcilePage {
 		return row.note
 			? this.transloco.translate('bank_note_entry_reversed', {
 					number: row.note.number,
-					date: shortDate(row.note.at.slice(0, 10)),
+					date: shortDate(row.note.at),
 				})
 			: null;
 	}

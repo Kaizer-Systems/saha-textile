@@ -1531,6 +1531,22 @@ describe('InsCard', () => {
 			]);
 		});
 
+		it('names the picture and the table’s file by the day in India', async () => {
+			const names: string[] = [];
+			vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+				names.push(this.download);
+			});
+			const { card: component, click } = await card({ widget: 'E2', access: access() });
+			// 01:30 on 1 April, still 31 March in UTC.
+			vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+			component.download();
+			vi.useRealTimers();
+			await click('#ins_table_toggle');
+			vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+			expect([...names, component.exportSource()?.fileName]).toEqual(['e2-2027-04-01.png', 'e2-2027-04-01']);
+			vi.useRealTimers();
+		});
+
 		it('downloads nothing while the table shows, or before a picture is drawn', async () => {
 			const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 			const table = await card({ widget: 'E2' });

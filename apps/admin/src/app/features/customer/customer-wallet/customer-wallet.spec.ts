@@ -132,7 +132,13 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 			holds: [],
 			openingINR: 0,
 			entries: [
-				entry({ reason: 'cancelled', amountINR: 2_350, balanceAfterINR: 2_350 }),
+				// 01:30 on the 26th in India, still the 25th in UTC.
+				entry({
+					reason: 'cancelled',
+					amountINR: 2_350,
+					balanceAfterINR: 2_350,
+					at: '2026-11-25T20:00:00.000Z',
+				}),
 				entry({ document: { type: 'payment', id: 'p', number: null }, kind: 'spent', amountINR: -100 }),
 			],
 			total: 2,

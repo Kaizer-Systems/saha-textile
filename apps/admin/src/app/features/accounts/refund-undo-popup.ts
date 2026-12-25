@@ -81,6 +81,7 @@ export class RefundUndoPopup {
 		return n
 			? dateWords(
 					new Date(`${n.date}T12:00:00+05:30`).toLocaleDateString('en-GB', {
+						timeZone: 'Asia/Kolkata',
 						month: 'long',
 						year: 'numeric',
 					}),

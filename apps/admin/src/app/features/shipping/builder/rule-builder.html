@@ -703,7 +703,7 @@
 			@for (version of detail()?.versions ?? []; track version.version) {
 			<li class="mb-2">
 				<b>{{ 'ship_version_n' | transloco: { version: version.version } }}</b>
-				<span class="text-muted small">· {{ version.activatedAt.slice(0, 16).replace('T', ' ') }}</span>
+				<span class="text-muted small">· {{ version.activatedAt | shortDateTime }}</span>
 				@if (version.version === detail()?.ruleSet?.activeVersion) {
 				<span class="fm-chip ms-1">{{ 'ship_in_use' | transloco }}</span>
 				}

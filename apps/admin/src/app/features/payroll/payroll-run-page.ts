@@ -295,7 +295,7 @@ export class PayrollRunPage {
 	}
 
 	day(iso: string): string {
-		return shortDate(iso.slice(0, 10));
+		return shortDate(iso);
 	}
 
 	/** Why a step was refused, in words, with the names and figures the answer gives. */

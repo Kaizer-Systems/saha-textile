@@ -1,3 +1,5 @@
+import { istDay } from '@saha-textile/core-domain/purchasing';
+
 import { dateWords } from '@core/i18n/date-language';
 
 import { rupees } from '../ledger-helpers';
@@ -29,7 +31,7 @@ export function inr(paise: number): string {
 /** A day as the admin writes it ("12 Nov 2026"; Bengali month words in বাংলা). */
 export function dayWords(iso: string): string {
 	return dateWords(
-		new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
+		new Date(`${istDay(iso)}T00:00:00`).toLocaleDateString('en-GB', {
 			day: 'numeric',
 			month: 'short',
 			year: 'numeric',

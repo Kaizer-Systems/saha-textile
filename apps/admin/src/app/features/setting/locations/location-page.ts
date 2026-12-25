@@ -10,7 +10,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate, ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
@@ -34,7 +34,7 @@ export type LocationTab = (typeof LOCATION_TABS)[number];
  */
 @Component({
 	selector: 'app-location-page',
-	imports: [TranslocoModule, RouterLink, FormsModule, Pagination],
+	imports: [TranslocoModule, RouterLink, FormsModule, Pagination, ShortDatePipe],
 	templateUrl: './location-page.html',
 })
 export class LocationPageView {

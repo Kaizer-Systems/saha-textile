@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -85,7 +86,7 @@ export class CaroStockPage {
 			rows: report.counts.flatMap((c) =>
 				c.classes.map((k) => [
 					`${c.number} · ${c.label}`,
-					c.postedAt.slice(0, 10),
+					istDay(c.postedAt),
 					t(`caro_class_${k.soldBy}`),
 					caroQty(k, k.bookQty),
 					caroQty(k, k.countedQty),

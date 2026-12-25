@@ -11,6 +11,7 @@ import {
 	NgbDropdownMenu,
 	type PlacementArray,
 } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 
 import type { DashboardPeriodQuery } from '@saha-textile/contracts';
 
@@ -58,8 +59,6 @@ export const ACCOUNTS_PRESETS: readonly PeriodPreset[] = [
  * only types from that package; the spec fails if the two ever differ. The API enforces it.
  */
 export const CUSTOM_RANGE_MAX_MONTHS = 24;
-
-const toNgbDate = (date: Date): NgbDate => new NgbDate(date.getFullYear(), date.getMonth() + 1, date.getDate());
 
 /**
  * The period choice on a home page tile (`DEC-ADMIN-HOME-WIDGETS`).
@@ -124,17 +123,17 @@ export class PeriodPicker implements OnInit {
 	readonly toDate = signal<NgbDate | null>(null);
 	readonly hoveredDate = signal<NgbDate | null>(null);
 
-	/** The last day that can be picked: today, and no further than the API's limit from the start. */
+	/** The last day that can be picked: today in India, and no further than the API's limit from the start. */
 	readonly isDateDisabled = (date: { year: number; month: number; day: number }): boolean => {
 		const candidate = new Date(date.year, date.month - 1, date.day);
-		if (!this.future() && candidate > new Date()) return true;
+		if (!this.future() && this.formatter.format(date) > istDay(new Date())) return true;
 		const from = this.fromDate();
 		if (!from || this.toDate()) return false;
 		const limit = new Date(from.year, from.month - 1 + CUSTOM_RANGE_MAX_MONTHS, from.day);
 		return candidate > limit;
 	};
 
-	readonly today = toNgbDate(new Date());
+	readonly today = NgbDate.from(this.formatter.parse(istDay(new Date())));
 
 	ngOnInit(): void {
 		this.selected.set(this.start());

@@ -124,7 +124,7 @@ export class Gstr1Page {
 	}
 
 	day(date: string): string {
-		return shortDate(date.slice(0, 10));
+		return shortDate(date);
 	}
 
 	/** A table's checks: its problems in words, or a tick (naming what was checked where G4 says so). */

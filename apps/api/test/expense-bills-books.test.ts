@@ -111,7 +111,10 @@ describe('what a supplier is owed, with expense bills (EB2)', () => {
 			bill('eb_5', { status: 'draft', number: null }),
 		]);
 		const page = await service.list({ filter: 'all', page: 1, pageSize: 25 } as never);
-		expect([...(repo.list.mock.calls[0]?.[1] ?? new Map()).entries()]).toEqual([['sup_wb', 18_600]]);
+		expect([...(repo.list.mock.calls[0]?.[1] ?? new Map()).entries()]).toEqual([
+			['sup_wb', 18_600],
+			['sup_mh', 0],
+		]);
 		expect(page.items.map((s) => [s.id, s.owedINR])).toEqual([
 			['sup_wb', 18_600],
 			['sup_mh', 0],
@@ -123,7 +126,7 @@ describe('what a supplier is owed, with expense bills (EB2)', () => {
 		const { service } = suppliers(
 			[
 				bill('eb_1', { paidINR: 10_000 }),
-				// Paid more than its total: nothing owed, never less.
+				// Paid, and then lowered by their credit note: they owe us that much back, as the statement's balance says.
 				bill('eb_6', { totalINR: 500, paidINR: 600 }),
 				bill('eb_5', { status: 'draft', number: null }),
 				bill('eb_7', { status: 'cancelled', paidINR: 0 }),
@@ -133,7 +136,7 @@ describe('what a supplier is owed, with expense bills (EB2)', () => {
 			[voucher('pv_1', 10_000, '2026-06-01')],
 		);
 		const summary = await service.summary('sup_wb');
-		expect(summary.owedINR).toBe(14_780);
+		expect(summary.owedINR).toBe(14_680);
 		// Both open bills count: one saved before due days (due on its day, 10 May), and the oldest is 199 days old.
 		expect([summary.owedBills, summary.nextDueOn, summary.oldestUnpaidDays]).toEqual([2, '2026-05-10', 199]);
 		expect(summary.statement.map((row) => [row.kind, row.documentNumber])).toEqual(

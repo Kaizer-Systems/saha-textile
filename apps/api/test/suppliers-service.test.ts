@@ -230,7 +230,8 @@ describe('suppliers', () => {
 		const { service } = setup();
 		const summary = await service.summary('sup_a');
 		expect(summary).toMatchObject({
-			owedINR: 2_600 + 50_000,
+			// A self-invoice paid 100 over is netted, as the statement nets it.
+			owedINR: 2_600 + 50_000 - 100,
 			owedBills: 3,
 			nextDueOn: '2026-10-31',
 			boughtThisYearINR: 3_000,

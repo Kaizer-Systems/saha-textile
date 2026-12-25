@@ -34,10 +34,11 @@ export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; li
 	const gstin = invoice.supplierGstin ?? null;
 	const { rule } = invoice;
 	// R5-32: a bill from abroad may hold services at several rates: each stands on a line of its own, with its rate.
-	const several = (invoice.rateLines ?? []).length > 1 ? (invoice.rateLines ?? []) : null;
-	const lines = several
-		? several.map((line) => ({ ...line, item: `${rule.name} · ${taxLabel} ${line.ratePercent}%` }))
-		: [{ item: rule.name, code: rule.code, taxableINR: invoice.taxableINR, taxINR: invoice.taxINR }];
+	const rateLines = invoice.rateLines ?? [];
+	const lines =
+		rateLines.length > 1
+			? rateLines.map((line) => ({ ...line, item: `${rule.name} · ${taxLabel} ${line.ratePercent}%` }))
+			: [{ item: rule.name, code: rule.code, taxableINR: invoice.taxableINR, taxINR: invoice.taxINR }];
 	return {
 		doc: 'selfInvoice',
 		title: 'Self-invoice',

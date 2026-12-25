@@ -66,6 +66,7 @@ describe('an order in another currency made again in rupees (owner, 25 Dec 2026)
 		['bankTransfer', 'pending', 'moneyOnIt'],
 		['gateway', 'received', 'moneyOnIt'],
 		['wallet', 'received', 'moneyOnIt'],
+		['setOff', 'received', 'moneyOnIt'],
 		['gateway', 'failed', null],
 	] as const)('with a %s payment that is %s', (method, state, answer) => {
 		expect(rupeeOrderRefusal(pounds(), [{ method, state }] as unknown as OrderPayment[])).toBe(answer);

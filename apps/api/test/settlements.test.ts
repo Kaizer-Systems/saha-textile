@@ -832,6 +832,17 @@ describe('a payout that pays a payment again (C-13)', () => {
 		expect(audit.mock.calls.at(-1)?.[0]['metadata']).toMatchObject({ paidBeyond: 'ST-1' });
 	});
 
+	it('asks nothing about a payment that is gone since its row found it', async () => {
+		const { service, payments } = build(beforeIt);
+		vi.spyOn(payments, 'findById').mockResolvedValue(null);
+		const [payout] = (await service.preview(write())).payouts;
+		expect([payout?.rows[0]?.paymentId, payout?.rows[0]?.beyond, payout?.accept]).toEqual([
+			'pay_1',
+			undefined,
+			null,
+		]);
+	});
+
 	it('takes the rest of a payment paid in part without a question, and asks about one row more', async () => {
 		const { service } = build({ paidOut: [paidBy('pay_1', 60_000)] });
 		const part = (payoutReference: string, date: string) =>

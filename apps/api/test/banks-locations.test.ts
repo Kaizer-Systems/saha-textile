@@ -130,6 +130,26 @@ function setup(options: Options = {}) {
 	return { service, store, saved, ledger, listClaims };
 }
 
+describe('the accounts a person sees', () => {
+	it('are those used at their locations and the whole company’s own, every one for the owner or outside a request', async () => {
+		const s = setup({
+			accounts: [
+				account('bank_shop', { locationIds: ['loc_salt', 'loc_shop'] }),
+				account('bank_bar', { locationId: 'loc_bar', locationIds: ['loc_bar'] }),
+				account('bank_all'),
+			],
+		});
+		const seenBy = async (reach?: object) =>
+			(await s.service.choices({ userId: 'adm_x', permissions: [], reach } as never)).items.map((a) => a.id);
+		const place = (every: boolean, ids: string[]) => ({ see: { every, ids }, act: { every, ids } });
+		expect(await seenBy(place(false, ['loc_shop']))).toEqual(['bank_shop', 'bank_all']);
+		expect(await seenBy(place(false, ['loc_bar']))).toEqual(['bank_bar', 'bank_all']);
+		expect(await seenBy(place(false, []))).toEqual([]);
+		for (const all of [place(true, []), undefined])
+			expect(await seenBy(all)).toEqual(['bank_shop', 'bank_bar', 'bank_all']);
+	});
+});
+
 describe('the locations an account is used at (B6)', () => {
 	it('keeps each location once, books at the one picked when it is linked, else at the first', async () => {
 		const s = setup({ accounts: [account('bank_hdfc')] });

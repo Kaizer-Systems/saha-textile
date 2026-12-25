@@ -1,6 +1,6 @@
 import type { AccountsTemplate } from '@saha-textile/contracts';
 import { DUE_DATES, DUE_DATES_V2 } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 
@@ -44,6 +44,31 @@ const layout: AccountsTemplate = {
 	createdAt: at,
 	updatedAt: at,
 };
+
+describe('a template saved or read as something else', () => {
+	it('names no TDS section where the books have no TDS rule set', async () => {
+		const { service } = serviceFor([{ ...layout, id: 'tpl_rs_tds', code: 'RS-TDS' }]);
+		expect(await service.tdsSectionsOn('2026-11-24')).toEqual([]);
+	});
+
+	it('refuses a draft saved over someone else’s, in words, and passes any other failure on', async () => {
+		const { service, stores } = serviceFor([layout]);
+		const draft = {
+			content: layout.versions[0]!.content,
+			validFrom: '2026-12-01',
+			source: '',
+			notes: 'Mine',
+			expectedUpdatedAt: '2026-11-20T10:00:00.000Z',
+		} as never;
+		await expect(service.saveDraft('RS-LAYOUT', draft, 'usr_ca')).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'template_changed' },
+		});
+		vi.spyOn(stores.templates, 'save').mockRejectedValueOnce(new Error('disk full'));
+		await expect(service.saveDraft('RS-LAYOUT', draft, 'usr_ca')).rejects.toThrow('disk full');
+		expect(stores.templates.rows.find((row) => row.code === 'RS-LAYOUT')?.draft).toBeNull();
+	});
+});
 
 describe('a tax rule set’s entries on a day', () => {
 	it('reads the starter due-date rules from the version installed, installing the newest the first time', async () => {

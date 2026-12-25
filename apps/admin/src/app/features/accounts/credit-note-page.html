@@ -226,23 +226,28 @@
 					rate; the HSN sits in the item's small line, as the tax invoice page writes it. Phones show each line as its own
 					bordered card, as the bank draft popup's lines are (picture c3). -->
 					<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
-						<table class="all-package theme-table no-footer table-fit table">
+						<table class="all-package theme-table no-footer table-sm table">
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'inv_item' | transloco }}</th>
-									<th class="text-end">{{ 'inv_qty' | transloco }}</th>
-									<th class="text-end">{{ 'cn_col_taxable' | transloco }}</th>
+									<th class="holds-name text-start">{{ 'inv_item' | transloco }}</th>
+									<th class="holds-count text-end">{{ 'inv_qty' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cn_col_taxable' | transloco }}</th>
 									@for (head of taxHeads(); track head) {
-									<th class="text-end text-wrap">{{ head }}</th>
+									<th class="holds-money text-end text-wrap">{{ head }}</th>
 									}
-									<th class="text-end">{{ 'accounts_total' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'accounts_total' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (line of n.lines; track line.lineId) {
 								<tr>
 									<td class="text-start">
-										{{ line.delivery ? ('cn_delivery_share' | transloco) : line.title }}
+										<span
+											class="name-lines"
+											[title]="line.title"
+										>
+											{{ line.delivery ? ('cn_delivery_share' | transloco) : line.title }}
+										</span>
 										<small class="text-muted d-block">
 											@if (line.delivery) { {{ 'cn_delivery_' + line.note | transloco }} } @else {
 											{{ line.sku }} } · HSN {{ line.hsn }} @if (line.outcome) { · {{
@@ -551,8 +556,8 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th class="text-start">{{ 'cn_check' | transloco }}</th>
-							<th>{{ 'cn_result' | transloco }}</th>
+							<th class="holds-text text-start">{{ 'cn_check' | transloco }}</th>
+							<th class="holds-pill">{{ 'cn_result' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>

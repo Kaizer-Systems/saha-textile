@@ -177,20 +177,33 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'accounts_ledger' | transloco }}</th>
-					<th>{{ 'accounts_location' | transloco }}</th>
-					<th class="text-end">{{ 'accounts_debit' | transloco }}</th>
-					<th class="text-end">{{ 'accounts_credit' | transloco }}</th>
-					<th>{{ 'accounts_line_note' | transloco }}</th>
+					<th class="holds-name">{{ 'accounts_ledger' | transloco }}</th>
+					<th class="holds-name">{{ 'accounts_location' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_debit' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_credit' | transloco }}</th>
+					<th class="holds-text">{{ 'accounts_line_note' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (line of v.lines; track $index) {
 				<tr>
 					<td>
-						<a [routerLink]="['/accounts/ledgers', line.ledgerId]">{{ ledgerName(line.ledgerId) }}</a>
+						<a
+							class="name-lines"
+							[routerLink]="['/accounts/ledgers', line.ledgerId]"
+							[title]="ledgerName(line.ledgerId)"
+						>
+							{{ ledgerName(line.ledgerId) }}
+						</a>
 					</td>
-					<td>{{ locationName(line.locationId) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="locationName(line.locationId)"
+						>
+							{{ locationName(line.locationId) }}
+						</span>
+					</td>
 					<td class="text-end text-nowrap">{{ line.debitPaise ? rupees(line.debitPaise) : '' }}</td>
 					<td class="text-end text-nowrap">{{ line.creditPaise ? rupees(line.creditPaise) : '' }}</td>
 					<td>{{ line.narration }}</td>

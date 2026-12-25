@@ -79,22 +79,27 @@
 		}
 	</div>
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer table-sm table">
 			<thead>
 				<tr>
-					<th>{{ 'gstr2b_col_supplier' | transloco }}</th>
-					<th>{{ 'gstr2b_col_bill' | transloco }}</th>
-					<th>{{ 'gstr2b_col_books' | transloco }}</th>
-					<th>{{ 'gstr2b_col_2b' | transloco }}</th>
-					<th>{{ 'gstr2b_col_result' | transloco }}</th>
-					<th>{{ 'gstr2b_col_ims' | transloco }}</th>
+					<th class="holds-name">{{ 'gstr2b_col_supplier' | transloco }}</th>
+					<th class="holds-choice">{{ 'gstr2b_col_bill' | transloco }}</th>
+					<th class="holds-text">{{ 'gstr2b_col_books' | transloco }}</th>
+					<th class="holds-text">{{ 'gstr2b_col_2b' | transloco }}</th>
+					<th class="holds-pill">{{ 'gstr2b_col_result' | transloco }}</th>
+					<th class="holds-pill">{{ 'gstr2b_col_ims' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of v.rows; track row.key) {
 				<tr>
 					<td>
-						{{ row.supplierName || row.supplierGstin }}
+						<span
+							class="name-lines"
+							[title]="row.supplierName || row.supplierGstin"
+						>
+							{{ row.supplierName || row.supplierGstin }}
+						</span>
 						<small class="text-muted d-block">{{ row.supplierGstin }}</small>
 					</td>
 					<td class="text-nowrap">

@@ -40,14 +40,14 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'assets_col_tag' | transloco }}</th>
-					<th>{{ 'assets_col_name' | transloco }}</th>
-					<th>{{ 'assets_col_kind' | transloco }}</th>
-					<th>{{ 'assets_col_cost' | transloco }}</th>
-					<th>{{ 'assets_col_in_use' | transloco }}</th>
-					<th>{{ 'assets_col_taken' | transloco }}</th>
-					<th>{{ 'assets_col_book_value' | transloco }}</th>
-					<th></th>
+					<th class="holds-number">{{ 'assets_col_tag' | transloco }}</th>
+					<th class="holds-name">{{ 'assets_col_name' | transloco }}</th>
+					<th class="holds-label">{{ 'assets_col_kind' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_col_cost' | transloco }}</th>
+					<th class="holds-date">{{ 'assets_col_in_use' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_col_taken' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_col_book_value' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -55,7 +55,13 @@
 				<tr>
 					<td>{{ a.tag }}</td>
 					<td>
-						{{ a.name }} @if (a.status === 'disposed' && !a.disposal) {
+						<span
+							class="name-lines"
+							[title]="a.name"
+						>
+							{{ a.name }}
+						</span>
+						@if (a.status === 'disposed' && !a.disposal) {
 						<span class="badge bg-light text-dark ms-1">{{ 'assets_not_in_books' | transloco }}</span>
 						}
 					</td>

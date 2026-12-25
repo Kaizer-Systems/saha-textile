@@ -67,9 +67,9 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'govc_what' | transloco }}</th>
+					<th class="holds-text">{{ 'govc_what' | transloco }}</th>
 					@for (col of w.columns; track col) {
-					<th class="text-end">{{ col | transloco }}</th>
+					<th class="holds-money text-end">{{ col | transloco }}</th>
 					}
 				</tr>
 			</thead>
@@ -130,17 +130,31 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'govc_ledger' | transloco }}</th>
-						<th>{{ 'location' | transloco }}</th>
-						<th class="text-end">{{ 'govc_debit' | transloco }}</th>
-						<th class="text-end">{{ 'govc_credit' | transloco }}</th>
+						<th class="holds-name">{{ 'govc_ledger' | transloco }}</th>
+						<th class="holds-name">{{ 'location' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'govc_debit' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'govc_credit' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (l of e.lines; track $index) {
 					<tr>
-						<td>{{ l.ledgerName }}</td>
-						<td>{{ l.locationName }}</td>
+						<td>
+							<span
+								class="name-lines"
+								[title]="l.ledgerName"
+							>
+								{{ l.ledgerName }}
+							</span>
+						</td>
+						<td>
+							<span
+								class="name-lines"
+								[title]="l.locationName"
+							>
+								{{ l.locationName }}
+							</span>
+						</td>
 						<td class="text-end text-nowrap">{{ l.debitPaise ? figure(l.debitPaise) : '' }}</td>
 						<td class="text-end text-nowrap">{{ l.creditPaise ? figure(l.creditPaise) : '' }}</td>
 					</tr>

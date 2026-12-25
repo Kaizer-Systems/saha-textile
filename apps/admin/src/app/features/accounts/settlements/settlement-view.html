@@ -67,13 +67,15 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'reference' | transloco }}</th>
-					<th>{{ (s.kind === 'card_machine' ? 'stl_col_card_sales' : 'stl_col_order') | transloco }}</th>
-					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+					<th class="holds-number">{{ 'reference' | transloco }}</th>
+					<th class="holds-text">
+						{{ (s.kind === 'card_machine' ? 'stl_col_card_sales' : 'stl_col_order') | transloco }}
+					</th>
+					<th class="holds-label text-end">{{ 'stl_col_gross' | transloco }}</th>
 					@if (s.kind !== 'cod') {
-					<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+					<th class="holds-number text-end">{{ 'stl_col_refund' | transloco }}</th>
 					}
-					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'stl_col_charges' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>

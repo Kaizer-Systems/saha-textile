@@ -95,10 +95,10 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'inv_item' | transloco }}</th>
-									<th class="text-end text-nowrap">{{ 'inv_taxable' | transloco }}</th>
-									<th class="text-end text-nowrap">{{ 'inv_tax' | transloco }}</th>
-									<th class="text-end text-nowrap">{{ 'inv_amount' | transloco }}</th>
+									<th class="holds-count text-start">{{ 'inv_item' | transloco }}</th>
+									<th class="holds-money text-end text-nowrap">{{ 'inv_taxable' | transloco }}</th>
+									<th class="holds-money text-end text-nowrap">{{ 'inv_tax' | transloco }}</th>
+									<th class="holds-money text-end text-nowrap">{{ 'inv_amount' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -157,19 +157,32 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'accounts_ledger' | transloco }}</th>
-									<th>{{ 'accounts_location' | transloco }}</th>
-									<th class="text-end">{{ 'accounts_debit' | transloco }}</th>
-									<th class="text-end">{{ 'accounts_credit' | transloco }}</th>
+									<th class="holds-name">{{ 'accounts_ledger' | transloco }}</th>
+									<th class="holds-name">{{ 'accounts_location' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'accounts_debit' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'accounts_credit' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (line of a.lines; track $index) {
 								<tr>
 									<td>
-										<a [routerLink]="['/accounts/ledgers', line.ledgerId]">{{ line.ledgerName }}</a>
+										<a
+											class="name-lines"
+											[routerLink]="['/accounts/ledgers', line.ledgerId]"
+											[title]="line.ledgerName"
+										>
+											{{ line.ledgerName }}
+										</a>
 									</td>
-									<td>{{ line.locationName }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="line.locationName"
+										>
+											{{ line.locationName }}
+										</span>
+									</td>
 									<td class="text-end text-nowrap">
 										{{ line.debitPaise ? rupees(line.debitPaise) : '' }}
 									</td>

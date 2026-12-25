@@ -44,18 +44,24 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'assets_tie_ledger' | transloco }}</th>
-					<th>{{ 'assets_tie_assets' | transloco }}</th>
-					<th>{{ 'assets_tie_register' | transloco }}</th>
-					<th>{{ 'assets_tie_books' | transloco }}</th>
-					<th>{{ 'assets_tie_difference' | transloco }}</th>
+					<th class="holds-name">{{ 'assets_tie_ledger' | transloco }}</th>
+					<th class="holds-count">{{ 'assets_tie_assets' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_tie_register' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_tie_books' | transloco }}</th>
+					<th class="holds-text">{{ 'assets_tie_difference' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of t.ledgers; track row.ledgerId) {
 				<tr>
 					<td>
-						<a [routerLink]="['/accounts/ledgers', row.ledgerId]">{{ row.name }}</a>
+						<a
+							class="name-lines"
+							[routerLink]="['/accounts/ledgers', row.ledgerId]"
+							[title]="row.name"
+						>
+							{{ row.name }}
+						</a>
 					</td>
 					<td>{{ row.assets }}</td>
 					<td class="text-nowrap">{{ money(row.registerPaise) }}</td>

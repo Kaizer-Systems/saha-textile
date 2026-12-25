@@ -41,11 +41,11 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'accounts_month' | transloco }}</th>
+							<th class="holds-label">{{ 'accounts_month' | transloco }}</th>
 							@for (c of columns; track c.key) {
-							<th>{{ 'accounts_col_' + c.key | transloco }}</th>
+							<th class="holds-date">{{ 'accounts_col_' + c.key | transloco }}</th>
 							}
-							<th>GSTR-3B</th>
+							<th class="holds-pill">GSTR-3B</th>
 						</tr>
 					</thead>
 					<tbody>

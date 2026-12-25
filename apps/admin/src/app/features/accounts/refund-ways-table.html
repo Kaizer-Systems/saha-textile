@@ -7,10 +7,12 @@
 	>
 		<thead>
 			<tr>
-				<th>{{ 'gc_split_paid_by' | transloco }}</th>
-				<th class="text-end">{{ 'gc_split_paid' | transloco }}</th>
-				<th class="text-end">{{ 'gc_split_back' | transloco }}</th>
-				<th class="w-50">{{ (results() ? 'rf_res_col_result' : 'gc_split_goes_to') | transloco }}</th>
+				<th class="holds-text">{{ 'gc_split_paid_by' | transloco }}</th>
+				<th class="holds-money text-end">{{ 'gc_split_paid' | transloco }}</th>
+				<th class="holds-money text-end">{{ 'gc_split_back' | transloco }}</th>
+				<th class="holds-text w-50">
+					{{ (results() ? 'rf_res_col_result' : 'gc_split_goes_to') | transloco }}
+				</th>
 			</tr>
 		</thead>
 		<tbody>

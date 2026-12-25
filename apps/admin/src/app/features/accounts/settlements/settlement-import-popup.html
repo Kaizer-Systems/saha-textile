@@ -263,16 +263,16 @@
 				<table class="theme-table mb-0 table">
 					<thead>
 						<tr>
-							<th>{{ 'stl_col_row' | transloco }}</th>
-							<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+							<th class="holds-text">{{ 'stl_col_row' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_gross' | transloco }}</th>
 							@if (takesRefunds()) {
-							<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_refund' | transloco }}</th>
 							} @if (kind() === 'gateway' && p.keptBackPaise) {
-							<th class="text-end">{{ 'stl_col_kept_back' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_kept_back' | transloco }}</th>
 							}
-							<th class="text-end">{{ 'stl_col_charges_only' | transloco }}</th>
-							<th class="text-end">{{ 'stl_col_gst' | transloco }}</th>
-							<th class="text-end">{{ 'stl_col_row_net' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_charges_only' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_gst' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_row_net' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>

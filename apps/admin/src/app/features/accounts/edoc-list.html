@@ -53,20 +53,20 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'edoc_col_document' | transloco }}</th>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'edoc_col_buyer' | transloco }}</th>
+					<th class="holds-number">{{ 'edoc_col_document' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-person">{{ 'edoc_col_buyer' | transloco }}</th>
 					@if (kind() === 'eInvoice') {
-					<th>IRN</th>
-					<th>{{ 'edoc_col_ack' | transloco }}</th>
+					<th class="holds-number">IRN</th>
+					<th class="holds-number">{{ 'edoc_col_ack' | transloco }}</th>
 					} @else {
-					<th>{{ 'edoc_col_number' | transloco }}</th>
-					<th>{{ 'edoc_col_valid_until' | transloco }}</th>
+					<th class="holds-number">{{ 'edoc_col_number' | transloco }}</th>
+					<th class="holds-moment">{{ 'edoc_col_valid_until' | transloco }}</th>
 					}
-					<th class="text-end">{{ 'edoc_col_value' | transloco }}</th>
-					<th>{{ 'edoc_col_how' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'edoc_col_value' | transloco }}</th>
+					<th class="holds-label">{{ 'edoc_col_how' | transloco }}</th>
 					@if (kind() === 'eInvoice') {
-					<th>QR</th>
+					<th class="holds-pill">QR</th>
 					}
 				</tr>
 			</thead>
@@ -79,7 +79,12 @@
 					</td>
 					<td class="text-nowrap">{{ row.documentDate | date: 'd MMM y' }}</td>
 					<td>
-						{{ row.partyName ?? '—' }}
+						<span
+							class="name-lines"
+							[title]="row.partyName ?? '—'"
+						>
+							{{ row.partyName ?? '—' }}
+						</span>
 						<small class="d-block text-muted">{{ row.partyGstin ?? ('edoc_no_gstin' | transloco) }}</small>
 					</td>
 					@if (kind() === 'eInvoice') {

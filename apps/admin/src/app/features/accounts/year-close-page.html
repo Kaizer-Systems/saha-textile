@@ -389,7 +389,7 @@
 							<small class="d-block text-muted ms-4">{{ 'year_close_closing_stale' | transloco }}</small>
 							} } @default {} }
 						</div>
-						<small class="text-end text-nowrap">
+						<small class="text-end">
 							@switch (c.state) { @case ('not_in_use') { {{ 'year_close_not_in_use' | transloco }} }
 							@default { @switch (c.key) { @case ('banks') { {{ 'year_close_n_of' | transloco: { n:
 							c.count, of: c.of } }} } @case ('gst') { {{ 'year_close_n_of' | transloco: { n: c.count, of:
@@ -484,11 +484,11 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th></th>
+									<th class="holds-text"></th>
 									@for (row of plan.rows; track row.partnerId) {
-									<th class="text-end">{{ row.name }} ({{ row.sharePercent }}%)</th>
+									<th class="holds-text text-end">{{ row.name }} ({{ row.sharePercent }}%)</th>
 									}
-									<th class="text-end">{{ 'year_close_share_total' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'year_close_share_total' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -542,16 +542,21 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'year_close_posts_ledger' | transloco }}</th>
-									<th class="text-end">{{ 'year_close_posts_debit' | transloco }}</th>
-									<th class="text-end">{{ 'year_close_posts_credit' | transloco }}</th>
+									<th class="holds-name">{{ 'year_close_posts_ledger' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'year_close_posts_debit' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'year_close_posts_credit' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (line of plan.lines; track $index) {
 								<tr>
 									<td>
-										{{ line.ledgerName }}
+										<span
+											class="name-lines"
+											[title]="line.ledgerName"
+										>
+											{{ line.ledgerName }}
+										</span>
 										<small class="d-block text-muted">{{ line.narration }}</small>
 									</td>
 									<td class="text-end">@if (line.debitPaise) { {{ money(line.debitPaise) }} }</td>

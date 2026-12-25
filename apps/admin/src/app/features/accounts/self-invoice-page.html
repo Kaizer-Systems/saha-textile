@@ -128,14 +128,14 @@
 					</div>
 					<!-- B9-HIST: columns sized to what they hold (table-fit), so a voucher number stays on one line. -->
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table-fit table">
+						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'pv_number' | transloco }}</th>
-									<th>{{ 'date' | transloco }}</th>
-									<th>{{ 'payment_how' | transloco }}</th>
-									<th>{{ 'payment_reference' | transloco }}</th>
-									<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+									<th class="holds-number">{{ 'pv_number' | transloco }}</th>
+									<th class="holds-date">{{ 'date' | transloco }}</th>
+									<th class="holds-label">{{ 'payment_how' | transloco }}</th>
+									<th class="holds-number">{{ 'payment_reference' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'doc_amount' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>

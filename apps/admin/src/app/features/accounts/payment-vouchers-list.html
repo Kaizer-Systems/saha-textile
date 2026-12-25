@@ -61,16 +61,16 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'pv_number' | transloco }}</th>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'rf_paid_to' | transloco }}</th>
-					<th>{{ 'pv_against' | transloco }}</th>
-					<th>{{ 'payment_how' | transloco }}</th>
-					<th>{{ 'payment_reference' | transloco }}</th>
-					<th class="text-end">{{ 'doc_amount' | transloco }}</th>
-					<th class="text-end">{{ 'pv_rcm_we_pay' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th></th>
+					<th class="holds-number">{{ 'pv_number' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-name">{{ 'rf_paid_to' | transloco }}</th>
+					<th class="holds-text">{{ 'pv_against' | transloco }}</th>
+					<th class="holds-label">{{ 'payment_how' | transloco }}</th>
+					<th class="holds-number">{{ 'payment_reference' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'doc_amount' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'pv_rcm_we_pay' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -78,7 +78,14 @@
 				<tr>
 					<td class="text-nowrap">{{ v.number }}</td>
 					<td class="text-nowrap">{{ day(v.date) }}</td>
-					<td>{{ payee(v) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="payee(v)"
+						>
+							{{ payee(v) }}
+						</span>
+					</td>
 					<td>{{ against(v) }}</td>
 					<td>{{ 'payment_mode_' + v.mode | transloco }}</td>
 					<td>{{ v.reference ?? '—' }}</td>

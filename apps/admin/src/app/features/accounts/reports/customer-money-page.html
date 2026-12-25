@@ -34,18 +34,24 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ 'cm_customer' | transloco }}</th>
-					<th class="text-end">{{ 'cm_paid_not_invoiced' | transloco }}</th>
-					<th class="text-end">{{ 'cm_held' | transloco }}</th>
-					<th class="text-end">{{ 'cm_wallet' | transloco }}</th>
-					<th class="text-end">{{ 'total' | transloco }}</th>
+					<th class="holds-person text-start">{{ 'cm_customer' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'cm_paid_not_invoiced' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'cm_held' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'cm_wallet' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'total' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of rows(); track row.partyId) {
 				<tr>
 					<td class="text-start text-nowrap">
-						<a [routerLink]="link(row)">{{ row.name }}</a>
+						<a
+							class="name-lines"
+							[routerLink]="link(row)"
+							[title]="row.name"
+						>
+							{{ row.name }}
+						</a>
 					</td>
 					<td class="text-end">
 						{{ money(row.paidNotInvoiced) }} @for (o of row.paidOrders; track o.orderId) {

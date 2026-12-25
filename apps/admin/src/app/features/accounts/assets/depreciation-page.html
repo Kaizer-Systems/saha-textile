@@ -65,18 +65,24 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'assets_col_name' | transloco }}</th>
-					<th>{{ 'assets_col_method' | transloco }}</th>
-					<th>{{ 'assets_col_cost' | transloco }}</th>
-					<th>{{ 'assets_col_this_month' | transloco }}</th>
-					<th>{{ 'assets_col_book_value_after' | transloco }}</th>
+					<th class="holds-name">{{ 'assets_col_name' | transloco }}</th>
+					<th class="holds-label">{{ 'assets_col_method' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_col_cost' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_col_this_month' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_col_book_value_after' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of r.rows; track row.assetId) {
 				<tr>
 					<td>
-						{{ row.tag }} · {{ row.name }} @if (row.fromMonth && row.fromMonth !== r.month) {
+						<span
+							class="name-lines"
+							[title]="row.tag + ' · ' + row.name"
+						>
+							{{ row.tag }} · {{ row.name }}
+						</span>
+						@if (row.fromMonth && row.fromMonth !== r.month) {
 						<small class="text-muted d-block">
 							{{ 'assets_since_month' | transloco: { month: row.fromMonth } }}
 						</small>

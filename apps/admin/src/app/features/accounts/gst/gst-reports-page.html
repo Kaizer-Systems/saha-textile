@@ -20,9 +20,9 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'gst_reports_col_report' | transloco }}</th>
-					<th>{{ 'gst_reports_col_what' | transloco }}</th>
-					<th>{{ 'gst_reports_col_for_you' | transloco }}</th>
+					<th class="holds-name">{{ 'gst_reports_col_report' | transloco }}</th>
+					<th class="holds-text">{{ 'gst_reports_col_what' | transloco }}</th>
+					<th class="holds-text">{{ 'gst_reports_col_for_you' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -31,8 +31,9 @@
 					<td class="text-nowrap">
 						@if (r.link) {
 						<a
-							class="fw-bold"
+							class="name-lines fw-bold"
 							[routerLink]="r.link"
+							[title]="r.name ?? ('gst_report_' + r.key | transloco)"
 						>
 							{{ r.name ?? ('gst_report_' + r.key | transloco) }}
 						</a>

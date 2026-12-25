@@ -36,15 +36,22 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'trial_balance_account' | transloco }}</th>
-					<th>{{ 'accounts_debit' | transloco }}</th>
-					<th>{{ 'accounts_credit' | transloco }}</th>
+					<th class="holds-name">{{ 'trial_balance_account' | transloco }}</th>
+					<th class="holds-money">{{ 'accounts_debit' | transloco }}</th>
+					<th class="holds-money">{{ 'accounts_credit' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (r of rows(); track $index) {
 				<tr>
-					<td [class]="'text-start ' + indent(r.depth)">{{ r.name }}</td>
+					<td [class]="'text-start ' + indent(r.depth)">
+						<span
+							class="name-lines"
+							[title]="r.name"
+						>
+							{{ r.name }}
+						</span>
+					</td>
 					<td class="text-nowrap">{{ money(r.debitPaise) }}</td>
 					<td class="text-nowrap">{{ money(r.creditPaise) }}</td>
 				</tr>

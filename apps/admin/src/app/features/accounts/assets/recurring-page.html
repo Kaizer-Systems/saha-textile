@@ -68,20 +68,34 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'recurring_col_what' | transloco }}</th>
-					<th>{{ 'recurring_col_party' | transloco }}</th>
-					<th>{{ 'recurring_col_every' | transloco }}</th>
-					<th>{{ 'recurring_col_amount' | transloco }}</th>
-					<th>{{ 'recurring_col_makes' | transloco }}</th>
-					<th>{{ 'recurring_col_next' | transloco }}</th>
-					<th></th>
+					<th class="holds-name">{{ 'recurring_col_what' | transloco }}</th>
+					<th class="holds-name">{{ 'recurring_col_party' | transloco }}</th>
+					<th class="holds-label">{{ 'recurring_col_every' | transloco }}</th>
+					<th class="holds-money">{{ 'recurring_col_amount' | transloco }}</th>
+					<th class="holds-text">{{ 'recurring_col_makes' | transloco }}</th>
+					<th class="holds-date">{{ 'recurring_col_next' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (e of rows(); track e.id) {
 				<tr [class.text-muted]="!e.active">
-					<td>{{ e.what }}</td>
-					<td>{{ e.party || '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="e.what"
+						>
+							{{ e.what }}
+						</span>
+					</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="e.party || '—'"
+						>
+							{{ e.party || '—' }}
+						</span>
+					</td>
 					<td>
 						{{ (e.every === 'monthEnd' ? 'recurring_every_end' : 'recurring_every_day') | transloco: { day:
 						e.day } }}

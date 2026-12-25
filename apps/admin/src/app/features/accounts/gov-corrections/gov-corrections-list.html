@@ -39,13 +39,13 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'govc_correction' | transloco }}</th>
-					<th>{{ 'govc_belongs_to' | transloco }}</th>
-					<th>{{ 'govc_found_by' | transloco }}</th>
-					<th class="text-end">{{ 'govc_tax' | transloco }}</th>
-					<th class="text-end">{{ 'govc_interest' | transloco }}</th>
-					<th class="text-end">{{ 'govc_late_fee_or_penalty' | transloco }}</th>
-					<th>{{ 'govc_where_it_stands' | transloco }}</th>
+					<th class="holds-text">{{ 'govc_correction' | transloco }}</th>
+					<th class="holds-text">{{ 'govc_belongs_to' | transloco }}</th>
+					<th class="holds-person">{{ 'govc_found_by' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'govc_tax' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'govc_interest' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'govc_late_fee_or_penalty' | transloco }}</th>
+					<th class="holds-pill">{{ 'govc_where_it_stands' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -61,7 +61,14 @@
 						<small class="d-block text-muted">{{ row.subtitle }}</small>
 					</td>
 					<td>{{ row.belongsTo }}</td>
-					<td>{{ row.foundBy }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.foundBy"
+						>
+							{{ row.foundBy }}
+						</span>
+					</td>
 					<td class="text-end text-nowrap">{{ figure(row.c.demand.taxPaise) }}</td>
 					<td class="text-end text-nowrap">{{ figure(row.c.demand.interestPaise) }}</td>
 					<td class="text-end text-nowrap">{{ figure(row.lateOrPenaltyPaise) }}</td>

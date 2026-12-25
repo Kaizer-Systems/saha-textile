@@ -107,11 +107,11 @@
 				>
 					<thead>
 						<tr>
-							<th>{{ 'cash_move_what' | transloco }}</th>
-							<th>{{ 'bank_transfer_to' | transloco }}</th>
-							<th class="text-end">{{ 'amount' | transloco }}</th>
-							<th>{{ 'cash_waiting_made_by' | transloco }}</th>
-							<th>{{ 'status' | transloco }}</th>
+							<th class="holds-text">{{ 'cash_move_what' | transloco }}</th>
+							<th class="holds-label">{{ 'bank_transfer_to' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'amount' | transloco }}</th>
+							<th class="holds-person">{{ 'cash_waiting_made_by' | transloco }}</th>
+							<th class="holds-pill">{{ 'status' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -120,7 +120,14 @@
 							<td>{{ 'cash_move_' + r.kind | transloco }}</td>
 							<td>{{ r.toName }}</td>
 							<td class="text-end">{{ inr(r.amountPaise) }}</td>
-							<td>{{ r.madeByName }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="r.madeByName"
+								>
+									{{ r.madeByName }}
+								</span>
+							</td>
 							<td>{{ 'cash_move_status_' + r.status | transloco }}</td>
 						</tr>
 						}
@@ -138,10 +145,10 @@
 				>
 					<thead>
 						<tr>
-							<th>{{ 'cash_arriving_from' | transloco }}</th>
-							<th class="text-end">{{ 'cash_arriving_sent' | transloco }}</th>
-							<th>{{ 'cash_arriving_counted' | transloco }}</th>
-							<th></th>
+							<th class="holds-label">{{ 'cash_arriving_from' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'cash_arriving_sent' | transloco }}</th>
+							<th class="holds-entry">{{ 'cash_arriving_counted' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -208,15 +215,15 @@
 						>
 							<thead>
 								<tr>
-									<th>{{ 'cash_time' | transloco }}</th>
-									<th>{{ 'cash_what' | transloco }}</th>
+									<th class="holds-date">{{ 'cash_time' | transloco }}</th>
+									<th class="holds-text">{{ 'cash_what' | transloco }}</th>
 									@if (v.amounts) {
-									<th class="text-end">{{ 'cash_in' | transloco }}</th>
-									<th class="text-end">{{ 'cash_out' | transloco }}</th>
-									<th class="text-end">{{ 'cash_expected' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cash_in' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cash_out' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cash_expected' | transloco }}</th>
 									} @else {
-									<th>{{ 'cash_ref' | transloco }}</th>
-									<th>{{ 'cash_by' | transloco }}</th>
+									<th class="holds-number">{{ 'cash_ref' | transloco }}</th>
+									<th class="holds-person">{{ 'cash_by' | transloco }}</th>
 									}
 								</tr>
 							</thead>
@@ -248,7 +255,14 @@
 									</td>
 									} @else {
 									<td>{{ row.ref ?? '—' }}</td>
-									<td>{{ row.by ?? '—' }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="row.by ?? '—'"
+										>
+											{{ row.by ?? '—' }}
+										</span>
+									</td>
 									}
 								</tr>
 								}

@@ -83,17 +83,22 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'inv_item' | transloco }}</th>
-									<th>{{ 'inv_qty' | transloco }}</th>
-									<th>{{ 'ret_what_happens' | transloco }}</th>
-									<th>{{ 'ret_note' | transloco }}</th>
+									<th class="holds-name text-start">{{ 'inv_item' | transloco }}</th>
+									<th class="holds-count">{{ 'inv_qty' | transloco }}</th>
+									<th class="holds-choice">{{ 'ret_what_happens' | transloco }}</th>
+									<th class="holds-choice">{{ 'ret_note' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (line of r.lines; track line.lineId) {
 								<tr>
 									<td class="text-start">
-										{{ line.title }}
+										<span
+											class="name-lines"
+											[title]="line.title"
+										>
+											{{ line.title }}
+										</span>
 										<small class="text-muted d-block">{{ line.sku }}</small>
 									</td>
 									<td>{{ line.quantity | stockQty: (line.unit === 'MTR' ? 'metre' : 'piece') }}</td>

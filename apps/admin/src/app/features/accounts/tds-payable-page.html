@@ -5,17 +5,17 @@
 >
 	<div class="table-responsive datatable-wrapper border-table mb-2">
 		<table
-			class="all-package theme-table no-footer table-fit table"
+			class="all-package theme-table no-footer table"
 			id="tds_payable"
 		>
 			<thead>
 				<tr>
-					<th>{{ 'tds_month' | transloco }}</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_due' | transloco }}</th>
-					<th>{{ 'tds_paid' | transloco }}</th>
-					<th></th>
+					<th class="holds-date">{{ 'tds_month' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-date">{{ 'tds_due' | transloco }}</th>
+					<th class="holds-money">{{ 'tds_paid' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -124,27 +124,34 @@
 	</div>
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
-			class="all-package theme-table no-footer table-fit table-sm table"
+			class="all-package theme-table no-footer table-sm table"
 			id="tds_26q"
 		>
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'tds_deductee' | transloco }}</th>
-					<th>PAN</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_base' | transloco }}</th>
-					<th class="text-end">{{ 'tds_rate' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_payment' | transloco }}</th>
-					<th>{{ 'tds_26q_challan' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-name">{{ 'tds_deductee' | transloco }}</th>
+					<th class="holds-number">PAN</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_base' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'tds_rate' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-number">{{ 'tds_payment' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_26q_challan' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (d of deductions.data() ?? []; track d.id) {
 				<tr>
 					<td class="text-nowrap">{{ day(d.date) }}</td>
-					<td>{{ d.partyName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="d.partyName"
+						>
+							{{ d.partyName }}
+						</span>
+					</td>
 					<td
 						class="text-nowrap"
 						[class.text-danger]="!d.partyPan"
@@ -209,19 +216,26 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'tds_customer' | transloco }}</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_receipt' | transloco }}</th>
-					<th>{{ 'tds_in_26as' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-person">{{ 'tds_customer' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-number">{{ 'tds_receipt' | transloco }}</th>
+					<th class="holds-pick">{{ 'tds_in_26as' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (r of receivables.data() ?? []; track r.id) {
 				<tr>
 					<td>{{ day(r.date) }}</td>
-					<td>{{ r.partyName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="r.partyName"
+						>
+							{{ r.partyName }}
+						</span>
+					</td>
 					<td>{{ r.section }}</td>
 					<td class="text-end">{{ inr(r.amountINR) }}</td>
 					<td>{{ r.receiptNumber }}</td>
@@ -278,11 +292,11 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'tds_deductor' | transloco }}</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_import_why' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-name">{{ 'tds_deductor' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_import_why' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -290,7 +304,13 @@
 				<tr>
 					<td>{{ day(m.date) }}</td>
 					<td>
-						{{ m.deductor }} @if (m.tan) {
+						<span
+							class="name-lines"
+							[title]="m.deductor"
+						>
+							{{ m.deductor }}
+						</span>
+						@if (m.tan) {
 						<small class="text-muted d-block">{{ m.tan }}</small>
 						}
 					</td>

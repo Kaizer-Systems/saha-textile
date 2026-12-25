@@ -257,7 +257,7 @@ describe('a set’s pieces in the bag and in the staff and counter cart', () => 
 				priceMode: 'included',
 				items: [item],
 			})),
-			extras: [],
+			extras: [piece('p_lining', 200, { soldBy: 'metre', quantity: 20, mrpINR: 240 })],
 			pricing: {
 				base: { kind: 'fixed', input: 'setPrice' },
 				eventSale: [],
@@ -282,12 +282,18 @@ describe('a set’s pieces in the bag and in the staff and counter cart', () => 
 		[1_328.57, undefined],
 	];
 
-	it('carry the sale that lowered them, and a piece in no sale none', async () => {
+	/** The set's children as the bag shows them, then as the staff and counter cart does. */
+	const childrenOf = async (extras: string[] = []) => {
+		const line = {
+			productId: 'p_set',
+			quantity: 1,
+			addons: [],
+			bundle: { picks: {}, variants: {}, extras, free: {} },
+		};
 		const bag = new CartLinesService(none, none, catalog, none, none) as unknown as {
 			lineView(line: object, reach: string): Promise<CartViewLine>;
 		};
-		const shown = await bag.lineView({ id: 'l1', productId: 'p_set', quantity: 1, addons: [] }, 'website');
-		expect(shown.children.map((child) => [child.priceINR, child.sale])).toEqual(named);
+		const shown = await bag.lineView({ id: 'l1', ...line }, 'website');
 		const staff = await new AdminCartService(
 			catalog,
 			none,
@@ -298,9 +304,23 @@ describe('a set’s pieces in the bag and in the staff and counter cart', () => 
 		).price({
 			buyer: null,
 			currency: 'INR',
-			lines: [{ productId: 'p_set', variationId: null, quantity: 1, addons: [] }],
+			lines: [{ ...line, variationId: null }],
 		} as never);
-		expect(staff.lines[0]?.children.map((child) => [child.priceINR, child.sale])).toEqual(named);
+		return [shown.children, staff.lines[0]?.children ?? []];
+	};
+
+	it('carry the sale that lowered them, and a piece in no sale none', async () => {
+		for (const children of await childrenOf())
+			expect(children.map((child) => [child.priceINR, child.sale])).toEqual(named);
+	});
+
+	it('say which are cloth, sold by the metre', async () => {
+		for (const children of await childrenOf(['p_lining']))
+			expect(children.map((child) => [child.productId, child.quantity, child.soldBy])).toEqual([
+				['p_saree', 1, undefined],
+				['p_shawl', 1, undefined],
+				['p_lining', 20, 'metre'],
+			]);
 	});
 });
 

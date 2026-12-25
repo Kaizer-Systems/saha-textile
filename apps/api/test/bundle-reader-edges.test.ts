@@ -358,6 +358,27 @@ describe('a piece in a running sale, in the set block', () => {
 	});
 });
 
+describe('cloth given free', () => {
+	it('is marked as sold by the metre, so its length can be read; a free piece is not', async () => {
+		const { service } = reader({ products: [product('prd_net', { soldBy: 'metre' }), product('prd_bag')] });
+		const rule = {
+			items: [
+				{ productId: 'prd_net', variantId: null, quantity: 8 },
+				{ productId: 'prd_bag', variantId: null, quantity: 1 },
+			],
+			take: 'all',
+			count: null,
+			from: null,
+			required: true,
+		};
+		const free = await service.freeWithPage(rule as never, async () => null);
+		expect(free?.items.map((row) => [row.quantity, row.soldBy])).toEqual([
+			[8, 'metre'],
+			[1, undefined],
+		]);
+	});
+});
+
 describe('pieces with choices, on the product page', () => {
 	const image = async () => null;
 

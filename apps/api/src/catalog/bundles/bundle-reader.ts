@@ -327,6 +327,7 @@ export class BundleReader {
 						mrpINR: resolved.mrpINR,
 						sellingINR: resolved.sellingINR,
 						quantity: row.quantity,
+						...(resolved.soldBy === 'metre' ? { soldBy: resolved.soldBy } : {}),
 						inStock: resolved.capacity >= 1,
 						variantId: resolved.variantId,
 						variantLabel: resolved.variantLabel,

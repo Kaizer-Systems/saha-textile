@@ -215,6 +215,25 @@ describe('a set as a cart line', () => {
 		expect(lineOf(set())).not.toHaveProperty('sale');
 	});
 
+	it('says which pieces are cloth, sold by the metre, a free one too', () => {
+		const lining = item('lining', 200, { soldBy: 'metre', quantity: 20 });
+		const cloth = free();
+		cloth.items = cloth.items.map((row) => ({ ...row, quantity: 8, soldBy: 'metre' as const }));
+		const line = priceBundleLine(
+			set({
+				levels: [{ ...one, code: 'lining', items: [{ ...lining, freeWith: cloth }] }],
+				extras: [item('box', 300)],
+			}),
+			choice({ extras: ['box'] }),
+		);
+		if (!line.ok) throw new Error(line.reason);
+		expect(line.children.map((child) => [child.productId, child.quantity, child.soldBy])).toEqual([
+			['lining', 20, 'metre'],
+			['pc', 8, 'metre'],
+			['box', 1, undefined],
+		]);
+	});
+
 	it('names no sale on a piece that costs nothing in the set', () => {
 		const line = priceBundleLine(
 			set({

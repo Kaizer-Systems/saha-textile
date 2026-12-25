@@ -308,7 +308,10 @@ export const CatalogPageFreeWith = z.object({
 			image: ResolvedImage.nullable().default(null),
 			mrpINR: money.nullable(),
 			sellingINR: money,
+			/** Pieces, or tenths of a metre when `soldBy` is metre. */
 			quantity: z.number().int().positive(),
+			/** Cloth, sold by the metre; left out for pieces. */
+			soldBy: z.literal('metre').optional(),
 			inStock: z.boolean(),
 			variantId: Id.nullable(),
 			variantLabel: z.string().nullable(),

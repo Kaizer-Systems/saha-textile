@@ -328,6 +328,7 @@ export class CartLinesService {
 				variantId: child.variantId,
 				variantLabel: child.variantLabel,
 				quantity: child.quantity,
+				...(child.soldBy ? { soldBy: child.soldBy } : {}),
 				priceINR: child.priceINR,
 				...(child.sale ? { sale: child.sale } : {}),
 				mrpINR: child.mrpINR,

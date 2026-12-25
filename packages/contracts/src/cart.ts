@@ -110,7 +110,10 @@ export const CartViewChild = z.object({
 	image: ResolvedImage.nullable().default(null),
 	variantId: Id.nullable().default(null),
 	variantLabel: z.string().nullable().default(null),
+	/** Pieces, or tenths of a metre when `soldBy` is metre. */
 	quantity: z.number().int().positive(),
+	/** Cloth, sold by the metre; left out for pieces. */
+	soldBy: z.literal('metre').optional(),
 	/** The piece's share of the set price, an extra's price, or 0 for a free item. */
 	priceINR: money,
 	/** The running sale that lowered this piece's share, for one set, as `priceINR` is; left out when none did. */

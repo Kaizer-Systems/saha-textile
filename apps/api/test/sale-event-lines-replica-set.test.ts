@@ -12,6 +12,7 @@ import {
 	MongoProductVariantRepository,
 	MongoShippingRuleRepository,
 	MongoShopEventRepository,
+	MongoTaxInvoiceRepository,
 	OrderModel,
 	ShopEventModel,
 } from '@saha-textile/adapters-db-mongo';
@@ -186,10 +187,15 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 		};
 		await make('p_saree', 2_000);
 		await make('p_shawl', 1_500);
-		// Two sets of one saree and one shawl: ₹3,000, and ₹3,300 but never more than the pieces bought separately.
-		for (const [id, price] of [
-			['p_set', 3_000],
-			['p_held_set', 3_300],
+		await make('p_lining', 200, { soldBy: 'metre', metre: { shortestCutTenths: 10 } } as never, 240);
+		// Two sets of one saree and one shawl: ₹3,000, and ₹3,300 but never more than the pieces bought separately. A
+		// third of one saree and 2 m of lining, ₹2,300.
+		const saree = { productId: 'p_saree', quantity: 1 };
+		const shawl = { productId: 'p_shawl', quantity: 1 };
+		for (const [id, price, goods] of [
+			['p_set', 3_000, [saree, shawl]],
+			['p_held_set', 3_300, [saree, shawl]],
+			['p_cloth_set', 2_300, [saree, { productId: 'p_lining', quantity: 20 }]],
 		] as const) {
 			await make(id, price, { type: 'bundle' });
 			await new MongoProductBundleRepository().save(
@@ -197,18 +203,18 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 					id: `bundle_${id}`,
 					status: 'live',
 					productId: id,
-					levels: ['p_saree', 'p_shawl'].map((productId) => ({
-						code: productId,
-						label: { en: productId },
+					levels: goods.map((item) => ({
+						code: item.productId,
+						label: { en: item.productId },
 						take: 1,
-						items: [{ productId, variantId: null, quantity: 1, priceInSetINR: null }],
+						items: [{ ...item, variantId: null, priceInSetINR: null }],
 					})),
 					pricing: { methodId: 'bpm_fixed_price', params: { setPrice: price }, capAtSeparately: true },
 				}),
 			);
 		}
 		await service(app, OpeningStockService).post(
-			['p_saree', 'p_shawl'].map((id, index) => ({
+			['p_saree', 'p_shawl', 'p_lining'].map((id, index) => ({
 				row: index + 1,
 				sku: `SKU-${id}`,
 				quantity: 500,
@@ -468,6 +474,25 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 			'SKU-p_saree': shares(1_885.71, 1_771.43, 'evt_puja'),
 			'SKU-p_shawl': { regularUnitINR: 1_328.57, ...NO_SALE },
 		});
+	});
+
+	it('prices the cloth of a set per metre on the order, and leaves the invoice as it was', async () => {
+		// ₹2,300 shared as ₹2,000 to ₹400: ₹383.33 for 2 m of lining is ₹191.67 a metre, beside its MRP of ₹240.
+		const bill = await sell([{ productId: 'p_cloth_set', quantity: 1 }]);
+		expect(bill.lines.find((row) => row.sku === 'SKU-p_lining')).toMatchObject({
+			quantity: 20,
+			unitPriceINR: 191.67,
+			lineTotalINR: 383.33,
+			pricing: { regularUnitINR: 191.67, mrpUnitINR: 240 },
+		});
+		const [invoice] = await new MongoTaxInvoiceRepository().listForOrder(bill.id);
+		expect(invoice).toMatchObject({ taxableINR: 2_190.46, totalINR: 2_300 });
+		expect(
+			invoice?.lines.map((row) => [row.quantity, row.unit, row.unitPriceINR, row.taxableINR, row.totalINR]),
+		).toEqual([
+			[1, 'PCS', 1_916.67, 1_825.39, 1_916.67],
+			[20, 'MTR', 19.17, 365.07, 383.33],
+		]);
 	});
 
 	/* ---------------------------------------------------------------- the readers */

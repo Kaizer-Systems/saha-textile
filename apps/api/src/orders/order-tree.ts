@@ -1,5 +1,11 @@
 import type { CartViewChild, OrderLine, PriceSale } from '@saha-textile/contracts';
-import { type OrderChildMoney, childrenPaid, orderChildMoney, roundMoney } from '@saha-textile/core-domain';
+import {
+	type OrderChildMoney,
+	billedUnits,
+	childrenPaid,
+	orderChildMoney,
+	roundMoney,
+} from '@saha-textile/core-domain';
 
 import { saleOnLine } from './sale-on-line';
 
@@ -84,7 +90,7 @@ export function childLines(
 	if (!line.children?.length) return [];
 	const idOf = (key: string) => `${line.id}~${key}`;
 	const money = orderChildMoney(
-		line.children.map(({ role, key, quantity, priceINR }) => ({ role, key, quantity, priceINR })),
+		line.children.map(({ role, key, quantity, soldBy, priceINR }) => ({ role, key, quantity, soldBy, priceINR })),
 		line.quantity,
 		line.setHeading ? couponINR : 0,
 	);
@@ -97,8 +103,9 @@ export function childLines(
 		// orderChildMoney returns one row per child, in order, so the row is always there.
 		const row = money[at2] as OrderChildMoney;
 		const { unitPriceINR, lineTotalINR } = row;
-		// The cart keeps a piece's sale for one set; the line keeps it for one unit, as its price.
-		const perUnit = (perSetINR: number) => roundMoney((perSetINR * line.quantity) / row.quantity);
+		// The cart keeps a piece's sale for one set; the line keeps it for one piece or metre, as its price.
+		const units = billedUnits(row.quantity, child.soldBy ?? 'piece');
+		const perUnit = (perSetINR: number) => roundMoney((perSetINR * line.quantity) / units);
 		const sale = child.sale && {
 			eventId: child.sale.eventId,
 			regularINR: perUnit(child.sale.regularINR),

@@ -27,7 +27,10 @@ export interface PricedChild {
 	sku: string;
 	variantId: string | null;
 	variantLabel: string | null;
+	/** Pieces, or tenths of a metre when `soldBy` is metre. */
 	quantity: number;
+	/** Cloth, sold by the metre; left out for pieces. */
+	soldBy?: 'metre';
 	priceINR: number;
 	/** The running sale that lowered `priceINR`, both for one set; left out when none did. */
 	sale?: PriceSale;
@@ -119,6 +122,7 @@ const freeChildren = (
 			variantId: pick.variantId,
 			variantLabel: item.variantLabel ?? variant?.label ?? null,
 			quantity: item.quantity * perUnit,
+			...(item.soldBy ? { soldBy: item.soldBy } : {}),
 			priceINR: 0,
 			mrpINR: item.mrpINR,
 		};
@@ -190,6 +194,7 @@ export function priceBundleLine(
 			variantId,
 			variantLabel: item.variantLabel ?? item.variants.find((v) => v.id === variantId)?.label ?? null,
 			quantity: item.quantity,
+			...(item.soldBy === 'metre' ? { soldBy: item.soldBy } : {}),
 			priceINR,
 			...(sale ? { sale } : {}),
 			mrpINR: item.mrpINR,

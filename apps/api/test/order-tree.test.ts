@@ -99,4 +99,40 @@ describe('the order tree shared by the shop and staff orders (bundle builder bri
 			separatelyINR: 3_600,
 		});
 	});
+
+	it('prices a piece of cloth per metre beside its MRP per metre: ₹200 against ₹240, not ₹20', () => {
+		const line = {
+			id: 's',
+			productId: 'set',
+			variationId: null,
+			quantity: 1,
+			unitPriceINR: 2_400,
+			mrpINR: null,
+			setHeading: 'components' as const,
+			// 2 m of lining at ₹200 a metre, ₹360 in the sale.
+			children: [
+				child({
+					key: 'lining',
+					quantity: 20,
+					soldBy: 'metre',
+					priceINR: 360,
+					mrpINR: 240,
+					sale: { eventId: 'evt_puja', regularINR: 400, saleINR: 360 },
+				}),
+				// Dearer here than its MRP: no MRP to show.
+				child({ key: 'net', quantity: 10, soldBy: 'metre', priceINR: 250, mrpINR: 240 }),
+			],
+		};
+		const rows = childLines(line, { lineId: 's' } as never, (amount) => amount, 0, '2026-12-26T06:30:00.000Z');
+		expect(rows).toMatchObject([
+			{
+				quantity: 20,
+				unitPriceINR: 180,
+				unitPricePaid: 180,
+				lineTotalINR: 360,
+				pricing: { regularUnitINR: 200, saleUnitINR: 180, mrpUnitINR: 240 },
+			},
+			{ quantity: 10, unitPriceINR: 250, lineTotalINR: 250, pricing: { mrpUnitINR: null } },
+		]);
+	});
 });

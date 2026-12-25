@@ -34,4 +34,11 @@ describe('a set as order lines (bundle builder brief E05–E08)', () => {
 			{ key: 'f', quantity: 3, unitPriceINR: 0, lineTotalINR: 0, couponINR: 0 },
 		]);
 	});
+
+	it('prices cloth by the metre, as a cloth line sold on its own: 2 m for ₹400 is ₹200 a metre', () => {
+		const lining = { role: 'piece' as const, key: 'lining', quantity: 20, priceINR: 400, soldBy: 'metre' as const };
+		expect(orderChildMoney([lining], 3)).toEqual([
+			{ key: 'lining', quantity: 60, unitPriceINR: 200, lineTotalINR: 1_200, couponINR: 0 },
+		]);
+	});
 });

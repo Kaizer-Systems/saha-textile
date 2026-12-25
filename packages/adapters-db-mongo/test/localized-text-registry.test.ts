@@ -77,6 +77,8 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'Supplier.contacts': 'names, phone numbers and emails',
 	'Supplier.setOff': 'an agreement reference, dates and a photo id',
 	'LedgerEntry.agreement': 'a one-off set-off’s agreement: a reference, a date and a photo id',
+	'LedgerEntry.setOff':
+		'a set-off’s own record: its day, the bills and orders it settled with their numbers, and its voucher',
 	'PaymentRequest.attempts': 'what a gateway reported of each payment: references, amounts and times',
 	'Settlement.undone': 'who took a payout import back, when, and the reason as written',
 	'TaxInvoice.credit': 'days given to pay and the due and settled days',

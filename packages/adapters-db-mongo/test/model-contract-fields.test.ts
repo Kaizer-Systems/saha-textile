@@ -242,7 +242,8 @@ const KNOWN_MISMATCHES: Readonly<Record<string, string>> = {
  * Free-form fields whose contract expects keys inside. The walk cannot see into them, so their adapters must map
  * the inner shape. The variant's profiles are mapped key by key in `toVariant` (merchandising.repository.ts); the
  * others are listed as found on 12 Dec 2026, unchecked, for the areas that own them. The money fields added since
- * (agreement, attempts, undone, credit, reminders, source) are read by parsing the whole row, which checks what is inside.
+ * (agreement, setOff, attempts, undone, credit, reminders, source) are read by parsing the whole row, which checks what is
+ * inside.
  */
 const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	AddonTemplate: ['fields', 'label', 'sizeGuide'],
@@ -261,7 +262,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	Customer: ['addresses', 'consent', 'contacts', 'measurementProfiles', 'savedSizes'],
 	DocumentFormat: ['blocks'],
 	FaqEntry: ['answer', 'question'],
-	LedgerEntry: ['agreement'],
+	LedgerEntry: ['agreement', 'setOff'],
 	MediaAsset: [
 		'cutFrom',
 		'derivatives',

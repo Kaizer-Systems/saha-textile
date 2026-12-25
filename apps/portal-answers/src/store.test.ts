@@ -1,5 +1,6 @@
-import { statSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -8,6 +9,23 @@ import { type AnswerContent, AnswersStore, type SeedLine } from './store.js';
 
 const AT = '2026-12-23T08:00:00.000Z';
 const LATER = '2026-12-23T09:00:00.000Z';
+
+/** An answers file as the first version made it (23 Dec 2026), with one answer. */
+const FIRST_VERSION = `
+	CREATE TABLE answers (qkey TEXT PRIMARY KEY, rev INTEGER NOT NULL, ticked TEXT NOT NULL, note TEXT NOT NULL,
+		status TEXT, status_note TEXT NOT NULL, cells TEXT NOT NULL, qhash TEXT NOT NULL, by_email TEXT NOT NULL,
+		by_role TEXT NOT NULL, at TEXT NOT NULL);
+	CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, qkey TEXT NOT NULL, rev INTEGER NOT NULL,
+		action TEXT NOT NULL, ticked TEXT NOT NULL, note TEXT NOT NULL, status TEXT, status_note TEXT NOT NULL,
+		cells TEXT NOT NULL, qhash TEXT NOT NULL, by_email TEXT NOT NULL, by_role TEXT NOT NULL, at TEXT NOT NULL,
+		reason TEXT);
+	CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, qkey TEXT NOT NULL, reply_to INTEGER,
+		text TEXT NOT NULL, by_email TEXT NOT NULL, by_role TEXT NOT NULL, at TEXT NOT NULL, resolved_by TEXT,
+		resolved_role TEXT, resolved_at TEXT);
+	CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+	INSERT INTO answers VALUES ('r2:A1.1', 1, '[]', 'Before.', NULL, '', '{}', 'h1', 'o@x.test', 'owner', '${AT}');
+	INSERT INTO history VALUES (1, 'r2:A1.1', 1, 'save', '[]', 'Before.', NULL, '', '{}', 'h1', 'o@x.test', 'owner', '${AT}', NULL);
+	PRAGMA user_version = 1;`;
 
 let folder: ReturnType<typeof tempFolder>;
 let store: AnswersStore;
@@ -32,6 +50,21 @@ describe('the answers file', () => {
 		expect(store.current('r2:A1.1')?.ticked).toEqual(['b']);
 		expect(store.seq()).toBe(1);
 	});
+
+	it('from before people had logins is brought forward, its old lines naming nobody', () => {
+		store.close();
+		const dir = join(folder.dir, 'old');
+		mkdirSync(dir);
+		const old = new DatabaseSync(join(dir, 'answers.db'));
+		old.exec(FIRST_VERSION);
+		old.close();
+		store = AnswersStore.open(dir);
+		expect(store.history('r2:A1.1')).toMatchObject([{ rev: 1, by: 'owner', who: '', note: 'Before.' }]);
+		expect(store.current('r2:A1.1')).toMatchObject({ rev: 1, by: 'owner', who: '' });
+		expect(store.save('r2:A1.1', 1, content({ note: 'After.' }), OWNER, LATER)).toMatchObject({
+			answer: { rev: 2, who: 'owner@example.test' },
+		});
+	});
 });
 
 describe('saving answers', () => {
@@ -52,6 +85,7 @@ describe('saving answers', () => {
 				cells: {},
 				qhash: 'h1',
 				by: 'owner',
+				who: 'owner@example.test',
 				at: AT,
 				from: null,
 			},
@@ -121,7 +155,15 @@ describe('comments', () => {
 			kind: 'added',
 			seq: 1,
 			counts: { total: 1, open: 1 },
-			comment: { id: 1, replyTo: null, text: 'Why (b)?', by: 'ca', at: AT, resolved: null },
+			comment: {
+				id: 1,
+				replyTo: null,
+				text: 'Why (b)?',
+				by: 'ca',
+				who: 'ca@example.test',
+				at: AT,
+				resolved: null,
+			},
 		});
 		const reply = store.addComment('r2:A1.1', 'Gift cards.', 1, OWNER, LATER);
 		expect(reply).toMatchObject({ counts: { total: 2, open: 2 }, comment: { id: 2, replyTo: 1, by: 'owner' } });
@@ -143,7 +185,15 @@ describe('comments', () => {
 			qkey: 'r2:A1.1',
 			seq: 2,
 			counts: { total: 1, open: 0 },
-			comment: { id: 1, replyTo: null, text: 'One', by: 'ca', at: AT, resolved: { by: 'developer', at: LATER } },
+			comment: {
+				id: 1,
+				replyTo: null,
+				text: 'One',
+				by: 'ca',
+				who: 'ca@example.test',
+				at: AT,
+				resolved: { by: 'developer', who: 'dev', at: LATER },
+			},
 		});
 		expect(store.resolveComment(1, OWNER, '2027-01-01T00:00:00.000Z')).toMatchObject({
 			seq: null,

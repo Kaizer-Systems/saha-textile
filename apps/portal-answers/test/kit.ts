@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { type Login, hashPin } from '../src/logins.js';
 import { type QuestionsFile, parseQuestions } from '../src/questions.js';
 import type { Person } from '../src/store.js';
 
@@ -103,9 +104,22 @@ export async function writeSampleQuestions(dir: string): Promise<string> {
 	return file;
 }
 
-export const DEVELOPER: Person = { email: 'dev@example.test', role: 'developer' };
-export const OWNER: Person = { email: 'owner@example.test', role: 'owner' };
-export const CA: Person = { email: 'ca@example.test', role: 'ca' };
+export const DEVELOPER: Person = { email: 'dev@example.test', role: 'developer', login: 'dev' };
+export const OWNER: Person = { email: 'owner@example.test', role: 'owner', login: 'owner@example.test' };
+export const CA: Person = { email: 'ca@example.test', role: 'ca', login: 'ca@example.test' };
+
+/** The PIN every made-up login has, and its hash (made once: hashing is slow on purpose). */
+export const PIN = '204816';
+const HASH = hashPin(PIN);
+const NAMES = { developer: 'Dev Person', owner: 'Owner Person', ca: 'CA Person' };
+/** The logins of the three people above. */
+export const LOGINS: Login[] = [DEVELOPER, OWNER, CA].map(({ email, role, login }) => ({
+	id: login,
+	email,
+	name: NAMES[role],
+	role,
+	pin: HASH,
+}));
 
 /** An empty answer to `qkey`'s question, as the page sends it. */
 export function emptyContent(qhash: string) {

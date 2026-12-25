@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { z } from 'zod';
 
-import { ROLES, type Role } from './settings.js';
+import { ROLES, type Role } from './logins.js';
 
 /**
  * The answers' one SQLite file, `answers.db` in the data folder (node:sqlite, WAL).
@@ -19,7 +19,8 @@ import { ROLES, type Role } from './settings.js';
  * - `answers` is the current answer; `history` keeps every answer as it was given, on purpose (kept as issued);
  * - `qhash` is the hash of the question's words an answer was given for, kept as issued on purpose, so a question
  *   reworded later shows as such until someone answers again;
- * - `by_role` / `resolved_role` are the person's role on the day, kept as issued on purpose beside their email.
+ * - `by_role` / `resolved_role` and `by_login` / `resolved_login` are the person's role and login ID on the day, kept as
+ *   issued on purpose beside their email: a history still names who answered after a login is changed or removed.
  */
 
 export const STATUSES = ['final', 'provisional', 'out_of_scope'] as const;
@@ -28,10 +29,12 @@ export type Status = (typeof STATUSES)[number];
 /** What a history line records: a save, an undo, the seed's import, a cleared import, or a rewritten question. */
 export type Action = 'save' | 'undo' | 'import' | 'import-cleared' | 'rewritten';
 
-/** Who did something: the signed-in email (kept, never shown) and the role (shown). */
+/** Who did something: the signed-in email (kept, never shown), and the role and login ID (shown). */
 export interface Person {
 	email: string;
 	role: Role;
+	/** Their login ID in the portal; '' for what was written before people had logins, or from this computer itself. */
+	login: string;
 }
 
 /** What one answer says. */
@@ -48,6 +51,8 @@ export interface Answer extends AnswerContent {
 	qkey: string;
 	rev: number;
 	by: Role;
+	/** The login ID it was saved with; '' when none was known. */
+	who: string;
 	at: string;
 	/** 'pdf' while the current answer is the one the seed loaded from the owner's filled PDF. */
 	from: 'pdf' | null;
@@ -57,6 +62,7 @@ export interface HistoryLine {
 	rev: number;
 	action: Action;
 	by: Role;
+	who: string;
 	at: string;
 	ticked: string[];
 	note: string;
@@ -76,8 +82,9 @@ export interface Comment {
 	replyTo: number | null;
 	text: string;
 	by: Role;
+	who: string;
 	at: string;
-	resolved: { by: Role; at: string } | null;
+	resolved: { by: Role; who: string; at: string } | null;
 }
 
 export interface CommentCounts {
@@ -134,7 +141,7 @@ export interface ImportCounts {
 }
 export type ImportResult = { kind: 'imported'; counts: ImportCounts } | { kind: 'not_empty' };
 
-/** Each step brings the file one version forward (`user_version`); every statement is safe to run twice. */
+/** Each step brings the file one version forward (`user_version`), in the same transaction as that number. */
 const MIGRATIONS = [
 	`CREATE TABLE IF NOT EXISTS answers (
 		qkey TEXT PRIMARY KEY, rev INTEGER NOT NULL, ticked TEXT NOT NULL, note TEXT NOT NULL,
@@ -153,6 +160,11 @@ const MIGRATIONS = [
 		resolved_by TEXT, resolved_role TEXT, resolved_at TEXT);
 	CREATE INDEX IF NOT EXISTS comments_question ON comments (qkey, id);
 	CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+	// 25 Dec 2026: people sign in with a login of their own, and every line names it.
+	`ALTER TABLE answers ADD COLUMN by_login TEXT NOT NULL DEFAULT '';
+	ALTER TABLE history ADD COLUMN by_login TEXT NOT NULL DEFAULT '';
+	ALTER TABLE comments ADD COLUMN by_login TEXT NOT NULL DEFAULT '';
+	ALTER TABLE comments ADD COLUMN resolved_login TEXT NOT NULL DEFAULT '';`,
 ];
 
 /** A JSON text column, read back through its schema. */
@@ -164,7 +176,7 @@ const tickedSchema = json(z.array(z.string()));
 const cellsSchema = json(z.record(z.string(), z.string()));
 
 const ANSWER_COLUMNS =
-	'a.qkey, a.rev, a.ticked, a.note, a.status, a.status_note, a.cells, a.qhash, a.by_role, a.at, h.action';
+	'a.qkey, a.rev, a.ticked, a.note, a.status, a.status_note, a.cells, a.qhash, a.by_role, a.by_login, a.at, h.action';
 const ANSWER_FROM = 'answers a LEFT JOIN history h ON h.qkey = a.qkey AND h.rev = a.rev AND h.rev > 0';
 const answerRow = z
 	.object({
@@ -177,6 +189,7 @@ const answerRow = z
 		cells: cellsSchema,
 		qhash: z.string(),
 		by_role: roleSchema,
+		by_login: z.string(),
 		at: z.string(),
 		action: z.string().nullable(),
 	})
@@ -190,11 +203,13 @@ const answerRow = z
 		cells: row.cells,
 		qhash: row.qhash,
 		by: row.by_role,
+		who: row.by_login,
 		at: row.at,
 		from: row.action === 'import' ? 'pdf' : null,
 	}));
 
-const HISTORY_COLUMNS = 'qkey, rev, action, ticked, note, status, status_note, cells, qhash, by_role, at, reason';
+const HISTORY_COLUMNS =
+	'qkey, rev, action, ticked, note, status, status_note, cells, qhash, by_role, by_login, at, reason';
 const historyRow = z
 	.object({
 		qkey: z.string(),
@@ -207,6 +222,7 @@ const historyRow = z
 		cells: cellsSchema,
 		qhash: z.string(),
 		by_role: roleSchema,
+		by_login: z.string(),
 		at: z.string(),
 		reason: z.string().nullable(),
 	})
@@ -217,6 +233,7 @@ const historyRow = z
 			rev: row.rev,
 			action: row.action,
 			by: row.by_role,
+			who: row.by_login,
 			at: row.at,
 			ticked: row.ticked,
 			note: row.note,
@@ -228,7 +245,7 @@ const historyRow = z
 	}));
 
 const COMMENT_COLUMNS =
-	"id, qkey, reply_to, text, by_role, at, CASE WHEN resolved_at IS NULL THEN 'null' ELSE json_object('by', resolved_role, 'at', resolved_at) END AS resolved";
+	"id, qkey, reply_to, text, by_role, by_login, at, CASE WHEN resolved_at IS NULL THEN 'null' ELSE json_object('by', resolved_role, 'who', resolved_login, 'at', resolved_at) END AS resolved";
 const commentRow = z
 	.object({
 		id: z.number(),
@@ -236,8 +253,9 @@ const commentRow = z
 		reply_to: z.number().nullable(),
 		text: z.string(),
 		by_role: roleSchema,
+		by_login: z.string(),
 		at: z.string(),
-		resolved: json(z.object({ by: roleSchema, at: z.string() }).nullable()),
+		resolved: json(z.object({ by: roleSchema, who: z.string(), at: z.string() }).nullable()),
 	})
 	.transform((row) => ({
 		qkey: row.qkey,
@@ -246,6 +264,7 @@ const commentRow = z
 			replyTo: row.reply_to,
 			text: row.text,
 			by: row.by_role,
+			who: row.by_login,
 			at: row.at,
 			resolved: row.resolved,
 		} satisfies Comment,
@@ -337,16 +356,17 @@ export class AnswersStore {
 		};
 	}
 
-	private insertAnswer(qkey: string, rev: number, content: AnswerContent, email: string, by: Role, at: string): void {
+	private insertAnswer(qkey: string, rev: number, content: AnswerContent, person: Person, at: string): void {
 		this.db
 			.prepare(
-				`INSERT INTO answers (qkey, rev, ticked, note, status, status_note, cells, qhash, by_email, by_role, at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				`INSERT INTO answers (qkey, rev, ticked, note, status, status_note, cells, qhash, by_email, by_role, by_login, at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				 ON CONFLICT (qkey) DO UPDATE SET rev = excluded.rev, ticked = excluded.ticked, note = excluded.note,
 				 status = excluded.status, status_note = excluded.status_note, cells = excluded.cells,
-				 qhash = excluded.qhash, by_email = excluded.by_email, by_role = excluded.by_role, at = excluded.at`,
+				 qhash = excluded.qhash, by_email = excluded.by_email, by_role = excluded.by_role,
+				 by_login = excluded.by_login, at = excluded.at`,
 			)
-			.run(qkey, rev, ...columnsOf(content), email, by, at);
+			.run(qkey, rev, ...columnsOf(content), person.email, person.role, person.login, at);
 	}
 
 	private insertHistory(
@@ -354,17 +374,16 @@ export class AnswersStore {
 		rev: number,
 		action: Action,
 		content: AnswerContent,
-		email: string,
-		by: Role,
+		person: Person,
 		at: string,
 		reason: string | null,
 	): void {
 		this.db
 			.prepare(
-				`INSERT INTO history (qkey, rev, action, ticked, note, status, status_note, cells, qhash, by_email, by_role, at, reason)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO history (qkey, rev, action, ticked, note, status, status_note, cells, qhash, by_email, by_role, by_login, at, reason)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
-			.run(qkey, rev, action, ...columnsOf(content), email, by, at, reason);
+			.run(qkey, rev, action, ...columnsOf(content), person.email, person.role, person.login, at, reason);
 	}
 
 	/** Writes the answer (rev 0: history only) and its history line; the caller holds the transaction. */
@@ -377,9 +396,10 @@ export class AnswersStore {
 		action: Action,
 		reason: string | null,
 	): Answer {
-		if (rev > 0) this.insertAnswer(qkey, rev, content, person.email, person.role, at);
-		this.insertHistory(qkey, rev, action, content, person.email, person.role, at, reason);
-		return { qkey, rev, ...content, by: person.role, at, from: action === 'import' ? 'pdf' : null };
+		if (rev > 0) this.insertAnswer(qkey, rev, content, person, at);
+		this.insertHistory(qkey, rev, action, content, person, at, reason);
+		const { role: by, login: who } = person;
+		return { qkey, rev, ...content, by, who, at, from: action === 'import' ? 'pdf' : null };
 	}
 
 	/**
@@ -484,8 +504,10 @@ export class AnswersStore {
 		return this.tx(() => {
 			if (replyTo !== null && this.comment(replyTo)?.qkey !== qkey) return { kind: 'no_parent' };
 			const added = this.db
-				.prepare('INSERT INTO comments (qkey, reply_to, text, by_email, by_role, at) VALUES (?, ?, ?, ?, ?, ?)')
-				.run(qkey, replyTo, text, person.email, person.role, at);
+				.prepare(
+					'INSERT INTO comments (qkey, reply_to, text, by_email, by_role, by_login, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+				)
+				.run(qkey, replyTo, text, person.email, person.role, person.login, at);
 			const seq = this.bumpSeq();
 			const { comment } = commentRow.parse(
 				this.db.prepare(`SELECT ${COMMENT_COLUMNS} FROM comments WHERE id = ?`).get(added.lastInsertRowid),
@@ -499,9 +521,9 @@ export class AnswersStore {
 		return this.tx(() => {
 			const changed = this.db
 				.prepare(
-					'UPDATE comments SET resolved_by = ?, resolved_role = ?, resolved_at = ? WHERE id = ? AND resolved_at IS NULL',
+					'UPDATE comments SET resolved_by = ?, resolved_role = ?, resolved_login = ?, resolved_at = ? WHERE id = ? AND resolved_at IS NULL',
 				)
-				.run(person.email, person.role, at, id);
+				.run(person.email, person.role, person.login, at, id);
 			const found = this.comment(id);
 			if (found === undefined) return { kind: 'missing' };
 			const seq = changed.changes === 0 ? null : this.bumpSeq();
@@ -538,8 +560,8 @@ export class AnswersStore {
 	}
 
 	/**
-	 * Restores another answers file (the Mac's, moved to the server) as it was: the same revisions, times and roles,
-	 * comments with the same ids, and the same `seq`. Only into an empty file, in one transaction. Nobody's email is in
+	 * Restores another answers file (the Mac's, moved to the server) as it was: the same revisions, times, roles and
+	 * login IDs, comments with the same ids, and the same `seq`. Only into an empty file, in one transaction. Nobody's email is in
 	 * the download, so restored lines keep none (an undo of a restored save is refused). A `meta` line says when.
 	 */
 	importAll(data: ImportData, at: string): ImportResult {
@@ -555,18 +577,30 @@ export class AnswersStore {
 				);
 			if (used.total > 0) return { kind: 'not_empty' };
 			for (const answer of data.answers)
-				this.insertAnswer(answer.qkey, answer.rev, answer, '', answer.by, answer.at);
+				this.insertAnswer(answer.qkey, answer.rev, answer, restored(answer), answer.at);
 			for (const { qkey, line } of data.history)
-				this.insertHistory(qkey, line.rev, line.action, line, '', line.by, line.at, line.reason);
+				this.insertHistory(qkey, line.rev, line.action, line, restored(line), line.at, line.reason);
 			for (const { qkey, comment } of data.comments) {
 				const resolved =
-					comment.resolved === null ? [null, null, null] : ['', comment.resolved.by, comment.resolved.at];
+					comment.resolved === null
+						? [null, null, '', null]
+						: ['', comment.resolved.by, comment.resolved.who, comment.resolved.at];
 				this.db
 					.prepare(
-						`INSERT INTO comments (id, qkey, reply_to, text, by_email, by_role, at, resolved_by, resolved_role, resolved_at)
-						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+						`INSERT INTO comments (id, qkey, reply_to, text, by_email, by_role, by_login, at, resolved_by, resolved_role, resolved_login, resolved_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 					)
-					.run(comment.id, qkey, comment.replyTo, comment.text, '', comment.by, comment.at, ...resolved);
+					.run(
+						comment.id,
+						qkey,
+						comment.replyTo,
+						comment.text,
+						'',
+						comment.by,
+						comment.who,
+						comment.at,
+						...resolved,
+					);
 			}
 			const meta = this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
 			meta.run('seq', String(data.seq));
@@ -578,6 +612,9 @@ export class AnswersStore {
 		});
 	}
 }
+
+/** Who a restored line says did it: their role and login ID, and no email, because the download holds none. */
+const restored = (line: { by: Role; who: string }): Person => ({ email: '', role: line.by, login: line.who });
 
 function contentOf(line: AnswerContent): AnswerContent {
 	const { ticked, note, status, statusNote, cells, qhash } = line;

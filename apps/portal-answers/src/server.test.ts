@@ -4,11 +4,14 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { accessTeam, sampleQuestions, tempFolder } from '../test/kit.js';
+import { LOGINS, PIN, accessTeam, sampleQuestions, tempFolder } from '../test/kit.js';
 import { ACCESS_HEADER, AccessCheck } from './access.js';
+import { Door } from './door.js';
 import { EventHub } from './events.js';
+import { BODY_LIMIT } from './http.js';
+import { LoginsStore } from './logins-store.js';
 import { type QuestionsFile } from './questions.js';
-import { BODY_LIMIT, IMPORT_LIMIT, createHandler } from './server.js';
+import { IMPORT_LIMIT, createHandler } from './server.js';
 import type { Settings } from './settings.js';
 import { AnswersStore } from './store.js';
 import { type WordCode, loadWordCode } from './word-export.js';
@@ -28,6 +31,9 @@ interface Reply {
 interface App {
 	port: number;
 	store: AnswersStore;
+	logins: LoginsStore;
+	/** Each made-up login's open session, as its browser's cookie. */
+	cookies: Map<string, string>;
 	questions: QuestionsFile;
 	logs: string[];
 	close: () => Promise<void>;
@@ -38,12 +44,19 @@ afterEach(async () => {
 	await Promise.all(running.splice(0).map((app) => app.close()));
 });
 
-/** The answers program on a free port: this computer is the developer; the tunnel brings the owner and the CA. */
+/** The program on a free port: this computer is the developer; the tunnel brings the owner and the CA, signed in. */
 async function app(
-	over: { settings?: Partial<Settings>; word?: () => Promise<WordCode>; hub?: EventHub } = {},
+	over: {
+		settings?: Partial<Settings>;
+		word?: () => Promise<WordCode>;
+		hub?: EventHub;
+		closed?: boolean;
+	} = {},
 ): Promise<App> {
 	const folder = tempFolder();
 	const store = AnswersStore.open(join(folder.dir, 'data'));
+	const logins = LoginsStore.open(join(folder.dir, 'data'));
+	logins.match(LOGINS);
 	const questions = await sampleQuestions();
 	const logs: string[] = [];
 	const settings: Settings = {
@@ -52,24 +65,29 @@ async function app(
 		host: '127.0.0.1',
 		port: 0,
 		access: { team: 'saha-textile', aud: 'portal-aud' },
-		people: new Map([
-			['owner@example.test', 'owner'],
-			['ca@example.test', 'ca'],
-		]),
+		logins: null,
+		linkCheck: null,
 		allowLocal: true,
 		devOrigin: DEV_ORIGIN,
 		...over.settings,
 	};
 	const hub = over.hub ?? new EventHub(20);
+	const access =
+		settings.access === null
+			? null
+			: new AccessCheck(settings.access, async () => new Response(JSON.stringify(team.certs)));
+	const door = new Door({ settings, logins, access, now: () => NOW });
+	const cookies = new Map<string, string>();
+	for (const { id, role } of LOGINS) {
+		const entered = logins.enter(id, PIN, NOW.getTime(), null);
+		if (entered.kind === 'open') cookies.set(role, `theme=dark; ${door.cookie}=${entered.token}`);
+	}
 	const handler = createHandler({
 		settings,
-		questions,
-		store,
+		door,
+		logins,
+		questionnaire: over.closed === true ? null : { questions, store },
 		hub,
-		access:
-			settings.access === null
-				? null
-				: new AccessCheck(settings.access, async () => new Response(JSON.stringify(team.certs))),
 		word: over.word ?? (() => loadWordCode()),
 		now: () => NOW,
 		log: (line) => logs.push(line),
@@ -79,6 +97,8 @@ async function app(
 	const made: App = {
 		port: (server.address() as AddressInfo).port,
 		store,
+		logins,
+		cookies,
 		questions,
 		logs,
 		close: async () => {
@@ -86,11 +106,18 @@ async function app(
 			server.closeAllConnections();
 			await new Promise<void>((done) => server.close(() => done()));
 			store.close();
+			logins.close();
 			folder.remove();
 		},
 	};
 	running.push(made);
 	return made;
+}
+
+/** The headers as a browser sends them: `cookie: 'owner'` stands for the owner's open session in this app. */
+function sent(target: App, headers: Record<string, string>): Record<string, string> {
+	const session = target.cookies.get(`${headers['cookie']}`);
+	return { host: `127.0.0.1:${target.port}`, ...headers, ...(session === undefined ? {} : { cookie: session }) };
 }
 
 /** A request to the app, with any Host and headers. */
@@ -106,7 +133,7 @@ function call(
 				port: target.port,
 				path,
 				method: options.method ?? 'GET',
-				headers: { host: `127.0.0.1:${target.port}`, ...options.headers },
+				headers: sent(target, options.headers ?? {}),
 				agent: false,
 			},
 			(res) => {
@@ -142,8 +169,8 @@ function tunnel(email: string): Record<string, string> {
 	});
 	return { host: TUNNEL_HOST, 'cf-ray': 'ray', [ACCESS_HEADER]: token, origin: `https://${TUNNEL_HOST}` };
 }
-const AS_OWNER = tunnel('Owner@Example.test');
-const AS_CA = tunnel('ca@example.test');
+const AS_OWNER = { ...tunnel('Owner@Example.test'), cookie: 'owner' };
+const AS_CA = { ...tunnel('ca@example.test'), cookie: 'ca' };
 
 function hashOf(target: App, qkey: string): string {
 	const question = target.questions.questions[qkey];
@@ -170,11 +197,12 @@ function stream(target: App, headers: Record<string, string> = {}) {
 	const events: { event: string; data: unknown }[] = [];
 	const lines: string[] = [];
 	let buffer = '';
+	let over = false;
 	const req = request({
 		host: '127.0.0.1',
 		port: target.port,
 		path: '/live/events',
-		headers: { host: `127.0.0.1:${target.port}`, ...headers },
+		headers: sent(target, headers),
 		agent: false,
 	});
 	const opened = new Promise<IncomingHttpHeaders>((done) => {
@@ -192,12 +220,16 @@ function stream(target: App, headers: Record<string, string> = {}) {
 					end = buffer.indexOf('\n\n');
 				}
 			});
+			res.on('end', () => {
+				over = true;
+			});
 			done(res.headers);
 		});
 	});
 	req.on('error', () => undefined);
 	req.end();
 	return {
+		ended: () => over,
 		events,
 		lines,
 		opened,
@@ -219,17 +251,19 @@ describe('who may ask', () => {
 		expect(health.headers['cache-control']).toBe('no-store');
 	});
 
-	it('takes this computer as the developer, and the tunnel by the Access sign-in, by role only', async () => {
+	it('takes the portal’s sign-in, behind Access or on this computer, and this computer itself as the developer', async () => {
 		const target = await app();
-		expect((await call(target, '/live/me')).json()).toEqual({ role: 'developer', label: 'the developer' });
-		expect((await call(target, '/live/me', { headers: AS_OWNER })).json()).toEqual({
-			role: 'owner',
-			label: 'the owner',
-		});
-		expect((await call(target, '/live/me', { headers: AS_CA })).json()).toEqual({ role: 'ca', label: 'the CA' });
+		const me = async (headers: Record<string, string> = {}) => (await call(target, '/live/me', { headers })).json();
+		expect(await me()).toEqual({ role: 'developer', label: 'the developer', who: '' });
+		const signedIn = { role: 'developer', label: 'the developer', who: 'dev' };
+		expect(await me({ ...tunnel('dev@example.test'), cookie: 'developer' })).toEqual(signedIn);
+		const mac = await app({ settings: { access: null } });
+		expect((await call(mac, '/live/me', { headers: { cookie: 'developer' } })).json()).toEqual(signedIn);
+		expect(await me(AS_OWNER)).toEqual({ role: 'owner', label: 'the owner', who: 'owner@example.test' });
+		expect(await me(AS_CA)).toEqual({ role: 'ca', label: 'the CA', who: 'ca@example.test' });
 	});
 
-	it('refuses no sign-in, a sign-in that is not valid, and an email not on the list', async () => {
+	it('refuses no sign-in, a sign-in that is not valid, and a session behind someone else’s Access sign-in', async () => {
 		const target = await app();
 		const signedOut = await call(target, '/live/me', { headers: { host: TUNNEL_HOST } });
 		expect(signedOut.status).toBe(401);
@@ -237,9 +271,14 @@ describe('who may ask', () => {
 		const forged = await call(target, '/live/me', { headers: { ...AS_OWNER, [ACCESS_HEADER]: 'a.b.c' } });
 		expect(forged.status).toBe(401);
 		expect(forged.json()).toMatchObject({ error: 'sign_in_invalid' });
-		const stranger = await call(target, '/live/me', { headers: tunnel('stranger@example.test') });
-		expect(stranger.status).toBe(403);
-		expect(stranger.json()).toMatchObject({ error: 'not_on_list' });
+		const noSession = await call(target, '/live/me', { headers: tunnel('owner@example.test') });
+		expect(noSession.status).toBe(401);
+		const swapped = await call(target, '/live/me', { headers: { ...AS_CA, cookie: 'owner' } });
+		expect(swapped.status).toBe(401);
+		const stranger = await call(target, '/live/me', {
+			headers: { ...tunnel('stranger@example.test'), cookie: 'owner' },
+		});
+		expect(stranger.json()).toMatchObject({ error: 'signed_out' });
 		expect(stranger.text).not.toMatch(/stranger/);
 	});
 
@@ -247,6 +286,17 @@ describe('who may ask', () => {
 		const target = await app({ settings: { access: null, allowLocal: false } });
 		expect((await call(target, '/live/me')).status).toBe(401);
 		expect((await call(target, '/live/health')).status).toBe(200);
+	});
+
+	it('keeps the sign-in working while the questionnaire is closed, and says so', async () => {
+		const target = await app({ closed: true });
+		expect((await call(target, '/live/health')).status).toBe(200);
+		expect((await call(target, '/__portal/who', { headers: { cookie: 'developer' } })).json()).toMatchObject({
+			state: 'open',
+		});
+		const closed = await call(target, '/live/state');
+		expect(closed.status).toBe(503);
+		expect(closed.json()).toMatchObject({ error: 'closed' });
 	});
 
 	it('answers an unknown address and a wrong method', async () => {
@@ -318,8 +368,9 @@ describe('answers', () => {
 			AS_OWNER,
 		);
 		expect(saved.status).toBe(200);
-		expect(saved.json()).toMatchObject({ answer: { qkey: 'r2:A1.1', rev: 1, by: 'owner', from: null } });
-		expect(saved.text).not.toMatch(/example\.test/);
+		expect(saved.json()).toMatchObject({
+			answer: { qkey: 'r2:A1.1', rev: 1, by: 'owner', who: 'owner@example.test', from: null },
+		});
 		await live.until(() => live.events.some((event) => event.event === 'answer'));
 		expect(live.events.find((event) => event.event === 'answer')?.data).toMatchObject({
 			seq: 1,
@@ -372,8 +423,8 @@ describe('answers', () => {
 		expect(undone.json()).toMatchObject({ answer: { rev: 2, ticked: [], qhash: hashOf(target, 'r2:A1.1') } });
 		const history = (await call(target, '/live/history?qkey=r2:A1.1')).json();
 		expect(history).toMatchObject([
-			{ rev: 2, action: 'undo', by: 'owner' },
-			{ rev: 1, action: 'save', by: 'owner' },
+			{ rev: 2, action: 'undo', by: 'owner', who: 'owner@example.test', at: NOW.toISOString() },
+			{ rev: 1, action: 'save', by: 'owner', who: 'owner@example.test', at: NOW.toISOString() },
 		]);
 		expect((await call(target, '/live/history')).status).toBe(404);
 		expect((await call(target, '/live/history?qkey=r2:Z9')).json()).toMatchObject({ error: 'no_question' });
@@ -403,7 +454,7 @@ describe('comments', () => {
 		expect((await post(target, '/live/comments', { qkey: 'r2:A1.1', text: '   ' })).status).toBe(400);
 		const resolved = await post(target, '/live/comments/resolve', { id: 1 });
 		expect(resolved.json()).toMatchObject({
-			comment: { id: 1, resolved: { by: 'developer', at: NOW.toISOString() } },
+			comment: { id: 1, resolved: { by: 'developer', who: '', at: NOW.toISOString() } },
 		});
 		await live.until(() => live.events.filter((event) => event.event === 'comment').length === 3);
 		expect(live.events.filter((event) => event.event === 'comment').map((event) => event.data)).toEqual([
@@ -446,6 +497,17 @@ describe('the live stream', () => {
 	});
 });
 
+describe('a stream whose sign-in ends', () => {
+	it('is ended at the next ping', async () => {
+		const target = await app();
+		const live = stream(target, AS_CA);
+		await live.opened;
+		await live.until(() => live.lines.includes(': ping'));
+		target.logins.end(`${target.cookies.get('ca')?.split('=').at(-1)}`);
+		await live.until(() => live.ended());
+	});
+});
+
 describe('downloads', () => {
 	it('gives the developer every round’s answers, history and comments as JSON, and nobody else', async () => {
 		const target = await app();
@@ -465,7 +527,7 @@ describe('downloads', () => {
 			{ key: 'r2', answers: { 'r2:A1.1': { by: 'owner' } }, history: { 'r2:A1.1': [{ rev: 1 }] }, comments: {} },
 			{ key: 'r4', answers: { 'r4:W1.4': { by: 'ca' } }, comments: { 'r4:W1.4': [{ text: 'Agreed.' }] } },
 		]);
-		expect(file.text).not.toMatch(/example\.test/);
+		expect(file.text).not.toMatch(/by_email|"email"/);
 	});
 
 	it('gives the developer a round’s Word form with its answers filled in', async () => {
@@ -506,7 +568,11 @@ describe('moving answers to the server', () => {
 		expect((await post(server, '/live/import', download, AS_OWNER)).json()).toMatchObject({
 			error: 'developer_only',
 		});
-		const imported = await post(server, '/live/import', download, { origin: DEV_ORIGIN });
+		// Without a browser there is no session: Cloudflare's own sign-in alone, and only a developer's.
+		for (const email of ['ca@example.test', 'stranger@example.test'])
+			expect((await post(server, '/live/import', download, tunnel(email))).status).toBe(401);
+		expect((await call(server, '/live/state', { headers: tunnel('dev@example.test') })).status).toBe(401);
+		const imported = await post(server, '/live/import', download, tunnel('dev@example.test'));
 		expect(imported.status).toBe(200);
 		expect(imported.json()).toEqual({ imported: { answers: 1, history: 2, comments: 2 } });
 		const again = (await call(server, '/live/download.json')).json();

@@ -1,11 +1,6 @@
 import { z } from 'zod';
 
-/** Who answers the questions: the developer, the business owner, or the chartered accountant. */
-export const ROLES = ['developer', 'owner', 'ca'] as const;
-export type Role = (typeof ROLES)[number];
-
-/** How the page names each role. Nobody's email is ever shown: only these. */
-export const ROLE_LABELS: Record<Role, string> = { developer: 'the developer', owner: 'the owner', ca: 'the CA' };
+import { type Login, unpackLogins } from './logins.js';
 
 /** The Cloudflare Access application that lets people in: the Zero Trust team name and the application's AUD tag. */
 export interface AccessSettings {
@@ -15,7 +10,7 @@ export interface AccessSettings {
 
 /** The program's settings, from its environment, checked once at start. */
 export interface Settings {
-	/** The folder holding answers.db. */
+	/** The folder holding answers.db and logins.db. */
 	dataDir: string;
 	/** The questions file written by scripts/ca-questionnaire/live-questions.mjs. */
 	questionsFile: string;
@@ -23,8 +18,10 @@ export interface Settings {
 	port: number;
 	/** On when PORTAL_ACCESS_TEAM and PORTAL_ACCESS_AUD are set: every request but the health check needs a token. */
 	access: AccessSettings | null;
-	/** Signed-in emails (lower case) and their roles. */
-	people: ReadonlyMap<string, Role>;
+	/** Everyone who can sign in to the portal, or null to keep logins.db as it is (the Mac, where it is the list). */
+	logins: readonly Login[] | null;
+	/** The release check's Access service token, by client ID: it may open a ten-minute session for itself. */
+	linkCheck: string | null;
 	/** On the Mac only: a request from this computer itself is the developer. */
 	allowLocal: boolean;
 	/** The portal's dev server origin, given CORS (only with allowLocal). */
@@ -40,32 +37,15 @@ const optional = <T extends z.ZodType>(schema: T) => z.preprocess(blank, schema.
 
 /** As the Release Console's CONSOLE_ACCESS_TEAM: the team name alone, as in `<team>.cloudflareaccess.com`. */
 const TEAM = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const EMAIL = /^[^\s@=,]+@[^\s@=,]+$/;
 
-/** `email=role,email=role`: emails compared in lower case, each listed once. */
-const peopleSchema = z.string().transform((text, ctx) => {
-	const people = new Map<string, Role>();
-	for (const entry of text.split(',').map((part) => part.trim())) {
-		if (entry === '') continue;
-		const at = entry.lastIndexOf('=');
-		const email = entry.slice(0, at).trim().toLowerCase();
-		const role = z.enum(ROLES).safeParse(
-			entry
-				.slice(at + 1)
-				.trim()
-				.toLowerCase(),
-		);
-		if (at < 0 || !EMAIL.test(email) || !role.success) {
-			ctx.addIssue({ code: 'custom', message: 'each entry is email=developer, email=owner or email=ca' });
-			return z.NEVER;
-		}
-		if (people.has(email)) {
-			ctx.addIssue({ code: 'custom', message: 'an email is listed twice' });
-			return z.NEVER;
-		}
-		people.set(email, role.data);
+/** The list of logins `pnpm portal:logins` keeps in Infisical, on one line (logins.ts). */
+const loginsLine = z.string().transform((line, ctx) => {
+	try {
+		return unpackLogins(line);
+	} catch (error) {
+		ctx.addIssue({ code: 'custom', message: messageOf(error) });
+		return z.NEVER;
 	}
-	return people;
 });
 
 /** One exact origin, such as `http://localhost:3215`. */
@@ -85,7 +65,8 @@ const envSchema = z
 		PORTAL_ANSWERS_PORT: z.preprocess(blank, z.coerce.number().int().min(0).max(65_535).default(8090)),
 		PORTAL_ACCESS_TEAM: optional(z.string().regex(TEAM, 'the team name alone, as in <team>.cloudflareaccess.com')),
 		PORTAL_ACCESS_AUD: optional(z.string().min(1)),
-		PORTAL_ANSWERS_PEOPLE: optional(peopleSchema),
+		PORTAL_LOGINS: optional(loginsLine),
+		PORTAL_LINK_CHECK_CLIENT_ID: optional(z.string().min(1)),
 		PORTAL_ANSWERS_ALLOW_LOCAL: optional(z.enum(['0', '1'])),
 		PORTAL_ANSWERS_DEV_ORIGIN: optional(originSchema),
 	})
@@ -95,8 +76,6 @@ const envSchema = z
 		const allowLocal = env.PORTAL_ANSWERS_ALLOW_LOCAL === '1';
 		const problem = (message: string) => ctx.addIssue({ code: 'custom', message });
 		if (team !== aud) problem('PORTAL_ACCESS_TEAM and PORTAL_ACCESS_AUD go together: set both or neither');
-		if (team && aud && !env.PORTAL_ANSWERS_PEOPLE?.size)
-			problem('PORTAL_ANSWERS_PEOPLE is required while Cloudflare Access is on');
 		if (env.PORTAL_ANSWERS_DEV_ORIGIN !== undefined && !allowLocal)
 			problem('PORTAL_ANSWERS_DEV_ORIGIN works only with PORTAL_ANSWERS_ALLOW_LOCAL=1');
 		if (!team && !allowLocal)
@@ -118,7 +97,8 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
 		host: settings.PORTAL_ANSWERS_HOST,
 		port: settings.PORTAL_ANSWERS_PORT,
 		access: team !== undefined && aud !== undefined ? { team, aud } : null,
-		people: settings.PORTAL_ANSWERS_PEOPLE ?? new Map(),
+		logins: settings.PORTAL_LOGINS ?? null,
+		linkCheck: settings.PORTAL_LINK_CHECK_CLIENT_ID ?? null,
 		allowLocal: settings.PORTAL_ANSWERS_ALLOW_LOCAL === '1',
 		devOrigin: settings.PORTAL_ANSWERS_DEV_ORIGIN ?? null,
 	};

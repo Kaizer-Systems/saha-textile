@@ -1,16 +1,18 @@
 import { z } from 'zod';
 
 import type { QuestionsFile } from './questions.js';
-import { ROLES } from './settings.js';
+import { ROLES } from './logins.js';
 import { type AnswersStore, type ImportData, STATUSES } from './store.js';
 
 /**
  * The developer's JSON download (`GET /live/download.json`) and its way back in (`POST /live/import`): every round's
- * answers, history and comments, by role and never by email. It moves the Mac's answers to the server
+ * answers, history and comments, by role and login ID, never by the email kept beside them. It moves the Mac's answers to the server
  * (`pnpm portal:answers send <origin>`) and is the safety copy. What it restores is kept as issued on purpose: the
- * same revisions, times, roles and comment ids.
+ * same revisions, times, roles, login IDs and comment ids.
  */
 const roleSchema = z.enum(ROLES);
+/** The login ID a line was written with; a download from before people had logins has none. */
+const whoSchema = z.string().max(200).default('');
 const contentShape = {
 	ticked: z.array(z.string()),
 	note: z.string(),
@@ -24,6 +26,7 @@ const answerSchema = z.object({
 	qkey: z.string().min(1),
 	rev: z.number().int().min(1),
 	by: roleSchema,
+	who: whoSchema,
 	at: z.string().min(1),
 	from: z.literal('pdf').nullable(),
 });
@@ -32,6 +35,7 @@ const historyLineSchema = z.object({
 	rev: z.number().int().min(0),
 	action: z.enum(['save', 'undo', 'import', 'import-cleared', 'rewritten']),
 	by: roleSchema,
+	who: whoSchema,
 	at: z.string().min(1),
 	reason: z.string().nullable(),
 });
@@ -40,8 +44,9 @@ const commentSchema = z.object({
 	replyTo: z.number().int().min(1).nullable(),
 	text: z.string(),
 	by: roleSchema,
+	who: whoSchema,
 	at: z.string().min(1),
-	resolved: z.object({ by: roleSchema, at: z.string().min(1) }).nullable(),
+	resolved: z.object({ by: roleSchema, who: whoSchema, at: z.string().min(1) }).nullable(),
 });
 export const transferSchema = z.object({
 	exportedAt: z.string(),

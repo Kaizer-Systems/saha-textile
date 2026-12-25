@@ -33,6 +33,8 @@ const claimsSchema = z.object({
 	nbf: z.number().optional(),
 	/** A person's token carries their email; a service token has none, so it is nobody on the list. */
 	email: z.string().default(''),
+	/** A service token's own client ID; a person's token has none. */
+	common_name: z.string().default(''),
 });
 type Claims = z.infer<typeof claimsSchema>;
 const certsSchema = z.object({ keys: z.array(z.unknown()) });
@@ -43,8 +45,8 @@ const rsaKeySchema = z.object({
 	e: z.string().min(1),
 });
 
-/** What a request's token says: a signed-in email, no token, or a token that is not valid. */
-export type Verdict = { kind: 'signed-in'; email: string } | { kind: 'missing' } | { kind: 'invalid' };
+/** What a request's token says: a signed-in email (or a service token's client ID), no token, or one that is not valid. */
+export type Verdict = { kind: 'signed-in'; email: string; service: string } | { kind: 'missing' } | { kind: 'invalid' };
 
 /** A token part's JSON, or null when it is not base64url JSON. */
 function partJson(part: string): unknown {
@@ -76,7 +78,9 @@ export class AccessCheck {
 		const token = headers[ACCESS_HEADER];
 		if (typeof token !== 'string' || token === '') return { kind: 'missing' };
 		const claims = await this.verify(token);
-		return claims === null ? { kind: 'invalid' } : { kind: 'signed-in', email: claims.email };
+		return claims === null
+			? { kind: 'invalid' }
+			: { kind: 'signed-in', email: claims.email, service: claims.common_name };
 	}
 
 	/** The token's claims when it is signed by the team's Access keys and they hold now; else null. */

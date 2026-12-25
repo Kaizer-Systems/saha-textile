@@ -26,9 +26,9 @@ export const IMPORTED_AT = new Date('2026-12-18T22:13:31+05:30').toISOString();
 /** When the developer rewrote the cleared questions in fuller words. */
 export const REWRITTEN_AT = new Date('2026-12-23T12:20:00+05:30').toISOString();
 export const FROM_PDF = 'from the filled PDF';
-/** Nobody's email is known for what the PDF and the rewrite say; only the role. */
-const OWNER: Person = { email: '', role: 'owner' };
-const DEVELOPER: Person = { email: '', role: 'developer' };
+/** Nobody's email or login is known for what the PDF and the rewrite say; only the role. */
+const OWNER: Person = { email: '', role: 'owner', login: '' };
+const DEVELOPER: Person = { email: '', role: 'developer', login: '' };
 
 const entrySchema = z.object({ id: z.string().min(1), ticked: z.array(z.string()), note: z.string() });
 const seedFileSchema = z.object({

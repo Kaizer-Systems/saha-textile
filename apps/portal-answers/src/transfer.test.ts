@@ -62,7 +62,7 @@ function filledStore(): AnswersStore {
 }
 
 describe('the JSON download', () => {
-	it('holds every round’s answers, history (with each line’s words hash) and comments, by role', () => {
+	it('holds every round’s answers, history (with each line’s words hash) and comments, by role and login', () => {
 		const transfer = exportAll(filledStore(), questions, NOW);
 		expect(transfer).toMatchObject({ exportedAt: NOW.toISOString(), seq: 9 });
 		expect(transfer.rounds.map((round) => round.key)).toEqual(['r2', 'r4']);
@@ -76,7 +76,8 @@ describe('the JSON download', () => {
 		]);
 		expect(two?.comments['r2:A1.1']?.map((comment) => comment.id)).toEqual([1, 3]);
 		expect(Object.keys(four?.comments ?? {})).toEqual(['r4:W1.4']);
-		expect(JSON.stringify(transfer)).not.toMatch(/example\.test/);
+		expect(two?.answers['r2:A1.1']).toMatchObject({ who: 'owner@example.test' });
+		expect(JSON.stringify(transfer)).not.toMatch(/email/);
 		expect(transferSchema.parse(JSON.parse(JSON.stringify(transfer)))).toEqual(transfer);
 	});
 
@@ -115,12 +116,21 @@ describe('the JSON download', () => {
 });
 
 describe('checking a download before it is restored', () => {
-	const answer = (qkey: string) => ({ ...content(), qkey, rev: 1, by: 'owner' as const, at: AT, from: null });
+	const answer = (qkey: string) => ({
+		...content(),
+		qkey,
+		rev: 1,
+		by: 'owner' as const,
+		who: 'owner',
+		at: AT,
+		from: null,
+	});
 	const line = (rev: number) => ({
 		...content(),
 		rev,
 		action: 'save' as const,
 		by: 'owner' as const,
+		who: 'owner',
 		at: AT,
 		reason: null,
 	});
@@ -129,6 +139,7 @@ describe('checking a download before it is restored', () => {
 		replyTo,
 		text: 'x',
 		by: 'ca' as const,
+		who: 'ca',
 		at: AT,
 		resolved: null,
 	});

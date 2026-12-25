@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -5,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { accessTeam, tempFolder, writeSampleQuestions } from '../test/kit.js';
+import { LOGINS, PIN, accessTeam, tempFolder, writeSampleQuestions } from '../test/kit.js';
+import { packLogins } from './logins.js';
 import { type Program, program as realProgram, serve, start, startIfMain } from './main.js';
 import { type Settings, readSettings } from './settings.js';
 
@@ -49,11 +51,16 @@ describe('start', () => {
 		const running = await start(macSettings(), { log: (line) => logs.push(line) });
 		const base = `http://127.0.0.1:${portOf(running)}`;
 		expect(await (await fetch(`${base}/live/health`)).text()).toBe('ok');
-		expect(await (await fetch(`${base}/live/me`)).json()).toEqual({ role: 'developer', label: 'the developer' });
+		expect(await (await fetch(`${base}/live/me`)).json()).toEqual({
+			role: 'developer',
+			label: 'the developer',
+			who: '',
+		});
 		const word = await fetch(`${base}/live/download.docx?round=r4`);
 		expect(word.status).toBe(200);
 		expect(logs).toEqual([
-			'Portal answers on http://127.0.0.1:0/live/ (5 questions; Cloudflare Access off, this computer is the developer)',
+			"The portal's sign-in and questionnaire answer on http://127.0.0.1:0 (0 logins, 5 questions, Cloudflare Access off)",
+			'Nobody can sign in yet. Add the first login on your Mac: pnpm portal:logins add',
 		]);
 		await running.stop();
 	});
@@ -68,7 +75,7 @@ describe('start', () => {
 				PORTAL_ANSWERS_PORT: '0',
 				PORTAL_ACCESS_TEAM: 'saha-textile',
 				PORTAL_ACCESS_AUD: 'portal-aud',
-				PORTAL_ANSWERS_PEOPLE: 'ca@example.test=ca',
+				PORTAL_LOGINS: packLogins(LOGINS),
 			}),
 			{
 				fetch: async () => new Response(JSON.stringify(team.certs)),
@@ -83,17 +90,36 @@ describe('start', () => {
 			exp: Date.now() / 1000 + 60,
 			email: 'ca@example.test',
 		});
-		expect(
-			await (await fetch(`${base}/live/me`, { headers: { 'cf-access-jwt-assertion': token } })).json(),
-		).toEqual({
+		const headers = { 'cf-access-jwt-assertion': token };
+		const entered = await fetch(`${base}/__portal/enter`, {
+			method: 'POST',
+			headers: { ...headers, 'content-type': 'application/json', 'x-portal-request': 'identity-loom' },
+			body: JSON.stringify({ id: 'ca@example.test', pin: PIN }),
+		});
+		const cookie = `${entered.headers.getSetCookie()[0]?.split(';')[0]}`;
+		expect(await (await fetch(`${base}/live/me`, { headers: { ...headers, cookie } })).json()).toEqual({
 			role: 'ca',
 			label: 'the CA',
+			who: 'ca@example.test',
 		});
-		expect(said).toHaveBeenCalledWith(expect.stringContaining('Cloudflare Access on)'));
+		expect(said).toHaveBeenCalledWith(expect.stringContaining('(3 logins, 5 questions, Cloudflare Access on)'));
 		await running.stop();
 	});
 
-	it('refuses a port in use, and leaves the answers file closed', async () => {
+	it('signs people in while the questions file is broken, with only the questionnaire closed', async () => {
+		writeFileSync(questionsFile, 'not json');
+		const logs: string[] = [];
+		const running = await start(macSettings({ PORTAL_LOGINS: packLogins(LOGINS) }), {
+			log: (line) => logs.push(line),
+		});
+		const base = `http://127.0.0.1:${portOf(running)}`;
+		expect((await fetch(`${base}/live/me`)).status).toBe(503);
+		expect(await (await fetch(`${base}/__portal/who`)).json()).toEqual({ state: 'out', nobody: false });
+		expect(logs[0]).toMatch(/^The questionnaire is closed: /);
+		await running.stop();
+	});
+
+	it('refuses a port in use, and leaves its files closed', async () => {
 		const first = await start(macSettings(), { log: () => undefined });
 		const port = String(portOf(first));
 		await expect(start(macSettings({ PORTAL_ANSWERS_PORT: port }), { log: () => undefined })).rejects.toThrow();

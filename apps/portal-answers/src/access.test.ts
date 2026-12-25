@@ -37,16 +37,20 @@ describe('a request from this computer', () => {
 describe('the Cloudflare Access check', () => {
 	const team = accessTeam();
 
-	it('takes a valid token and answers its email; a service token has none', async () => {
+	it('takes a valid token and answers its email, or a service token’s client ID', async () => {
 		const address = keysAddress(() => json(team.certs));
 		const check = new AccessCheck(SETTINGS, address.fetchKeys, () => NOW);
 		expect(await check.check({ [ACCESS_HEADER]: team.token(claims()) })).toEqual({
 			kind: 'signed-in',
 			email: 'Owner@Example.test',
+			service: '',
 		});
-		expect(
-			await check.check({ [ACCESS_HEADER]: team.token(claims({ aud: 'portal-aud', email: undefined })) }),
-		).toEqual({ kind: 'signed-in', email: '' });
+		const service = claims({ aud: 'portal-aud', email: undefined, common_name: 'link-check.access' });
+		expect(await check.check({ [ACCESS_HEADER]: team.token(service) })).toEqual({
+			kind: 'signed-in',
+			email: '',
+			service: 'link-check.access',
+		});
 		expect(address.asked).toEqual([`${ISSUER}/cdn-cgi/access/certs`]);
 	});
 

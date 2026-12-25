@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { ROLE_LABELS, SettingsError, messageOf, readSettings } from './settings.js';
+import { LOGINS } from '../test/kit.js';
+import { packLogins } from './logins.js';
+import { SettingsError, messageOf, readSettings } from './settings.js';
 
 const BASE = { PORTAL_ANSWERS_DATA_DIR: '/data', PORTAL_ANSWERS_QUESTIONS: '/data/questions.json' };
 const ACCESS = { PORTAL_ACCESS_TEAM: 'saha-textile', PORTAL_ACCESS_AUD: 'aud-tag' };
@@ -17,7 +19,7 @@ function refusal(env: Record<string, string | undefined>): string {
 }
 
 describe('settings', () => {
-	it('reads the defaults on the Mac: this computer, 127.0.0.1:8090, no Access, nobody listed', () => {
+	it('reads the defaults on the Mac: this computer, 127.0.0.1:8090, no Access, the logins of its own file', () => {
 		const settings = readSettings({
 			...BASE,
 			PORTAL_ANSWERS_ALLOW_LOCAL: '1',
@@ -30,35 +32,34 @@ describe('settings', () => {
 			host: '127.0.0.1',
 			port: 8090,
 			access: null,
-			people: new Map(),
+			logins: null,
+			linkCheck: null,
 			allowLocal: true,
 			devOrigin: null,
 		});
 	});
 
-	it('reads Access, the people (emails in lower case) and a dev origin', () => {
+	it('reads Access, the logins, the release check’s token and a dev origin', () => {
 		const settings = readSettings({
 			...BASE,
 			...ACCESS,
-			PORTAL_ANSWERS_PEOPLE: ' Dev@Example.test=developer, owner@example.test=OWNER,,ca@example.test=ca ',
+			PORTAL_LOGINS: packLogins(LOGINS),
+			PORTAL_LINK_CHECK_CLIENT_ID: 'check.access',
 			PORTAL_ANSWERS_ALLOW_LOCAL: '1',
 			PORTAL_ANSWERS_DEV_ORIGIN: 'http://localhost:3215',
 			PORTAL_ANSWERS_HOST: '0.0.0.0',
 			PORTAL_ANSWERS_PORT: '9000',
 		});
 		expect(settings.access).toEqual({ team: 'saha-textile', aud: 'aud-tag' });
-		expect([...settings.people]).toEqual([
-			['dev@example.test', 'developer'],
-			['owner@example.test', 'owner'],
-			['ca@example.test', 'ca'],
-		]);
+		expect(settings.logins).toEqual(LOGINS);
+		expect(settings.linkCheck).toBe('check.access');
 		expect(settings).toMatchObject({
 			allowLocal: true,
 			devOrigin: 'http://localhost:3215',
 			host: '0.0.0.0',
 			port: 9000,
 		});
-		expect(readSettings({ ...BASE, ...ACCESS, PORTAL_ANSWERS_PEOPLE: 'a@b.test=ca' }).allowLocal).toBe(false);
+		expect(readSettings({ ...BASE, ...ACCESS }).allowLocal).toBe(false);
 	});
 
 	it('stops on a setting it cannot use, naming the setting and never an email', () => {
@@ -74,24 +75,16 @@ describe('settings', () => {
 		expect(refusal({ ...BASE, PORTAL_ACCESS_TEAM: 'Not A Team', PORTAL_ACCESS_AUD: 'x' })).toMatch(
 			/team name alone/,
 		);
-		expect(refusal({ ...BASE, ...ACCESS })).toMatch(/PORTAL_ANSWERS_PEOPLE is required/);
-		expect(refusal({ ...BASE, ...ACCESS, PORTAL_ANSWERS_PEOPLE: ' , ' })).toMatch(
-			/PORTAL_ANSWERS_PEOPLE is required/,
-		);
-		const bad = refusal({ ...BASE, ...ACCESS, PORTAL_ANSWERS_PEOPLE: 'secret@example.test=boss' });
-		expect(bad).toMatch(/email=developer/);
-		expect(bad).not.toMatch(/secret/);
-		expect(refusal({ ...BASE, ...ACCESS, PORTAL_ANSWERS_PEOPLE: 'no-at-sign=owner' })).toMatch(/email=developer/);
-		expect(refusal({ ...BASE, ...ACCESS, PORTAL_ANSWERS_PEOPLE: 'just-a-word' })).toMatch(/email=developer/);
-		expect(refusal({ ...BASE, ...ACCESS, PORTAL_ANSWERS_PEOPLE: 'a@b.test=owner,A@B.test=ca' })).toMatch(
-			/listed twice/,
-		);
+		expect(refusal({ ...BASE, ...ACCESS, PORTAL_LOGINS: 'secret words' })).toMatch(/PORTAL_LOGINS/);
+		const nobodyInCharge = Buffer.from(JSON.stringify(LOGINS.slice(1))).toString('base64url');
+		const bad = refusal({ ...BASE, ...ACCESS, PORTAL_LOGINS: nobodyInCharge });
+		expect(bad).toMatch(/one login at least is a developer/);
+		expect(bad).not.toMatch(/example\.test/);
 		expect(
 			refusal({
 				...BASE,
 				PORTAL_ANSWERS_DEV_ORIGIN: 'http://localhost:3215',
 				...ACCESS,
-				PORTAL_ANSWERS_PEOPLE: 'a@b.test=ca',
 			}),
 		).toMatch(/only with PORTAL_ANSWERS_ALLOW_LOCAL=1/);
 		expect(
@@ -108,8 +101,7 @@ describe('settings', () => {
 		expect(refusal({ ...BASE, PORTAL_ANSWERS_ALLOW_LOCAL: '0' })).toMatch(/nobody could sign in/);
 	});
 
-	it('names each role for the page, and words any error', () => {
-		expect(ROLE_LABELS).toEqual({ developer: 'the developer', owner: 'the owner', ca: 'the CA' });
+	it('words any error', () => {
 		expect(messageOf(new Error('boom'))).toBe('boom');
 		expect(messageOf('plain')).toBe('plain');
 	});

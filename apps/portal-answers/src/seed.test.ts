@@ -135,7 +135,7 @@ describe('running the seed', () => {
 			'r2:A1.1',
 			null,
 			{ ticked: [], note: '', status: null, statusNote: '', cells: {}, qhash: 'h' },
-			{ email: 'ca@example.test', role: 'ca' },
+			{ email: 'ca@example.test', role: 'ca', login: 'ca' },
 			'2026-12-20T00:00:00.000Z',
 		);
 		store.close();

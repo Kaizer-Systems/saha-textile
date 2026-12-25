@@ -40,6 +40,7 @@ const answer = (qkey: string, over: Partial<Answer> = {}): Answer => ({
 	cells: {},
 	qhash: 'h',
 	by: 'owner',
+	who: 'owner',
 	at: '2026-12-23T08:00:00.000Z',
 	from: null,
 	...over,

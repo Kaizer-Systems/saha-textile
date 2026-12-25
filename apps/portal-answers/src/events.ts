@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 
-import { ROLES, type Role } from './settings.js';
+import { ROLES, type Role } from './logins.js';
 
 /** A comment line on every open stream this often, so proxies keep it open. */
 export const PING_MS = 25_000;
@@ -21,8 +21,11 @@ export class EventHub {
 		return ROLES.filter((role) => open.has(role));
 	}
 
-	/** Holds `res` open as an event stream for `role`, and tells everyone who is here. */
-	open(res: ServerResponse, role: Role): void {
+	/**
+	 * Holds `res` open as an event stream for `role`, and tells everyone who is here. `signedIn` is asked at every ping,
+	 * so a stream ends within seconds of its sign-in ending or locking.
+	 */
+	open(res: ServerResponse, role: Role, signedIn: () => boolean): void {
 		res.writeHead(200, {
 			'content-type': 'text/event-stream; charset=utf-8',
 			'cache-control': 'no-store',
@@ -31,7 +34,7 @@ export class EventHub {
 		});
 		res.write('retry: 3000\n\n');
 		this.streams.set(res, role);
-		const ping = setInterval(() => res.write(': ping\n\n'), this.pingMs);
+		const ping = setInterval(() => (signedIn() ? res.write(': ping\n\n') : res.end()), this.pingMs);
 		res.on('close', () => {
 			clearInterval(ping);
 			this.streams.delete(res);

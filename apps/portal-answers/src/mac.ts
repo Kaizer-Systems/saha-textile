@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { macDataDir } from './logins-command.js';
 import { type Program, program, serve } from './main.js';
 import { runSeed } from './seed.js';
 import { runCommand, sendCommand } from './send.js';
@@ -91,8 +92,7 @@ export async function macMain(args: string[], deps: MacDeps = macDeps()): Promis
 		deps.log(USAGE.get(command) ?? 'Usage: pnpm portal:answers [seed <answers.json> | send <portal origin>]');
 		return 1;
 	}
-	const dataDir =
-		deps.env['PORTAL_ANSWERS_DATA_DIR'] || join(deps.home, 'Library', 'Application Support', 'Portal Answers');
+	const dataDir = macDataDir(deps.env, deps.home);
 	mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 	const questions = join(dataDir, 'questions.json');
 	if ((await deps.generate(questions)) !== 0) return 1;

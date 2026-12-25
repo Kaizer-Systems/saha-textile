@@ -274,6 +274,34 @@ describe('bringing the books in (W3)', () => {
 		);
 	});
 
+	it('brings the same balances in once: refused while that import stands, free again once it is undone', async () => {
+		const { service, ledger, store } = build();
+		const first = await service.bringIn(bringIn(), owner, now);
+		await expect(service.bringIn(bringIn({ fileName: 'again.csv' }), owner, now)).rejects.toMatchObject({
+			...refusal('import_already_brought_in'),
+			status: 409,
+		});
+		expect(ledger.post).toHaveBeenCalledTimes(1);
+		await store.save({ ...first, undoneAt: at } as never);
+		expect((await service.bringIn(bringIn(), owner, now)).id).not.toBe(first.id);
+	});
+
+	it('says so too when a second one sent at the same moment is refused by the store, and passes any other failure on', async () => {
+		const twice = build();
+		twice.store.save.mockRejectedValueOnce(new Error('import_already_brought_in'));
+		await expect(twice.service.bringIn(bringIn(), owner, now)).rejects.toMatchObject({
+			...refusal('import_already_brought_in'),
+			status: 409,
+		});
+		expect(twice.audit.append).not.toHaveBeenCalled();
+		const down = build();
+		down.store.save.mockRejectedValueOnce(new Error('the database is away'));
+		await expect(down.service.bringIn(bringIn(), owner, now)).rejects.toThrow('the database is away');
+		const odd = build();
+		odd.store.save.mockRejectedValueOnce('closed');
+		await expect(odd.service.bringIn(bringIn(), owner, now)).rejects.toBe('closed');
+	});
+
 	it('refuses a new ledger in a group the chart doesn’t have', async () => {
 		const text = `${CSV}\nSundry,Odd Group,100,\nDrawings,Odd Group,,100`;
 		const placed = bringIn({

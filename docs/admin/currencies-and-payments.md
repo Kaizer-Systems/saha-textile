@@ -4,7 +4,7 @@ wide: true
 description: Exchange rates (PayPal's own rates or the stored rates), the PayPal markup, the daily rate fetch, and which payment gateway takes each currency.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: 2026-12-25
 source_of_truth:
     - packages/contracts/src/fx.ts
     - packages/core-domain/src/fx/rates.ts
@@ -79,6 +79,8 @@ The pencil opens a popup to type the rate in rupees per unit and switch the curr
 
 A table shows which gateway takes each currency: ₹ goes to the active INR gateway, chosen in the select (`ccavenue`, `razorpay` or "None", which stops rupee payments). Razorpay shows "not built yet" and cannot be chosen, because the API's `built` flag for it is false; CCAvenue and PayPal are built. Every other currency goes to PayPal. Shoppers never see a gateway name.
 
+The choice is the whole company's, so it is changed by someone who may edit settings and works at every location. Anyone else who sees Settings reads it, with every box greyed.
+
 Two switches turn the shopper popups on and off (`popups` in the settings). `paymentPopup` in `packages/core-domain/src/orders/shop-payment.ts` picks the popup after an unfinished payment and reads them; with its popup off, the shopper gets the line saying the payment didn't go through.
 
 - **If a PayPal payment fails or comes back unpaid**: show "Choose your currency" on the checkout, so a payer inside India can switch to ₹.
@@ -101,14 +103,14 @@ This tab saves through the Settings page's own Save button, and only when someth
 
 ## API
 
-| Route                             | Permission                      | Does                                                                                                   |
-| --------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `GET /admin/fx`                   | `currency.index`                | Settings, the currency rows, whether the markup is editable for this admin                             |
-| `POST /admin/fx/settings`         | `currency.edit` (+ super admin) | Source, markup, daily fetch; refused when the revision is stale                                        |
-| `POST /admin/fx/currencies/:code` | `currency.edit`                 | A typed rate in rupees per unit, and on/off                                                            |
-| `POST /admin/fx/fetch-now`        | `currency.edit`                 | Fetches from ExchangeRate-API now                                                                      |
-| `GET /admin/payments/routing`     | `setting.index`                 | Gateway routing settings, which gateways are built, whether keys are set                               |
-| `POST /admin/payments/routing`    | `setting.edit`                  | Saves routing; refuses a gateway that isn't built, one switched on without a bank, and an unknown bank |
+| Route                             | Permission                        | Does                                                                                                   |
+| --------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `GET /admin/fx`                   | `currency.index`                  | Settings, the currency rows, whether the markup is editable for this admin                             |
+| `POST /admin/fx/settings`         | `currency.edit` (+ super admin)   | Source, markup, daily fetch; refused when the revision is stale                                        |
+| `POST /admin/fx/currencies/:code` | `currency.edit`                   | A typed rate in rupees per unit, and on/off                                                            |
+| `POST /admin/fx/fetch-now`        | `currency.edit`                   | Fetches from ExchangeRate-API now                                                                      |
+| `GET /admin/payments/routing`     | `setting.index`                   | Gateway routing settings, which gateways are built, whether keys are set                               |
+| `POST /admin/payments/routing`    | `setting.edit`, at every location | Saves routing; refuses a gateway that isn't built, one switched on without a bank, and an unknown bank |
 
 Every change is written to the audit log.
 

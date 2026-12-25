@@ -13,6 +13,7 @@ import { staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 import type {
 	GatewayBank,
@@ -54,7 +55,13 @@ export class PaymentRouting {
 	private readonly banks = inject(BanksGateway);
 
 	readonly query = injectPaymentRoutingQuery();
-	readonly canEdit = computed(() => this.auth.permissions().includes('setting.edit'));
+	private readonly reach = injectLocationReach();
+	/** The API takes a change from someone who may edit settings and works at every location: it is the whole company's. */
+	readonly canEdit = computed(
+		() =>
+			this.auth.permissions().includes('setting.edit') &&
+			!this.reach.lookOnly(this.reach.everyOpen(), 'actEvery'),
+	);
 	readonly draft = signal<PaymentRoutingWrite | null>(null);
 	readonly saving = signal(false);
 	readonly gateways: PaymentGatewayId[] = ['paypal', 'ccavenue', 'razorpay'];

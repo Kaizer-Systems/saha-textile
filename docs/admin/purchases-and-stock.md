@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -45,7 +45,7 @@ Stock is never typed. It moves only through documents: purchase entries, purchas
 | Menu                  | Route                                                                  | Permission                                             |
 | --------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------ |
 | Purchases › Suppliers | `/suppliers`                                                           | `supplier.index`                                       |
-| Expense bills         | `/expense-bills`                                                       | `accounts.index`                                       |
+| Expense bills         | `/expense-bills`                                                       | `accounts.index` or `expense_bill.create`              |
 | Purchase orders       | `/purchase-orders`                                                     | `purchase_order.index`                                 |
 | Purchase entries      | `/purchase-entries` (labels at `/purchase-entries/:id/labels`)         | `purchase.index`                                       |
 | Purchase returns      | `/purchase-returns`                                                    | `purchase_return.index`                                |
@@ -73,7 +73,7 @@ again each year. A purchase entry is keyed by its supplier, its bill number with
 ignored (`normalizeBillNumber`), and the GST financial year its bill date falls in: April to March by law (General
 Clauses Act s.3(21)), not the books' own year. The year comes from the law key `gst_financial_year_start` of the RS-YEARS
 rule set, in the version the company installed, for the bill's date; a bill dated before any GST year falls back to the
-books' year from Settings › Company, "Financial year starts in". No month is fixed in code. The entry's own unique key
+books' year from Settings › Company, "Financial year starts". No month is fixed in code. The entry's own unique key
 and lookup read it through `supplierInvoiceYears` in the Mongo adapter; the register of supplier papers below reads it
 through core's `supplierBillYear`, given the years by the numbering service.
 
@@ -164,7 +164,7 @@ Release step `0111-last-prices-paid` gives the lines saved before the price was 
 
 ## Stock value on a past day
 
-The stock valuation report (`GET /admin/stock/valuation?asOn=`) and the year close read
+The stock valuation report (`GET /admin/stock-reports/valuation?asOn=`) and the year close read
 `StockReadRepository.valuationAsOf`. A day's units are on hand now less every move dated after the day; their value is
 what each cost layer held that day, its pieces left now plus every draw on it dated after the day. "Dated"
 is the day the books date the thing by, so the report ties to the books' Stock in hand:
@@ -454,7 +454,7 @@ stock, and only that location's movements while counting change them. "Every loc
 stock together. Count where offers the reader's own locations from `GET /admin/stock/places`, starting on the one
 All Stock came from, else (for someone who works at only some) the header's or their first; "Every location" only
 for someone who works at every one. The API refuses a location outside the starter's reach
-(`location_out_of_reach`) and every location from anyone else (`location_required`). Accounts › Reports › CARO 3(ii)(a) filters and exports by location
+(`location_out_of_scope`) and every location from anyone else (`location_required`). Accounts › Reports › CARO 3(ii)(a) filters and exports by location
 (`?locationId=`). How a year's stock is settled at its close is described in
 [Year close](../accounts/year-close.md#the-year-end-stock).
 
@@ -559,7 +559,7 @@ On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -
 
 - **Inventory tab.** Sold by (fixed once the product has stock, stock history or orders), the stock figures (on hand, held, free to sell) with Stock history, Adjust and Receive stock for the product and for each variant, and a read-only stock status worked out from free to sell. The form's typed stock box is switched off (`typedStockBox` is `false`), and the API ignores a typed quantity.
 - **Metre fields.** Shortest cut (required, 1.0 m for a new metre product), up to four quick lengths with a label in every language (labels count as language to-dos), width in inches, and weight per metre (required; an order line weighs length × this). A metre product's low-stock level is typed in metres and stored in tenths.
-- **HSN and Can be returned** sit beside Categories. The first category is the main one. Choosing a different main category refills both; when that replaces a different HSN the popup offers Put back, Enter manually (a box with a tick for Enter and a cross for Esc) and Keep. An HSN has 4, 6 or 8 digits, checked in the form and by the API. "Can be returned" is the theme's switch. It shows the main category's answer, with "Follows Sarees: can be returned." beside it, until someone flips it; then it is the product's own answer ("Set for this product", with a "Follow Sarees again" link that hands it back). The product stores `returnable` as `null` (follow; nothing copied, read from the main category by id), `true` or `false`; an order line freezes the answer at purchase.
+- **HSN and Can be returned** sit beside Categories. The first category is the main one. Choosing a different main category refills both; when that replaces a different HSN the popup offers Put back, Enter manually (a box with a tick for Enter and a cross for Esc) and Keep. An HSN has 4, 6 or 8 digits, checked in the form and by the API. While an active GST registration charges tax, a product goes live, and a live product is saved, only with an HSN the GST rate list knows that day (`HsnRateCheck`; [Go Live](../guides/add-a-product-and-put-it-on-sale.md#step-8-go-live) names the code); a category with such a code is saved with a note. "Can be returned" is the theme's switch. It shows the main category's answer, with "Follows Sarees: can be returned." beside it, until someone flips it; then it is the product's own answer ("Set for this product", with a "Follow Sarees again" link that hands it back). The product stores `returnable` as `null` (follow; nothing copied, read from the main category by id), `true` or `false`; an order line freezes the answer at purchase.
 - **Category form.** HSN and Can be returned. Changing a saved category's HSN asks whether the products that follow it (their HSN is the category's old code or empty) take the new one; products with their own HSN are named and left alone. `GET /admin/catalog/categories/:id/hsn-impact` returns both groups.
 
 ## Fabric sold by the metre in the shop

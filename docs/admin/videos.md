@@ -4,7 +4,7 @@ wide: true
 description: The shop's YouTube channel feed and the videos on a product, with the Storefront settings that control them, the nightly refresh, the weekly product-video check, the poster copies and what the shop shows.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: youtube videos shorts channel handle home rail refresh now product videos validate poster thumbnail weekly check no longer on youtube storefront settings
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -45,7 +45,7 @@ This page is for staff who manage the channel settings and product videos, and f
 
 ### Settings
 
-**Store Front › Storefront settings › YouTube** (`/storefront-setting?tab=youtube`) holds the feed's settings. Reading needs `setting.index`; **Save** and **Refresh now** need `setting.edit`.
+**Store Front › Storefront settings › YouTube** (`/storefront-setting?tab=youtube`) holds the feed's settings. The page opens with `theme_option.index` and shows **Save** with `theme_option.edit`. The API answers the feed's settings with `setting.index`, and takes **Save** and **Refresh now** with `setting.edit`.
 
 | Field                              | Rule                                                                                                                                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

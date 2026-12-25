@@ -4,7 +4,7 @@ wide: true
 description: High-level architecture and dependency direction.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - AGENTS.md
     - apps/api/src/app.module.ts

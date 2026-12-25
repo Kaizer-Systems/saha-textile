@@ -3,7 +3,7 @@ title: Storefront application atlas
 description: Interactive map of storefront capabilities.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
@@ -50,7 +50,7 @@ Each folder under `apps/storefront/src/app/pages` is one customer area. The page
 | `s/:code`                                    | A Media share link from Admin › Media.                                                                                                                                                                                                                            | [Sharing and brand](./sharing-and-brand.md#media-share-links)                            |
 | `__preview/:type`                            | The Page Builder's preview of a page type. Only a one-time code from the builder opens it; without one the address answers 404.                                                                                                                                   | [Routing and rendering](./routing-and-rendering.md#preview-address)                      |
 
-The rest of the pages (home, `collections/**`, `product/:slug`, `cart`, `wishlist`, `compare`, `search`, the legal and content pages, `maintenance`, `gone`, `404` and `500`) are covered by the other pages of this section.
+The rest of the pages (home, `collections/**`, `product/:slug`, `cart`, `wishlist`, `compare`, `search`, `videos`, the legal and content pages, `maintenance`, `gone`, `404` and `500`) are covered by the other pages of this section.
 
 ## Common misunderstandings
 
@@ -68,4 +68,4 @@ Transloco runs with English and Bengali. Which languages the shop has is configu
 
 ### A social sign-in callback does not complete a signup
 
-An unknown provider identity creates a server-held pending signup and opens registration. The page restores the record after a reload, locks a provider-verified email, hides password and provider choices that do not apply, and collects the remaining phone proof. Leaving through in-app navigation discards the record. A provider-proven email that already has an account is offered a one-time code instead.
+An unknown provider identity creates a server-held pending signup and opens registration. The page restores the record after a reload, locks a provider-verified email, hides password and provider choices that do not apply, and collects the remaining phone proof. Leaving through in-app navigation discards the record, once no other tab of the browser still shows the signup. A provider-proven email that already has an account is offered a one-time code instead.

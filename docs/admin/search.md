@@ -4,7 +4,7 @@ wide: true
 description: How the header search finds admin pages, tabs and Brand Kit sections, how results are matched and ranked, and how to add a new page to it.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/admin/src/app/core/admin-search/admin-search.ts
     - apps/admin/src/app/layout/header/widgets/search
@@ -54,7 +54,7 @@ When nothing matches, each word of four letters or more is compared with the tit
 
 ## Who sees what
 
-An entry is listed only when the signed-in operator holds one of its permission codes, the same rule the sidebar applies. A menu row's codes are its `permission` list or, for a page that any one of several codes opens (Payroll › Attendance), its `acl_permission` list; a child menu row without its own codes uses its parent's. This shapes the list only; the API checks every request.
+An entry is listed only when the signed-in operator holds one of its permission codes. A menu row's codes are its `permission` list or, for a page that any one of several codes opens (Payroll › Attendance), its `acl_permission` list; a child menu row without its own codes uses its parent's. The sidebar also hides the pages of whole-company figures (`every_location` in the menu, such as Insights) from someone who does not see every location; the search does not read that mark, so it still lists them. The list is only a list: the API checks every request.
 
 ## The dropdown
 
@@ -64,7 +64,7 @@ An entry is listed only when the signed-in operator holds one of its permission 
 - **Typed:** Pages, best first, then one place opened before that is not already listed.
 - **No match:** a short message with an example of what to type.
 
-Each row shows the trail, the title and the hint, with the highlighted row in the theme colour. The dropdown is Bootstrap's card and list group with the theme's colour classes and `<kbd>` key hints. The highlighted row also sets its background to `var(--theme-color)` inline, because the dark theme's list-group rule outranks `theme-bg-color`. The dropdown is positioned inside the theme's search form, which can carry a transform, and stays inside the window at any width.
+Each row shows the trail, the title and the hint, with the highlighted row in the deeper shade of the theme colour and white text. The dropdown is Bootstrap's card and list group with the theme's colour classes and `<kbd>` key hints. The highlighted row also sets its background to `var(--theme-strong)` inline, because the dark theme's list-group rule outranks `theme-bg-color`. The dropdown is positioned inside the theme's search form, which can carry a transform, and stays inside the window at any width.
 
 | Key         | Action                        |
 | ----------- | ----------------------------- |

@@ -4,7 +4,7 @@ wide: true
 description: Shared decision rules for state, contracts, layers, reusable UI, and cross-application behavior.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/admin/src/app/app.config.ts
@@ -37,6 +37,7 @@ Choose the shape that best describes the value you are adding.
 flowchart TB
     Contracts["packages/contracts — zod API shapes"]
     Config["packages/config — shared configuration rules"]
+    Core["packages/core-domain — pure rules"]
     Storefront["apps/storefront — public SSR customer UI"]
     Admin["apps/admin — private operator SPA"]
     API["apps/api — composition and HTTP edge"]
@@ -47,11 +48,14 @@ flowchart TB
     Config --> Storefront
     Config --> Admin
     Config --> API
+    Core --> Storefront
+    Core --> Admin
+    Core --> API
     Storefront -->|HTTP only| API
     Admin -->|HTTP only| API
 ```
 
-Angular applications may consume contracts, `@saha-textile/http-transport` and non-secret shared configuration. They never import database, payment, shipping, storage, search, authentication, or other server adapters.
+Angular applications may consume contracts, `@saha-textile/http-transport` and non-secret shared configuration. They also import core's pure rules, such as the country and phone-code lists from `@saha-textile/core-domain/countries`, so a screen and the API follow one rule. They never import database, payment, shipping, storage, search, authentication, or other server adapters.
 
 ## Runtime configuration
 
@@ -113,7 +117,7 @@ When behaviour becomes stable across both applications, extract the smallest sha
 
 An import across a boundary passes four tests:
 
-1. It is a contract, a configuration value or a reusable UI primitive.
+1. It is a contract, a configuration value, a pure core rule or a reusable UI primitive.
 2. It points inward toward a stable abstraction.
 3. It exposes no secrets, persistence shapes or adapter behaviour.
 4. Replacing the backend adapter would leave it unchanged.

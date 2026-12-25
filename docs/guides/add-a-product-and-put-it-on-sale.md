@@ -3,7 +3,7 @@ title: Add a product and put it on sale
 description: Create a product, describe it in English and Bengali, set its type, variants, prices, HSN code and photos, bring in its stock, pass the Go Live checks and take it off the shop again.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: add product new product product form general inventory setup images seo faq shipping status simple variable variants options colour design mrp selling price hsn category sold by metre photos primary image alt text language bengali save as draft go live show on shop take off shop discontinue
 source_of_truth:
     - apps/admin/src/app/features/product/form-product
@@ -92,8 +92,9 @@ A saved product shows its **Stock** as three figures: on hand, held and free to 
 1. Choose the **Categories**. The first is the main category.
 2. Check the **HSN**. It comes from the main category; type the product's own code only when it differs. An HSN has 4, 6 or 8 digits.
 3. Check **Can be returned**. It follows the main category unless you set it for this product.
-4. Add **Tags**, and choose **Related Products**, **Up Sell Products** and **Cross Sell Products** if you want to set them by hand. When fewer than six related products are picked, the shop fills the rest from the product's own category.
-5. Under **Free with this product**, add any product given at no charge with it, such as a petticoat or a bag. Say whether the shopper **Always gets it** or **May take it**, and whether they get all the items or choose among them. If a free item runs out, the product keeps selling and the free row hides.
+4. Add **Tags** if they help you group and find products. Tags are for staff only: the shop never shows them. The product list, sales, launches and coupons choose products by them. To make a new tag, type its name and press Enter (this needs **Add tags**, `tag.create`).
+5. Choose **Related Products**, **Up Sell Products** and **Cross Sell Products** if you want to set them by hand. When fewer than six related products are picked, the shop fills the rest from the product's own category.
+6. Under **Free with this product**, add any product given at no charge with it, such as a petticoat or a bag. Say whether the shopper **Always gets it** or **May take it**, and whether they get all the items or choose among them. If a free item runs out, the product keeps selling and the free row hides.
 
 ## Step 5: Images
 
@@ -109,7 +110,7 @@ A picture that is not 3:4 is flagged, because the shop may crop it.
 
 - **SEO**: check the **URL slug** (lowercase letters, numbers and hyphens; the same in every language). If a slug is changed later, the old address forwards to the new one. Write the **Meta Title** and **Meta Description** in each language, and choose a **Meta Image**.
 - **FAQ's**: press **Add question** for each question shoppers ask about this product, and write it in every language. The product page shows these first, then the questions written for its categories.
-- **Shipping**: choose the **Tax**, which the form requires. Switch on **Free Shipping** to send this product free whatever the shipping rules say. Check the **Weight** and **Box (L × W × H)**, which set the chargeable weight. Write the **Estimated Delivery Text** (needed for a made-to-order product) and the **Return Policy Text**.
+- **Shipping**: choose the **Tax**: the form requires a choice and does not save it, because the GST on a sale comes from the **HSN**. Switch on **Free Shipping** to send this product free whatever the shipping rules say. Check the **Weight** and **Box (L × W × H)**, which set the chargeable weight. Write the **Estimated Delivery Text**, which a made-to-order product needs.
 
 ## Step 7: Save
 
@@ -123,20 +124,22 @@ On a saved product the button reads **Update Product**, and **Save and next** sa
 2. Open the product and go to the **Status** tab.
 3. If the tab says **This product cannot go live yet:**, work through the list. Pressing a line opens the tab, and the language, where the gap is.
 
-    | The list says                                                                          | What to add                                                           |
-    | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-    | **Name**, **Short description**, **Description**, **Meta title**, **Meta description** | That text, in the language named.                                     |
-    | **Option name**, **Value name**                                                        | The option's or value's name in the language named.                   |
-    | **FAQ question**, **FAQ answer**                                                       | The question or answer in the language named.                         |
-    | **Choose at least one category**                                                       | A category, on the Setup tab.                                         |
-    | **Add a price**                                                                        | A price on the product or on each variant.                            |
-    | **Add an HSN code**                                                                    | An HSN code on the product, on each variant, or on its main category. |
-    | **Add a primary image**                                                                | A picture in position 1.                                              |
-    | **Alt text for image 1**                                                               | Alt text for the primary image, in the language named.                |
-    | **Add a colour for …** / **Add an image for …**                                        | The swatch of a colour or design value.                               |
-    | **Choose a template for options that need measurements**                               | An add-on template for a value marked Needs measurements.             |
-    | **Lead-time text**                                                                     | The estimated delivery text of a made-to-order product.               |
-    | **The primary image is still being prepared**                                          | Nothing. Wait a moment and try again.                                 |
+    | The list says                                                                          | What to add                                                                              |
+    | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+    | **Name**, **Short description**, **Description**, **Meta title**, **Meta description** | That text, in the language named.                                                        |
+    | **Option name**, **Value name**, **Second line of value**, **Quick length label**      | That text of the option, value or quick length, in the language named.                   |
+    | **FAQ question**, **FAQ answer**                                                       | The question or answer in the language named.                                            |
+    | **Choose at least one category**                                                       | A category, on the Setup tab.                                                            |
+    | **Add a price**                                                                        | A price on the product or on each variant.                                               |
+    | **Add a selling price, or set it to Not available**                                    | A selling price on each variant named, or its **Availability** set to **Not available**. |
+    | **Add an HSN code**                                                                    | An HSN code on the product, on each variant, or on its main category.                    |
+    | **No GST rate is known today for HSN …**                                               | The right HSN code: the one named is not on the GST rate list.                           |
+    | **Add a primary image**                                                                | A picture in position 1.                                                                 |
+    | **Alt text for image 1**                                                               | Alt text for the primary image, in the language named.                                   |
+    | **Add a colour for …** / **Add an image for …**                                        | The swatch of a colour or design value.                                                  |
+    | **Choose a template for options that need measurements**                               | An add-on template for a value marked Needs measurements.                                |
+    | **Lead-time text**                                                                     | The estimated delivery text of a made-to-order product.                                  |
+    | **The primary image is still being prepared**                                          | Nothing. Wait a moment and try again.                                                    |
 
 4. Press **Go Live**. The software runs the same checks again. When nothing is missing the product is **Live**, the screen says "The product is live.", and the shop and its search show it.
 
@@ -144,7 +147,7 @@ Several products can be put live at once: tick them in **Products › All Produc
 
 ## Change a live product
 
-Editing a saved product keeps your work as a **draft of changes**. The shop shows the product as it was until you press **Update Product**. **Discard draft** drops the changes. One person holds a product's draft at a time; anyone else sees that another admin has a draft of changes to it.
+Editing a saved product keeps your work as a **draft of changes**. The shop shows the product as it was until you press **Update Product**. **Discard draft** drops the changes. Each person can keep one draft of changes to a product, and the form says when another admin has one too.
 
 A published product keeps its SKUs.
 
@@ -160,20 +163,23 @@ When discontinuing, choose a **Replacement** product if there is one: the old ad
 
 ## When something is refused
 
-| The screen says                                                                                                          | What it means                                                     | What to do                                                    |
-| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------- |
-| "Changing a price needs the "Change prices" permission."                                                                 | The save would change a price and you do not hold the permission. | Leave the prices as they were, or ask a person who may price. |
-| "Putting a product live, taking it off the shop or hiding it needs the "Put products live or take them off" permission." | The save would change the status or **Show on shop**.             | Leave them as they were, or ask a person who may publish.     |
-| "This product cannot go live yet:"                                                                                       | A Go Live check failed.                                           | Fill in each gap listed.                                      |
-| "The selling price may not be above the MRP."                                                                            | A variant's selling price is higher than its MRP.                 | Lower the selling price or raise the MRP.                     |
-| "A published product keeps its SKU."                                                                                     | The SKU of a product that has been live cannot change.            | Keep the SKU.                                                 |
-| "An HSN has 4, 6 or 8 digits."                                                                                           | The HSN code typed has another length.                            | Correct it.                                                   |
-| "Use lowercase letters, numbers and hyphens only"                                                                        | The URL slug has other characters.                                | Correct it.                                                   |
-| "Only a live product can be made to order."                                                                              | **Made to order** is switched on before the product is live.      | Put the product live first.                                   |
-| "Enter the lead time for a made-to-order product."                                                                       | A made-to-order product has no estimated delivery text.           | Write it on the Shipping tab.                                 |
-| "Another admin has a draft of changes to this product from …"                                                            | Someone else is editing the product.                              | Ask them to finish or discard their draft.                    |
-| "… needs a name in this language"                                                                                        | An option value has no name in the language chosen.               | Type its name.                                                |
-| "No swatch picture yet. Go Live needs one."                                                                              | A colour or design value has no swatch.                           | Pick or cut a swatch for it.                                  |
+| The screen says                                                                                                          | What it means                                                     | What to do                                                                |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| "Changing a price needs the "Change prices" permission."                                                                 | The save would change a price and you do not hold the permission. | Leave the prices as they were, or ask a person who may price.             |
+| "Putting a product live, taking it off the shop or hiding it needs the "Put products live or take them off" permission." | The save would change the status or **Show on shop**.             | Leave them as they were, or ask a person who may publish.                 |
+| "This product cannot go live yet:"                                                                                       | A Go Live check failed.                                           | Fill in each gap listed.                                                  |
+| "The selling price may not be above the MRP."                                                                            | A variant's selling price is higher than its MRP.                 | Lower the selling price or raise the MRP.                                 |
+| "Not saved. … has no selling price, so nobody could buy it. …"                                                           | A colour, design or size of a live product has no selling price.  | Type its selling price, or set its **Availability** to **Not available**. |
+| "Not saved. … would be on sale with no HSN code, …"                                                                      | The change takes away the only HSN code a piece on sale has.      | Add the code, or take the product off the shop.                           |
+| "Not saved. No GST rate is known today for HSN …"                                                                        | The HSN code of a live product is not on the GST rate list.       | Check the code for a typing slip, or take the product off the shop.       |
+| "A published product keeps its SKU."                                                                                     | The SKU of a product that has been live cannot change.            | Keep the SKU.                                                             |
+| "An HSN has 4, 6 or 8 digits."                                                                                           | The HSN code typed has another length.                            | Correct it.                                                               |
+| "Use lowercase letters, numbers and hyphens only"                                                                        | The URL slug has other characters.                                | Correct it.                                                               |
+| "Only a live product can be made to order."                                                                              | **Made to order** is switched on before the product is live.      | Put the product live first.                                               |
+| "Enter the lead time for a made-to-order product."                                                                       | A made-to-order product has no estimated delivery text.           | Write it on the Shipping tab.                                             |
+| "Another admin has a draft of changes to this product from …"                                                            | Someone else is changing the product too. It does not stop you.   | Agree who changes what before you press **Update Product**.               |
+| "… needs a name in this language"                                                                                        | An option value has no name in the language chosen.               | Type its name.                                                            |
+| "No swatch picture yet. Go Live needs one."                                                                              | A colour or design value has no swatch.                           | Pick or cut a swatch for it.                                              |
 
 ## Behind this guide
 

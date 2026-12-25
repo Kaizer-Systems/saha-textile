@@ -3,7 +3,7 @@ title: Database overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src
@@ -35,15 +35,15 @@ The [MongoDB catalogue](/tools/database-catalogue) is the generated reference: f
 
 The adapter defines a model for every collection below. [Mongo adapter map](./current-adapter-map) lists each collection by name.
 
-- Catalogue: categories, placements, facets, attributes, products, variants, bundles and their price methods, relations, drafts, redirects, SEO routes and add-on templates.
+- Catalogue: categories, placements, facets, attributes, products, product tags, variants, bundles and their price methods, relations, drafts, redirects, SEO routes and add-on templates.
 - Commerce: carts, orders, stock-out notes, promotions, coupons, price zones and currencies.
 - Payments and shipments: payments, payment requests and attempts, shipments, payment methods, payment disputes and PayPal refunds.
 - Wallet and gift cards: a balance per customer and every entry that moved it; gift cards with their lots, entries, occasions, designs and settings.
 - Salesman commission: rule sets and their versions, settings, exceptions and entries.
 - Accounts: `customers` and `adminUsers`, as separate populations, with credentials and provider identities.
-- Authentication runtime: sessions, challenges, tokens, invites, rate limits, and pending signup and contact-change records.
+- Authentication runtime: sessions, challenges, tokens, invites, rate limits, pending signup and contact-change records, and codes and links waiting to be sent.
 - Authorization: roles, role assignments, extra permissions and staff ID reservations.
-- Governance: audit logs, consent events, consent to offers with its history, terms acceptances, notification settings, communication switches, templates, the message outbox and offer SMS held for the promotional hours.
+- Governance: audit logs, consent events, consent to offers with its history, terms acceptances, notification settings, communication switches, templates, the message outbox, offer SMS held for the promotional hours, and each country's hours, public holidays, time zones and daily counts.
 - Content and media: media assets, roles, profiles, folders and share links, content blocks, site settings, languages, countries we don't offer, FAQ, questions, reviews and rating aggregates.
 - Legal pages and the Page Builder: pages, revisions, layouts and saved blocks.
 - Inventory and purchasing: the stock ledger, FIFO cost layers, stock by location, transfers, holds, adjustments, counts, suppliers, purchase orders, invoices, returns and document number counters.
@@ -70,7 +70,7 @@ Enum values in Mongoose schemas derive from shared contract and domain option se
 
 ## Limitations
 
-- Schema Nebula shows 17 planned stars: tax rules, exchange-rate history, gateway configuration and analytics events among them. Returns and refunds are stored in `orderReturns`, `creditNotes` and `refundVouchers`, so the planned `returns` and `refunds` stars have no model under those names. `searchOutbox` has a model but stays on the map as planned, because the map keeps runtime machinery out of its solid stars.
+- Schema Nebula shows 16 planned stars: tax rules, exchange-rate history, gateway configuration and analytics events among them. Returns and refunds are stored in `orderReturns`, `creditNotes` and `refundVouchers`, so the planned `returns` and `refunds` stars have no model under those names. `searchOutbox` has a model but stays on the map as planned, because the map keeps runtime machinery out of its solid stars.
 - Some models use `Mixed` nested fields, which the catalogue flags as having no fixed shape. The accounts families are loose documents, so the catalogue lists only the few fields their schemas declare.
 - MongoDB integration tests run only with `RUN_DB_IT=1`. `pnpm coverage`, which CI runs, sets it.
 - Backups run nightly, and before each production deploy, so a total disk loss can lose up to a day of orders. A restore replaces the whole shop database. See [Deploy and recovery](/deployment/deploy-and-recovery#backups).

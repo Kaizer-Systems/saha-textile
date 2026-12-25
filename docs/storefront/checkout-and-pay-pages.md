@@ -4,7 +4,7 @@ wide: true
 description: The checkout as the shopper sees it, step by step, the page the payment gateways return to, the pay page behind a payment link, and the 15 minutes an order's pieces are held.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: checkout steps delivery address billing address buying as business gstin tax id address in india gift cards wallet coupon summary round off pay place order payment return paid pending refunded currency popup rate changed pay page payment link token expired hold 15 minutes handoff redirect form post
 source_of_truth:
     - apps/storefront/src/app/pages/checkout
@@ -48,7 +48,7 @@ No popup opens on these pages: `/cart`, `/checkout` and `/pay` are on the quiet 
 
 ### 1. Delivery address
 
-Each saved address is a card to choose, with the default chosen at first. **+ A new address** ("For this order; save it too if you like.") opens the shop's address form, which follows the country's rules. With a new address, **Save to my addresses** is ticked and **Name this address** asks for its label. Names and address lines start each word with a capital when the field is left. With no saved address the form is open from the start.
+Each saved address is a card to choose, with the default chosen at first. **+ A new address** ("For this order; save it too if you like.") opens the shop's address form, which follows the country's rules. Its country and phone-code lists leave out the [countries we don't offer](../admin/countries-not-offered.md); a saved address in one of them keeps its card, and choosing it says "We don't offer …." with **Pay** off. With a new address, **Save to my addresses** is ticked and **Name this address** asks for its label. Names and address lines start each word with a capital when the field is left. With no saved address the form is open from the start.
 
 ### 2. Billing address
 
@@ -140,7 +140,7 @@ The page keeps the shopper's choices in signals and nothing about prices.
 3. The quote answers everything the page draws: the lines, shipping with its reason, coupons applied and refused, the totals, `wallet`, `giftCards`, `notes`, `currencyPicker`, `showAddressInIndia` and `payBlocked`.
 4. A second query reads the bag (`GET /cart/current`) for each line's picture, MRP and shortest cut. What is wrong with a line is the quote's own (`problem`, `available`), so the marks and Pay never disagree. A third reads the shop's currencies (`GET /currency`) for the currency choices.
 
-A failed quote shows "We couldn't work out the total just now. Please try again." A refused one says what to change (`quoteProblem()`): a saved address that needs a correction or was removed, a typed address the server can't use, or a currency that is not on sale.
+A failed quote shows "We couldn't work out the total just now. Please try again." A refused one says what to change (`quoteProblem()`): a saved address that needs a correction or was removed, an address in a country we don't offer, a typed address the server can't use, or a currency that is not on sale.
 
 ## What Pay does
 
@@ -163,6 +163,7 @@ The hand-off:
 | `out_of_stock`, `pay_blocked`                                                   | The new quote's own reason: under the line, and on Pay, which is off. A line with fewer left than asked is marked only once Pay was refused for it (`tooFewLeft`)                                                                                                                                                                                                                                                                     |
 | `saved_address_incomplete`                                                      | "This saved address needs a correction before we can use it. Correct it under My Addresses, or enter a new address here." The same words stand in place of the total when the quote meets such an address. Pay is off until another address is chosen                                                                                                                                                                                 |
 | `address_missing`                                                               | "This saved address was removed. Choose another address, or enter a new one here." Pay is off until then                                                                                                                                                                                                                                                                                                                              |
+| `country_not_offered`                                                           | "We don't offer ….", with the country's name, for the delivery or the billing address. Pay is off until another address is chosen                                                                                                                                                                                                                                                                                                     |
 | `delivery_outside_state`                                                        | "We can deliver this order only within our own State. Nothing was charged; please choose another delivery address." Pay is off until then                                                                                                                                                                                                                                                                                             |
 | `gift_card_balance_changed`                                                     | "Your gift card balance changed meanwhile. Nothing was charged; check the figures and press Pay again."                                                                                                                                                                                                                                                                                                                               |
 | `piece_order_being_paid`, `coupon_order_being_paid`, `balance_order_being_paid` | Another order of the shopper has the piece, the coupon or the balance, and a payment for it is under way or already made. It is named, to check in My Orders first. Without the coupon, or with the balances unticked, this checkout can be paid for as well                                                                                                                                                                          |

@@ -4,7 +4,7 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
@@ -52,7 +52,7 @@ A feature declares row actions in `tableConfig.rowActions` (`ITableAction`, `app
 | `confirm`         | boolean            | Open the shared confirmation modal before emitting                                             |
 | `rowStatuses`     | string[]           | Show only on rows whose `status` is one of these values                                        |
 
-Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
+Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
 
 Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. The admin app is zoneless, so writing `tableConfig.data` from an effect does not schedule a render, and the table keeps showing the previous rows after a refetch.
 
@@ -71,7 +71,7 @@ Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, d
 | `compact`      | With `fit`: narrower gaps between the columns (Bootstrap's `table-sm`), for a list of many short number columns that would otherwise scroll sideways on a desktop screen                                                                                                                                                                    |
 | `cards`        | Below desktop width (1200 pixels) draws each row as a small card: the first column is the card's name, the row actions sit in its corner and every other column is a label with its value. A numbered list labels its name too, and a list with tick boxes has one on each card. For tables without a switch, image, price or rating column |
 
-A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width, and a dropdown with a long name in it shrinks to the card. Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed unless `fit` is set), `wrapTitle` to let a heading of a `fit` table break onto a second line, and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width, and a dropdown with a long name in it shrinks to the card. Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed unless `fit` is set), `wrapTitle` to let a heading of a `fit` table break onto a second line, `action` to make the cell a link that emits that action with the row instead of opening the row ("6 products" on a tag), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
 
 ## Table request lifecycle
 
@@ -121,6 +121,10 @@ browser's own `<select>`. The same component shows a search box once its list is
   and language menus, and the rich-text editor's Paragraph and Table lists follow the same two looks, in light and
   dark mode (`layout/_select2.scss`, `themes/_update.scss`, `components/_dropdown.scss`, `layout/_sidebar.scss`,
   dark twins in `themes/_dark-contrast.scss`).
+- **Categories and product tags.** `<app-advanced-dropdown>` picks from a list with rows under rows, such as categories.
+  It shows the saved choice in its own order and tells the page only what someone presses. `<app-tag-box>`
+  (`features/tag/tag-box`) picks product tags wherever staff choose them; with `adds`, someone who holds `tag.create`
+  types a new name and presses Enter to add it.
 - The custom menus (More, bulk actions, Export, the header menus, the date-range picker's panel) stay menus; only
   lists of values are theme dropdowns.
 
@@ -149,7 +153,7 @@ A screen that writes through the API makes each of these states explicit:
 
 ## Bulk actions
 
-The blog list's **Go Live** and **Take off shop** buttons follow this pattern, and the product list's six actions follow it end to end ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)). Bulk delete, approval, publish and status actions need more than an array of selected ids:
+The blog list's **Go Live** and **Take off shop** buttons follow this pattern, and the product list's seven actions follow it end to end ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)). Bulk delete, approval, publish and status actions need more than an array of selected ids:
 
 - explicit scope and item count;
 - confirmation for destructive operations;
@@ -250,6 +254,7 @@ The product form, described field by field on [Products](./products.md), writes 
 
 - Product status is `live` or `disabled` here. Discontinuing is a separate action that writes a `410`, or a `301` when a live replacement is named. In the same transaction it disables every related, upsell and cross-sell relation that points to the product. Disabling a product leaves its relations alone, because public reads skip targets that are not live.
 - A product that has ever been live keeps its SKUs.
+- Tags are saved as a change (`tagChange`: the tags put on and the tags taken off), so a form left open never undoes a tag somebody else put on or took off.
 - Changing the address writes a redirect from the old one.
 - A made-to-order product must be live and needs a lead time.
 - A badge cannot be both pinned and hidden.
@@ -271,9 +276,9 @@ Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit
 
 Put `appTitleCase` on the `input` or `textarea` of a person's or a business's name and the field starts each word with a capital when it loses focus. On an address line (building and street, area, landmark, city) write `appTitleCase="address"`: the linking words (near, opposite, opp, next to, the, of…) stay small, so `near city centre mall` becomes `near City Centre Mall`. Both ask a phone's keyboard to start each word with a capital. Leave it off PIN code, email, GSTIN and phone fields. The rules are described in [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses).
 
-The names rule is on the customer, business, supplier, employee, company profile, GST registration, shop details, bank account (holder), petty cash (supplier), courier and transporter, signature and counter sale names, and on the admin's own name (My account). The address mode is on the address form, the customer, business and supplier addresses, the shop details, locations and stores addresses, the counter sale's address and the order's invoice address.
+The names rule is on the customer, business, supplier, employee, company profile, GST registration, shop details, bank account (holder), petty cash (supplier), courier and transporter, signature and counter sale names, and on the admin's own name (My account and the invitation page). The address mode is on the address form, the customer, business and supplier addresses, the shop details, locations and stores addresses, the counter sale's address and the order's invoice address.
 
-In an address form, the calling-code select beside a phone number keeps Bootstrap's room for its arrow (`.theme-form-2 .input-group > select.form-select`), so the arrow does not cover the code.
+In the shared address form (`shared/ui/postal-address-form`), the calling code beside a phone number is a theme dropdown with one line per country (flag, code and name) that always shows its search box. A browser `select` inside an input group keeps Bootstrap's room for its arrow (`.theme-form-2 .input-group > select.form-select`), so the arrow does not cover the value.
 
 ## Phone dial selects
 

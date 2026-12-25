@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-24",
+	"lastVerified": "2026-12-25",
 	"sourceOfTruth": [
 		"apps/api/src/shop-checkout/shop-checkout.controller.ts",
 		"apps/api/src/shop-checkout/shop-checkout.service.ts",
@@ -95,7 +95,7 @@
 			"sublabel": "Unit of work",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its request key and its checkout key, and pay the gift card and wallet shares. A failure rolls all of them back. When the order number meets one already given, the whole save runs again, up to four more times, and takes a number again: the two random formats draw new digits, and a counting format's counter is first moved past the number that clashed. When another request made the order for the same checkout first, everything is rolled back and that order is used.",
+			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its request key and its checkout key, pay the gift card and wallet shares, and take the coupon uses. A failure rolls all of them back. When the shopper's own earlier unpaid order holds the last pieces, a coupon use or the balance this order needs, the step runs again and this order takes its place (`takingOver`). When the order number meets one already given, the whole save runs again, up to four more times, and takes a number again: the two random formats draw new digits, and a counting format's counter is first moved past the number that clashed. When another request made the order for the same checkout first, everything is rolled back and that order is used.",
 			"target": "The payment attempt record is saved inside the same transaction. The code saves it just after the transaction."
 		},
 		{
@@ -113,7 +113,7 @@
 			"sublabel": "Payment · stock · wallet",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-payments.service.ts",
-			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the gateway that Settings › Payment method routes the order's currency to (`gatewayForNewPayment`) for a handoff (a redirect or a form post). When the gift card and wallet shares already pay the whole order, `placedByWallet` places it at once and no gateway is called.",
+			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the gateway that Settings › Payment method routes the order's currency to (`gatewayForNewPayment`) for a handoff (a redirect or a form post). When nothing is left to pay, because the gift card and wallet shares cover the order or its discounts took the whole price, `placeWhenNothingDue` places it at once and no gateway is called.",
 			"target": "Each stage writes an immutable audit event, and the payment attempt is saved inside the order transaction."
 		},
 		{

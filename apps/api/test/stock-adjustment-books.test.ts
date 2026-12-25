@@ -102,7 +102,9 @@ describe('stock adjustments numbered and posted (D5)', () => {
 			number: 'SA/26-27/0005',
 			journalNumber: 'JV/26-27/000014',
 		});
-		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { date: at }, ctx);
+		// The number is taken with who asked for it and the record it is printed on.
+		const holder = { kind: 'stockAdjustment', id: 'adj_2' };
+		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { date: at, holder, by: 'adm_1' }, ctx);
 		expect(books.stockAdjustmentReversed).toHaveBeenCalledWith(
 			{
 				id: 'adj_1',

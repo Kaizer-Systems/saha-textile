@@ -241,6 +241,18 @@ describe('what a reversal refuses', () => {
 		await expect(build({ counts: [null] }).reverse()).rejects.toThrow('Stock count not found');
 	});
 
+	it('a count not posted yet, and one that found no difference, before anything moves', async () => {
+		for (const [over, code] of [
+			[{ status: 'counting' }, 'count_not_posted'],
+			[{ lines: [line('v1', 0)] }, 'count_changed_nothing'],
+			[{ reversal: { adjustmentNumber: 'SA/26-27/0008' } }, 'count_already_reversed'],
+		] as const) {
+			const refused = build({ counts: [count(over)] });
+			await expect(refused.reverse()).rejects.toMatchObject(refusal(code));
+			expect([refused.moves, refused.saved, refused.number.mock.calls]).toEqual([[], [], []]);
+		}
+	});
+
 	it('the second of two presses, whether it reads the first’s work or finds its key taken', async () => {
 		const reversed = count({ reversal: { adjustmentNumber: 'SA/26-27/0008' } });
 		const second = build({ counts: [count(), reversed] });

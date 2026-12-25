@@ -900,6 +900,62 @@ describe('posting', () => {
 	});
 });
 
+describe('what a posting meets meanwhile', () => {
+	const press = { requestKey: 'post-key-0021', acceptWarningCodes: [] } as never;
+	const checked = (o: Row = {}) => entryOf({ status: 'checked', lines: [lineOf({ accepted: 10 })], ...o });
+
+	it('an order cancelled or closed short since the draft was made waits for no goods (A-51)', async () => {
+		const order = { id: 'po_1', number: 'PO/26-27/000002', status: 'sent', lines: [], linkedEntryIds: [] };
+		for (const status of ['cancelled', 'closed_short', null]) {
+			const s = setupEntries({
+				entries: [checked({ purchaseOrderId: 'po_1' })],
+				orders: status ? [{ ...order, status }] : [],
+				built: () => checked({ purchaseOrderId: 'po_1', __order: order }),
+			});
+			const error = await s.service.post('pe_1', press, owner).catch((e: unknown) => e);
+			expect(issues(error)[0]).toMatchObject({
+				code: 'order_not_open',
+				message:
+					'PO/26-27/000002 is not waiting for goods: it was cancelled or closed short. Take it off this entry, then post.',
+			});
+			expect([s.orderSaves, s.saved]).toEqual([[], []]);
+		}
+	});
+
+	it('is refused without the suppliers, and keeps none on the paper when the supplier’s record is gone', async () => {
+		const without = setupEntries({ entries: [checked()] });
+		Object.assign(without.service, { supplierStore: null });
+		expect(await refusal(without.service.post('pe_1', press, owner))).toEqual(['supplier_store_unavailable']);
+		const gone = setupEntries({ entries: [checked()] });
+		Object.assign(gone.service, { supplierStore: { findById: async () => null } });
+		expect(await gone.service.post('pe_1', press, owner)).toMatchObject({
+			status: 'posted',
+			supplierOnPaper: null,
+		});
+	});
+});
+
+describe('an entry booked late (A-21)', () => {
+	const booked = async (vouchers: Record<string, Row>, o: Row = {}) => {
+		const { service } = setupEntries({ entries: [entryOf({ status: 'posted', ...o })] });
+		Object.assign(service, { ledger: { voucherByKey: async (key: string) => vouchers[key] ?? null } });
+		return (await service.get('pe_1', owner)).booked;
+	};
+	const [own, claim] = ['purchaseEntry:pe_1', 'purchaseEntry:pe_1:claim'];
+
+	it('says the day it is in the books, and the day its input tax was claimed while that claim stands', async () => {
+		const later = { date: '2026-12-01', reversedById: null };
+		expect(await booked({ [own]: { date: '2026-11-20' } })).toBeNull();
+		expect(await booked({ [own]: later })).toEqual({ on: '2026-12-01', inputTaxClaimedOn: null });
+		expect(await booked({ [own]: { date: '2026-11-20' }, [claim]: later })).toEqual({
+			on: '2026-11-20',
+			inputTaxClaimedOn: '2026-12-01',
+		});
+		expect(await booked({ [own]: { date: '2026-11-20' }, [claim]: { ...later, reversedById: 'jv_9' } })).toBeNull();
+		expect(await booked({ [own]: later }, { status: 'draft' })).toBeNull();
+	});
+});
+
 describe('voiding', () => {
 	const posted = (o: Row = {}) =>
 		entryOf({
@@ -1222,6 +1278,25 @@ describe('paying a bill', () => {
 		expect(refused.paymentSaves).toEqual([]);
 	});
 
+	it('keeps the answer given for cash above the day’s limit, and takes no cash where that cannot be asked', async () => {
+		const s = setupEntries({ entries: [posted()] });
+		const answer = { exception: null, limitINR: 10_000, paidBeforeINR: 9_800, at, by: 'adm_b' };
+		const answerFor = vi.fn(async (_asked: Row, _context: object) => answer);
+		Object.assign(s.service, { cashPayments: { leaves: async () => ({ role: 'cash' }), answerFor } });
+		await s.service.recordPayment('pe_1', write({ mode: 'cash', amountINR: 500 }), 'adm_b');
+		expect(answerFor.mock.calls[0]?.[0]).toMatchObject({
+			cashINR: 500,
+			to: { supplierId: 'sup_1', name: 'Bose Textiles' },
+		});
+		expect(s.paymentSaves[0]).toMatchObject({ mode: 'cash', cashOverLimit: answer });
+		const without = setupEntries({ entries: [posted()] });
+		Object.assign(without.service, { cashPayments: null });
+		expect(await refusal(without.service.recordPayment('pe_1', write({ mode: 'cash' }), 'adm_b'))).toEqual([
+			'cash_limit_unavailable',
+		]);
+		expect(without.paymentSaves).toEqual([]);
+	});
+
 	it('cancels the payment’s own voucher with the reversal, in the reversal’s transaction', async () => {
 		const pay = {
 			id: 'pay_1',
@@ -1256,6 +1331,16 @@ describe('paying a bill', () => {
 				{},
 			],
 		]);
+	});
+
+	it('is not reversed where its voucher could not be cancelled with it', async () => {
+		const payment = { id: 'pay_1', purchaseEntryId: 'pe_1', amountINR: 100, tdsINR: 0, paidOn: '2026-11-21' };
+		const s = setupEntries({ entries: [posted({ paidINR: 100 })], payments: [payment] });
+		Object.assign(s.service, { paymentVouchers: null });
+		expect(await refusal(s.service.reversePayment('pe_1', 'pay_1', 'Bounced', 'adm_b'))).toEqual([
+			'payment_vouchers_unavailable',
+		]);
+		expect(s.saved).toEqual([]);
 	});
 
 	it('reverses a payment with its posting, and refuses one gone, of another bill, reversed or in closed books', async () => {

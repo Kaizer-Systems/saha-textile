@@ -120,9 +120,9 @@
 			padding: 6px 10px !important;
 		}
 
-		// NC (5 Dec 2026): a select inside an input group (the calling code beside a phone number) keeps Bootstrap's own
-		// room for its arrow, so the arrow no longer covers "+91".
-		.input-group > select.form-select {
+		// A select keeps Bootstrap's own room for its arrow, so that a long choice ends before the arrow instead of running
+		// under it (a bill in the pay pop-ups, the calling code beside a phone number).
+		select.form-select {
 			padding-right: $form-select-indicator-padding !important;
 		}
 	}

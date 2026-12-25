@@ -541,7 +541,7 @@ export class PaymentRequestsService {
 			await this.orders.tell(before, after);
 			if (receipt.length) await this.notices?.send(after, receipt, { payment: recorded }, recorded.id);
 		}
-		for (const { payment, voucher } of done.refunds) await this.sendRefund(payment, voucher, now);
+		for (const { payment, voucher } of done.refunds) await this.sendRefund(request.gateway, payment, voucher, now);
 		return recorded;
 	}
 
@@ -731,7 +731,12 @@ export class PaymentRequestsService {
 	 * Asks the gateway for a late payment's refund and tells the buyer once it is done. Best effort: the voucher stands,
 	 * and one that is not answered now is asked again by the refund round.
 	 */
-	private async sendRefund(payment: OrderPayment, voucher: RefundVoucher, now: Date): Promise<void> {
+	private async sendRefund(
+		gateway: PaymentRequest['gateway'],
+		payment: OrderPayment,
+		voucher: RefundVoucher,
+		now: Date,
+	): Promise<void> {
 		try {
 			const { refunds } = this;
 			const done =
@@ -746,7 +751,7 @@ export class PaymentRequestsService {
 					detail: {
 						refund: done.reference,
 						outcome: 'accepted',
-						gateway: payment.gateway?.id ?? '',
+						gateway,
 						amountINR: done.amountINR,
 					},
 				});

@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1.7
 # =============================================================================
-#  The developer portal's own program (apps/portal-answers), beside the portal on the tools server: its sign-in,
+#  The developer portal's own program (apps/portal-service), beside the portal on the tools server: its sign-in,
 #  which Nginx asks about every request, and the live CA questionnaire at /live/. Two SQLite files in /data hold the
 #  logins with their sessions, and every answer with its history and the comments; it runs as one copy on purpose
-#  (apps/portal-answers/src/store.ts).
+#  (apps/portal-service/src/store.ts).
 #
-#    docker build -f docker/developer-portal/answers.Dockerfile --target portal-answers \
-#      -t saha-textile-portal-answers .
+#    docker build -f docker/developer-portal/service.Dockerfile --target portal-service \
+#      -t saha-textile-portal-service .
 #
 #  The questions file is written at build time from the round pages of this commit
 #  (scripts/ca-questionnaire/live-questions.mjs), so the image and the portal built from the same commit agree on
@@ -15,7 +15,7 @@
 #  (PORTAL_ANSWERS_ALLOW_LOCAL) is never set here. It runs as the node image's own user (uid 1000) with a read-only
 #  root file system: only /data is written, a bind mount the host creates owned by 1000:1000.
 #
-#  Its own ignore file (answers.Dockerfile.dockerignore) sends only what the build reads: the root .dockerignore
+#  Its own ignore file (service.Dockerfile.dockerignore) sends only what the build reads: the root .dockerignore
 #  leaves docs/ out, and the questions come from two pages there.
 # =============================================================================
 ARG NODE_IMAGE=node:24.22.3-alpine
@@ -28,11 +28,11 @@ WORKDIR /repo
 COPY . .
 RUN --mount=type=cache,id=saha-textile-pnpm,target=/pnpm/store \
 	pnpm config set store-dir /pnpm/store && \
-	pnpm install --frozen-lockfile --filter "@saha-textile/portal-answers..."
-RUN pnpm --filter @saha-textile/portal-answers build
+	pnpm install --frozen-lockfile --filter "@saha-textile/portal-service..."
+RUN pnpm --filter @saha-textile/portal-service build
 RUN mkdir -p /app && node scripts/ca-questionnaire/live-questions.mjs /app/questions.json
 RUN --mount=type=cache,id=saha-textile-pnpm,target=/pnpm/store \
-	pnpm --filter @saha-textile/portal-answers deploy --legacy --prod /out/portal-answers
+	pnpm --filter @saha-textile/portal-service deploy --legacy --prod /out/portal-service
 # The Word form builder and the reader it uses, without their tests: dist/word-export.js loads
 # ../../../scripts/ca-questionnaire/word.mjs, so the same layout is kept under /app.
 RUN mkdir -p /out/ca-questionnaire && \
@@ -40,7 +40,7 @@ RUN mkdir -p /out/ca-questionnaire && \
 	rm -f /out/ca-questionnaire/*.test.mjs
 
 # ---- run ---------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS portal-answers
+FROM ${NODE_IMAGE} AS portal-service
 ENV NODE_ENV=production \
 	PORTAL_ANSWERS_HOST=0.0.0.0 \
 	PORTAL_ANSWERS_PORT=8090 \
@@ -48,11 +48,11 @@ ENV NODE_ENV=production \
 	PORTAL_ANSWERS_QUESTIONS=/app/questions.json
 # The code stays root's and read-only to the program. /data exists in the image for a plain `docker run`; on the
 # server it is the host's bind mount, which the host owns as 1000:1000 (nothing here changes it at run time).
-COPY --from=build /out/portal-answers /app/apps/portal-answers
+COPY --from=build /out/portal-service /app/apps/portal-service
 COPY --from=build /out/ca-questionnaire /app/scripts/ca-questionnaire
 COPY --from=build /app/questions.json /app/questions.json
 RUN install -d -o node -g node -m 0700 /data
-WORKDIR /app/apps/portal-answers
+WORKDIR /app/apps/portal-service
 USER node
 EXPOSE 8090
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

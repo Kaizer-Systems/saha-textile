@@ -97,7 +97,7 @@ export function createHandler(deps: AppDeps): (req: IncomingMessage, res: Server
 	}
 
 	async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-		const url = new URL(`${req.url}`, 'http://portal-answers.invalid');
+		const url = new URL(`${req.url}`, 'http://portal-service.invalid');
 		const fromDevServer = headerOf(req, 'origin') === deps.settings.devOrigin;
 		res.setHeader('cache-control', 'no-store');
 		res.setHeader('x-content-type-options', 'nosniff');

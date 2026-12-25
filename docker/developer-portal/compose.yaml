@@ -9,7 +9,7 @@
 #
 # No published port. The tunnel's connector below is the only way in: it dials out to Cloudflare, and its public
 # hostname (docs.sahatextile.com, set on the tunnel in Cloudflare) sends to http://portal:8081 behind an Access
-# application over the whole host. Behind Access the portal has a sign-in of its own: Nginx asks portal-answers about
+# application over the whole host. Behind Access the portal has a sign-in of its own: Nginx asks portal-service about
 # every request, and stays closed while it doesn't answer. The tunnel follows the portal: run this file where the
 # portal should answer, and stop it everywhere else (two running connectors would share the address between them).
 #
@@ -45,14 +45,14 @@ services:
       options:
         max-size: 5m
 
-  # The portal's own program (apps/portal-answers): the sign-in (logins, tries and sessions in logins.db, which it
+  # The portal's own program (apps/portal-service): the sign-in (logins, tries and sessions in logins.db, which it
   # makes match PORTAL_LOGINS at every start) and the live CA questionnaire (answers.db), on one volume, reached only
   # through the portal's Nginx. Cloudflare Access covers the host in front, and the program checks the Access token
   # again against PORTAL_ACCESS_AUD. One copy on purpose (the developer's "Use a SQLite file"). The answers move with
   # `pnpm portal:answers send`; the logins never do.
-  portal-answers:
-    image: ${PORTAL_ANSWERS_IMAGE:?PORTAL_ANSWERS_IMAGE names the answers program image, pinned by digest}
-    container_name: saha-textile-developer-portal-answers
+  portal-service:
+    image: ${PORTAL_ANSWERS_IMAGE:?PORTAL_ANSWERS_IMAGE names the portal service image, pinned by digest}
+    container_name: saha-textile-developer-portal-service
     restart: unless-stopped
     networks: [portal]
     # Optional to Compose so a look on this Mac without the tunnel loads without it (local.compose.yaml turns on

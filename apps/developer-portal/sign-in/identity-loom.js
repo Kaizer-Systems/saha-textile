@@ -5,7 +5,7 @@
  *       login's picture and its 6-digit PIN), persistent fibre weaving,
  *       operation-specific input responses, the five-phase launch ceremony and
  *       locally synthesized interface audio.
- * TALKS TO: the portal's own program under /__portal/ (apps/portal-answers,
+ * TALKS TO: the portal's own program under /__portal/ (apps/portal-service,
  *       src/door.ts): who, find and enter. It decides; this page only shows.
  * SECURITY: canvas/decorative state receives field identity, operation and
  *           length only. The PIN stays inside its native input and the

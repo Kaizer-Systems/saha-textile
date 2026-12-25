@@ -28,11 +28,11 @@ source_of_truth:
     - apps/api/src/seed-local-catalog-photos.ts
     - apps/api/src/worker.ts
     - apps/api/.env.example
-    - apps/portal-answers/logins.mjs
+    - apps/portal-service/logins.mjs
     - scripts/portal/mac-door.mjs
     - scripts/serve-developer-portal-persistent.mjs
     - scripts/portal/build-site.mjs
-    - apps/portal-answers/mac.mjs
+    - apps/portal-service/mac.mjs
     - apps/storefront/public/config.example.json
 ---
 
@@ -299,7 +299,7 @@ Then run the portal:
 pnpm portal:persistent
 ```
 
-The persistent server accepts loopback connections only. Its sign-in protects Docusaurus, every generated child site, assets, the OpenAPI and catalogue output, and reload events. The program in `apps/portal-answers` checks each request; the server starts it on `127.0.0.1:8090` when it is not running yet. A session ends after 12 hours, when the browser closes or with the lock button, and locks after 15 minutes without use. This sign-in is independent of the Saha Textile API and MongoDB. See [Sign-in](/frontend/portal-experience-layer#sign-in).
+The persistent server accepts loopback connections only. Its sign-in protects Docusaurus, every generated child site, assets, the OpenAPI and catalogue output, and reload events. The program in `apps/portal-service` checks each request; the server starts it on `127.0.0.1:8090` when it is not running yet. A session ends after 12 hours, when the browser closes or with the lock button, and locks after 15 minutes without use. This sign-in is independent of the Saha Textile API and MongoDB. See [Sign-in](/frontend/portal-experience-layer#sign-in).
 
 Each rebuild runs the same composite build as the portal image (`scripts/portal/build-site.mjs`): the content validator, then Docusaurus with Storybook, TypeDoc, the Scalar API reference and the database catalogue mounted under it.
 

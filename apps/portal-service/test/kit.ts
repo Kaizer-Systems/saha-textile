@@ -93,7 +93,7 @@ export async function sampleQuestions(): Promise<QuestionsFile> {
 
 /** A fresh folder under the system's temporary folder, and a way to remove it. */
 export function tempFolder(): { dir: string; remove: () => void } {
-	const dir = mkdtempSync(join(tmpdir(), 'saha-textile-portal-answers-'));
+	const dir = mkdtempSync(join(tmpdir(), 'saha-textile-portal-service-'));
 	return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

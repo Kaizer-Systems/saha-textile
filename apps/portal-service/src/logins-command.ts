@@ -20,7 +20,7 @@ import {
 import { messageOf } from './settings.js';
 
 /**
- * Who can sign in to the developer portal (`pnpm portal:logins`, through apps/portal-answers/logins.mjs):
+ * Who can sign in to the developer portal (`pnpm portal:logins`, through apps/portal-service/logins.mjs):
  *
  *   pnpm portal:logins add           asks a name, an email, a login ID, a role and a PIN twice (not shown)
  *   pnpm portal:logins pin <id>      a new PIN: ends that person's sessions and opens a locked login

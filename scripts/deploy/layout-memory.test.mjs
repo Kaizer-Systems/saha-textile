@@ -170,7 +170,7 @@ test('the part files read every fitted ceiling from release.env, with production
 			edge: limit('edge', 'edge'),
 			link: limit('link', 'link'),
 			portal: limit('portal', 'portal'),
-			'portal-answers': limit('portal', 'portal-answers'),
+			'portal-service': limit('portal', 'portal-service'),
 			'portal-tunnel': limit('portal', 'portal-tunnel'),
 			console: limit('console', 'console'),
 			'console-tunnel': limit('console', 'console-tunnel'),

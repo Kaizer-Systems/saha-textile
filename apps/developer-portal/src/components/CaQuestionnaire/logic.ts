@@ -2,7 +2,7 @@
  * The live CA questionnaire's rules, with no React and no imports, so node:test can run them directly
  * (scripts/portal/ca-questionnaire-logic.test.mjs). The page (index.tsx) draws what these decide.
  *
- * Copies: answers live only in the answers program's SQLite file; this page keeps what the program last sent and the
+ * Copies: answers live only in the portal service's SQLite file; this page keeps what the program last sent and the
  * person's own unsaved changes, and replaces both with each event the program pushes.
  */
 

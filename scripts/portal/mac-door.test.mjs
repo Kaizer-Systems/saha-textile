@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { builtModule } from '../../apps/portal-answers/build.mjs';
+import { builtModule } from '../../apps/portal-service/build.mjs';
 import {
 	PROGRAM,
 	askDoor,
@@ -144,7 +144,7 @@ test('starts the program when nobody else runs it, and again when it ended', asy
 			started.push(child);
 			assert.deepEqual(
 				[command, args, options.cwd],
-				[process.execPath, ['/repo/apps/portal-answers/mac.mjs'], '/repo'],
+				[process.execPath, ['/repo/apps/portal-service/mac.mjs'], '/repo'],
 			);
 			assert.equal(options.env.PORTAL_ANSWERS_PORT, program.port);
 			return child;
@@ -170,9 +170,9 @@ test('starts the program when nobody else runs it, and again when it ended', asy
 	keeper.stop();
 	assert.equal(started[2], 'SIGTERM');
 	assert.deepEqual(heard, [
-		"starting the portal's own program (apps/portal-answers)",
+		"starting the portal's own program (apps/portal-service)",
 		"the portal's own program did not start: ENOENT",
 		"the portal's own program ended; the portal is closed until it runs again",
-		"starting the portal's own program (apps/portal-answers)",
+		"starting the portal's own program (apps/portal-service)",
 	]);
 });

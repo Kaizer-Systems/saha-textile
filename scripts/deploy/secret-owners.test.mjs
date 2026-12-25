@@ -84,7 +84,7 @@ const RELEASE_FILES = {
 	'portal-tunnel-token': 'portal-token\n',
 	'console-tunnel-token': 'console-token\n',
 	'console.env': 'INFISICAL_CLIENT_ID=console\n',
-	'portal-answers.env': 'PORTAL_ACCESS_TEAM=saha-textile\n',
+	'portal-service.env': 'PORTAL_ACCESS_TEAM=saha-textile\n',
 	'cloudflare-dns-token': 'dns-token\n',
 };
 

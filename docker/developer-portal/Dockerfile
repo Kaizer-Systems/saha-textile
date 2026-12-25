@@ -6,7 +6,7 @@
 #  catalogue (scripts/portal/build-site.mjs: the same steps `pnpm portal:persistent` runs on the Mac),
 #  served by unprivileged Nginx on port 8081 with a read-only file system and no secrets inside. The
 #  only way in is a Cloudflare tunnel with Access over the whole host, then the portal's own sign-in: Nginx
-#  asks the portal's program (answers.Dockerfile) about every request (docker/developer-portal/README.md).
+#  asks the portal's program (service.Dockerfile) about every request (docker/developer-portal/README.md).
 #  Published to private GHCR by .github/workflows/publish-images.yml (target `portal`).
 #
 #    docker build -f docker/developer-portal/Dockerfile --target portal -t saha-textile-developer-portal .

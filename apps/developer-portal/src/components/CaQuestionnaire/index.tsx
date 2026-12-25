@@ -3,7 +3,7 @@
  *
  * - The questions come from the round pages in docs/engineering-live-context, read at build time by
  *   plugins/ca-questionnaire (scripts/ca-questionnaire/live-questions.mjs). Nothing here keeps its own copy of them.
- * - Answers, history and comments live in the answers program (apps/portal-answers) under /live/; this page shows what
+ * - Answers, history and comments live in the portal service (apps/portal-service) under /live/; this page shows what
  *   it sends and the person's unsaved changes, and every other person's save arrives by server-sent events.
  * - A card turns green once it has a saved answer that says something (brief question 1, A). One shared answer per
  *   question (question 2, A). One green, with Final or Provisional on the badge (question 3, A). Answered cards stay

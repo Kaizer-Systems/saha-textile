@@ -5,7 +5,7 @@ status: implemented
 audience: [operator, frontend, backend]
 last_verified: '2026-12-25'
 source_of_truth:
-    - apps/portal-answers
+    - apps/portal-service
     - apps/developer-portal/src/components/CaQuestionnaire
     - apps/developer-portal/plugins/ca-questionnaire
     - apps/developer-portal/src/theme/DocItem/TOC
@@ -14,7 +14,7 @@ source_of_truth:
     - scripts/serve-developer-portal-persistent.mjs
     - docs/engineering-live-context/questions-for-our-ca.mdx
     - scripts/portal/mac-door.mjs
-    - docker/developer-portal/answers.Dockerfile
+    - docker/developer-portal/service.Dockerfile
     - docker/developer-portal/compose.yaml
     - docker/developer-portal/nginx/portal.conf
     - docker/developer-portal/cloudflare/access.json
@@ -36,7 +36,7 @@ source_of_truth:
 | Portal plugin | `apps/developer-portal/plugins/ca-questionnaire`       | Writes the questions file at build time as a module only the questionnaire page loads      |
 | Page          | `apps/developer-portal/src/components/CaQuestionnaire` | The cards, the switch, live updates; `logic.ts` holds its rules                            |
 | On this page  | `apps/developer-portal/src/theme/DocItem/TOC`          | Shows the questionnaire's sections for the round on screen                                 |
-| Answers       | `apps/portal-answers`                                  | A small Node program with one SQLite file, under `/live/`                                  |
+| Answers       | `apps/portal-service`                                  | A small Node program with one SQLite file, under `/live/`                                  |
 
 ## Questions
 
@@ -65,7 +65,7 @@ The page is part of the private portal, and everyone signs in to the portal twic
 
 ## Storage
 
-The answers program keeps answers, history and comments in one SQLite file (`answers.db`, Node's built-in SQLite) in its data folder, the same way the Release Console keeps `console.db`. It runs as one copy on purpose. When the questionnaire is finished, keep the file and a Word download, and remove the owner's and the CA's access. The program itself stays: it also keeps the portal's logins, in a file of their own (`logins.db`), and checks every request to the portal.
+The portal service keeps answers, history and comments in one SQLite file (`answers.db`, Node's built-in SQLite) in its data folder, the same way the Release Console keeps `console.db`. It runs as one copy on purpose. When the questionnaire is finished, keep the file and a Word download, and remove the owner's and the CA's access. The program itself stays: it also keeps the portal's logins, in a file of their own (`logins.db`), and checks every request to the portal.
 
 ## Running it on the Mac
 
@@ -83,7 +83,7 @@ pnpm portal:answers seed <answers.json>
 
 ## On the tools server
 
-The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_LOGINS`, `PORTAL_LINK_CHECK_CLIENT_ID`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. While the program is down the whole portal is closed, and says so within a second, since Nginx waits at most a second for Docker's DNS (`resolver_timeout 1s`; its own default is 30).
+The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-service` (`docker/developer-portal/service.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the portal service's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_LOGINS`, `PORTAL_LINK_CHECK_CLIENT_ID`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-service/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. While the program is down the whole portal is closed, and says so within a second, since Nginx waits at most a second for Docker's DNS (`resolver_timeout 1s`; its own default is 30).
 
 To move the answers from the Mac to the server once it runs there:
 
@@ -98,4 +98,4 @@ On the Mac, `pnpm portal:serve -- up --tunnel` runs the same compose file, with 
 ## Limitations
 
 - The program keeps its data on the tools server's volume, so it runs as one copy. That is deliberate for a portal a few people read; it is not a pattern for the shop's services. A release that changes the program closes the portal while it restarts; sessions survive that.
-- `pnpm portal:persistent` builds only when the portal's checker passes. Without that build, the page runs on the Docusaurus dev server: the launch entries `portal-answers` and `dev-portal-caq`.
+- `pnpm portal:persistent` builds only when the portal's checker passes. Without that build, the page runs on the Docusaurus dev server: the launch entries `portal-service` and `dev-portal-caq`.

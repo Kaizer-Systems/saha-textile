@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * The portal's Nginx (docker/developer-portal/nginx) and its question about every request: the settings that keep it
  * closed, and, when asked (PORTAL_NGINX_CHECK=1 on a machine with Docker), the pinned Nginx itself run with them in
- * front of a small program that answers as apps/portal-answers does.
+ * front of a small program that answers as apps/portal-service does.
  */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const NGINX = join(ROOT, 'docker/developer-portal/nginx');
@@ -98,7 +98,7 @@ test(
 		// The sandbox block 40-portal-sandbox.sh writes, sent to the same small program.
 		writeFileSync(
 			join(dir, 'sandbox.conf'),
-			'location /sandbox/api/ {\n\tset $sandbox http://portal-answers:8090;\n\tproxy_pass $sandbox;\n\tinclude /etc/nginx/portal/sandbox-proxy.conf;\n}\n',
+			'location /sandbox/api/ {\n\tset $sandbox http://portal-service:8090;\n\tproxy_pass $sandbox;\n\tinclude /etc/nginx/portal/sandbox-proxy.conf;\n}\n',
 		);
 		const sandboxed = readFileSync(join(NGINX, 'portal.conf'), 'utf8').replace(
 			'/tmp/portal-sandbox.conf',
@@ -115,7 +115,7 @@ test(
 			ran(
 				docker(
 					...program,
-					...['--network-alias', 'portal-answers', '-v', `${dir}/program.js:/program.js:ro`],
+					...['--network-alias', 'portal-service', '-v', `${dir}/program.js:/program.js:ro`],
 					...['node:24.22.3-alpine', 'node', '/program.js'],
 				),
 			);

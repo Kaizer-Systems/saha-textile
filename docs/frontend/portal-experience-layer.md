@@ -22,7 +22,7 @@ source_of_truth:
     - apps/developer-portal/src/components/PortalSession
     - apps/developer-portal/src/theme/Navbar
     - apps/developer-portal/sign-in
-    - apps/portal-answers/src/door.ts
+    - apps/portal-service/src/door.ts
     - scripts/portal/mac-door.mjs
     - scripts/portal/sign-in-files.mjs
     - docker/developer-portal/nginx/portal.conf
@@ -123,7 +123,7 @@ Instruments use a parallel path: manifest and data files, then the `portal-data`
 
 ## Sign-in
 
-The portal's sign-in cannot be a normal Docusaurus route, because serving Docusaurus JavaScript would expose page data before authentication. Its page and files are static, under `/__portal/login`, and are the only ones that answer without a session. The program in `apps/portal-answers` answers for every other request: Nginx asks it on a server (`auth_request`), and `pnpm portal:persistent` asks it on a Mac. A page without a session goes to the sign-in and comes back after it; any other file is refused. When the program does not answer, everything answers 503 with `closed.html`, which tries again every five seconds.
+The portal's sign-in cannot be a normal Docusaurus route, because serving Docusaurus JavaScript would expose page data before authentication. Its page and files are static, under `/__portal/login`, and are the only ones that answer without a session. The program in `apps/portal-service` answers for every other request: Nginx asks it on a server (`auth_request`), and `pnpm portal:persistent` asks it on a Mac. A page without a session goes to the sign-in and comes back after it; any other file is refused. When the program does not answer, everything answers 503 with `closed.html`, which tries again every five seconds.
 
 The sign-in has two steps in one card:
 

@@ -168,10 +168,10 @@
 			"port": 3211
 		},
 		{
-			"name": "portal-answers",
+			"name": "portal-service",
 			"runtimeExecutable": "node",
 			"runtimeArgs": [
-				"apps/portal-answers/mac.mjs"
+				"apps/portal-service/mac.mjs"
 			],
 			"port": 8090,
 			"env": {

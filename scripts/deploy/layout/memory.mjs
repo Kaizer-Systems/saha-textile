@@ -54,7 +54,7 @@ export const FIXED_MB = {
 	edge: 128,
 	link: 64,
 	portal: 64,
-	'portal-answers': 96,
+	'portal-service': 96,
 	'portal-tunnel': 80,
 	console: 512,
 	'console-tunnel': 80,

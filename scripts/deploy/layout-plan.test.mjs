@@ -369,7 +369,7 @@ test(
 				const folder = join(dir, name, server.name);
 				mkdirSync(join(folder, 'secrets'), { recursive: true });
 				mkdirSync(join(folder, 'public'));
-				for (const secret of ['api.env', 'backup.env', 'console.env', 'portal-answers.env'])
+				for (const secret of ['api.env', 'backup.env', 'console.env', 'portal-service.env'])
 					writeFileSync(join(folder, 'secrets', secret), '');
 				writeFileSync(join(folder, 'public', 'storefront.env'), '');
 				writeFileSync(

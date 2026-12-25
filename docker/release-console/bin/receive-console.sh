@@ -17,7 +17,7 @@
 #                       each pinned by digest), env/tunnel-token, env/answers.env (the portal's own program: its
 #                       Access team and audience tag, everyone who can sign in with their PINs as hashes, and the
 #                       release check's service token by its ID; scripts/portal/portal-release.mjs).
-#                       The portal, the answers program and the tunnel's connector start in
+#                       The portal, the portal service and the tunnel's connector start in
 #                       /opt/saha-textile-developer-portal; the guides stay on their own volume, and the answers on
 #                       the console's DigitalOcean volume (portal-answers/, owned by the program's user).
 #   portal stop         all stop (the portal moved to the Mac, or its release check failed); the guides and the
@@ -34,7 +34,7 @@ DATA="${CONSOLE_DATA_MOUNT:-/mnt/saha_textile_release_console_data}"
 TUNNEL_UID="${CONSOLE_TUNNEL_UID:-65532}"
 # The console runs as its image's `node` user, which must read its key file.
 CONSOLE_UID="${CONSOLE_APP_UID:-1000}"
-# The answers program runs as its image's `node` user too, which owns its data folder.
+# The portal service runs as its image's `node` user too, which owns its data folder.
 ANSWERS_UID="${PORTAL_ANSWERS_UID:-1000}"
 say() { printf '%s\n' "$*"; }
 die() {
@@ -72,15 +72,15 @@ portal() {
 	done
 	extra="$(cd "$incoming" && find . ! -type d ! -path ./compose.yaml ! -path ./compose.env ! -path ./env/tunnel-token ! -path ./env/answers.env | head -1)"
 	[[ -z "$extra" ]] || die 'The files hold something that is not the portal’s.'
-	if grep -Eqv '^(PORTAL_IMAGE=ghcr\.io/[a-z0-9-]+/saha-textile-developer-portal@sha256:[0-9a-f]{64}|PORTAL_ANSWERS_IMAGE=ghcr\.io/[a-z0-9-]+/saha-textile-portal-answers@sha256:[0-9a-f]{64})?$' "$incoming/compose.env"; then
+	if grep -Eqv '^(PORTAL_IMAGE=ghcr\.io/[a-z0-9-]+/saha-textile-developer-portal@sha256:[0-9a-f]{64}|PORTAL_ANSWERS_IMAGE=ghcr\.io/[a-z0-9-]+/saha-textile-portal-service@sha256:[0-9a-f]{64})?$' "$incoming/compose.env"; then
 		die 'compose.env holds a line that is not the portal image.'
 	fi
 	grep -q '^PORTAL_IMAGE=' "$incoming/compose.env" || die 'compose.env names no portal image.'
-	grep -q '^PORTAL_ANSWERS_IMAGE=' "$incoming/compose.env" || die 'compose.env names no answers program image.'
+	grep -q '^PORTAL_ANSWERS_IMAGE=' "$incoming/compose.env" || die 'compose.env names no portal service image.'
 	[[ "$(wc -l <"$incoming/env/tunnel-token" | tr -d ' ')" == 1 ]] || die 'The tunnel token must be one line.'
-	# The answers program's four names only, each one plain word: no quotes, spaces or shell characters.
+	# The portal service's four names only, each one plain word: no quotes, spaces or shell characters.
 	if grep -Eqv '^(PORTAL_ACCESS_TEAM=[a-z0-9-]+|PORTAL_ACCESS_AUD=[0-9a-f]{64}|PORTAL_LOGINS=[A-Za-z0-9_-]+|PORTAL_LINK_CHECK_CLIENT_ID=[a-z0-9]+\.access)$' "$incoming/env/answers.env"; then
-		die 'answers.env holds a line that is not the answers program’s.'
+		die 'answers.env holds a line that is not the portal service’s.'
 	fi
 	for name in PORTAL_ACCESS_TEAM PORTAL_ACCESS_AUD PORTAL_LOGINS PORTAL_LINK_CHECK_CLIENT_ID; do
 		grep -q "^$name=" "$incoming/env/answers.env" || die "answers.env names no $name."
@@ -104,10 +104,10 @@ portal() {
 	unset token
 	say 'Pulling the portal image'
 	portal_compose pull --quiet >/dev/null 2>&1 || die 'The portal image could not be pulled.'
-	say 'Starting the portal, the answers program and the tunnel connector'
+	say 'Starting the portal, the portal service and the tunnel connector'
 	portal_compose up --detach --wait --remove-orphans >/dev/null 2>&1 ||
 		die 'The portal did not start healthy (on the server: docker compose ps, then its logs).'
-	say 'The portal runs on its server, with its answers program; its tunnel connector is connected.'
+	say 'The portal runs on its server, with the portal service; its tunnel connector is connected.'
 }
 
 # ---- The tools server's own agent (owner, 7 Dec 2026, msg 53 decision 8) ------------------------------------------

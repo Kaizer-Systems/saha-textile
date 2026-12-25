@@ -84,7 +84,7 @@ test('what each command runs', () => {
 	};
 	assert.match(ANSWERS_DATA, /Library\/Application Support\/Portal Answers$/);
 	assert.deepEqual(planOf({ command: 'up', tunnel: false }), [
-		[[...local, 'up', '--detach', '--wait', 'portal', 'portal-answers'], env],
+		[[...local, 'up', '--detach', '--wait', 'portal', 'portal-service'], env],
 	]);
 	assert.deepEqual(planOf({ command: 'up', tunnel: true, image: 'img', answersImage: 'ans' }), [
 		[[...compose, 'up', '--detach', '--wait'], { ...env, PORTAL_IMAGE: 'img', PORTAL_ANSWERS_IMAGE: 'ans' }],
@@ -95,9 +95,9 @@ test('what each command runs', () => {
 	assert.deepEqual(answersBuild, [
 		'build',
 		'-f',
-		join(PART, 'answers.Dockerfile'),
+		join(PART, 'service.Dockerfile'),
 		'--target',
-		'portal-answers',
+		'portal-service',
 		'-t',
 		LOCAL_ANSWERS_IMAGE,
 		join(PART, '..', '..'),
@@ -190,7 +190,7 @@ test('up --tunnel: only with a token; an image given is used as it is', () => {
 		serve(['up', '--tunnel', '--image', 'img'], { ...there, run: noAnswers.run, tokenCheck: () => null }),
 		1,
 	);
-	assert.match(printed.at(-1), /No saha-textile-portal-answers:local on this Mac yet/);
+	assert.match(printed.at(-1), /No saha-textile-portal-service:local on this Mac yet/);
 });
 
 test("the token comes from the local project's folder that access.json names, written 0400", () => {

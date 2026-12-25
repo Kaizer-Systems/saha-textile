@@ -70,7 +70,7 @@ pnpm coverage                      # every workspace
 pnpm coverage -- api contracts     # only those
 ```
 
-The names are the keys of `WORKSPACES` in the script: `storefront`, `admin`, `api`, `release-console`, `release-console-api`, `release-console-agent`, `server-scaler`, `portal-answers`, `core-domain`, `contracts`, `http-transport`, `email-templates`, `gateway-simulator`, `release-console-contracts` and every `adapters-*` package. An unknown name stops the run.
+The names are the keys of `WORKSPACES` in the script: `storefront`, `admin`, `api`, `release-console`, `release-console-api`, `release-console-agent`, `server-scaler`, `portal-service`, `core-domain`, `contracts`, `http-transport`, `email-templates`, `gateway-simulator`, `release-console-contracts` and every `adapters-*` package. An unknown name stops the run.
 
 ### What a run does
 

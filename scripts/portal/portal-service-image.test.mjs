@@ -7,14 +7,14 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The answers program's image (docker/developer-portal/answers.Dockerfile): its key lines, and, when asked
+ * The portal service's image (docker/developer-portal/service.Dockerfile): its key lines, and, when asked
  * (PORTAL_ANSWERS_IMAGE_CHECK=1 on a machine with Docker), one real build and run with a temporary volume and a
  * read-only root file system. The build reads the npm registry and takes a minute, so it is not part of every run.
  */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
-const DOCKERFILE = read('docker/developer-portal/answers.Dockerfile');
-const IGNORE = read('docker/developer-portal/answers.Dockerfile.dockerignore');
+const DOCKERFILE = read('docker/developer-portal/service.Dockerfile');
+const IGNORE = read('docker/developer-portal/service.Dockerfile.dockerignore');
 /** The Dockerfile's instructions, comments left out and continued lines joined. */
 const INSTRUCTIONS = DOCKERFILE.split('\n')
 	.filter((line) => !line.startsWith('#'))
@@ -22,17 +22,17 @@ const INSTRUCTIONS = DOCKERFILE.split('\n')
 	.replace(/\\\n\s*/g, ' ')
 	.split('\n')
 	.filter((line) => line.trim() !== '');
-/** The instructions of the run stage (after `FROM … AS portal-answers`). */
-const RUN_STAGE = INSTRUCTIONS.slice(INSTRUCTIONS.findIndex((line) => /^FROM \S+ AS portal-answers$/.test(line)));
+/** The instructions of the run stage (after `FROM … AS portal-service`). */
+const RUN_STAGE = INSTRUCTIONS.slice(INSTRUCTIONS.findIndex((line) => /^FROM \S+ AS portal-service$/.test(line)));
 
-test('the image is target portal-answers, on the Node image the portal pins, with pnpm 12.15.0', () => {
-	assert.ok(RUN_STAGE.length > 1, 'no portal-answers stage');
+test('the image is target portal-service, on the Node image the portal pins, with pnpm 12.15.0', () => {
+	assert.ok(RUN_STAGE.length > 1, 'no portal-service stage');
 	const pin = /^ARG NODE_IMAGE=(\S+)$/m;
 	assert.equal(DOCKERFILE.match(pin)?.[1], 'node:24.22.3-alpine');
 	assert.equal(DOCKERFILE.match(pin)?.[1], read('docker/developer-portal/Dockerfile').match(pin)?.[1]);
 	assert.ok(INSTRUCTIONS.includes('RUN corepack enable && corepack prepare pnpm@12.15.0 --activate'));
-	assert.ok(INSTRUCTIONS.some((line) => line.includes('--filter "@saha-textile/portal-answers..."')));
-	assert.ok(INSTRUCTIONS.some((line) => line.includes('deploy --legacy --prod /out/portal-answers')));
+	assert.ok(INSTRUCTIONS.some((line) => line.includes('--filter "@saha-textile/portal-service..."')));
+	assert.ok(INSTRUCTIONS.some((line) => line.includes('deploy --legacy --prod /out/portal-service')));
 });
 
 test('it writes the questions file at build time from this commit’s round pages', () => {
@@ -47,11 +47,11 @@ test('it writes the questions file at build time from this commit’s round page
 });
 
 test('it keeps word.mjs where dist’s relative import finds it', () => {
-	assert.ok(RUN_STAGE.includes('COPY --from=build /out/portal-answers /app/apps/portal-answers'));
+	assert.ok(RUN_STAGE.includes('COPY --from=build /out/portal-service /app/apps/portal-service'));
 	assert.ok(RUN_STAGE.includes('COPY --from=build /out/ca-questionnaire /app/scripts/ca-questionnaire'));
-	assert.ok(RUN_STAGE.includes('WORKDIR /app/apps/portal-answers'));
+	assert.ok(RUN_STAGE.includes('WORKDIR /app/apps/portal-service'));
 	assert.match(
-		read('apps/portal-answers/src/word-export.ts'),
+		read('apps/portal-service/src/word-export.ts'),
 		/'\.\.\/\.\.\/\.\.\/scripts\/ca-questionnaire\/word\.mjs'/,
 	);
 });
@@ -98,14 +98,14 @@ test(
 	'it builds, and answers its health check read-only with a temporary volume',
 	{ skip: imageCheck ? false : 'set PORTAL_ANSWERS_IMAGE_CHECK=1 on a machine with Docker' },
 	async () => {
-		const name = `portal-answers-image-check-${randomBytes(4).toString('hex')}`;
-		const tag = `saha-textile-portal-answers:${name}`;
+		const name = `portal-service-image-check-${randomBytes(4).toString('hex')}`;
+		const tag = `saha-textile-portal-service:${name}`;
 		const built = docker([
 			'build',
 			'-f',
-			'docker/developer-portal/answers.Dockerfile',
+			'docker/developer-portal/service.Dockerfile',
 			'--target',
-			'portal-answers',
+			'portal-service',
 			'-t',
 			tag,
 			'.',

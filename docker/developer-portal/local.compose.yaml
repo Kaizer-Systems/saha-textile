@@ -6,7 +6,7 @@ services:
   portal:
     ports:
       - '127.0.0.1:${PORTAL_LOCAL_PORT:-8081}:8081'
-  portal-answers:
+  portal-service:
     environment:
       PORTAL_ANSWERS_ALLOW_LOCAL: '1'
       # Blank over env/answers.env, which a look through the tunnel may have left here.

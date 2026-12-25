@@ -1,5 +1,5 @@
 {
-  "name": "@saha-textile/portal-answers",
+  "name": "@saha-textile/portal-service",
   "version": "0.0.0",
   "private": true,
   "description": "The developer portal's own program: its sign-in (logins, PINs and sessions in logins.db, served under /__portal/ and asked by Nginx about every request) and the live CA questionnaire (answers, history and comments in answers.db, served under /live/). Deliberately one copy.",

@@ -61,7 +61,7 @@ const config: Config = {
 		},
 	],
 	plugins: ['./plugins/portal-data', './plugins/portal-search', './plugins/ca-questionnaire'],
-	// Where the live CA questionnaire reaches its answers program: /live/ on the portal's own host. A dev server on
+	// Where the live CA questionnaire reaches the portal service: /live/ on the portal's own host. A dev server on
 	// another port sets PORTAL_ANSWERS_BASE to the program's own address (it allows that one origin).
 	customFields: { caAnswersBase: process.env.PORTAL_ANSWERS_BASE ?? '/live' },
 	themes: ['@docusaurus/theme-mermaid'],

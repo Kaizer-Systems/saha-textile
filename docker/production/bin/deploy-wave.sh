@@ -182,7 +182,7 @@ wave_data() {
 			install -d -m 0700 "$path/$name"
 		done
 		# The portal's program runs as its image's `node` user, which must own its folder.
-		if runs portal-answers; then chown 1000:1000 "$path/portal_answers"; fi
+		if runs portal-service; then chown 1000:1000 "$path/portal_answers"; fi
 	fi
 	touch "$SWITCHED"
 	sync_link "$RELEASE"

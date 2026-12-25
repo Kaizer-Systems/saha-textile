@@ -9,7 +9,7 @@ import { runSeed } from './seed.js';
 import { runCommand, sendCommand } from './send.js';
 
 /**
- * The answers program on the Mac (`pnpm portal:answers`, through apps/portal-answers/mac.mjs, which builds it first
+ * The portal service on the Mac (`pnpm portal:answers`, through apps/portal-service/mac.mjs, which builds it first
  * when its sources changed):
  *
  *   pnpm portal:answers                      writes the questions file into the data folder and starts the program

@@ -25,7 +25,7 @@ const RECEIVE = join(ROOT, 'docker/release-console/bin/receive-console.sh');
 const IMAGE = `ghcr.io/kaizer-systems/saha-textile-developer-portal@sha256:${'b'.repeat(64)}`;
 const TOKEN = 'eyJh'.padEnd(80, 'P');
 const WHERE = { folder: '/tools', name: 'PORTAL_TUNNEL_TOKEN' };
-const ANSWERS = `ghcr.io/kaizer-systems/saha-textile-portal-answers@sha256:${'d'.repeat(64)}`;
+const ANSWERS = `ghcr.io/kaizer-systems/saha-textile-portal-service@sha256:${'d'.repeat(64)}`;
 const AUD = 'a1'.repeat(32);
 const packed = (...roles) =>
 	Buffer.from(JSON.stringify(roles.map((role) => ({ id: role, role })))).toString('base64url');
@@ -54,9 +54,9 @@ test('the portal folder: both images pinned by digest, the tunnel token and the 
 	);
 	assert.throws(
 		() => portalFiles(new Map(), IMAGE, WHERE, `${ANSWERS.split('@')[0]}:latest`),
-		/answers program image/,
+		/portal service image/,
 	);
-	assert.throws(() => portalFiles(new Map(), IMAGE, WHERE, IMAGE), /answers program image/);
+	assert.throws(() => portalFiles(new Map(), IMAGE, WHERE, IMAGE), /portal service image/);
 	assert.throws(
 		() => portalFiles(new Map(), IMAGE, WHERE, ANSWERS),
 		/Infisical \/tools is missing PORTAL_TUNNEL_TOKEN/,
@@ -344,7 +344,7 @@ test('the tools server starts and stops the portal from its own folder, root-onl
 		assert.equal(r.mode('env/tunnel-token'), 0o400);
 		assert.equal(r.mode('env/answers.env'), 0o400);
 		assert.equal(statSync(join(dir, 'data', 'portal-answers')).mode & 0o777, 0o700, 'the answers folder, private');
-		assert.match(r.stdout, /with its answers program/);
+		assert.match(r.stdout, /with the portal service/);
 		assert.equal(r.mode('compose.yaml'), 0o644);
 		assert.ok(statSync(join(dir, 'portal', 'tls')).isDirectory(), 'tls/ is there for the sandbox certificate');
 		assert.ok(r.calls[0]?.startsWith('login ghcr.io --username kaizer-bot --password-stdin'));
@@ -385,10 +385,10 @@ test('the tools server refuses anything that is not the portal’s files, and sa
 			/not the portal image/,
 		);
 		refused(start, { files: { 'compose.env': '\n' } }, /names no portal image/);
-		refused(start, { files: { 'compose.env': `PORTAL_IMAGE=${IMAGE}\n` } }, /names no answers program image/);
+		refused(start, { files: { 'compose.env': `PORTAL_IMAGE=${IMAGE}\n` } }, /names no portal service image/);
 		refused(start, { files: { 'env/answers.env': null } }, /have no env\/answers\.env/);
-		refused(start, { files: { 'env/answers.env': `${ANSWERS_ENV}DOCKER_HOST=x\n` } }, /not the answers program’s/);
-		refused(start, { files: { 'env/answers.env': 'PORTAL_LOGINS=abc$(id)\n' } }, /not the answers program’s/);
+		refused(start, { files: { 'env/answers.env': `${ANSWERS_ENV}DOCKER_HOST=x\n` } }, /not the portal service’s/);
+		refused(start, { files: { 'env/answers.env': 'PORTAL_LOGINS=abc$(id)\n' } }, /not the portal service’s/);
 		refused(
 			start,
 			{ files: { 'env/answers.env': `PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${AUD}\n` } },

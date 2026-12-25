@@ -1,5 +1,5 @@
 /**
- * Talks to the portal's own program (apps/portal-answers) under /live/: same origin, so the portal's session goes with
+ * Talks to the portal's own program (apps/portal-service) under /live/: same origin, so the portal's session goes with
  * every request and no token is handled here. When that session has ended, the page turns to the sign-in. Every write carries `x-portal-answers: 1`, which a page
  * on another site cannot send without the program's own permission.
  */
@@ -71,7 +71,7 @@ export function client(base: string) {
 			throw new Refused(refused.error === 'reworded' ? 'reworded' : 'conflict', refused.current ?? null);
 		}
 		if (response.status === 401 && base.startsWith('/')) openSignIn();
-		if (!response.ok) throw new Error(`answers program: ${response.status}`);
+		if (!response.ok) throw new Error(`portal service: ${response.status}`);
 		return body as T;
 	};
 	const post = <T>(path: string, payload: unknown) =>

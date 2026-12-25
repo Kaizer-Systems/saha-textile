@@ -3858,9 +3858,10 @@ the history with usernames and timestamps".
 - **Seeded logins, no profile:** "there's no profile section. authenticated users and their login info would be seeded in its
   db". `pnpm portal:logins` makes them on the Mac; the list reaches the server through Infisical (`PORTAL_LOGINS`) when the
   portal is started. No web address can change a login.
-- **Where they live:** the answers program (`apps/portal-answers`), in a SQLite file of their own beside the answers. That
-  program is now a permanent part of the portal: when it is down, the portal is closed. It runs as one copy on purpose (one
-  writer to a file), as recorded for the questionnaire on 2026-12-23.
+- **Where they live:** the program that kept the questionnaire's answers, in a SQLite file of their own beside the answers. That
+  program is now a permanent part of the portal and is named for it: `apps/portal-service` (it was `apps/portal-answers`). When
+  it is down, the portal is closed. It runs as one copy on purpose (one writer to a file), as recorded for the questionnaire on
+  2026-12-23. Its settings (`PORTAL_ANSWERS_…`), its data folder and `pnpm portal:answers` keep their names.
 - **The owner and the CA** open the questionnaire only (until now they could read the whole portal), and only with the login of
   the email Cloudflare let in.
 - **The Mac** uses the same sign-in. The pair in `apps/developer-portal/.env.local` is no longer read.

@@ -6,7 +6,7 @@
  * saha-textile-tools · prod · /tools (serve.mjs readFromInfisical):
  *
  *   node scripts/portal/portal-release.mjs files --image ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
- *       --answers-image ghcr.io/<owner>/saha-textile-portal-answers@sha256:… --out <dir>
+ *       --answers-image ghcr.io/<owner>/saha-textile-portal-service@sha256:… --out <dir>
  *       The folder the job ships over SSH to the tools server's receive-console.sh (`portal start`):
  *         compose.yaml       docker/developer-portal/compose.yaml, as it is
  *         compose.env        PORTAL_IMAGE and PORTAL_ANSWERS_IMAGE, each pinned by digest
@@ -39,8 +39,8 @@ export const GATE_NAMES = [
 	'PORTAL_ACCESS_TEAM',
 ];
 const IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-developer-portal@sha256:[0-9a-f]{64}$/;
-const ANSWERS_IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-portal-answers@sha256:[0-9a-f]{64}$/;
-/** The portal's own program's names from /tools (apps/portal-answers settings), and no other. */
+const ANSWERS_IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-portal-service@sha256:[0-9a-f]{64}$/;
+/** The portal's own program's names from /tools (apps/portal-service settings), and no other. */
 export const ANSWERS_NAMES = [
 	'PORTAL_ACCESS_TEAM',
 	'PORTAL_ACCESS_AUD',
@@ -49,13 +49,13 @@ export const ANSWERS_NAMES = [
 ];
 const TEAM = /^[a-z0-9-]+$/;
 const AUD = /^[0-9a-f]{64}$/;
-/** The list `pnpm portal:logins` saves: base64url, on one line (apps/portal-answers/src/logins.ts packLogins). */
+/** The list `pnpm portal:logins` saves: base64url, on one line (apps/portal-service/src/logins.ts packLogins). */
 const LOGINS = /^[A-Za-z0-9_-]{16,}$/;
 /** A Cloudflare Access service token's client ID. */
 const CLIENT_ID = /^[a-z0-9]+\.access$/;
 const TOKEN = /^[A-Za-z0-9+/=_-]{40,}$/;
 const USAGE =
-	'Use: portal-release.mjs files --image <ghcr.io/…/saha-textile-developer-portal@sha256:…> --answers-image <ghcr.io/…/saha-textile-portal-answers@sha256:…> --out <dir> | gate';
+	'Use: portal-release.mjs files --image <ghcr.io/…/saha-textile-developer-portal@sha256:…> --answers-image <ghcr.io/…/saha-textile-portal-service@sha256:…> --out <dir> | gate';
 
 export class PortalReleaseError extends Error {}
 
@@ -68,7 +68,7 @@ export class PortalReleaseError extends Error {}
 export function portalFiles(values, image, token, answersImage) {
 	if (!IMAGE.test(image)) throw new PortalReleaseError('The image must be the portal image pinned by digest.');
 	if (!ANSWERS_IMAGE.test(answersImage))
-		throw new PortalReleaseError('The answers image must be the answers program image pinned by digest.');
+		throw new PortalReleaseError('The answers image must be the portal service image pinned by digest.');
 	const value = values.get(token.name)?.trim() ?? '';
 	if (!value) throw new PortalReleaseError(`Infisical ${token.folder} is missing ${token.name}.`);
 	if (!TOKEN.test(value)) throw new PortalReleaseError(`${token.name} is not a tunnel token.`);

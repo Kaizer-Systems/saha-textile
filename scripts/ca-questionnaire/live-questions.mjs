@@ -2,7 +2,7 @@
 /**
  * The questions for the live questionnaire page in the developer portal (developer, 23 Dec 2026): rounds 2 and 3 (one
  * page; round 3 is its section T) and round 4, read from their pages in docs/engineering-live-context by the same
- * reader as the Word form. The portal page and the answers program both read this, so a question's key, its options,
+ * reader as the Word form. The portal page and the portal service both read this, so a question's key, its options,
  * its fill-in cells and its text hash always agree.
  *
  *   node scripts/ca-questionnaire/live-questions.mjs <out.json>
@@ -115,7 +115,7 @@ export function readLinks(raw, questions) {
 	return { ...links, replaces };
 }
 
-/** Everything the page and the answers program need, from the repo's files. */
+/** Everything the page and the portal service need, from the repo's files. */
 export function liveQuestions(read = (file) => readFileSync(join(ROOT, file), 'utf8')) {
 	const rounds = [];
 	const questions = {};

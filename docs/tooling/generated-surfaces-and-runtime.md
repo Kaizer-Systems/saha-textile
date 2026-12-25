@@ -167,7 +167,7 @@ Test Request needs the API running at the server named in the document, and it f
 `portal:persistent`, the portal image (`docker/developer-portal/Dockerfile`) and the pull request job **Developer portal** (`.github/workflows/ci.yml`) run the same composite build, `scripts/portal/build-site.mjs`, so the hosted portal is what this server shows. `portal:persistent`:
 
 1. Refuses non-loopback addresses.
-2. Starts the program that checks sign-ins (`apps/portal-answers`), unless it already runs.
+2. Starts the program that checks sign-ins (`apps/portal-service`), unless it already runs.
 3. Validates portal sources.
 4. Prepares the shared TypeDoc theme, runs the Storybook coverage gate and prepares the Storybook styles.
 5. Builds Storybook and TypeDoc.

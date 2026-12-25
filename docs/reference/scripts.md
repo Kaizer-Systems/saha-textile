@@ -185,7 +185,7 @@ The Release Console's commands and the code its Mac helper runs. [Release Consol
 | `portal/route-inventory.mjs`, `route-inventory-text.md` | Writes the API route inventory page from the controllers and its hand-written text                                 | `pnpm docs:routes`                             |
 | `ca-questionnaire/build-word.mjs`                       | Writes a questionnaire page as a Word form                                                                         | Directly with Node                             |
 | `ca-questionnaire/read-answers.mjs`                     | Reads the answers from a returned Word file                                                                        | Directly with Node                             |
-| `ca-questionnaire/live-questions.mjs`                   | Writes the questions file the live questionnaire page and its answers program read                                 | The portal build and the answers program       |
+| `ca-questionnaire/live-questions.mjs`                   | Writes the questions file the live questionnaire page and the portal service read                                  | The portal build and the portal service        |
 
 ## Fonts and fallback pages
 

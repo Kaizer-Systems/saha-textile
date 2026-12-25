@@ -24,7 +24,7 @@ const defaultPort = 3457;
 const host = readArgument('--host') ?? '127.0.0.1';
 const port = parsePort(readArgument('--port') ?? process.env.PORTAL_PORT ?? String(defaultPort));
 const debounceMilliseconds = 450;
-// The portal's own program (apps/portal-answers): its sign-in, asked about every request here as the tools server's
+// The portal's own program (apps/portal-service): its sign-in, asked about every request here as the tools server's
 // Nginx asks it, and the live CA questionnaire under /live/. Only a loopback address is taken: this server never
 // forwards anywhere else. It is started here unless PORTAL_ANSWERS_URL names one that runs elsewhere on this Mac.
 const program = new URL(process.env.PORTAL_ANSWERS_URL ?? 'http://127.0.0.1:8090');

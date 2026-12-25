@@ -18,7 +18,7 @@ connectors would share the address between them.
 The Identity Loom: an email or login ID, then a 6-digit PIN. It is the same sign-in everywhere, and on the public
 address it stands behind Cloudflare Access.
 
-- `portal-answers` (apps/portal-answers) keeps the logins, the wrong tries and the sessions in `logins.db` and answers
+- `portal-service` (apps/portal-service) keeps the logins, the wrong tries and the sessions in `logins.db` and answers
   under `/__portal/`. Nginx asks it about every request (`auth_request`, `nginx/portal.conf`). Only the health address,
   the sign-in page with its files, and `/live/`, which the program checks itself, are not asked about.
 - Without a session a page goes to `/__portal/login?next=` and any other file answers 401. While the program does not
@@ -74,8 +74,8 @@ docker build -f docker/developer-portal/Dockerfile --target portal \
 
 ## The Compose part
 
-`compose.yaml` is the layout part named `portal`: the `portal` service, its own program `portal-answers`
-(apps/portal-answers, `answers.Dockerfile`: the sign-in and the live CA questionnaire), and the tunnel's connector,
+`compose.yaml` is the layout part named `portal`: the `portal` service, its own program `portal-service`
+(apps/portal-service, `service.Dockerfile`: the sign-in and the live CA questionnaire), and the tunnel's connector,
 `portal-tunnel` (`cloudflare/cloudflared:2026.11.1`, pinned). None publishes a port. `local.compose.yaml` adds
 `127.0.0.1:8081` on this Mac only, for `pnpm portal:serve`, with the logins this Mac holds. The program is reached only
 through the portal's Nginx, at `/__portal/` and `/live/`; its SQLite files sit on the volume `portal_answers`, which on

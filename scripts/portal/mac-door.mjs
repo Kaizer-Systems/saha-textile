@@ -1,5 +1,5 @@
 /**
- * The portal's own sign-in on the Mac: the same program that guards the server's portal (apps/portal-answers), asked
+ * The portal's own sign-in on the Mac: the same program that guards the server's portal (apps/portal-service), asked
  * by `pnpm portal:persistent` as Nginx asks it there (docker/developer-portal/nginx/portal.conf). Loopback only.
  */
 import { spawn } from 'node:child_process';
@@ -97,8 +97,8 @@ export function programKeeper({ root, program, log, start = spawn, now = Date.no
 			if (child !== null || now() - triedAt < 10_000) return;
 			triedAt = now();
 			if ((await askDoor(program, { headers: {}, url: '/' })) !== 0) return;
-			log("starting the portal's own program (apps/portal-answers)");
-			const started = start(process.execPath, [join(root, 'apps/portal-answers/mac.mjs')], {
+			log("starting the portal's own program (apps/portal-service)");
+			const started = start(process.execPath, [join(root, 'apps/portal-service/mac.mjs')], {
 				cwd: root,
 				env: { ...process.env, PORTAL_ANSWERS_PORT: program.port },
 				stdio: 'inherit',

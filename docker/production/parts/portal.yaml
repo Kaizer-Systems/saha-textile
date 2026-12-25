@@ -6,7 +6,7 @@
 services:
   # The developer portal: static files from unprivileged Nginx, no secrets. No open port: its own Cloudflare tunnel
   # sends docs.<domain> to portal:8081, and Cloudflare Access covers the whole host. Behind Access it has a sign-in of
-  # its own: it asks portal-answers about every request, and stays closed while that doesn't answer. Guides for admin
+  # its own: it asks portal-service about every request, and stays closed while that doesn't answer. Guides for admin
   # staff (brief part E) are written by their own job and read here from their own volume.
   portal:
     <<: *hardened
@@ -23,12 +23,12 @@ services:
     cpus: 0.5
     networks: [private]
 
-  # The portal's own program (apps/portal-answers): its sign-in (logins.db, made to match PORTAL_LOGINS at every
+  # The portal's own program (apps/portal-service): its sign-in (logins.db, made to match PORTAL_LOGINS at every
   # start) and the live CA questionnaire (answers.db). SQLite files, so one copy on purpose.
-  portal-answers:
+  portal-service:
     <<: *hardened
     image: ${PORTAL_ANSWERS_IMAGE}
-    env_file: ./secrets/portal-answers.env
+    env_file: ./secrets/portal-service.env
     volumes:
       - portal_answers:/data
     read_only: true

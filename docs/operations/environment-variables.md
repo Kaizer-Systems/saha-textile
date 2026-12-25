@@ -20,7 +20,7 @@ source_of_truth:
     - apps/admin/src/app/core/config/runtime-config.ts
     - apps/release-console-api/src/server-mode/server-env.ts
     - apps/release-console-agent/src/main.ts
-    - apps/portal-answers/src/settings.ts
+    - apps/portal-service/src/settings.ts
     - e2e/support.ts
     - scripts/server/servers.mjs
 ---
@@ -521,10 +521,10 @@ The console's keys live in the `tools` project. On a Mac `pnpm console:env` writ
 | ----------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
 | `PORTAL_PORT`                                         | `pnpm portal:persistent` | The port the persistent portal serves on                                                                 |
 | `PORTAL_ANSWERS_URL`                                  | `pnpm portal:persistent` | Where the portal's own program runs. Default `http://127.0.0.1:8090`, started when nothing answers there |
-| `PORTAL_ANSWERS_DATA_DIR`, `PORTAL_ANSWERS_QUESTIONS` | The answers program      | Its data folder and its questions file                                                                   |
-| `PORTAL_ANSWERS_HOST`, `PORTAL_ANSWERS_PORT`          | The answers program      | Where it listens. Default `127.0.0.1`, `8090`                                                            |
-| `PORTAL_LOGINS`, `PORTAL_LINK_CHECK_CLIENT_ID`        | The answers program      | On a server: the logins, and the service token the release gate signs in with                            |
-| `PORTAL_ANSWERS_ALLOW_LOCAL`                          | The answers program      | `1` treats a request from the same machine as the developer                                              |
+| `PORTAL_ANSWERS_DATA_DIR`, `PORTAL_ANSWERS_QUESTIONS` | The portal service       | Its data folder and its questions file                                                                   |
+| `PORTAL_ANSWERS_HOST`, `PORTAL_ANSWERS_PORT`          | The portal service       | Where it listens. Default `127.0.0.1`, `8090`                                                            |
+| `PORTAL_LOGINS`, `PORTAL_LINK_CHECK_CLIENT_ID`        | The portal service       | On a server: the logins, and the service token the release gate signs in with                            |
+| `PORTAL_ANSWERS_ALLOW_LOCAL`                          | The portal service       | `1` treats a request from the same machine as the developer                                              |
 
 ## Developer tools and test runs
 

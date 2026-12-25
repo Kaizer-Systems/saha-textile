@@ -39,7 +39,7 @@ test('one portal part: the layout part and the portal’s own compose file give 
 	// What depends on where it runs is left out: the network, Compose's names, and the token file's place.
 	const shared = {
 		portal: ['volumes', 'read_only', 'tmpfs', 'cap_drop', 'mem_limit', 'cpus'],
-		'portal-answers': ['volumes', 'read_only', 'cap_drop', 'mem_limit', 'cpus'],
+		'portal-service': ['volumes', 'read_only', 'cap_drop', 'mem_limit', 'cpus'],
 		'portal-tunnel': ['image', 'command', 'depends_on', 'secrets', 'read_only', 'cap_drop', 'mem_limit', 'cpus'],
 	};
 	for (const [service, keys] of Object.entries(shared)) {
@@ -56,7 +56,7 @@ test('one portal part: the layout part and the portal’s own compose file give 
 	}
 	assert.equal(settingsOf(PART, 'portal').image, '${PORTAL_IMAGE}');
 	assert.match(settingsOf(COMPOSE, 'portal').image, /^\$\{PORTAL_IMAGE:\?/);
-	assert.equal(settingsOf(PART, 'portal-answers').image, '${PORTAL_ANSWERS_IMAGE}');
+	assert.equal(settingsOf(PART, 'portal-service').image, '${PORTAL_ANSWERS_IMAGE}');
 	assert.match(
 		read('docker/production/parts/base.yaml'),
 		/x-hardened: &hardened\n {2}restart: unless-stopped\n {2}security_opt:\n {4}- no-new-privileges:true\n {2}logging:\n {4}driver: local\n/,
@@ -74,7 +74,7 @@ test('both keep the guides for admin staff on their own volume, read-only (brief
 });
 
 test('the portal’s own program runs in both: one copy on purpose, its data on its volume, its settings in one file', () => {
-	const own = settingsOf(COMPOSE, 'portal-answers');
+	const own = settingsOf(COMPOSE, 'portal-service');
 	assert.match(own.image, /^\$\{PORTAL_ANSWERS_IMAGE:\?/);
 	assert.equal(own.env_file, '\n- path: ./env/answers.env\nrequired: false');
 	assert.equal(own.volumes, '\n- portal_answers:/data');
@@ -87,10 +87,10 @@ test('the portal’s own program runs in both: one copy on purpose, its data on 
 		COMPOSE,
 		/ {2}portal_answers:\n {4}name: saha_textile_developer_portal_answers\n {4}driver: local\n {4}driver_opts:\n {6}type: none\n {6}o: bind\n {6}device: \$\{PORTAL_ANSWERS_DATA_PATH:-\/mnt\/saha_textile_release_console_data\/portal-answers\}\n/,
 	);
-	assert.equal(settingsOf(PART, 'portal-answers').env_file, './secrets/portal-answers.env');
+	assert.equal(settingsOf(PART, 'portal-service').env_file, './secrets/portal-service.env');
 	assert.equal(PARTS.portal.copies.default, 1);
 	// Without the tunnel on this Mac: no Cloudflare in front, so the program is told it is on this computer.
-	const local = settingsOf(read('docker/developer-portal/local.compose.yaml'), 'portal-answers');
+	const local = settingsOf(read('docker/developer-portal/local.compose.yaml'), 'portal-service');
 	assert.equal(
 		local.environment,
 		"\nPORTAL_ANSWERS_ALLOW_LOCAL: '1'\nPORTAL_ACCESS_TEAM: ''\nPORTAL_ACCESS_AUD: ''\nPORTAL_LOGINS: ''",

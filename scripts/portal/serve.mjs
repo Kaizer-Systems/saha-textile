@@ -8,7 +8,7 @@
  *   pnpm portal:serve                       the image at http://127.0.0.1:8081, this Mac only (same as `up`), with
  *                                           this Mac's own logins (`pnpm portal:logins`)
  *   pnpm portal:serve -- build              build both images here: saha-textile-developer-portal:local and
- *                                           saha-textile-portal-answers:local
+ *                                           saha-textile-portal-service:local
  *   pnpm portal:serve -- up [--tunnel] [--image <ref>] [--answers-image <ref>]
  *                                           --tunnel: docs.sahatextile.com answers from this Mac through the
  *                                           portal's tunnel and Access; no port is published then. The token is
@@ -37,7 +37,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PART = join(ROOT, 'docker', 'developer-portal');
 export const LOCAL_IMAGE = 'saha-textile-developer-portal:local';
 export const TOKEN_FILE = join(PART, 'env', 'tunnel-token');
-export const LOCAL_ANSWERS_IMAGE = 'saha-textile-portal-answers:local';
+export const LOCAL_ANSWERS_IMAGE = 'saha-textile-portal-service:local';
 export const ANSWERS_ENV_FILE = join(PART, 'env', 'answers.env');
 /** The program's address when the Mac runs it itself (`pnpm portal:persistent`, `pnpm portal:answers`). */
 const ANSWERS_PORT = 8090;
@@ -95,7 +95,7 @@ export function fetchToken(file, { config = loadAccessConfig(), read = readFromI
 }
 
 /**
- * Writes the answers program's settings from Infisical /tools into `file` (`0400`), with the owner's own CLI login,
+ * Writes the portal service's settings from Infisical /tools into `file` (`0400`), with the owner's own CLI login,
  * checked as a release checks them (portal-release.mjs answersSettings). No value is printed.
  */
 export function fetchAnswersEnv(file, { read = readFromInfisical, write = replaceFile } = {}) {
@@ -138,9 +138,9 @@ export function planOf({ command, tunnel, image, answersImage }, { buildId = 'lo
 				[
 					'build',
 					'-f',
-					join(PART, 'answers.Dockerfile'),
+					join(PART, 'service.Dockerfile'),
 					'--target',
-					'portal-answers',
+					'portal-service',
 					'-t',
 					LOCAL_ANSWERS_IMAGE,
 					ROOT,
@@ -153,7 +153,7 @@ export function planOf({ command, tunnel, image, answersImage }, { buildId = 'lo
 	if (command === 'status') return [[[...compose, 'ps'], env]];
 	return tunnel
 		? [[[...compose, 'up', '--detach', '--wait'], env]]
-		: [[[...local, 'up', '--detach', '--wait', 'portal', 'portal-answers'], env]];
+		: [[[...local, 'up', '--detach', '--wait', 'portal', 'portal-service'], env]];
 }
 
 /** Runs one request; returns the exit code. `run` is spawnSync (inherited terminal). */

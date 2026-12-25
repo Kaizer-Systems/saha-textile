@@ -49,7 +49,7 @@ const WORKSPACES = {
 	'release-console-api': { dir: 'apps/release-console-api' },
 	'release-console-agent': { dir: 'apps/release-console-agent' },
 	'server-scaler': { dir: 'apps/server-scaler' },
-	'portal-answers': { dir: 'apps/portal-answers' },
+	'portal-service': { dir: 'apps/portal-service' },
 	'adapters-db-mongo': { dir: 'packages/adapters-db-mongo', mongo: true },
 	'core-domain': { dir: 'packages/core-domain' },
 	contracts: { dir: 'packages/contracts' },

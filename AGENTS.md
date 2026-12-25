@@ -171,6 +171,25 @@ library. `pnpm check:icon-titles` (in `pnpm lint`) enforces it.
 - **Open PRs; never merge to a protected branch without explicit human approval.** The human is the sole reviewer/admin.
 - Local commit signing (SSH/GPG) must be configured.
 
+## 7a. Nothing that matters lives in a temporary folder (developer, 2026-12-26)
+
+macOS empties `/private/tmp`, `/tmp` and `$TMPDIR` at every restart. On 26 Dec 2026 a forced restart wiped the working copies,
+helper scripts and uncommitted tests of several chats, because they were kept in the temporary "scratchpad" folder their tool
+had named. Only what was committed, or lay inside the project folder, was left. This holds for every chat, sub-agent and tool,
+and overrides any tool's own default folder for scratch files:
+
+- **Working copies** (git worktrees) go in `.claude/worktrees/<task>/saha-textile`, each on its own `work/<task>` branch.
+- **Scripts, patches, measurements, downloads and notes** go in `.claude/work/<task>/`, or in the brief's own folder under
+  `.claude/`. Git ignores all of these, and a restart keeps them. Secrets still go in neither.
+- **Commit each finished piece at once** on the work branch, and never leave more than about 30 minutes of work uncommitted.
+  Something half done is committed there too, and tidied before it lands. Never on a protected or shared branch.
+- **Keep `HANDOVER.md` in that folder up to date after every commit**: the branch, the copy, the sub-agents and their ids, what
+  is done and the next step.
+- **A temporary folder is only for what can be made again in a minute**: locks, logs, test reports.
+- **After a restart, look before rebuilding**: `git worktree list`, the work branches, the hand-over notes, the containers and
+  the local servers. Sub-agents are continued from where they stopped, never replaced by new ones.
+- **Remove your own copy once its branch has landed** (`git worktree remove`): this Mac is short of disk space.
+
 ## 8. MCP tools & environment phases
 
 - See `.cursor/rules/mcp-tools.mdc`. Three phases — **LOCAL / TEST-E2E / PROD-E2E** — switched by uncommenting one block in `.env.mcp`. Respect the **~40 active-tool budget** and the on-demand activation protocol. **Production MongoDB is read-only.**

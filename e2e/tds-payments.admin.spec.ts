@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsn, gstinFor, indianToday, type Json } from './business-setup';
 import { withDatabase } from './database';
@@ -146,13 +146,23 @@ async function trialBalance(api: AdminApi): Promise<Record<string, number>> {
 	return balances;
 }
 
-/** Record payment, opened on a page, with the bank that pays it picked. */
-async function openPayment(page: Page, path: string, button: string) {
+/** Picks the bank that pays, in the pop-ups that ask: an expense bill's and a self-invoice's. */
+const pickBank = (popup: Locator) =>
+	popup.locator('#eb_pay_from, #si_pay_from, #payment_paid_from').selectOption(payingBank);
+
+/** Record payment, opened on a page. */
+async function openPopup(page: Page, path: string, button: string): Promise<Locator> {
 	await page.goto(`${ADMIN}${path}`);
 	await page.locator(button).first().click();
 	const popup = page.locator('.modal-content');
 	await expect(popup).toBeVisible();
-	await popup.locator('#eb_pay_from, #si_pay_from, #payment_paid_from').selectOption(payingBank);
+	return popup;
+}
+
+/** Record payment of a bill or a self-invoice, opened on its page, with the bank that pays it picked. */
+async function openPayment(page: Page, path: string, button: string): Promise<Locator> {
+	const popup = await openPopup(page, path, button);
+	await pickBank(popup);
 	return popup;
 }
 
@@ -296,13 +306,14 @@ test.describe('TDS on what suppliers are paid', () => {
 			requestKey: `e2e-tds-${run}`,
 		});
 
-		const popup = await openPayment(page, `/suppliers/${payee}`, 'button:has-text("Record payment")');
+		const popup = await openPopup(page, `/suppliers/${payee}`, 'button:has-text("Record payment")');
 		// 40,000 of goods and 5% GST: TDS on the 40,000, never on the 42,000.
 		await popup.locator('#payment_bill').selectOption(goods.id);
 		await deduct(page, CONTRACTOR, /2% on ₹40,000\.00: ₹800\.00/);
 		await expect(popup.locator('#payment_amount')).toHaveValue('41200');
 		// 40,000 less their note of 5,000: 35,000 and its GST is 41,300; 2% of 35,000 = 700.
 		await popup.locator('#payment_bill').selectOption(posted.id);
+		await pickBank(popup);
 		await expect(popup.locator('#tds_quote')).toHaveText(/2% on ₹35,000\.00: ₹700\.00/);
 		await expect(popup.locator('#payment_amount')).toHaveValue('40600');
 		await popup.locator('#payment_reference').fill('UTR-TDS');

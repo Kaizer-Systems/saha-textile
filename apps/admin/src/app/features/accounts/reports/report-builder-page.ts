@@ -30,6 +30,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 import {
@@ -134,7 +135,7 @@ export function tableCsv(
  */
 @Component({
 	selector: 'app-report-builder-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu, InsMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu, InsMenu],
 	templateUrl: './report-builder-page.html',
 })
 export class ReportBuilderPage {

@@ -42,7 +42,7 @@
 						<small class="text-muted d-block">{{ 'gst_report_on_portal' | transloco }}</small>
 						}
 					</td>
-					<td>{{ 'gst_report_' + r.key + '_what' | transloco }}</td>
+					<td [innerHTML]="'gst_report_' + r.key + '_what' | transloco | wholeNumbers"></td>
 					<td>{{ forYou(r) | transloco }}</td>
 				</tr>
 				}

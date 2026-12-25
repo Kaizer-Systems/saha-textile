@@ -27,6 +27,7 @@ const PAGES = [
 			(list) => `/accounts/vouchers/${list}`,
 		),
 		...['age', 'gst', 'register', 'movements', 'due'].map((tab) => `/stock/reports?tab=${tab}`),
+		'/page-builder/home',
 		'/setting/image-profiles',
 		'/setting/accounts-templates',
 	]),

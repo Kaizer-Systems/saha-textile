@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
 import { ADMIN, ADMIN_STATE, API_URL, SHOP, openDropdown, signInWithCode } from './support';
+import { tableFaults } from './table-columns';
 
 /**
  * Split shipments on the real screens (owner OD11, picture brief approved 28 Nov): an order of two pieces ships
@@ -242,5 +243,13 @@ test.describe('Split shipments (OD11)', () => {
 		await expect(popup(page)).toHaveCount(0);
 		await expect(page.locator('body')).toContainText('2 of 2 delivered');
 		await shot(page, 'a8-order-page-delivered');
+
+		// The parcels' seven columns stand whole on a desktop, a tablet and a phone.
+		for (const width of [820, 390, 1440]) {
+			await page.setViewportSize({ width, height: 1000 });
+			await page.reload({ waitUntil: 'networkidle' });
+			await expect(page.locator('body')).toContainText('2 of 2 delivered');
+			expect(await tableFaults(page), `${width} px`).toEqual([]);
+		}
 	});
 });

@@ -1275,12 +1275,12 @@
 					}
 					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
 						<!-- Columns sized to what they hold, so a name or a heading is never squeezed into a narrow column. -->
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table no-footer table-sm table">
 							<thead>
 								<tr>
 									<th class="holds-label">{{ 'ord_col_parcel' | transloco }}</th>
 									<th class="holds-pill">{{ 'ord_col_status' | transloco }}</th>
-									<th class="holds-number">{{ 'ord_col_courier_tracking' | transloco }}</th>
+									<th class="holds-label">{{ 'ord_col_courier_tracking' | transloco }}</th>
 									<th class="holds-date">{{ 'ord_col_shipped' | transloco }}</th>
 									<th class="holds-date">{{ 'ord_col_delivered' | transloco }}</th>
 									@if (challanColumn()) {
@@ -1306,7 +1306,7 @@
 									<td>
 										{{ shipment.mode === 'manual' ? ('ord_courier_typed_in' | transloco: { courier:
 										shipment.courierName }) : shipment.courierName }}
-										<div class="small">
+										<div class="small text-nowrap">
 											@if (shipment.trackingUrl) {
 											<a
 												[href]="shipment.trackingUrl"

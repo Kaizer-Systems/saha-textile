@@ -319,10 +319,14 @@
 							{{ row.layoutName }}
 						</span>
 					</td>
-					<td>{{ row.from | date: 'd MMM y, h:mm a' : '+0530' }}</td>
+					<td [innerHTML]="row.from | date: 'd MMM y, h:mm a' : '+0530' | wholeNumbers"></td>
 					<td>
-						@if (row.until) { {{ row.until | date: 'd MMM y, h:mm a' : '+0530' }} } @else { {{
-						'pb_sales_now' | transloco }} }
+						@if (row.until) {
+						<span
+							class="d-inline"
+							[innerHTML]="row.until | date: 'd MMM y, h:mm a' : '+0530' | wholeNumbers"
+						></span>
+						} @else { {{ 'pb_sales_now' | transloco }} }
 					</td>
 					<td class="text-end">{{ row.orders }}</td>
 					<td class="text-end">₹{{ row.totalINR | number: '1.0-0' : 'en-IN' }}</td>

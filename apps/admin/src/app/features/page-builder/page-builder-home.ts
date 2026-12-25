@@ -20,6 +20,7 @@ import {
 import { AuthStore } from '@core/state/auth.store';
 import { type ITableClickedAction } from '@data-access/interfaces/table.interface';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 
 import { PbNewLayout } from './pb-new-layout';
@@ -54,7 +55,16 @@ export const STATUS_CLASS: Record<AdminLayoutRow['status'] | 'waiting', string> 
 @Component({
 	selector: 'app-page-builder-home',
 	templateUrl: './page-builder-home.html',
-	imports: [ConfirmationModal, AdminDatePipe, DecimalPipe, PageWrapper, PbThumb, RouterLink, TranslocoModule],
+	imports: [
+		WholeNumbersPipe,
+		ConfirmationModal,
+		AdminDatePipe,
+		DecimalPipe,
+		PageWrapper,
+		PbThumb,
+		RouterLink,
+		TranslocoModule,
+	],
 })
 export class PageBuilderHome {
 	private readonly gateway = inject(PageBuilderGateway);

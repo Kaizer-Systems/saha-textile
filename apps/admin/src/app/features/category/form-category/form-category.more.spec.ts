@@ -158,7 +158,7 @@ describe('the category form: a changed HSN', () => {
 		return () => ask;
 	};
 
-	it('saves without asking when nothing follows the code, or the products cannot be counted', async () => {
+	it('saves without asking when nothing follows the code', async () => {
 		const none = changed({ categoryHsn: '5007', using: 0, own: [] });
 		await vi.waitFor(() =>
 			expect(none.service.saveCategory).toHaveBeenCalledWith(
@@ -166,8 +166,6 @@ describe('the category form: a changed HSN', () => {
 				expect.objectContaining({ updateProductsHsn: false }),
 			),
 		);
-		const failed = changed('fails');
-		await vi.waitFor(() => expect(failed.service.saveCategory).toHaveBeenCalled());
 	});
 
 	it('words the question for products that all follow, and names at most six that have their own code', async () => {
@@ -242,5 +240,29 @@ describe('shipping values', () => {
 		page.form.patchValue({ slug: 'sarees', hsn_code: null });
 		page.submit();
 		expect(service.saveCategory).toHaveBeenCalledWith(null, expect.objectContaining({ hsnCode: null }));
+	});
+});
+
+describe('the category form: a changed HSN whose products could not be read', () => {
+	it('saves nothing, so the products are never left out without being asked about', async () => {
+		const { page, service, modals } = render({
+			id: 'cat_1',
+			rows: [row({ hsnCode: '5007' })],
+			impact: { using: 4, own: [] },
+		});
+		service.hsnImpact.mockReturnValueOnce(throwError(() => new Error('offline')));
+		page.form.patchValue({ hsn_code: '5208' });
+		page.submit();
+		await new Promise((done) => setTimeout(done));
+		expect([service.saveCategory.mock.calls, modals.open.mock.calls]).toEqual([[], []]);
+		// Pressed again once it can be read: it asks, and saves with the answer.
+		modals.open.mockReturnValueOnce({ componentInstance: { start: vi.fn() }, result: Promise.resolve(true) });
+		page.submit();
+		await vi.waitFor(() =>
+			expect(service.saveCategory).toHaveBeenCalledWith(
+				'cat_1',
+				expect.objectContaining({ hsnCode: '5208', updateProductsHsn: true }),
+			),
+		);
 	});
 });

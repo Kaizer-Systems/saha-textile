@@ -312,12 +312,14 @@ export class FormCategory {
 
 	/**
 	 * F03: a changed HSN asks whether the products that follow the category (its old code, or
-	 * none) take the new one; products with their own code are named and left alone.
+	 * none) take the new one; products with their own code are named and left alone. Null saves nothing: the question
+	 * was closed, or the products could not be read (the shared toast has said why), so none is left out unasked.
 	 */
 	private async askProductsHsn(id: string, next: string | null): Promise<boolean | null> {
 		const impact = await firstValueFrom(this.categoryService.hsnImpact(id)).catch(() => null);
+		if (!impact) return null;
 		// Nothing follows the category's code: there is nobody to ask about.
-		if (!impact || impact.using === 0) return false;
+		if (impact.using === 0) return false;
 		const shown = impact.own.slice(0, 6);
 		return askYesNo(this.modals, {
 			icon: 'ri-error-warning-line',

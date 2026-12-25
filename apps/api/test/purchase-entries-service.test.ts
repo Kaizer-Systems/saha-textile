@@ -427,6 +427,13 @@ describe('drafts', () => {
 		]);
 	});
 
+	it('is refused where the register of supplier papers cannot say whether the bill is held already', async () => {
+		const without = setupEntries();
+		Object.assign(without.service, { billRegister: null });
+		expect(await refusal(without.service.create({} as never, owner))).toEqual(['bill_register_unavailable']);
+		expect(without.audit).toEqual([]);
+	});
+
 	it('takes the same bill number from the supplier in another financial year (MC-03, rule 46(b))', async () => {
 		// Bill B-77 of 2025-26; this B-77 is dated 20 Nov 2026, in 2026-27, so it is a new bill.
 		const lastYear = setupEntries({

@@ -48,7 +48,10 @@ const EMPTY: PayslipEditsInput = { heads: {}, added: [], deductions: {}, reasons
 const monthEnd = (month: string) =>
 	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
 
-/** The payslip as the rules made it: kept on an edited row, else the row itself (with its PF wages and pension). */
+/**
+ * The payslip as the rules made it: kept on an edited row, else the row itself, with its PF wages, its pension and the
+ * year its tax was worked on, as the API keeps it at the first edit. Without the year, an edit left the tax as it was.
+ */
 export function rulesOf(row: PayrollRow): PayslipByRules {
 	return (
 		row.byRules ?? {
@@ -64,6 +67,7 @@ export function rulesOf(row: PayrollRow): PayslipByRules {
 			netPaise: row.netPaise,
 			pfWagesPaise: row.pfWagesPaise,
 			epsPaise: row.epsPaise,
+			...(row.tax ? { tax: row.tax } : {}),
 		}
 	);
 }

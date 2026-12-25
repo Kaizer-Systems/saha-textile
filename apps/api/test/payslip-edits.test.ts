@@ -428,3 +428,77 @@ describe('keeping the new figures as the salary (PE4, PE-D3)', () => {
 		expect(svc.keep).toHaveBeenCalledWith('2026-11', ['emp_priya'], undefined);
 	});
 });
+
+describe('a payslip with income tax, edited for the first time and again', () => {
+	/**
+	 * ₹1,50,000 a month (basic 90,000, HRA 40,000, special 20,000), new regime. The year's ₹18,00,000 less ₹75,000 is
+	 * ₹17,25,000: tax 20,000 + 40,000 + 60,000 + 25,000 = ₹1,45,000, ₹1,50,800 with cess. ₹88,300 was deducted from
+	 * April to October, so ₹62,500 over the five months left is ₹12,500. Edit payslip's own test works the same payslip.
+	 */
+	const paid = {
+		employeeId: 'emp_priya',
+		stateCode: '19',
+		grossPaise: 15_000_000,
+		pfWagesPaise: 9_000_000,
+		pfEmployeePaise: 180_000,
+		pfEmployerPaise: 180_000,
+		epsPaise: 125_000,
+		esiEmployeePaise: 0,
+		esiEmployerPaise: 0,
+		ptPaise: 20_000,
+		tdsPaise: 1_250_000,
+		advancePaise: 0,
+		netPaise: 13_550_000,
+		headsPaise: { basic: 9_000_000, hra: 4_000_000, special: 2_000_000 },
+		tax: {
+			regime: 'new',
+			yearSalaryPaise: 180_000_000,
+			deductionsPaise: 7_500_000,
+			taxablePaise: 172_500_000,
+			yearTaxPaise: 15_080_000,
+			deductedBeforePaise: 8_830_000,
+			monthsLeft: 5,
+			input: {
+				regime: 'new',
+				ageBand: 'below_60',
+				salaryPaise: 180_000_000,
+				hraPaise: 48_000_000,
+				basicDaPaise: 108_000_000,
+				pfPaise: 2_160_000,
+				professionalTaxPaise: 240_000,
+				rentPaise: 0,
+				metro: false,
+				s80cPaise: 0,
+				s80dPaise: 0,
+				homeLoanInterestPaise: 0,
+			},
+		},
+	} as PayrollRow;
+	const taxed = {
+		...ctx,
+		e: { ...PRIYA, esiOn: false },
+		stateRules: { ...RULES.states[0], ptSlabs: [{ upToPaise: null, taxPaise: 20_000 }] } as typeof ctx.stateRules,
+	};
+	const raised = edits({ heads: { basic: 10_000_000 }, reasons: { basic: 'Revised' } });
+
+	it('works the year again with the basic raised by ₹10,000, and to the same figures once saved', () => {
+		// ₹17,35,000 taxable: ₹1,47,000, ₹1,52,880 with cess; less ₹88,300 is ₹64,580, ₹12,916 a month.
+		const figures = {
+			grossPaise: 16_000_000,
+			pfEmployeePaise: 180_000,
+			ptPaise: 20_000,
+			tdsPaise: 1_291_600,
+			netPaise: 14_508_400,
+			tax: { taxablePaise: 173_500_000, yearTaxPaise: 15_288_000 },
+		};
+		const first = applyEdits(paid, raised, taxed);
+		expect(first).toMatchObject(figures);
+		expect(first.byRules).toMatchObject({ tdsPaise: 1_250_000, netPaise: 13_550_000, tax: paid.tax });
+		expect(applyEdits(first, raised, taxed)).toMatchObject(figures);
+		expect(applyEdits(first, edits({}), taxed)).toMatchObject({
+			tdsPaise: 1_250_000,
+			netPaise: 13_550_000,
+			tax: paid.tax,
+		});
+	});
+});

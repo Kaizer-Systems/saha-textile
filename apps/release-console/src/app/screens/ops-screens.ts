@@ -22,6 +22,12 @@ export function reachedShare(c: { total: number; sent: number; delivered: number
 const CHANNEL_NAMES: Record<string, string> = { sms: 'Texts (SMS)', email: 'Emails', whatsapp: 'WhatsApp' };
 export const channelName = (c: string): string => CHANNEL_NAMES[c] ?? c;
 
+/** A message's result: green when it went, red when it never arrived (counted as failed in the totals), else grey. */
+export function resultTone(status: string): 'g' | 'r' | 'c' {
+	if (status === 'sent' || status === 'delivered') return 'g';
+	return status === 'failed' || status === 'undelivered' ? 'r' : 'c';
+}
+
 const readAt = (at: number) =>
 	at ? `read ${new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'reading…';
 
@@ -197,12 +203,7 @@ export class MessagesScreen {
 								{ t: m.template },
 								{
 									t: m.status,
-									pill:
-										m.status === 'sent' || m.status === 'delivered'
-											? ('g' as const)
-											: m.status === 'failed'
-												? ('r' as const)
-												: ('c' as const),
+									pill: resultTone(m.status),
 								},
 							],
 						})),

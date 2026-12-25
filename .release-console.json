@@ -102,7 +102,7 @@
 	},
 	"jobs": {
 		"queues": ["saha-textile-media", "saha-textile-documents"],
-		"scheduled": ["search-outbox", "search-health", "fx-rates", "mail-sync"]
+		"scheduled": ["search-outbox", "search-check", "fx-fetch-due", "mail-sync"]
 	},
 	"backups": {
 		"script": "docker/production/bin/backup.sh",

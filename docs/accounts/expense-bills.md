@@ -128,7 +128,8 @@ creditors debited, the bank (or cash) credited at the bill's location. Cash abov
 for an exception or "paid anyway" first, and so does an advance in cash
 ([Cash paid to one person](./cash.md#cash-paid-to-one-person)). A payment dated in a month shut for its part of the books is
 refused with the first open day; the pop-up asks "Book it on _day_?" with the reason and sends it again with `bookOn`,
-and the paper keeps the day it was paid ([A late document](./general-ledger.md#a-late-document)). The pop-up reads the banks to pay from and the
+and the paper keeps the day it was paid ([A late document](./general-ledger.md#a-late-document)). A bill of a micro or small supplier shows the last day the law gives to pay
+it ([Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time)). The pop-up reads the banks to pay from and the
 TDS sections with `purchase.payment` alone, and so does **Record payment** on a supplier's page: a person who holds
 neither `accounts.index` nor `expense_bill.create` is given the posted bills with something still owed, at the locations
 they work at, and no other expense bill. A ticked **Deduct TDS** holds the payment until its TDS is known

@@ -4,7 +4,7 @@ description: "Legal values kept as dated rule data: what a rule set and an entry
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-25'
-search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
+search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
     - packages/core-domain/src/templates/rule-lookup.ts
@@ -14,6 +14,7 @@ source_of_truth:
     - packages/core-domain/src/templates/starter-packs.ts
     - packages/core-domain/src/templates/law-packs.ts
     - packages/core-domain/src/templates/cash-exceptions.ts
+    - packages/core-domain/src/templates/small-supplier-rules.ts
     - packages/core-domain/src/templates/tds-duty.ts
     - packages/core-domain/src/ledger/tds-due-rules.ts
     - packages/core-domain/src/gst/gst-law.ts
@@ -56,15 +57,15 @@ The company uses one installed version of each rule set (`templateInstalls`). Th
 
 ### What a rule set lists
 
-| `list`           | Holds                                                           | Rule sets                                                                                                                                                             |
-| ---------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                                              |
-| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                                              |
-| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                                           |
-| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                                                |
-| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED`, `RS-TDS-CHALLANS` |
-| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                                       |
-| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                                        |
+| `list`           | Holds                                                           | Rule sets                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                                                         |
+| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                                                         |
+| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                                                      |
+| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                                                           |
+| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED`, `RS-TDS-CHALLANS`, `RS-MSME` |
+| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                                                  |
+| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                                                   |
 
 ### An entry's fields
 
@@ -195,6 +196,7 @@ The library ships these rule sets as starter templates (`starterTemplates` in `p
 | `RS-STOCK`           | Stock count defaults                   | every kind                             | The year-end stock count                                                                          |
 | `RS-CARO`            | CARO limits                            | private limited and one person company | The stock verification report                                                                     |
 | `RS-PARTNERS`        | Partners’ interest and remuneration    | partnership and LLP                    | Year close’s sharing, Settings › Company                                                          |
+| `RS-MSME`            | Paying small suppliers in time         | every kind                             | Suppliers' bills, the worklist, Unpaid to small suppliers                                         |
 | `RS-YEARS`           | Law years and dates                    | every kind                             | GST's financial year, document numbering, the company's books year, TDS's year and quarters       |
 | `RS-LABOUR`          | Labour law values                      | every kind                             | Kept as data; see Limitations                                                                     |
 | `RS-DOC-FIELDS`      | Document lines                         | every kind                             | Document formats and prints                                                                       |
@@ -309,6 +311,18 @@ One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`,
 | `RS-LABOUR` | `wage_payment_days`, `leaver_dues_working_days`, `bonus_payment_months`, `youngest_working_age`, `adolescent_age_upto`                                                                                                                                                             |
 
 Payroll's slabs and rates are not in `RS-LABOUR`. They live in payroll's own dated rule versions ([Payroll rules](./payroll-rules.md)).
+
+### RS-MSME: paying small suppliers
+
+| Keys                                | Hold                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `small_supplier_days_none_agreed`   | The `days` to pay in when nothing is agreed in writing, counted from the day the goods or service were taken. The last of them is the last day to pay |
+| `small_supplier_days_most`          | The most `days` an agreement in writing can give                                                                                                      |
+| `small_supplier_size`               | A size the time limit covers (`code`), one entry each                                                                                                 |
+| `small_supplier_activity_out`       | An activity it does not cover (`code`), whatever the size                                                                                             |
+| `small_supplier_deducted_when_paid` | The income-tax section (`code`) by which what is unpaid past its last day is deducted only in the year it is paid, read on the books year's last day  |
+
+The first four are looked up by the day the count starts. How the day is counted and where it shows is in [Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time).
 
 ### RS-PARTNERS: what a firm may deduct for its partners
 

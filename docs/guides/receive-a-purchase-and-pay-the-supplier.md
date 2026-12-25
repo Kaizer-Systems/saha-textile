@@ -55,7 +55,8 @@ Skip this when the supplier is already on file.
 4. Choose the registration type: **Regular (charges GST)**, **Composition (cannot charge GST, no input credit)** or **Unregistered (no GSTIN)**.
 5. Type the legal name as printed on their bills, the name staff see in lists, the address and the contact details.
 6. Set the payment terms as a number of **days after the bill date**. This sets the due date on each purchase entry.
-7. Save.
+7. Ask whether they have an **Udyam (MSME) registration**. When they do, choose **Registered** and type the number, the size and what they do from their certificate, and the days to pay if both of you signed for them. The law gives a limited time to pay a micro or small supplier, and each of their bills then shows its last day ([Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time)).
+8. Save.
 
 ## Step 2: Order the goods (optional)
 
@@ -136,7 +137,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 ## Step 6: Pay the supplier
 
 1. Open the posted entry and press **Record payment**. The same button is on the supplier's page, where it asks which **Bill** to pay.
-2. The pop-up shows **Bill total**, **Paid so far** and **Left to pay**.
+2. The pop-up shows **Bill total**, **Paid so far** and **Left to pay**. For a micro or small supplier it also shows the last day the law gives to pay the bill.
 3. Type the **Amount**. A part payment is fine; the entry shows Part paid until the rest is in.
 4. Set **Paid on**.
 5. Choose **How**: **Bank transfer (NEFT / RTGS / IMPS)**, **UPI**, **Cheque** or **Cash**.

@@ -20,6 +20,7 @@ source_of_truth:
     - apps/api/src/reports/books-export.ts
     - apps/api/src/reports/caro-stock.ts
     - apps/api/src/reports/cash-paid-over-limit.ts
+    - apps/api/src/reports/small-supplier-dues.ts
     - apps/api/src/insights/insights-report-sources.ts
     - apps/admin/src/app/features/accounts/reports
 ---
@@ -52,6 +53,7 @@ Accounts › **Reports** (`/accounts/reports`) opens for anyone with `accounts.i
 |                          | Supplier outstanding with ageing                                  | `/accounts/reports/ageing/suppliers`                | [Outstanding with ageing](#outstanding-with-ageing)       |
 |                          | Business statements                                               | `/businesses`                                       | [Businesses and zones](../admin/businesses-and-zones.md)  |
 |                          | Supplier bills unpaid                                             | `/stock/reports`, **Unpaid bills**                  | [Purchases and stock](../admin/purchases-and-stock.md)    |
+|                          | Unpaid to small suppliers                                         | `/accounts/reports/small-supplier-dues`             | [Unpaid to small suppliers](#unpaid-to-small-suppliers)   |
 | GST                      | GST returns, GSTR-2B, GSTR-9, every GST report                    | `/accounts/gst/…`                                   | [GST returns](./gst-returns.md)                           |
 |                          | Reverse charge register                                           | `/accounts/vouchers/selfInvoices`                   | [Self-invoices](./self-invoices.md)                       |
 |                          | E-invoices, E-way bills                                           | `/accounts/e-invoices`, `/accounts/e-way-bills`     | [Tax invoices](./tax-invoices.md)                         |
@@ -300,6 +302,16 @@ Accounts › Reports › **Cash paid above the limit** (`/accounts/reports/cash-
 
 [Cash paid to one person](./cash.md#cash-paid-to-one-person) says which payments are added up and how the answer is asked.
 
+## Unpaid to small suppliers
+
+Accounts › Reports › **Unpaid to small suppliers** (`/accounts/reports/small-supplier-dues`) lists, for the CA, every bill of a micro or small supplier still unpaid when a books year ended, with the last day the law gave to pay it ([Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time)). The page opens on the last year ended; a year still running is read as it stands today.
+
+- **The line above the table** adds up what was unpaid past its last day and, apart from it, what was still within its days. Below it is the income-tax section by which the first is deducted only in the year it is paid, from the rule in force on the year's last day.
+- **What each bill still owed** is the creditors' ageing's own working on that day (`supplierRowsAsAt`), so the two reports agree. A set-off kept only on the business's account settles the oldest bills first.
+- **A bill whose last day is the year's last day** and that was not paid on it is past its day.
+- **Suppliers nobody has asked** about a registration, and who were owed money on that day, are named below the table: their bills may belong in the list.
+- The registration read is the one saved today. The supplier's record keeps no earlier ones, so a supplier that registered later is counted for its older bills too.
+
 ## Exports
 
 | What                                    | Where                                    | Formats                                                         |
@@ -328,6 +340,7 @@ Accounts › Reports › **Cash paid above the limit** (`/accounts/reports/cash-
 | GET    | `/admin/accounts/reports/customer-money`             | `accounts.index` | Customer money held today                                          |
 | GET    | `/admin/accounts/reports/form-3cd-quantities?year=`  | `accounts.index` | Quantities of goods traded in a year, for the tax audit form       |
 | GET    | `/admin/accounts/reports/cash-paid-over-limit?year=` | `accounts.index` | Cash paid to one person above the day's limit in a year            |
+| GET    | `/admin/accounts/reports/small-supplier-dues?year=`  | `accounts.index` | Unpaid to micro and small suppliers when a year ended              |
 | GET    | `/admin/accounts/trial-balance?on=&locationId=`      | `accounts.index` | The trial balance as at a day                                      |
 
 Every route here gives figures of the whole company and opens only for people who have every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).

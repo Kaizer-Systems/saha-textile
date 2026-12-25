@@ -173,6 +173,41 @@ One sum, the balance of the supplier's ledger, is behind every screen that says 
 - **Bills from before the books started** count at what was unpaid on that day ([Opening balances](./businesses-and-zones.md#opening-balances)). They are on the statement as **Opening bill**, age from their due day, and are paid from **Record payment**.
 - **Unpaid bills** (Stock › Reports) lists every bill with something left on it, self-invoices and opening bills included. Each opens its own page; an opening bill opens the supplier's.
 
+## Paying small suppliers in time
+
+The Micro, Small and Medium Enterprises Development Act 2006 (section 15) gives a buyer a limited time to pay a micro or small supplier, and income tax counts what is unpaid past that time as an expense only in the year it is paid.
+
+### The supplier's registration
+
+**Udyam (MSME) registration** on the supplier form (`/suppliers/new`, `/suppliers/:id/edit`) holds what the supplier answered: **Not asked yet**, **Not registered**, or **Registered** with the Udyam number, the size (micro, small, medium), what they do (makes goods, gives a service, trades) and the days to pay agreed in writing, if any. It is `msme` on the supplier: absent while nobody has asked, null for none. The supplier's page shows it under **Supplier details**, and a change is in the activity with the old and the new answer. A supplier outside India is not asked. The Businesses form does not ask either and leaves the answer as it is.
+
+### The last day of a bill
+
+`payByLaw` (`packages/core-domain/src/purchasing/small-supplier.ts`) counts it from the day the goods or service were taken:
+
+| Agreed in writing             | Last day to pay                                                       |
+| ----------------------------- | --------------------------------------------------------------------- |
+| Nothing                       | The law's own days: goods taken on 1 November are paid by 16 November |
+| Days within the law's most    | Those days                                                            |
+| More days than the law's most | The law's most                                                        |
+
+- **The day it counts from** is **Goods received on** for a purchase entry, and the bill's day for an expense bill, a self-invoice and a bill from before the books started.
+- **Who it covers.** A micro or small enterprise that makes goods or gives a service. A medium enterprise, a trader and a supplier with no registration are left out. The payment terms on the supplier are not an agreement in writing, so they never move the day.
+- **The days, the sizes and the activities** are rule data, `RS-MSME` ([Tax rule sets](../accounts/tax-rule-sets.md#rs-msme-paying-small-suppliers)), looked up by the day the count starts.
+- Nothing of it is stored or posted. It is worked out each time it is read, so a corrected registration shows at once on every bill.
+
+### Where it shows
+
+| Place                                              | What it says                                                                                                                                        |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A purchase entry's page, an expense bill's page    | The bill's last day while anything is left to pay: blue before it, yellow in the last seven days, red after it                                      |
+| **Record payment**                                 | The same line for the bill chosen                                                                                                                   |
+| The supplier's page                                | The bills past their last day added up, else the first one due. With money owed and nobody having asked about the registration, it says to ask them |
+| [Worklist](./worklist.md), Purchases               | A row for each bill in its last seven days or past them, for people who may pay suppliers                                                           |
+| Accounts › Reports › **Unpaid to small suppliers** | What was unpaid when a year ended, for the CA ([Unpaid to small suppliers](../accounts/reports-and-report-builder.md#unpaid-to-small-suppliers))    |
+
+Interest on late payment (section 16 of the Act) is not worked out.
+
 ## Stock value on a past day
 
 The stock valuation report (`GET /admin/stock-reports/valuation?asOn=`) and the year close read

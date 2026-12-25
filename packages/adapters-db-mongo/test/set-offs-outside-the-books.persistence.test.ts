@@ -89,7 +89,10 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('set-offs recorded before the bo
 	it('reads the set-offs of the businesses asked for with what reversed them, oldest first', async () => {
 		const rows = await ledger.setOffsOf(['biz_loom']);
 		expect(rows.map((one) => one.id)).toEqual(['old', 'undone_reversed', 'undone', 'booked']);
-		expect(standingSetOffRows(rows).map((one) => [one.id, one.setOff])).toEqual([['booked', entered]]);
+		// Kept before a set-off could carry the customer's TDS or settle opening bills: read as having neither.
+		expect(standingSetOffRows(rows).map((one) => [one.id, one.setOff])).toEqual([
+			['booked', { ...entered, tdsDeducted: null, openings: [] }],
+		]);
 		expect(await ledger.setOffsOf([])).toEqual([]);
 	});
 

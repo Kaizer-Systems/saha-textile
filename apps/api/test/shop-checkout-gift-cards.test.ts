@@ -137,7 +137,10 @@ function harness(options: Options = {}) {
 		} as never,
 		{
 			factsFor: vi.fn(async (rows: unknown[]) =>
-				rows.map(() => ({ facts: { categoryPaths: [], currentSaleINR: null, regularSellingINR: 5_900 } })),
+				rows.map(() => ({
+					product: { tags: [] },
+					facts: { categoryPaths: [], currentSaleINR: null, regularSellingINR: 5_900 },
+				})),
 			),
 		} as never,
 		{ orderNumber: async () => 'ST-2612-000001' } as never,

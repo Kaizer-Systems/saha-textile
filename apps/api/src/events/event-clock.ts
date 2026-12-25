@@ -166,7 +166,7 @@ export class EventClock implements OnModuleInit {
 			failed: [] as { productId: string; gaps: { field: string; locale: string | null }[] }[],
 		};
 		report.liveCategoryIds = await this.catalog.liveCategories(event.launch.categoryIds);
-		for (const productId of [...event.launch.productIds, ...(await this.draftsInCategories(event))]) {
+		for (const productId of [...event.launch.productIds, ...(await this.draftsInGroups(event))]) {
 			if (report.liveProductIds.includes(productId) || report.skippedProductIds.includes(productId)) continue;
 			const product = await this.products.findById(productId, 'admin');
 			if (!product || product.status === 'discontinued') continue;
@@ -188,9 +188,11 @@ export class EventClock implements OnModuleInit {
 		return report;
 	}
 
-	private async draftsInCategories(event: ShopEvent): Promise<string[]> {
+	/** What the launch's categories hold and its tags are on, at this moment: one tagged later does not go live. */
+	private async draftsInGroups(event: ShopEvent): Promise<string[]> {
 		const held = new Set(event.launch.heldProductIds);
-		return (await this.catalog.inCategories(event.launch.categoryIds))
+		const inCategories = await this.catalog.inCategories(event.launch.categoryIds);
+		return [...inCategories, ...(await this.catalog.withTags(event.launch.tagIds))]
 			.filter((product) => !held.has(product.id))
 			.map((product) => product.id);
 	}
@@ -214,7 +216,7 @@ export class EventClock implements OnModuleInit {
 						endedAt: now.toISOString(),
 						saleRecord: await this.saleRecord(event, now),
 						// The record keeps every SKU's prices; the working rules are not needed again.
-						sale: { categories: [], products: [], includeSets: false },
+						sale: { categories: [], tags: [], products: [], includeSets: false },
 					},
 					event.revision,
 				);

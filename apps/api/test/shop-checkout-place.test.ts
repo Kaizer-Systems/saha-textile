@@ -100,6 +100,7 @@ function harness(options: Options = {}) {
 		{
 			factsFor: async () => [
 				{
+					product: { tags: [] },
 					facts: {
 						categoryPaths: [['cat_silk', 'cat_saree']],
 						currentSaleINR: 9_500,

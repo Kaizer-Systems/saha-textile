@@ -64,6 +64,14 @@ export class AdminEventsController {
 		return this.events.categoryProducts(categoryId);
 	}
 
+	@Get('tag-products/:tagId')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('event.index')
+	@ApiOperation({ operationId: 'listShopEventTagProducts', summary: 'The products with a tag and their SKU prices' })
+	tagProducts(@Param('tagId') tagId: string) {
+		return this.events.tagProducts(tagId);
+	}
+
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('event.index')

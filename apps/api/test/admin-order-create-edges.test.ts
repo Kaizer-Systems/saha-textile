@@ -111,7 +111,11 @@ function harness(options: Options = {}) {
 			price: async () => options.view ?? cartView(),
 			buyerZone: async () => ({ zone: null }),
 		} as never,
-		{ factsFor: async () => [{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } }] } as never,
+		{
+			factsFor: async () => [
+				{ product: { tags: [] }, facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } },
+			],
+		} as never,
 		{ convert: async () => ({ rateFromINR: 0.0095 }) } as never,
 		{ check: async () => checked, add: async () => undefined } as never,
 		shipping as never,

@@ -57,6 +57,7 @@ import {
 	type ProductFilter,
 	type ProductRelationRepository,
 	type ProductRepository,
+	type ProductTagRepository,
 	type ProductVariantRepository,
 	type MediaJobQueuePort,
 	type SeoRedirectRepository,
@@ -97,7 +98,10 @@ import {
 	ORDER_REPOSITORY,
 	STOCK_READ_REPOSITORY,
 	PRODUCT_BUNDLE_REPOSITORY,
+	PRODUCT_TAG_REPOSITORY,
+	SALE_PRICE_BOOK,
 } from '../infra/tokens';
+import type { SalePriceBook } from '../events/sale-price-book';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { codedRefusal } from '../common/coded-refusal';
 import { TRENDING_TOPIC } from '../common/change-topics';
@@ -158,7 +162,41 @@ export class CatalogService {
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 		/** Whether a live product's HSN gives a GST rate today. Not optional where the app wires it. */
 		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'refuseUnratedSave'> | null = null,
+		/** Staff's tags, and the running sales' prices. Neither is optional where the app wires it. */
+		@Inject(PRODUCT_TAG_REPOSITORY)
+		private readonly tags: Pick<ProductTagRepository, 'hold' | 'idsNamed' | 'setOnProduct'> | null = null,
+		@Inject(SALE_PRICE_BOOK) private readonly sales: Pick<SalePriceBook, 'changed'> | null = null,
 	) {}
+
+	/**
+	 * A product's tags become these, in the caller's transaction. Each is held first, so none can be deleted in the same
+	 * moment; one already gone is left out.
+	 */
+	async keepTags(productId: string, tagIds: readonly string[]): Promise<void> {
+		if (this.tags) await this.tags.setOnProduct(productId, await this.tags.hold(tagIds));
+	}
+
+	/**
+	 * Products whose categories or tags changed may have joined or left a running sale: every API copy reads the sale
+	 * prices again, and search takes them from there.
+	 */
+	async pricesMoved(products: readonly Product[]): Promise<void> {
+		await this.sales?.changed();
+		await this.syncSearchMany(products);
+	}
+
+	/** Whether a save changed what a sale chooses its products by. */
+	private regrouped(before: Product, after: Product): boolean {
+		const groups = (product: Product) =>
+			JSON.stringify([[...product.categoryIds].sort(), [...product.tags].sort()]);
+		return groups(before) !== groups(after);
+	}
+
+	/** A saved product in search; its sale price is read again first when the save may have changed it. */
+	async syncSaved(before: Product, after: Product): Promise<void> {
+		if (this.regrouped(before, after)) await this.sales?.changed();
+		await this.syncSearch(after);
+	}
 
 	/** A product came onto the shop or left it: the Trending lists every copy keeps may hold it, or miss it. */
 	private async shopChanged(before: Product, after: Product): Promise<void> {
@@ -425,6 +463,9 @@ export class CatalogService {
 		const page = await this.products.list({
 			audience: 'admin',
 			search: query.search,
+			// The search box finds products by a tag's name too; the names live on the tags, not on the products.
+			...(query.search && this.tags ? { searchTagIds: await this.tags.idsNamed(query.search) } : {}),
+			...(query.tag ? { tagIds: [query.tag] } : {}),
 			status: query.status,
 			...(query.type ? { type: query.type } : {}),
 			...(query.shop ? { shop: query.shop } : {}),
@@ -805,6 +846,7 @@ export class CatalogService {
 				);
 			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
 			await this.products.save(next);
+			if (body.tags !== undefined) await this.keepTags(product.id, body.tags);
 			for (const row of nextRows) await this.variants.save(row);
 			for (const row of synced) await this.variants.save(row);
 			if (renamed) {
@@ -828,7 +870,7 @@ export class CatalogService {
 		});
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(next);
-		await this.syncSearch(next);
+		await this.syncSaved(product, next);
 		await this.shopChanged(product, next);
 		await this.record(
 			actorUserId,

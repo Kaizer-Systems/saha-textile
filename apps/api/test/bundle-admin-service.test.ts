@@ -131,7 +131,9 @@ function setup(options: Setup = {}) {
 		thumbnailsFor: vi.fn(async () => new Map(Object.entries(options.thumbnails ?? {}))),
 		saveProductFaq: vi.fn(async () => undefined),
 		syncSearch: vi.fn(async () => undefined),
+		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		keepTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		record: vi.fn(async () => undefined),
 	};

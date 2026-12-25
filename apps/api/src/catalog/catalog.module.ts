@@ -9,8 +9,10 @@ import { BundleAdminService } from './bundles/bundle-admin.service';
 import { AdminFaqController, AdminQuestionsController, FaqController, QuestionsController } from './content.controller';
 import { AdminProductsController } from './admin-products.controller';
 import { AdminProductDraftsController } from './admin-product-drafts.controller';
+import { AdminProductTagsController } from './admin-product-tags.controller';
 import { ProductBulkService } from './product-bulk.service';
 import { ProductDraftsService } from './product-drafts.service';
+import { ProductTagsService } from './product-tags.service';
 import { AdminRedirectsController } from './admin-redirects.controller';
 import { AdminSearchTermsController, AdminStorefrontSettingsController } from './admin-search-terms.controller';
 import { AdminTaxonomyController } from './admin-taxonomy.controller';
@@ -47,6 +49,7 @@ import { TaxonomyService } from './taxonomy.service';
 		AdminBundleBuilderController,
 		AdminBundlePriceMethodsController,
 		AdminProductDraftsController,
+		AdminProductTagsController,
 		AdminTaxonomyController,
 		AdminAddonTemplatesController,
 		StorefrontCatalogController,
@@ -62,6 +65,7 @@ import { TaxonomyService } from './taxonomy.service';
 		BundleAdminService,
 		ProductBulkService,
 		ProductDraftsService,
+		ProductTagsService,
 		TaxonomyService,
 		CatalogService,
 		CatalogPublicService,

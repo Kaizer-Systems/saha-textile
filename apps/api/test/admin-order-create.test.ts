@@ -149,7 +149,9 @@ function harness(
 			buyerZone: async () => ({ zone: { id: 'zone_w', code: 'WHOLESALE', name: 'Wholesale', version: 3 } }),
 		} as never,
 		{
-			factsFor: async () => [{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } }],
+			factsFor: async () => [
+				{ product: { tags: [] }, facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } },
+			],
 		} as never,
 		{ convert: async () => ({ rateFromINR: 1 }) } as never,
 		{

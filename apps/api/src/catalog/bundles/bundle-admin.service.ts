@@ -291,11 +291,12 @@ export class BundleAdminService {
 		};
 		await this.catalog.inTransaction(async () => {
 			await this.products.save(next);
+			await this.catalog.keepTags(product.id, body.tags);
 			// Its low-stock line decides when the set reads as low.
 			await this.catalog.askForSets(product.id);
 		});
 		await this.catalog.saveProductFaq(product.id, body.faq);
-		await this.catalog.syncSearch(next);
+		await this.catalog.syncSaved(product, next);
 		await this.catalog.record(actor, 'catalog.bundle.details', product.id, { showOnShop: body.showOnShop });
 		return { id: product.id, slug: next.slug };
 	}

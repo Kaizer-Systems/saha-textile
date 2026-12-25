@@ -159,6 +159,7 @@ export function checkoutCopy(
 		{
 			factsFor: async () => [
 				{
+					product: { tags: [] },
 					facts: {
 						categoryPaths: [['cat_saree']],
 						currentSaleINR: null,

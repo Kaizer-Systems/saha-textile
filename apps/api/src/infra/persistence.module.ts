@@ -72,6 +72,7 @@ import {
 	MongoSiteSettingsRepository,
 	MongoSearchAnalyticsRepository,
 	MongoSearchOutboxRepository,
+	MongoProductTagRepository,
 	MongoSearchTermRepository,
 	connectMongo,
 	disconnectMongo,
@@ -391,6 +392,7 @@ import {
 	SITE_SETTINGS_REPOSITORY,
 	SEARCH_ANALYTICS_REPOSITORY,
 	SEARCH_TERM_REPOSITORY,
+	PRODUCT_TAG_REPOSITORY,
 	REVIEW_REPOSITORY,
 	MEDIA_JOB_QUEUE,
 	CDN_PURGE,
@@ -762,6 +764,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: SEARCH_ANALYTICS_REPOSITORY, useClass: MongoSearchAnalyticsRepository },
 		// The admin's search words (owner log § search words, 2026-11-08).
 		{ provide: SEARCH_TERM_REPOSITORY, useClass: MongoSearchTermRepository },
+		{ provide: PRODUCT_TAG_REPOSITORY, useClass: MongoProductTagRepository },
 		{ provide: REVIEW_REPOSITORY, useClass: MongoReviewRepository },
 		// Product changes waiting for search (search change queue).
 		{ provide: SEARCH_OUTBOX, useClass: MongoSearchOutboxRepository },
@@ -1011,6 +1014,7 @@ import { LanguageStore } from '../languages/language-store';
 		SITE_SETTINGS_REPOSITORY,
 		SEARCH_ANALYTICS_REPOSITORY,
 		SEARCH_TERM_REPOSITORY,
+		PRODUCT_TAG_REPOSITORY,
 		REVIEW_REPOSITORY,
 		MEDIA_JOB_QUEUE,
 		CDN_PURGE,

@@ -23,7 +23,9 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
+	type ProductTagRepository,
 	type ShopEventRepository,
+	type TransactionManagerPort,
 	sanitizeArticleHtml,
 	shopEventPublishProblems,
 	shopEventSaveProblems,
@@ -31,7 +33,13 @@ import {
 
 import { codedRefusal } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
-import { AUDIT_LOG_REPOSITORY, SHOP_EVENT_REPOSITORY, LANGUAGE_COVERAGE_REPOSITORY } from '../infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	LANGUAGE_COVERAGE_REPOSITORY,
+	PRODUCT_TAG_REPOSITORY,
+	SHOP_EVENT_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { EventCatalog } from './event-catalog';
 import { EventClock } from './event-clock';
 import { EventMessenger } from './event-messenger';
@@ -90,6 +98,9 @@ export class EventsAdminService {
 		@Optional()
 		@Inject(LANGUAGE_COVERAGE_REPOSITORY)
 		private readonly coverage: LanguageCoverageRepository | null = null,
+		/** Not optional where the app wires them. */
+		@Inject(PRODUCT_TAG_REPOSITORY) private readonly tags: Pick<ProductTagRepository, 'hold'> | null = null,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(query: AdminShopEventListQuery): Promise<AdminShopEventListResponse> {
@@ -101,6 +112,29 @@ export class EventsAdminService {
 		const event = await this.events.findById(id);
 		if (!event) throw new NotFoundException('Event not found');
 		return event;
+	}
+
+	/**
+	 * Writes an event that names tags, holding each tag in the same transaction: a tag deleted at this moment either is
+	 * found gone here, and the save is refused, or finds this event using it, and the delete is refused.
+	 */
+	private async holdingTags<T>(
+		setup: Pick<ShopEventWrite, 'launch' | 'sale'>,
+		type: ShopEvent['type'],
+		write: () => Promise<T>,
+	): Promise<T> {
+		const tagIds = type === 'sale' ? setup.sale.tags.map((line) => line.tagId) : setup.launch.tagIds;
+		const { tags, transactions } = this;
+		if (!tagIds.length || !tags || !transactions) return write();
+		return transactions.withTransaction(async () => {
+			const held = new Set(await tags.hold(tagIds));
+			const gone = tagIds.filter((id) => !held.has(id));
+			if (gone.length)
+				throw refusal(
+					gone.map((target) => ({ code: 'unknown_item', target, locale: null, gaps: [], detail: '' })),
+				);
+			return write();
+		});
 	}
 
 	private fields(body: ShopEventWrite) {
@@ -137,7 +171,7 @@ export class EventsAdminService {
 			...this.fields(body),
 			...(body.type === 'launch' ? { endsAt: null } : { launch: undefined }),
 		});
-		const saved = await this.events.create(event);
+		const saved = await this.holdingTags(body, body.type, () => this.events.create(event));
 		await this.record(actor, `event.${saved.type}.create`, saved.id, { name: saved.name });
 		return saved;
 	}
@@ -179,7 +213,9 @@ export class EventsAdminService {
 		} else {
 			throw new BadRequestException('This event can no longer be changed');
 		}
-		const saved = await this.events.transition(id, current.status, patch, body.revision);
+		const saved = await this.holdingTags(body, current.type, () =>
+			this.events.transition(id, current.status, patch, body.revision),
+		);
 		if (!saved) throw stale();
 		await this.record(actor, `event.${saved.type}.save`, saved.id, { status: saved.status });
 		if (saved.status !== 'draft') await this.clock.poke();
@@ -314,6 +350,10 @@ export class EventsAdminService {
 
 	categoryProducts(categoryId: string) {
 		return this.catalog.categoryProducts(categoryId);
+	}
+
+	tagProducts(tagId: string) {
+		return this.catalog.tagProducts(tagId);
 	}
 
 	async sendTest(id: string, email: string | null): Promise<{ sent: boolean }> {

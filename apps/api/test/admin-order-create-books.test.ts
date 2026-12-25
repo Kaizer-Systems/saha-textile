@@ -221,6 +221,7 @@ function harness(options: Options = {}) {
 		{
 			factsFor: async (rows: unknown[]) =>
 				rows.map((_row, index) => ({
+					product: { tags: [] },
 					facts: options.facts?.[index] ?? { categoryPaths: [['cat_silk']], currentSaleINR: null },
 				})),
 		} as never,

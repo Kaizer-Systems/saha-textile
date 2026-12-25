@@ -41,7 +41,7 @@ const category = (id: string, parentId: string | null = null): Category =>
 	}) as never;
 
 const product = (id: string, categoryIds: string[], status = 'live'): Product =>
-	({ id, sku: id.toUpperCase(), title: { en: `Saree ${id}` }, categoryIds, status }) as never;
+	({ id, sku: id.toUpperCase(), title: { en: `Saree ${id}` }, categoryIds, tags: [], status }) as never;
 
 const variant = (
 	productId: string,
@@ -121,9 +121,11 @@ function harness() {
 	];
 	const productRepo = {
 		findById: async (id: string) => products.get(id) ?? null,
-		list: async (filter: { categoryIds?: string[]; page: number }) => {
-			const items = [...products.values()].filter((row) =>
-				row.categoryIds.some((id) => filter.categoryIds?.includes(id)),
+		list: async (filter: { categoryIds?: string[]; tagIds?: string[]; page: number }) => {
+			const items = [...products.values()].filter(
+				(row) =>
+					row.categoryIds.some((id) => filter.categoryIds?.includes(id)) ||
+					row.tags.some((id) => filter.tagIds?.includes(id)),
 			);
 			return { items: filter.page === 1 ? items : [], total: items.length, page: filter.page, pageSize: 500 };
 		},
@@ -223,7 +225,7 @@ const saleBody = (startsAt: number, endsAt: number) => ({
 	imageVersions: {} as Record<string, string>,
 	popupImageSide: 'right' as const,
 	nowLiveDays: 3,
-	launch: { categoryIds: [], productIds: [], heldProductIds: [] },
+	launch: { categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] },
 	sale: {
 		categories: [
 			{
@@ -233,6 +235,7 @@ const saleBody = (startsAt: number, endsAt: number) => ({
 			},
 			{ categoryId: 'cat_cotton', rule: { kind: 'amount' as const, value: 400, skuPrices: {} }, exceptions: [] },
 		],
+		tags: [],
 		products: [],
 		includeSets: false,
 	},
@@ -361,7 +364,7 @@ describe('the clock', () => {
 		await h.clock.sweep(new Date(h.now + 2 * HOUR));
 		const ended = h.events.rows.get(created.id);
 		expect(ended?.status).toBe('ended');
-		expect(ended?.sale).toEqual({ categories: [], products: [], includeSets: false });
+		expect(ended?.sale).toEqual({ categories: [], tags: [], products: [], includeSets: false });
 		expect(ended?.saleRecord).toMatchObject({ orders: 1, unitsSold: 2, revenueINR: 3_200, discountINR: 800 });
 	});
 
@@ -371,7 +374,7 @@ describe('the clock', () => {
 				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
 				type: 'launch',
 				endsAt: null,
-				launch: { categoryIds: ['cat_new'], productIds: ['p1'], heldProductIds: [] },
+				launch: { categoryIds: ['cat_new'], tagIds: [], productIds: ['p1'], heldProductIds: [] },
 			},
 			null,
 		);
@@ -454,7 +457,12 @@ describe('the message', () => {
 
 const launchBody = (
 	h: ReturnType<typeof harness>,
-	launch = { categoryIds: ['cat_new'], productIds: ['p1'], heldProductIds: [] as string[] },
+	launch = {
+		categoryIds: ['cat_new'],
+		tagIds: [] as string[],
+		productIds: ['p1'],
+		heldProductIds: [] as string[],
+	},
 ) => ({
 	...saleBody(h.now + HOUR, h.now + 2 * HOUR),
 	type: 'launch' as const,
@@ -895,6 +903,7 @@ describe('the sale price book', () => {
 				...saleBody(h.now - HOUR, h.now + 2 * HOUR),
 				sale: {
 					categories: [],
+					tags: [],
 					products: [{ productId: 'p3', rule: { kind: 'fixed', value: 1_000, skuPrices: {} } }],
 					includeSets: false,
 				},
@@ -917,7 +926,7 @@ describe('the sale price book', () => {
 		const off = await h.admin.create(
 			{
 				...saleBody(h.now - HOUR, h.now + HOUR),
-				sale: { categories: [], products: [{ productId: 'p3', rule }], includeSets: false },
+				sale: { categories: [], tags: [], products: [{ productId: 'p3', rule }], includeSets: false },
 			},
 			null,
 		);
@@ -928,7 +937,7 @@ describe('the sale price book', () => {
 		const on = await h.admin.create(
 			{
 				...saleBody(h.now - HOUR, h.now + HOUR),
-				sale: { categories: [], products: [{ productId: 'p3', rule }], includeSets: true },
+				sale: { categories: [], tags: [], products: [{ productId: 'p3', rule }], includeSets: true },
 			},
 			null,
 		);
@@ -950,7 +959,7 @@ describe('the event catalogue', () => {
 		h.products.set('t1', { ...product('t1', ['cat_new'], 'draft'), title: {} } as never);
 		h.products.set('x1', product('x1', ['cat_new'], 'discontinued'));
 		const created = await h.admin.create(
-			launchBody(h, { categoryIds: ['cat_new'], productIds: ['p1', 'gone'], heldProductIds: ['d1'] }),
+			launchBody(h, { categoryIds: ['cat_new'], tagIds: [], productIds: ['p1', 'gone'], heldProductIds: ['d1'] }),
 			null,
 		);
 		const review = await h.admin.review(created.id);
@@ -976,6 +985,7 @@ describe('the event catalogue', () => {
 					categories: [
 						{ categoryId: 'cat_gone', rule: { kind: 'percent', value: 10, skuPrices: {} }, exceptions: [] },
 					],
+					tags: [],
 					products: [],
 					includeSets: false,
 				},
@@ -1010,6 +1020,7 @@ describe('the event catalogue', () => {
 				sale: {
 					includeSets: false,
 					categories: [],
+					tags: [],
 					products: [{ productId: 'p3', rule: { kind: 'fixed', value: 5_000, skuPrices: {} } }],
 				},
 			},
@@ -1197,7 +1208,7 @@ describe('the clock edges', () => {
 
 	it('runs a step once when two servers race, skips missing products, and lists a crashed item', async () => {
 		const launch = await h.admin.create(
-			launchBody(h, { categoryIds: ['cat_new'], productIds: ['gone', 'x1'], heldProductIds: [] }),
+			launchBody(h, { categoryIds: ['cat_new'], tagIds: [], productIds: ['gone', 'x1'], heldProductIds: [] }),
 			null,
 		);
 		h.products.set('x1', product('x1', [], 'discontinued'));
@@ -1300,6 +1311,7 @@ describe('the remaining event branches', () => {
 							exceptions: [],
 						},
 					],
+					tags: [],
 					products: [],
 				},
 			},
@@ -1314,7 +1326,7 @@ describe('the remaining event branches', () => {
 		expect(h.book.priceFor(variant('g1', 'G1-A', 3_000))).toBeNull();
 
 		const launch = await h.admin.create(
-			launchBody(h, { categoryIds: ['cat_new'], productIds: ['d1'], heldProductIds: [] }),
+			launchBody(h, { categoryIds: ['cat_new'], tagIds: [], productIds: ['d1'], heldProductIds: [] }),
 			null,
 		);
 		expect((await h.catalog.launchTargets(launch)).map((row) => row.product.id)).toEqual(['d1', 'd2']);
@@ -1336,6 +1348,7 @@ describe('the remaining event branches', () => {
 				sale: {
 					includeSets: false,
 					categories: [],
+					tags: [],
 					products: [
 						{ productId: 'p1', rule: { kind: 'percent', value: 50, skuPrices: {} } },
 						{ productId: 'p3', rule: { kind: 'fixed', value: 9_000, skuPrices: {} } },
@@ -1399,6 +1412,65 @@ describe('the remaining event branches', () => {
 	});
 });
 
+/** A sale, a launch and their screens by tag (owner, 2026-12-25: a tag counts as a category does). */
+describe('items chosen by tag', () => {
+	const bySlow = { tagId: 'ptag_slow', rule: { kind: 'percent' as const, value: 10, skuPrices: {} }, exceptions: [] };
+	const retag = (h: ReturnType<typeof harness>, id: string, tags: string[]) =>
+		h.products.set(id, { ...(h.products.get(id) as Product), tags });
+
+	it('prices what carries the tag now: one that gets it joins the running sale, one that loses it leaves', async () => {
+		const h = harness();
+		retag(h, 'p3', ['ptag_slow']);
+		const body = {
+			...saleBody(h.now - HOUR, h.now + HOUR),
+			sale: { categories: [], tags: [bySlow], products: [], includeSets: false },
+		};
+		const made = await h.admin.create(body, null);
+		await h.events.save({ ...made, status: 'live' });
+		const prices = async () => {
+			await h.book.refresh();
+			return h.variants.map((row) => h.book.priceFor(row, new Date(h.now))?.saleINR ?? null);
+		};
+		expect(await prices()).toEqual([null, null, null, 1_800]);
+		retag(h, 'p2', ['ptag_other', 'ptag_slow']);
+		expect(await prices()).toEqual([null, null, 9_000, 1_800]);
+		retag(h, 'p3', []);
+		expect(await prices()).toEqual([null, null, 9_000, null]);
+		expect((await h.admin.tagProducts('ptag_slow')).products.map((row) => row.sku)).toEqual(['P2']);
+	});
+
+	it('names in Review the line that gives the price, where a category and a tag both reach the product', async () => {
+		const h = harness();
+		retag(h, 'p3', ['ptag_slow']);
+		const review = async (value: number) => {
+			const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+			const tags = [{ ...bySlow, rule: { ...bySlow.rule, value } }];
+			const { id } = await h.admin.create({ ...body, sale: { ...body.sale, tags } }, null);
+			const row = (await h.admin.review(id)).prices.find((price) => price.sku === 'P3-A');
+			return [row?.saleINR, row?.source, row?.categoryId, row?.tagId];
+		};
+		// The category takes ₹ 400 off ₹ 2,000.
+		expect(await review(10)).toEqual([1_600, 'category', 'cat_cotton', null]);
+		expect(await review(30)).toEqual([1_400, 'tag', null, 'ptag_slow']);
+	});
+
+	it('puts the tagged drafts live at the launch’s start, a held one left out', async () => {
+		const h = harness();
+		retag(h, 'd1', ['ptag_new']);
+		retag(h, 'd2', ['ptag_new']);
+		const launch = { categoryIds: [], tagIds: ['ptag_new'], productIds: [], heldProductIds: ['d2'] };
+		const made = await h.admin.create(launchBody(h, launch), null);
+		expect((await h.admin.review(made.id)).items.map((row) => [row.productId, row.tagId, row.held])).toEqual([
+			['d1', 'ptag_new', false],
+			['d2', 'ptag_new', true],
+		]);
+		const armed = await h.events.save({ ...made, status: 'scheduled' });
+		await h.clock.start(armed, new Date(h.now + HOUR));
+		retag(h, 'p1', ['ptag_new']);
+		expect((await h.admin.detail(made.id)).launchReport?.liveProductIds).toEqual(['d1']);
+	});
+});
+
 describe('the sale price book’s membership', () => {
 	it('names only the products each sale touches, past a category missing from the tree', async () => {
 		const h = harness();
@@ -1412,6 +1484,7 @@ describe('the sale price book’s membership', () => {
 						{ categoryId: 'cat_silk', rule, exceptions: [] },
 						{ categoryId: 'cat_ghost', rule, exceptions: [] },
 					],
+					tags: [],
 					products: [],
 				},
 			},
@@ -1420,7 +1493,7 @@ describe('the sale price book’s membership', () => {
 		const second = await h.admin.create(
 			{
 				...saleBody(h.now - HOUR, h.now + HOUR),
-				sale: { categories: [], products: [{ productId: 'p3', rule }], includeSets: false },
+				sale: { categories: [], tags: [], products: [{ productId: 'p3', rule }], includeSets: false },
 			},
 			null,
 		);

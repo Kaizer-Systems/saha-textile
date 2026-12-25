@@ -846,7 +846,7 @@ describe('catalogue controllers', () => {
 			discontinue: vi.fn(async () => 'gone'),
 			updateMerchandising: vi.fn(async () => 'saved'),
 		};
-		const controller = new AdminProductsController(catalog as never, {} as never, {} as never);
+		const controller = new AdminProductsController(catalog as never, {} as never, {} as never, {} as never);
 		expect(await controller.list({ page: 1 } as never)).toBe('list');
 		expect(await controller.replacementTargets()).toBe('targets');
 		expect(await controller.detail('p')).toBe('detail');
@@ -900,8 +900,13 @@ describe('catalogue controllers', () => {
 
 	it('serves public product reads', async () => {
 		const catalog = {
-			listProducts: vi.fn(async () => 'list'),
-			getProduct: vi.fn(async () => 'product'),
+			listProducts: vi.fn(async () => ({
+				items: [{ id: 'p', tags: ['ptag_1'] }],
+				total: 1,
+				page: 2,
+				pageSize: 10,
+			})),
+			getProduct: vi.fn(async () => ({ id: 'p', slug: 'red', tags: ['ptag_1', 'ptag_2'] })),
 			listRedirects: vi.fn(async () => [
 				{ sourcePath: '/saved', statusCode: 301, targetPath: '/x', id: 'hidden' },
 			]),
@@ -920,13 +925,18 @@ describe('catalogue controllers', () => {
 		const controller = new ProductsController(catalog as never, publicCatalog as never, insights as never, legacy);
 		expect(await controller.trending('red', { limit: 4 })).toEqual({ kind: 'popular', items: [] });
 		expect(insights.trendingFor).toHaveBeenCalledWith('red', 4);
-		await controller.list('2', '10', 'c', 't', 's');
+		// Tags are for staff only (owner, 2026-12-25): no public answer carries them, and none is asked for by one.
+		expect(await controller.list('2', '10', 'c', 's')).toEqual({
+			items: [{ id: 'p' }],
+			total: 1,
+			page: 2,
+			pageSize: 10,
+		});
 		expect(catalog.listProducts).toHaveBeenLastCalledWith({
 			audience: 'public',
 			page: 2,
 			pageSize: 10,
 			categoryId: 'c',
-			tag: 't',
 			search: 's',
 		});
 		await controller.list();
@@ -941,7 +951,7 @@ describe('catalogue controllers', () => {
 		expect(await controller.gallery('p')).toBe('gallery');
 		expect(await controller.view('p', 'V1')).toBe('page');
 		expect(publicCatalog.page).toHaveBeenCalledWith('p', 'V1');
-		expect(await controller.get('p')).toBe('product');
+		expect(await controller.get('p')).toEqual({ id: 'p', slug: 'red' });
 	});
 
 	it('serves storefront reads', async () => {

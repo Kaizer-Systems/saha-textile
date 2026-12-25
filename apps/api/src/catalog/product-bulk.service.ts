@@ -102,7 +102,7 @@ export class ProductBulkService {
 
 	/**
 	 * Duplicate: each copy is a product that is not live yet, called "Copy of …" in every language,
-	 * with the same photos, prices, options, categories, questions and offered products. Its codes
+	 * with the same photos, prices, options, categories, tags, questions and offered products. Its codes
 	 * end in `-C1` (or the next free number), it has no stock and is in no sale.
 	 */
 	duplicate(body: ProductBulkWrite, actor: string | null): Promise<ProductBulkResult> {
@@ -176,7 +176,9 @@ export class ProductBulkService {
 				...event.launch.productIds,
 				...event.launch.heldProductIds,
 				...event.sale.products.map((line) => line.productId),
-				...event.sale.categories.flatMap((line) => line.exceptions.map((exception) => exception.productId)),
+				...[...event.sale.categories, ...event.sale.tags].flatMap((line) =>
+					line.exceptions.map((exception) => exception.productId),
+				),
 			]),
 		);
 	}
@@ -238,6 +240,7 @@ export class ProductBulkService {
 		});
 		await this.catalog.inTransaction(async () => {
 			await this.products.save(copy);
+			await this.catalog.keepTags(id, product.tags);
 			for (const variant of variants) await this.variants.save(variant);
 		});
 		await this.catalog.copyExtras(product.id, id);

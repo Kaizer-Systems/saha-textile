@@ -81,7 +81,11 @@ function harness(
 			}),
 			listForShop: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'GBP' }],
 		} as never,
-		{ factsFor: async () => [{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } }] } as never,
+		{
+			factsFor: async () => [
+				{ product: { tags: [] }, facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } },
+			],
+		} as never,
 		{} as never,
 		{} as never,
 		{ waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }) } as never,

@@ -134,7 +134,10 @@ function harness(options: Options = {}) {
 		{
 			factsFor: async () =>
 				options.facts ?? [
-					{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null, regularSellingINR: 10_000 } },
+					{
+						product: { tags: [] },
+						facts: { categoryPaths: [['cat_silk']], currentSaleINR: null, regularSellingINR: 10_000 },
+					},
 				],
 		} as never,
 		{ orderNumber: async () => 'ST-2611-000009' } as never,

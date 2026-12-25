@@ -938,6 +938,7 @@ export class ShopCheckoutService {
 			lineId: line.id,
 			productId: line.productId,
 			categoryIds: [...new Set(facts[index]?.facts.categoryPaths.flat() ?? [])],
+			tagIds: facts[index]?.product.tags ?? [],
 			amountINR: line.lineTotalINR,
 			onSale: line.setOnSale || facts[index]?.facts.currentSaleINR != null,
 			zonePriced: false,

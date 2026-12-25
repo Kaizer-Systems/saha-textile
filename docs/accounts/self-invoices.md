@@ -3,7 +3,7 @@ title: Self-invoices and payment vouchers
 description: Reverse-charge supplies, from suppliers without a GSTIN and of the services the buyer pays the GST on whoever supplies them (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier registered supplier GSTIN goods transporter shop rent house rent GTA advocate RS-RCM same month reason SAC input GST reverse charge payable supplier payment
 source_of_truth:
     - packages/contracts/src/self-invoices.ts
@@ -125,6 +125,8 @@ The papers:
 Each paper prints its own title (Payment voucher, or Supplier payment) and one date, the day it is issued; when the money moved on another day, that day prints beside it as "paid on" (`PAPER_KINDS`, `moneyMovedDay`).
 
 ### TDS on the voucher's print
+
+A ticked **Deduct TDS** holds the payment until its TDS is known ([Deducting TDS on a payment](./tds.md#deducting-tds-on-a-payment)).
 
 When TDS was deducted with the payment (any voucher: a self-invoice's, a purchase entry's or an expense bill's), its print adds two rows above the amount paid: **Bill amount** (what the payment settles: the amount paid plus the TDS) and **TDS deducted**, with the section, its name, the rate and the base it was worked on, for example `₹800.00 · s.393 Contractor, others (2%) on ₹40,000.00`. The rows come from the deduction kept with the payment (`tdsDeductions`, under the voucher, or under the supplier payment for a purchase entry). A payment without TDS prints without them, since empty fields are left out. Settings › Document formats offers the two rows as fields of the payment block.
 

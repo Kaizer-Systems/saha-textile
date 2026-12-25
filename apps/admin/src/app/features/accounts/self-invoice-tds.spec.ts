@@ -153,6 +153,22 @@ describe('TDS when paying a self-invoice (B2)', () => {
 		]);
 	});
 
+	it('pays nothing while “Deduct TDS” is ticked without a section, and starts the next payment without waiting', async () => {
+		const { page, modal, openPay, pick, redraw } = await selfInvoice();
+		await openPay();
+		expect(modal<HTMLButtonElement>('#si_pay_confirm')?.disabled).toBe(false);
+		modal('#tds_on')?.click();
+		await redraw();
+		expect([page.tdsWait(), modal<HTMLButtonElement>('#si_pay_confirm')?.disabled]).toEqual(['pick', true]);
+		expect(modal('#tds_wait')).not.toBeNull();
+		await pick('rent');
+		expect([page.tdsWait(), modal<HTMLButtonElement>('#si_pay_confirm')?.disabled]).toEqual([null, false]);
+		await pick('');
+		expect(page.canConfirm()).toBe(false);
+		await openPay();
+		expect([page.tdsWait(), page.canConfirm()]).toEqual([null, true]);
+	});
+
 	it('pays what is owed less the TDS, counts it towards settling, sends it, and starts the next payment without it', async () => {
 		const { page, pay, modal, openPay, pick, redraw, views } = await selfInvoice();
 		await openPay();

@@ -354,6 +354,7 @@
 				[day]="paidOn()"
 				[base]="owed()"
 				(picked)="pickTds($event)"
+				(asking)="tdsWait.set($event)"
 			/>
 			<p class="text-muted small mt-3 mb-1">{{ 'accounts_what_changes' | transloco }}</p>
 			<ul class="list-unstyled small mb-0">

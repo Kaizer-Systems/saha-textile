@@ -67,6 +67,15 @@
 			{{ 'tds_tenancy_ends' | transloco }}
 		</label>
 	</div>
+	} @if (waits() === 'pick') {
+	<div class="col-12">
+		<p
+			class="small text-danger mb-0"
+			id="tds_wait"
+		>
+			{{ 'tds_pick_or_untick' | transloco }}
+		</p>
+	</div>
 	} @if (quote(); as q) {
 	<div class="col-12">
 		@if (q.applies) {

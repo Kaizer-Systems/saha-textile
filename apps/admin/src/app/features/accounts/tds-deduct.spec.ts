@@ -3,13 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import { TdsDeduct, type TdsPicked } from './tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked } from './tds-deduct';
 
 import type { TdsChoice, TdsQuote, TdsQuoteQuery } from '@saha-textile/contracts';
 
@@ -25,6 +25,7 @@ const WORDS = {
 	tds_no_pan_rate: 'No PAN: the higher rate',
 	tds_under_limits: 'Under the limits: {{paid}} paid this year',
 	tds_problem_failed: 'Could not work out the TDS',
+	tds_pick_or_untick: 'Pick the section, or untick',
 };
 
 const CHOICES = [
@@ -94,6 +95,181 @@ async function block(gateway: { choices?: () => unknown; quote?: () => unknown }
 	};
 	return { fixture, deduct: fixture.componentInstance, tds, picked, el, find, text, tick, pick, enter };
 }
+
+describe('Deduct TDS while the amount it is on changes', () => {
+	it('offers the new amount while nobody typed another, keeping the TDS picked until the new one is known', async () => {
+		let answer = quote();
+		const { fixture, deduct, tds, picked, tick, pick, enter } = await block({ quote: () => of(answer) });
+		const settles = async (base: number) => {
+			fixture.componentRef.setInput('base', base);
+			for (let i = 0; i < 3; i++) {
+				fixture.detectChanges();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+		};
+		const asking: unknown[] = [];
+		deduct.asking.subscribe((value) => asking.push(value));
+		// Switched off: another amount asks nothing.
+		await settles(40_000);
+		expect(picked).toEqual([]);
+		await tick();
+		await pick('contract');
+		expect(picked).toEqual([null, null, { key: 'contract', baseINR: 40_000, amountINR: 500 }]);
+		answer = quote({ amountINR: 250 });
+		picked.length = 0;
+		await settles(25_000);
+		expect([deduct.baseText(), picked]).toEqual(['25000', [{ key: 'contract', baseINR: 25_000, amountINR: 250 }]]);
+		expect(asking).toEqual(['pick', 'answer', null, 'answer', null]);
+		// Under the limits now: nothing is deducted any more.
+		answer = quote({ applies: false });
+		await settles(20_000);
+		expect(picked.at(-1)).toBeNull();
+		// The amount taken out altogether: nothing to ask about.
+		const asked = tds.quote.mock.calls.length;
+		await settles(0);
+		expect([picked.at(-1), tds.quote.mock.calls.length]).toEqual([null, asked]);
+		// One typed by hand is never written over.
+		await enter('60000');
+		await settles(30_000);
+		expect(String(deduct.baseText())).toBe('60000');
+	});
+
+	it('says what a ticked box still waits for, and asks again for the section it shows when ticked again', async () => {
+		let answer: () => unknown = () => of(quote());
+		const { deduct, tds, picked, tick, pick } = await block({ quote: () => answer() });
+		const waits: unknown[] = [];
+		deduct.asking.subscribe((value) => waits.push(value));
+		await tick();
+		expect([waits, tds.quote.mock.calls.length]).toEqual([['pick'], 0]);
+		await pick('contract');
+		expect(waits.at(-1)).toBeNull();
+		await pick('');
+		expect([waits.at(-1), picked.at(-1)]).toEqual(['pick', null]);
+		await pick('contract');
+		await tick();
+		expect([waits.at(-1), picked.at(-1)]).toEqual([null, null]);
+		await tick();
+		expect([waits.slice(-3), picked.at(-1)?.key]).toEqual([['pick', 'answer', null], 'contract']);
+		// No answer: it goes on waiting, never as if nothing were to be deducted.
+		answer = () => throwError(() => new Error('offline'));
+		await pick('contract');
+		expect([waits.at(-1), picked.at(-1), deduct.problem()]).toEqual(['answer', null, true]);
+	});
+
+	it('drops an answer that comes after a later question, and one that failed for it', async () => {
+		const answers = [new Subject<TdsQuote>(), new Subject<TdsQuote>(), new Subject<TdsQuote>()];
+		let asked = 0;
+		const { deduct, picked, tick, pick, enter } = await block({ quote: () => answers[asked++] });
+		await tick();
+		await pick('contract');
+		await enter('10000');
+		await enter('20000');
+		picked.length = 0;
+		answers[0]?.next(quote({ amountINR: 1 }));
+		answers[0]?.complete();
+		answers[1]?.error(new Error('offline'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect([picked, deduct.problem()]).toEqual([[], false]);
+		answers[2]?.next(quote({ amountINR: 200 }));
+		answers[2]?.complete();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(picked).toEqual([{ key: 'contract', baseINR: 20_000, amountINR: 200 }]);
+	});
+});
+
+describe('Deduct TDS when the payment’s day or payee changes', () => {
+	async function onADay(gateway: Parameters<typeof block>[0] = {}) {
+		const made = await block(gateway);
+		const waits: unknown[] = [];
+		made.deduct.asking.subscribe((value) => waits.push(value));
+		const change = async (input: 'day' | 'supplierId', value: string) => {
+			made.fixture.componentRef.setInput(input, value);
+			made.fixture.detectChanges();
+			const atOnce = waits.at(-1);
+			for (let i = 0; i < 3; i++) {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				made.fixture.detectChanges();
+			}
+			return atOnce;
+		};
+		return { ...made, waits, change };
+	}
+
+	it('says to pick a section until one is picked, and asks nothing while the box is not ticked', async () => {
+		const { tds, waits, change, find, text, tick, pick } = await onADay();
+		await change('day', '2026-11-29');
+		expect([tds.choices.mock.calls, waits]).toEqual([[], []]);
+		await tick();
+		expect(text('#tds_wait')).toBe('Pick the section, or untick');
+		// No section yet: the sections of the new day are read, and there is no TDS to ask about.
+		expect(await change('day', '2026-11-30')).toBe('pick');
+		expect([tds.choices.mock.calls, tds.quote.mock.calls]).toEqual([[['2026-11-29'], ['2026-11-30']], []]);
+		await pick('contract');
+		expect([find('#tds_wait'), waits.at(-1)]).toEqual([null, null]);
+	});
+
+	it('waits at once and works the TDS out again for the new day, and for another payee', async () => {
+		let answer = quote({ applies: false });
+		const { tds, picked, waits, change, tick, pick } = await onADay({ quote: () => of(answer) });
+		await tick();
+		await pick('contract');
+		expect([waits.at(-1), picked.at(-1)]).toEqual([null, null]);
+		answer = quote({ amountINR: 750 });
+		expect(await change('day', '2027-04-01')).toBe('answer');
+		expect([waits.at(-1), picked.at(-1)?.amountINR]).toEqual([null, 750]);
+		expect(tds.quote.mock.lastCall?.[0]).toMatchObject({ day: '2027-04-01', supplierId: 'sup_1' });
+		expect(await change('supplierId', 'sup_2')).toBe('answer');
+		expect(tds.quote.mock.lastCall?.[0]).toMatchObject({ day: '2027-04-01', supplierId: 'sup_2' });
+	});
+
+	it('asks for a section again when the one picked is not in force on the new day', async () => {
+		let sections = CHOICES;
+		const { deduct, picked, waits, change, text, tick, pick } = await onADay({ choices: () => of(sections) });
+		await tick();
+		await pick('fees');
+		sections = CHOICES.slice(0, 1);
+		await change('day', '2027-04-01');
+		expect([deduct.key(), waits.at(-1), picked.at(-1)]).toEqual(['', 'pick', null]);
+		expect(text('#tds_wait')).toBe('Pick the section, or untick');
+	});
+
+	it('goes on waiting when the new day’s sections can’t be read, and drops those of a day left behind', async () => {
+		const reads = [new Subject<TdsChoice[]>(), new Subject<TdsChoice[]>(), new Subject<TdsChoice[]>()];
+		let read = -1;
+		const { deduct, tds, waits, change, tick, pick } = await onADay({
+			choices: () => (read < 0 ? of(CHOICES) : reads[read++]),
+		});
+		await tick();
+		await pick('contract');
+		read = 0;
+		await change('day', '2026-12-01');
+		await change('day', '2026-12-02');
+		await change('day', '2026-12-03');
+		const asked = tds.quote.mock.calls.length;
+		reads[0]?.next([]);
+		reads[0]?.complete();
+		reads[1]?.error(new Error('offline'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect([deduct.choices(), deduct.problem(), deduct.key()]).toEqual([CHOICES, false, 'contract']);
+		reads[2]?.error(new Error('offline'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect([deduct.problem(), waits.at(-1), tds.quote.mock.calls.length]).toEqual([true, 'answer', asked]);
+	});
+});
+
+describe('Deduct TDS for a section deducted once a year', () => {
+	it('asks again when this is the tenancy’s last payment', async () => {
+		const rent = { ...CHOICES[0], key: 'rent', deductAt: 'year_or_tenancy_end' } as TdsChoice;
+		const { deduct, tds, picked, tick, pick } = await block({ choices: () => of([rent]) });
+		await tick();
+		await pick('rent');
+		deduct.setTenancyEnds(true);
+		await vi.waitFor(() => expect(picked.at(-1)).toMatchObject({ key: 'rent', tenancyEnds: true }));
+		expect(tds.quote.mock.calls.at(-1)?.[0]).toMatchObject({ tenancyEnds: true });
+		expect(tdsWriteOf(picked.at(-1) ?? null)).toEqual({ key: 'rent', baseINR: 50_000, tenancyEnds: true });
+		expect(tdsWriteOf(null)).toBeNull();
+	});
+});
 
 describe('Deduct TDS (B2)', () => {
 	it('is off until ticked, then offers the sections in force on the payment’s day, worked on the bill before GST', async () => {

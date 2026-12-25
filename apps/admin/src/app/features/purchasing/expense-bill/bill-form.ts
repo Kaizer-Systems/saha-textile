@@ -29,7 +29,7 @@ import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { claimedCredit } from '@features/purchasing/shared/claimed-credit';
@@ -814,6 +814,8 @@ export class ExpenseBillFormPage {
 	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	/** Brief 26 B2: TDS deducted with this payment; the bill is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
+	/** What a ticked "Deduct TDS" still waits for; nothing is paid until its TDS is known, or the tick is taken off. */
+	readonly tdsWait = signal<TdsWait | null>(null);
 	/** B2: the share of the bill before GST that what is owed settles. */
 	readonly tdsBase = computed(() => {
 		const bill = this.bill.data();
@@ -866,6 +868,7 @@ export class ExpenseBillFormPage {
 		const settles = this.payForeign() ? this.foreignSettles() : (value ?? 0);
 		return (
 			!this.busy() &&
+			!this.tdsWait() &&
 			value !== null &&
 			value > 0 &&
 			(!this.payForeign() || (this.foreignPaidValue() ?? 0) > 0) &&
@@ -886,6 +889,7 @@ export class ExpenseBillFormPage {
 		this.reference.set('');
 		this.paidFrom.set('');
 		this.tds.set(null);
+		this.tdsWait.set(null);
 		this.foreignPaid.set(
 			this.payForeign() ? String(Math.round((this.owed() / Number(bill.rateINR)) * 100) / 100) : '',
 		);

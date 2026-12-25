@@ -30,7 +30,7 @@ import { askingOverLimit } from './cash-over-limit';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
-import { TdsDeduct, tdsWriteOf, type TdsPicked } from './tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from './tds-deduct';
 
 import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -150,6 +150,8 @@ export class SelfInvoicePage {
 	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	/** Brief 26 B2: TDS deducted with this payment (rent, professional fees); the invoice is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
+	/** What a ticked "Deduct TDS" still waits for; nothing is paid until its TDS is known, or the tick is taken off. */
+	readonly tdsWait = signal<TdsWait | null>(null);
 
 	/** B2: what reaches the payee is what is owed less the TDS. */
 	pickTds(picked: TdsPicked | null): void {
@@ -161,6 +163,7 @@ export class SelfInvoicePage {
 		const value = this.amountValue();
 		return (
 			!this.busy() &&
+			!this.tdsWait() &&
 			value !== null &&
 			value > 0 &&
 			value + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
@@ -227,6 +230,7 @@ export class SelfInvoicePage {
 		this.reference.set('');
 		this.paidFrom.set('');
 		this.tds.set(null);
+		this.tdsWait.set(null);
 		await this.loadPayFrom();
 		this.modal = this.modals.open(template, { centered: true });
 	}

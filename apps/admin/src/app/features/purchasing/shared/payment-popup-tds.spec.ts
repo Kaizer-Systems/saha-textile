@@ -119,6 +119,31 @@ describe('TDS in the payment pop-up (B2)', () => {
 		expect([pay.tds(), pay.amount(), pay.amountProblem()]).toEqual([null, '50000', null]);
 	});
 
+	it('pays nothing while a ticked “Deduct TDS” waits for its section or the server’s answer', async () => {
+		const { fixture, pay, block, payPurchaseEntry } = popup([ENTRY]);
+		const button = () => fixture.nativeElement.querySelector('.modal-footer .btn-theme') as HTMLButtonElement;
+		expect([pay.canSave(), button().disabled]).toEqual([true, false]);
+		for (const wait of ['pick', 'answer']) {
+			block().triggerEventHandler('asking', wait);
+			fixture.detectChanges();
+			await pay.save();
+			expect([pay.canSave(), button().disabled, payPurchaseEntry.mock.calls]).toEqual([false, true, []]);
+		}
+		block().triggerEventHandler('asking', null);
+		fixture.detectChanges();
+		expect([pay.canSave(), button().disabled]).toEqual([true, false]);
+	});
+
+	it('takes the TDS off the next bill chosen too, and carries none to a bill whose payee is not known', () => {
+		const { pay, block } = popup([ENTRY, EXPENSE, NO_PAYEE]);
+		block().triggerEventHandler('picked', FEES);
+		pay.choose('eb_1');
+		expect([pay.tds(), pay.amount()]).toEqual([FEES, '11376']);
+		pay.tdsWait.set('answer');
+		pay.choose('pe_2');
+		expect([pay.tds(), pay.tdsWait(), pay.amount(), pay.canSave()]).toEqual([null, null, '900', true]);
+	});
+
 	it('changes no amount when TDS is picked with no bill chosen', () => {
 		const { pay } = popup([]);
 		pay.amount.set('120');

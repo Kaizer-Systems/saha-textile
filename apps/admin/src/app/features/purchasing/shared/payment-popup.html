@@ -204,6 +204,7 @@
 		[day]="paidOn()"
 		[base]="tdsBase()"
 		(picked)="pickTds($event)"
+		(asking)="tdsWait.set($event)"
 	/>
 	} }
 	<div class="alert alert-info d-flex align-items-center mt-3 mb-0 gap-2">

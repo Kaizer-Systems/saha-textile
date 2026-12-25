@@ -3,7 +3,7 @@ title: TDS
 description: Tax deducted at source on payments to suppliers from dated rule data, TDS payable by month and section, challans, the 26Q working, TDS that customers deduct from what they pay, and the 26AS and AIS files that confirm it.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: TDS tax deducted at source section 194C 194J 194H 194-I 194A 194Q 194M 194-IB 194-IA 194T 393 206AA no PAN deductor turnover TAN challan CIN challan recorded once TDS payable 26Q 24Q quarter return period income-tax year salary TDS section TDS receivable deducted from us 26AS AIS TRACES import interest on late statutory payments RS-TDS RS-TDS-DUE RS-LIMITS RS-YEARS
 source_of_truth:
     - packages/contracts/src/tds.ts
@@ -77,6 +77,10 @@ The pop-up then asks the API what the payment's TDS is and shows one of two line
 
 - "TDS at 2% on ₹40,000.00: ₹800.00", with a second line when the payment crosses the section's yearly or monthly limit, and "No PAN on the supplier" with the rate used when the higher rate applies.
 - "Under the section's limits (paid ₹… so far this year): no TDS on this payment." Nothing is deducted.
+
+While the box is ticked, the payment cannot be saved until the API has answered. With no section or no amount, the pop-up says "Pick the TDS section and its amount, or untick Deduct TDS." When the API cannot be reached, it says that the TDS could not be worked out. Unticking the box always frees the payment, which then carries no TDS.
+
+The TDS is worked out again when **Paid on**, the bill or the payee changes. A section that is not in force on the new day is cleared, and the pop-up asks for one again.
 
 What was paid so far is counted before GST, as the TDS is: each earlier payment counts its share of its bill before GST. It is counted for the person, not the record: payments under every supplier record with the payee's PAN are added up. When a payment crosses the yearly limit and earlier payments of the year carried no TDS, the block also says how much they came to and what the TDS on the whole would be. It takes nothing by itself; the accountant can type that amount.
 

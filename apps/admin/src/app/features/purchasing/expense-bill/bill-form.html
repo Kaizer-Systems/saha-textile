@@ -1032,6 +1032,7 @@
 				[day]="paidOn()"
 				[base]="tdsBase()"
 				(picked)="pickTds($event)"
+				(asking)="tdsWait.set($event)"
 			/>
 			}
 			<p class="small text-muted mt-3 mb-0">

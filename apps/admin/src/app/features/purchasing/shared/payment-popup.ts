@@ -14,7 +14,7 @@ import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
-import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -98,6 +98,8 @@ export class PaymentPopup {
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	/** Brief 26 B2: the TDS deducted with this payment; the bill is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
+	/** What a ticked "Deduct TDS" still waits for; nothing is paid until its TDS is known, or the tick is taken off. */
+	readonly tdsWait = signal<TdsWait | null>(null);
 	readonly amountProblem = computed(() => {
 		const value = this.amountValue();
 		const bill = this.bill();
@@ -142,7 +144,13 @@ export class PaymentPopup {
 	choose(id: string): void {
 		this.billId.set(id);
 		const bill = this.bill();
-		this.amount.set(bill ? String(bill.leftINR) : '');
+		// A bill whose payee is not known shows no "Deduct TDS": nothing picked for another bill goes with it.
+		if (!bill?.supplierId) {
+			this.tdsWait.set(null);
+			this.tds.set(null);
+		}
+		if (!bill) this.amount.set('');
+		this.pickTds(this.tds());
 		this.error.set(null);
 	}
 
@@ -154,6 +162,7 @@ export class PaymentPopup {
 		return (
 			!!this.bill() &&
 			!this.saving() &&
+			!this.tdsWait() &&
 			this.amountValue() !== null &&
 			!this.amountProblem() &&
 			!!this.paidOn() &&

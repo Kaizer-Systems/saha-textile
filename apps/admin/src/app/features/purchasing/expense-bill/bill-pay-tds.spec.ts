@@ -229,12 +229,21 @@ describe('TDS when paying an expense bill (B2)', () => {
 		section.dispatchEvent(new Event('change'));
 		await redraw();
 		expect([page.tds(), page.amount()]).toEqual([null, '59000']);
+		// Still ticked: nothing is paid until a section is picked, or the tick is taken off.
+		page.paidFrom.set('hdfc');
+		expect([page.tdsWait(), page.canConfirm()]).toEqual(['pick', false]);
+		modal('#tds_on')?.click();
+		expect([page.tdsWait(), page.canConfirm()]).toEqual([null, true]);
+		modal('#tds_on')?.click();
+		await redraw();
+		expect([page.tdsWait(), page.canConfirm()]).toEqual(['pick', false]);
 		section.value = 'rent';
 		section.dispatchEvent(new Event('change'));
 		await redraw();
 		expect(page.tds()).not.toBeNull();
+		page.tdsWait.set('pick');
 		await openPay();
-		expect([page.tds(), page.amount()]).toEqual([null, '59000']);
+		expect([page.tds(), page.tdsWait(), page.amount()]).toEqual([null, null, '59000']);
 	});
 
 	it('takes the whole of what is owed as the base for a bill of nothing', async () => {

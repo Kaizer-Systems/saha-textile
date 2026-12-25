@@ -233,13 +233,11 @@ describe('a line that catches what no other line reads', () => {
 		expect(reportRows(report([rest('nowhere')]), books, NO_BALANCES, null).problems).toEqual([
 			'report_source_unknown:rest:nowhere',
 		]);
-		const caught = reportRows(
-			report([rest('indirect_expenses', [{ kind: 'rest', key: 'indirect_expenses' }])]),
-			books,
-			NO_BALANCES,
-			null,
-		);
+		const except = [{ kind: 'rest' as const, key: 'indirect_expenses' }, ...PRIOR];
+		const caught = reportRows(report([rest('indirect_expenses', except)]), books, column, null);
 		expect(caught.problems.filter((problem) => problem.startsWith('report_source_unknown'))).toEqual([]);
+		// Rent alone: the prior-period ledgers are left for another line to read.
+		expect(caught.rows.map((row) => [row.key, Math.abs(row.thisYearPaise)])).toEqual([['others', 2_000_000]]);
 	});
 });
 

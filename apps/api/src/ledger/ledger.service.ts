@@ -1243,8 +1243,8 @@ export class LedgerService {
 	/**
 	 * A cash shortage recovered from a staff member is an advance in their name, resting on the settlement's entry. Turned
 	 * round or edited by itself, the entry would take the debt off the books while the person's record keeps it and the
-	 * next payroll takes it, so both are refused while that advance is there. An advance has no undo: the refusal says how
-	 * the debt is settled in the books and on the person's record together.
+	 * next payroll takes it, so both are refused while that advance is there. Such an advance has no undo of its own: the
+	 * refusal says how the debt is settled in the books and on the person's record together.
 	 */
 	private async refuseOwedByStaff(voucher: JournalVoucher): Promise<void> {
 		if (voucher.source?.type !== 'cashSettlement') return;
@@ -1412,13 +1412,22 @@ export class LedgerService {
 	}
 
 	/**
+	 * The version in force of an entry someone edited on its voucher page while entries of its kind could be: the
+	 * document's key stays on the first version, which the edit turned round.
+	 */
+	private async standing(voucher: JournalVoucher | null): Promise<JournalVoucher | null | undefined> {
+		if (!voucher?.supersededById) return voucher;
+		return (await this.books.versionsOf(voucher.id)).find((version) => !version.supersededById);
+	}
+
+	/**
 	 * C5-1 (audit, 23 Dec 2026): the one way a document undoes the voucher it posted under a key. Nothing when it never
 	 * posted (saved before the books took it). The voucher is turned round line for line by `reverseForDocument`, so the
 	 * pair is linked, the original is marked reversed in the same transaction and an exchange or TDS line goes back
 	 * with the rest (MC-08: nothing is worked out again). A voucher already reversed (this undo run before, or a
 	 * reversal made on the voucher page before such entries were locked there) is not reversed again: its reversal is
-	 * returned. A late bill's claim voucher (`<key>:claim`, the late-document rule) is turned round with it, on the
-	 * later of the day asked and its own day.
+	 * returned. Of a voucher edited there, the version in force is the one turned round. A late bill's claim voucher
+	 * (`<key>:claim`, the late-document rule) is turned round with it, on the later of the day asked and its own day.
 	 */
 	async reverseByKey(
 		documentKey: string,
@@ -1428,7 +1437,7 @@ export class LedgerService {
 		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
 		mayPostWhenClosed = false,
 	): Promise<JournalVoucher | null> {
-		const original = await this.books.findVoucherByKey(documentKey, context);
+		const original = await this.standing(await this.books.findVoucherByKey(documentKey, context));
 		if (!original) return null;
 		const reversal = original.reversedById
 			? await this.books.getVoucher(original.reversedById)
@@ -1467,7 +1476,7 @@ export class LedgerService {
 		if (on > today) return 'undo_in_future';
 		const vouchers: JournalVoucher[] = [];
 		for (const key of keys) {
-			const voucher = await this.books.findVoucherByKey(key);
+			const voucher = await this.standing(await this.books.findVoucherByKey(key));
 			if (voucher && !voucher.reversedById) vouchers.push(voucher);
 			const claim = await this.books.findVoucherByKey(claimKey(key));
 			if (claim && !claim.reversedById) vouchers.push(claim);

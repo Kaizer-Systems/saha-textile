@@ -79,6 +79,8 @@ const ownPosting = (
  * - payroll: Undo posting, while the run is not paid and nothing stands on it (payroll/payroll.service.ts
  *   undoPosting): no later run, no statutory return of the month filed or paid, no challan for its salary TDS
  * - bonus: Undo one payment of a year's bonus, on the payroll run's page (payroll/payroll.service.ts undoBonus)
+ * - payrollAdvance: Undo an advance, on the person's page of Payroll › Advances and loans, while no payroll has taken any
+ *   of it back (payroll/payroll-advances.service.ts undo)
  * - statutoryPayment: Undo this payment (payroll/statutory-payments.ts undoPayment)
  * - gstSetOff, gstChallan, compositionTax, isdDistribution: Undo the postings, until the return is marked filed and
  *   while no later return used what it paid in (gst/gst-set-off.service.ts undo); once filed, the next return
@@ -147,7 +149,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	// Payroll and its statutory payments
 	payroll: document('payroll'),
 	payrollPay: document('payroll', 'next_document'),
-	payrollAdvance: byHand('payroll'),
+	payrollAdvance: document('payroll'),
 	payrollOverpayment: byHand('payroll'),
 	payrollOverpaymentSettle: byHand('payroll'),
 	bonus: document('payroll'),

@@ -1868,6 +1868,13 @@ export const PayrollAdvance = z.object({
 	inCash: z.boolean().optional(),
 	/** Audit A-70: the answer for an advance in cash above the day's limit; null within it. */
 	cashOverLimit: CashOverLimit.nullable().optional(),
+	/**
+	 * The monthly recovery this advance set and the one before it, kept as they were on purpose: its undo puts the
+	 * earlier one back. Missing on an advance given before it was kept.
+	 */
+	perMonth: z.object({ setINR: z.number().nonnegative(), beforeINR: z.number().nonnegative() }).optional(),
+	/** Given by mistake and undone: its entry was turned round and nobody owes it. */
+	undone: DocumentUndone.nullable().optional(),
 	createdBy: Id.nullable(),
 	createdAt: IsoDateTime,
 });
@@ -1880,7 +1887,10 @@ export const AdvanceSchedule = z.object({
 	leftPaise: z.number().int(),
 	/** The part of what is left that is repaid in cash, never through a payroll. */
 	inCashPaise: z.number().int(),
+	/** The advances that stand. */
 	given: z.array(PayrollAdvance),
+	/** Those given by mistake and undone; nothing here counts them. */
+	undone: z.array(PayrollAdvance),
 	rows: z.array(
 		z.object({
 			month: YearMonth,

@@ -87,7 +87,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1363 routes in 56 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1364 routes in 56 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1579,6 +1579,7 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 | `POST`   | `/admin/payroll/overpayments/:month/:employeeId`                       | `payroll.post`                            | Record money paid over for a month already run, recovered like an advance                                  |
 | `POST`   | `/admin/payroll/overpayments/settle/:employeeId`                       | `payroll.post`                            | Money paid over to someone who has left: received back, or written off with the reason                     |
 | `POST`   | `/admin/payroll/advances/:employeeId`                                  | `payroll.post`                            | Give an advance, paid from cash or bank                                                                    |
+| `POST`   | `/admin/payroll/advances/:employeeId/:advanceId/undo`                  | `payroll.post`                            | Undo an advance given by mistake, with a reason, while no payroll has taken any of it back                 |
 | `GET`    | `/admin/payroll/employees`                                             | `payroll.index`                           | Employees, numbers masked unless the person may see them                                                   |
 | `POST`   | `/admin/payroll/employees`                                             | `payroll.edit`                            | Add an employee                                                                                            |
 | `PUT`    | `/admin/payroll/employees/:id`                                         | `payroll.edit`                            | Change an employee                                                                                         |

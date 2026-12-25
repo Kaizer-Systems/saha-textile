@@ -239,6 +239,9 @@ vi.mock('../src/migrations/tds-challans-by-line', () => ({
 vi.mock('../src/migrations/debts-left-on-advances', () => ({
 	listDebtsLeftOnAdvances: step('listDebtsLeftOnAdvances'),
 }));
+vi.mock('../src/migrations/staff-advances-off-their-entries', () => ({
+	listAdvancesOffTheirEntries: step('listAdvancesOffTheirEntries'),
+}));
 vi.mock('../src/migrations/reverse-charge-bills-to-check', () => ({
 	listReverseChargeBillsToCheck: step('listReverseChargeBillsToCheck'),
 }));
@@ -389,6 +392,7 @@ describe('the release data migrations list', () => {
 			'listSetOffsOutsideBooks',
 			'listDebtsLeftOnAdvances',
 			'tieChallansToTheirLines',
+			'listAdvancesOffTheirEntries',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

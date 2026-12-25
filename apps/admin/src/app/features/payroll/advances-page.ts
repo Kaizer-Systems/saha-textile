@@ -5,7 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { hasLeft } from '@saha-textile/core-domain/payroll-rules';
+import { hasLeft, wasGiven } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -15,6 +15,7 @@ import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -66,6 +67,8 @@ export class AdvancesPage {
 
 	readonly money = rupees;
 	readonly state = advanceState;
+	/** Only an advance given has an undo here: a cash shortage and money paid over rest on other papers. */
+	readonly wasGiven = wasGiven;
 	readonly employeeId = toSignal(this.route.paramMap.pipe(map((p) => p.get('employeeId') ?? '')), {
 		initialValue: '',
 	});
@@ -267,6 +270,19 @@ export class AdvancesPage {
 			note: '',
 		});
 		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	/** Undoes an advance given by mistake, with a reason: its payment is turned round and the person doesn't owe it. */
+	async undo(schedule: AdvanceSchedule, advance: AdvanceSchedule['given'][number]): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'payroll_advance_undo_title',
+			body: 'payroll_advance_undo_body',
+			params: { amount: this.money(advance.amountPaise), date: this.day(advance.givenOn), name: schedule.name },
+			act: (reason) => firstValueFrom(this.gateway.undoAdvance(schedule.employeeId, advance.id, { reason })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	async give(): Promise<void> {

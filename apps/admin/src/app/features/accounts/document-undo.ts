@@ -1,5 +1,6 @@
 import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
-import { apiIssueParams } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, refusalValues } from '@core/purchasing/purchasing-format';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { askReason } from '@features/purchasing/shared/popups';
 
 import type { TranslocoService } from '@jsverse/transloco';
@@ -20,12 +21,22 @@ export function undoProblemKey(code: string): string {
 	return `undo_problem_${code.replace(/:/g, '_')}`;
 }
 
+/** The figures a refusal names, as the screens write theirs: rupees and days (`refusalValues`), and a month by name. */
+function figures(transloco: TranslocoService, values: Record<string, string | number>): Record<string, unknown> {
+	const month = String(values['month'] ?? '');
+	return {
+		...values,
+		...refusalValues(values, (key, params) => transloco.translate(key, params)),
+		...(/^\d{4}-\d{2}$/.test(month) ? { month: monthLabel(month, transloco.getActiveLang()) } : {}),
+	};
+}
+
 /** An undo's refusal in words: its own, else the books' (a ledger no longer there), else the general ones. */
 function undoRefusal(transloco: TranslocoService, error: unknown): string {
 	const code = refusalCode(error);
 	const values = apiIssueParams(error);
 	const key = undoProblemKey(code);
-	const words = transloco.translate(key, values);
+	const words = transloco.translate(key, figures(transloco, values));
 	if (words !== key) return words;
 	const books = booksRefusalKey(code, values);
 	return transloco.translate(books?.key ?? 'undo_problem_failed', books?.params);

@@ -326,6 +326,25 @@ describe('an entry a document posted changes only through its document (E3)', ()
 		);
 	});
 
+	it('undoes a document’s entry at the version in force when someone edited it, and asks what holds that version', async () => {
+		// The advance's entry was edited on this page while its kind could be: the document's key is on version 1.
+		const bankLines: BankLine[] = [];
+		const { service, books } = setup({ bankLines });
+		const paid = await service.postByHand(rentPaid({ idempotencyKey: 'payrollAdvance:adv_1' }), owner);
+		const edited = await service.edit(paid.id, toRepairs(), owner);
+		bankLines.push({ id: 'bl_1', status: 'accepted', match: { voucherIds: [edited.id] } } as unknown as BankLine);
+		expect(await service.undoHold(['payrollAdvance:adv_1'], '2026-11-06', '2026-11-06')).toBe('undo_bank_matched');
+		bankLines.length = 0;
+		expect(await service.undoHold(['payrollAdvance:adv_1'], '2026-11-06', '2026-11-06')).toBeNull();
+		const write = { on: '2026-11-06', reason: 'Never given' };
+		const reversal = await service.undoByKeys(['payrollAdvance:adv_1'], write, {}, 'adm_owner');
+		expect(reversal).toMatchObject({ reversalOfId: edited.id, date: '2026-11-06' });
+		// Run again, it answers with the same reversal. Nothing was posted under another key.
+		expect((await service.undoByKeys(['payrollAdvance:adv_1'], write, {}, 'adm_owner'))?.id).toBe(reversal?.id);
+		expect(await service.undoByKeys(['payrollAdvance:adv_9'], write, {}, 'adm_owner')).toBeNull();
+		expect(books.vouchers.filter((voucher) => voucher.reversalOfId === edited.id)).toHaveLength(1);
+	});
+
 	it('keeps Reverse for documents with no undo of their own, and refuses it for a tax invoice, credit note and refund voucher', async () => {
 		const { service, books } = setup();
 		const posted = async (type: string, n: number) => {

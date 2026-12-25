@@ -373,6 +373,15 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 				inCash: true,
 			},
 			{ _id: 'adv_short' as never, employeeId: 'emp_bimal', givenOn: day, amountPaise: 4, note: 'Cash short' },
+			{
+				_id: 'adv_undone' as never,
+				employeeId: 'emp_bimal',
+				givenOn: day,
+				amountPaise: 5,
+				note: 'Entered twice',
+				inCash: true,
+				undone: { on: day, reason: 'Entered twice', at, by: null, voucherId: 'jv_undo' },
+			},
 		]);
 		const claimed = (id: string, over: Record<string, unknown>) => ({
 			_id: id as never,

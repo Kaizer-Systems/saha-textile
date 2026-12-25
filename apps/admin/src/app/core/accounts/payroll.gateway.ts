@@ -11,6 +11,7 @@ import type {
 	AttendanceWrite,
 	BonusPay,
 	BonusUndo,
+	DocumentUndo,
 	BonusYear,
 	EmployeeLoginChoice,
 	LateContribution,
@@ -338,5 +339,11 @@ export class PayrollGateway {
 
 	giveAdvance(employeeId: string, write: Omit<AdvanceGive, 'note'> & { note?: string }): Observable<AdvanceSchedule> {
 		return this.http.post<AdvanceSchedule>(this.api(`advances/${encodeURIComponent(employeeId)}`), write);
+	}
+
+	/** Undo an advance given by mistake; the pop-up says why it is refused, so nothing else does. */
+	undoAdvance(employeeId: string, advanceId: string, write: DocumentUndo): Observable<AdvanceSchedule> {
+		const path = `advances/${encodeURIComponent(employeeId)}/${encodeURIComponent(advanceId)}/undo`;
+		return this.http.post<AdvanceSchedule>(this.api(path), write, QUIET);
 	}
 }

@@ -323,6 +323,8 @@ describe('an entry a document posted (E3)', () => {
 		]);
 		expect(documentLink({ type: 'fixedAsset', id: 'fa_1' })).toEqual(['/accounts/assets', 'fa_1']);
 		expect(documentLink({ type: 'businessSetOff', id: 'jv_setoff_1' })).toEqual(['/businesses']);
+		// An advance's undo is on the person's page; the entry carries the advance's id, so the link opens the list.
+		expect(documentLink({ type: 'payrollAdvance', id: 'adv_1' })).toEqual(['/payroll/advances']);
 	});
 
 	it('links a document with a page of its own but no number by its kind, and names kinds inside a sentence', async () => {

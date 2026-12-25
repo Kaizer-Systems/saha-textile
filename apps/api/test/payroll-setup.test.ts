@@ -282,6 +282,7 @@ describe('the payroll setup routes', () => {
 		const change = { name: 'Shop staff', version: 1 } as never;
 		const filing = { filedOn: '2026-12-14', reference: 'TRRN-1', stateCode: null };
 		const give = { amountINR: 5_000 } as never;
+		const undoing = { reason: 'Entered twice' };
 		const over = { amountINR: 600 } as never;
 		const settle = { how: 'written_off' } as never;
 		expect([
@@ -302,6 +303,7 @@ describe('the payroll setup routes', () => {
 			c.advance('emp_1'),
 			c.giveAdvance('emp_1', give, ca),
 			c.giveAdvance('emp_1', give),
+			c.undoAdvance('emp_1', 'adv_1', undoing, ca),
 			c.overpayments(),
 			c.recordOverpayment('2027-04', 'emp_1', over, ca),
 			c.settleOverpayment('emp_1', settle),
@@ -323,6 +325,7 @@ describe('the payroll setup routes', () => {
 			['advances', 'schedule', 'emp_1'],
 			['advances', 'give', 'emp_1', give, ca],
 			['advances', 'give', 'emp_1', give, undefined],
+			['advances', 'undo', 'emp_1', 'adv_1', undoing, ca],
 			['advances', 'overpayments'],
 			['advances', 'recordOverpayment', '2027-04', 'emp_1', over, ca],
 			['advances', 'settleOverpayment', 'emp_1', settle, undefined],
@@ -342,30 +345,32 @@ describe('the payroll setup routes', () => {
 			'listAdvances',
 			'advance',
 			'giveAdvance',
+			'undoAdvance',
 			'overpayments',
 			'recordOverpayment',
 			'settleOverpayment',
 		] as const;
 		const perm = (m: (typeof routes)[number]) =>
 			new Reflector().get(PERMISSIONS_KEY, PayrollSetupController.prototype[m]);
-		expect(routes.map(perm)).toEqual([
-			['accounts.index'],
-			['accounts.lock'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.edit'],
-			['accounts.edit'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.post'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.post'],
-			['accounts.index'],
-			['accounts.post'],
-			['accounts.post'],
-		]);
+		expect(Object.fromEntries(routes.map((route) => [route, perm(route)[0]]))).toEqual({
+			listRules: 'payroll.index',
+			addRules: 'accounts.lock',
+			schemes: 'payroll.index',
+			structures: 'payroll.index',
+			preview: 'payroll.index',
+			createStructure: 'payroll.edit',
+			updateStructure: 'payroll.edit',
+			payslip: 'payroll.index',
+			statutory: 'payroll.index',
+			statutoryFile: 'payroll.index',
+			markFiled: 'payroll.post',
+			listAdvances: 'payroll.index',
+			advance: 'payroll.index',
+			giveAdvance: 'payroll.post',
+			undoAdvance: 'payroll.post',
+			overpayments: 'payroll.index',
+			recordOverpayment: 'payroll.post',
+			settleOverpayment: 'payroll.post',
+		});
 	});
 });

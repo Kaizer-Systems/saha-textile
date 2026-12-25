@@ -91,6 +91,7 @@ import { keepOrderChildNumbersOnce } from '../migrations/order-child-number-keys
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
+import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
 import { tieChallansToTheirLines } from '../migrations/tds-challans-by-line';
 import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
@@ -841,5 +842,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'TDS challans (26 Dec 2026): two payments under one section number (rent and a contractor, both 393) shared one total and any challan of the month, so with two challans the 26Q could name the wrong one for each. A challan is recorded for its line of the section and its payees now, company payees apart from others, and pays only those. The once-only key counts the line and payees too: the new key is built, then the older one dropped. Each challan recorded before that can’t be placed on one line with certainty is named with what it was matched to; a person undoes it on Accounts › TDS payable and records it again for its line. No challan, deduction, voucher, amount, month or return changes. Safe to run twice: a key in place is left alone, and the listing only reads',
 		half: 'expand',
 		up: () => tieChallansToTheirLines(),
+	},
+	{
+		id: '0139-staff-advances-off-their-entries',
+		description:
+			'Staff advances (26 Dec 2026): the entry of an advance could be reversed or edited on Accounts › Vouchers while payroll went on taking the advance back from the salary. An advance is undone on Payroll › Advances and loans now, record and books together, and its entry is refused on the voucher page. Each advance that stands and whose entry was reversed, or stands at another amount, is named by the entry’s number, day and amount, never by whose it is. It changes nothing: no advance, voucher, amount or payroll. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listAdvancesOffTheirEntries(),
 	},
 ];

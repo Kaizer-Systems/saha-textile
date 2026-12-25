@@ -35,6 +35,7 @@ const SCHEDULE = {
 		{ id: 'a1', amountPaise: 400_000, givenOn: '2026-09-05' },
 		{ id: 'a2', amountPaise: 100_000, givenOn: '2026-10-05' },
 	],
+	undone: [],
 	rows: [
 		{ month: '2026-09', givenPaise: 400_000, recoveredPaise: 0, leftPaise: 400_000, how: 'none' },
 		{ month: '2026-10', givenPaise: 100_000, recoveredPaise: 100_000, leftPaise: 400_000, how: 'payroll' },
@@ -181,6 +182,70 @@ describe('one person’s schedule', () => {
 		expect(rows[1]?.textContent).toContain('payroll_how_payroll');
 		expect(rows[2]?.textContent).toContain('payroll_how_planned');
 		expect(all(fixture, 'a[href="/payroll/advances"]')).toHaveLength(1);
+	});
+});
+
+describe('an advance given by mistake', () => {
+	const MIXED = {
+		...SCHEDULE,
+		given: [
+			{ id: 'adv_1', amountPaise: 1_200_000, givenOn: '2026-12-01', voucherId: 'jv_1' },
+			{ id: 'adv_over_2026-09_e1', amountPaise: 60_000, givenOn: '2026-10-05', voucherId: 'jv_2' },
+			{ id: 'adv_short_sheet_1', amountPaise: 50_000, givenOn: '2026-10-06', voucherId: 'jv_3' },
+		],
+		undone: [
+			{
+				id: 'adv_0',
+				amountPaise: 500_000,
+				givenOn: '2026-11-01',
+				voucherId: 'jv_0',
+				undone: { on: '2026-11-02', reason: 'Entered twice' },
+			},
+		],
+	};
+	const show = (over: Record<string, unknown> = {}, permissions = ['payroll.index', 'payroll.post']) =>
+		advances({ advance: vi.fn(() => of(MIXED)), ...over }, { employeeId: 'e1', permissions });
+
+	it('has an undo with its name beside it, and links to its entry; the others have none; those undone are listed', async () => {
+		const { fixture } = await show();
+		const buttons = all(fixture, 'button[id^="adv_undo_"]');
+		expect(buttons.map((b) => [b.id, b.title])).toEqual([['adv_undo_adv_1', 'undo']]);
+		expect(all(fixture, 'a[href^="/accounts/vouchers/"]').map((a) => a.getAttribute('href'))).toEqual([
+			'/accounts/vouchers/jv_1',
+			'/accounts/vouchers/jv_2',
+			'/accounts/vouchers/jv_3',
+		]);
+		expect(all(fixture, '[id^="adv_undone_"]').map((line) => line.id)).toEqual(['adv_undone_adv_0']);
+		expect(all((await show({}, ['payroll.index'])).fixture, 'button[id^="adv_undo_"]')).toEqual([]);
+	});
+
+	it('asks why, undoes it and reads payroll again; closed without an answer, it changes nothing', async () => {
+		const undoAdvance = vi.fn(() => of(SCHEDULE));
+		const { fixture, notifier, invalidate } = await show({ undoAdvance });
+		const press = async (answer: 'yes' | 'close') => {
+			vi.mocked(TestBed.inject(NgbModal).open).mockImplementationOnce(() => {
+				const popup = { start: vi.fn() };
+				const result = Promise.resolve().then(async () => {
+					const ask = popup.start.mock.calls[0]?.[0];
+					expect(ask).toMatchObject({
+						title: 'payroll_advance_undo_title',
+						body: 'payroll_advance_undo_body',
+						params: { amount: '₹12,000.00', name: 'Asha Das', date: expect.stringContaining('2026') },
+					});
+					if (answer === 'close') throw new Error('closed');
+					return ask.act('Entered twice');
+				});
+				return { componentInstance: popup, result } as never;
+			});
+			all(fixture, '#adv_undo_adv_1')[0]?.click();
+			await settle(fixture);
+		};
+		await press('close');
+		expect([undoAdvance.mock.calls.length, invalidate.mock.calls.length]).toEqual([0, 0]);
+		await press('yes');
+		expect(undoAdvance).toHaveBeenCalledWith('e1', 'adv_1', { reason: 'Entered twice' });
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['payroll'] });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('undo_done');
 	});
 });
 

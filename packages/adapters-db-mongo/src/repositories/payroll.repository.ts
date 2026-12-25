@@ -570,4 +570,17 @@ export class MongoPayrollAdvanceRepository implements PayrollAdvanceRepository {
 		const { id, ...rest } = advance;
 		await PayrollAdvanceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) ?? null });
 	}
+
+	async markUndone(
+		id: string,
+		undone: NonNullable<PayrollAdvance['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const { modifiedCount } = await PayrollAdvanceModel.updateOne(
+			{ _id: id, undone: null },
+			{ $set: { undone } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return modifiedCount === 1;
+	}
 }

@@ -461,7 +461,7 @@ export class MongoCashRepository implements CashRepository {
 
 	/**
 	 * Cash paid to staff: net pay, a bonus and an advance paid from cash, each as its own record says it left (`paidInCash`,
-	 * `inCash`), and an expense claim paid back from a cash box. A bonus undone was never paid.
+	 * `inCash`), and an expense claim paid back from a cash box. A bonus or an advance undone was never paid.
 	 */
 	private async cashPaidToStaff(from: string, to: string, context?: TransactionContext): Promise<CashPaid[]> {
 		const within = { $gte: from, $lte: to };
@@ -471,7 +471,7 @@ export class MongoCashRepository implements CashRepository {
 			.session(at)
 			.lean<Array<Pick<PayrollRun, 'month' | 'paidOn' | 'rows'>>>()
 			.exec();
-		const advances = await PayrollAdvanceModel.find({ inCash: true, givenOn: within })
+		const advances = await PayrollAdvanceModel.find({ inCash: true, givenOn: within, undone: null })
 			.session(at)
 			.lean<Array<Omit<PayrollAdvance, 'id'>>>()
 			.exec();

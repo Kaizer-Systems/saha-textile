@@ -1,7 +1,7 @@
 /**
  * The `payroll-rules` subpath: what the admin's payroll screens work out the same way as the run (brief 26): a State's
  * professional tax and its starting sets, and income tax's section 126 groups and rent cities; leave, attendance, pay
- * revisions, and payslips worked out from their lines as they are edited (PE2).
+ * revisions, payslips worked out from their lines as they are edited (PE2), and which staff advances can be undone.
  */
 export * from './pt-starting-sets';
 export {
@@ -22,6 +22,7 @@ export * from './attendance-calendars';
 export * from './leave-requests';
 export * from './penalty-rules';
 export * from './salary-revision';
+export { wasGiven } from './staff-advance';
 export * from './payslip-edits';
 export { ptPersonOf, statePt, stateRulesFor, type StateRules } from './state-rules';
 export { rupeesInWords } from '../documents/words';

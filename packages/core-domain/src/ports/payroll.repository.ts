@@ -162,4 +162,10 @@ export interface PayrollAdvanceRepository {
 	/** The advance that rests on an entry in the books; null when none does. */
 	onVoucher(voucherId: string): Promise<PayrollAdvance | null>;
 	insert(advance: PayrollAdvance, context?: TransactionContext): Promise<void>;
+	/** Marks an advance undone, only while nobody has undone it: false when it is missing or was undone first. */
+	markUndone(
+		id: string,
+		undone: NonNullable<PayrollAdvance['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean>;
 }

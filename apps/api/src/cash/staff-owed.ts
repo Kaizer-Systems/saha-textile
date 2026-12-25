@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { CashSheet, Employee } from '@saha-textile/contracts';
 import {
 	roundMoney,
+	shortageAdvanceId,
 	type EmployeeRepository,
 	type PayrollAdvanceRepository,
 	type TransactionContext,
@@ -50,7 +51,7 @@ export class StaffOwed {
 		const at = short.now.toISOString();
 		await this.advances.insert(
 			{
-				id: `adv_short_${short.sheet.id}`,
+				id: shortageAdvanceId(short.sheet.id),
 				employeeId: employee.id,
 				givenOn: short.on,
 				amountPaise: short.amountPaise,

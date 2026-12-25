@@ -249,6 +249,27 @@ An advance in cash leaves a cash box at a location the giver works at (`location
 
 The person is saved over the version the form read, inside the payment's transaction. A second press of the same form finds the version moved on and gives nothing (`employee_changed`, 409); of two presses at the same moment one advance stands and the other's payment is rolled back with that refusal.
 
+#### Undoing an advance
+
+An advance given by mistake is undone on the person's page of Payroll › Advances and loans: the **Undo** icon beside it (`payroll.post`) asks for a reason. In one transaction (`PayrollAdvancesService.undo`):
+
+1. Its payment voucher is reversed on today's date, or the day asked (key `payrollAdvance:<id>:undo`). A voucher already reversed is not reversed again.
+2. The advance is marked `undone`, with the reason, the day, who did it and the reversal.
+3. Its amount comes off what the person owes. When it was the latest advance and the monthly recovery is still the one it set, the recovery goes back to what it was before (`perMonth`, kept on the advance).
+
+For example, ₹12,000 is given from HDFC on 1 December at ₹2,000 a month and undone the next day: Staff advance and what the person owes are both nil, and HDFC holds the ₹12,000 again. The person's page keeps the advance as a line with its reason, and the schedule, the list of advances and the day's limit on cash to one person leave it out.
+
+An advance is undone whole. It is refused when:
+
+- part of it has come back, through a payroll or received back (`advance_undo_taken_back`, with the amount). What is left is then taken off **Advance still owed** on the employee's record and by a journal in the books;
+- an approved run is about to take it (`employee_advance_in_run`);
+- its payment is matched to a bank line, or was made from a cash box on a day whose cash sheet is closed (`undo_bank_matched`, `undo_cash_sheet_closed`);
+- it comes from a cash shortage or from money paid over (`advance_undo_not_given`).
+
+A second press answers with the one undo; of two at the same moment one is made and both answer with it. The voucher itself is not edited or reversed on Accounts › Vouchers (`voucher_posted_by_document`): its page links here.
+
+#### Recovery, schedule and shortages
+
 **Recovery.** Each run asks for the monthly amount, or what is left if less. The run of the month a person leaves asks for everything still owed. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.
 
 One amount is recovered by one run. A month's run is asked for what is due less what every approved run and every earlier month's draft already ask for (`advanceAskedElsewhere` in `packages/core-domain/src/payroll/payroll-statutory.ts`). Approve takes the recoveries in its own transaction, each person's record saved over the version read, and refuses a run that takes more than is due (`payroll_advance_over`). Until that run is posted, the amount due can't be lowered below what it takes: not on the employee's record, nor by receiving it back or writing it off (`employee_advance_in_run`, which names the month).
@@ -278,28 +299,29 @@ Someone still on the roll repays everything else through the payroll (`payroll_o
 
 Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
-| Method | Path                                   | Permission      | What it does                                                                                                      |
-| ------ | -------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
-| GET    | `/employees`                           | `payroll.index` | Everyone, personal numbers masked unless the reader may see them                                                  |
-| GET    | `/employees/logins`                    | `payroll.edit`  | The logins an employee can be linked to, each with the employee it is linked to already (`EmployeeLoginChoice`)   |
-| POST   | `/employees`                           | `payroll.edit`  | Add an employee (`EmployeeWrite`)                                                                                 |
-| PUT    | `/employees/:id`                       | `payroll.edit`  | Change an employee (`EmployeeEdit`, with `version`)                                                               |
-| GET    | `/opening-pay`                         | `payroll.index` | The months before the books start, and what is brought in beside the opening balances                             |
-| GET    | `/structures`                          | `payroll.index` | Salary structures                                                                                                 |
-| POST   | `/structures/preview`                  | `payroll.index` | What a structure gives on a pay, or on a yearly CTC (`ctc: true`, with `pfOn` and `esiOn` for one person's ticks) |
-| POST   | `/structures`                          | `payroll.edit`  | Add a structure                                                                                                   |
-| PUT    | `/structures/:id`                      | `payroll.edit`  | Change a structure (with `version`)                                                                               |
-| POST   | `/employees/:id/revision/preview`      | `payroll.edit`  | Work a revision out                                                                                               |
-| POST   | `/employees/:id/revision`              | `payroll.edit`  | Accept a revision                                                                                                 |
-| GET    | `/employees/:id/revision/letters`      | `payroll.index` | The letters issued to a person                                                                                    |
-| GET    | `/employees/:id/revision/letter/:from` | `payroll.index` | The letter of the revision from a day, as a PDF                                                                   |
-| GET    | `/increment-plans`                     | `payroll.index` | Saved plans                                                                                                       |
-| PUT    | `/increment-plans`                     | `payroll.edit`  | Save a plan by its name                                                                                           |
-| DELETE | `/increment-plans/:id`                 | `payroll.edit`  | Remove a plan                                                                                                     |
-| POST   | `/increments/preview`                  | `payroll.edit`  | Work a cycle's rows out                                                                                           |
-| POST   | `/increments/accept`                   | `payroll.edit`  | Accept a cycle's rows; answers each row saved or refused                                                          |
-| GET    | `/advances`, `/advances/:employeeId`   | `payroll.index` | Everyone's schedules, or one person's                                                                             |
-| POST   | `/advances/:employeeId`                | `payroll.post`  | Give an advance                                                                                                   |
+| Method | Path                                    | Permission      | What it does                                                                                                      |
+| ------ | --------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| GET    | `/employees`                            | `payroll.index` | Everyone, personal numbers masked unless the reader may see them                                                  |
+| GET    | `/employees/logins`                     | `payroll.edit`  | The logins an employee can be linked to, each with the employee it is linked to already (`EmployeeLoginChoice`)   |
+| POST   | `/employees`                            | `payroll.edit`  | Add an employee (`EmployeeWrite`)                                                                                 |
+| PUT    | `/employees/:id`                        | `payroll.edit`  | Change an employee (`EmployeeEdit`, with `version`)                                                               |
+| GET    | `/opening-pay`                          | `payroll.index` | The months before the books start, and what is brought in beside the opening balances                             |
+| GET    | `/structures`                           | `payroll.index` | Salary structures                                                                                                 |
+| POST   | `/structures/preview`                   | `payroll.index` | What a structure gives on a pay, or on a yearly CTC (`ctc: true`, with `pfOn` and `esiOn` for one person's ticks) |
+| POST   | `/structures`                           | `payroll.edit`  | Add a structure                                                                                                   |
+| PUT    | `/structures/:id`                       | `payroll.edit`  | Change a structure (with `version`)                                                                               |
+| POST   | `/employees/:id/revision/preview`       | `payroll.edit`  | Work a revision out                                                                                               |
+| POST   | `/employees/:id/revision`               | `payroll.edit`  | Accept a revision                                                                                                 |
+| GET    | `/employees/:id/revision/letters`       | `payroll.index` | The letters issued to a person                                                                                    |
+| GET    | `/employees/:id/revision/letter/:from`  | `payroll.index` | The letter of the revision from a day, as a PDF                                                                   |
+| GET    | `/increment-plans`                      | `payroll.index` | Saved plans                                                                                                       |
+| PUT    | `/increment-plans`                      | `payroll.edit`  | Save a plan by its name                                                                                           |
+| DELETE | `/increment-plans/:id`                  | `payroll.edit`  | Remove a plan                                                                                                     |
+| POST   | `/increments/preview`                   | `payroll.edit`  | Work a cycle's rows out                                                                                           |
+| POST   | `/increments/accept`                    | `payroll.edit`  | Accept a cycle's rows; answers each row saved or refused                                                          |
+| GET    | `/advances`, `/advances/:employeeId`    | `payroll.index` | Everyone's schedules, or one person's                                                                             |
+| POST   | `/advances/:employeeId`                 | `payroll.post`  | Give an advance                                                                                                   |
+| POST   | `/advances/:employeeId/:advanceId/undo` | `payroll.post`  | Undo an advance given by mistake (`DocumentUndo`: a reason, and the day when not today)                           |
 
 The overpayment routes are in the table above.
 
@@ -322,6 +344,8 @@ The overpayment routes are in the table above.
 | `opening_pay_settled` (400)                                                                   | A payroll of that year is approved, and the person saving may not lock the books                                  |
 | `employee_has_left`                                                                           | An advance for someone who has left                                                                               |
 | `employee_advance_in_run`                                                                     | Less advance would be left due than an approved payroll takes when it is posted                                   |
+| `advance_not_found` (404)                                                                     | The person has no such advance                                                                                    |
+| `advance_undo_taken_back`, `advance_undo_not_given`                                           | Part of the advance has come back, or it was not given from cash or bank                                          |
 | `books_not_set_up`                                                                            | The chart has no Staff advance ledger                                                                             |
 | `payroll_overpayment_not_found` (404), `payroll_overpayment_recorded` (409)                   | The person was not paid over that month, or it is already recorded                                                |
 | `payroll_overpayment_over_net`, `payroll_overpayment_over_due`, `payroll_overpayment_on_roll` | The amount is above the month's net or what is owed, or the person is still on the roll                           |

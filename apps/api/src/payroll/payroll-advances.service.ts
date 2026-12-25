@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import type {
 	AdvanceGive,
 	AdvanceSchedule,
+	DocumentUndo,
 	Employee,
 	OverpaymentRecord,
 	OverpaymentSettle,
@@ -13,17 +14,20 @@ import type {
 import {
 	advanceFromPay,
 	advanceSchedule,
+	advanceUndone,
 	claimsOn,
 	daysOnRoll,
 	hasLeft,
 	incomeTaxDeducted,
 	istDay,
+	paidOverAdvanceId,
 	resolveRole,
 	type EmployeeRepository,
 	type PayrollAdvanceRepository,
 	type PayrollRunRepository,
 	roundMoney,
 	type TransactionManagerPort,
+	wasGiven,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -39,10 +43,11 @@ import { LedgerService } from '../ledger/ledger.service';
 import { cashPaymentsOf, isCashOrBank, movesAsCash } from './money-ledger';
 import { approvedRunAsking, payrollLedger, refuseAdvanceInRun } from './payroll.service';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string | number>) =>
+	new BadRequestException(accountsRefusal(code, params));
 const paise = (inr: number) => Math.round(inr * 100);
-/** F-20: one recovery per person and month run, kept with the advances under this id. */
-const overpaymentId = (month: string, employeeId: string) => `adv_over_${month}_${employeeId}`;
+/** The key of an advance's payment in the books: one entry for each advance. */
+const advanceKey = (id: string) => `payrollAdvance:${id}`;
 
 /**
  * Advances and loans to employees (accounts brief S9). Giving one posts a payment (Staff advance Dr, the cash or bank
@@ -56,7 +61,10 @@ export class PayrollAdvancesService {
 		@Inject(PAYROLL_ADVANCE_REPOSITORY) private readonly advances: PayrollAdvanceRepository,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<LedgerService, 'chart' | 'post' | 'saveLedger' | 'addLedger'>,
+		private readonly ledger: Pick<
+			LedgerService,
+			'chart' | 'post' | 'saveLedger' | 'addLedger' | 'undoHold' | 'undoByKeys'
+		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** Audit A-70: an advance in cash: the box's place, and the day's limit on cash to one person. */
 		@Inject(CashPayments)
@@ -81,12 +89,16 @@ export class PayrollAdvancesService {
 		return employee;
 	}
 
-	private async scheduleFor(employee: Employee, given: PayrollAdvance[]): Promise<AdvanceSchedule> {
+	/** A person's schedule, from the advances that stand; those undone are listed apart and count for nothing. */
+	private async scheduleFor(employee: Employee, all: readonly PayrollAdvance[]): Promise<AdvanceSchedule> {
+		const given = all.filter((a) => !a.undone);
+		const first = given.map((g) => g.givenOn.slice(0, 7)).sort()[0] ?? '';
 		const posted = (await this.runs.list()).filter((r) => r.status === 'posted' || r.status === 'paid');
 		const recovered: Record<string, number> = {};
 		for (const run of posted) {
 			const row = run.rows.find((r) => r.employeeId === employee.id);
-			if (row?.advancePaise) recovered[run.month] = row.advancePaise;
+			// Taken before the first advance that stands (for one undone since): it comes off as money settled below.
+			if (row?.advancePaise && run.month >= first) recovered[run.month] = row.advancePaise;
 		}
 		const postedThrough =
 			posted
@@ -113,6 +125,7 @@ export class PayrollAdvancesService {
 			leftPaise,
 			inCashPaise,
 			given,
+			undone: all.filter((a) => !!a.undone),
 			rows,
 		};
 	}
@@ -123,7 +136,7 @@ export class PayrollAdvancesService {
 		const out: AdvanceSchedule[] = [];
 		for (const employee of await this.employees.list()) {
 			const given = all.filter((a) => a.employeeId === employee.id);
-			if (given.length) out.push(await this.scheduleFor(employee, given));
+			if (given.some((a) => !a.undone)) out.push(await this.scheduleFor(employee, given));
 		}
 		return out;
 	}
@@ -170,7 +183,7 @@ export class PayrollAdvancesService {
 									netPaise: row.netPaise - claimsOn(row),
 									grossPaise: row.grossPaise,
 									tdsPaise: incomeTaxDeducted(row),
-									recordedPaise: recorded.get(overpaymentId(run.month, e.id)) ?? null,
+									recordedPaise: recorded.get(paidOverAdvanceId(run.month, e.id)) ?? null,
 									// Paid in no month to come: gone, or that month was their last.
 									hasLeft: hasLeft(e, today) || e.leftOn?.slice(0, 7) === run.month,
 									locationId: row.locationId,
@@ -210,7 +223,7 @@ export class PayrollAdvancesService {
 		}
 		const by = principal?.userId ?? null;
 		const salaries = await payrollLedger(this.ledger, 'salaries', by);
-		const id = overpaymentId(month, employeeId);
+		const id = paidOverAdvanceId(month, employeeId);
 		await this.inOne(() =>
 			this.transactions.withTransaction(async (context) => {
 				const voucher = await this.ledger.post(
@@ -385,7 +398,7 @@ export class PayrollAdvancesService {
 						date: write.givenOn,
 						narration: `Advance to ${employee.name}`,
 						source: { type: 'payrollAdvance', id, number: null },
-						idempotencyKey: `payrollAdvance:${id}`,
+						idempotencyKey: advanceKey(id),
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						lines: [
 							{ ledger: { id: staffAdvance }, locationId: employee.locationId, debitPaise: amount },
@@ -404,6 +417,8 @@ export class PayrollAdvancesService {
 						ledgerId: write.ledgerId,
 						voucherId: voucher.id,
 						note: write.note,
+						// Kept as they were on purpose: undoing this advance puts the earlier amount back.
+						perMonth: { setINR: write.perMonthINR, beforeINR: employee.advancePerMonthINR },
 						...(inCash ? { inCash } : {}),
 						...(overLimit ? { cashOverLimit: overLimit } : {}),
 						createdBy: by,
@@ -423,6 +438,73 @@ export class PayrollAdvancesService {
 				);
 			}),
 		);
+		return this.schedule(employeeId);
+	}
+
+	/**
+	 * Undoes an advance given by mistake, with a reason. In one transaction its payment is turned round (keyed, so a
+	 * second run posts nothing), the advance is marked undone and its amount comes off what the person owes, so the books
+	 * and the payroll follow each other. A second press, and one of two at the same moment, answers with the one undo.
+	 *
+	 * Refused while part of it is no longer owed to the payroll (`advance_undo_taken_back`, with the amount) or an approved
+	 * payroll is about to take it, and by what holds any payment's entry (`undoHold`). A shortage of a cash box and money
+	 * paid over rest on other papers and have no undo here (`advance_undo_not_given`).
+	 */
+	async undo(
+		employeeId: string,
+		advanceId: string,
+		write: DocumentUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<AdvanceSchedule> {
+		const all = await this.advances.list(employeeId);
+		const advance = all.find((a) => a.id === advanceId);
+		if (!advance) throw new NotFoundException(accountsRefusal('advance_not_found'));
+		if (!wasGiven(advance)) throw refuse('advance_undo_not_given');
+		if (advance.undone) return this.schedule(employeeId);
+		const employee = await this.employee(employeeId);
+		const on = write.on ?? istDay(now);
+		const hold = await this.ledger.undoHold([advanceKey(advanceId)], on, istDay(now));
+		if (hold) throw refuse(hold);
+		// Money put back into a cash box goes into one at a location the person works at.
+		await movesAsCash(this.cash, await this.ledger.chart(), advance.ledgerId, principal);
+		const { takenBackPaise, ...owed } = advanceUndone({
+			advance,
+			others: all.filter((a) => a.id !== advanceId && !a.undone),
+			person: employee,
+		});
+		if (takenBackPaise) throw refuse('advance_undo_taken_back', { takenINR: takenBackPaise / 100 });
+		const run = await approvedRunAsking(this.runs, employeeId, advanceFromPay({ ...employee, ...owed }));
+		if (run) throw refuseAdvanceInRun(run);
+		const by = principal?.userId ?? null;
+		const undoing = this.inOne(() =>
+			this.transactions.withTransaction(async (context) => {
+				const reversal = await this.ledger.undoByKeys(
+					[advanceKey(advanceId)],
+					{ on, reason: `Advance to ${employee.name} undone: ${write.reason}` },
+					context,
+					by,
+					!!principal?.permissions.includes('accounts.lock'),
+				);
+				const undone = {
+					on,
+					reason: write.reason,
+					at: now.toISOString(),
+					by,
+					voucherId: reversal?.id ?? null,
+				};
+				if (!(await this.advances.markUndone(advanceId, undone, context))) throw new Error('employee_changed');
+				await this.employees.save(
+					{ ...employee, ...owed, updatedAt: now.toISOString() },
+					employee.version,
+					context,
+				);
+			}),
+		);
+		await undoing.catch(async (error: unknown) => {
+			const theirs = (await this.advances.list(employeeId)).find((a) => a.id === advanceId);
+			if (!theirs?.undone) throw error;
+		});
 		return this.schedule(employeeId);
 	}
 }

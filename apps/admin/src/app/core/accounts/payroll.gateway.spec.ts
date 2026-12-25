@@ -45,6 +45,12 @@ describe('the payroll gateway (accounts brief S)', () => {
 				'runs/2026-11/step',
 				{ to: 'approved', version: 1 },
 			],
+			[
+				() => gateway.undoAdvance('e/1', 'adv_1', { reason: 'Entered twice' }),
+				'POST',
+				'advances/e%2F1/adv_1/undo',
+				{ reason: 'Entered twice' },
+			],
 		];
 		for (const [call, method, path, body] of calls) {
 			(call() as { subscribe: () => void }).subscribe();

@@ -65,7 +65,7 @@ A box reviewed by the Administrator role is settled only by the Administrator ro
 - **Through payroll**, with their written consent: the next payrolls recover it at the monthly amount already agreed for their advances, or all of it when there is none. Someone who has left is refused (`staff_has_left`).
 - **In cash**: no payroll takes it. It is received back, or written off with a reason, under Payroll › Advances and loans ([Employees and pay](../payroll/employees-and-pay.md#advances-and-loans)).
 
-The settlement's entry is not reversed or edited by itself on Accounts › Vouchers (`voucher_is_staff_advance`, naming the person and the amount): the books would drop a debt that the person's record keeps and the next payroll takes. An advance has no undo. One taken by mistake is taken off both sides: a debt to be repaid in cash by **Receive back or write off**; one that payroll recovers by lowering **Advance still owed** on the employee's record and posting a journal that takes the same amount off Staff advance.
+The settlement's entry is not reversed or edited by itself on Accounts › Vouchers (`voucher_is_staff_advance`, naming the person and the amount): the books would drop a debt that the person's record keeps and the next payroll takes. An advance made this way has no undo of its own. One taken by mistake is taken off both sides: a debt to be repaid in cash by **Receive back or write off**; one that payroll recovers by lowering **Advance still owed** on the employee's record and posting a journal that takes the same amount off Staff advance.
 
 ## Deposits and moves
 

@@ -65,13 +65,22 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	payroll: { page: '/payroll/runs', byId: false },
 	payrollPay: { page: '/payroll/runs', byId: false },
 	bonus: { page: '/payroll/runs', byId: false },
+	// The person's page holds its undo; the entry carries the advance's id, and its own words name the person.
+	payrollAdvance: { page: '/payroll/advances', byId: false },
 	// A month's depreciation opens its month; an asset's purchase, sale, scrapping or correction opens the asset.
 	depreciation: { page: '/accounts/assets/depreciation', byId: true },
 	fixedAsset: { page: '/accounts/assets', byId: true },
 };
 
 /** Documents whose page says where or which of its undos to use (`accounts_doc_how_<type>`). */
-const UNDO_NAMED: readonly string[] = ['depreciation', 'fixedAsset', 'advanceSetOff', 'prepaidUse', 'businessSetOff'];
+const UNDO_NAMED: readonly string[] = [
+	'depreciation',
+	'fixedAsset',
+	'advanceSetOff',
+	'prepaidUse',
+	'businessSetOff',
+	'payrollAdvance',
+];
 
 /**
  * A document's name inside a sentence ("the refund voucher does"): its first letter small, unless the name starts with

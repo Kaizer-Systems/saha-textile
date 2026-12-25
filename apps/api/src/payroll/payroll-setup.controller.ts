@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, Param, Post, Put, Query, Res } from '@ne
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdvanceGive,
+	DocumentUndo,
 	OverpaymentRecord,
 	OverpaymentSettle,
 	PayrollRulesWrite,
@@ -228,5 +229,20 @@ export class PayrollSetupController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.advances.give(employeeId, body, principal);
+	}
+
+	@Post('advances/:employeeId/:advanceId/undo')
+	@RequirePermissions('payroll.post')
+	@ApiOperation({
+		operationId: 'payrollAdvanceUndo',
+		summary: 'Undo an advance given by mistake, with a reason, while no payroll has taken any of it back',
+	})
+	undoAdvance(
+		@Param('employeeId') employeeId: string,
+		@Param('advanceId') advanceId: string,
+		@Body(new ZodValidationPipe(DocumentUndo)) body: DocumentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.advances.undo(employeeId, advanceId, body, principal);
 	}
 }

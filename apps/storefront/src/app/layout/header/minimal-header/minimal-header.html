@@ -1,4 +1,8 @@
-<header [class.active]="stick && sticky()">
+<header
+	#bar
+	[class.active]="stick && sticky()"
+	[style.min-height.px]="stick && sticky() ? room : null"
+>
 	@if (data()?.header?.page_top_bar_enable) {
 	<app-topbar [data]="data()" />
 	}

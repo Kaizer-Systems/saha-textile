@@ -3,7 +3,7 @@ title: Styles, dark mode and fonts
 description: How the storefront's global stylesheet is built and ordered, how the theme's dark mode loads only when it is switched on, and how every text font is served from the apps' own addresses.
 status: implemented
 audience: [beginner, frontend, operations]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/styles.css
     - apps/storefront/src/scss/app.scss
@@ -94,6 +94,8 @@ A page reaches a phone in pieces, and Chrome draws what it has read so far. The 
 - **What it costs.** On the same slowed phone the main content (Largest Contentful Paint) appears at the same moment with and without the hold; the first paint comes 0.3–0.7 s later, because it is the whole header instead of a partial one. On a fast connection nothing changes. Browsers without `rel="expect"` ignore it, and a page without the tag stops waiting at its end.
 
 `e2e/header-and-fonts.spec.ts` checks that nothing moves on a বাংলা page while it loads.
+
+**The header keeps its room.** Past 150 px of scroll, on a screen wider than 400 px, the header's bar is fixed to the top of the screen, outside the page's flow. While it is, the header holds the height it had before (`room` in `layout/header/minimal-header`), so everything under it stays in place and a button on a form stays under the finger that presses it. The same spec measures it on desktop and phone.
 
 ## The icon font
 

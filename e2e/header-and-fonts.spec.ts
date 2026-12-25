@@ -22,6 +22,23 @@ test.describe('the header and the page fonts', () => {
 		await expect(page.locator('app-header-cart .badge').first()).toContainText('1');
 	});
 
+	// The bar at the top is fixed to the screen once the page has scrolled 150 px. It used to leave the page then, so all
+	// that stood under the header jumped up by its height, under the finger of a shopper filling in a form (CI, 24 Dec).
+	test('nothing under the header moves as its bar is fixed to the screen, and as it is let go', async ({ page }) => {
+		await page.goto('/en/auth/register');
+		await expect(page.locator('app-minimal-header')).not.toHaveAttribute('ngh', /.*/);
+		const under = page.locator('.breadcrumb-section');
+		const place = () => under.evaluate((element) => element.getBoundingClientRect().top + window.scrollY);
+		const scrollTo = (top: number) => page.evaluate((to) => window.scrollTo({ top: to, behavior: 'instant' }), top);
+		const before = await place();
+		await scrollTo(400);
+		await expect(page.locator('header.active')).toHaveCount(1);
+		expect(await place()).toBeCloseTo(before, 0);
+		await scrollTo(0);
+		await expect(page.locator('header.active')).toHaveCount(0);
+		expect(await place()).toBeCloseTo(before, 0);
+	});
+
 	const bengali = '/assets/fonts/text/noto-sans-bengali-normal-400-600-bengali.woff2';
 
 	test('বাংলা pages preload their Bengali text font; English pages do not', async ({ page }) => {

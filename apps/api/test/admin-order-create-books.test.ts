@@ -211,6 +211,7 @@ function harness(options: Options = {}) {
 	const moves: unknown[] = [];
 	const walletOwners: string[] = [];
 	const updates: Order[] = [];
+	const skipped: Date[] = [];
 	const svc = new AdminOrderCreateService(
 		{
 			price: async () => options.cart ?? cart(),
@@ -241,7 +242,11 @@ function harness(options: Options = {}) {
 				return options.shipping ?? shippingResult();
 			},
 		} as never,
-		{ orderNumber: async () => 'ST-2611-482190', issue: async () => 'RC/26-27/000001' } as never,
+		{
+			orderNumber: async () => 'ST-2611-482190',
+			skipOrderNumber: async (at: Date) => void skipped.push(at),
+			issue: async () => 'RC/26-27/000001',
+		} as never,
 		{
 			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_1' }),
 			reserve: async () => undefined,
@@ -311,7 +316,7 @@ function harness(options: Options = {}) {
 			payments: () => payments,
 		}),
 	});
-	return { svc, created, ledger, payments, saved, uses, tried, books, moves, walletOwners, updates };
+	return { svc, created, ledger, payments, saved, uses, tried, books, moves, walletOwners, updates, skipped };
 }
 
 const toBusiness = { kind: 'business' as const, businessId: 'biz_1' };
@@ -664,6 +669,8 @@ describe('placing the order', () => {
 	it('takes a new order number when one is taken, and gives up after five tries', async () => {
 		const retried = harness({ createFails: ['orderNumber', 'orderNumber'] });
 		expect((await retried.svc.create(input(keepOpen), actor, rights, NOW)).status).toBe('open');
+		// Each clash moves a counting format past the number that was taken.
+		expect(retried.skipped).toEqual([NOW, NOW]);
 		const stuck = harness({ createFails: Array(5).fill('orderNumber') });
 		await expect(stuck.svc.create(input(keepOpen), actor, rights, NOW)).rejects.toBeInstanceOf(
 			DuplicateOrderKeyError,
@@ -959,6 +966,9 @@ describe('Use it for another item (Order to Invoice brief, picture 4)', () => {
 			currency: 'INR',
 			buyer: { kind: 'person', customerId: 'cus_1', businessId: null },
 			history: [],
+			// One piece still in no parcel, going to the address the new order goes to.
+			lines: [{ lineId: 'line_a', quantity: 1 }],
+			addresses: { delivery: checkedOf(kolkata), invoice: { needed: false } },
 			moneyLeft:
 				left === null
 					? null
@@ -987,6 +997,7 @@ describe('Use it for another item (Order to Invoice brief, picture 4)', () => {
 			takesINR: 2_100,
 			toPayINR: 36_900,
 			sameParcel: true,
+			sameParcelPossible: true,
 		});
 		expect(quote.wallet).toMatchObject({ takesINR: 1_000, toPay: 36_900 });
 		// Unticked: delivery is charged as usual.
@@ -995,6 +1006,15 @@ describe('Use it for another item (Order to Invoice brief, picture 4)', () => {
 			rights,
 		);
 		expect([own.shipping.chargeINR, own.held?.sameParcel, own.held?.toPayINR]).toEqual([200, false, 38_100]);
+		// Its last piece already left, or it goes to another address: a parcel of its own, whatever the screen asks.
+		for (const over of [{ lines: [] }, { addresses: { invoice: { needed: false } } }]) {
+			const apart = await harness({ held: heldOrder({}, over) }).svc.quote(fromHeld(), rights);
+			expect([apart.shipping.chargeINR, apart.held?.sameParcel, apart.held?.sameParcelPossible]).toEqual([
+				200,
+				false,
+				false,
+			]);
+		}
 		// More held than the new order costs: it takes only the total, and nothing is left to pay.
 		const big = await harness({ held: heldOrder({ amountINR: 100_000 }) }).svc.quote(fromHeld(), rights);
 		expect(big.held).toMatchObject({ takesINR: 40_000, toPayINR: 0 });

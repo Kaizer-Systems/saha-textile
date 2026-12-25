@@ -69,7 +69,8 @@ interface Options {
 	/** The sold variant's own HSN, and its product's main category's. */
 	variantHsn?: string;
 	categoryHsn?: string;
-	listed?: unknown[];
+	/** What the register of issued numbers says stands before a number: its text, '' for none, false for a gap. */
+	previous?: string | false;
 	voucher?: unknown;
 	chart?: unknown;
 }
@@ -77,13 +78,13 @@ interface Options {
 function setup(options: Options = {}) {
 	const stored: TaxInvoice[] = [...(options.issued ?? [])];
 	const posted: { lines: { role: string }[] }[] = [];
+	const asked: string[][] = [];
 	const service = new InvoicesService(
 		{
 			findByShipment: async (id: string) => stored.find((i) => i.shipmentId === id) ?? null,
 			listForOrder: async () => [...stored],
 			insert: async (invoice: TaxInvoice) => void stored.push(invoice),
 			get: async (id: string) => stored.find((i) => i.id === id) ?? null,
-			list: async () => ({ items: options.listed ?? [], total: 0 }),
 			linkShipment: async (id: string, shipmentId: string) => {
 				const invoice = stored.find((i) => i.id === id);
 				if (invoice) invoice.shipmentId = shipmentId;
@@ -106,7 +107,13 @@ function setup(options: Options = {}) {
 				return options.product ?? { hsnCode: null };
 			},
 		} as never,
-		{ issue: async () => `TI/26-27/00000${stored.length + 1}` } as never,
+		{
+			issue: async () => `TI/26-27/00000${stored.length + 1}`,
+			previousInSeries: async (type: string, number: string) => (
+				asked.push([type, number]),
+				options.previous ?? ''
+			),
+		} as never,
 		{
 			post: async (request: { lines: { role: string }[] }) => (posted.push(request), { id: 'jv_1' }),
 			voucher: async () => {
@@ -131,7 +138,7 @@ function setup(options: Options = {}) {
 			{ order, shipmentId, lineIds, actorId: null, at: '2026-11-23T10:00:00.000Z' },
 			{} as never,
 		);
-	return { service, stored, posted, ship };
+	return { service, stored, posted, asked, ship };
 }
 
 describe('issuing a tax invoice: every fallback (D1)', () => {
@@ -472,17 +479,19 @@ describe('reading a tax invoice and its books view: every fallback (Q5)', () => 
 		});
 	});
 
-	it('finds the number before it in the same series, a gap, or none for a number without a counter', async () => {
-		const previous = { number: 'TI/26-27/000004', gstin: REG.gstin };
-		const found = await base({ listed: [previous] }, { number: 'TI/26-27/000005' });
-		expect((await found.service.accounting(found.id)).checks[1]).toEqual({
+	it('says what the register of issued numbers holds before it: a number, a gap, or none for the first', async () => {
+		const check = async (previous?: string | false) => {
+			const made = await base({ previous }, { number: 'TI/26-27/000005' });
+			const { checks } = await made.service.accounting(made.id);
+			expect(made.asked).toEqual([['taxInvoice', 'TI/26-27/000005']]);
+			return checks.find((row) => row.key === 'number_in_series');
+		};
+		expect(await check('TI/26-27/000004')).toEqual({
 			key: 'number_in_series',
 			ok: true,
 			params: { previous: 'TI/26-27/000004' },
 		});
-		const gap = await base({ listed: [{ ...previous, gstin: '16AAAAA0000A1Z5' }] }, { number: 'TI/26-27/000005' });
-		expect((await gap.service.accounting(gap.id)).checks[1]).toMatchObject({ ok: false, params: {} });
-		const plain = await base({}, { number: 'TI/NO-COUNTER' });
-		expect((await plain.service.accounting(plain.id)).checks[1]).toMatchObject({ ok: true, params: {} });
+		expect(await check(false)).toMatchObject({ ok: false, params: {} });
+		expect(await check()).toMatchObject({ ok: true, params: {} });
 	});
 });

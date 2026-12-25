@@ -558,7 +558,7 @@ describe('TDS payable (B3)', () => {
 		expect(gateway.undoChallan.mock.calls).toEqual([['tdc_9', 'Paid for October']]);
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: TDS_KEYS.all });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('undo_done');
-		// A challan recorded before challans had an id of their own can't be named to the API.
+		// A challan the list gives without an id can't be named to the API: nothing is asked.
 		await page.undoChallan({ cin: '0510308 20112026 00042' });
 		expect(modals.open).toHaveBeenCalledTimes(2);
 	});

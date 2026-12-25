@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { askUndo } from './document-undo';
 
-import type { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import type { TranslocoService } from '@jsverse/transloco';
+import type { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
 /** An undo's refusal in the pop-up: the sentence with its figures written as the screens write theirs. */
 

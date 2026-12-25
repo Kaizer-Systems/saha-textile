@@ -5,6 +5,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { CarouselModule, OwlOptions } from 'ngx-owl-carousel-o';
 
 import { injectBlogsQuery } from '@data-access/queries/blog.queries';
+import { ServerSlidesDirective } from '@shared/directives/server-slides.directive';
 import { FitSlidesPipe } from '@shared/pipes/fit-slides.pipe';
 import { ShopDatePipe } from '@shared/pipes/shop-date.pipe';
 
@@ -15,7 +16,15 @@ import { SkeletonBlog } from '../../../blog/skeleton-blog/skeleton-blog';
 	selector: 'app-blog',
 	templateUrl: './blog.html',
 	styleUrls: ['./blog.scss'],
-	imports: [CarouselModule, FitSlidesPipe, SkeletonBlog, RouterLink, ShopDatePipe, TranslocoModule],
+	imports: [
+		CarouselModule,
+		FitSlidesPipe,
+		ServerSlidesDirective,
+		SkeletonBlog,
+		RouterLink,
+		ShopDatePipe,
+		TranslocoModule,
+	],
 })
 export class Blog {
 	/** The newest live posts, sticky ones first (brief § 3). */

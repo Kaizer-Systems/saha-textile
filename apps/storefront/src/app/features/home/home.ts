@@ -19,6 +19,7 @@ import { HomeBanner } from '@features/themes/widgets/home-banner/home-banner';
 import { Newsletter } from '@features/themes/widgets/newsletter/newsletter';
 import { Product } from '@features/themes/widgets/product/product';
 import { blogSliderNav, heroBannerSlider, productSlider6ItemMarginNav } from '@shared/data/owl-carousel';
+import { ServerSlidesDirective } from '@shared/directives/server-slides.directive';
 import { FitSlidesPipe } from '@shared/pipes/fit-slides.pipe';
 import { ImageLink } from '@shared/ui/image-link/image-link';
 import { Title } from '@shared/ui/title/title';
@@ -63,6 +64,7 @@ const HERO_LAYOUT_TILES: Record<StorefrontBanners['heroLayout'], [string | null,
 	imports: [
 		CarouselModule,
 		FitSlidesPipe,
+		ServerSlidesDirective,
 		ImageLink,
 		Title,
 		Product,

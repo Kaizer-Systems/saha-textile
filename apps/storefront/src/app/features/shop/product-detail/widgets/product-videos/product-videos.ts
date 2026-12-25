@@ -4,6 +4,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { CarouselComponent, CarouselModule, OwlOptions } from 'ngx-owl-carousel-o';
 
 import { IVideo } from '@data-access/interfaces/video.interface';
+import { ServerSlidesDirective } from '@shared/directives/server-slides.directive';
 import { FitSlidesPipe } from '@shared/pipes/fit-slides.pipe';
 import { VideoPoster } from '@shared/ui/video/video-poster';
 
@@ -19,7 +20,7 @@ import { VideoPoster } from '@shared/ui/video/video-poster';
  */
 @Component({
 	selector: 'app-product-videos',
-	imports: [CarouselModule, FitSlidesPipe, VideoPoster, TranslocoModule],
+	imports: [CarouselModule, FitSlidesPipe, ServerSlidesDirective, VideoPoster, TranslocoModule],
 	templateUrl: './product-videos.html',
 	styleUrls: ['./product-videos.scss'],
 })

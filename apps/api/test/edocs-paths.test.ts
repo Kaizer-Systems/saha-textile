@@ -141,7 +141,11 @@ function setup(options: Options = {}) {
 		save: async () => undefined,
 	};
 	let order = OrderSettings.parse({});
-	const orderRepo: OrderSettingsRepository = { get: async () => order, save: async (s) => (order = s) };
+	const orderRepo: OrderSettingsRepository = {
+		get: async () => order,
+		read: async () => ({ settings: order, unreadable: [], reason: '' }),
+		save: async (s) => (order = s),
+	};
 	const sent: unknown[] = [];
 	const gateway: EInvoiceGateway = {
 		test: async () => {

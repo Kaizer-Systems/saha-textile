@@ -208,8 +208,11 @@ describe('the setup still to finish', () => {
 });
 
 describe('a saved order setting that cannot be read', () => {
-	const service = (read: () => Promise<unknown>) =>
-		Object.assign(build({ locations: [] }), { orderSettings: { read } });
+	const service = (read: () => Promise<unknown>) => {
+		const checks = build({ locations: [] });
+		Object.assign(checks, { orderSettings: { read } });
+		return checks;
+	};
 
 	it('is one row for the administrator, naming the settings, until each of them reads', async () => {
 		const [row, ...others] = await service(async () => ({

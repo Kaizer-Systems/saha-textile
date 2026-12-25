@@ -1,4 +1,4 @@
-import { NumberingSettingsUnreadableError } from '@saha-textile/core-domain';
+import { type NotificationSettingsRepository, NumberingSettingsUnreadableError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OpsSwitchesController } from './ops-switches.controller';
@@ -20,7 +20,7 @@ const reading = (unreadable: string[], failure?: Error) =>
 
 describe('operations address · message switches', () => {
 	it('lists each channel × kind with its state and when it changed, nothing else', async () => {
-		const listSettings = vi.fn(async () => [
+		const listSettings = vi.fn<NotificationSettingsRepository['listSettings']>(async () => [
 			{
 				id: 'ncs_sms_marketing',
 				channel: 'sms',
@@ -30,7 +30,9 @@ describe('operations address · message switches', () => {
 				usedThisPeriod: 12,
 				warnThresholdPct: 80,
 				autoDisableAtLimit: false,
+				planPeriod: 'month',
 				periodResetAt: null,
+				stoppedAtLimitAt: null,
 				updatedAt: '2026-12-07T04:00:00.000Z',
 			},
 			{
@@ -42,7 +44,9 @@ describe('operations address · message switches', () => {
 				usedThisPeriod: 0,
 				warnThresholdPct: 80,
 				autoDisableAtLimit: false,
+				planPeriod: 'month',
 				periodResetAt: null,
+				stoppedAtLimitAt: null,
 			},
 		]);
 		const answer = await new OpsSwitchesController({ listSettings }, ...reading([])).switches();

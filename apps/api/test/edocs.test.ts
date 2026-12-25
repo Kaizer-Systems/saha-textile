@@ -144,6 +144,7 @@ function setup(
 	let orderSettings = OrderSettings.parse({});
 	const orderRepo: OrderSettingsRepository = {
 		get: async () => orderSettings,
+		read: async () => ({ settings: orderSettings, unreadable: [], reason: '' }),
 		save: async (s) => (orderSettings = { ...s, revision: s.revision + 1 }),
 	};
 	const shop: ShopDetailsRepository = { get: async () => ({ gstin: GSTIN }) as never, save: async () => undefined };

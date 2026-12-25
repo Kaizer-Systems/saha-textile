@@ -4,6 +4,7 @@ import {
 	CompanyProfileWrite,
 	CounterSaleWrite,
 	EmployeeWrite,
+	GstOpeningWrite,
 	GstRegistrationWrite,
 	ImportBringIn,
 	JournalVoucherWrite,
@@ -22,6 +23,7 @@ import { BanksService } from '../src/banks/banks.service';
 import { StatementsService as BankStatementsService } from '../src/banks/statements.service';
 import { CompanyService } from '../src/company/company.service';
 import { CounterSalesService } from '../src/counter/counter-sales.service';
+import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSetOffService } from '../src/gst/gst-set-off.service';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
@@ -111,6 +113,120 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			JournalVoucherWrite.parse({ idempotencyKey: key(), kind, date, narration, lines }),
 			owner,
 		);
+	};
+
+	let serial = 0;
+	const arn = (month: string) =>
+		`AA19${month.slice(5)}${month.slice(2, 4)}${String((serial += 1)).padStart(7, '0')}A`;
+	/** A month's GSTR-1 and GSTR-3B once it is over: prepared, checked, approved, set off and marked filed. */
+	const fileMonth = async (month: string) => {
+		const ledger = service(app, LedgerService);
+		const returns = service(app, GstReturnsService);
+		const twoB = service(app, Gstr2bService);
+		const setOff = service(app, GstSetOffService);
+		const day = `${next(month)}-10`;
+		// The month is over: each return is prepared, checked and approved, and only then marked filed.
+		clock(`${next(month)}-21T06:00:00Z`);
+		let sales = await returns.prepare(
+			{
+				gstRegistrationId: 'gst_firm',
+				returnType: 'GSTR-1',
+				month,
+				adjustments: [],
+				pmt06Method: 'self_assessment',
+			},
+			owner,
+		);
+		expect(sales.problems).toEqual([]);
+		sales = await returns.step(sales.id, { to: 'checked', version: sales.version }, owner);
+		await returns.step(sales.id, { to: 'approved', version: sales.version }, owner);
+		await ledger.markFiled(
+			{
+				gstRegistrationId: 'gst_firm',
+				returnType: 'GSTR-1',
+				month,
+				arn: arn(month),
+				filedOn: day,
+				acknowledgement: null,
+			},
+			owner,
+		);
+		const bills =
+			month === '2026-08'
+				? [
+						{
+							ctin: gstin('19', 'AAAFS1234B'),
+							trdnm: 'Shantipur Weavers',
+							supprd: '082026',
+							supfildt: '11-09-2026',
+							inv: [
+								{
+									inum: 'SPW/26-27/0101',
+									dt: '10-08-2026',
+									val: 525_000,
+									txval: 500_000,
+									igst: 0,
+									cgst: 12_500,
+									sgst: 12_500,
+									cess: 0,
+									rev: 'N',
+									itcavl: 'Y',
+								},
+							],
+						},
+					]
+				: [];
+		const period = `${month.slice(5)}${month.slice(0, 4)}`;
+		await twoB.import(
+			{
+				gstRegistrationId: 'gst_firm',
+				file: { data: { gstin: GSTIN, rtnprd: period, docdata: { b2b: bills } } },
+			},
+			owner,
+		);
+		let draft = await returns.prepare(
+			{
+				gstRegistrationId: 'gst_firm',
+				returnType: 'GSTR-3B',
+				month,
+				adjustments: [],
+				pmt06Method: 'self_assessment',
+			},
+			owner,
+		);
+		// Hand-worked: output 11,250 a head in each sale month; August's bill gives 12,500 a head, 11,250 used and
+		// 1,250 carried to November (used there before cash); cash May 11,250, August nil, November 10,000, February
+		// 11,250, a head.
+		const cash = { '2026-05': 11_250, '2026-08': 0, '2026-11': 10_000, '2027-02': 11_250 }[month] ?? 0;
+		expect([draft.setOff?.cash.cgst, draft.setOff?.cash.sgst]).toEqual([rs(cash), rs(cash)]);
+		expect(draft.problems).toEqual([]);
+		draft = await returns.step(draft.id, { to: 'checked', version: draft.version }, owner);
+		draft = await returns.step(draft.id, { to: 'approved', version: draft.version }, owner);
+		const s = draft.setOff;
+		const owed = (s?.liability.cgst ?? 0) + (s?.liability.sgst ?? 0) + (s?.liability.igst ?? 0);
+		if (owed > 0)
+			await setOff.post(
+				draft.id,
+				{
+					bankAccountId: ids.hdfc,
+					paidOn: `${next(month)}-20`,
+					challan: `CPIN${month.replace('-', '')}`,
+					version: draft.version,
+				},
+				owner,
+			);
+		await ledger.markFiled(
+			{
+				gstRegistrationId: 'gst_firm',
+				returnType: 'GSTR-3B',
+				month,
+				arn: arn(month),
+				filedOn: `${next(month)}-20`,
+				acknowledgement: null,
+			},
+			owner,
+		);
+		vi.useRealTimers();
 	};
 
 	it('sets up the firm with its deed, its GST registration, the store and its books', async () => {
@@ -225,7 +341,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			}),
 			OWNER_ID,
 		);
-	});
+	}, 120_000);
 
 	it('brings in the opening balances and the stock behind them', async () => {
 		// Hand-worked: capitals 5,00,000 + 3,00,000 + 2,00,000 = stock 6,00,000 (600 tant at 1,000) + HDFC 3,50,000
@@ -257,10 +373,23 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			'HDFC current account': rs(350_000),
 			Cash: rs(50_000),
 		});
-	});
+	}, 120_000);
 
 	it('trades through the year: four counter sales by UPI and one supplier bill, paid', async () => {
 		const sales = service(app, CounterSalesService);
+		// The store's one employee, who sells over its counter: every bill names who sold it.
+		ids.rina = (
+			await service(app, PayrollService).createEmployee(
+				EmployeeWrite.parse({
+					name: 'Rina Das',
+					locationId: ids.store,
+					joinedOn: '2025-04-01',
+					ptState: '19',
+					pan: 'ABCPD1234E',
+					structure: { basic: 10_000, hra: 3_000, special: 3_000 },
+				}),
+			)
+		).id;
 		// Each sale: 250 tant at 1,890 with 5% in = 4,72,500 (taxable 4,50,000, CGST 11,250, SGST 11,250).
 		const sell = async (day: string, ref: string) => {
 			clock(`${day}T07:00:00Z`);
@@ -271,6 +400,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 					buyer: { name: 'Bulk buyer', address: '5 College Street, Kolkata' },
 					payments: [{ method: 'upi', amountINR: 472_500, reference: ref }],
 					expectedTotalINR: 472_500,
+					salesmanEmployeeId: ids.rina,
 					requestKey: key(),
 				}),
 				owner,
@@ -339,30 +469,18 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		await sell('2026-08-15', 'UPI 700002');
 		await sell('2026-11-15', 'UPI 700003');
 		await sell('2027-02-15', 'UPI 700004');
-	});
+	}, 120_000);
 
 	it('takes the partners’ drawings and a capital addition', async () => {
 		await books.load();
 		await bankVoucher('2026-09-30', 'payment', 'Partner One current account', 60_000, 'Drawings, Partner One');
 		await bankVoucher('2026-10-01', 'receipt', 'Partner One capital', 100_000, 'Capital brought in by Partner One');
 		await bankVoucher('2026-12-31', 'payment', 'Partner Two current account', 20_000, 'Drawings, Partner Two');
-	});
+	}, 120_000);
 
 	it('pays one employee all year: PF, ESI, professional tax and the welfare fund', async () => {
 		const payroll = service(app, PayrollService);
 		const attendance = service(app, AttendanceDaysService);
-		ids.rina = (
-			await payroll.createEmployee(
-				EmployeeWrite.parse({
-					name: 'Rina Das',
-					locationId: ids.store,
-					joinedOn: '2025-04-01',
-					ptState: '19',
-					pan: 'ABCPD1234E',
-					structure: { basic: 10_000, hra: 3_000, special: 3_000 },
-				}),
-			)
-		).id;
 		for (const month of MONTHS) {
 			const [y, m] = month.split('-').map(Number) as [number, number];
 			const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -423,101 +541,22 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 	}, 300_000);
 
 	it('files GSTR-1 and GSTR-3B every month, setting each sale month’s output off', async () => {
-		const ledger = service(app, LedgerService);
-		const returns = service(app, GstReturnsService);
-		const twoB = service(app, Gstr2bService);
-		const setOff = service(app, GstSetOffService);
-		let serial = 0;
-		const arn = (month: string) =>
-			`AA19${month.slice(5)}${month.slice(2, 4)}${String((serial += 1)).padStart(7, '0')}A`;
-		for (const month of MONTHS) {
-			const day = `${next(month)}-10`;
-			await ledger.markFiled(
-				{
-					gstRegistrationId: 'gst_firm',
-					returnType: 'GSTR-1',
-					month,
-					arn: arn(month),
-					filedOn: day,
-					acknowledgement: null,
-				},
-				owner,
-			);
-			const bills =
-				month === '2026-08'
-					? [
-							{
-								ctin: gstin('19', 'AAAFS1234B'),
-								trdnm: 'Shantipur Weavers',
-								supprd: '082026',
-								supfildt: '11-09-2026',
-								inv: [
-									{
-										inum: 'SPW/26-27/0101',
-										dt: '10-08-2026',
-										val: 525_000,
-										txval: 500_000,
-										igst: 0,
-										cgst: 12_500,
-										sgst: 12_500,
-										cess: 0,
-										rev: 'N',
-										itcavl: 'Y',
-									},
-								],
-							},
-						]
-					: [];
-			const period = `${month.slice(5)}${month.slice(0, 4)}`;
-			await twoB.import(
-				{
-					gstRegistrationId: 'gst_firm',
-					file: { data: { gstin: GSTIN, rtnprd: period, docdata: { b2b: bills } } },
-				},
-				owner,
-			);
-			let draft = await returns.prepare(
-				{
-					gstRegistrationId: 'gst_firm',
-					returnType: 'GSTR-3B',
-					month,
-					adjustments: [],
-					pmt06Method: 'self_assessment',
-				},
-				owner,
-			);
-			// Hand-worked: output 11,250 a head in each sale month; August's bill gives 12,500 a head, 11,250 used and
-			// 1,250 carried to November (used there before cash); cash May 11,250, August nil, November 10,000, February
-			// 11,250, a head.
-			const cash = { '2026-05': 11_250, '2026-08': 0, '2026-11': 10_000, '2027-02': 11_250 }[month] ?? 0;
-			expect([draft.setOff?.cash.cgst, draft.setOff?.cash.sgst]).toEqual([rs(cash), rs(cash)]);
-			draft = await returns.step(draft.id, { to: 'checked', version: draft.version }, owner);
-			draft = await returns.step(draft.id, { to: 'approved', version: draft.version }, owner);
-			const s = draft.setOff;
-			const owed = (s?.liability.cgst ?? 0) + (s?.liability.sgst ?? 0) + (s?.liability.igst ?? 0);
-			if (owed > 0)
-				await setOff.post(
-					draft.id,
-					{
-						bankAccountId: ids.hdfc,
-						paidOn: `${next(month)}-20`,
-						challan: `CPIN${month.replace('-', '')}`,
-						version: draft.version,
-					},
-					owner,
-				);
-			await ledger.markFiled(
-				{
-					gstRegistrationId: 'gst_firm',
-					returnType: 'GSTR-3B',
-					month,
-					arn: arn(month),
-					filedOn: `${next(month)}-20`,
-					acknowledgement: null,
-				},
-				owner,
-			);
-		}
+		// The first return from the app: no GSTR-3B was filed before, so its credit ledger starts empty.
+		const none = { igst: 0, cgst: 0, sgst: 0 };
+		await service(app, GstOpeningService).record(
+			GstOpeningWrite.parse({
+				gstRegistrationId: 'gst_firm',
+				month: '2026-04',
+				basis: 'none',
+				lastPeriod: null,
+				credit: none,
+				toReclaim: none,
+			}),
+			owner,
+		);
+		// March is filed once its bank statement is in: the bank's charge of 31 March carries GST.
+		for (const month of MONTHS.slice(0, -1)) await fileMonth(month);
+		vi.useRealTimers();
 	}, 300_000);
 
 	it('matches the year’s HDFC statement, counts the stock and closes the year by the deed', async () => {
@@ -591,6 +630,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			unmatched: 0,
 			accepted: lines.length,
 		});
+		await fileMonth('2027-03');
 		// 600 + 500 - 1,000 tant left at the year's end.
 		clock('2027-03-31T10:00:00Z');
 		const counts = service(app, StockCountsService);

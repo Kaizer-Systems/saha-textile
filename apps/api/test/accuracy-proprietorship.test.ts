@@ -8,6 +8,7 @@ import {
 	CounterExchangeWrite,
 	CounterSaleWrite,
 	EmployeeWrite,
+	GstOpeningWrite,
 	GstRegistrationWrite,
 	ExpenseBillPayWrite,
 	ExpenseBillWrite,
@@ -37,6 +38,7 @@ import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { BooksImportService } from '../src/ledger/books-import';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { GstByMonthService } from '../src/gst/gst-by-month.service';
+import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSetOffService } from '../src/gst/gst-set-off.service';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
@@ -79,6 +81,11 @@ import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
  */
 const PAN = 'AAAPK1234C';
 const GSTIN = gstin('19', PAN);
+/** The month after. */
+const next = (month: string) => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
 
 describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', () => {
 	let app: NestFastifyApplication;
@@ -107,6 +114,46 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		vi.setSystemTime(new Date(iso));
 	};
 	afterEach(() => vi.useRealTimers());
+
+	/** A month's return once it is over: prepared, checked, approved, and marked filed in the month after. */
+	const fileReturn = async (returnType: 'GSTR-1' | 'GSTR-3B', month: string, arn: string) => {
+		const returns = service(app, GstReturnsService);
+		const at = new Date(`${next(month)}-21T05:00:00Z`);
+		// GSTR-3B is worked out beside the month's GSTR-2B, which came with no bill of ours in it.
+		if (returnType === 'GSTR-3B')
+			await service(app, Gstr2bService).import(
+				{
+					gstRegistrationId: 'gst_kr',
+					file: {
+						data: { gstin: GSTIN, rtnprd: `${month.slice(5)}${month.slice(0, 4)}`, docdata: { b2b: [] } },
+					},
+				},
+				owner,
+			);
+		let draft = await returns.prepare(
+			{ gstRegistrationId: 'gst_kr', returnType, month, adjustments: [], pmt06Method: 'self_assessment' },
+			owner,
+			at,
+		);
+		expect(draft.problems, `${returnType} ${month}`).toEqual([]);
+		draft = await returns.step(draft.id, { to: 'checked', version: draft.version }, owner, at);
+		draft = await returns.step(draft.id, { to: 'approved', version: draft.version }, owner, at);
+		await markFiled(returnType, month, arn, at);
+		return draft;
+	};
+	const markFiled = (returnType: 'GSTR-1' | 'GSTR-3B', month: string, arn: string, at: Date) =>
+		service(app, LedgerService).markFiled(
+			{
+				gstRegistrationId: 'gst_kr',
+				returnType,
+				month,
+				arn,
+				filedOn: `${next(month)}-${returnType === 'GSTR-1' ? '11' : '20'}`,
+				acknowledgement: null,
+			},
+			owner,
+			at,
+		);
 
 	it('sets up the company, its GST registration, the store and its books', async () => {
 		const company = service(app, CompanyService);
@@ -216,7 +263,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		).id;
 		await books.load();
 		expect(books.ledgerNamed('HDFC current account')).toBeTruthy();
-	});
+	}, 120_000);
 
 	it('brings in the opening trial balance as on 31 March 2026', async () => {
 		// Hand-worked: capital 4,00,000 = stock 2,50,000 + cash 20,000 + HDFC 1,30,000.
@@ -256,7 +303,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			Cash: rs(20_000),
 			'HDFC current account': rs(130_000),
 		});
-	});
+	}, 120_000);
 
 	it('moves money between the two bank accounts and books the proprietor’s drawings', async () => {
 		await service(app, BanksService).transfer(
@@ -295,7 +342,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'SBI savings account': rs(30_000),
 			Drawings: rs(25_000),
 		});
-	});
+	}, 120_000);
 	it('buys goods from a supplier in West Bengal and pays them from HDFC', async () => {
 		await service(app, MoneyLandingService).save(
 			MoneyLandingWrite.parse({
@@ -383,7 +430,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Input CGST': rs(1_625),
 			'Input SGST': rs(1_625),
 		});
-	});
+	}, 120_000);
 	it('brings in more capital, pays a tailoring bill with TDS (contractor) and deposits the TDS by challan', async () => {
 		const ledger = service(app, LedgerService);
 		const hdfc = books.ledgerId('HDFC current account');
@@ -488,7 +535,41 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Input SGST': rs(2_625),
 			'Tailoring charges': rs(40_000),
 		});
-	});
+	}, 120_000);
+	it('takes on the store’s two people, who sell over its counter', async () => {
+		const payroll = service(app, PayrollService);
+		const person = (name: string, structure: Record<string, number>, over: Record<string, unknown> = {}) =>
+			EmployeeWrite.parse({
+				name,
+				locationId: ids.store,
+				joinedOn: '2026-04-01',
+				ptState: '19',
+				structure,
+				...over,
+			});
+		// The business goes live in September: the salary and TDS of April to August are entered on each person.
+		const before = (salaryINR: number, tdsINR: number) => ({
+			taxDeclarations: [{ year: '2026-27', regime: 'new', previousSalaryINR: salaryINR, previousTdsINR: tdsINR }],
+		});
+		ids.rina = (
+			await payroll.createEmployee(
+				person(
+					'Rina Das',
+					{ basic: 12_000, hra: 3_000, special: 3_000 },
+					{ pan: 'ABCPD1234E', ...before(90_000, 0) },
+				),
+			)
+		).id;
+		ids.amit = (
+			await payroll.createEmployee(
+				person(
+					'Amit Sen',
+					{ basic: 60_000, hra: 30_000, special: 30_000 },
+					{ pan: 'ABCPS1234F', esiOn: false, ...before(600_000, 36_725) },
+				),
+			)
+		).id;
+	}, 120_000);
 	it('sells over the store counter for cash and UPI, then deposits cash in HDFC with two people', async () => {
 		const cash = service(app, CashService);
 		const manager = await addStaff(
@@ -560,6 +641,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				],
 				cashHandedINR: 8_000,
 				expectedTotalINR: 23_060,
+				salesmanEmployeeId: ids.rina,
 				requestKey: key(),
 			}),
 			manager,
@@ -611,7 +693,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Output SGST': rs(-549.05),
 			'Cost of goods sold': rs(13_000),
 		});
-	});
+	}, 120_000);
 	it('settles the UPI money into HDFC and matches August’s bank statement line by line', async () => {
 		// UPI and card clearing takes no hand entries: the bank's UPI line clears it, matched by its reference.
 		const reconcile = service(app, ReconcileService);
@@ -687,7 +769,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Cost of goods sold': rs(13_000),
 			'Bank charges': rs(100),
 		});
-	});
+	}, 120_000);
 	it('buys kurtas on credit and takes a tant saree back in exchange for a kurta at the counter', async () => {
 		const entries = service(app, PurchaseEntriesService);
 		// Hand-worked: 5 kurtas at 2,000 a piece, a garment under 2,500 so 5%: 10,000 + CGST 250 + SGST 250 = 10,500,
@@ -775,40 +857,9 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Cost of goods sold': rs(14_000),
 			'Bank charges': rs(100),
 		});
-	});
+	}, 120_000);
 	it('runs September’s payroll with PF, ESI, professional tax and TDS, and pays it from HDFC', async () => {
 		const payroll = service(app, PayrollService);
-		const person = (name: string, structure: Record<string, number>, over: Record<string, unknown> = {}) =>
-			EmployeeWrite.parse({
-				name,
-				locationId: ids.store,
-				joinedOn: '2026-04-01',
-				ptState: '19',
-				structure,
-				...over,
-			});
-		// The business goes live in September: the salary and TDS of April to August are entered on each person.
-		const before = (salaryINR: number, tdsINR: number) => ({
-			taxDeclarations: [{ year: '2026-27', regime: 'new', previousSalaryINR: salaryINR, previousTdsINR: tdsINR }],
-		});
-		ids.rina = (
-			await payroll.createEmployee(
-				person(
-					'Rina Das',
-					{ basic: 12_000, hra: 3_000, special: 3_000 },
-					{ pan: 'ABCPD1234E', ...before(90_000, 0) },
-				),
-			)
-		).id;
-		ids.amit = (
-			await payroll.createEmployee(
-				person(
-					'Amit Sen',
-					{ basic: 60_000, hra: 30_000, special: 30_000 },
-					{ pan: 'ABCPS1234F', esiOn: false, ...before(600_000, 36_725) },
-				),
-			)
-		).id;
 		const attendance = service(app, AttendanceDaysService);
 		for (let day = 1; day <= 30; day += 1) {
 			const date = `2026-09-${String(day).padStart(2, '0')}`;
@@ -912,7 +963,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Professional tax payable': rs(-330),
 			'TDS payable': rs(-7_345),
 		});
-	});
+	}, 120_000);
 	it('pays September’s PF, ESI, professional tax and salary TDS in October and marks the returns filed', async () => {
 		const hdfc = books.ledgerId('HDFC current account');
 		const dues = [
@@ -980,7 +1031,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			);
 		const filed = (await returns.returns(at)).filter((r) => r.period === '2026-09' && r.kind !== 'tds');
 		expect(filed.every((r) => r.status === 'filed')).toBe(true);
-	});
+	}, 120_000);
 	it('shows input and output GST month by month (B11) and sets August’s output off against the credit', async () => {
 		const byMonth = service(app, GstByMonthService);
 		const rows = await byMonth.months({ gstRegistrationId: 'gst_kr', from: '2026-04', to: '2026-10' });
@@ -996,7 +1047,6 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			['2026-10', 0, 0, 0, 0],
 		]);
 		const returns = service(app, GstReturnsService);
-		const ledger = service(app, LedgerService);
 		// GSTR-1 first: August's two invoices and the credit note, filed with its ARN.
 		const gstr1 = await returns.prepare(
 			{
@@ -1014,28 +1064,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		expect(gstr1.problems).toEqual([]);
 		// Audit 2 C-18: returns are marked filed in period order, so April to July's nil GSTR-1 come first.
 		for (const month of ['2026-04', '2026-05', '2026-06', '2026-07'])
-			await ledger.markFiled(
-				{
-					gstRegistrationId: 'gst_kr',
-					returnType: 'GSTR-1',
-					month,
-					arn: `AA19${month.slice(5)}26000000N`,
-					filedOn: `${month}-11`,
-					acknowledgement: null,
-				},
-				owner,
-			);
-		await ledger.markFiled(
-			{
-				gstRegistrationId: 'gst_kr',
-				returnType: 'GSTR-1',
-				month: '2026-08',
-				arn: 'AA190826000001A',
-				filedOn: '2026-09-11',
-				acknowledgement: null,
-			},
-			owner,
-		);
+			await fileReturn('GSTR-1', month, `AA19${month.slice(5)}26000000N`);
+		await fileReturn('GSTR-1', '2026-08', 'AA190826000001A');
 		// August's GSTR-2B shows the kurta bill (the supplier filed it); its credit is accepted after matching our bill.
 		const twoB = service(app, Gstr2bService);
 		await twoB.import(
@@ -1083,19 +1113,22 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		]);
 		// Audit 2 C-18: a GSTR-3B is approved only once every earlier month's is approved or filed, as a user must:
 		// April to July's GSTR-3B claimed nothing (their bills' credit never came in a 2B) and were filed nil on the
-		// portal, each recorded in order.
-		for (const [i, month] of ['2026-04', '2026-05', '2026-06', '2026-07'].entries())
-			await ledger.markFiled(
-				{
-					gstRegistrationId: 'gst_kr',
-					returnType: 'GSTR-3B',
-					month,
-					arn: `AA19${month.slice(5)}26000000B`,
-					filedOn: `2026-0${5 + i}-20`,
-					acknowledgement: null,
-				},
-				owner,
-			);
+		// portal, each in order.
+		// The first return from the app: no GSTR-3B was filed before, so its credit ledger starts empty.
+		const none = { igst: 0, cgst: 0, sgst: 0 };
+		await service(app, GstOpeningService).record(
+			GstOpeningWrite.parse({
+				gstRegistrationId: 'gst_kr',
+				month: '2026-04',
+				basis: 'none',
+				lastPeriod: null,
+				credit: none,
+				toReclaim: none,
+			}),
+			owner,
+		);
+		for (const month of ['2026-04', '2026-05', '2026-06', '2026-07'])
+			await fileReturn('GSTR-3B', month, `AA19${month.slice(5)}26000000B`);
 		let draft = await returns.prepare(
 			{
 				gstRegistrationId: 'gst_kr',
@@ -1140,7 +1173,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			trial['Input SGST'],
 			trial['HDFC current account'],
 		]).toEqual([undefined, undefined, rs(2_634), rs(2_634), rs(46_235.76)]);
-	});
+	}, 120_000);
 	it('runs the payroll from October to March and pays the dues each month, with capital brought in for it', async () => {
 		const hdfc = books.ledgerId('HDFC current account');
 		const ledger = service(app, LedgerService);
@@ -1174,10 +1207,6 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		const payroll = service(app, PayrollService);
 		const attendance = service(app, AttendanceDaysService);
 		const months = ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'];
-		const next = (month: string) => {
-			const [y, m] = month.split('-').map(Number) as [number, number];
-			return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-		};
 		for (const month of months) {
 			const [y, m] = month.split('-').map(Number) as [number, number];
 			const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -1274,29 +1303,20 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		});
 	}, 300_000);
 	it('files every GST return, matches both banks to 31 March, counts the stock and closes the year', async () => {
-		const ledger = service(app, LedgerService);
 		const months = ['04', '05', '06', '07', '08', '09', '10', '11', '12', '01', '02', '03'].map((m) =>
 			Number(m) >= 4 ? `2026-${m}` : `2027-${m}`,
 		);
 		let serial = 1;
-		for (const month of months)
-			for (const returnType of ['GSTR-1', 'GSTR-3B'] as const) {
-				// April to August's GSTR-1 and April to July's GSTR-3B were marked filed above, in order (C-18).
-				if (month <= '2026-08' && returnType === 'GSTR-1') continue;
-				if (month <= '2026-07' && returnType === 'GSTR-3B') continue;
-				serial += 1;
-				await ledger.markFiled(
-					{
-						gstRegistrationId: 'gst_kr',
-						returnType,
-						month,
-						arn: `AA19${month.slice(5)}${month.slice(2, 4)}${String(serial).padStart(7, '0')}A`,
-						filedOn: `${month}-28`,
-						acknowledgement: null,
-					},
-					owner,
-				);
-			}
+		const arn = (month: string) =>
+			`AA19${month.slice(5)}${month.slice(2, 4)}${String((serial += 1)).padStart(7, '0')}A`;
+		// April to August's GSTR-1 and April to July's GSTR-3B were marked filed above, in order (C-18), and August's
+		// GSTR-3B was approved and set off.
+		await markFiled('GSTR-3B', '2026-08', arn('2026-08'), new Date('2026-09-21T05:00:00Z'));
+		const file = async (month: string) => {
+			await fileReturn('GSTR-1', month, arn(month));
+			await fileReturn('GSTR-3B', month, arn(month));
+		};
+		for (const month of months.filter((m) => m > '2026-08' && m < '2027-03')) await file(month);
 		const reconcile = service(app, ReconcileService);
 		const statements = service(app, BankStatementsService);
 		const out = (date: string, description: string, rupees: number) => ({
@@ -1375,6 +1395,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			unmatched: 0,
 			accepted: lines.length,
 		});
+		// March is filed once its bank statement is in: the bank's charge of 31 March carries GST.
+		await file('2027-03');
 		// The year-end count at the store agrees with the stock: 100 + 20 - 4 + 1 tant, 10 + 5 - 1 Banarasi, 30 + 5 - 1 kurtas.
 		clock('2027-03-31T10:00:00Z');
 		const counts = service(app, StockCountsService);

@@ -13,8 +13,8 @@ const RACES = /\.race\.spec\.ts$/;
 const TAX_INVOICES =
 	/[\\/](orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
 
-/** The specs that date the books from last month. */
-const MONEY_SCREENS = /[\\/](business-set-off|money-screens)\.admin\.spec\.ts$/;
+/** The specs that date the books: they run in their own project (`admin-money-screens`), after those that sell. */
+const MONEY_SCREENS = /[\\/](business-set-off|money-screens|tds-payments)\.admin\.spec\.ts$/;
 
 /**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
@@ -109,7 +109,8 @@ export default defineConfig({
 			},
 		},
 		// The set-off spec and the screens of the books, stock and payroll date the books from last month, and those
-		// screens switch payroll on, which every other spec sells without: they run once those are done.
+		// screens switch payroll on, which every other spec sells without: they run once those are done. So do the
+		// payments with TDS, which date the books and give the company its TAN.
 		{
 			name: 'admin-money-screens',
 			testMatch: MONEY_SCREENS,

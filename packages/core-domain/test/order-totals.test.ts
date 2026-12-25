@@ -32,6 +32,15 @@ const line = (lineTotalINR: number, lineTotalPaid: number): OrderLine => ({
 	unitPricePaid: lineTotalPaid,
 	lineTotalINR,
 	lineTotalPaid,
+	variationId: null,
+	attributes: {},
+	addons: [],
+	couponINR: 0,
+	categoryIds: [],
+	held: false,
+	role: 'product',
+	parentLineId: null,
+	set: null,
 });
 
 /** The same numbers on every run. */

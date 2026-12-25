@@ -5,8 +5,8 @@ import { validateCommissionRuleSet } from '@saha-textile/core-domain/commission'
 import { validateShippingRuleSet } from '@saha-textile/core-domain/shipping';
 import { describe, expect, it } from 'vitest';
 
-import { newNode as newShippingNode } from '../shipping/blocks';
 import { commissionFieldKey, newNode } from './blocks';
+import { newNode as newShippingNode } from '../shipping/blocks';
 
 /**
  * Choose by value on a fact a line can be without (an MRP): the builders' own check stops the rule set going live until

@@ -119,7 +119,7 @@
 		@if (isBrowser) {
 		<select2
 			class="custom-select"
-			[data]="statusOptions"
+			[data]="statusOptions()"
 			[placeholder]="'status' | transloco"
 			formControlName="status"
 			noResultMessage="{{ 'no_data_found' | transloco }}"

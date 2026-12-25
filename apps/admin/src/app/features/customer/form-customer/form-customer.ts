@@ -51,6 +51,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
@@ -132,12 +133,12 @@ export class FormCustomer {
 	/** Country id for the Add Address modal state filter. */
 	private readonly modalCountryId = signal<number | null>(null);
 
-	readonly statusOptions = [
-		{ label: 'Pending', value: 'pending' },
-		{ label: 'Active', value: 'active' },
-		{ label: 'Disabled', value: 'disabled' },
-		{ label: 'Locked', value: 'locked' },
-	];
+	readonly statusOptions = translatedOptions(() => [
+		{ value: 'pending', key: 'cust_status_pending' },
+		{ value: 'active', key: 'active' },
+		{ value: 'disabled', key: 'product_status_disabled' },
+		{ value: 'locked', key: 'ur_status_locked' },
+	]);
 
 	private readonly countries = injectCountryList();
 	/** The saved customer's own phone code: always in the list, also of a country we don't offer. */

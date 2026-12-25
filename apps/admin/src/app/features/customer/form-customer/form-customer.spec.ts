@@ -11,6 +11,7 @@ import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gat
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { CustomerAddressPopup } from './customer-address-popup';
 import { FormCustomer } from './form-customer';
 
 const client = vi.hoisted(() => ({ invalidateQueries: vi.fn() }));
@@ -90,7 +91,14 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 			{ provide: NgbModal, useValue: modal },
 			{ provide: CustomerAddressBookGateway, useValue: addressBook },
 			{ provide: NotificationService, useValue: notification },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: {
+					translate: (key: string) => key,
+					getActiveLang: () => 'en',
+					selectTranslation: () => of({}),
+				},
+			},
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => id } } } },
 		],
 	});
@@ -448,6 +456,18 @@ const checkedAddress = {
 	isDefault: false,
 };
 
+describe('FormCustomer status', () => {
+	it('names each status in the admin’s language', () => {
+		const { page } = setup();
+		expect(page.statusOptions()).toEqual([
+			{ value: 'pending', label: 'cust_status_pending' },
+			{ value: 'active', label: 'active' },
+			{ value: 'disabled', label: 'product_status_disabled' },
+			{ value: 'locked', label: 'ur_status_locked' },
+		]);
+	});
+});
+
 describe('FormCustomer address popup (ad04–ad05)', () => {
 	const opened = (modal: { open: ReturnType<typeof vi.fn> }, result: Promise<unknown>) => {
 		const start = vi.fn();
@@ -462,6 +482,11 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 		const start = opened(modal, Promise.resolve(checkedAddress));
 		page.form.patchValue({ displayName: 'Kavita Iyer' });
 		page.openAddressModal();
+		// The size on the dialog itself, which the tablet rule for large pop-ups needs.
+		expect(modal.open).toHaveBeenCalledWith(
+			CustomerAddressPopup,
+			expect.objectContaining({ size: 'lg', windowClass: 'theme-modal' }),
+		);
 		expect(start).toHaveBeenCalledWith(
 			expect.objectContaining({ customerId: 'c1', customerName: 'Kavita Iyer', firstAddress: false }),
 		);

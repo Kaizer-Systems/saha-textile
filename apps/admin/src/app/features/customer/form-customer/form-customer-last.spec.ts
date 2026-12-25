@@ -91,7 +91,14 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 			{ provide: NgbModal, useValue: modal },
 			{ provide: CustomerAddressBookGateway, useValue: addressBook },
 			{ provide: NotificationService, useValue: notification },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: {
+					translate: (key: string) => key,
+					getActiveLang: () => 'en',
+					selectTranslation: () => of({}),
+				},
+			},
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => id } } } },
 		],
 	});

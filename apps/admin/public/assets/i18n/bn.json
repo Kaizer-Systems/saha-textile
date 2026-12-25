@@ -7843,6 +7843,7 @@
 	"cust_add_address": "ঠিকানা যোগ করুন",
 	"cust_default": "মূল ঠিকানা",
 	"cust_card_address": "ঠিকানা",
+	"cust_status_pending": "অপেক্ষায়",
 	"cust_tab_details": "বিবরণ",
 	"cust_tab_addresses": "ঠিকানাগুলি",
 	"cust_tab_orders": "অর্ডার",

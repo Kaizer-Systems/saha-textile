@@ -419,9 +419,12 @@ A newer version of `RS-TDS` is weighed against the deductions that stand before 
 ## Limitations
 
 - TDS is deducted when a payment is recorded, not when a bill is posted, and an advance carries none.
+- A payment that crosses a yearly limit is offered TDS on its own amount. The block names the year's earlier payments that carried none and the amount to type for the whole; for a month's rent that crosses the monthly limit in parts it says nothing of the earlier part.
 - A payment that crosses a limit can be saved with the box unticked. Neither the pop-up nor a list says that TDS was due on it.
 - TDS payable gives every section the month's general due day. The sections paid by the deductor's PAN (194-IA, 194-IB, 194M) have 30 days from the end of the month, and their deductions belong to their own challan-cum-statement, not to the 26Q; the page lists them with the rest.
 - From 1 April 2026 every section's code is 393, so TDS payable has one row a month for all of them.
+- The income-tax portal takes one challan for several section codes, and asks for separate challans for company payees and for others ([ITNS 281N, questions 5 and 10](https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/create-challan-through-pan-login-itns281n-faq)). The page shows the month's total of both, so the two challans are recorded one after the other, each with its own amount.
+- A month paid by two challans is tied by date, the oldest deduction to the oldest challan. When one challan was for rent and the other for contractors, the 26Q working can name the other one; the totals stay right.
 - The interest on a late challan is typed from the challan. The app shows the rates and works no interest out.
 - A challan's amount is never above what its month and section owe, so tax paid in excess by mistake is entered by hand as a journal.
 - The entries that raise the rate for a payee who filed no returns, and the entry that collects tax on a sale of goods, are data only: no payment or sale reads them.

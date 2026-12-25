@@ -133,14 +133,19 @@
 			<tbody>
 				@for (d of deductions.data() ?? []; track d.id) {
 				<tr>
-					<td>{{ day(d.date) }}</td>
+					<td class="text-nowrap">{{ day(d.date) }}</td>
 					<td>{{ d.partyName }}</td>
-					<td [class.text-danger]="!d.partyPan">{{ d.partyPan || ('tds_no_pan' | transloco) }}</td>
+					<td
+						class="text-nowrap"
+						[class.text-danger]="!d.partyPan"
+					>
+						{{ d.partyPan || ('tds_no_pan' | transloco) }}
+					</td>
 					<td>{{ d.code }} · {{ d.name }}</td>
-					<td class="text-end">{{ inr(d.taxedINR ?? d.baseINR) }}</td>
+					<td class="text-end text-nowrap">{{ inr(d.taxedINR ?? d.baseINR) }}</td>
 					<td class="text-end">{{ d.ratePercent }}%</td>
-					<td class="text-end">{{ inr(d.amountINR) }}</td>
-					<td>{{ d.source.number }}</td>
+					<td class="text-end text-nowrap">{{ inr(d.amountINR) }}</td>
+					<td class="text-nowrap">{{ d.source.number }}</td>
 					<td>
 						@if (d.challan; as c) { CIN {{ c.cin }}
 						<small class="text-muted d-block">{{ day(c.paidOn) }}</small>

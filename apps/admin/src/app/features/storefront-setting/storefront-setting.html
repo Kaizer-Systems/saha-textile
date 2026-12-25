@@ -153,6 +153,25 @@
 										<app-form-fields
 											[labelClass]="'form-label-title col-sm-3 mb-0'"
 											[gridClass]="'col-sm-9'"
+											[label]="'share_on_product_pages'"
+											[for]="'share_on_product_pages'"
+											[required]="false"
+										>
+											<label class="switch">
+												<input
+													type="checkbox"
+													id="share_on_product_pages"
+													name="share_on_product_pages"
+													[checked]="shareOnProducts()"
+													(change)="shareOnProducts.set($any($event.target).checked)"
+												/>
+												<span class="switch-state"></span>
+											</label>
+											<p class="help-text">{{ 'share_on_product_pages_help' | transloco }}</p>
+										</app-form-fields>
+										<app-form-fields
+											[labelClass]="'form-label-title col-sm-3 mb-0'"
+											[gridClass]="'col-sm-9'"
 											[label]="'share_x_account' | transloco"
 											[for]="'share_x_account'"
 											[required]="false"

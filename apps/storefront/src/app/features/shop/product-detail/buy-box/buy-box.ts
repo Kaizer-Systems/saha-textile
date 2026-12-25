@@ -18,6 +18,7 @@ import { ICart } from '@data-access/interfaces/cart.interface';
 import { IConfiguratorSummary } from '@data-access/interfaces/product-detail.interface';
 import { IProduct, IVariation } from '@data-access/interfaces/product.interface';
 import { ISiteConfig } from '@data-access/interfaces/site-config.interface';
+import { injectShareSettingsQuery } from '@data-access/queries/share.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { Button } from '@shared/ui/button/button';
@@ -72,6 +73,10 @@ export class BuyBox {
 	readonly variationChange = output<IVariation | null>();
 
 	private readonly cartItems = toSignal(this.cartFacade.cartItems$, { initialValue: [] as ICart[] });
+
+	/** One switch for the whole shop (Storefront settings › Sharing): off, no product page has the Share button. */
+	readonly shareSettings = injectShareSettingsQuery();
+	readonly sharing = computed(() => this.shareSettings.data()?.onProductPages ?? true);
 
 	readonly configurator = viewChild(ProductConfigurator);
 	readonly summary = signal<IConfiguratorSummary | null>(null);

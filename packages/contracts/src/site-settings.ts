@@ -360,6 +360,8 @@ export type ShareApp = z.infer<typeof ShareApp>;
  * pictures come from each product; these are the few shop-wide choices.
  */
 export const StorefrontShareSettings = z.object({
+	/** The Share button on product pages (owner, 2026-12-25). Off, no product page has it. */
+	onProductPages: z.boolean().default(true),
 	/** The shop's X account, named in X posts as "via @…". Empty for none. */
 	xHandle: z
 		.string()

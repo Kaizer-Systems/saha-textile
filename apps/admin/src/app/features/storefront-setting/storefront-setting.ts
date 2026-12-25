@@ -88,6 +88,8 @@ export class StorefrontSetting {
 
 	/** The Sharing tab. Saved only once it has loaded, so a slow read never overwrites it with defaults. */
 	readonly shareApps = SHARE_APPS;
+	/** The Share button on every product page; off takes it from all of them. */
+	readonly shareOnProducts = signal(true);
 	readonly xHandle = signal('');
 	readonly hashtags = signal(true);
 	readonly listedApps = signal<ShareApp[]>([...SHARE_APPS]);
@@ -101,6 +103,7 @@ export class StorefrontSetting {
 				if (tab && TABS.includes(tab)) this.active = tab;
 			});
 		this.terms.getShareSettings().subscribe((settings) => {
+			this.shareOnProducts.set(settings.onProductPages);
 			this.xHandle.set(settings.xHandle);
 			this.hashtags.set(settings.hashtags);
 			this.listedApps.set([...settings.apps]);
@@ -160,6 +163,7 @@ export class StorefrontSetting {
 		if (this.shareLoaded()) {
 			this.terms
 				.saveShareSettings({
+					onProductPages: this.shareOnProducts(),
 					xHandle: this.xHandle().trim(),
 					hashtags: this.hashtags(),
 					apps: this.listedApps(),

@@ -16,6 +16,10 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { BuyBox } from './buy-box';
 
+/** Storefront settings › Sharing, as the shop's server answered; nothing until it has. */
+const sharing = signal<{ onProductPages: boolean } | undefined>(undefined);
+vi.mock('@data-access/queries/share.queries', () => ({ injectShareSettingsQuery: () => ({ data: sharing }) }));
+
 const product = {
 	id: 7,
 	slug: 'red saree',
@@ -88,6 +92,14 @@ describe('BuyBox display', () => {
 		expect([box.displayPrice(), box.comparePrice(), box.discount()]).toEqual([900, 1000, 10]);
 		expect(box.purchasable()).toBe(false);
 		expect(box.soldOut()).toBe(true);
+	});
+
+	it('has the Share button unless the shop has turned it off for every product page', () => {
+		const { box } = render();
+		expect(box.sharing()).toBe(true);
+		sharing.set({ onProductPages: false });
+		expect(box.sharing()).toBe(false);
+		sharing.set(undefined);
 	});
 
 	it('finds this product in the cart', () => {

@@ -3,7 +3,7 @@ title: Count and move stock
 description: Count what is on the shelves and post the differences, write off or add pieces with a reason, hold and release pieces, and move stock between locations with a request, a dispatch and a receipt.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: stock count blind count count sheet differences recount post count correction adjust stock write off add to stock held stock release approve write-offs approvals transfer request stock send stock dispatch seal number receive what arrived short damaged transfer back stock by location
 source_of_truth:
     - apps/admin/src/app/features/stock

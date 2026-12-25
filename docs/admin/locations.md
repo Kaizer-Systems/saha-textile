@@ -3,7 +3,7 @@ title: Locations
 description: Warehouses, stores and offices as the software keeps them, the Settings › Locations screens, the default stock location, Works here and Can only look, the header pill, the place mark every admin route carries with its guard and test, and how the admin greys what a person can only look at.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: location warehouse store office short code ships online courier pickup stores page GST registration default stock location works here can only look header pill place mark place guard AtPlace PlaceNamed WithinReach EveryPlaceOnly NotPlaceBound location_out_of_scope location_needed appActsAt appRecordAt look only reach
 source_of_truth:
     - packages/contracts/src/locations.ts

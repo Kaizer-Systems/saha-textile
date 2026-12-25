@@ -4,7 +4,7 @@ wide: true
 description: Ticks that stay on every admin list, the product list's seven bulk actions (Go Live, Take off shop, Put on sale, Tags, Discontinue, Duplicate, Delete), the row's Status switch, Save as draft on the product form and the Products › Drafts screen.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/product-bulk.ts
     - packages/contracts/src/product-draft.ts

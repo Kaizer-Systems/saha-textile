@@ -3,7 +3,7 @@ title: Pack, invoice and ship an order
 description: Take a paid order from Placed to Delivered, by checking each piece on the stock-out note, making the tax invoice, adding the e-way bill, sending the parcel and marking it delivered.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: pack order stock-out note good can't go left out make the tax invoice money left held parcel courier tracking shipped delivered e-way bill e-invoice irn delivery challan split shipment two places assign location update status proof of delivery
 source_of_truth:
     - apps/admin/src/app/features/order/details/details.html

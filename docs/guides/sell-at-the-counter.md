@@ -3,7 +3,7 @@ title: Sell at the counter
 description: Bill a customer who is standing in the shop, take cash, UPI or card, print the tax invoice, and handle an exchange or a return at the same counter.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: counter sale shop bill walk-in customer scan sku barcode take payment cash upi card change tax invoice 80 mm roll a4 sold by salesman exchange return refund counter summary cash sheet till
 source_of_truth:
     - apps/admin/src/app/features/order/create-order

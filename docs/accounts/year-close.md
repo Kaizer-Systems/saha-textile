@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), how a closed year is reopened or marked finalised, and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: year close reopen closed year second person approve request lapse finalised finalise accounts approved audited income-tax return filed years close in order history capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts

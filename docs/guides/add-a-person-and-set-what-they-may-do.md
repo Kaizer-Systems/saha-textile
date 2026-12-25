@@ -3,7 +3,7 @@ title: Add a person and set what they may do
 description: Invite someone to the admin, choose their role, give an extra permission, set the locations they work at and can only look at, make or change a role, switch a person off, and read what anyone changed.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: add user invite person staff ID role extra permission needs care locations works here can only look reach works at every location home switch off send the invite again withdraw accept invitation password PIN add role copy as a new role level staff admin administrator audit trail what a person can do
 source_of_truth:
     - apps/admin/src/app/features/user

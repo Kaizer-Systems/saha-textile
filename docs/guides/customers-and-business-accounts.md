@@ -3,7 +3,7 @@ title: Customers and business accounts
 description: Add and look after a customer, add a business that buys on account, set its credit limit and days, put it on hold or block it, record what it pays, send its statement, and read a wallet or a gift card.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: add customer activation link customer page addresses offers stop offers delete restore customer ledger business add business buys from us credit limit credit days standing credit on hold blocked record a receipt TDS deducted statement export set-off wallet held money owed by the customer gift cards promotional card block resend refund to buyer
 source_of_truth:
     - apps/admin/src/app/features/customer

@@ -387,7 +387,8 @@ describe('Run › Live logs (D2.5, P6)', { timeout: 20_000 }, () => {
 		const f = draw(FleetLogs, false);
 		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(6));
 		expect(texts(f, '.xp .xm[aria-pressed="true"]')).toEqual(['edge', 'api']);
-		expect(texts(f, '.xtop .xpill')).toEqual(['ERR 2', 'WARN 2', 'INFO 2']);
+		// The counts are of the last hour's lines, a read of its own that can answer after the lines on screen.
+		await settle(f, () => expect(texts(f, '.xtop .xpill')).toEqual(['ERR 2', 'WARN 2', 'INFO 2']));
 		expect(el(f).querySelector('.xtitle small')?.textContent).toBe('this Mac');
 		// Levels: errors off, then back.
 		const [err] = [...el(f).querySelectorAll('.xtop .xpill')] as HTMLElement[];

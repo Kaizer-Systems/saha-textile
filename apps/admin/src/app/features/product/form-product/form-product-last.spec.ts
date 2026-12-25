@@ -647,14 +647,23 @@ describe('FormProduct: drafts', () => {
 		expect(page.wasFor(['variations', '9', 'price'])).toBeNull();
 	});
 
-	it('says a draft is gone when it cannot be read, new or of changes', async () => {
-		const failing = { get: vi.fn(() => throwError(() => new Error('down'))) };
-		const created = render({ type: 'create', query: { draft: 'pdr_1' }, drafts: failing });
-		await settle();
-		expect(created.toasts.showError).toHaveBeenCalledWith('draft_not_found');
-		const edited = render({ params: { id: 'p1' }, query: { draft: 'pdr_2' }, drafts: failing });
-		await settle();
-		expect(edited.toasts.showError).toHaveBeenCalledWith('draft_not_found');
+	it('says a draft is gone only when it is, and that it could not be opened when reading failed', async () => {
+		const said = async (get: () => unknown) => {
+			const drafts = { get: vi.fn(get) };
+			const created = render({ type: 'create', query: { draft: 'pdr_1' }, drafts });
+			await settle();
+			const edited = render({ params: { id: 'p1' }, query: { draft: 'pdr_2' }, drafts });
+			await settle();
+			return [created, edited].map(({ toasts }) => toasts.showError.mock.calls);
+		};
+		expect(await said(() => throwError(() => ({ status: 503 })))).toEqual([[['draft_unread']], [['draft_unread']]]);
+		expect(await said(() => throwError(() => ({ status: 404 })))).toEqual([
+			[['draft_not_found']],
+			[['draft_not_found']],
+		]);
+		// A draft of another product is not this one's.
+		const other = { id: 'pdr_1', kind: 'edit', productId: 'p9', form: {}, updatedAt: 'u', createdAt: 'c' };
+		expect(await said(() => of(other))).toEqual([[['draft_not_found']], [['draft_not_found']]]);
 	});
 
 	it('continues only your own waiting draft', async () => {

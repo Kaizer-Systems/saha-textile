@@ -191,11 +191,12 @@ export class FormatBuilder {
 	}
 
 	private async load(id: string): Promise<void> {
-		const format = await firstValueFrom(this.service.one(id)).catch(() => null);
-		if (!format) {
-			this.notifier.showError(this.transloco.translate('docf_not_found'));
-			return;
-		}
+		const format = await firstValueFrom(this.service.one(id)).catch((error: { status?: number }) => {
+			// Gone, or only not read just now: the two are not the same.
+			this.notifier.showError(this.transloco.translate(error.status === 404 ? 'docf_not_found' : 'docf_unread'));
+			return null;
+		});
+		if (!format) return;
 		this.format.set(format);
 		this.name.set(format.name);
 		this.about.set(format.about);

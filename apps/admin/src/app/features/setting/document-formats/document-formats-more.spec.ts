@@ -271,8 +271,10 @@ describe('Settings › a document format’s builder (F05)', () => {
 	});
 
 	it('says when the format is gone, and draws nothing without one', async () => {
-		const gone = await builder({ one: () => throwError(() => new Error('gone')) });
-		expect(gone.notifier.showError).toHaveBeenCalledWith('docf_not_found');
+		const down = await builder({ one: () => throwError(() => ({ status: 503 })) });
+		expect(down.notifier.showError.mock.calls).toEqual([['docf_unread']]);
+		const gone = await builder({ one: () => throwError(() => ({ status: 404 })) });
+		expect(gone.notifier.showError.mock.calls).toEqual([['docf_not_found']]);
 		await gone.page.previewPdf();
 		await gone.page.save();
 		gone.page.setPaper('a5');

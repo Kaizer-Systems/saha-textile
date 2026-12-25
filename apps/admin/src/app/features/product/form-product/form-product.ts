@@ -1852,12 +1852,22 @@ export class FormProduct implements DraftMarks {
 		}
 	}
 
-	private async openNewDraft(id: string): Promise<void> {
-		const draft = await firstValueFrom(this.drafts.get(id)).catch(() => null);
-		if (!draft || draft.kind !== 'new') {
-			this.notifier.showError(this.transloco.translate('draft_not_found'));
-			return;
+	/** The draft when it is the one asked for, else null with the reason said: it is gone, or could not be read now. */
+	private async readDraft(id: string, asked: (draft: ProductDraft) => boolean): Promise<ProductDraft | null> {
+		let said = 'draft_not_found';
+		try {
+			const draft = await firstValueFrom(this.drafts.get(id));
+			if (asked(draft)) return draft;
+		} catch (error) {
+			if ((error as { status?: number }).status !== 404) said = 'draft_unread';
 		}
+		this.notifier.showError(this.transloco.translate(said));
+		return null;
+	}
+
+	private async openNewDraft(id: string): Promise<void> {
+		const draft = await this.readDraft(id, (read) => read.kind === 'new');
+		if (!draft) return;
 		this.restore(draft.form as unknown as ProductFormSnapshot);
 		this.draft.set({ id: draft.id, kind: 'new', savedAt: draft.updatedAt, createdAt: draft.createdAt });
 		setTimeout(() => this.markClean());
@@ -1866,11 +1876,8 @@ export class FormProduct implements DraftMarks {
 	/** A draft of changes: the product as it is now, with the draft's changed fields laid on top. */
 	private async openEditDraft(id: string): Promise<void> {
 		const product = this.catalogProduct;
-		const draft = await firstValueFrom(this.drafts.get(id)).catch(() => null);
-		if (!draft || draft.kind !== 'edit' || !product || draft.productId !== product.id || !this.base) {
-			this.notifier.showError(this.transloco.translate('draft_not_found'));
-			return;
-		}
+		const draft = await this.readDraft(id, (read) => read.kind === 'edit' && read.productId === product?.id);
+		if (!draft || !product || !this.base) return;
 		const mine = draft.form as unknown as ProductFormSnapshot;
 		const now = flattenSnapshot(this.base);
 		const drafted = flattenSnapshot(mine);

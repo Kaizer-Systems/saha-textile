@@ -27,6 +27,7 @@ import {
 } from '@core/commission/commission.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { CounterGateway } from '@core/counter/counter.gateway';
+import { EDocsGateway } from '@core/edocs/edocs.gateway';
 import { LOCATION_KEYS } from '@core/locations/locations.gateway';
 import { NumberingGateway, numberingProblem } from '@core/orders/numbering.gateway';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
@@ -85,7 +86,14 @@ const TABLES = [
 		['what is due soon', (g) => g.statutoryDues(30), 'GET', '/admin/accounts/statutory-dues?within=30'],
 		['the quantities traded', (g) => g.form3cdQuantities('2026-27'), 'GET', '/form-3cd-quantities?year=2026-27'],
 		['cash over the limit', (g) => g.cashPaidOverLimit('2026-27'), 'GET', '/cash-paid-over-limit?year=2026-27'],
+		['small suppliers', (g) => g.smallSupplierDues('2026-27'), 'GET', '/small-supplier-dues?year=2026-27'],
 	),
+	table(EDocsGateway, [
+		'e-way bills ending soon',
+		(g) => g.eWayBillsEnding(),
+		'GET',
+		'/admin/edocs/e-way-bills/ending',
+	]),
 	table(
 		SelfInvoicesGateway,
 		[
@@ -275,6 +283,7 @@ describe('the keys answers are kept under', () => {
 			REPORT_KEYS.statutoryDues(30),
 			REPORT_KEYS.form3cd('2026-27'),
 			REPORT_KEYS.cashPaidOverLimit('2026-27'),
+			REPORT_KEYS.smallSupplierDues('2026-27'),
 			LOCATION_KEYS.page('loc_1'),
 			LOCATION_KEYS.stock('loc_1', query),
 			COMMISSION_KEYS.ruleSet('a'),

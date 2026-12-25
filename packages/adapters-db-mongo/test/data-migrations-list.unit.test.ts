@@ -257,6 +257,12 @@ vi.mock('../src/migrations/search-word-name-keys', () => ({
 vi.mock('../src/migrations/bonus-paid-in-one-entry', () => ({
 	keepBonusesPaidInOneEntry: step('keepBonusesPaidInOneEntry'),
 }));
+vi.mock('../src/migrations/demo-tags-off-products', () => ({
+	takeDemoTagsOffProducts: step('takeDemoTagsOffProducts'),
+}));
+vi.mock('../src/migrations/open-orders-own-figures', () => ({
+	bringOpenedOrdersToTheirOwnFigures: step('bringOpenedOrdersToTheirOwnFigures'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -357,6 +363,8 @@ describe('the release data migrations list', () => {
 			'fillSearchWordNameKeys',
 			'holdOrdersOfOpenDisputes',
 			'keepBonusesPaidInOneEntry',
+			'takeDemoTagsOffProducts',
+			'bringOpenedOrdersToTheirOwnFigures',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

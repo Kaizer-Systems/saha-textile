@@ -92,6 +92,7 @@ import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
 import { fillSearchWordNameKeys } from '../migrations/search-word-name-keys';
 import { takeDemoTagsOffProducts } from '../migrations/demo-tags-off-products';
+import { bringOpenedOrdersToTheirOwnFigures } from '../migrations/open-orders-own-figures';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
 import { preparePeopleForUsersAndRoles, prepareRolesForUsersAndRoles } from '../migrations/users-and-roles';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
@@ -785,5 +786,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Product tags (25 Dec 2026): the demo catalogue kept the theme’s own tag names on products, with no tag behind them. Tags are staff’s own names now, made on Products › Tags, and a product holds their ids. This step takes the old names off every product, so no filter, sale, launch or coupon meets one. Tags made by staff stay. Safe to run twice: a product without an old name is left alone',
 		half: 'expand',
 		up: () => takeDemoTagsOffProducts(),
+	},
+	{
+		id: '0130-open-orders-own-figures',
+		description:
+			'Open orders (25 Dec 2026): an order kept open while a buyer collects pieces kept the totals it was opened with, so the orders list, the shop’s order page, the dashboard and the customer’s page showed less than it came to; and in pounds or another currency each piece added, and the delivery at closing, was saved with its rupee figure. This step works the order’s own totals, those pieces and that delivery out again from the rupees the order holds, at the rate and mark-up it was opened at. What was asked, paid, due or owed back does not change, and no invoice, note, voucher, payment or month is touched; an invoiced order’s own totals are put right too. Names each order with its total before and after. Safe to run twice: an order whose figures are right is left alone',
+		half: 'expand',
+		up: () => bringOpenedOrdersToTheirOwnFigures(),
 	},
 ];

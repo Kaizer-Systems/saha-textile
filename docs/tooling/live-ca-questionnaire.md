@@ -57,15 +57,16 @@ The questions are never typed twice. The plugin reads the round pages in `docs/e
 
 The page is part of the private portal, and everyone signs in to the portal twice: on Cloudflare's page, then with their own login ID and six-digit PIN (see [Sign-in](/frontend/portal-experience-layer#sign-in)). The program takes the person's name for an answer from that login, so the history names who and when. It also checks the Access token on every request (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`).
 
-- **The developer** passes Cloudflare with a passkey, as for any other page, and may use any login.
-- **The owner and the CA** pass it with the code Cloudflare emails them, through their own Access group, `saha-textile-ca-questionnaire`, and its policy in `docker/developer-portal/cloudflare/access.json` (`pnpm portal:access` prints the steps). Only the login with that same email opens for them, and it opens the whole portal.
+- **Everyone passes Cloudflare with a passkey** (fingerprint, face or screen lock), about once every 12 hours. The first time, Cloudflare emails a code to check the address, and the person then saves the passkey, so each person must be able to read the mailbox of their address.
+- **The developer** is in the Access group `saha-textile-developers` and may use any login.
+- **The owner and the CA** are in the Access group `saha-textile-portal-readers`, with its policy in `docker/developer-portal/cloudflare/access.json` (`pnpm portal:access` prints the steps). Only the login with that same email opens for them, and it opens the whole portal.
 - **Everyone signed in sees the login IDs** beside answers, comments and history. A login ID can be an email address, so choose it with that in mind.
-- **When the questionnaire is answered,** delete the policy and the group, and run `pnpm portal:logins remove` for the two logins.
+- **Their access does not end with the questionnaire.** To end it for one of them, take the address out of the Access group first, then run `pnpm portal:logins remove` for the login.
 - **The release gate** checks it on every portal release: without access, `/live/` gets Cloudflare's sign-in; with the link checker's service token it reaches the portal and the program refuses it.
 
 ## Storage
 
-The portal service keeps answers, history and comments in one SQLite file (`answers.db`, Node's built-in SQLite) in its data folder, the same way the Release Console keeps `console.db`. It runs as one copy on purpose. When the questionnaire is finished, keep the file and a Word download, and remove the owner's and the CA's access. The program itself stays: it also keeps the portal's logins, in a file of their own (`logins.db`), and checks every request to the portal.
+The portal service keeps answers, history and comments in one SQLite file (`answers.db`, Node's built-in SQLite) in its data folder, the same way the Release Console keeps `console.db`. It runs as one copy on purpose. When the questionnaire is finished, keep the file and a Word download. The program itself stays: it also keeps the portal's logins, in a file of their own (`logins.db`), and checks every request to the portal.
 
 ## Running it on the Mac
 

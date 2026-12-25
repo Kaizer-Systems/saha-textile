@@ -5,9 +5,8 @@
  * no "Everyone" rule, people only with a Cloudflare passkey, machines only by a named service token) and printed as
  * the steps to take in Zero Trust. The release gate (access-gate.mjs) reads the same file.
  *
- * One narrow exception (the developer, 23 Dec 2026, "Emailed code, no WARP"): an allow policy may take Cloudflare's
- * emailed one-time code instead of a passkey when it lets in a named Access group and says, in `temporary`,
- * when it goes. It exists for the live CA questionnaire's owner and CA and is deleted once it is answered.
+ * Passkeys are the application's only login method (the developer, 25 Dec 2026: the developer, the owner and the CA
+ * alike), so Cloudflare emails a code only while someone sets up a passkey, and nobody types one to sign in.
  *
  *   node scripts/portal/access-config.mjs [--file <access.json>]     (pnpm portal:access)
  */
@@ -30,11 +29,6 @@ export const PORTAL_SERVICE = 'http://portal:8081';
 const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 const DURATION = /^(\d{1,4})h$/;
 const SECRET_NAME = /^[A-Z][A-Z0-9_]*$/;
-/** Cloudflare's own names for the login methods the portal may use, with the words its screens show. */
-const LOGIN_METHODS = new Map([
-	['passkeys', 'Passkeys'],
-	['one-time-pin', 'One-time PIN'],
-]);
 const SHOP_HOSTS = new Set([
 	'sahatextile.com',
 	'www.sahatextile.com',
@@ -84,9 +78,8 @@ export function problemsOf(config, text = JSON.stringify(config)) {
 	if (!hours || Number(hours[1]) < 1 || Number(hours[1]) > 24) {
 		problems.push('application.sessionDuration must be between 1h and 24h.');
 	}
-	const methods = Array.isArray(app.loginMethods) ? app.loginMethods : [];
-	if (!methods.includes('passkeys') || methods.some((method) => !LOGIN_METHODS.has(method))) {
-		problems.push('application.loginMethods must hold passkeys, and only passkeys or one-time-pin.');
+	if (JSON.stringify(app.loginMethods) !== '["passkeys"]') {
+		problems.push('application.loginMethods must hold passkeys and nothing else.');
 	}
 	if (app.appLauncherVisible !== false) problems.push('application.appLauncherVisible must be false.');
 	const cookies = isObject(app.cookies) ? app.cookies : {};
@@ -129,16 +122,7 @@ export function problemsOf(config, text = JSON.stringify(config)) {
 			if (typeof include.accessGroup !== 'string' || include.accessGroup === '') {
 				problems.push(`${where} lets people in by an Access group only.`);
 			}
-			const method = policy.require?.loginMethod;
-			const emailedCode =
-				method === 'one-time-pin' && typeof policy.temporary === 'string' && policy.temporary.trim() !== '';
-			if (method !== 'passkeys' && !emailedCode) {
-				problems.push(
-					`${where} must require a passkey, or the emailed code with a temporary note saying when it goes.`,
-				);
-			} else if (!methods.includes(method)) {
-				problems.push(`${where} requires ${method}, which application.loginMethods does not offer.`);
-			}
+			if (policy.require?.loginMethod !== 'passkeys') problems.push(`${where} must require a passkey.`);
 		} else if (policy?.action === 'service-auth') {
 			if (!tokenNames.has(include.serviceToken)) {
 				problems.push(`${where} must name one of serviceTokens.`);
@@ -195,15 +179,15 @@ export function stepsOf(config) {
 		);
 	}
 	steps.push(
-		`Integrations › Identity providers: turn on ${app.loginMethods.map((method) => LOGIN_METHODS.get(method)).join(' and ')} (Add an identity provider).`,
+		'Integrations › Identity providers: turn on Passkeys (Add an identity provider).',
 		`Access › Applications: add a self-hosted application "${app.name}" for ${app.domain} with no path (the whole host), session ${app.sessionDuration}, hidden in the App Launcher, cookies HttpOnly${app.cookies.sameSite ? `, SameSite ${app.cookies.sameSite}` : ''}${app.cookies.bindingCookie ? ', binding cookie on' : ''}. Save its Application Audience (AUD) tag in ${place(app.audienceTag)}.`,
-		`  Login methods: turn "Accept all available identity providers" off and choose ${app.loginMethods.map((method) => LOGIN_METHODS.get(method)).join(' and ')} only.`,
+		'  Login methods: turn "Accept all available identity providers" off and choose Passkeys only.',
 	);
 	for (const policy of config.policies) {
 		steps.push(
 			policy.action !== 'allow'
 				? `  Policy "${policy.name}": Service Auth; include the service token ${policy.include.serviceToken}.`
-				: `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require the login method ${LOGIN_METHODS.get(policy.require.loginMethod)}${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}.${policy.temporary ? ` Temporary: ${policy.temporary}` : ''}`,
+				: `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require the login method Passkeys${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}.`,
 		);
 	}
 	steps.push(

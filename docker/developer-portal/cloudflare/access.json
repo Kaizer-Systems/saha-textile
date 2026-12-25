@@ -1,5 +1,5 @@
 {
-	"$comment": "The developer portal's Cloudflare Tunnel and Access settings (Servers Anywhere brief B; DEC-PORTAL-PRIVATE-ACCESS answered Q6 A, 3 Dec 2026; a passkey in place of WARP, the developer, 25 Dec 2026). Names only: no address, e-mail, token or tag is in this public repository. The owner applies them in Cloudflare Zero Trust (`pnpm portal:access` prints the steps); the release gate (`pnpm portal:gate`) reads the same file.",
+	"$comment": "The developer portal's Cloudflare Tunnel and Access settings (Servers Anywhere brief B; DEC-PORTAL-PRIVATE-ACCESS answered Q6 A, 3 Dec 2026; a passkey in place of WARP, for everyone who signs in, the developer, 25 Dec 2026). Names only: no address, e-mail, token or tag is in this public repository. The owner applies them in Cloudflare Zero Trust (`pnpm portal:access` prints the steps); the release gate (`pnpm portal:gate`) reads the same file.",
 	"version": 1,
 	"host": "docs.sahatextile.com",
 	"tunnel": {
@@ -14,7 +14,7 @@
 		"domain": "docs.sahatextile.com",
 		"path": "",
 		"sessionDuration": "12h",
-		"loginMethods": ["passkeys", "one-time-pin"],
+		"loginMethods": ["passkeys"],
 		"appLauncherVisible": false,
 		"cookies": { "httpOnly": true, "sameSite": "lax", "bindingCookie": true },
 		"audienceTag": { "folder": "/tools", "name": "PORTAL_ACCESS_AUD" }
@@ -28,12 +28,11 @@
 			"sessionDuration": "12h"
 		},
 		{
-			"name": "Owner and CA for the CA questionnaire",
+			"name": "Owner and CA with a passkey",
 			"action": "allow",
-			"include": { "accessGroup": "saha-textile-ca-questionnaire" },
-			"require": { "loginMethod": "one-time-pin" },
-			"sessionDuration": "12h",
-			"temporary": "The developer's choice of 23 Dec 2026 (\"Emailed code, no WARP\") for the live CA questionnaire: the owner and the CA sign in with Cloudflare's emailed code. Delete this policy and its group once the questionnaire is answered, take one-time-pin off the application's loginMethods, and remove their logins with pnpm portal:logins remove."
+			"include": { "accessGroup": "saha-textile-portal-readers" },
+			"require": { "loginMethod": "passkeys" },
+			"sessionDuration": "12h"
 		},
 		{
 			"name": "CI link checker",
@@ -44,10 +43,10 @@
 	"accessGroups": [
 		{
 			"name": "saha-textile-developers",
-			"members": "The owner's e-mail and each developer the owner names, added in Zero Trust by hand (never in git)."
+			"members": "The developer's e-mail and each further developer they name, added in Zero Trust by hand (never in git)."
 		},
 		{
-			"name": "saha-textile-ca-questionnaire",
+			"name": "saha-textile-portal-readers",
 			"members": "The owner's and the CA's e-mails, added in Zero Trust by hand (never in git): the same two as the owner and ca logins in PORTAL_LOGINS."
 		}
 	],

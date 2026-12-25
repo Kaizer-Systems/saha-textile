@@ -131,8 +131,10 @@ baseline and prints the steps to take in Zero Trust:
 - a tunnel `saha-textile-developer-portal` whose only public hostname is `docs.sahatextile.com` → `http://portal:8081`;
 - a self-hosted Access application over the whole host (no path), 12-hour sessions, hidden from the App Launcher,
   HttpOnly cookies;
-- people: the Access group `saha-textile-developers` (the owner's e-mail and each developer the owner names, added
-  in Zero Trust), each with a Cloudflare passkey (Touch ID, Face ID or a security key; no app to install);
+- people: the Access groups `saha-textile-developers` (the developer and each further developer they name) and
+  `saha-textile-portal-readers` (the owner and the CA), their e-mails added in Zero Trust, each with a Cloudflare
+  passkey (Touch ID, Face ID or a security key; no app to install). Passkeys are the only login method, so Cloudflare
+  e-mails a code only while someone sets up a passkey;
 - machines: one service token, `saha-textile-portal-link-check`, for the release gate and link check in the job
   that deploys the portal, and nothing else;
 - no Bypass and no Everyone rule: anyone else gets the sign-in page.

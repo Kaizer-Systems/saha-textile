@@ -3259,7 +3259,7 @@ Answered in the Servers Anywhere brief (question Q6), choice **A**: "the portal 
 - **Host:** `docs.sahatextile.com`, reached only through a Cloudflare tunnel; the portal's server opens no port. The
   owner moved it from `portal.sahatextile.com` on 7 Dec 2026: "that one should be docs.sahatextile.com". `portal` had
   only followed the app's folder name and had no other use.
-- **Who:** the owner plus developers the owner names, in the Access group `saha-textile-developers`, each from a WARP-enrolled device (since 25 Dec 2026: with a Cloudflare passkey, no WARP; see that day's entry). Sessions last 12 hours. The application is hidden from the App Launcher, with no Bypass and no Everyone rule.
+- **Who:** the owner plus developers the owner names, in the Access group `saha-textile-developers`, each from a WARP-enrolled device (since 25 Dec 2026: with a Cloudflare passkey, no WARP, and the owner and the CA too, in the group `saha-textile-portal-readers`; see that day's entries). Sessions last 12 hours. The application is hidden from the App Launcher, with no Bypass and no Everyone rule.
 - **Machines:** one service token, `saha-textile-portal-link-check`, used only by the portal's release gate.
 - **Bypass tests in every portal release** (`pnpm portal:gate`): eleven probes refused without access, a made-up token refused, the link-check token reading every probe with `noindex`, that token opening no other host, and the server's address refusing ports 22, 80, 443, 4400 and 8081.
 - **Where it runs:** on a server or on the Mac, the owner's choice at any time (owner, 6 Dec: "I may choose to deploy it or run it locally on my Mac. Both options should be there for me").
@@ -3620,7 +3620,8 @@ conflict are rewritten in fuller words and asked again.
 
 - **Access, a narrow exception to `DEC-PORTAL-PRIVATE-ACCESS`** ("Emailed code, no WARP"): the owner and the CA sign in
   to the portal with Cloudflare's emailed one-time code, without an enrolled device, through their own Access group
-  (saha-textile-ca-questionnaire) and policy. The developers' WARP policy stays as it is. The checker
+  (saha-textile-ca-questionnaire) and policy. **Replaced on 2026-12-25: they use a passkey, as everyone does; see
+  "a passkey for everyone on the portal".** The developers' WARP policy stays as it is. The checker
   (scripts/portal/access-config.mjs) allows an emailed-code policy only for a named group with a note saying when it
   goes. The policy, its group, and the two people's logins (PORTAL_LOGINS since 2026-12-25; PORTAL_ANSWERS_PEOPLE
   before) are deleted once the questionnaire is answered. The portal's pages are rendered from the public repository, so the CA reaching them shows
@@ -3841,8 +3842,8 @@ four"), with one addition during the build.
   `console.sahatextile.com`). The tunnels and the Access applications stay as they are; only the "Require WARP" rule of the
   two people-policies goes, and Cloudflare's own passkey login takes its place. The checker
   (`scripts/portal/access-config.mjs`) now asks for it. WARP had never been switched on: no enrolment rule, no enrolled
-  device and no sign-in on the account (read 25 Dec 2026). The narrow exception of 23 Dec stays: the owner and the CA use the
-  emailed code until the questionnaire is answered. The servers' own SSH over WARP is a separate matter and is unchanged.
+  device and no sign-in on the account (read 25 Dec 2026). The narrow exception of 23 Dec stayed until the evening of the same
+  day (see "a passkey for everyone on the portal"). The servers' own SSH over WARP is a separate matter and is unchanged.
 
 ## Developer decision (2026-12-25) — the developer portal's own sign-in, on its server and on the Mac
 
@@ -3865,4 +3866,21 @@ the history with usernames and timestamps".
 - **The owner and the CA** open the whole portal, as the developer does, and only with the login of the email Cloudflare let in.
   The brief had limited them to the questionnaire; asked again the same evening, the developer chose "Both see everything".
 - **The Mac** uses the same sign-in. The pair in `apps/developer-portal/.env.local` is no longer read.
+- Words: `.claude/portal-signin-brief/REQUEST.md`.
+
+## Developer decision (2026-12-25) — a passkey for everyone on the portal; the console for the developer only
+
+After first choosing "No emailed code", the developer went back to Cloudflare's page in front of both sites: "i think
+cloudfare tunnel and the passkey stuff were better … me, owner and CA all need logins into portal. and only i need login into
+console." The setup below was then approved ("Yes, set it up").
+
+- **`docs.sahatextile.com`:** the developer, the owner and the CA each pass Cloudflare with their own passkey, then the
+  portal's own login ID and PIN. This replaces the emailed code of 2026-12-23, and with it the only exception to the passkey
+  rule: `scripts/portal/access-config.mjs` accepts no other login method. The owner's and the CA's access is no longer tied to
+  the questionnaire.
+- **`console.sahatextile.com`:** only the developer's address, with a passkey, then the console's own sign-in.
+- **No emailed code to sign in.** Passkeys are the only login method of both applications, so Cloudflare emails a code only
+  while a person sets up a passkey. A six-digit PIN stays enough because strangers never reach the PIN page.
+- **On the account** (25 Dec 2026, read back): the group `saha-textile-portal-readers` and the policy "Owner and CA with a
+  passkey" were added to the portal's application. The console's application was right already and was not changed.
 - Words: `.claude/portal-signin-brief/REQUEST.md`.

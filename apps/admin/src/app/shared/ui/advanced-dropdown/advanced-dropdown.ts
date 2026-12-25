@@ -67,7 +67,8 @@ export class AdvancedDropdown<T extends DropdownOption = DropdownOption> {
 			this.given = this.selectedOption();
 			this.wanted = this.given ?? [];
 		}
-		const rows = this.flat(this.options());
+		// A page whose rows are still on their way hands over nothing at all.
+		const rows = this.flat(this.options() ?? []);
 		this.show(this.wanted.flatMap((id) => rows.find((row) => sameId(row.id, id)) ?? []));
 	}
 

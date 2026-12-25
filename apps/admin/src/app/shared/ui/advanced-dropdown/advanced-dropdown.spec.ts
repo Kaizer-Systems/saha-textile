@@ -108,6 +108,15 @@ describe('AdvancedDropdown with a saved choice', () => {
 		expect(draw(['cat_2', 'cat_3']).seen).toEqual([]);
 	});
 
+	it('opens before its rows have arrived, and shows the saved choice once they have', () => {
+		const { fixture, dropdown } = render({ options: undefined, selectedOption: ['cat_2'] });
+		expect(dropdown.selectedIds).toEqual([]);
+		fixture.componentRef.setInput('options', tree());
+		fixture.detectChanges();
+		dropdown.ngOnChanges();
+		expect(dropdown.selectedPills.map((pill) => pill.name)).toEqual(['Silk']);
+	});
+
 	it('leaves out a saved row the list no longer has', () => {
 		expect(draw(['cat_9', 'cat_3']).dropdown.selectedIds).toEqual(['cat_3']);
 	});

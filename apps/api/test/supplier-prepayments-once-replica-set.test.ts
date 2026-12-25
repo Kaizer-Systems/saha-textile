@@ -125,7 +125,7 @@ describe.skipIf(!canRun())('a supplier’s money paid ahead, used twice at once'
 		expect(['expense_bill_advance_short', 'payment_voucher_advance_used']).toContain(
 			await code(runs.find((run) => !run.ok) as never),
 		);
-		const today = new Date().toISOString().slice(0, 10);
+		const today = istDay(new Date());
 		expect((await books.trial(today))['Advances to suppliers'] ?? 0).toBe(before - rs(10_000));
 	});
 

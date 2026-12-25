@@ -7,8 +7,9 @@ import { formatCode } from '@saha-textile/core-domain/gift-cards';
 import { firstValueFrom } from 'rxjs';
 
 import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
+import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
@@ -88,7 +89,7 @@ export class PromoCardPopup {
 				),
 			);
 		} catch (error) {
-			this.problem.set(apiProblem(error, this.transloco.translate('gc_promo_failed')));
+			this.problem.set(giftCardRefusal(error, this.transloco) ?? this.transloco.translate('gc_promo_failed'));
 		} finally {
 			this.busy.set(false);
 		}

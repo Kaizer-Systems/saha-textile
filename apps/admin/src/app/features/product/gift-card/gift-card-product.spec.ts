@@ -11,6 +11,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -69,7 +70,7 @@ async function render(granted = ['product.index', 'product.edit'], designs: Admi
 		imports: [
 			GiftCardProduct,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: GIFT_CARD_REFUSALS.en },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -182,6 +183,9 @@ describe('Products › Gift card', () => {
 		gateway.saveOccasion.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.setLive(durga, true);
 		expect(notifier.showError).toHaveBeenCalledWith('gh_save_failed');
+		gateway.saveOccasion.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_occasion_not_found')));
+		await page.setLive(durga, true);
+		expect(notifier.showError).toHaveBeenLastCalledWith('This occasion can’t be found any more. Reload the page.');
 	});
 
 	it('adds or edits an occasion, adds or changes a design, and adds several, reading again after each', async () => {

@@ -143,6 +143,17 @@ describe('what the guard says', () => {
 		assert.deepEqual(new Set(judged({ screens: [] }).map((one) => one.problem)), new Set(['no-screen']));
 	});
 
+	test('a refusal the shop shows is looked up in the shop’s own words', () => {
+		const { listed: _listed, ...screen } = SCREEN;
+		mkdirSync(join(root, 'apps/storefront'), { recursive: true });
+		const shop = (lang) => `apps/storefront/${lang}.json`;
+		writeFileSync(join(root, shop('en')), JSON.stringify(said(EVERY)));
+		writeFileSync(join(root, shop('bn')), JSON.stringify(said(EVERY.filter((key) => key !== 'bank_account_off'))));
+		const one = judged({ screens: [{ ...screen, words: [shop('en'), shop('bn')] }], words: [said([]), said([])] });
+		assert.deepEqual(problems(one), [['account_off', 'no-words']]);
+		assert.deepEqual(one.find(({ problem }) => problem)?.words, [shop('en'), shop('bn')]);
+	});
+
 	test("the books' own refusals have their words on every screen", () => {
 		const refusal = { file: 'banks/banks.service.ts', by: 'one', line: 1, code: 'voucher_problem:period_locked' };
 		const of = (words) => judge([refusal], { root, screens: [SCREEN], words: [said(words)] })[0];

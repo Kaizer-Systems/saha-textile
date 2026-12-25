@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
+import { OrderEDocPopup } from './order-edoc-popup';
+
 import bn from '../../../../../public/assets/i18n/bn.json';
 import en from '../../../../../public/assets/i18n/en.json';
-import { OrderEDocPopup } from './order-edoc-popup';
 
 import type { EDocumentByHandReason } from '@saha-textile/contracts';
 

@@ -9,6 +9,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -51,7 +52,7 @@ async function render(granted = ['setting.index', 'setting.edit'], withData = tr
 		imports: [
 			GiftCardSettingsPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {}, bn: {} },
+				langs: GIFT_CARD_REFUSALS,
 				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -121,8 +122,11 @@ describe('Settings › Gift cards', () => {
 		expect(queries.invalidateQueries).toHaveBeenCalledWith({ queryKey: GIFT_CARD_KEYS.settings });
 		gateway.saveSettings.mockReturnValueOnce(throwError(() => new Error('refused')));
 		await page.save();
-		expect(page.problem()).not.toBe('');
+		expect(page.problem()).toBe('gc_settings_failed');
 		expect(page.busy()).toBe(false);
+		gateway.saveSettings.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_chip_outside_range')));
+		await page.save();
+		expect(page.problem()).toBe('Every amount offered must be between the lowest and the highest amount.');
 	});
 
 	it('adds a typed amount as a chip once, in order, up to eight, and removes one by its ×', async () => {

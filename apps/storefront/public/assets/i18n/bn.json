@@ -1460,6 +1460,7 @@
 	"gc_refusal_gift_card_recipient_mobile_india": "10 সংখ্যার ভারতীয় মোবাইল নম্বর লিখুন।",
 	"gc_refusal_gift_card_recipient_mobile_abroad": "নম্বরটা দেখে নিন: ওই দেশের নম্বরের সঙ্গে মিলছে না।",
 	"gc_refusal_country_not_offered": "আমরা এই দেশে পরিষেবা দিই না: {{country}}।",
+	"gc_refusal_currency_unknown": "এই মুদ্রায় গিফট কার্ড কেনা যায় না। অন্য মুদ্রা বাছুন।",
 	"gc_refusal_unknown": "কার্ডটি কার্টে যোগ করা গেল না। আবার চেষ্টা করুন।",
 	"gc_bag_line_date": "গিফট কার্ড · {{amount}}, পাবেন {{name}}, যাবে {{when}}",
 	"gc_bag_line_now": "গিফট কার্ড · {{amount}}, পাবেন {{name}}, পেমেন্টের পরেই যাবে",

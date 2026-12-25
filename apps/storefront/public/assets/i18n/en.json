@@ -1460,6 +1460,7 @@
 	"gc_refusal_gift_card_recipient_mobile_india": "Type a 10-digit Indian mobile number.",
 	"gc_refusal_gift_card_recipient_mobile_abroad": "Check the number: it doesn’t fit that country.",
 	"gc_refusal_country_not_offered": "We don’t offer {{country}}.",
+	"gc_refusal_currency_unknown": "Gift cards can’t be bought in this currency. Please pick another currency.",
 	"gc_refusal_unknown": "The card couldn’t go into your bag. Please try again.",
 	"gc_bag_line_date": "Gift card · {{amount}} for {{name}}, sends {{when}}",
 	"gc_bag_line_now": "Gift card · {{amount}} for {{name}}, sent once paid",

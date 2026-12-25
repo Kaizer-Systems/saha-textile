@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, GST, opening balance, payroll, set-off and TDS services can send has words in the admin, in both languages.
+ * Every refusal the accounts, banks, cash, gift card, GST, opening balance, payroll, set-off and TDS services can send
+ * has words in the admin (in the shop, where a shopper reads it), in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -39,8 +40,19 @@ const CORE = 'packages/core-domain/src';
 const CONTRACTS = 'packages/contracts/src';
 const ADMIN = 'apps/admin/src/app';
 export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/public/assets/i18n/bn.json'];
+/** The shop's own words, for the refusals a shopper reads. */
+export const SHOP_WORDS = ['apps/storefront/public/assets/i18n/en.json', 'apps/storefront/public/assets/i18n/bn.json'];
 /** The folders whose refusals are read. */
-export const FOLDERS = ['banks', 'business-set-off', 'cash', 'gst', 'ledger', 'party-openings', 'payroll'];
+export const FOLDERS = [
+	'banks',
+	'business-set-off',
+	'cash',
+	'gift-cards',
+	'gst',
+	'ledger',
+	'party-openings',
+	'payroll',
+];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal']);
 
 /**
@@ -48,7 +60,7 @@ const MAKERS = new Set(['accountsRefusal', 'codedRefusal']);
  * these functions of the file throw (a document's undo shows its refusals in its own pop-up). `strip`: text the screen
  * takes off the code first. `listed`: the screen's own list of the codes it has words for (file, name). `named`: the
  * screen's own map of the codes whose key is not built from the prefix (file, name). `contracts`: request checks the
- * same screen shows, by the start of their code.
+ * same screen shows, by the start of their code. `words`: the word files the screen reads, when they are not the admin's.
  */
 export const SCREENS = [
 	{ file: 'banks/settlements.service.ts', by: ['undo', 'refuseFeeInvoiced', 'get'], prefix: 'undo_problem_' },
@@ -123,6 +135,40 @@ export const SCREENS = [
 		file: 'ledger/',
 		prefix: 'accounts_refused_',
 		named: [`${ADMIN}/core/accounts/books-refusal.ts`, 'LEDGER_REFUSALS'],
+	},
+	// The shop: the gift card page, "Add a gift card" with the card's own link, and paying with cards at checkout.
+	{
+		file: 'gift-cards/gift-card-catalogue.service.ts',
+		by: ['price', 'checkMobile', 'rupeesOf'],
+		prefix: 'gc_refusal_',
+		words: SHOP_WORDS,
+	},
+	{
+		file: 'gift-cards/gift-cards.service.ts',
+		by: ['add', 'wrong', 'linkView'],
+		prefix: 'gc_add_',
+		words: SHOP_WORDS,
+	},
+	{ file: 'gift-cards/gift-card-pictures.service.ts', by: ['opened'], prefix: 'gc_add_', words: SHOP_WORDS },
+	{
+		file: 'gift-cards/gift-cards.service.ts',
+		by: ['take'],
+		prefix: 'chk_gc_',
+		strip: /^gift_card_/,
+		words: SHOP_WORDS,
+	},
+	// `giftCardRefusal` (core/gift-cards/gift-card-refusal.ts) on the admin's gift card pages.
+	{
+		file: 'gift-cards/gift-card-pictures.service.ts',
+		by: ['artSave'],
+		prefix: 'gc_refusal_',
+		named: [`${ADMIN}/core/gift-cards/gift-card-refusal.ts`, 'PICTURE_NAMED'],
+	},
+	{
+		file: 'gift-cards/',
+		prefix: 'gc_refusal_',
+		named: [`${ADMIN}/core/gift-cards/gift-card-refusal.ts`, 'GIFT_CARD_NAMED'],
+		contracts: { files: ['gift-cards.ts'], start: /^gift_card_(hundreds|min_|chip_|season_|occasion_)/ },
 	},
 	// `payrollRefusal` (features/payroll/payroll-format.ts) on every payroll page, and the worklist's answers.
 	{ file: 'payroll/payroll-advances.service.ts', by: ['undo'], prefix: 'undo_problem_' },
@@ -444,8 +490,9 @@ function contractRefusals(screen, root) {
 
 /** Each refusal with the word key its screen builds, and what is wrong with it. */
 export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = ELSEWHERE, words } = {}) {
-	const said = words ?? WORDS.map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')));
-	const inWords = (key) => said.every((language) => language[key]);
+	const wordsOf = (files) => files.map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')));
+	const said = words ?? wordsOf(WORDS);
+	const ownWords = new Map(screens.filter((s) => s.words).map((s) => [s, wordsOf(s.words)]));
 	const lists = new Map(screens.filter((s) => s.listed).map((s) => [s, listedCodes(s.listed, root)]));
 	const maps = new Map(screens.filter((s) => s.named).map((s) => [s, namedKeys(s.named, root)]));
 	const all = [
@@ -457,6 +504,7 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		const at = { file: refusal.file, by: refusal.by, line: refusal.line, code: refusal.code };
 		if (isOpen(refusal.code)) return { ...at, code: refusal.text, key: null, problem: 'unreadable' };
 		if (!screen) return { ...at, key: null, problem: 'no-screen' };
+		const inWords = (key) => (ownWords.get(screen) ?? said).every((language) => language[key]);
 		// What follows a colon is a value (an amount, a period), put into the words or left out.
 		const code = refusal.code.split(':')[0];
 		const named = maps.get(screen)?.get(code);
@@ -466,7 +514,7 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		const general = booksKey(refusal.code);
 		const books = general !== own && (inWords(own) || inWords(whole)) ? null : general;
 		const key = books ?? (inWords(own) ? own : inWords(whole) ? whole : own);
-		if (!inWords(key)) return { ...at, key, problem: 'no-words' };
+		if (!inWords(key)) return { ...at, key, problem: 'no-words', words: screen.words ?? WORDS };
 		if (lists.has(screen) && !books && !named && !lists.get(screen).has(code))
 			return { ...at, key, problem: 'not-listed', list: `${screen.listed[1]} in ${screen.listed[0]}` };
 		return { ...at, key, problem: null };
@@ -474,7 +522,7 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 }
 
 const SAYS = {
-	'no-words': (one) => `no words: add "${one.key}" to en.json and bn.json`,
+	'no-words': (one) => `no words: add "${one.key}" to ${one.words.join(' and ')}`,
 	'not-listed': (one) => `its words are there, but the screen doesn't use them: add it to ${one.list}`,
 	unreadable: () => "the code can't be read: type it, or name the function that decides it in ELSEWHERE",
 	'no-screen': () => 'no entry of SCREENS says which screen shows it',
@@ -490,7 +538,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, GST, payroll and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, gift cards, GST, payroll and TDS, each in words)`,
 		);
 		return;
 	}

@@ -10,6 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -97,7 +98,7 @@ async function render(data: AdminGiftCardDetail | null = detail(), id = 'g1', pe
 		imports: [
 			GiftCardPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {}, bn: {} },
+				langs: GIFT_CARD_REFUSALS,
 				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -226,16 +227,17 @@ describe('one gift card’s page', () => {
 });
 
 describe('Block and Refund to buyer when the server refuses', () => {
-	const refusal = (message: string) => () =>
-		throwError(() => ({ error: { error: { issues: [{ code: 'gift_card_refused', message }] } } }));
+	const refusal = (code: string) => () => throwError(() => refusedGiftCard(code));
 
 	it('Block stays open with the reason typed and says why; it closes once the card is blocked', async () => {
 		const { page, gateway, notifier, modal } = await render();
 		page.openBlock(template);
 		page.reason.set('Lost in the post');
-		gateway.block.mockImplementationOnce(refusal('This card is already stopped') as never);
+		gateway.block.mockImplementationOnce(refusal('gift_card_already_stopped') as never);
 		await page.block();
-		expect(notifier.showError.mock.calls).toEqual([['This card is already stopped']]);
+		expect(notifier.showError.mock.calls).toEqual([
+			[GIFT_CARD_REFUSALS.en['gc_refusal_gift_card_already_stopped']],
+		]);
 		expect(notifier.showSuccess).not.toHaveBeenCalled();
 		expect(modal.close).not.toHaveBeenCalled();
 		expect([page.reason(), page.busy()]).toEqual(['Lost in the post', false]);
@@ -247,9 +249,11 @@ describe('Block and Refund to buyer when the server refuses', () => {
 	it('Refund to buyer stays open and says why; it closes once the money went back', async () => {
 		const { page, gateway, notifier, modal } = await render();
 		page.openRefund(template);
-		gateway.refundToBuyer.mockImplementationOnce(refusal('Only within 7 days of the card going out') as never);
+		gateway.refundToBuyer.mockImplementationOnce(refusal('gift_card_refund_not_allowed') as never);
 		await page.refund();
-		expect(notifier.showError.mock.calls).toEqual([['Only within 7 days of the card going out']]);
+		expect(notifier.showError.mock.calls).toEqual([
+			[GIFT_CARD_REFUSALS.en['gc_refusal_gift_card_refund_not_allowed']],
+		]);
 		expect(modal.close).not.toHaveBeenCalled();
 		await page.refund();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('gc_refunded');

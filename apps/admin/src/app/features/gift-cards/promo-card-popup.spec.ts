@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 
 import { PromoCardPopup } from './promo-card-popup';
@@ -27,7 +28,7 @@ function render() {
 		imports: [
 			PromoCardPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: GIFT_CARD_REFUSALS.en },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -142,7 +143,10 @@ describe('Issue a promotional card', () => {
 		gateway.promotional.mockReturnValueOnce(throwError(() => new Error('refused')));
 		popup.issued.set(null);
 		await popup.issue();
-		expect(popup.problem()).not.toBe('');
+		expect(popup.problem()).toBe('gc_promo_failed');
+		gateway.promotional.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_expiry_past')));
+		await popup.issue();
+		expect(popup.problem()).toBe('That last day has passed. Pick today or a later day.');
 		expect(popup.busy()).toBe(false);
 		expect(popup.code()).toBe('');
 	});

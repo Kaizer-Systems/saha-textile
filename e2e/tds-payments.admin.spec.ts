@@ -20,6 +20,8 @@ const today = indianToday();
 const month = today.slice(0, 7);
 const CONTRACTOR = 'contractor_other_payment';
 let made = 0;
+/** The ledger of the spec's own bank account, which pays every supplier here. */
+let payingBank = '';
 
 const listOf = (rows: Json[] | { items: Json[] }): Json[] => (Array.isArray(rows) ? rows : rows.items);
 
@@ -55,6 +57,23 @@ async function booksReady(api: AdminApi): Promise<void> {
 		const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
 		await api.ok('PUT', '/admin/accounts/money-landing', { ...landing, receivedByBank: bank, paidByBank: bank });
 	}
+}
+
+/**
+ * A bank account of the spec's own. The shop then has several, whatever ran before, so each payment asks which one pays
+ * and waits until it is picked, as it does for a person.
+ */
+async function bankReady(api: AdminApi): Promise<void> {
+	if (payingBank) return;
+	const { ledgerId } = await api.ok<{ ledgerId: string }>('POST', '/admin/accounts/banks', {
+		kind: 'current',
+		ifsc: 'HDFC0001234',
+		bankName: 'HDFC Bank',
+		holder: 'K.R. Marketing',
+		number: `5020${Date.now()}`.slice(0, 14),
+		shortName: `Supplier bank ${run}`,
+	});
+	payingBank = ledgerId;
 }
 
 /** A supplier of its own for the case, so that nothing else was paid to them this year. `holder`: C company, P person. */
@@ -127,12 +146,13 @@ async function trialBalance(api: AdminApi): Promise<Record<string, number>> {
 	return balances;
 }
 
-/** Record payment, opened on a page. */
+/** Record payment, opened on a page, with the bank that pays it picked. */
 async function openPayment(page: Page, path: string, button: string) {
 	await page.goto(`${ADMIN}${path}`);
 	await page.locator(button).first().click();
 	const popup = page.locator('.modal-content');
 	await expect(popup).toBeVisible();
+	await popup.locator('#eb_pay_from, #si_pay_from, #payment_paid_from').selectOption(payingBank);
 	return popup;
 }
 
@@ -167,6 +187,7 @@ test.describe('TDS on what suppliers are paid', () => {
 	test.beforeEach(async ({ page }) => {
 		api = new AdminApi(page.request);
 		await booksReady(api);
+		await bankReady(api);
 	});
 
 	test('a bill: the box waits for its section, and the bill, the bank and TDS payable each get their share', async ({

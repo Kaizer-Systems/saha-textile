@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { currentMonth } from './attendance-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import {
 	PAYROLL_STEPS,
 	PayrollRunPage,
@@ -125,7 +126,7 @@ function mount(
 		imports: [
 			PayrollRunPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -326,9 +327,9 @@ describe('the payroll run page (S5)', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await payroll({ prepare });
 		await page.prepare();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_attendance_not_locked');
+		expect(notifier.showError).toHaveBeenLastCalledWith("Lock the month's attendance first.");
 		await page.prepare();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.busy()).toBe(false);
 		const fresh = mount();
 		expect(fresh.page.banks()).toEqual([]);

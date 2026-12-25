@@ -10,6 +10,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { RevisePayPopup, nextMonthStart } from './revise-pay-popup';
 
 import type { EmployeeView, SalaryRevisionInputValue, SalaryRevisionPreview } from '@saha-textile/contracts';
@@ -66,7 +67,7 @@ function mount(gateway: Record<string, unknown> = {}) {
 		imports: [
 			RevisePayPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -312,13 +313,13 @@ describe('Revise pay (SR2)', () => {
 
 	it('names a refusal and stays open', async () => {
 		const { fixture, popup, notifier, active } = mount({
-			reviseSalary: vi.fn(() => throwError(() => ({ error: { message: 'revision_before_last' } }))),
+			reviseSalary: vi.fn(() => throwError(() => ({ error: { message: 'revision_not_after_last' } }))),
 		});
 		popup.start(ASHA);
 		popup.reason.set('Annual increment');
 		await settle(fixture);
 		await popup.accept();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_revision_before_last');
+		expect(notifier.showError).toHaveBeenCalledWith('A revision must start after the last one.');
 		expect([active.close.mock.calls.length, popup.busy()]).toEqual([0, false]);
 	});
 

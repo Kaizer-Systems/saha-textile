@@ -19,7 +19,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -598,7 +598,7 @@ export class EmployeesPage {
 		try {
 			saveBlob(`form16-part-b-${year}.pdf`, await firstValueFrom(this.gateway.form16Pdf(employee.id, year)));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -609,7 +609,7 @@ export class EmployeesPage {
 				await firstValueFrom(this.gateway.revisionLetterPdf(employee.id, from)),
 			);
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -655,7 +655,7 @@ export class EmployeesPage {
 		try {
 			this.taxView.set(await firstValueFrom(this.gateway.incomeTax(editing.id, currentMonth())));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -700,7 +700,7 @@ export class EmployeesPage {
 				...(ctc ? { templateId: template.id, ctcYearINR: this.templatePay() } : {}),
 			}));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -809,13 +809,7 @@ export class EmployeesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(
-				payrollRefusal(
-					error,
-					(key, values) => this.transloco.translate(key, values),
-					this.transloco.getActiveLang(),
-				),
-			);
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

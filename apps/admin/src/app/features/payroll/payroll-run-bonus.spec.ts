@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { currentMonth } from './attendance-page';
 import { yearOf } from './employees-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayrollRunPage } from './payroll-run-page';
 
 /** The year's statutory bonus on Payroll › Payroll runs (brief 25 BN1): provided each month, paid once a year. */
@@ -85,7 +86,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ALL) {
 		imports: [
 			PayrollRunPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -175,13 +176,15 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 	it('names a refusal to pay, or says it simply failed', async () => {
 		const payBonus = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_bonus_paid_already')))
+			.mockReturnValueOnce(throwError(() => refusal('bonus_paid')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await opened({ payBonus });
 		await page.payBonus(12_831_00);
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_bonus_paid_already');
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			'Nothing is left to pay: the bonus of the months posted so far is paid.',
+		);
 		await page.payBonus(12_831_00);
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.busy()).toBe(false);
 	});
 

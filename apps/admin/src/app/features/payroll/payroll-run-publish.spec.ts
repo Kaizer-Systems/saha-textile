@@ -14,6 +14,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayrollRunPage } from './payroll-run-page';
 
 import type { PayrollRun } from '@saha-textile/contracts';
@@ -83,7 +84,7 @@ async function opened(current: ReturnType<typeof run>, options: Options = {}) {
 		imports: [
 			PayrollRunPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: options.words ?? {} },
+				langs: { en: options.words ?? PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -297,7 +298,7 @@ describe('Publish (PE1, PE3, PE4)', () => {
 			gateway: {
 				keepFigures: vi.fn(() =>
 					of([
-						{ employeeId: 'e1', ok: false, problem: 'revision_before_last' },
+						{ employeeId: 'e1', ok: false, problem: 'revision_not_after_last' },
 						{ employeeId: 'e9', ok: false, problem: null },
 						{ employeeId: 'e2', ok: true, problem: null },
 					]),
@@ -307,18 +308,18 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		await yes.page.publish(asRun(editedRun()));
 		expect(yes.gateway.keepFigures).toHaveBeenCalledWith(yes.page.month(), ['e1']);
 		expect(yes.notifier.showError.mock.calls).toEqual([
-			['Asha Das: payroll_problem_revision_before_last'],
-			['e9: payroll_problem_failed'],
+			['Asha Das: A revision must start after the last one.'],
+			["e9: That didn't go through. Try again."],
 		]);
 		expect(yes.notifier.showSuccess).toHaveBeenCalledWith('pe_published');
 	});
 
 	it('names a refusal to approve or post, and frees the page', async () => {
 		const { page, notifier } = await opened(run(), {
-			gateway: { step: vi.fn(() => throwError(() => ({ error: { message: 'attendance_not_locked' } }))) },
+			gateway: { step: vi.fn(() => throwError(() => ({ error: { message: 'payroll_attendance_not_locked' } }))) },
 		});
 		await page.publish(asRun(run()));
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_not_locked');
+		expect(notifier.showError).toHaveBeenCalledWith("Lock the month's attendance first.");
 		expect([notifier.showSuccess.mock.calls.length, page.busy()]).toEqual([0, false]);
 	});
 

@@ -9,7 +9,6 @@ import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-c
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { weekdayShort } from '../attendance-words';
@@ -24,7 +23,7 @@ import {
 	shortDay,
 	type Translate,
 } from '../calendars/calendar-model';
-import { monthLabel } from '../payroll-format';
+import { monthLabel, payrollRefusal } from '../payroll-format';
 import {
 	available,
 	checkOf,
@@ -164,7 +163,10 @@ export class LeaveForm {
 	});
 
 	/** Why the form can't show: a login with no employee, or a person out of reach. */
-	readonly problem = computed(() => (this.form.error() ? apiProblem(this.form.error(), 'failed') : ''));
+	readonly problem = computed(() => {
+		this.words();
+		return this.form.error() ? payrollRefusal(this.form.error(), this.transloco) : '';
+	});
 	/** Off until a person is picked (someone's form). */
 	readonly off = computed(() => !this.who() || !this.form.data());
 	readonly data = computed(() => (this.off() ? null : this.form.data()));
@@ -443,7 +445,7 @@ export class LeaveForm {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.done.emit();
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -489,7 +491,7 @@ export class LeaveForm {
 			this.notifier.showSuccess(this.t('cal_withdrawn'));
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

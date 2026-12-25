@@ -300,11 +300,7 @@ export class PayrollRunPage {
 
 	/** Why a step was refused, in words, with the names and figures the answer gives. */
 	private refusal(error: unknown): string {
-		return payrollRefusal(
-			error,
-			(key, values) => this.transloco.translate(key, values),
-			this.transloco.getActiveLang(),
-		);
+		return payrollRefusal(error, this.transloco);
 	}
 
 	private async act(call: () => Promise<PayrollRun>, saved: string): Promise<void> {
@@ -398,7 +394,7 @@ export class PayrollRunPage {
 				);
 				for (const f of results.filter((x) => !x.ok))
 					this.notifier.showError(
-						`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.transloco.translate(`payroll_problem_${f.problem ?? 'failed'}`)}`,
+						`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.refusal(f.problem ?? 'failed')}`,
 					);
 			}
 			this.notifier.showSuccess(this.transloco.translate('pe_published'));

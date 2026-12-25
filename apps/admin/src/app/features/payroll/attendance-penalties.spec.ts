@@ -13,6 +13,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { AttendancePenalties, penaltyLines, type PenaltyLine } from './attendance-penalties';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 import type { PenaltyMonthView } from '@saha-textile/contracts';
 
@@ -127,7 +128,7 @@ async function penalties(options: Options = {}) {
 		imports: [
 			AttendancePenalties,
 			TranslocoTestingModule.forRoot({
-				langs: { en: WORDS },
+				langs: { en: { ...PAYROLL_REFUSALS, ...WORDS } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -358,7 +359,7 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 		});
 		gateway.correctPenalty.mockReturnValueOnce(throwError(() => ({ error: { message: 'penalty_not_found' } })));
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_penalty_not_found');
+		expect(notifier.showError).toHaveBeenCalledWith('That penalty is no longer on this month. Reload the page.');
 		expect(page.busy()).toBe(false);
 	});
 

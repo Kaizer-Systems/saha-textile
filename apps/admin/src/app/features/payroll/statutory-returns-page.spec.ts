@@ -13,6 +13,7 @@ import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { StatutoryReturnsPage } from './statutory-returns-page';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -70,7 +71,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 		imports: [
 			StatutoryReturnsPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -152,7 +153,7 @@ describe('the statutory returns page (S7)', () => {
 		const statutoryFile = vi
 			.fn()
 			.mockReturnValueOnce(of({ fileName: 'ECR_2026-11.txt', text: 'UAN#~#NAME' }))
-			.mockReturnValueOnce(throwError(() => refusal('payroll_no_run')));
+			.mockReturnValueOnce(throwError(() => refusal('payroll_not_posted')));
 		const { fixture, page, notifier } = await returns({ statutoryFile });
 		(rows(fixture)[0]?.querySelectorAll('button')[0] as HTMLButtonElement).click();
 		await settle(fixture);
@@ -161,7 +162,7 @@ describe('the statutory returns page (S7)', () => {
 		expect(name).toBe('ECR_2026-11.txt');
 		expect(await blob.text()).toBe('UAN#~#NAME');
 		await page.download(RETURNS[0] as never);
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_payroll_no_run');
+		expect(notifier.showError).toHaveBeenCalledWith("Post the month's payroll first.");
 	});
 
 	it('marks a ready return filed with the portal’s reference, starting the pop-up afresh', async () => {
@@ -191,14 +192,14 @@ describe('the statutory returns page (S7)', () => {
 	it('does nothing with no return open, names a refusal, and saves with no pop-up', async () => {
 		const markFiled = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_return_filed')))
+			.mockReturnValueOnce(throwError(() => refusal('statutory_already_filed')))
 			.mockReturnValueOnce(of(RETURNS[0]));
 		const { page, notifier, calls } = await returns({ markFiled });
 		await page.markFiled();
 		expect(calls.markFiled).not.toHaveBeenCalled();
 		page.filing.set(RETURNS[0] as never);
 		await page.markFiled();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_payroll_return_filed');
+		expect(notifier.showError).toHaveBeenCalledWith('This return is already marked filed.');
 		await page.markFiled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_statutory_marked');
 		expect(page.busy()).toBe(false);

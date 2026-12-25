@@ -8,7 +8,6 @@ import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -16,6 +15,7 @@ import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-men
 
 import { rangeWords } from './attendance-words';
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
+import { payrollRefusal } from './payroll-format';
 import { RevisePayPopup } from './revise-pay-popup';
 
 import type { ArrearsOn, EmployeeView, IncrementPlan, IncrementRowsInputValue } from '@saha-textile/contracts';
@@ -227,7 +227,7 @@ export class IncrementsPage {
 			this.notifier.showSuccess(this.transloco.translate('inc_plan_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.incrementPlans });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -288,11 +288,11 @@ export class IncrementsPage {
 			this.notifier.showSuccess(this.transloco.translate('inc_accepted', { n: results.length - failed.length }));
 			for (const f of failed)
 				this.notifier.showError(
-					`${this.name(f.employeeId)}: ${this.transloco.translate(`payroll_problem_${f.problem ?? 'failed'}`)}`,
+					`${this.name(f.employeeId)}: ${payrollRefusal(f.problem ?? 'failed', this.transloco)}`,
 				);
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

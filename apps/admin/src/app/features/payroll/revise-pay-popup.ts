@@ -7,12 +7,11 @@ import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-qu
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
-import { monthShortLabel } from './payroll-format';
+import { monthShortLabel, payrollRefusal } from './payroll-format';
 
 import type { ArrearsOn, EmployeeView, SalaryHead, SalaryRevisionInputValue } from '@saha-textile/contracts';
 
@@ -156,7 +155,7 @@ export class RevisePayPopup {
 			this.active.close(true);
 			this.notifier.showSuccess(this.transloco.translate('rev_accepted'));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

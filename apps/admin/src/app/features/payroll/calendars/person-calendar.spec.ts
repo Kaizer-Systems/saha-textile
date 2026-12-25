@@ -12,6 +12,7 @@ import { AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from '../payroll-refusals.testing';
 import { PersonCalendar, phoneKinds } from './person-calendar';
 
 import type { AttendanceDay, PersonCalendar as PersonCalendarData } from '@saha-textile/contracts';
@@ -218,7 +219,7 @@ async function calendar(options: Options = {}) {
 		imports: [
 			PersonCalendar,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -484,7 +485,7 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 			throwError(() => ({ error: { message: 'attendance_nothing_waiting' } })),
 		);
 		await c.withdraw('2026-12-01');
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_nothing_waiting');
+		expect(notifier.showError).toHaveBeenCalledWith('Nothing waits on that day any more.');
 		listeners[0]?.({ matches: false });
 		expect(c.phone()).toBe(false);
 		expect(all('#cal_phone').length).toBe(1);
@@ -559,7 +560,7 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 			outAt: null,
 			reason: 'The machine missed me',
 		});
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_already_asked');
+		expect(notifier.showError).toHaveBeenCalledWith('Something already waits on this day; withdraw it first.');
 		c.setForm({ status: 'leave', leaveKey: '' });
 		await c.sendAsk();
 		expect(gateway.askMyChange.mock.calls.at(-1)?.[1]).toMatchObject({ leaveKey: null });

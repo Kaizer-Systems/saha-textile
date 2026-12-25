@@ -20,6 +20,7 @@ import { AttendancePage, blankRule, currentMonth } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
 import { OrgCalendar } from './calendars/org-calendar';
 import { LeavePanel } from './leave/leave-panel';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 import type { AttendanceDay, AttendanceMonthGrid } from '@saha-textile/contracts';
 
@@ -159,7 +160,7 @@ async function attendance(options: Options = {}) {
 		imports: [
 			AttendancePage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -501,10 +502,12 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect([clean.asked, clean.gateway.lock.mock.calls.length]).toEqual([[], 1]);
 		const refused = await attendance({
 			grid: marked,
-			gateway: { lock: vi.fn(() => throwError(() => refusal('attendance_already_locked'))) },
+			gateway: { lock: vi.fn(() => throwError(() => refusal('attendance_requests_waiting'))) },
 		});
 		await refused.page.lock();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_already_locked');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(
+			'Some changes still wait for approval. Approve or turn them down first.',
+		);
 		expect(refused.page.busy()).toBe(false);
 	});
 
@@ -663,9 +666,9 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		await page.saveDay();
 		expect(gateway.change).toHaveBeenCalledTimes(1);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('att_change_asked');
-		gateway.change.mockReturnValueOnce(throwError(() => refusal('attendance_month_locked')));
+		gateway.change.mockReturnValueOnce(throwError(() => refusal('attendance_locked')));
 		await page.saveDay();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_month_locked');
+		expect(notifier.showError).toHaveBeenCalledWith("This month's attendance is locked.");
 		expect(page.busy()).toBe(false);
 	});
 
@@ -911,9 +914,9 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			await h.settle();
 			expect(h.gateway.unmarkDay).toHaveBeenCalledWith('loc_b', '2026-11-16');
 			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_cal_unmarked');
-			h.gateway.unmarkDay.mockReturnValueOnce(throwError(() => refusal('attendance_month_locked')));
+			h.gateway.unmarkDay.mockReturnValueOnce(throwError(() => refusal('attendance_locked')));
 			await h.page.unmark('2026-11-16');
-			expect(h.notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_month_locked');
+			expect(h.notifier.showError).toHaveBeenCalledWith("This month's attendance is locked.");
 			expect(h.page.busy()).toBe(false);
 		});
 
@@ -965,9 +968,11 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 				paid: false,
 			});
 			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_cal_saved');
-			h.gateway.markDay.mockReturnValueOnce(throwError(() => refusal('calendar_day_answered')));
+			h.gateway.markDay.mockReturnValueOnce(throwError(() => refusal('calendar_day_changed')));
 			await h.page.saveClosure();
-			expect(h.notifier.showError).toHaveBeenCalledWith('payroll_problem_calendar_day_answered');
+			expect(h.notifier.showError).toHaveBeenCalledWith(
+				'Someone else changed that day meanwhile. Open it again.',
+			);
 			await actions(h, '2026-11-02');
 			(inModal('#att_action_closed') as HTMLButtonElement).click();
 			expect(h.page.closure()?.day).toBe('2026-11-02');

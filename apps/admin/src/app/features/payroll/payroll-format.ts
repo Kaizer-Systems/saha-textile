@@ -1,7 +1,8 @@
-import { booksRefusalKey } from '@core/accounts/books-refusal';
-import { apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
+import { apiIssueParams, rupees } from '@core/purchasing/purchasing-format';
 import { monthName } from '@features/accounts/accounts-overview';
 
+import type { TranslocoService } from '@jsverse/transloco';
 import type { StatutoryReturn } from '@saha-textile/contracts';
 
 /** "November 2026" for 2026-11, in the reader's language (digits stay English). */
@@ -28,22 +29,36 @@ export function periodLabel(r: Pick<StatutoryReturn, 'period' | 'periodTo'>, lan
 
 /**
  * Why a payroll step was refused, in words, with the figures the answer names: an amount in rupees, a month by name. A
- * refusal of the books themselves (cash that is not there, the day's cash limit, a locked month) keeps their words.
+ * refusal of the books themselves (cash that is not there, the day's cash limit, a locked month) keeps their words. An
+ * answer with no words here (a field check's sentence, a code of a newer server) says that it didn't go through: a key
+ * is never shown. `error`: what the API answered, or the code it gives one row of several.
  */
 export function payrollRefusal(
 	error: unknown,
-	translate: (key: string, params: Record<string, string>) => string,
-	lang: string,
+	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
-	const code = apiProblem(error, 'failed');
+	const refused = typeof error === 'string' ? error : refusalCode(error);
 	const values = apiIssueParams(error);
-	const books = booksRefusalKey(code, values);
-	if (books) return translate(books.key, books.params);
-	const params = Object.entries(values).map(([key, value]) => [
+	// What follows a colon is a value: the column a machine's report lacks.
+	const [code, column] = refused.split(':');
+	const params = Object.entries({ ...(column ? { column } : {}), ...values }).map(([key, value]) => [
 		key,
-		key.endsWith('INR') ? rupees(Number(value)) : key === 'month' ? monthLabel(String(value), lang) : String(value),
+		key.endsWith('INR')
+			? rupees(Number(value))
+			: key === 'month'
+				? monthLabel(String(value), transloco.getActiveLang())
+				: String(value),
 	]);
-	return translate(`payroll_problem_${code}`, Object.fromEntries(params));
+	const say = (key: string, named: Record<string, string>) => {
+		const words: string = transloco.translate(key, named);
+		return words === key ? null : words;
+	};
+	const books = booksRefusalKey(refused, values);
+	return (
+		(books && say(books.key, books.params)) ??
+		say(`payroll_problem_${code}`, Object.fromEntries(params)) ??
+		transloco.translate('payroll_problem_failed')
+	);
 }
 
 /** Due returns first (ready, then later), then filed ones, each in due order. */

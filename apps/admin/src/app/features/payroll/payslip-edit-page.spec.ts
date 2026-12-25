@@ -12,6 +12,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import {
 	DEDUCTION_KINDS,
 	EARNING_KINDS,
@@ -113,7 +114,7 @@ async function editing(options: Options = {}) {
 		imports: [
 			PayslipEditPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -372,9 +373,9 @@ describe('Edit payslip (PE1, PE2)', () => {
 		expect(gateway.editPayslip).toHaveBeenCalledWith('2026-11', 'e1', page.edits());
 		expect(notifier.showSuccess).toHaveBeenCalledWith('pe_saved');
 		expect(navigate).toHaveBeenCalledWith(['/payroll/runs'], { queryParams: { month: '2026-11' } });
-		gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'run_not_draft' } })));
+		gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'payroll_run_approved' } })));
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_run_not_draft');
+		expect(notifier.showError).toHaveBeenCalledWith("This month's payroll is already approved.");
 		expect(page.busy()).toBe(false);
 	});
 

@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { currentMonth } from './attendance-page';
 import { EmployeesPage } from './employees-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 /** Employees (accounts brief S3, S4): which schemes apply, and filling a structure from a template. */
 
@@ -57,7 +58,7 @@ function mount(gateway: Record<string, unknown> = {}) {
 		imports: [
 			EmployeesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -136,7 +137,7 @@ describe('filling a structure from a template (S4)', () => {
 	});
 
 	it('does nothing when no template is picked, and names a refusal', async () => {
-		const previewStructure = vi.fn(() => throwError(() => refusal('payroll_structure_invalid')));
+		const previewStructure = vi.fn(() => throwError(() => refusal('structure_over_100')));
 		const { fixture, page, notifier } = mount({ previewStructure });
 		await settle(fixture);
 		await page.applyTemplate();
@@ -144,7 +145,7 @@ describe('filling a structure from a template (S4)', () => {
 		page.templateId.set('t1');
 		page.templatePay.set(20_000);
 		await page.applyTemplate();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_payroll_structure_invalid');
+		expect(notifier.showError).toHaveBeenCalledWith('The percentages add up to more than 100%.');
 	});
 
 	it('offers no template row when there are none', async () => {

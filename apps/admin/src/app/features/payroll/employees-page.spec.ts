@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { EmployeesPage, STRUCTURE_HEADS, employeeWrite, structureCheck } from './employees-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 /** Employees (accounts brief S3, S4): statutory details, salary structure and the half-the-pay wage rule. */
 
@@ -96,7 +97,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { permissions?: s
 		imports: [
 			EmployeesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -331,14 +332,14 @@ describe('adding and changing an employee', () => {
 	it('names a refusal, says when it simply failed, and keeps the form open', async () => {
 		const createEmployee = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_code_taken')))
+			.mockReturnValueOnce(throwError(() => refusal('employee_login_taken')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { fixture, page, opened, notifier } = await employees({ createEmployee });
 		(el(fixture, '#emp_add') as HTMLButtonElement).click();
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_code_taken');
+		expect(notifier.showError).toHaveBeenLastCalledWith('This login is already linked to another employee.');
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(opened[0]?.close).not.toHaveBeenCalled();
 		expect(page.busy()).toBe(false);
 	});

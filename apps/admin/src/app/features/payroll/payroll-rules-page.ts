@@ -24,15 +24,18 @@ import {
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalCode } from '@core/accounts/books-refusal';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { revealOpened } from '@shared/utils/reveal-opened';
+
+import { payrollRefusal } from './payroll-format';
 
 import type {
 	BonusRules,
@@ -1538,7 +1541,7 @@ export class PayrollRulesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.rules });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.problemText(apiProblem(error, 'failed')));
+			this.notifier.showError(this.problemText(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}
@@ -1553,7 +1556,7 @@ export class PayrollRulesPage {
 		const [what, key = '', rest = ''] = code.split(':');
 		if (what === 'penalty_set_in_use')
 			return t('payroll_problem_penalty_set_in_use', { key, people: rest.split(';').join(', ') });
-		if (what !== 'leave_type_in_use') return t(`payroll_problem_${code}`);
+		if (what !== 'leave_type_in_use') return payrollRefusal(code, this.transloco);
 		const [rules = '', extra = '0', opening = '0'] = rest.split('|');
 		const uses = [
 			...(rules ? [t('payroll_leave_used_by_rules', { rules: rules.split(';').join(', ') })] : []),

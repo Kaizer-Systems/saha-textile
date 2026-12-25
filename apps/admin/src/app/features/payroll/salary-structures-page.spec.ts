@@ -11,6 +11,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { SALARY_HEADS, SalaryStructuresPage, freeHeads, starterComponents } from './salary-structures-page';
 
 /** Salary structures (accounts brief S4): templates set each head as a %, a fixed amount or the rest. */
@@ -60,7 +61,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 		imports: [
 			SalaryStructuresPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -199,13 +200,13 @@ describe('the salary structures page (S4)', () => {
 	it('names a refusal, and offers no save to someone who may not edit', async () => {
 		const createStructure = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_structure_name_taken')))
+			.mockReturnValueOnce(throwError(() => refusal('salary_template_changed')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await structures({ createStructure });
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_structure_name_taken');
+		expect(notifier.showError).toHaveBeenLastCalledWith('Someone else changed this structure. Reload the page.');
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.busy()).toBe(false);
 		const reader = await structures({}, ['accounts.index']);
 		expect(el(reader.fixture, '#sst_save')).toBeNull();

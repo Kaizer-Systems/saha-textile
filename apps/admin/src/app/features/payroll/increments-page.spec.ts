@@ -16,6 +16,7 @@ import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { IncrementsPage, STARTING_BANDS, nextCycleStart } from './increments-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { RevisePayPopup } from './revise-pay-popup';
 
 import type { EmployeeView, IncrementRowPreview, IncrementRowsInputValue } from '@saha-textile/contracts';
@@ -105,7 +106,7 @@ async function increments(options: Options = {}) {
 		imports: [
 			IncrementsPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -395,7 +396,7 @@ describe('Payroll › Increments (SR3)', () => {
 			throwError(() => ({ error: { message: 'increment_rating_twice' } })),
 		);
 		await page.savePlan();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_increment_rating_twice');
+		expect(notifier.showError).toHaveBeenCalledWith('A rating can have one band only.');
 	});
 
 	it('opens a person’s own Revise pay from their row', async () => {
@@ -415,7 +416,7 @@ describe('Payroll › Increments (SR3)', () => {
 				acceptIncrements: vi.fn(() =>
 					of([
 						{ employeeId: 'e1', ok: true, problem: null },
-						{ employeeId: 'e3', ok: false, problem: 'revision_before_last' },
+						{ employeeId: 'e3', ok: false, problem: 'revision_not_after_last' },
 						{ employeeId: 'e9', ok: false, problem: null },
 					]),
 				),
@@ -438,8 +439,8 @@ describe('Payroll › Increments (SR3)', () => {
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('inc_accepted');
 		expect(notifier.showError.mock.calls).toEqual([
-			['Mitali Sen: payroll_problem_revision_before_last'],
-			['e9: payroll_problem_failed'],
+			['Mitali Sen: A revision must start after the last one.'],
+			["e9: That didn't go through. Try again."],
 		]);
 		expect(page.busy()).toBe(false);
 	});
@@ -447,12 +448,14 @@ describe('Payroll › Increments (SR3)', () => {
 	it('names a refusal of the whole cycle', async () => {
 		const { page, notifier } = await increments({
 			gateway: {
-				acceptIncrements: vi.fn(() => throwError(() => ({ error: { message: 'increments_too_many' } }))),
+				acceptIncrements: vi.fn(() =>
+					throwError(() => ({ error: { message: 'Too big: expected array to have <=200 items' } })),
+				),
 			},
 		});
 		page.reason.set('FY27 cycle');
 		await page.accept();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_increments_too_many');
+		expect(notifier.showError).toHaveBeenCalledWith("That didn't go through. Try again.");
 		expect(page.busy()).toBe(false);
 	});
 

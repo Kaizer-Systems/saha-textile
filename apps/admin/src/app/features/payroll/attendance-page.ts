@@ -10,7 +10,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { PAYROLL_KEYS } from '@core/accounts/payroll.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askReason } from '@features/purchasing/shared/popups';
@@ -26,7 +26,7 @@ import { AttendancePenalties } from './attendance-penalties';
 import { monthChoices, weekdayDate } from './attendance-words';
 import { OrgCalendar, type CalAction } from './calendars/org-calendar';
 import { openLeavePanel } from './leave/leave-panel';
-import { monthLabel, monthShortLabel } from './payroll-format';
+import { monthLabel, monthShortLabel, payrollRefusal } from './payroll-format';
 
 import type {
 	AttendanceDay,
@@ -578,7 +578,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -686,9 +686,7 @@ export class AttendancePage {
 				await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			}
 		} catch (error) {
-			const code = apiProblem(error, 'failed');
-			const [what, column = ''] = code.split(':');
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${what}`, { column }));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -821,7 +819,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -836,7 +834,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -919,7 +917,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

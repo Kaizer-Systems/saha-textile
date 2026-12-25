@@ -12,7 +12,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { askUndo } from '@features/accounts/document-undo';
@@ -173,11 +173,7 @@ export class AdvancesPage {
 	}
 
 	private refusal(error: unknown): string {
-		return payrollRefusal(
-			error,
-			(key, values) => this.transloco.translate(key, values),
-			this.transloco.getActiveLang(),
-		);
+		return payrollRefusal(error, this.transloco);
 	}
 
 	/** After money paid over is recorded or settled: the lists, the person and their schedule are read again. */
@@ -196,7 +192,7 @@ export class AdvancesPage {
 			await firstValueFrom(this.gateway.recordOverpayment(o.month, o.employeeId, { ...this.record(), version }));
 			await this.done('payroll_paid_over_recorded');
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 		}

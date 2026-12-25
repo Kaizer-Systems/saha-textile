@@ -1,11 +1,11 @@
 <!-- Section 15 (L A): the leave form, as P11-P14b draw it. -->
-@if (problem(); as code) {
+@if (problem(); as why) {
 <!-- A login with no employee, or a person out of reach: one line in words, never an error page. -->
 <p
 	class="text-muted mb-0"
 	id="lv_problem"
 >
-	{{ 'payroll_problem_' + code | transloco }}
+	{{ why }}
 </p>
 } @else if (variant() === 'page') {
 <div class="row g-3">

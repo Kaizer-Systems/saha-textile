@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { EmployeesPage, employeeWrite } from './employees-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { RevisePayPopup } from './revise-pay-popup';
 
 import type { EmployeeView } from '@saha-textile/contracts';
@@ -80,7 +81,7 @@ async function employees(
 		imports: [
 			EmployeesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -308,7 +309,7 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 				throwError(() => ({ error: { message: 'revision_letter_not_found' } })),
 			);
 			await page.letter(three, '2026-12-01');
-			expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_revision_letter_not_found');
+			expect(notifier.showError).toHaveBeenCalledWith('There is no revision saved from that day.');
 			expect(downloads).toHaveLength(1);
 		});
 
@@ -367,7 +368,9 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 				throwError(() => ({ error: { message: 'form16_not_ready' } })),
 			);
 			await page.form16(person(), '2025-26');
-			expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_form16_not_ready');
+			expect(notifier.showError).toHaveBeenCalledWith(
+				"That year's Form 16 Part B isn't ready: its last month isn't posted yet.",
+			);
 		});
 
 		it('says no year is ready yet, and reads none for no one', async () => {

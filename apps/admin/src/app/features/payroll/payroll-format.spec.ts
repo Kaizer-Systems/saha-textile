@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { monthLabel, monthShortLabel, payrollRefusal, periodLabel, splitReturns } from './payroll-format';
@@ -6,8 +9,10 @@ describe('why a payroll step was refused', () => {
 	const said = (message: string, params?: Record<string, string | number>) =>
 		payrollRefusal(
 			{ status: 400, error: { error: { issues: [{ path: 'request', code: message, message, params }] } } },
-			(key, values) => `${key} ${JSON.stringify(values)}`,
-			'en',
+			{
+				translate: ((key: string, values: object) => `${key} ${JSON.stringify(values)}`) as never,
+				getActiveLang: () => 'en',
+			},
 		);
 
 	it('names the person, the amounts in rupees and the month', () => {
@@ -56,4 +61,38 @@ describe('payroll’s months and returns in words', () => {
 		expect(filed.map((r: { kind: string }) => r.kind)).toEqual(['esi']);
 		expect(splitReturns([])).toEqual({ due: [], filed: [] });
 	});
+});
+
+describe('a refusal is never a key on the screen', () => {
+	for (const [lang, failed, locked, staff] of [
+		['en', "That didn't go through. Try again.", 'That month is locked.', 'That month is closed for staff.'],
+		['bn', 'হলো না। আবার চেষ্টা করুন।', 'ওই মাস লক করা।', 'ওই মাস'],
+	] as const)
+		it(`in the sentences of ${lang}.json`, () => {
+			const words = JSON.parse(readFileSync(resolve(`public/assets/i18n/${lang}.json`), 'utf8')) as Record<
+				string,
+				string
+			>;
+			const transloco = {
+				translate: ((key: string, values: Record<string, string> = {}) =>
+					(words[key] ?? key).replace(/{{(\w+)}}/g, (_, name: string) => values[name] ?? '')) as never,
+				getActiveLang: () => lang,
+			};
+			const said = (message: string, code = message) =>
+				payrollRefusal({ error: { error: { issues: [{ path: ['request'], code, message }] } } }, transloco);
+			// The books' own refusals: recording money paid over posts an entry in a month that may be locked.
+			expect(said('voucher_problem:period_locked')).toBe(locked);
+			expect(said('voucher_problem:period_closed_for_staff')).toContain(staff);
+			// No words for it: a newer server's code, a problem of the books not named yet, a field check's own sentence.
+			expect([
+				said('payroll_new_rule'),
+				said('voucher_problem:new_problem'),
+				said('Too big: expected number to be <=31', 'paidDays'),
+				payrollRefusal(new Error('offline'), transloco),
+				payrollRefusal('failed', transloco),
+			]).toEqual([failed, failed, failed, failed, failed]);
+			// The code one row of several was refused with, and the column a machine's report lacks.
+			expect(payrollRefusal('employee_changed', transloco)).toBe(words['payroll_problem_employee_changed']);
+			expect(said('biometric_column_missing:Out Time')).toContain('Out Time');
+		});
 });

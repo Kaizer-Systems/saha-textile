@@ -8,7 +8,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
@@ -18,7 +18,7 @@ import { revealOpened } from '@shared/utils/reveal-opened';
 import { monthChoices, weekdayDate, weekdayShort } from './attendance-words';
 import { daysBetween, leaveLook, leaveRank } from './calendars/calendar-model';
 import { PersonCalendar, type PickedDays } from './calendars/person-calendar';
-import { monthLabel } from './payroll-format';
+import { monthLabel, payrollRefusal } from './payroll-format';
 
 import type { AttendanceDay, DayStatus } from '@saha-textile/contracts';
 
@@ -147,7 +147,10 @@ export class MyAttendancePage {
 	/** "Tue 1 Dec": a day in the month's list, on one line. */
 	readonly dayShort = (day: string) => weekdayShort(day);
 	/** Why the page can't show: most often a login not linked to an employee. */
-	readonly problem = computed(() => (this.me.error() ? apiProblem(this.me.error(), 'failed') : ''));
+	readonly problem = computed(() => {
+		this.words();
+		return this.me.error() ? payrollRefusal(this.me.error(), this.transloco) : '';
+	});
 	readonly letter = (d: AttendanceDay) => dayLetter(d);
 
 	/**
@@ -172,7 +175,7 @@ export class MyAttendancePage {
 			await firstValueFrom(this.state() === 'out' ? this.gateway.markIn() : this.gateway.markOut());
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

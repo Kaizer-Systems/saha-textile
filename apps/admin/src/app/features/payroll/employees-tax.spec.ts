@@ -16,6 +16,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 
 import { currentMonth } from './attendance-page';
 import { EmployeesPage, TAX_ROWS, employeeWrite, newDeclaration, yearOf } from './employees-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 import type { EmployeeView, TaxDeclaration } from '@saha-textile/contracts';
 
@@ -121,7 +122,7 @@ async function employees(gateway: Record<string, unknown> = {}) {
 		imports: [
 			EmployeesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -385,15 +386,15 @@ describe('the year worked under both regimes (TX1)', () => {
 	it('names a refusal, or says it simply failed', async () => {
 		const incomeTax = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_no_structure')))
+			.mockReturnValueOnce(throwError(() => refusal('employee_not_found')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { fixture, page, notifier, redraw } = await employees({ incomeTax });
 		edit(fixture, 0).click();
 		await redraw();
 		await page.workOut();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_no_structure');
+		expect(notifier.showError).toHaveBeenLastCalledWith("This employee isn't there any more.");
 		await page.workOut();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.taxView()).toBeNull();
 	});
 });

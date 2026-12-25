@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { AdvancesPage, advanceState } from './advances-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 /** Advances and loans (accounts brief S9). */
 
@@ -77,7 +78,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { employeeId?: st
 		imports: [
 			AdvancesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -330,7 +331,7 @@ describe('giving an advance', () => {
 	it('picks the person in the list view, sends version 0 for someone unknown, and names a refusal', async () => {
 		const giveAdvance = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_advance_too_large')))
+			.mockReturnValueOnce(throwError(() => refusal('employee_changed')))
 			.mockReturnValueOnce(of(SCHEDULE));
 		const { fixture, page, opened, notifier } = await advances({ giveAdvance });
 		(giveButton(fixture) as HTMLButtonElement).click();
@@ -339,7 +340,7 @@ describe('giving an advance', () => {
 		expect(page.form().employeeId).toBe('e1');
 		page.patch({ employeeId: 'e9', amountINR: 100, ledgerId: 'hdfc' });
 		await page.give();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_payroll_advance_too_large');
+		expect(notifier.showError).toHaveBeenCalledWith('Someone else changed this employee. Reload the page.');
 		expect(opened[0]?.close).not.toHaveBeenCalled();
 		await page.give();
 		expect(giveAdvance).toHaveBeenLastCalledWith('e9', expect.objectContaining({ version: 0 }));
@@ -358,5 +359,31 @@ describe('giving an advance', () => {
 	it('has no banks or staff before the chart and people are read', () => {
 		const { page } = mount({ employees: vi.fn(() => of()) });
 		expect([page.banks(), page.staff()]).toEqual([[], []]);
+	});
+});
+
+describe('Record money paid over, refused by the books', () => {
+	it('says the month is locked, in words, and frees the page', async () => {
+		const { page, notifier } = await advances({
+			recordOverpayment: vi.fn(() =>
+				throwError(() => ({
+					error: {
+						error: {
+							issues: [
+								{
+									path: ['request'],
+									code: 'voucher_problem:period_locked',
+									message: 'voucher_problem:period_locked',
+								},
+							],
+						},
+					},
+				})),
+			),
+		});
+		page.recording.set({ month: '2026-10', employeeId: 'e1' } as never);
+		await page.saveRecord();
+		expect(notifier.showError.mock.calls).toEqual([['That month is locked.']]);
+		expect(page.busy()).toBe(false);
 	});
 });

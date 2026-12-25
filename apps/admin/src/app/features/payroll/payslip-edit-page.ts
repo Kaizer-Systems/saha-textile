@@ -19,14 +19,13 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { rangeWords, weekdayDate } from './attendance-words';
-import { monthLabel } from './payroll-format';
+import { monthLabel, payrollRefusal } from './payroll-format';
 import { inForce } from './payroll-rules-page';
 
 import type {
@@ -436,7 +435,7 @@ export class PayslipEditPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			await this.router.navigate(['/payroll/runs'], { queryParams: { month: this.month() } });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

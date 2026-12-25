@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -20,7 +20,7 @@ import { translateCount } from '@shared/pipes/language.pipes';
 
 import { currentMonth } from './attendance-page';
 import { yearOf } from './employees-page';
-import { monthLabel, periodLabel, splitReturns } from './payroll-format';
+import { monthLabel, payrollRefusal, periodLabel, splitReturns } from './payroll-format';
 import { stateName } from './payroll-rules-page';
 import { BANK_GROUPS, payingFrom } from './payroll-run-page';
 
@@ -179,7 +179,7 @@ export class StatutoryReturnsPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.statutory });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -190,7 +190,7 @@ export class StatutoryReturnsPage {
 			const file = await firstValueFrom(this.gateway.statutoryFile(r.kind, r.period, r.stateCode));
 			saveBlob(file.fileName, new Blob([file.text], { type: 'text/plain;charset=utf-8' }));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -217,7 +217,7 @@ export class StatutoryReturnsPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.statutory });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

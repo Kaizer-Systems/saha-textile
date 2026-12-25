@@ -20,13 +20,12 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { rangeWords, weekdayDate } from '../attendance-words';
 import { dayList, shortRange, together } from '../leave/leave-model';
-import { monthLabel, monthShortLabel } from '../payroll-format';
+import { monthLabel, monthShortLabel, payrollRefusal } from '../payroll-format';
 import { CalLegend, dimmed } from './cal-legend';
 import {
 	changeWords,
@@ -428,7 +427,7 @@ export class PersonCalendar {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.offcanvas.dismiss();
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -482,7 +481,7 @@ export class PersonCalendar {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

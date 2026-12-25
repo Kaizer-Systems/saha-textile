@@ -12,6 +12,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayrollRulesPage, inForce, ruleRows, statesOf, toForm, toWrite } from './payroll-rules-page';
 
 /** Settings › Payroll rules (accounts brief S1): each rule as a dated version. */
@@ -103,7 +104,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 		imports: [
 			PayrollRulesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -295,9 +296,9 @@ describe('the payroll rules page (S1)', () => {
 		const refused = await rules({ addRules });
 		refused.page.form.set(toForm(NEW as never, '2026-12-01'));
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_rules_from_taken');
+		expect(refused.notifier.showError).toHaveBeenLastCalledWith('A version already starts that day.');
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(refused.notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		await refused.page.save();
 		expect(refused.notifier.showSuccess).toHaveBeenCalledWith('payroll_rules_added');
 		expect(refused.page.busy()).toBe(false);

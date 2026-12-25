@@ -132,6 +132,21 @@ describe('sayLines', () => {
 		]);
 	});
 
+	it('counts a fabric sold by the metre in metres', () => {
+		const said = (supplier: RestockRow['supplier']) => {
+			const fabric = { ...restockRow(25, supplier, 'Tussar fabric'), soldBy: 'metre' as const };
+			return sayLines(w, 'en', 'last_year', overview(150, 100), restock([fabric]), undefined)[1];
+		};
+		expect(said({ id: 's1', name: 'Kolkata Looms' })).toEqual({
+			tone: 'do',
+			text: 'ins_say_reorder_metres {"name":"Tussar fabric","qty":20,"supplier":"Kolkata Looms"}',
+		});
+		expect(said(null)).toEqual({
+			tone: 'do',
+			text: 'ins_say_reorder_any_metres {"name":"Tussar fabric","qty":20}',
+		});
+	});
+
 	it('points at a saree rising fast when nothing needs reordering', () => {
 		const lines = sayLines(w, 'en', 'last_year', overview(150, 100), restock([]), rising([10, 25, 37.6]));
 		expect(lines[1]).toEqual({ tone: 'do', text: 'ins_say_rising {"name":"Saree 2","growth":38}' });

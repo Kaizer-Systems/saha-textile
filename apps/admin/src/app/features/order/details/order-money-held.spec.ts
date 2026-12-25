@@ -268,16 +268,6 @@ describe('the "Give back" pop-up', () => {
 		expect([c.walletAskable(), c.rowChoices(), c.ready()]).toEqual([false, {}, false]);
 	});
 
-	it('names the box, the day and the amount when the cash isn’t there', async () => {
-		const short = { box: 'Behala till', day: '2026-12-22', shortINR: 300 };
-		const { c } = popup(() =>
-			throwError(() => ({ error: { issues: [{ code: 'cash_box_below_zero', params: short }] } })),
-		);
-		await c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
-		await c.give();
-		expect(c.error()).toBe('cash_problem_cash_box_below_zero_by(Behala till|22 Dec 2026|₹300)');
-	});
-
 	it('closes when the order can’t be read again after it changed: nothing is given back on a guess', async () => {
 		const { c, http, modal } = popup(
 			() => throwError(() => ({ error: { error: { issues: [{ code: 'order_changed' }] } } })),

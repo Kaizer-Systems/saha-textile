@@ -20,32 +20,41 @@
 		<div class="col-xxl-4 col-xl-6 col-lg-12 col-md-6">
 			<div class="address-box">
 				<div>
-					<div class="label">
-						<label>{{ address?.title }}</label>
-					</div>
-					<div class="table-responsive address-table">
+					<div class="table-responsive address-table w-100">
 						<table class="table">
 							<tbody>
 								<tr>
-									<td colspan="2">{{ (user$ | async)?.name | titleCase }}</td>
-								</tr>
-								<tr>
-									<td>{{ 'address' | transloco }} :</td>
-									<td>
-										<p>
-											{{ address?.street }}, {{ address?.city }}, {{ address?.state.name }}, {{
-											address?.country.name }}
-										</p>
+									<td colspan="2">
+										<!-- The label at the name's right; one too long for that takes the line above. -->
+										<div
+											class="d-flex align-items-end justify-content-between flex-wrap-reverse gap-2"
+										>
+											<span class="text-break">{{ (user$ | async)?.name | titleCase }}</span>
+											@if (address.title) {
+											<div class="label position-static fw-normal text-break">
+												<label>{{ address.title }}</label>
+											</div>
+											}
+										</div>
 									</td>
 								</tr>
 								<tr>
-									<td>{{ 'pin_code' | transloco }} :</td>
-									<td>{{ address?.pincode }}</td>
+									<td>{{ 'address' | transloco }} :</td>
+									<td class="w-100">
+										<p>{{ addressLine(address) }}</p>
+									</td>
 								</tr>
+								@if (address.pincode) {
+								<tr>
+									<td>{{ 'pin_code' | transloco }} :</td>
+									<td>{{ address.pincode }}</td>
+								</tr>
+								} @if (address.phone) {
 								<tr>
 									<td>{{ 'phone' | transloco }} :</td>
-									<td>+{{ address?.country_code }} {{ address?.phone }}</td>
+									<td>+{{ address.country_code }} {{ address.phone }}</td>
 								</tr>
+								}
 							</tbody>
 						</table>
 					</div>

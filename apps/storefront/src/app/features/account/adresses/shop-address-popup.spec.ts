@@ -1,7 +1,8 @@
-import { signal } from '@angular/core';
+import { AsyncPipe } from '@angular/common';
+import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,11 +11,18 @@ import { CheckoutGateway } from '@core/checkout/checkout.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { toAccountUser } from '@data-access/adapters/customer-to-account-user';
 import { ICustomer, ICustomerAddress } from '@data-access/interfaces/customer.interface';
+import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
 
 import { Adresses } from './adresses';
 import { draftOfSaved, ShopAddressPopup } from './shop-address-popup';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
+
+// The server's list only names a country in a browser that can't.
+vi.mock('@core/geo/geo.gateway', async (original) => ({
+	...(await original<typeof import('@core/geo/geo.gateway')>()),
+	injectCountryList: () => signal({ version: 'v1', countries: [], notOffered: [] }),
+}));
 
 const ADDRESS = { fullName: 'Asha', line1: '12 Park Street', city: 'Kolkata' } as PostalAddressInput;
 
@@ -194,6 +202,7 @@ describe('Adresses', () => {
 			providers: [
 				{ provide: NgbModal, useValue: { open } },
 				{ provide: AccountStore, useValue: { user: signal(user), deleteAddress } },
+				{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
 			],
 		});
 		TestBed.overrideComponent(Adresses, { set: { imports: [], template: '' } });
@@ -222,5 +231,57 @@ describe('Adresses', () => {
 		page.delete('delete', { id: 7 } as never);
 		page.delete('delete', { address_id: 'adr_1' } as never);
 		expect(deleteAddress).toHaveBeenCalledExactlyOnceWith('adr_1');
+	});
+
+	/** Fault 2 (owner, 25 Dec 2026): the cards as drawn. */
+	it('draws each card with only the parts its address has, the country by name and the label beside the name', () => {
+		const abroad: ICustomerAddress = {
+			...SAVED,
+			id: 'adr_2',
+			label: undefined,
+			line2: undefined,
+			city: 'San Marino',
+			state: undefined,
+			postalCode: '',
+			country: 'SM',
+			countryCode: 'SM',
+			phone: undefined,
+		};
+		const customer = customerWith(SAVED);
+		const user = signal(toAccountUser({ ...customer, displayName: 'Asha Roy', addresses: [SAVED, abroad] }));
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				TranslocoTestingModule.forRoot({
+					langs: { en: { address: 'Address', pin_code: 'Pin Code', phone: 'Phone' } },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				}),
+			],
+			providers: [
+				{ provide: NgbModal, useValue: {} },
+				{ provide: AccountStore, useValue: { user } },
+			],
+		});
+		TestBed.overrideComponent(Adresses, {
+			set: { imports: [AsyncPipe, TitleCasePipe, TranslocoTestingModule], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+		});
+		const fixture = TestBed.createComponent(Adresses);
+		fixture.detectChanges();
+		const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.address-box')].map((card) =>
+			[...card.querySelectorAll('tr')].map((line) =>
+				[...line.querySelectorAll('td:not([colspan]), span, label')]
+					.map((words) => (words.textContent ?? '').trim())
+					.join(' '),
+			),
+		);
+		expect(cards).toEqual([
+			[
+				'Asha Roy Home',
+				'Address : 12 Park Street, Park Circus, Kolkata, West Bengal, India',
+				'Pin Code : 700016',
+				'Phone : +91 9830012345',
+			],
+			['Asha Roy', 'Address : 12 Park Street, San Marino, San Marino'],
+		]);
 	});
 });

@@ -98,10 +98,7 @@
 								@if (address) {
 								<tr>
 									<td>{{ 'address'| transloco}}:</td>
-									<td>
-										{{ address.street }} {{ address.city }}, {{ address.state.name }}, {{
-										address.country.name }} {{ address.pincode }}
-									</td>
+									<td>{{ addressLine(address) }}</td>
 								</tr>
 								}
 							</tbody>

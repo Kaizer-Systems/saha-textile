@@ -1,13 +1,13 @@
-import type { GeoCountry } from '@saha-textile/contracts';
+import type { CountryListResponse, GeoCountry } from '@saha-textile/contracts';
 
 /** A country's flag from its two letters (regional indicator symbols). */
 export const flagOf = (code: string): string =>
 	/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : '';
 
-/** Country names in the page's language; null in a browser without them. */
+/** Country names in the page's language (nothing for a code it can't name); null in a browser without them. */
 function regionNames(lang: string): Intl.DisplayNames | null {
 	try {
-		return new Intl.DisplayNames([lang], { type: 'region' });
+		return new Intl.DisplayNames([lang], { type: 'region', fallback: 'none' });
 	} catch {
 		return null;
 	}
@@ -22,6 +22,21 @@ export function refusedCountry(error: unknown, lang: string): { country?: string
 	const params = payload?.issues?.[0]?.params;
 	if (!params?.['countryCode']) return {};
 	return { country: regionNames(lang)?.of(params['countryCode']) ?? params['country'] };
+}
+
+/**
+ * A saved country's name in the page's language. The server's list, with the countries we don't offer, names it in a
+ * browser that can't; nothing for a code neither knows, or no code.
+ */
+export function countryNameOf(
+	code: string,
+	lang: string,
+	list: Pick<CountryListResponse, 'countries' | 'notOffered'>,
+): string | undefined {
+	if (!/^[A-Z]{2}$/.test(code)) return undefined;
+	return (
+		regionNames(lang)?.of(code) ?? [...list.countries, ...list.notOffered].find((row) => row.code === code)?.name
+	);
 }
 
 /** One row of a country or calling-code picker: the flag, the code and the name in the page's language. */

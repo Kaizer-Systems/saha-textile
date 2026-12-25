@@ -3,9 +3,10 @@ import { Component, computed, inject, viewChild } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { Observable } from 'rxjs';
 
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { IUser, IUserAddress } from '@data-access/interfaces/user.interface';
 import { injectMyOrdersQuery } from '@data-access/queries/order.queries';
@@ -13,6 +14,7 @@ import { injectWalletTransactionsQuery } from '@data-access/queries/wallet.queri
 import { rupees } from '@features/account/wallet/wallet';
 import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
 import { EditProfileModal } from '@shared/ui/modal/edit-profile-modal/edit-profile-modal';
+import { savedAddressLine } from '@shared/util/saved-address';
 
 @Component({
 	selector: 'app-dashboard',
@@ -35,6 +37,8 @@ export class Dashboard {
 	readonly ProfileModal = viewChild<EditProfileModal>('profileModal');
 
 	public address: IUserAddress | null;
+	private readonly transloco = inject(TranslocoService);
+	private readonly countries = injectCountryList();
 
 	constructor() {
 		this.user$.subscribe((user) => {
@@ -42,5 +46,10 @@ export class Dashboard {
 				this.address = user?.address?.length ? user?.address?.[0] : null;
 			}
 		});
+	}
+
+	/** The first saved address as its card says it, with its PIN or postal code. */
+	addressLine(address: IUserAddress): string {
+		return `${savedAddressLine(address, this.transloco.getActiveLang(), this.countries())} ${address.pincode}`;
 	}
 }

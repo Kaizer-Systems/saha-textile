@@ -210,7 +210,15 @@ describe('a paper’s own rows', () => {
 	it('names the set-offs of an account that stand, leaving out one reversed and one from before the books', () => {
 		const row = (over: Partial<LedgerEntry>) =>
 			({ id: 'a', kind: 'setOff', reversalOf: null, ...over }) as LedgerEntry;
-		const setOff = { voucherId: 'v', on: '2026-11-25', tdsINR: 0, bills: [], orders: [] };
+		const setOff = {
+			voucherId: 'v',
+			on: '2026-11-25',
+			tdsINR: 0,
+			tdsDeducted: null,
+			bills: [],
+			orders: [],
+			openings: [],
+		};
 		const rows = [
 			row({ id: 'a', setOff }),
 			row({ id: 'b', setOff }),

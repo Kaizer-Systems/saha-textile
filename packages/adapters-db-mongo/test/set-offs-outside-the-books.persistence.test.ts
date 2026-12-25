@@ -45,7 +45,15 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('set-offs recorded before the bo
 		by: 'adm_1',
 		...over,
 	});
-	const entered = { voucherId: 'v_1', on: '2026-12-20', tdsINR: 0, bills: [], orders: [] };
+	const entered = {
+		voucherId: 'v_1',
+		on: '2026-12-20',
+		tdsINR: 0,
+		tdsDeducted: null,
+		bills: [],
+		orders: [],
+		openings: [],
+	};
 
 	beforeAll(async () => {
 		await connectMongo({ autoIndex: false });

@@ -95,7 +95,7 @@ describe('a supplier’s opening balances', () => {
 				opening({ note: 'Loom parts', businessSetOffs: [share({ undone })] }),
 				opening({ status: 'undone' }),
 			],
-			selfInvoicePayments: [voucher, { ...voucher, id: 'pv_2', cancelReason: undefined } as PaymentVoucher],
+			selfInvoicePayments: [voucher, { ...voucher, id: 'pv_2', cancelReason: null }],
 		});
 		expect(rows.map(({ date, kind, details, balanceINR }) => [date, kind, details, balanceINR])).toEqual([
 			['2026-02-10', 'opening_bill', 'Opening balance: Loom parts', 47_200],

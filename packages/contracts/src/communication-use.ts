@@ -114,26 +114,27 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 	{ key: 'order_delivered', group: 'orders', purpose: 'business', cells: all() },
 	{ key: 'order_cancelled', group: 'orders', purpose: 'business', cells: all() },
 	{ key: 'refund_processed', group: 'orders', purpose: 'business', cells: all() },
-	// "Send tax invoice" on an order. Its email starts off: MSG91 is still approving version 1.1 of the template, which
-	// words an invoice on credit (what is due, and by when); version 1.0 knows nothing of either. Switched on once it is.
+	// "Send tax invoice" on an order: the invoice as a PDF, sent only when staff press the button. Its email starts on
+	// (owner, 25 Dec 2026): MSG91 has approved the template's version 1.1, which words an invoice on credit (what is
+	// due, and by when).
 	{
 		key: 'tax_invoice',
 		group: 'orders',
 		purpose: 'business',
 		cells: {
-			email: { available: true, on: false, risk: 'none' },
+			email: ON,
 			sms: warning('comm_reason_sms_no_file'),
 			whatsapp: ON,
 		},
 	},
-	// Reminders for a tax invoice on credit, by email with the invoice attached. Off until MSG91 has approved the email's
-	// template; then switched on here.
+	// Reminders for a tax invoice on credit, by email with the invoice attached. They follow the day staff first sent the
+	// invoice, so one nobody has sent gets none. The email starts on (owner, 25 Dec 2026): MSG91 has approved its template.
 	{
 		key: 'payment_reminder',
 		group: 'orders',
 		purpose: 'business',
 		cells: {
-			email: { available: true, on: false, risk: 'none' },
+			email: ON,
 			sms: unavailable('comm_reason_payment_reminder_email_only'),
 			whatsapp: unavailable('comm_reason_payment_reminder_email_only'),
 		},

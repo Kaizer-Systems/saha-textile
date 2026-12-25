@@ -68,6 +68,14 @@ describe('Settings › Communications service', () => {
 		expect(await cellOf(service, 'email_verification', 'whatsapp')).toMatchObject({ on: false, locked: true });
 	});
 
+	it('starts both invoice emails switched on, with no row stored for either (owner, 25 Dec 2026)', async () => {
+		const { service, rows } = setup();
+		for (const use of ['tax_invoice', 'payment_reminder'] as const) {
+			expect(await cellOf(service, use, 'email')).toMatchObject({ on: true, recommended: true, locked: false });
+		}
+		expect(rows.size).toBe(0);
+	});
+
 	it('turns a yellow cell on only with the right password, and audits it', async () => {
 		const { service, audits, rows, confirmCurrentPassword } = setup();
 		const change = { use: 'password_reset', channel: 'sms' as const, on: true };

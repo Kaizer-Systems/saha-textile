@@ -191,8 +191,9 @@ describe('the go-live check on messages', () => {
 		expect(named('sms')).toEqual(expect.arrayContaining(['signup_code', 'step_up_code', 'new_contact_code']));
 		expect(named('sms')).not.toContain('signin_code');
 		expect(named('email')).toEqual(expect.arrayContaining(['order_confirmed', 'gift_card_received']));
-		// Its email starts switched off on Settings › Communications, and its template is here anyway.
+		// Both invoice emails start switched on in Settings › Communications: the one with its template here is not named,
+		// the one without is.
 		expect(named('email')).not.toContain('tax_invoice');
-		expect(named('email')).not.toContain('payment_reminder');
+		expect(named('email')).toContain('payment_reminder');
 	});
 });

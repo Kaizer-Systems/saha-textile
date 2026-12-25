@@ -15,8 +15,8 @@ import { ADMIN, ADMIN_STATE } from './support';
 /**
  * "Send tax invoice" on the order page, and the payment reminders that follow it (owner, 24 Dec 2026). Reminders for an
  * invoice on credit count from the day it was first sent, so until then the Credit card says they wait, "Send a
- * reminder now" is off, and the Worklist names the invoice. Both emails start switched off in Settings ›
- * Communications: the button then says so and nothing is recorded as sent.
+ * reminder now" is off, and the Worklist names the invoice. Both emails start switched on in Settings › Communications
+ * (owner, 25 Dec 2026); switched off there, the button says so and nothing is recorded as sent.
  *
  * This stack sends no email, so the case after a send has the invoice carry what the sender writes on it. The specs
  * that make a tax invoice run one file at a time (`admin-tax-invoices`).
@@ -33,9 +33,9 @@ const mailsOf = (invoiceId: string) =>
 		return (row?.['reminders'] ?? []) as Array<{ stage: string }>;
 	});
 
-/** The Payment reminder row's email switch in Settings › Communications (it starts off). */
-const switchReminders = (api: AdminApi, on: boolean) =>
-	api.ok('PUT', '/admin/communications', { use: 'payment_reminder', channel: 'email', on });
+/** The email switch of one of the two rows in Settings › Communications (both start on). */
+const switchEmail = (api: AdminApi, use: 'tax_invoice' | 'payment_reminder', on: boolean) =>
+	api.ok('PUT', '/admin/communications', { use, channel: 'email', on });
 
 test.describe('Send tax invoice, and the reminders that follow it', () => {
 	test.describe.configure({ mode: 'serial' });
@@ -108,13 +108,16 @@ test.describe('Send tax invoice, and the reminders that follow it', () => {
 
 	test.afterAll(async () => {
 		try {
-			await switchReminders(api, false);
+			await switchEmail(api, 'tax_invoice', true);
+			await switchEmail(api, 'payment_reminder', true);
 		} finally {
 			await context.close();
 		}
 	});
 
 	test('switched off in Settings › Communications, it says so and nothing is recorded as sent', async ({ page }) => {
+		await switchEmail(api, 'tax_invoice', false);
+		await switchEmail(api, 'payment_reminder', false);
 		await open(page);
 		await expect(page.locator('#ord_credit_reminders')).toContainText('Reminders by email are switched off.');
 		await expect(page.locator('#ord_credit_remind_now')).toBeDisabled();
@@ -129,7 +132,7 @@ test.describe('Send tax invoice, and the reminders that follow it', () => {
 	test('with reminders on, they wait for the first send: on the Credit card and on the Worklist', async ({
 		page,
 	}) => {
-		await switchReminders(api, true);
+		await switchEmail(api, 'payment_reminder', true);
 		await open(page);
 		await expect(page.locator('#ord_credit_reminders')).toHaveText(
 			/Reminders start when the tax invoice is sent to the buyer\./,

@@ -115,8 +115,9 @@ export class MarkFiledPopup {
 			);
 			await this.queries.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
 			await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
-			this.notifier.showSuccess(this.transloco.translate('accounts_gst_filed_saved'));
+			// Closed with its answer first: a success message dismisses every open pop-up.
 			this.modal.close(true);
+			this.notifier.showSuccess(this.transloco.translate('accounts_gst_filed_saved'));
 		} catch (error) {
 			this.notifier.showError(gstProblemWords(error, this.transloco));
 		} finally {

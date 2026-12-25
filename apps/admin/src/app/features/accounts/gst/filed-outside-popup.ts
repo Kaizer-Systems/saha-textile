@@ -155,8 +155,9 @@ export class FiledOutsidePopup {
 				}),
 			);
 			await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
-			this.notifier.showSuccess(this.transloco.translate('gst_outside_saved'));
+			// Closed with its answer first: a success message dismisses every open pop-up.
 			this.modal.close(true);
+			this.notifier.showSuccess(this.transloco.translate('gst_outside_saved'));
 		} catch (error) {
 			this.notifier.showError(gstProblemWords(error, this.transloco));
 		} finally {

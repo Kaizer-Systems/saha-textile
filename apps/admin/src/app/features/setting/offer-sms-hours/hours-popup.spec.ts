@@ -215,7 +215,10 @@ describe('Offer SMS hours: add or change', () => {
 		expect(client.getQueryData(OFFER_SMS_HOURS_KEYS.page)).toBe(page);
 		expect(client.getQueryState(OFFER_SMS_HOURS_KEYS.when('CO', '2026-12-24'))?.isInvalidated).toBe(true);
 		expect(notifier.showSuccess).toHaveBeenCalled();
-		expect(modal.close).toHaveBeenCalled();
+		// A success message dismisses every open pop-up, so this one is closed before it.
+		expect(modal.close.mock.invocationCallOrder[0]).toBeLessThan(
+			notifier.showSuccess.mock.invocationCallOrder[0] ?? 0,
+		);
 	});
 
 	it('says why a save was refused and stays open', async () => {

@@ -229,8 +229,9 @@ export class HoursPopup {
 		onSuccess: (page: OfferSmsHoursPage) => {
 			this.queryClient.setQueryData(OFFER_SMS_HOURS_KEYS.page, page);
 			void this.queryClient.invalidateQueries({ queryKey: ['offer-sms-hours', 'when'] });
-			this.notifier.showSuccess(this.t('saved'));
+			// Closed with its answer first: a success message dismisses every open pop-up.
 			this.modal.close();
+			this.notifier.showSuccess(this.t('saved'));
 		},
 		onError: (error: unknown) => this.error.set(refusalKey(error)),
 	}));

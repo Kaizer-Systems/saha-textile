@@ -163,6 +163,10 @@ describe('the Mark filed pop-up (G8)', () => {
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts', 'periods'] });
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gst-returns'] });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('accounts_gst_filed_saved');
+		// A success message dismisses every open pop-up: the page hears the answer only when this one is closed before it.
+		expect(active.close.mock.invocationCallOrder[0]).toBeLessThan(
+			notifier.showSuccess.mock.invocationCallOrder[0] ?? 0,
+		);
 		expect(popup.busy()).toBe(false);
 	});
 

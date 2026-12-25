@@ -151,9 +151,10 @@ export class RevisePayPopup {
 					...(arrearsOn ? { arrearsOn } : {}),
 				}),
 			);
-			this.notifier.showSuccess(this.transloco.translate('rev_accepted'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+			// Closed with its answer first: a success message dismisses every open pop-up.
 			this.active.close(true);
+			this.notifier.showSuccess(this.transloco.translate('rev_accepted'));
 		} catch (error) {
 			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
 		} finally {

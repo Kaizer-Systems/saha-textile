@@ -304,6 +304,10 @@ describe('Revise pay (SR2)', () => {
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('rev_accepted');
 		expect([active.close.mock.calls, popup.busy()]).toEqual([[[true]], false]);
+		// A success message dismisses every open pop-up: the page hears the answer only when this one is closed before it.
+		expect(active.close.mock.invocationCallOrder[0]).toBeLessThan(
+			notifier.showSuccess.mock.invocationCallOrder[0] ?? 0,
+		);
 	});
 
 	it('names a refusal and stays open', async () => {

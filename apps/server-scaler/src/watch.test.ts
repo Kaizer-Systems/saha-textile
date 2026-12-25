@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { OpsWatchClaim, OpsWatchReport, OpsWatchRotated, OpsWatchState } from '@saha-textile/contracts';
+import {
+	OPS_WATCH_KEPT_MS,
+	OpsWatchClaim,
+	OpsWatchReport,
+	OpsWatchRotated,
+	OpsWatchState,
+} from '@saha-textile/contracts';
 import { scalerStateSchema, watchMatrixSchema } from '@saha-textile/release-console-contracts/scaler';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -27,7 +33,7 @@ interface Clock {
 
 /**
  * The operations address's watcher routes as the API answers them (apps/api/src/ops/ops-watch.service.ts), kept in
- * memory: reports on its clock and answered while 2 minutes fresh, rotations, and one claim per server that lapses
+ * memory: reports on its clock and answered for as long as the API keeps them, rotations, and one claim per server that lapses
  * after 2 minutes and is the same holder's again at once. Every body is checked against the API's contracts.
  */
 function opsApi(clock: Clock) {
@@ -54,7 +60,7 @@ function opsApi(clock: Clock) {
 			const state = OpsWatchState.parse({
 				at: iso(clock.now),
 				watchers: [...api.reports]
-					.filter(([, report]) => clock.now - report.at <= 120_000)
+					.filter(([, report]) => clock.now - report.at <= OPS_WATCH_KEPT_MS)
 					.map(([watcher, report]) => ({
 						watcher,
 						at: iso(report.at),
@@ -391,6 +397,41 @@ describe('the servers’ health watchers (R3-E d)', () => {
 		const cells = world.row('web-1', 'web-2')?.views ?? {};
 		expect(cells['web-1']).toMatchObject({ ok: false, fresh: true });
 		expect(cells['db-1']).toMatchObject({ ok: false, fresh: false });
+	});
+
+	it('take out a server that froze before its own watcher had reported again, however long it has been silent', async () => {
+		const world = fleet();
+		await world.round();
+		/** Rounds in which web-2's own watcher does not run. */
+		const others = async (times: number) => {
+			for (let i = 0; i < times; i++) {
+				for (const name of ['web-1', 'db-1']) await world.by(name).watcher.tick();
+				world.clock.now += WATCH_EVERY_MS;
+			}
+		};
+		// web-2 restarts: its edge answers, its watcher has not reported yet, and its last report ages past 2 minutes.
+		await others(12);
+		expect(world.row('web-1', 'web-2')).toMatchObject({ verdict: 'well' });
+		world.net.silent.add('web-2');
+		await others(4);
+		expect(world.requests()).toEqual([expect.objectContaining({ server: 'web-2', direction: 'out' })]);
+		// Its own old report is shown as stale and never votes.
+		expect(world.row('web-1', 'web-2')?.views['web-2']).toMatchObject({ ok: true, fresh: false });
+	});
+
+	it('go on checking every server while the operations address does not answer, so the first report after counts', async () => {
+		const world = fleet();
+		await world.round();
+		// web-2 froze with the database's main copy on it: until another one leads, no report is taken or read.
+		world.net.silent.add('web-2');
+		world.api.down = true;
+		await world.round(4);
+		expect(world.requests()).toEqual([]);
+		world.api.down = false;
+		await world.round();
+		expect(world.requests()).toEqual([
+			expect.objectContaining({ server: 'web-2', direction: 'out', why: '2 watchers saw it unwell for 30 s' }),
+		]);
 	});
 
 	it('never take the last address of a name: an unwell server alone in a part is kept, with a warning', async () => {

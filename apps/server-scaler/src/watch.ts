@@ -42,7 +42,10 @@ const watchReportSelf = z.object({
 	parts: z.array(watchPartSchema).max(3),
 });
 const watchView = z.object({ server: watchServerSchema, ok: z.boolean(), since: z.iso.datetime(), detail: z.string() });
-/** The operations address's `GET /ops/watch` (contracts OpsWatchState), as the watcher reads it. */
+/**
+ * The operations address's `GET /ops/watch` (contracts OpsWatchState), as the watcher reads it: every server that
+ * reported within a day, so one that froze and says nothing is still checked.
+ */
 export const watchStateSchema = z.object({
 	at: z.iso.datetime(),
 	watchers: z.array(
@@ -150,6 +153,12 @@ export class Watcher {
 	 * can neither vote early (behind) nor never (ahead).
 	 */
 	private clockOffset = 0;
+	/**
+	 * Every server's own description, from the last read of the operations address. A server that takes the database's
+	 * main copy with it silences that address until another one leads: the others are checked all the same, so the first
+	 * reports after that already say since when.
+	 */
+	private known: ReadonlyArray<Pick<Report, 'watcher' | 'self'>> = [];
 
 	constructor(private readonly deps: WatcherDeps) {}
 
@@ -198,9 +207,12 @@ export class Watcher {
 		}
 		for (const [server, change] of this.unrecorded) await this.record(client, self.server, server, change);
 		const before = await client.state();
-		if (before) this.clockOffset = Date.parse(before.at) - this.deps.now();
+		if (before) {
+			this.clockOffset = Date.parse(before.at) - this.deps.now();
+			this.known = before.watchers;
+		}
 		const targets = new Map<string, z.infer<typeof watchReportSelf>>();
-		for (const report of before?.watchers ?? []) targets.set(report.watcher, report.self);
+		for (const report of this.known) targets.set(report.watcher, report.self);
 		targets.set(self.server, self);
 		const at = new Date(this.deps.now() + this.clockOffset).toISOString();
 		const checked = [...targets].flatMap(([server, target]) =>

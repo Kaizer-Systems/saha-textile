@@ -232,7 +232,7 @@
 								<tr>
 									<th>{{ 'date' | transloco }}</th>
 									<th>{{ 'document' | transloco }}</th>
-									<th style="min-width: 190px">{{ 'details' | transloco }}</th>
+									<th style="min-width: 120px">{{ 'details' | transloco }}</th>
 									<th class="text-end">{{ 'bill_amount' | transloco }}</th>
 									<th class="text-end">{{ 'paid_or_credited' | transloco }}</th>
 									<th class="text-end">{{ 'balance' | transloco }}</th>
@@ -243,7 +243,7 @@
 								$index; let last = $last) {
 								<tr>
 									<td class="text-nowrap">{{ row.date | shortDate }}</td>
-									<td class="text-nowrap">
+									<td>
 										@if (statementLink(row, b.id); as target) {
 										<a [routerLink]="target">{{ row.documentNumber }}</a>
 										} @else { {{ row.documentNumber }} }

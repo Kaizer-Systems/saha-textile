@@ -74,6 +74,7 @@ function build() {
 	let stored = order();
 	const shipments: Shipment[] = [];
 	const invoices = {
+		enabled: vi.fn(async () => true),
 		issueAtDispatch: vi.fn(async () => undefined),
 		issueBeforeDispatch: vi.fn(),
 		currentFor: vi.fn(async () => null),
@@ -131,14 +132,14 @@ const ship = (service: AdminOrdersService, shippedOn: string) =>
 	);
 
 describe('the Shipped step’s tax invoice', () => {
-	it('is dated noon on the day the parcel left when it is recorded later', async () => {
+	it('is dated the moment it is made, even when the parcel left days before (OS-16)', async () => {
 		const { service, invoices } = build();
 		await ship(service, '2026-11-18');
 		expect(invoices.issueAtDispatch).toHaveBeenCalledWith(
 			expect.objectContaining({
 				shipmentId: expect.any(String),
 				actorId: 'adm_1',
-				at: '2026-11-18T06:30:00.000Z',
+				at: NOW.toISOString(),
 			}),
 			expect.anything(),
 		);

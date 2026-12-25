@@ -166,9 +166,11 @@ function build(
 		null,
 		(options.invoice
 			? {
-					issueAtDispatch: async (input: { extraDeliveryINR?: number }) => (
+					enabled: async () => true,
+					// The invoice of the parcel's own lines, dated the day it is made.
+					issueAtDispatch: async (input: { extraDeliveryINR?: number; lineIds: string[] }) => (
 						dispatched.push(input),
-						options.invoice
+						{ date: '2026-11-28', lines: input.lineIds.map((lineId) => ({ lineId })), ...options.invoice }
 					),
 				}
 			: null) as never,
@@ -246,12 +248,12 @@ const move = (
 	);
 
 describe('the first parcel', () => {
-	it('takes the pieces out of stock on the day the parcel left, as its invoice is dated (audit V-11)', async () => {
+	it('takes the pieces out of stock today, as the parcel’s invoice is dated, whenever it left (V-11, OS-16)', async () => {
 		const late = build();
 		await toShipped(late.service, { shippedOn: '2026-11-26' });
 		const today = build();
 		await toShipped(today.service);
-		expect([late.soldOn, today.soldOn]).toEqual([['2026-11-26'], ['2026-11-28']]);
+		expect([late.soldOn, today.soldOn]).toEqual([['2026-11-28'], ['2026-11-28']]);
 	});
 
 	it('takes every piece when none are picked, as one parcel always did', async () => {
@@ -1154,6 +1156,7 @@ describe('delivery challans and the supplementary invoice (Order to Invoice brie
 				earlier: [],
 				invoice: expect.objectContaining({ id: 'ti_5' }),
 				at: expect.any(Date),
+				by: 'adm_1',
 			},
 			{ tx: 1 },
 		);

@@ -140,10 +140,14 @@ function harness(options: Options = {}) {
 	const edocs = {
 		eInvoiceEnabled: vi.fn(async () => false),
 		recordForOrder: vi.fn(async () => undefined),
+		// None has an IRN on record.
+		invoicesWithoutIrn: vi.fn(async (issued: readonly { id: string }[]) => [...issued]),
 		// Rule 138's limit from RS-GST, by the order's day and States.
 		eWayBillLimit: vi.fn(async (_day: string, _from: string | null, _to: string | null) => 50_000),
 	};
 	const invoices = {
+		// Tax invoices switched off: the pieces are ticked and shipped without a stock-out note.
+		enabled: vi.fn(async () => false),
 		issueAtDispatch: vi.fn(async () => undefined),
 		issueBeforeDispatch: vi.fn(async () => undefined),
 		currentFor: vi.fn(async () => options.invoices?.current ?? null),
@@ -253,6 +257,8 @@ function harness(options: Options = {}) {
 
 const actor = { id: 'adm_1', name: 'Staff' };
 const nobody = { id: null, name: null };
+/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month. */
+const POSTED = { keepCustomerPayment: true, mayPostWhenClosed: undefined, bookOn: undefined };
 const step = {
 	comment: null,
 	shipped: null,
@@ -905,6 +911,7 @@ describe('payments typed by hand, posted to the books', () => {
 			expect.objectContaining({ id: 'ord_1' }),
 			{ tx: 1 },
 			'adm_1',
+			POSTED,
 		);
 		expect(payments[0]).toMatchObject({ state: 'received', receiptNumber: 'RC/26-27/000001' });
 		const waiting = harness({ books: { refuse: 'money_lands_not_set:received_by_bank' } });
@@ -962,7 +969,7 @@ describe('payments typed by hand, posted to the books', () => {
 			NOW,
 		);
 		expect(payments[0]).toMatchObject({ state: 'received', reference: 'UTR9', receiptNumber: 'RC/26-27/000002' });
-		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], expect.anything(), { tx: 1 }, 'adm_1');
+		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], expect.anything(), { tx: 1 }, 'adm_1', POSTED);
 		expect(notices.send).toHaveBeenCalledWith(expect.anything(), ['payment_receipt'], expect.anything(), 'pay_1');
 		const awaiting = harness({
 			order: makeOrder({ status: 'awaiting_payment' }),

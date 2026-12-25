@@ -116,6 +116,7 @@ function service(order: Order, notices: OrderNoticesService | null = null, edocs
 			eInvoiceEnabled: async () => true,
 			eWayBillLimit: edocsLimit ?? (async () => 50_000),
 			recordForOrder: async () => undefined,
+			invoicesWithoutIrn: async (issued: readonly unknown[]) => [...issued],
 		} as never,
 		...Array.from({ length: 13 }, () => undefined),
 		// Rule 138: the ships-from location's State, for a State's own limit.
@@ -279,7 +280,7 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 
 	it('records the documents typed by hand, then ships with a parcel number off the order number', async () => {
 		const { svc, shipments, current } = service(baseOrder({ lines: [{ ...baseOrder().lines[0], held: true }] }));
-		expect(await svc.raise('ord_1', 'eInvoice', actor)).toEqual({ outcome: 'notConnected' });
+		expect(await svc.raise('ord_1', 'eInvoice', actor)).toEqual({ outcome: 'notConnected', invoice: null });
 		await svc.setEInvoice(
 			'ord_1',
 			{

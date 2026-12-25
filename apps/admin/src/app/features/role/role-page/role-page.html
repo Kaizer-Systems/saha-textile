@@ -442,6 +442,13 @@
 			>
 				{{ 'ur_role_keep_see' | transloco: { n: keepSee() } }}
 			</span>
+			} @else if (keepSeeUnread()) {
+			<span
+				class="d-block mt-2"
+				id="role_keep_see_unread"
+			>
+				{{ 'ur_role_keep_see_unread' | transloco }}
+			</span>
 			}
 		</div>
 	</div>

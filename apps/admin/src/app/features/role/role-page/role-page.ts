@@ -134,6 +134,8 @@ export class RolePage {
 	readonly busy = signal(false);
 	/** How many people keep a See this save takes out, because an extra of theirs needs it (the question before saving). */
 	readonly keepSee = signal(0);
+	/** It could not be asked: the question says so, since a missing line reads as "nobody". */
+	readonly keepSeeUnread = signal(false);
 	private keepSeeAsk: Subscription | null = null;
 
 	readonly steps = Array.from({ length: ADMINISTRATOR_ONLY_STEPS }, (_, at) => `perm_admin_only_${at + 1}`);
@@ -360,6 +362,7 @@ export class RolePage {
 	private askWhoKeepsSee(): void {
 		this.keepSeeAsk?.unsubscribe();
 		this.keepSee.set(0);
+		this.keepSeeUnread.set(false);
 		const after = this.set();
 		const sees = [...this.before()].filter((code) => code.endsWith('.index') && !after.has(code));
 		if (!sees.length) return;
@@ -367,8 +370,10 @@ export class RolePage {
 			.seeKept(this.roleId(), sees)
 			.pipe(
 				map((answer) => answer.people),
-				// The shared toast has said why; the question then stands without the line.
-				catchError(() => of(0)),
+				catchError(() => {
+					this.keepSeeUnread.set(true);
+					return of(0);
+				}),
 			)
 			.subscribe((people) => this.keepSee.set(people));
 	}

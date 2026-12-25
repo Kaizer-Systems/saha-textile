@@ -78,6 +78,12 @@ export class SharedLimit implements OnApplicationBootstrap, OnApplicationShutdow
 	}
 }
 
+/**
+ * How long a request waits for its count in Redis. A Redis on a frozen server keeps its connections open and says
+ * nothing: without a limit every counted request waits until the Sentinels have made a standby the main one.
+ */
+export const COUNT_WITHIN_MS = 500;
+
 /** One round trip: add 1, start the window on the first hit (or a key that lost its expiry), read the time left. */
 const HIT = `local n = redis.call('INCR', KEYS[1])
 if n == 1 or redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
@@ -110,7 +116,7 @@ export class RedisCounterStore implements SharedCounterStore {
 		const client = createRedisClient(config, 'shared-limit', {
 			enableOfflineQueue: false,
 			maxRetriesPerRequest: 1,
-			commandTimeout: 500,
+			commandTimeout: COUNT_WITHIN_MS,
 			lazyConnect: true,
 		});
 		// Each failed count is reported by SharedLimit; the client's own error events would only repeat it.

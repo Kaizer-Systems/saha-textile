@@ -1,3 +1,5 @@
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+
 import rateLimit from '@fastify/rate-limit';
 import { HttpException } from '@nestjs/common';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -47,7 +49,52 @@ async function copy(settings: ReturnType<typeof config>) {
 	return { app, store };
 }
 
+/**
+ * A Redis that answers until it is frozen, then keeps its connections open and says nothing, as one on a server whose
+ * every process is paused does.
+ */
+async function redisThatFreezes() {
+	const state = { frozen: false };
+	const sockets = new Set<Socket>();
+	const server: Server = createServer((socket) => {
+		sockets.add(socket);
+		socket.on('error', () => undefined);
+		socket.on('data', (data) => {
+			if (state.frozen) return;
+			// One reply for each command sent; the count script's reply is the count and the window's time left.
+			for (const command of data.toString().split(/^(?=\*\d+\r\n)/m))
+				socket.write(/^\$(4|7)\r\n(EVAL|EVALSHA)\r$/im.test(command) ? '*2\r\n:1\r\n:60000\r\n' : '+OK\r\n');
+		});
+	});
+	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+	return {
+		port: (server.address() as AddressInfo).port,
+		freeze: () => void (state.frozen = true),
+		close: () => {
+			sockets.forEach((socket) => socket.destroy());
+			return new Promise<void>((done) => server.close(() => done()));
+		},
+	};
+}
+
 describe('the general request limit', () => {
+	it('lets a request through within a second when Redis is frozen: connected, and silent', async () => {
+		const redis = await redisThatFreezes();
+		try {
+			const { app, store } = await copy(config({ REDIS_HOST: '127.0.0.1', REDIS_PORT: String(redis.port) }));
+			const post = () => app.inject({ method: 'POST', url: '/auth/storefront/login/password' });
+			await vi.waitFor(() => expect(store.status).toBe('ready'), { timeout: 3_000 });
+			expect((await post()).headers['x-ratelimit-remaining']).toBe('99');
+			redis.freeze();
+			const started = performance.now();
+			const answer = await post();
+			expect(answer.statusCode).toBe(200);
+			expect(performance.now() - started).toBeLessThan(1_000);
+		} finally {
+			await redis.close();
+		}
+	}, 5_000);
+
 	it('counts in Redis under the shared prefix, lets requests through when Redis fails, and keeps its rules', () => {
 		const settings = config({ RATE_LIMIT_MAX: '7', RATE_LIMIT_WINDOW: '30 seconds' });
 		const store = requestLimitStore(settings, { warn: () => undefined } as never);

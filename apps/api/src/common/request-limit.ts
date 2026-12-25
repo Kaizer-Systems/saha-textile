@@ -4,6 +4,7 @@ import { createRedisClient } from '@saha-textile/adapters-queue-bullmq';
 import type { FastifyInstance } from 'fastify';
 
 import type { AppConfig } from '../config/app-config';
+import { COUNT_WITHIN_MS } from '../infra/cluster/shared-limit';
 import { isPublicRead } from './public-read';
 import { resolveClientIp } from './request-context';
 
@@ -18,8 +19,9 @@ const STORE_WARNING_EVERY_MS = 60_000;
 /**
  * The general request limit's store (N-06): one Redis count shared by every API copy, so the limit is the configured
  * one, not one per copy. The client connects once the server is ready (`attachRequestLimitStore`) and gives up at
- * once while Redis is away (`enableOfflineQueue: false`, one try): the limiter then lets the request through
- * (`skipOnError`), so a Redis outage never blocks shoppers. Sign-in, one-time code and catalogue limits stay in MongoDB.
+ * once while Redis is away (`enableOfflineQueue: false`, one try), and after half a second when Redis is connected but
+ * silent (a frozen server): the limiter then lets the request through (`skipOnError`), so a Redis outage never blocks
+ * shoppers. Sign-in, one-time code and catalogue limits stay in MongoDB.
  */
 export function requestLimitStore(
 	config: Pick<AppConfig, 'redis'>,
@@ -29,6 +31,7 @@ export function requestLimitStore(
 	const store = createRedisClient(config.redis, 'rate-limit', {
 		enableOfflineQueue: false,
 		maxRetriesPerRequest: 1,
+		commandTimeout: COUNT_WITHIN_MS,
 		lazyConnect: true,
 	});
 	let warnedAt = Number.NEGATIVE_INFINITY;

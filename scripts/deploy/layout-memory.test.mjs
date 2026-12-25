@@ -170,6 +170,7 @@ test('the part files read every fitted ceiling from release.env, with production
 			edge: limit('edge', 'edge'),
 			link: limit('link', 'link'),
 			portal: limit('portal', 'portal'),
+			'portal-answers': limit('portal', 'portal-answers'),
 			'portal-tunnel': limit('portal', 'portal-tunnel'),
 			console: limit('console', 'console'),
 			'console-tunnel': limit('console', 'console-tunnel'),
@@ -215,7 +216,7 @@ test('a layout whose parts and copies do not fit is refused before it runs, with
 	// Data parts alone on too small a server; the fixed parts alone (console and shop on 1 GB).
 	assert.match(
 		problems(one({ size: 's-1vcpu-512mb-10gb', parts: ['console'] })),
-		/console 512 MB, console-tunnel 128 MB/,
+		/console 512 MB, console-tunnel 80 MB/,
 	);
 	// The live release's layout is read as it ran.
 	assert.ok(validateLayout(one({ size: 's-2vcpu-4gb', parts: FULL }, { shop: 3 }), { fit: false }).layout);

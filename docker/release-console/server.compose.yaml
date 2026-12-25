@@ -22,7 +22,8 @@
 #                      /servers/saha-textile-tools/AGENT_KEY (owner, 7 Dec 2026, msg 53 decision 8); it keeps running
 #                      when the console stops, so this server's figures reach the console on the Mac too
 #
-# Sized for the $6 droplet (1 GB): the console capped at 512 MB with a 384 MB heap, cloudflared at 128 MB. On the
+# Sized for the $6 droplet (1 GB): the console capped at 512 MB with a 384 MB heap, cloudflared at 80 MB, so the
+# portal with its own program and tunnel fits beside them. On the
 # $12 droplet (2 GB) set CONSOLE_MEMORY=1g and CONSOLE_HEAP_MB=768, as on this Mac; Coverage needs that much to keep
 # three CI runs read at once.
 name: saha-textile-release-console
@@ -79,7 +80,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    mem_limit: 128m
+    mem_limit: 80m
     cpus: 0.5
     logging:
       driver: local

@@ -1,20 +1,23 @@
 /**
  * The developer portal's server image on this Mac (Servers Anywhere brief B: the portal runs on a server or on the
- * Mac, at will). `pnpm portal:persistent` stays as it is (live rebuilds behind the local sign-in); this runs the
- * release image exactly as a server runs it, from the same Compose part (docker/developer-portal/compose.yaml).
+ * Mac, at will). `pnpm portal:persistent` rebuilds as files change; this runs the release image exactly as a server
+ * runs it, from the same Compose part (docker/developer-portal/compose.yaml). Both have the same sign-in, and the
+ * portal's own program runs beside the image too, on ~/Library/Application Support/Portal Answers: stop
+ * `pnpm portal:persistent` and `pnpm portal:answers` first, because its files take one program at a time.
  *
- *   pnpm portal:serve                       the image at http://127.0.0.1:8081, this Mac only (same as `up`)
- *   pnpm portal:serve -- build              build the image here: saha-textile-developer-portal:local
+ *   pnpm portal:serve                       the image at http://127.0.0.1:8081, this Mac only (same as `up`), with
+ *                                           this Mac's own logins (`pnpm portal:logins`)
+ *   pnpm portal:serve -- build              build both images here: saha-textile-developer-portal:local and
+ *                                           saha-textile-portal-answers:local
  *   pnpm portal:serve -- up [--tunnel] [--image <ref>] [--answers-image <ref>]
  *                                           --tunnel: docs.sahatextile.com answers from this Mac through the
  *                                           portal's tunnel and Access; no port is published then. The token is
  *                                           docker/developer-portal/env/tunnel-token, read once from Infisical
  *                                           (saha-textile-tools · prod, the folder access.json names) with your own
  *                                           login when it is not there yet. Stop the server's copy first: two
- *                                           connectors share the address. The live CA questionnaire's answers
- *                                           program runs beside it, on ~/Library/Application Support/Portal Answers
- *                                           (stop `pnpm portal:answers` first: one program per answers file), with
- *                                           env/answers.env read the same way from /tools.
+ *                                           connectors share the address. The program's settings, everyone who can
+ *                                           sign in among them, are read from /tools into env/answers.env each time,
+ *                                           so a changed list is never an old one.
  *   pnpm portal:serve -- down               stop it (the guides volume stays)
  *   pnpm portal:serve -- status
  */
@@ -36,7 +39,9 @@ export const LOCAL_IMAGE = 'saha-textile-developer-portal:local';
 export const TOKEN_FILE = join(PART, 'env', 'tunnel-token');
 export const LOCAL_ANSWERS_IMAGE = 'saha-textile-portal-answers:local';
 export const ANSWERS_ENV_FILE = join(PART, 'env', 'answers.env');
-/** The answers program's data folder on the Mac, the one `pnpm portal:answers` uses. */
+/** The program's address when the Mac runs it itself (`pnpm portal:persistent`, `pnpm portal:answers`). */
+const ANSWERS_PORT = 8090;
+/** Its data folder on the Mac, the same one. */
 export const ANSWERS_DATA = join(homedir(), 'Library', 'Application Support', 'Portal Answers');
 
 const USAGE =
@@ -148,7 +153,7 @@ export function planOf({ command, tunnel, image, answersImage }, { buildId = 'lo
 	if (command === 'status') return [[[...compose, 'ps'], env]];
 	return tunnel
 		? [[[...compose, 'up', '--detach', '--wait'], env]]
-		: [[[...local, 'up', '--detach', '--wait', 'portal'], env]];
+		: [[[...local, 'up', '--detach', '--wait', 'portal', 'portal-answers'], env]];
 }
 
 /** Runs one request; returns the exit code. `run` is spawnSync (inherited terminal). */
@@ -165,12 +170,19 @@ export function serve(
 	} = {},
 ) {
 	const args = argsOf(argv);
-	if (args.command === 'up' && args.tunnel) {
+	if (args.command === 'up') {
 		let problem;
 		try {
-			if (!exists(TOKEN_FILE)) tokenFetch(TOKEN_FILE);
-			problem = tokenCheck();
-			if (!problem && !exists(ANSWERS_ENV_FILE)) answersFetch(ANSWERS_ENV_FILE);
+			// Two programs on one SQLite file, one of them inside Docker's own machine, could spoil it.
+			const busy = run('lsof', ['-nP', `-iTCP:${ANSWERS_PORT}`, '-sTCP:LISTEN'], { stdio: 'ignore' });
+			if (busy.status === 0)
+				problem =
+					'The portal’s program is running on this Mac already: stop pnpm portal:persistent or pnpm portal:answers first.';
+			if (!problem && args.tunnel) {
+				if (!exists(TOKEN_FILE)) tokenFetch(TOKEN_FILE);
+				problem = tokenCheck();
+				if (!problem) answersFetch(ANSWERS_ENV_FILE);
+			}
 			if (!problem) makeFolder(ANSWERS_DATA);
 		} catch (error) {
 			problem = error.message;
@@ -182,7 +194,7 @@ export function serve(
 	}
 	const wanted = [
 		[args.image, LOCAL_IMAGE],
-		[args.tunnel ? args.answersImage : 'not started', LOCAL_ANSWERS_IMAGE],
+		[args.answersImage, LOCAL_ANSWERS_IMAGE],
 	];
 	for (const [given, local] of args.command === 'up' ? wanted : []) {
 		if (given) continue;

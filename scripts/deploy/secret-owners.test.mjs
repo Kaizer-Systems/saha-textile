@@ -84,6 +84,7 @@ const RELEASE_FILES = {
 	'portal-tunnel-token': 'portal-token\n',
 	'console-tunnel-token': 'console-token\n',
 	'console.env': 'INFISICAL_CLIENT_ID=console\n',
+	'portal-answers.env': 'PORTAL_ACCESS_TEAM=saha-textile\n',
 	'cloudflare-dns-token': 'dns-token\n',
 };
 
@@ -201,7 +202,7 @@ function serverReleases(raw) {
 	cpSync(BIN, join(release, 'bin'), { recursive: true });
 	writeFileSync(
 		join(release, 'release.env'),
-		['API', 'STOREFRONT', 'ADMIN', 'OPS', 'PORTAL', 'CONSOLE', 'SCALER']
+		['API', 'STOREFRONT', 'ADMIN', 'OPS', 'PORTAL', 'PORTAL_ANSWERS', 'CONSOLE', 'SCALER']
 			.map((name) => `${name}_IMAGE=registry.test/${name.toLowerCase()}${DIGEST}\n`)
 			.join('') +
 			['STOREFRONT_HOST', 'ADMIN_HOST', 'API_HOST', 'CDN_HOST', 'SPACES_HOST', 'CCAVENUE_HOST']

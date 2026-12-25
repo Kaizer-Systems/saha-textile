@@ -64,7 +64,7 @@ Compose mounts each secret file into its container as the file itself, so the co
 | `env/scaler.env`                              | 1000, the scaler's user     | the scaler                                                                                               |
 | `mongo-*`                                     | 999, MongoDB's user         | MongoDB, which reads the administrator's name and password after dropping to that user                   |
 | `portal-tunnel-token`, `console-tunnel-token` | 65532, cloudflared's user   | the tunnels                                                                                              |
-| every other file                              | root                        | Redis, its Sentinels and search, which run as root; Docker itself, for the env files; the deploy scripts |
+| every other file, `portal-answers.env` too    | root                        | Redis, its Sentinels and search, which run as root; Docker itself, for the env files; the deploy scripts |
 
 No other account can read any of them. `pnpm production:proof` runs as the developer's own user, which cannot give a file away, and Docker Desktop shows every shared file as readable. So the proof checks each secret a container mounts against the user that container runs as. `scripts/deploy/secret-owners.test.mjs` sets the owners as root on a Docker volume and reads every file as each service's user, as on a Linux server.
 

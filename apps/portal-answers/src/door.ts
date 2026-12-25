@@ -27,6 +27,11 @@ import type { Settings } from './settings.js';
 export const GUEST_PAGE = '/engineering-live-context/questions-for-our-ca';
 /** What that page is made of: the portal's own scripts, styles, fonts and pictures, and the answers behind it. */
 const GUEST_FILES = /^\/(?:assets|img|live)\/|^\/(?:favicon\.ico|manifest\.webmanifest)$/;
+/**
+ * An address the server in front would read as another one: it decodes `%2e%2e%2f` and follows `..` before it looks
+ * for the file, while the address asked about here is still as it was typed. No file of the page's own has either.
+ */
+const DISGUISED = /%|\.\./;
 /** Everything the portal asks of itself without anyone touching it (the Mac's live reload): never counts as use. */
 const QUIET = /^\/__portal\//;
 
@@ -141,19 +146,15 @@ export class Door {
 		];
 	}
 
-	/** Nginx's question about one request: its address, and whether it is a page (Sec-Fetch-Dest) or a file. */
+	/** The question Nginx (or the Mac's portal server) asks about one request, with its address in X-Portal-Uri. */
 	private check(req: IncomingMessage, res: ServerResponse): void {
 		const session = this.session(req);
 		if (session.kind === 'none' || session.kind === 'locked')
 			throw new Refusal(401, 'signed_out', 'Sign in to the portal first.');
 		if (session.kind === 'open') {
 			const path = `${headerOf(req, 'x-portal-uri')}`.split('?', 1).join('');
-			if (
-				session.login.role !== 'developer' &&
-				!GUEST_FILES.test(path) &&
-				!QUIET.test(path) &&
-				path.replace(/\/$/, '') !== GUEST_PAGE
-			)
+			const theirs = GUEST_FILES.test(path) || QUIET.test(path) || path.replace(/\/$/, '') === GUEST_PAGE;
+			if (session.login.role !== 'developer' && (!theirs || DISGUISED.test(path)))
 				throw new Refusal(403, 'not_yours', 'Your login opens the questions page only.');
 			if (!QUIET.test(path)) this.used(req);
 		}

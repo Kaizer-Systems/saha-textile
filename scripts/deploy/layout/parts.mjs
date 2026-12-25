@@ -134,12 +134,12 @@ export const PARTS = {
 	},
 	portal: {
 		kind: 'tool',
-		services: ['portal', 'portal-tunnel'],
+		services: ['portal', 'portal-answers', 'portal-tunnel'],
 		port: 8081,
 		host: null,
 		needs: [],
 		copies: { counts: [1], default: 1, fixed: 'the developer portal is a tool, not customer traffic' },
-		secrets: ['portal-tunnel-token'],
+		secrets: ['portal-answers.env', 'portal-tunnel-token'],
 	},
 	console: {
 		kind: 'tool',

@@ -50,7 +50,7 @@ check_layout_release() {
 	say 'Checking the release'
 	local name value image
 	for image in OPS_IMAGE $(runs api || runs worker && echo API_IMAGE) $(runs storefront && echo STOREFRONT_IMAGE) \
-		$(runs admin && echo ADMIN_IMAGE) $(runs portal && echo PORTAL_IMAGE) $(runs console && echo CONSOLE_IMAGE); do
+		$(runs admin && echo ADMIN_IMAGE) $(runs portal && echo PORTAL_IMAGE PORTAL_ANSWERS_IMAGE) $(runs console && echo CONSOLE_IMAGE); do
 		value="$(release_value "$RELEASE" "$image")"
 		[[ "$value" == *@sha256:* ]] || die "$image must be pinned by digest."
 	done
@@ -178,7 +178,11 @@ wave_data() {
 	path="$(layout_value "$RELEASE" DATA_VOLUME_PATH)"
 	if [[ -n "$path" ]]; then
 		[[ -d "$path" ]] || die "The data volume is not mounted at $path."
-		for name in mongo_data mongo_configdb redis_data meili_data console_data; do install -d -m 0700 "$path/$name"; done
+		for name in mongo_data mongo_configdb redis_data meili_data console_data portal_answers; do
+			install -d -m 0700 "$path/$name"
+		done
+		# The portal's program runs as its image's `node` user, which must own its folder.
+		if runs portal-answers; then chown 1000:1000 "$path/portal_answers"; fi
 	fi
 	touch "$SWITCHED"
 	sync_link "$RELEASE"

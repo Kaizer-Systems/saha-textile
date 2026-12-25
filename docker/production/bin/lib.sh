@@ -501,9 +501,9 @@ swap_apps() {
 		[[ "$services" == *" $service "* ]] || continue
 		swap_in "$release" "$service" || return 1
 	done
-	# The console keeps its own database, so it never runs twice side by side; the tunnels follow what they serve. The
-	# scaler holds a fixed address, so it is replaced, never doubled.
-	for service in console console-tunnel portal-tunnel scaler; do
+	# The console and the portal's program keep their own databases, so neither ever runs twice side by side; the
+	# tunnels follow what they serve. The scaler holds a fixed address, so it is replaced, never doubled.
+	for service in console console-tunnel portal-answers portal-tunnel scaler; do
 		[[ "$services" == *" $service "* ]] || continue
 		compose_for "$release" up --detach --no-deps --force-recreate "$service" >/dev/null
 	done

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readPart } from '../deploy/layout/compose.mjs';
+import { PARTS } from '../deploy/layout/parts.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -34,10 +35,11 @@ function settingsOf(text, service) {
 const PART = read('docker/production/parts/portal.yaml');
 const COMPOSE = read('docker/developer-portal/compose.yaml');
 
-test('one portal part: the layout part and the portal’s own compose file give both services the same settings', () => {
+test('one portal part: the layout part and the portal’s own compose file give every service the same settings', () => {
 	// What depends on where it runs is left out: the network, Compose's names, and the token file's place.
 	const shared = {
 		portal: ['volumes', 'read_only', 'tmpfs', 'cap_drop', 'mem_limit', 'cpus'],
+		'portal-answers': ['volumes', 'read_only', 'cap_drop', 'mem_limit', 'cpus'],
 		'portal-tunnel': ['image', 'command', 'depends_on', 'secrets', 'read_only', 'cap_drop', 'mem_limit', 'cpus'],
 	};
 	for (const [service, keys] of Object.entries(shared)) {
@@ -54,6 +56,7 @@ test('one portal part: the layout part and the portal’s own compose file give 
 	}
 	assert.equal(settingsOf(PART, 'portal').image, '${PORTAL_IMAGE}');
 	assert.match(settingsOf(COMPOSE, 'portal').image, /^\$\{PORTAL_IMAGE:\?/);
+	assert.equal(settingsOf(PART, 'portal-answers').image, '${PORTAL_ANSWERS_IMAGE}');
 	assert.match(
 		read('docker/production/parts/base.yaml'),
 		/x-hardened: &hardened\n {2}restart: unless-stopped\n {2}security_opt:\n {4}- no-new-privileges:true\n {2}logging:\n {4}driver: local\n/,
@@ -63,14 +66,14 @@ test('one portal part: the layout part and the portal’s own compose file give 
 test('both keep the guides for admin staff on their own volume, read-only (brief B)', () => {
 	assert.match(settingsOf(PART, 'portal').volumes, /^\n- portal_guides:\/srv\/guides:ro$/m);
 	const volumes = readPart(PART).sections.find((section) => section.key === 'volumes');
-	assert.deepEqual(volumes?.body, ['  portal_guides:']);
+	assert.deepEqual(volumes?.body, ['  portal_guides:', '  portal_answers:']);
 	assert.match(COMPOSE, /\nvolumes:\n {2}portal_guides:\n {4}name: saha_textile_developer_portal_guides\n/);
 	// The token: one file each, never in the image or an environment variable.
 	assert.match(PART, /secrets:\n {2}portal-tunnel-token:\n {4}file: \.\/secrets\/portal-tunnel-token\n/);
 	assert.match(COMPOSE, /secrets:\n {2}portal-tunnel-token:\n {4}file: \.\/env\/tunnel-token\n/);
 });
 
-test('the answers program runs from the portal’s own compose file only: one copy on purpose, its data on its volume', () => {
+test('the portal’s own program runs in both: one copy on purpose, its data on its volume, its settings in one file', () => {
 	const own = settingsOf(COMPOSE, 'portal-answers');
 	assert.match(own.image, /^\$\{PORTAL_ANSWERS_IMAGE:\?/);
 	assert.equal(own.env_file, '\n- path: ./env/answers.env\nrequired: false');
@@ -84,6 +87,13 @@ test('the answers program runs from the portal’s own compose file only: one co
 		COMPOSE,
 		/ {2}portal_answers:\n {4}name: saha_textile_developer_portal_answers\n {4}driver: local\n {4}driver_opts:\n {6}type: none\n {6}o: bind\n {6}device: \$\{PORTAL_ANSWERS_DATA_PATH:-\/mnt\/saha_textile_release_console_data\/portal-answers\}\n/,
 	);
-	// The layout part never carries it: the answers move with `pnpm portal:answers send`, not with the part.
-	assert.doesNotMatch(PART, /portal-answers|portal_answers/);
+	assert.equal(settingsOf(PART, 'portal-answers').env_file, './secrets/portal-answers.env');
+	assert.equal(PARTS.portal.copies.default, 1);
+	// Without the tunnel on this Mac: no Cloudflare in front, so the program is told it is on this computer.
+	const local = settingsOf(read('docker/developer-portal/local.compose.yaml'), 'portal-answers');
+	assert.equal(
+		local.environment,
+		"\nPORTAL_ANSWERS_ALLOW_LOCAL: '1'\nPORTAL_ACCESS_TEAM: ''\nPORTAL_ACCESS_AUD: ''\nPORTAL_LOGINS: ''",
+	);
+	assert.doesNotMatch(COMPOSE, /ALLOW_LOCAL/);
 });

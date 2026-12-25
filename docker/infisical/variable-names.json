@@ -260,8 +260,9 @@
 		"unexpectedNames": 0
 	},
 	"changesSinceVerification": [
+		"2026-12-25: PORTAL_LOGINS replaces PORTAL_ANSWERS_PEOPLE in /tools (optional to the console, required by the portal's release): everyone who can sign in to the developer portal, as `pnpm portal:logins` keeps it (login ID, email, name, role and the PIN as an Argon2id hash, base64url on one line). Never edit it by hand. Deploy tools · portal writes it, with PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD and PORTAL_LINK_CHECK_CLIENT_ID, into the portal program's env/answers.env (0400, never in a log); `pnpm portal:serve -- up --tunnel` reads the same four on the Mac. Treat it like a password: a 6-digit PIN can be guessed from its hash.",
 		"2026-12-19: CLOUDFLARE_DNS_TOKEN added to /infrastructure as a workflow-only name (workflowInfrastructureNames): the Rotation workflow (.github/workflows/rotation.yml, scripts/deploy/rotate-server.mjs) reads it to take a server out of Cloudflare's DNS rotation and put it back. A release never carries it to a server. Optional: a Cloudflare API token with Zone › DNS › Edit on the shop's zone only, one per server project; blank leaves Rotation refusing with its own message.",
-		"2026-12-23: PORTAL_ANSWERS_PEOPLE added to /tools (optional to the console, required by the portal's release): who answers the live CA questionnaire (apps/portal-answers), as email=role pairs, comma-separated, roles developer, owner and ca. Deploy tools · portal writes it, with PORTAL_ACCESS_TEAM and PORTAL_ACCESS_AUD, into the answers program's env/answers.env (0400, never in a log); `pnpm portal:serve -- up --tunnel` reads the same three on the Mac. Remove the owner's and the CA's pairs when the questionnaire is done.",
+		"2026-12-23: PORTAL_ANSWERS_PEOPLE added to /tools (optional to the console, required by the portal's release): who answers the live CA questionnaire (apps/portal-answers), as email=role pairs, comma-separated, roles developer, owner and ca. Deploy tools · portal writes it, with PORTAL_ACCESS_TEAM and PORTAL_ACCESS_AUD, into the answers program's env/answers.env (0400, never in a log); `pnpm portal:serve -- up --tunnel` reads the same three on the Mac. Replaced by PORTAL_LOGINS on 2026-12-25.",
 		"2026-12-19: CLOUDFLARE_DNS_TOKEN is now carried into each release as secrets/cloudflare-dns-token (carriedInfrastructureNames; empty when blank), for the servers' scalers to take a server out of the rotation: the deploy puts it only into env/rotation.env (root only, 0600) on scaler servers of a several-server layout, never on another server and never in a log.",
 		"2026-12-16: MEILISEARCH_HOSTS added (several Meilisearch copies, droplet brief R2-D a / F-MEILI; optional). Blank keeps the one copy at MEILISEARCH_HOST, exactly as before. With several search servers it lists every copy, comma-separated, this server's own first; every copy accepts the same MEILISEARCH_API_KEY (the fixed-id key). Nothing to fill in Infisical while there is one search server.",
 		"2026-12-16: SHOP_SERVER_TOKEN added (the shop's server on the API's internal routes, shared critical CSS, droplet brief F-SHARED-CSS; optional, blank keeps each shop copy's own answers). Add it to /api in each server project (`openssl rand -hex 48`); the release gives the storefront's server the same value.",
@@ -379,7 +380,7 @@
 				"PORTAL_ORIGIN_ADDRESS",
 				"PORTAL_ACCESS_TEAM",
 				"PORTAL_ACCESS_AUD",
-				"PORTAL_ANSWERS_PEOPLE"
+				"PORTAL_LOGINS"
 			],
 			"optional": [
 				"CONSOLE_INFISICAL_CLIENT_ID",
@@ -401,7 +402,7 @@
 				"PORTAL_ORIGIN_ADDRESS",
 				"PORTAL_ACCESS_TEAM",
 				"PORTAL_ACCESS_AUD",
-				"PORTAL_ANSWERS_PEOPLE"
+				"PORTAL_LOGINS"
 			]
 		},
 		"internal-tls": {

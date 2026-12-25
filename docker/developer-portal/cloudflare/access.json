@@ -33,7 +33,7 @@
 			"include": { "accessGroup": "saha-textile-ca-questionnaire" },
 			"require": { "loginMethod": "one-time-pin" },
 			"sessionDuration": "12h",
-			"temporary": "The developer's choice of 23 Dec 2026 (\"Emailed code, no WARP\") for the live CA questionnaire: the owner and the CA sign in with Cloudflare's emailed code. Delete this policy and its group once the questionnaire is answered, take one-time-pin off the application's loginMethods, and remove their pairs from PORTAL_ANSWERS_PEOPLE."
+			"temporary": "The developer's choice of 23 Dec 2026 (\"Emailed code, no WARP\") for the live CA questionnaire: the owner and the CA sign in with Cloudflare's emailed code. Delete this policy and its group once the questionnaire is answered, take one-time-pin off the application's loginMethods, and remove their logins with pnpm portal:logins remove."
 		},
 		{
 			"name": "CI link checker",
@@ -48,7 +48,7 @@
 		},
 		{
 			"name": "saha-textile-ca-questionnaire",
-			"members": "The owner's and the CA's e-mails, added in Zero Trust by hand (never in git): the same two as the owner and ca pairs in PORTAL_ANSWERS_PEOPLE."
+			"members": "The owner's and the CA's e-mails, added in Zero Trust by hand (never in git): the same two as the owner and ca logins in PORTAL_LOGINS."
 		}
 	],
 	"serviceTokens": [

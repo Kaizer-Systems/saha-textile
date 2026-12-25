@@ -9,13 +9,14 @@
 #
 # No published port. The tunnel's connector below is the only way in: it dials out to Cloudflare, and its public
 # hostname (docs.sahatextile.com, set on the tunnel in Cloudflare) sends to http://portal:8081 behind an Access
-# application over the whole host. The tunnel follows the portal: run this file where the portal should answer,
-# and stop it everywhere else (two running connectors would share the address between them).
+# application over the whole host. Behind Access the portal has a sign-in of its own: Nginx asks portal-answers about
+# every request, and stays closed while it doesn't answer. The tunnel follows the portal: run this file where the
+# portal should answer, and stop it everywhere else (two running connectors would share the address between them).
 #
 # Files beside it, never in git:
 #   env/tunnel-token   the portal tunnel's token, one line (owned by 65532, cloudflared's own user, 0400)
-#   env/answers.env    the live CA questionnaire's answers program: PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD and
-#                      PORTAL_ANSWERS_PEOPLE (who answers, by email), from Infisical /tools (0400)
+#   env/answers.env    the portal's own program: PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD, PORTAL_LOGINS (everyone who can
+#                      sign in, PINs as hashes) and PORTAL_LINK_CHECK_CLIENT_ID, from Infisical /tools (0400)
 #   tls/               staging's internal certificate authority as internal-ca.pem, only when the API sandbox is
 #                      reached over https (40-portal-sandbox.sh); may be empty
 name: saha-textile-developer-portal
@@ -44,18 +45,19 @@ services:
       options:
         max-size: 5m
 
-  # The live CA questionnaire's answers program (apps/portal-answers): answers, history and comments in one SQLite
-  # file on its own volume, reached only through the portal's Nginx at /live/. Cloudflare Access covers the host in
-  # front, and the program checks the Access token again on every request against PORTAL_ACCESS_AUD and maps the
-  # email to a role with PORTAL_ANSWERS_PEOPLE. One copy on purpose (the developer's "Use a SQLite file"): it stays
-  # out of the layout part (docker/production/parts/portal.yaml), and its data moves with `pnpm portal:answers send`.
+  # The portal's own program (apps/portal-answers): the sign-in (logins, tries and sessions in logins.db, which it
+  # makes match PORTAL_LOGINS at every start) and the live CA questionnaire (answers.db), on one volume, reached only
+  # through the portal's Nginx. Cloudflare Access covers the host in front, and the program checks the Access token
+  # again against PORTAL_ACCESS_AUD. One copy on purpose (the developer's "Use a SQLite file"). The answers move with
+  # `pnpm portal:answers send`; the logins never do.
   portal-answers:
     image: ${PORTAL_ANSWERS_IMAGE:?PORTAL_ANSWERS_IMAGE names the answers program image, pinned by digest}
     container_name: saha-textile-developer-portal-answers
     restart: unless-stopped
     networks: [portal]
-    # Optional to Compose so a local look without the tunnel (only the portal) loads without it; the server's
-    # receive-console.sh insists on it, and the program refuses to start without its Access settings.
+    # Optional to Compose so a look on this Mac without the tunnel loads without it (local.compose.yaml turns on
+    # this-computer mode instead); the server's receive-console.sh insists on it, and the program refuses to start
+    # without its Access settings.
     env_file:
       - path: ./env/answers.env
         required: false
@@ -66,7 +68,8 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    mem_limit: 128m
+    # Measured under load: 72 MB at most (25 Dec 2026).
+    mem_limit: 96m
     cpus: 0.5
     logging:
       driver: local
@@ -89,7 +92,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    mem_limit: 128m
+    mem_limit: 80m
     cpus: 0.5
     logging:
       driver: local

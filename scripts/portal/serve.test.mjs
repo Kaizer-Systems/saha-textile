@@ -84,7 +84,7 @@ test('what each command runs', () => {
 	};
 	assert.match(ANSWERS_DATA, /Library\/Application Support\/Portal Answers$/);
 	assert.deepEqual(planOf({ command: 'up', tunnel: false }), [
-		[[...local, 'up', '--detach', '--wait', 'portal'], env],
+		[[...local, 'up', '--detach', '--wait', 'portal', 'portal-answers'], env],
 	]);
 	assert.deepEqual(planOf({ command: 'up', tunnel: true, image: 'img', answersImage: 'ans' }), [
 		[[...compose, 'up', '--detach', '--wait'], { ...env, PORTAL_IMAGE: 'img', PORTAL_ANSWERS_IMAGE: 'ans' }],
@@ -115,7 +115,9 @@ function docker(answers = {}) {
 	const run = (command, args, options) => {
 		calls.push({ command, args, options });
 		const key = Object.keys(answers).find((words) => `${command} ${args.join(' ')}`.includes(words));
-		return key ? answers[key] : { status: 0, stdout: '' };
+		if (key) return answers[key];
+		// Nothing listens on the program's port.
+		return command === 'lsof' ? { status: 1 } : { status: 0, stdout: '' };
 	};
 	return { calls, run };
 }
@@ -123,11 +125,20 @@ function docker(answers = {}) {
 test('up: the local image at 127.0.0.1:8081', () => {
 	const printed = [];
 	const { calls, run } = docker();
-	assert.equal(serve([], { run, print: (line) => printed.push(line) }), 0);
-	assert.deepEqual(calls[0].args, ['image', 'inspect', LOCAL_IMAGE]);
-	assert.equal(calls[1].options.env.PORTAL_IMAGE, LOCAL_IMAGE);
-	assert.equal(calls[1].options.stdio, 'inherit');
+	const made = [];
+	const io = { run, print: (line) => printed.push(line), makeFolder: (folder) => made.push(folder) };
+	assert.equal(serve([], io), 0);
+	assert.deepEqual(calls[1].args, ['image', 'inspect', LOCAL_IMAGE]);
+	assert.deepEqual(calls[2].args, ['image', 'inspect', LOCAL_ANSWERS_IMAGE]);
+	assert.equal(calls[3].options.env.PORTAL_IMAGE, LOCAL_IMAGE);
+	assert.equal(calls[3].options.stdio, 'inherit');
+	assert.deepEqual(made, [ANSWERS_DATA]);
 	assert.deepEqual(printed, ['The portal answers at http://127.0.0.1:8081 (this Mac only).']);
+	// Never beside the program this Mac already runs on the same files.
+	const busy = docker({ 'lsof -nP -iTCP:8090': { status: 0 } });
+	assert.equal(serve(['up'], { ...io, run: busy.run }), 1);
+	assert.equal(busy.calls.length, 1);
+	assert.match(printed.at(-1), /running on this Mac already/);
 });
 
 test('up --tunnel: only with a token; an image given is used as it is', () => {
@@ -141,21 +152,22 @@ test('up --tunnel: only with a token; an image given is used as it is', () => {
 		print,
 		exists: () => true,
 		tokenFetch: () => assert.fail('the file is there'),
-		answersFetch: () => assert.fail('the file is there'),
+		answersFetch: (file) => fetched.push(file),
 		makeFolder: (folder) => made.push(folder),
 	};
 	const both = ['up', '--tunnel', '--image', 'img', '--answers-image', 'ans'];
 	assert.equal(serve(both, { ...there, tokenCheck: () => 'No token.' }), 1);
 	assert.deepEqual(printed, ['No token.']);
-	assert.equal(calls.length, 0);
-	assert.deepEqual(made, [], 'nothing made before the token is right');
+	assert.equal(calls.length, 1, 'only the look at the port');
+	assert.deepEqual([made, fetched], [[], []], 'nothing made or read before the token is right');
 	assert.equal(serve(both, { ...there, tokenCheck: () => null }), 0);
-	assert.equal(calls.length, 1, 'no image check for given images');
+	assert.equal(calls.length, 3, 'no image check for given images');
 	assert.deepEqual(made, [ANSWERS_DATA]);
-	assert.ok(calls[0].args.includes('up') && !calls[0].args.includes('portal'));
+	assert.deepEqual(fetched.splice(0), [ANSWERS_ENV_FILE], 'the settings are read again every time');
+	assert.ok(calls[2].args.includes('up') && !calls[2].args.includes('portal'));
 	assert.match(printed.at(-1), /https:\/\/docs\.sahatextile\.com from this Mac/);
 
-	// No token or answers settings yet: read once from Infisical, then checked like any other.
+	// No token yet: read once from Infisical, then checked like any other.
 	const missing = { run, print, exists: () => false, tokenCheck: () => null, makeFolder: () => {} };
 	assert.equal(
 		serve(both, {
@@ -219,10 +231,12 @@ test("the token comes from the local project's folder that access.json names, wr
 
 test('the answers settings come from /tools, checked, written 0400', () => {
 	const written = [];
+	const logins = Buffer.from('[{"id":"dev","role":"developer"}]').toString('base64url');
 	const values = new Map([
 		['PORTAL_ACCESS_TEAM', 'saha-textile'],
 		['PORTAL_ACCESS_AUD', 'a1'.repeat(32)],
-		['PORTAL_ANSWERS_PEOPLE', 'dev@example.test=developer'],
+		['PORTAL_LOGINS', logins],
+		['PORTAL_LINK_CHECK_CLIENT_ID', '0a1b.access'],
 	]);
 	fetchAnswersEnv('/x/answers.env', {
 		read: (folder) => (assert.equal(folder, 'tools'), values),
@@ -231,7 +245,7 @@ test('the answers settings come from /tools, checked, written 0400', () => {
 	assert.deepEqual(written, [
 		[
 			'/x/answers.env',
-			`PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${'a1'.repeat(32)}\nPORTAL_ANSWERS_PEOPLE=dev@example.test=developer\n`,
+			`PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${'a1'.repeat(32)}\nPORTAL_LOGINS=${logins}\nPORTAL_LINK_CHECK_CLIENT_ID=0a1b.access\n`,
 			0o400,
 		],
 	]);

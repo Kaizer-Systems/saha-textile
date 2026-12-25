@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.7
 # =============================================================================
-#  The live CA questionnaire's answers program (apps/portal-answers), beside the developer portal on the tools
-#  server: Nginx forwards the portal's /live/ to it. One SQLite file in /data holds every answer, its history and
-#  the comments; it runs as one copy on purpose (apps/portal-answers/src/store.ts).
+#  The developer portal's own program (apps/portal-answers), beside the portal on the tools server: its sign-in,
+#  which Nginx asks about every request, and the live CA questionnaire at /live/. Two SQLite files in /data hold the
+#  logins with their sessions, and every answer with its history and the comments; it runs as one copy on purpose
+#  (apps/portal-answers/src/store.ts).
 #
 #    docker build -f docker/developer-portal/answers.Dockerfile --target portal-answers \
 #      -t saha-textile-portal-answers .
@@ -10,7 +11,7 @@
 #  The questions file is written at build time from the round pages of this commit
 #  (scripts/ca-questionnaire/live-questions.mjs), so the image and the portal built from the same commit agree on
 #  every question. Nothing secret is baked in: Cloudflare Access (PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD) and the
-#  people (PORTAL_ANSWERS_PEOPLE) come from the environment at run time, and this-computer sign-in
+#  logins (PORTAL_LOGINS) come from the environment at run time, and this-computer sign-in
 #  (PORTAL_ANSWERS_ALLOW_LOCAL) is never set here. It runs as the node image's own user (uid 1000) with a read-only
 #  root file system: only /data is written, a bind mount the host creates owned by 1000:1000.
 #

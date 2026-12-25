@@ -79,7 +79,7 @@ test('it runs the server as the node user, on 0.0.0.0:8090 with its data in /dat
 
 test('it never turns on this-computer sign-in, and sends no secrets or the owner’s answers into the build', () => {
 	assert.ok(!INSTRUCTIONS.some((line) => line.includes('ALLOW_LOCAL')));
-	assert.ok(!/PORTAL_ACCESS_|PORTAL_ANSWERS_PEOPLE/.test(INSTRUCTIONS.join('\n')));
+	assert.ok(!/PORTAL_ACCESS_|PORTAL_LOGINS/.test(INSTRUCTIONS.join('\n')));
 	const rules = IGNORE.split('\n').filter((line) => line && !line.startsWith('#'));
 	assert.equal(rules[0], '*');
 	assert.ok(!rules.some((line) => line.startsWith('!.claude') || line === '!.' || line === '!*'));
@@ -124,8 +124,6 @@ test(
 			'PORTAL_ACCESS_TEAM=saha-textile',
 			'-e',
 			'PORTAL_ACCESS_AUD=image-check',
-			'-e',
-			'PORTAL_ANSWERS_PEOPLE=someone@example.test=developer',
 			tag,
 		]);
 		const id = started?.stdout.trim() ?? '';

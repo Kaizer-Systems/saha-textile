@@ -18,11 +18,12 @@ name: Deploy tools
 # environment"; publish-images.yml publishes its image on every merge to dev):
 #   start   this commit's portal image and the live CA questionnaire's answers program image (each built here when
 #           GHCR has none for its code), docker/developer-portal/compose.yaml, the portal tunnel's token and the
-#           answers program's settings (PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD, PORTAL_ANSWERS_PEOPLE) from /tools,
-#           shipped the same way (scripts/portal/
+#           program's settings (PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD, PORTAL_LOGINS and
+#           PORTAL_LINK_CHECK_CLIENT_ID) from /tools, shipped the same way (scripts/portal/
 #           portal-release.mjs, receive-console.sh `portal start`); then the release check, `pnpm portal:gate`
 #           (scripts/portal/access-gate.mjs) with its four /tools names: anonymous reads get Access's sign-in, a
-#           made-up token nothing, the link checker's token the portal and nothing else, and no port answers on the
+#           made-up token nothing, the link checker's token the portal's own sign-in and then the portal, but nothing
+#           else, and no port answers on the
 #           server's own address. A release counts only when every check passes; when one fails, the portal is
 #           stopped (it never stays up unchecked) and the job fails.
 #   stop    the portal and its connector stop; the guides stay on their volume. The portal moved to the Mac

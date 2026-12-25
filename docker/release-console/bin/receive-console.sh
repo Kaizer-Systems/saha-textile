@@ -14,8 +14,9 @@
 #                       start` there); the data stays on the volume for the next start.
 #   portal start        then <GHCR user>, <GHCR token> and the portal's folder as a gzip tar: compose.yaml
 #                       (docker/developer-portal/compose.yaml), compose.env (PORTAL_IMAGE and PORTAL_ANSWERS_IMAGE,
-#                       each pinned by digest), env/tunnel-token, env/answers.env (the live CA questionnaire's
-#                       answers program: its Access team, audience tag and people; scripts/portal/portal-release.mjs).
+#                       each pinned by digest), env/tunnel-token, env/answers.env (the portal's own program: its
+#                       Access team and audience tag, everyone who can sign in with their PINs as hashes, and the
+#                       release check's service token by its ID; scripts/portal/portal-release.mjs).
 #                       The portal, the answers program and the tunnel's connector start in
 #                       /opt/saha-textile-developer-portal; the guides stay on their own volume, and the answers on
 #                       the console's DigitalOcean volume (portal-answers/, owned by the program's user).
@@ -77,11 +78,11 @@ portal() {
 	grep -q '^PORTAL_IMAGE=' "$incoming/compose.env" || die 'compose.env names no portal image.'
 	grep -q '^PORTAL_ANSWERS_IMAGE=' "$incoming/compose.env" || die 'compose.env names no answers program image.'
 	[[ "$(wc -l <"$incoming/env/tunnel-token" | tr -d ' ')" == 1 ]] || die 'The tunnel token must be one line.'
-	# The answers program's three names only, each one plain word: no quotes, spaces or shell characters.
-	if grep -Eqv '^(PORTAL_ACCESS_TEAM=[a-z0-9-]+|PORTAL_ACCESS_AUD=[0-9a-f]{64}|PORTAL_ANSWERS_PEOPLE=[A-Za-z0-9._%+@=,-]+)$' "$incoming/env/answers.env"; then
+	# The answers program's four names only, each one plain word: no quotes, spaces or shell characters.
+	if grep -Eqv '^(PORTAL_ACCESS_TEAM=[a-z0-9-]+|PORTAL_ACCESS_AUD=[0-9a-f]{64}|PORTAL_LOGINS=[A-Za-z0-9_-]+|PORTAL_LINK_CHECK_CLIENT_ID=[a-z0-9]+\.access)$' "$incoming/env/answers.env"; then
 		die 'answers.env holds a line that is not the answers program’s.'
 	fi
-	for name in PORTAL_ACCESS_TEAM PORTAL_ACCESS_AUD PORTAL_ANSWERS_PEOPLE; do
+	for name in PORTAL_ACCESS_TEAM PORTAL_ACCESS_AUD PORTAL_LOGINS PORTAL_LINK_CHECK_CLIENT_ID; do
 		grep -q "^$name=" "$incoming/env/answers.env" || die "answers.env names no $name."
 	done
 	mountpoint -q "$DATA" || die 'The console’s data volume is not mounted, so the answers have nowhere safe to live.'

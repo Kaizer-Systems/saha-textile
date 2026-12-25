@@ -27,13 +27,16 @@ const TOKEN = 'eyJh'.padEnd(80, 'P');
 const WHERE = { folder: '/tools', name: 'PORTAL_TUNNEL_TOKEN' };
 const ANSWERS = `ghcr.io/kaizer-systems/saha-textile-portal-answers@sha256:${'d'.repeat(64)}`;
 const AUD = 'a1'.repeat(32);
-const PEOPLE = 'dev@example.test=developer, owner@example.test=owner,ca@example.test=ca';
-const ANSWERS_ENV = `PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${AUD}\nPORTAL_ANSWERS_PEOPLE=dev@example.test=developer,owner@example.test=owner,ca@example.test=ca\n`;
+const packed = (...roles) =>
+	Buffer.from(JSON.stringify(roles.map((role) => ({ id: role, role })))).toString('base64url');
+const LOGINS = packed('developer', 'owner', 'ca');
+const ANSWERS_ENV = `PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${AUD}\nPORTAL_LOGINS=${LOGINS}\nPORTAL_LINK_CHECK_CLIENT_ID=0a1b.access\n`;
 const TOOLS = [
 	['PORTAL_TUNNEL_TOKEN', TOKEN],
 	['PORTAL_ACCESS_TEAM', 'saha-textile'],
 	['PORTAL_ACCESS_AUD', AUD],
-	['PORTAL_ANSWERS_PEOPLE', PEOPLE],
+	['PORTAL_LOGINS', LOGINS],
+	['PORTAL_LINK_CHECK_CLIENT_ID', '0a1b.access'],
 ];
 
 test('the portal folder: both images pinned by digest, the tunnel token and the answers settings, each checked', () => {
@@ -64,8 +67,13 @@ test('the portal folder: both images pinned by digest, the tunnel token and the 
 	);
 });
 
-test('the answers settings: the three names only, checked, never quoted back', () => {
-	assert.deepEqual(ANSWERS_NAMES, ['PORTAL_ACCESS_TEAM', 'PORTAL_ACCESS_AUD', 'PORTAL_ANSWERS_PEOPLE']);
+test('the program’s settings: its four names only, checked, never quoted back', () => {
+	assert.deepEqual(ANSWERS_NAMES, [
+		'PORTAL_ACCESS_TEAM',
+		'PORTAL_ACCESS_AUD',
+		'PORTAL_LOGINS',
+		'PORTAL_LINK_CHECK_CLIENT_ID',
+	]);
 	assert.equal(answersSettings(new Map(TOOLS), '/tools'), ANSWERS_ENV);
 	const without = (name, value) => {
 		const values = new Map(TOOLS);
@@ -74,13 +82,14 @@ test('the answers settings: the three names only, checked, never quoted back', (
 		return () => answersSettings(values, '/tools');
 	};
 	assert.throws(without('PORTAL_ACCESS_AUD'), /Infisical \/tools is missing PORTAL_ACCESS_AUD\./);
-	assert.throws(without('PORTAL_ANSWERS_PEOPLE', '  '), /missing PORTAL_ANSWERS_PEOPLE/);
+	assert.throws(without('PORTAL_LOGINS', '  '), /missing PORTAL_LOGINS/);
+	assert.throws(without('PORTAL_LINK_CHECK_CLIENT_ID', 'a secret'), /CLIENT_ID is not an Access client ID/);
 	assert.throws(without('PORTAL_ACCESS_TEAM', 'Saha Textile'), /not an Access team name/);
 	assert.throws(without('PORTAL_ACCESS_AUD', 'short'), /not an Access application tag/);
-	for (const people of ['dev@example.test', 'dev@example.test=admin', 'a b@example.test=ca', 'x=ca'])
-		assert.throws(without('PORTAL_ANSWERS_PEOPLE', people), (error) => {
-			assert.match(error.message, /email=role pairs/);
-			assert.doesNotMatch(error.message, /example/);
+	const notLists = ['dev@example.test=developer', packed(), packed('owner', 'ca'), 'bm90LWpzb24tYXQtYWxs', '"e30"'];
+	for (const list of [...notLists, Buffer.from('{"role":"developer"}').toString('base64url'), `${LOGINS} x`])
+		assert.throws(without('PORTAL_LOGINS', list), (error) => {
+			assert.equal(error.message, 'PORTAL_LOGINS is not the list pnpm portal:logins saves.');
 			return true;
 		});
 });
@@ -379,15 +388,11 @@ test('the tools server refuses anything that is not the portal’s files, and sa
 		refused(start, { files: { 'compose.env': `PORTAL_IMAGE=${IMAGE}\n` } }, /names no answers program image/);
 		refused(start, { files: { 'env/answers.env': null } }, /have no env\/answers\.env/);
 		refused(start, { files: { 'env/answers.env': `${ANSWERS_ENV}DOCKER_HOST=x\n` } }, /not the answers program’s/);
-		refused(
-			start,
-			{ files: { 'env/answers.env': 'PORTAL_ANSWERS_PEOPLE=a@b.c=ca$(id)\n' } },
-			/not the answers program’s/,
-		);
+		refused(start, { files: { 'env/answers.env': 'PORTAL_LOGINS=abc$(id)\n' } }, /not the answers program’s/);
 		refused(
 			start,
 			{ files: { 'env/answers.env': `PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${AUD}\n` } },
-			/names no PORTAL_ANSWERS_PEOPLE/,
+			/names no PORTAL_LOGINS/,
 		);
 		refused(start, { mounted: false }, /data volume is not mounted/);
 		refused(start, { files: { 'env/tunnel-token': 'a\nb\n' } }, /one line/);

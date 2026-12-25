@@ -263,6 +263,8 @@ describe('what an owner or a CA may open', () => {
 			'/portal-build.json',
 		])
 			expect(await owner.check(uri)).toBe(403);
+		for (const uri of ['/assets/../storybook/index.html', '/img/%2e%2e%2ftypedoc/index.html'])
+			expect(await owner.check(uri)).toBe(403);
 	});
 });
 

@@ -350,7 +350,7 @@ if [[ -f "$RELEASE/.retired" ]]; then
 	exit 0
 fi
 DATA='mongo redis meilisearch redis-sentinel'
-OTHERS='console console-tunnel portal-tunnel scaler'
+OTHERS='console console-tunnel portal-answers portal-tunnel scaler'
 failed=''
 
 # The edge first, so visitors see the back-in-a-moment page while the rest comes back; then the link, which members and

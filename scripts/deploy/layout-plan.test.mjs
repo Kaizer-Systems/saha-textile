@@ -340,9 +340,15 @@ test(
 			...process.env,
 			SAHA_TEXTILE_ROOT: '/opt/saha-textile',
 			...Object.fromEntries(
-				['API_IMAGE', 'STOREFRONT_IMAGE', 'ADMIN_IMAGE', 'OPS_IMAGE', 'PORTAL_IMAGE', 'CONSOLE_IMAGE'].map(
-					(name) => [name, 'registry.test/x@sha256:0'],
-				),
+				[
+					'API_IMAGE',
+					'STOREFRONT_IMAGE',
+					'ADMIN_IMAGE',
+					'OPS_IMAGE',
+					'PORTAL_IMAGE',
+					'PORTAL_ANSWERS_IMAGE',
+					'CONSOLE_IMAGE',
+				].map((name) => [name, 'registry.test/x@sha256:0']),
 			),
 			DEPLOY_ENV: 'production',
 			STOREFRONT_HOST: 'shop.test',
@@ -363,7 +369,7 @@ test(
 				const folder = join(dir, name, server.name);
 				mkdirSync(join(folder, 'secrets'), { recursive: true });
 				mkdirSync(join(folder, 'public'));
-				for (const secret of ['api.env', 'backup.env', 'console.env'])
+				for (const secret of ['api.env', 'backup.env', 'console.env', 'portal-answers.env'])
 					writeFileSync(join(folder, 'secrets', secret), '');
 				writeFileSync(join(folder, 'public', 'storefront.env'), '');
 				writeFileSync(

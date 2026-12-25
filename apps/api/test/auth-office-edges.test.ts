@@ -44,6 +44,7 @@ const harness = (refreshSecret = 'refresh-pepper', messages = pendingMessagesInM
 	const rateLimits = {
 		take: vi.fn(async (_key: string) => ({ allowed: true, count: 1 })),
 		giveBack: vi.fn(async (_key: string) => undefined),
+		reset: vi.fn(async (_key: string) => undefined),
 	};
 	const notifications = { send: vi.fn(async (_message: Record<string, unknown>) => ({ status: 'sent' }) as unknown) };
 	const service = new AuthService(
@@ -241,5 +242,20 @@ describe('a PIN that cannot be checked', () => {
 		h.authPort.verifyPassword.mockRejectedValueOnce(new Error('out of memory'));
 		expect(await h.service.verifyAdminPin(null, '123456')).toBe('invalid');
 		expect(h.authPort.verifyPassword).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('proving it is still you', () => {
+	it('takes one of the account’s tries, and gives them all back once the password is right', async () => {
+		h.customerAuth.findAuthStateById.mockResolvedValue({ ...active, passwordHash: 'stored' });
+		h.authPort.verifyPassword.mockResolvedValueOnce(false);
+		await expect(h.service.assertStepUp('cus_1', { password: 'wrong' })).rejects.toMatchObject({
+			response: { issues: [{ code: 'step_up_required' }] },
+		});
+		expect(h.rateLimits.reset).not.toHaveBeenCalled();
+		await expect(h.service.assertStepUp('cus_1', { password: 'right' })).resolves.toBeUndefined();
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(2);
+		// The very count the tries were taken from.
+		expect(h.rateLimits.reset.mock.calls).toEqual([[h.rateLimits.take.mock.calls[0]?.[0]]]);
 	});
 });

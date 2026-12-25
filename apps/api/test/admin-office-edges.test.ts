@@ -4,6 +4,7 @@ import { GIB, planPeriodAfter } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminNotificationsService } from '../src/admin/admin-notifications.service';
+import { NotificationPlanRound } from '../src/admin/notification-plan-round';
 import { LanguageStore } from '../src/languages/language-store';
 import { missingFilter } from '../src/languages/missing-filter';
 import { photoTypeNames } from '../src/media/media-refusal';
@@ -92,6 +93,38 @@ describe('a message channel changed by an admin', () => {
 		h.settings.saveChoices.mockResolvedValueOnce(null);
 		await expect(h.toggle({ planLimit: 10 })).rejects.toThrow('Channel settings missing');
 		expect(h.audit.append).not.toHaveBeenCalled();
+	});
+});
+
+describe('the round that starts message plans’ counts again', () => {
+	it('runs every minute, leaving a run row only when it did something, and not at all without timed jobs', async () => {
+		const settings = {
+			listSettings: vi.fn(async () => [
+				{
+					channel: 'sms',
+					category: 'marketing',
+					planPeriod: 'month',
+					usedThisPeriod: 40,
+					periodResetAt: '2026-11-30T18:30:00.000Z',
+				},
+			]),
+			startPeriod: vi.fn(async () => true),
+		};
+		const register = vi.fn();
+		new NotificationPlanRound(settings as never, {} as never, {} as never, { register } as never).onModuleInit();
+		const job = register.mock.calls[0]?.[0] as {
+			name: string;
+			every: number;
+			record: string;
+			run: () => Promise<string | undefined>;
+		};
+		expect(job).toMatchObject({ name: 'notification-plan-round', every: 60_000, record: 'work-only' });
+		expect(await job.run()).toMatch(/count started again after 40$/);
+		settings.listSettings.mockResolvedValueOnce([]);
+		expect(await job.run()).toBeUndefined();
+		expect(() =>
+			new NotificationPlanRound(settings as never, {} as never, {} as never).onModuleInit(),
+		).not.toThrow();
 	});
 });
 

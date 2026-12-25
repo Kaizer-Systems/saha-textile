@@ -630,4 +630,65 @@ describe('SettlePopup', () => {
 			receivedInLedgerId: 'sbi',
 		});
 	});
+
+	describe('a credit note that settles several returns', () => {
+		const used = (over: object = {}) => ({ number: 'CN/9', totalINR: 1_500, usedINR: 900, leftINR: 600, ...over });
+		const share = { number: 'PR/26-27/000003', amountINR: 900 };
+		const opened = (returnCreditNote: ReturnType<typeof vi.fn>) => {
+			const { page } = render(SettlePopup, { returnCreditNote });
+			page.start(draft({ totalINR: 1_000 }));
+			page.reference.set(' CN/9 ');
+			page.noteDate.set('2026-11-20');
+			return page;
+		};
+
+		it('shows the returns it already settles, and starts this one at no more than is left of it', async () => {
+			const read = vi.fn(() => of(used({ returns: [share] })));
+			const page = opened(read);
+			await page.readNote();
+			expect(read).toHaveBeenCalledWith('pr_1', { number: 'CN/9', date: '2026-11-20' });
+			expect([page.noteTotal(), page.amount(), page.noteLeftText()]).toEqual(['1500', '600', '₹600']);
+			expect(page.noteReturns()).toBe('PR/26-27/000003 ₹900');
+			page.amount.set('700');
+			expect([page.problem(), page.canSave()]).toEqual(['settle_more_than_note', false]);
+			// Until the total printed on it is typed, what is left of it isn't known.
+			page.noteTotal.set('');
+			expect([page.noteLeftText(), page.problem(), page.canSave()]).toEqual(['—', null, false]);
+		});
+
+		it('covers the shares it already has and this one when it was used before its total was kept', async () => {
+			const page = opened(vi.fn(() => of(used({ totalINR: null, leftINR: null, returns: [share] }))));
+			await page.readNote();
+			expect([page.noteTotal(), page.amount()]).toEqual(['1900', '1000']);
+		});
+
+		it('leaves what is typed for a note not used before, or one that can’t be read', async () => {
+			const unused = used({ totalINR: null, usedINR: 0, leftINR: null, returns: [] });
+			for (const answered of [of(unused), throwError(() => new Error('down'))]) {
+				const page = opened(vi.fn(() => answered));
+				page.amount.set('250');
+				page.noteTotal.set('800');
+				await page.readNote();
+				expect([page.amount(), page.noteTotal(), page.noteReturns()]).toEqual(['250', '800', '']);
+			}
+		});
+
+		it('is read only once its number and date are given, and an answer for a note typed over is dropped', async () => {
+			const read = vi.fn(() => of(used({ returns: [share] })));
+			const page = opened(read);
+			page.reference.set(' ');
+			await page.readNote();
+			page.reference.set('CN/9');
+			page.noteDate.set('');
+			await page.readNote();
+			expect(read).not.toHaveBeenCalled();
+			page.noteDate.set('2026-11-20');
+			for (const typeOn of [() => page.reference.set('CN/90'), () => page.noteDate.set('2026-11-21')]) {
+				const reading = page.readNote();
+				typeOn();
+				await reading;
+				expect([page.noteUse(), page.amount()]).toEqual([null, '1000']);
+			}
+		});
+	});
 });

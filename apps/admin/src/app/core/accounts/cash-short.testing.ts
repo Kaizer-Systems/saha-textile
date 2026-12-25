@@ -15,7 +15,11 @@ export const refused = (code: string, params?: Record<string, string | number>) 
 });
 
 /** Cash that is not there: the box, the first day it falls short, and by how much (`cash_box_below_zero`). */
-export const CASH_SHORT = refused('cash_box_below_zero', { box: 'Gariahat till', day: '2026-12-26', shortINR: 1_500 });
+export const CASH_SHORT = refused('cash_box_below_zero', {
+	box: 'Gariahat till',
+	day: '2026-12-26', // law-values:allow an example day for specs
+	shortINR: 1_500,
+});
 
 /** What staff read for it: all three, in each language. */
 export const CASH_SHORT_SAID = [

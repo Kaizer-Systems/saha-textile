@@ -312,6 +312,37 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(await repo.listByUser(`${P}buyer`, {} as never)).toMatchObject({ page: 1, pageSize: 20 });
 		});
 
+		it('searches and dates a buyer’s orders in the database, counting every one found', async () => {
+			const buyer = `${P}reader`;
+			const row = (name: string, day: string | null, status: string, orderNumber = `${P}no-${name}`) =>
+				insertRaw(OrderModel, {
+					...(order(name, { userId: buyer, orderNumber, status }) as Record<string, unknown>),
+					_id: `${P}${name}`,
+					...(day ? { createdAt: new Date(day) } : {}),
+				});
+			await row('r1', '2026-11-01T00:00:00.000Z', 'shipped', `${P}no-(1)`);
+			await row('r2', '2026-11-02T00:00:00.000Z', 'awaiting_payment');
+			await row('r3', '2026-11-03T00:00:00.000Z', 'pending');
+			await row('r4', '2026-11-03T00:00:00.000Z', 'delivered');
+			await row('r5', null, 'delivered');
+			const found = async (query: Record<string, unknown>) => {
+				const page = await repo.listByUser(buyer, query);
+				return [page.items.map((one) => one.id.slice(P.length)), page.total];
+			};
+			// The newest first; two of one moment keep their order from page to page.
+			expect(await found({})).toEqual([['r4', 'r3', 'r2', 'r1', 'r5'], 5]);
+			expect(await found({ page: 2, pageSize: 2 })).toEqual([['r2', 'r1'], 5]);
+			// By a part of the number (its signs are signs), of the id, and by the status in today's words.
+			expect(await found({ search: ' NO-(1) ' })).toEqual([['r1'], 1]);
+			expect(await found({ search: 'R4' })).toEqual([['r4'], 1]);
+			expect(await found({ search: 'Awaiting pay', pageSize: 1 })).toEqual([['r3'], 2]);
+			expect(await found({ search: 'nothing' })).toEqual([[], 0]);
+			// The days include both ends, and an order without a day is in none.
+			expect(await found({ from: '2026-11-02T00:00:00.000Z' })).toEqual([['r4', 'r3', 'r2'], 3]);
+			expect(await found({ to: '2026-11-02T00:00:00.000Z', search: 'no-' })).toEqual([['r2', 'r1'], 2]);
+			await OrderModel.deleteMany({ userId: buyer });
+		});
+
 		it('lists purchased orders with their lines', async () => {
 			const rows = await repo.listPurchased();
 			expect(rows.find((row) => row.lines[0]?.productId === `${P}prod`)).toMatchObject({

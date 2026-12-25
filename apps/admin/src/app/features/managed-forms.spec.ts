@@ -997,8 +997,22 @@ describe('CustomerLedger', () => {
 		const { page } = setup();
 		page.onTableChange();
 		page.onTableChange({});
-		page.onTableChange({ page: 2, paginate: 5, search: 'x', start_date: '2026-01-01', end_date: '2026-01-02' });
-		page.onTableChange({ pageSize: 7, startDate: '2026-01-01', endDate: '2026-01-02' });
+		// The table writes a day as 2026-1-1; both days count whole on India's clock.
+		page.onTableChange({ page: 2, paginate: 5, search: 'x', start_date: '2026-1-1', end_date: '2026-1-2' });
+		expect((page as unknown as { orderParams: () => unknown }).orderParams()).toEqual({
+			page: 2,
+			pageSize: 5,
+			q: 'x',
+			startDate: new Date('2025-12-31T18:30:00.000Z'),
+			endDate: new Date('2026-01-02T18:29:59.999Z'),
+		});
+		page.onTableChange({ pageSize: 7 });
+		expect((page as unknown as { orderParams: () => unknown }).orderParams()).toMatchObject({
+			page: 1,
+			pageSize: 7,
+			startDate: undefined,
+			endDate: undefined,
+		});
 		expect(page.tableConfig.data).toEqual([]);
 	});
 

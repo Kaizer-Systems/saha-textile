@@ -7,6 +7,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { Select2Data, Select2 } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
+import { isoDay } from '@core/orders/orders.gateway';
 import { SettingStore } from '@core/state/setting.store';
 import { Params } from '@data-access/interfaces/core.interface';
 import { IValues } from '@data-access/interfaces/setting.interface';
@@ -137,10 +138,11 @@ export class CustomerLedger {
 		const page = data['page'] ? Number(data['page']) : 1;
 		const pageSize = data['paginate'] ? Number(data['paginate']) : data['pageSize'] ? Number(data['pageSize']) : 24;
 		const q = data['search'] ? String(data['search']) : undefined;
-		const startRaw = data['start_date'] ?? data['startDate'];
-		const endRaw = data['end_date'] ?? data['endDate'];
-		const startDate = startRaw ? new Date(String(startRaw)) : undefined;
-		const endDate = endRaw ? new Date(String(endRaw)) : undefined;
+		// Both days picked count whole, on India's clock.
+		const from = isoDay(data['start_date']);
+		const to = isoDay(data['end_date']);
+		const startDate = from ? new Date(`${from}T00:00:00.000+05:30`) : undefined;
+		const endDate = to ? new Date(`${to}T23:59:59.999+05:30`) : undefined;
 
 		this.orderParams.set({ page, pageSize, q, startDate, endDate });
 	}

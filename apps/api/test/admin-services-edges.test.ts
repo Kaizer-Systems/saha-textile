@@ -70,31 +70,37 @@ describe('AdminCustomersService', () => {
 	describe('orders', () => {
 		const query = (overrides: Record<string, unknown> = {}) => ({ page: 1, pageSize: 10, ...overrides }) as never;
 
-		it('searches by number, status and id', async () => {
-			h.orders.listByUser.mockResolvedValue({
-				items: [
-					order(),
-					order({ id: 'x2', orderNumber: 'B', status: 'shipped' }),
-					order({ id: 'FIND', orderNumber: 'C', status: 'new' }),
-				],
-				total: 3,
+		it('asks the database for the search and the days, and nothing more when none is given', async () => {
+			await h.service.listOrders('cus_1', query());
+			expect(h.orders.listByUser).toHaveBeenLastCalledWith('cus_1', { page: 1, pageSize: 10 });
+			const startDate = new Date('2026-10-31T18:30:00.000Z');
+			const endDate = new Date('2026-11-30T18:29:59.999Z');
+			await h.service.listOrders('cus_1', query({ page: 2, q: 'ord-', startDate, endDate }));
+			expect(h.orders.listByUser).toHaveBeenLastCalledWith('cus_1', {
+				page: 2,
+				pageSize: 10,
+				search: 'ord-',
+				from: '2026-10-31T18:30:00.000Z',
+				to: '2026-11-30T18:29:59.999Z',
 			});
-			expect((await h.service.listOrders('cus_1', query({ q: 'ord-' }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ q: 'SHIPPED' }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ q: 'find' }))).items).toHaveLength(1);
 		});
 
-		it('filters by dates, dropping an undated order', async () => {
+		it('counts every order found, not the ones on the page', async () => {
+			// 41 orders, ten a page: the page says 41 and there is a next one, where it used to say 10 and stop.
 			h.orders.listByUser.mockResolvedValue({
-				items: [order(), order({ id: 'o2', createdAt: undefined })],
-				total: 2,
+				items: Array.from({ length: 10 }, (_, n) => order({ id: `o${n}` })),
+				total: 41,
 			});
-			const inside = new Date('2026-10-01T00:00:00.000Z');
-			const after = new Date('2026-12-01T00:00:00.000Z');
-			expect((await h.service.listOrders('cus_1', query({ startDate: inside }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ endDate: after }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ startDate: after }))).items).toHaveLength(0);
-			expect((await h.service.listOrders('cus_1', query({ endDate: inside }))).items).toHaveLength(0);
+			const page = await h.service.listOrders('cus_1', query());
+			expect(page.items).toHaveLength(10);
+			expect(page.meta).toEqual({
+				page: 1,
+				pageSize: 10,
+				total: 41,
+				totalPages: 5,
+				hasNext: true,
+				hasPrev: false,
+			});
 		});
 
 		it('pages, and dates an undated order when no filter applies', async () => {

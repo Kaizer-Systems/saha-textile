@@ -69,7 +69,7 @@ The email and the phone are the customer's sign-in names, so changing either on 
 
 **Addresses** lists each saved address as a card with its name, one-line address, postal code, phone and a **Default** badge. **Add address** and each card's pencil open the address popup: a name for the address, the shop's address form (the country sets the state list, the phone code and what the postal code is called) and **Use as the default delivery address**. Saves go to `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data. An address in a [country we don't offer](./countries-not-offered.md) opens with its country, and is saved, or made the default, only once an offered one is picked. **Default** on a card calls `PATCH /admin/customers/:customerId/addresses/:addressId` with `isDefault`; the API lays that over the saved address and checks the whole address again, so an address saved without a country code or a mobile is refused until it is corrected in the popup. Deleting an address calls `DELETE /admin/customers/:customerId/addresses/:addressId`. On an unsaved customer, addresses wait on the page and are saved once the customer exists.
 
-**Orders** lists the customer's orders (**Order**, **Date**, **Status**, **Total**), newest first, with search and paging.
+**Orders** lists the customer's orders (**Order**, **Date**, **Status**, **Total**), newest first, with search and paging. The search finds part of the order number, of the id or of the status's name, and runs in the database (`OrderRepository.listByUser`), so the total and the pages cover every order the customer has.
 
 Orders keep the customer's name as it was when they were placed. Renaming the customer, here or in the shop account, adds the new name and each of its words to their orders' search words right after the save, so the admin orders list finds them by the old name or the new one; adding is idempotent, so saving the same name again repairs a step that failed.
 
@@ -83,7 +83,7 @@ Under the customer's page, two cards show the wallet and what the customer still
 
 ## Customer Ledger
 
-**Customer Ledger** has a **Select Consumer** picker (the first 100 customers) and, once one is chosen, an **Orders** table for that customer: **Order Number**, **Amount**, **Status** and **Created At**, with a date range and search. It reads `GET /admin/customers/:customerId/orders`.
+**Customer Ledger** has a **Select Consumer** picker (the first 100 customers) and, once one is chosen, an **Orders** table for that customer: **Order Number**, **Amount**, **Status** and **Created At**, with a date range (both days whole, in India's time) and search. It reads `GET /admin/customers/:customerId/orders`.
 
 ## Gift cards
 

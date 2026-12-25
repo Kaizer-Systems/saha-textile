@@ -1,18 +1,45 @@
-import { type Order, type OrderStatus, PURCHASED_STORED_ORDER_STATUSES } from '@saha-textile/contracts';
+import { LEGACY_ORDER_STATUS, type Order, OrderStatus, PURCHASED_STORED_ORDER_STATUSES } from '@saha-textile/contracts';
 import {
 	leftOutOf,
 	type OrderRepository,
-	type PageQuery,
 	type PaidOrderLine,
 	type Paginated,
 	type PurchasedOrder,
 	type PurchasedProduct,
 	type TransactionContext,
+	type UserOrdersQuery,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
 import { type OrderDoc, OrderModel, ProductModel } from '../models/index';
 import { withOrderListed } from './insight-order-changes';
+
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The stored statuses whose name of today holds the words ("awaiting pay" finds an old row's `pending` too). */
+const statusesNamed = (words: string): string[] => {
+	const wanted = words.toLowerCase().replace(/\s+/g, '_');
+	const today: Array<[string, string]> = OrderStatus.options.map((status) => [status, status]);
+	return [...today, ...Object.entries(LEGACY_ORDER_STATUS)]
+		.filter(([, name]) => name.includes(wanted))
+		.map(([stored]) => stored);
+};
+
+const userOrdersFilter = (userId: string, query: UserOrdersQuery): Record<string, unknown> => {
+	const search = query.search?.trim();
+	const words = search ? new RegExp(escapeRegex(search), 'i') : null;
+	const placed = {
+		...(query.from ? { $gte: new Date(query.from) } : {}),
+		...(query.to ? { $lte: new Date(query.to) } : {}),
+	};
+	return {
+		userId,
+		...(query.from || query.to ? { createdAt: placed } : {}),
+		...(search && words
+			? { $or: [{ orderNumber: words }, { _id: words }, { status: { $in: statusesNamed(search) } }] }
+			: {}),
+	};
+};
 
 export class MongoOrderRepository implements OrderRepository {
 	async findById(id: string): Promise<Order | null> {
@@ -25,17 +52,18 @@ export class MongoOrderRepository implements OrderRepository {
 		return doc ? toOrder(doc) : null;
 	}
 
-	async listByUser(userId: string, query: PageQuery): Promise<Paginated<Order>> {
+	async listByUser(userId: string, query: UserOrdersQuery): Promise<Paginated<Order>> {
 		const page = query.page && query.page > 0 ? query.page : 1;
 		const pageSize = query.pageSize && query.pageSize > 0 ? query.pageSize : 20;
+		const filter = userOrdersFilter(userId, query);
 		const [docs, total] = await Promise.all([
-			OrderModel.find({ userId })
-				.sort({ createdAt: -1 })
+			OrderModel.find(filter)
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<OrderDoc[]>()
 				.exec(),
-			OrderModel.countDocuments({ userId }).exec(),
+			OrderModel.countDocuments(filter).exec(),
 		]);
 		return { items: docs.map(toOrder), total, page, pageSize };
 	}

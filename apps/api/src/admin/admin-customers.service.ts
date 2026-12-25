@@ -83,37 +83,16 @@ export class AdminCustomersService {
 	async listOrders(customerId: string, query: CustomerOrdersQuery): Promise<CustomerOrdersResponse> {
 		await this.get(customerId);
 
-		const orderList = await this.orders.listByUser(customerId, {
+		const found = await this.orders.listByUser(customerId, {
 			page: query.page,
 			pageSize: query.pageSize,
+			...(query.q ? { search: query.q } : {}),
+			...(query.startDate ? { from: query.startDate.toISOString() } : {}),
+			...(query.endDate ? { to: query.endDate.toISOString() } : {}),
 		});
 
-		let items = orderList.items;
-
-		// Apply search filter if provided
-		if (query.q) {
-			const search = query.q.toLowerCase();
-			items = items.filter(
-				(order) =>
-					order.orderNumber.toLowerCase().includes(search) ||
-					order.status.toLowerCase().includes(search) ||
-					String(order.id).toLowerCase().includes(search),
-			);
-		}
-
-		// Apply date range filter if provided
-		if (query.startDate || query.endDate) {
-			items = items.filter((order) => {
-				if (!order.createdAt) return false;
-				const orderDate = new Date(order.createdAt);
-				if (query.startDate && orderDate < query.startDate) return false;
-				if (query.endDate && orderDate > query.endDate) return false;
-				return true;
-			});
-		}
-
 		// Map to the response shape
-		const mappedItems = items.map((order) => ({
+		const items = found.items.map((order) => ({
 			id: order.id,
 			orderNumber: order.orderNumber,
 			status: order.status,
@@ -122,13 +101,13 @@ export class AdminCustomersService {
 		}));
 
 		return {
-			items: mappedItems,
+			items,
 			meta: {
 				page: query.page,
 				pageSize: query.pageSize,
-				total: mappedItems.length,
-				totalPages: Math.ceil(mappedItems.length / query.pageSize),
-				hasNext: query.page * query.pageSize < mappedItems.length,
+				total: found.total,
+				totalPages: Math.ceil(found.total / query.pageSize),
+				hasNext: query.page * query.pageSize < found.total,
 				hasPrev: query.page > 1,
 			},
 		};

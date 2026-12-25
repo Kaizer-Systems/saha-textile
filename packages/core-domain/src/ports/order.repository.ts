@@ -25,10 +25,19 @@ export interface PaidOrderLine {
 	unitPriceINR: number;
 }
 
+/** Which of a person's orders to list: a part of the number, the id or the status, and when they were placed. */
+export interface UserOrdersQuery extends PageQuery {
+	search?: string;
+	/** Placed from this moment, and up to that one, both included (ISO). */
+	from?: string;
+	to?: string;
+}
+
 export interface OrderRepository {
 	findById(id: string): Promise<Order | null>;
 	findByOrderNumber(orderNumber: string): Promise<Order | null>;
-	listByUser(userId: string, query: PageQuery): Promise<Paginated<Order>>;
+	/** Newest first; `total` counts every order the query finds, not the page. */
+	listByUser(userId: string, query: UserOrdersQuery): Promise<Paginated<Order>>;
 	/** Newest first, each product once, from at most `limit` paid orders placed since `since`. */
 	listRecentlyPurchased(since: string, limit: number): Promise<PurchasedProduct[]>;
 	/** Every paid order. Cancelled, refunded and unpaid orders are not sales. */

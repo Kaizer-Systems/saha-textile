@@ -24,8 +24,6 @@ import {
 } from '@saha-textile/contracts';
 import {
 	GstinTakenError,
-	billLeft,
-	entryOutstanding,
 	istDay,
 	partyGst,
 	payableSetOffRows,
@@ -34,13 +32,10 @@ import {
 	type AuditLogRepository,
 	type BusinessRepository,
 	type CompanyRepository,
-	type ExpenseBillRepository,
 	type InventorySettingsRepository,
 	type LedgerRepository,
 	type PriceZoneRepository,
-	type PurchaseEntryRepository,
 	roundMoney,
-	type SelfInvoiceRepository,
 	type ShopDetailsRepository,
 	type SupplierRepository,
 	type TransactionContext,
@@ -54,12 +49,9 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	COMPANY_REPOSITORY,
-	EXPENSE_BILL_REPOSITORY,
 	INVENTORY_SETTINGS_REPOSITORY,
 	LEDGER_REPOSITORY,
 	PRICE_ZONE_REPOSITORY,
-	PURCHASE_ENTRY_REPOSITORY,
-	SELF_INVOICE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
@@ -72,6 +64,7 @@ import {
 	requireHomeStateOf,
 	shopDetailsFrom,
 } from '../purchasing/purchasing-support';
+import { SupplierDues } from '../purchasing/supplier-dues';
 import { placeName } from '../purchasing/suppliers.service';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -125,9 +118,8 @@ export class BusinessesService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly numbers: DocumentNumbersService,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
-		@Optional()
-		@Inject(PURCHASE_ENTRY_REPOSITORY)
-		private readonly purchases: PurchaseEntryRepository | null = null,
+		/** What we owe a business that sells to us: the one sum every screen reads. */
+		@Optional() @Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'of'> | null = null,
 		/** Copy check 9: a renamed business's orders are found by the new name too. */
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
@@ -150,13 +142,6 @@ export class BusinessesService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
-		/** What we owe a business besides purchase entries: its expense bills and the self-invoices made for it. */
-		@Optional()
-		@Inject(EXPENSE_BILL_REPOSITORY)
-		private readonly expenseBills: Pick<ExpenseBillRepository, 'list'> | null = null,
-		@Optional()
-		@Inject(SELF_INVOICE_REPOSITORY)
-		private readonly selfInvoices: Pick<SelfInvoiceRepository, 'forSupplier'> | null = null,
 		/** Settings › Countries we don't offer: a business in one listed later keeps it. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
@@ -208,23 +193,11 @@ export class BusinessesService {
 	}
 
 	/**
-	 * What we owe a business that sells to us, one figure for the list, the business page and its account (so02): its
-	 * posted purchase entries, expense bills and self-invoices, each less what was paid or set off on it (one overpaid
-	 * counts as a minus), plus the set-offs recorded before they settled bills, which only the account holds. A
-	 * self-invoice made for a bill is that bill's tax document: the bill is what is owed.
+	 * What we owe a business that sells to us, one figure for the list, the business page and its account (so02): the
+	 * supplier's own (`SupplierDues`). Without the purchases side (a unit test built by hand), only what the account holds.
 	 */
 	async payableINR(id: string): Promise<number> {
-		const entries = (await this.purchases?.forSupplier(id)) ?? [];
-		const bills = (await this.expenseBills?.list({ supplierId: id, status: 'posted' })) ?? [];
-		const invoices = (await this.selfInvoices?.forSupplier(id)) ?? [];
-		const owed = [
-			...entries.filter((entry) => entry.status === 'posted').map(entryOutstanding),
-			...bills.map(billLeft),
-			...invoices
-				.filter((invoice) => invoice.status === 'issued' && !invoice.expenseBillId)
-				.map((invoice) => invoice.taxableINR - invoice.paidINR),
-		];
-		return round2(owed.reduce((sum, left) => sum + left, 0) + (await this.ledger.balance(id, 'payable')));
+		return this.dues ? (await this.dues.of(id)).owedINR : round2(await this.ledger.balance(id, 'payable'));
 	}
 
 	async list(query: BusinessListQuery): Promise<BusinessListResponse> {

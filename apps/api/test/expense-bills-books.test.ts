@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { StockReportsService } from '../src/purchasing/stock-reports.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { inputTaxDocuments } from './input-tax-documents';
 
@@ -77,6 +78,12 @@ const store = (bills: ExpenseBill[]) => ({
 	),
 });
 
+const noAccount = {
+	balance: async () => 0,
+	balances: async () => new Map(),
+	list: async () => ({ rows: [], total: 0, openingINR: 0 }),
+} as never;
+
 describe('what a supplier is owed, with expense bills (EB2)', () => {
 	function suppliers(bills: ExpenseBill[], vouchers: PaymentVoucher[] = []) {
 		const repo = {
@@ -98,6 +105,13 @@ describe('what a supplier is owed, with expense bills (EB2)', () => {
 			none as never,
 			{ forSupplier: async () => vouchers } as never,
 			store(bills) as never,
+			new SupplierDues(
+				{ openPayables: async () => [], forSupplier: async () => [] } as never,
+				store(bills) as never,
+				{ openPayables: async () => [], forSupplier: async () => [] } as never,
+				noAccount,
+			),
+			noAccount,
 		);
 		return { service, repo };
 	}
@@ -112,8 +126,8 @@ describe('what a supplier is owed, with expense bills (EB2)', () => {
 		]);
 		const page = await service.list({ filter: 'all', page: 1, pageSize: 25 } as never);
 		expect([...(repo.list.mock.calls[0]?.[1] ?? new Map()).entries()]).toEqual([
+			// 999.996 paid of 1,000 is paid to the paisa, so nothing is open for the other supplier.
 			['sup_wb', 18_600],
-			['sup_mh', 0],
 		]);
 		expect(page.items.map((s) => [s.id, s.owedINR])).toEqual([
 			['sup_wb', 18_600],
@@ -158,21 +172,27 @@ describe('the unpaid bills report, with expense bills (EB2)', () => {
 			billNumber: 'PS/77',
 			billDate: '2026-08-01',
 			dueOn: '2026-08-31',
+			status: 'posted',
 			totals: { totalINR: 4_000 },
 			paidINR: 1_000,
 			creditedINR: 0,
 		};
 		const service = new StockReportsService(
 			{} as never,
-			{ openPayables: async () => [entry, { ...entry, id: 'pe_paid', paidINR: 4_000 }] } as never,
+			{} as never,
 			{} as never,
 			{ settings: async () => ({ unpaidAlertDays: 150 }), today: () => '2026-11-25' } as never,
-			store([
-				bill('eb_old', { billDate: '2026-05-10', paidINR: 3_600.004 }),
-				bill('eb_new', { billDate: '2026-11-20', dueOn: '2026-12-20', totalINR: 1_180 }),
-				bill('eb_paid', { paidINR: 23_600 }),
-				bill('eb_draft', { status: 'draft', number: null }),
-			]) as never,
+			new SupplierDues(
+				{ openPayables: async () => [entry, { ...entry, id: 'pe_paid', paidINR: 4_000 }] } as never,
+				store([
+					bill('eb_old', { billDate: '2026-05-10', paidINR: 3_600.004 }),
+					bill('eb_new', { billDate: '2026-11-20', dueOn: '2026-12-20', totalINR: 1_180 }),
+					bill('eb_paid', { paidINR: 23_600 }),
+					bill('eb_draft', { status: 'draft', number: null }),
+				]) as never,
+				{ openPayables: async () => [] } as never,
+				noAccount,
+			),
 		);
 		const report = await service.unpaidBills();
 		expect(report.alertDays).toBe(150);

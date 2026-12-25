@@ -162,6 +162,16 @@ the real tax.
 
 Release step `0111-last-prices-paid` gives the lines saved before the price was kept theirs.
 
+## What a supplier is owed
+
+One sum, the balance of the supplier's ledger, is behind every screen that says it (`SupplierDues` in `apps/api/src/purchasing/supplier-dues.ts`, over core `payablePapers` and `supplierOwedINR`):
+
+- **What counts.** Posted purchase entries at their total with GST, posted expense bills at theirs, and issued self-invoices at their value before GST (the tax on a reverse-charge supply is the company's own to pay). Each counts less its payments, the TDS kept back, the supplier's credit notes, advances set against it and set-offs. A self-invoice made for a bill from abroad is that bill's tax document, so only the bill counts.
+- **Paid beyond what is owed.** A bill lowered by a debit note after it was paid counts as a minus: the supplier owes that much back.
+- **Set-offs recorded only on the business's account**, before set-offs settled bills, are taken off too, and are rows of the statement.
+- **Where it is read.** The suppliers list (**We owe**, and the **Owed money** filter), the supplier's page and its statement's last balance, the business list and page, a set-off, and the tiles of Purchase entries. **We owe suppliers** there adds what each supplier is owed; one who owes the company back is not netted against the others. For a person who works at some locations it counts the bills of those locations.
+- **Unpaid bills** (Stock › Reports) lists every bill with something left on it, self-invoices included, each opening its own page.
+
 ## Stock value on a past day
 
 The stock valuation report (`GET /admin/stock-reports/valuation?asOn=`) and the year close read

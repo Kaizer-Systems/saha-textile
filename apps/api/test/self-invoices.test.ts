@@ -165,6 +165,7 @@ function setup(
 					return next;
 				},
 				removeDraft: async (id: string) => id !== 'si_gone' && invoices.delete(id),
+				openPayables: async () => [],
 				forSupplier: async () => [],
 				issuedForGstin: async () => [],
 				list: vi.fn(

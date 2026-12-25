@@ -315,6 +315,8 @@ describe('customers and businesses', () => {
 				none,
 				none,
 				none,
+				none,
+				none,
 				null,
 				offer,
 			);
@@ -343,8 +345,6 @@ describe('customers and businesses', () => {
 				{ findById: reached('past the check') } as never,
 				none,
 				none,
-				null,
-				null,
 				null,
 				null,
 				null,

@@ -113,6 +113,14 @@ describe.skipIf(!hasMongoEnv())('self-invoices and payment vouchers persistence 
 		expect(await invoices.get('si_1')).toMatchObject({ status: 'issued', version: 1 });
 		expect(await invoices.get('si_x')).toBeNull();
 		expect((await invoices.forSupplier('sup_bose')).map((i) => i.id)).toEqual(['si_1', 'si_2']);
+		// Owed: issued, not paid in full, and not the tax document of an expense bill.
+		const owed = { ...draft, status: 'issued' as const, date: '2026-11-21', supplierId: 'sup_owed' };
+		const forBill = { ...owed, expenseBillId: 'eb_1' };
+		await invoices.insert({ ...owed, id: 'si_owed', number: 'SI/90', paidINR: 10_000 });
+		await invoices.insert({ ...owed, id: 'si_settled', number: 'SI/91', paidINR: 60_000 });
+		await invoices.insert({ ...forBill, id: 'si_bill', number: 'SI/92' });
+		expect((await invoices.openPayables()).map((i) => i.id).sort()).toEqual(['si_1', 'si_owed']);
+		await SelfInvoiceModel.deleteMany({ supplierId: 'sup_owed' });
 		expect(await invoices.removeDraft('si_1')).toBe(false);
 		expect(await invoices.removeDraft('si_2')).toBe(true);
 	});

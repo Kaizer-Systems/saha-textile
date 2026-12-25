@@ -704,7 +704,21 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 	}
 
 	async openPayables(supplierId?: string): Promise<PurchaseEntry[]> {
-		const query: FilterQuery<AggregateDoc> = { status: 'posted', paymentStatus: { $ne: 'paid' } };
+		const query: FilterQuery<AggregateDoc> = {
+			status: 'posted',
+			// An entry paid beyond what is owed on it is "paid", and what the supplier owes back still counts.
+			$or: [
+				{ paymentStatus: { $ne: 'paid' } },
+				{
+					$expr: {
+						$gt: [
+							{ $add: ['$paidINR', { $ifNull: ['$creditedINR', 0] }] },
+							{ $add: ['$totals.totalINR', 0.005] },
+						],
+					},
+				},
+			],
+		};
 		if (supplierId) query.supplierId = supplierId;
 		const docs = await PurchaseInvoiceModel.find(query).sort({ dueOn: 1 }).lean<AggregateDoc[]>().exec();
 		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);

@@ -2,6 +2,7 @@ import { gstinCheckCharacter } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { refuse } from '../src/purchasing/purchasing-support';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 
 /** Suppliers (s01–s03), with self-invoices on the statement (accounts brief D). Fakes for every store. */
@@ -152,53 +153,62 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		record: vi.fn(async (r: { action: string; text: string }) => void records.push(r)),
 		activity: vi.fn(async () => ['rows']),
 	};
+	const issued = [
+		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only, never owed again.
+		{
+			status: 'issued',
+			taxableINR: 4_041.6,
+			paidINR: 0,
+			number: 'SI/2',
+			date: '2026-11-01',
+			id: 'si_do',
+			rule: { name: 'Import of services' },
+			cancelledAt: null,
+			expenseBillId: 'eb_do',
+		},
+		{
+			status: 'issued',
+			taxableINR: 60_000,
+			paidINR: 10_000,
+			number: 'SI/1',
+			date: '2026-11-21',
+			id: 'si_1',
+			rule: { name: 'Rent' },
+			cancelledAt: null,
+		},
+		{
+			status: 'draft',
+			taxableINR: 5,
+			paidINR: 0,
+			number: null,
+			date: null,
+			id: 'si_2',
+			rule: { name: 'Rent' },
+			cancelledAt: null,
+		},
+		{
+			status: 'issued',
+			taxableINR: 100,
+			paidINR: 200,
+			number: 'SI/2',
+			date: '2026-11-22',
+			id: 'si_3',
+			rule: { name: 'Rent' },
+			cancelledAt: null,
+		},
+	];
 	const selfInvoices = {
-		forSupplier: async () => [
-			// Revision 10, H2: a bill from abroad's self-invoice is a tax document only, never owed again.
-			{
-				status: 'issued',
-				taxableINR: 4_041.6,
-				paidINR: 0,
-				number: 'SI/2',
-				date: '2026-11-01',
-				id: 'si_do',
-				rule: { name: 'Import of services' },
-				cancelledAt: null,
-				expenseBillId: 'eb_do',
-			},
-			{
-				status: 'issued',
-				taxableINR: 60_000,
-				paidINR: 10_000,
-				number: 'SI/1',
-				date: '2026-11-21',
-				id: 'si_1',
-				rule: { name: 'Rent' },
-				cancelledAt: null,
-			},
-			{
-				status: 'draft',
-				taxableINR: 5,
-				paidINR: 0,
-				number: null,
-				date: null,
-				id: 'si_2',
-				rule: { name: 'Rent' },
-				cancelledAt: null,
-			},
-			{
-				status: 'issued',
-				taxableINR: 100,
-				paidINR: 200,
-				number: 'SI/2',
-				date: '2026-11-22',
-				id: 'si_3',
-				rule: { name: 'Rent' },
-				cancelledAt: null,
-			},
-		],
+		openPayables: async () => issued.map((row) => ({ ...row, supplierId: 'sup_a' })),
+		forSupplier: async (id = 'sup_a') => (id === 'sup_b' ? [] : issued),
 	};
 	const vouchers = { forSupplier: async () => [] };
+	// A set-off recorded before set-offs settled bills is only on the business's account.
+	const setOff = { at: '2026-11-22T06:00:00.000Z', documentId: 'jv_1', documentNumber: 'JV/1', note: 'Agreed' };
+	const accounts = {
+		balance: async (id: string) => (id === 'sup_c' ? -20 : 0),
+		balances: async () => new Map([['sup_c', -20]]),
+		list: async (id: string) => ({ rows: id === 'sup_c' ? [{ ...setOff, amountINR: -20 }] : [] }),
+	};
 	const itemCodes = { remember: vi.fn(async () => undefined) };
 	const service = new SuppliersService(
 		repo as never,
@@ -210,6 +220,8 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		selfInvoices as never,
 		vouchers as never,
 		{ list: async () => [] } as never,
+		new SupplierDues(entries as never, { list: async () => [] }, selfInvoices as never, accounts as never),
+		accounts as never,
 	);
 	return { service, repo, saved, records, support, itemCodes };
 }
@@ -219,8 +231,10 @@ describe('suppliers', () => {
 		const { service } = setup();
 		const page = await service.list({ filter: 'all', page: 1, pageSize: 25 } as never);
 		expect(page.items.map((s) => [s.id, s.owedINR, s.purchaseCount, s.lastPurchaseOn])).toEqual([
-			['sup_a', 1_600, 4, '2026-11-10'],
+			// 1,000 + 600 on two purchase entries, 50,000 on one self-invoice and 100 paid over on another.
+			['sup_a', 51_500, 4, '2026-11-10'],
 			['sup_b', 0, 0, null],
+			// They owe us 20 (the set-off kept on their account): nothing is owed to them.
 			['sup_c', 0, 0, null],
 		]);
 		expect(page.counts).toEqual({ all: 2, owed: 1, inactive: 0 });
@@ -232,7 +246,7 @@ describe('suppliers', () => {
 		expect(summary).toMatchObject({
 			// A self-invoice paid 100 over is netted, as the statement nets it.
 			owedINR: 2_600 + 50_000 - 100,
-			owedBills: 3,
+			owedBills: 4,
 			nextDueOn: '2026-10-31',
 			boughtThisYearINR: 3_000,
 			entriesThisYear: 3,
@@ -243,6 +257,14 @@ describe('suppliers', () => {
 		expect(summary.statement.filter((r) => r.kind === 'self_invoice').map((r) => r.documentNumber)).toEqual([
 			'SI/1',
 			'SI/2',
+		]);
+		const theirs = await setup().service.summary('sup_c');
+		const row = theirs.statement.find((r) => r.kind === 'business_set_off');
+		expect([row?.documentNumber, row?.paidOrCreditedINR, theirs.statement.at(-1)?.balanceINR]).toEqual([
+			'JV/1',
+			20,
+			// The self-invoices of this test are every supplier's (60,000 + 100), less its debit notes (125) and the 20.
+			60_100 - 125 - 20,
 		]);
 		const none = await setup().service.summary('sup_b');
 		expect([none.oldestUnpaidDays, none.nextDueOn]).toEqual([null, null]);

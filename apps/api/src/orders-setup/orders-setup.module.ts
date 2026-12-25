@@ -5,6 +5,7 @@ import { AuthModule } from '../auth/auth.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { GstModule } from '../gst/gst.module';
 import { BusinessDocuments } from './business-documents';
+import { SupplierDues } from '../purchasing/supplier-dues';
 import { BusinessesService } from './businesses.service';
 import { CouponsService } from './coupons.service';
 import { DocumentNumbersService } from './document-numbers.service';
@@ -37,6 +38,7 @@ import { ZonesService } from './zones.service';
 		DocumentNumbersService,
 		BusinessesService,
 		BusinessDocuments,
+		SupplierDues,
 	],
 	exports: [
 		CouponsService,
@@ -45,6 +47,7 @@ import { ZonesService } from './zones.service';
 		OrderSettingsService,
 		DocumentNumbersService,
 		BusinessesService,
+		SupplierDues,
 	],
 })
 export class OrdersSetupModule {}

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PurchaseEntriesService, entryView } from '../src/purchasing/purchase-entries.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { OPEN_REGISTER } from './bill-register-memory';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { payingCash } from './cash-memory';
 
 /** The GST financial year, April to March. */
@@ -140,6 +141,8 @@ interface Options {
 	emptyBefore?: boolean;
 	moveFails?: unknown;
 	payables?: Row[];
+	expenseBills?: Row[];
+	selfInvoices?: Row[];
 	monthly?: Row[];
 	counts?: Record<string, number>;
 	outbox?: 'none' | 'fails';
@@ -305,8 +308,15 @@ function setupEntries(o: Options = {}) {
 					} as never),
 		),
 	);
+	const supplierDues = new SupplierDues(
+		entryRepo as never,
+		{ list: async () => (o.expenseBills ?? []) as never },
+		{ openPayables: async () => (o.selfInvoices ?? []) as never } as never,
+		{ balances: async () => new Map([['sup_back', -500]]) } as never,
+	);
 	Object.assign(service, {
 		paymentVouchers: vouchers,
+		supplierDues,
 		billRegister: OPEN_REGISTER,
 		// The supplier as posting reads it, to keep on the goods receipt.
 		supplierStore: { findById: async () => SUPPLIER },
@@ -1238,6 +1248,30 @@ describe('the list and the story', () => {
 				due({ id: 'pe_5', dueOn: '2026-12-25' }),
 				due({ id: 'pe_6', paidINR: 1_050 }),
 			],
+			// The supplier's other papers: work billed at ₹590, due tomorrow, and rent of ₹2,000 under reverse charge.
+			expenseBills: [
+				{
+					id: 'eb_1',
+					status: 'posted',
+					supplierId: 'sup_x',
+					supplierName: 'Work',
+					billDate: '2026-11-20',
+					dueOn: '2026-11-26',
+					totalINR: 590,
+					paidINR: 0,
+				},
+			],
+			selfInvoices: [
+				{
+					id: 'si_1',
+					status: 'issued',
+					supplierId: 'sup_x',
+					supplierName: 'Rent',
+					date: '2026-11-21',
+					taxableINR: 2_000,
+					paidINR: 0,
+				},
+			],
 			monthly: [due({ totals: { ...(entryOf()['totals'] as Row), totalINR: 1_050.5, pieces: 4 } })],
 		});
 		const listed = (await service.list({ filter: 'open', page: 1, pageSize: 25 } as never)) as unknown as {
@@ -1255,10 +1289,11 @@ describe('the list and the story', () => {
 			boughtThisMonthINR: 1_050.5,
 			postedThisMonth: 1,
 			piecesThisMonth: 4,
-			owedINR: 3_150,
-			owedBills: 3,
-			dueIn7DaysINR: 2_100,
-			dueIn7DaysNext: { supplierName: 'Soon', dueOn: '2026-11-25' },
+			// 3 × 1,050 + 590 + 2,000. The 500 another supplier owes us is not taken off it.
+			owedINR: 5_740,
+			owedBills: 5,
+			dueIn7DaysINR: 4_690,
+			dueIn7DaysNext: { supplierName: 'Rent', dueOn: '2026-11-21' },
 			drafts: 3,
 		});
 		const empty = setupEntries({ counts: {} });
@@ -1276,6 +1311,9 @@ describe('the list and the story', () => {
 		});
 		const listed = (await service.list({ filter: 'all' } as never, ['loc_mad'])) as unknown as { tiles: Row };
 		expect(listed.tiles).toMatchObject({ owedBills: 2, postedThisMonth: 1 });
+		const bare = setupEntries();
+		Object.assign(bare.service, { supplierDues: null });
+		expect(await refusal(bare.service.list({ filter: 'all' } as never))).toEqual(['supplier_dues_unavailable']);
 	});
 
 	it('reads an entry’s story', async () => {

@@ -138,8 +138,8 @@ export interface ValuationResponse {
 export interface UnpaidBillsResponse {
 	alertDays: number;
 	rows: Array<{
-		/** A purchase entry, or an expense bill (brief 25 EB2). */
-		kind?: 'purchaseEntry' | 'expenseBill';
+		/** A purchase entry, an expense bill or a self-invoice: each has its own page. */
+		kind?: 'purchaseEntry' | 'expenseBill' | 'selfInvoice';
 		id: string;
 		number: string | null;
 		supplierId: string;

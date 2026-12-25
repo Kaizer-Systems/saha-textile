@@ -98,6 +98,18 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		return docs.map(selfInvoiceOf);
 	}
 
+	async openPayables(): Promise<SelfInvoice[]> {
+		const docs = await SelfInvoiceModel.find({
+			status: 'issued',
+			expenseBillId: null,
+			$expr: { $ne: ['$paidINR', '$taxableINR'] },
+		})
+			.sort({ date: 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(selfInvoiceOf);
+	}
+
 	async issuedForGstin(gstRegistrationId: string, from: string, to: string): Promise<SelfInvoice[]> {
 		const docs = await SelfInvoiceModel.find({
 			gstRegistrationId,

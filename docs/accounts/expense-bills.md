@@ -236,7 +236,7 @@ company and need every location.
 - **Supplier page.** What the supplier is owed and the suppliers list include posted bills less what was paid; the
   statement shows the bill (`expense_bill`), a cancelled bill (`expense_bill_cancelled`), and its payment vouchers
   (`expense_bill_payment`, `expense_bill_payment_cancelled`).
-- **Unpaid bills** (Stock › Reports) lists them beside purchase entries, each row saying which (`kind`).
+- **Unpaid bills** (Stock › Reports) lists them beside purchase entries and self-invoices, each row saying which (`kind`).
 - **Rule 37.** GSTR-3B takes back the claimable credit on the part unpaid on day 180, in the month after, and returns
   it when paid, as for a purchase bill. Bills count at the GSTIN they are billed to. A bill is paid by what reached
   the supplier and the TDS deducted from it (the TDS is paid to the Government on the supplier's behalf), by an

@@ -388,6 +388,9 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		await ledger.append(entry('l3', 'payable', 700));
 		expect(await ledger.balance(`${P}sup`, 'receivable')).toBe(3000);
 		expect(await ledger.balance(`${P}sup`, 'payable')).toBe(700);
+		const balances = await ledger.balances('payable');
+		expect(balances.get(`${P}sup`)).toBe(700);
+		expect([...balances.values()]).not.toContain(0);
 	});
 
 	it('saves zones with a revision and never deletes a system zone', async () => {

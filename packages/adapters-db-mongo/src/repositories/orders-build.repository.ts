@@ -1374,6 +1374,18 @@ export class MongoLedgerRepository implements LedgerRepository {
 		return Math.round((row?.total ?? 0) * 100) / 100;
 	}
 
+	async balances(side: LedgerSide): Promise<Map<string, number>> {
+		const rows = await LedgerEntryModel.aggregate<{ _id: string; total: number }>([
+			{ $match: { side } },
+			{ $group: { _id: '$businessId', total: { $sum: '$amountINR' } } },
+		]).exec();
+		return new Map(
+			rows
+				.map(({ _id, total }) => [_id, Math.round(total * 100) / 100] as const)
+				.filter(([, total]) => total !== 0),
+		);
+	}
+
 	async list(
 		businessId: string,
 		side: LedgerSide,

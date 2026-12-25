@@ -116,7 +116,8 @@ export class BusinessSetOffService {
 			accountINR: await this.accounts.balance(businessId, 'receivable'),
 			notInvoicedINR: customer.notInvoicedINR,
 			bills: supplier.bills,
-			billsNetINR: supplier.netINR,
+			// With the set-offs recorded before set-offs settled bills, as every screen that says what we owe counts them.
+			billsNetINR: roundMoney(supplier.netINR + (await this.accounts.balance(businessId, 'payable'))),
 			advanceINR: supplier.advanceINR,
 		});
 		return { supplier, customer, ...sides };

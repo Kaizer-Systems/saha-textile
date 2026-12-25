@@ -13,6 +13,7 @@ import { CouponsService } from '../src/orders-setup/coupons.service';
 import { OrderSettingsService } from '../src/orders-setup/order-settings.service';
 import { ZonePricingService } from '../src/orders-setup/zone-pricing.service';
 import { ZonesService } from '../src/orders-setup/zones.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 
 const coupon = (id: string, enabled = true): Coupon =>
 	({
@@ -466,13 +467,23 @@ describe('what we owe a business (bz01, so02)', () => {
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		{ issue: async () => 'JV/26-27/000002' } as never,
 		null,
-		{
-			forSupplier: async () => [
-				{ status: 'posted', totals: { totalINR: 84_500 }, paidINR: 0, creditedINR: 0 },
-				{ status: 'posted', totals: { totalINR: 40_000 }, paidINR: 0, creditedINR: 0 },
-				{ status: 'draft', totals: { totalINR: 9_999 }, paidINR: 0, creditedINR: 0 },
-			],
-		} as never,
+		new SupplierDues(
+			{
+				forSupplier: async () => [
+					{ status: 'posted', totals: { totalINR: 84_500 }, paidINR: 0, creditedINR: 0 },
+					{ status: 'posted', totals: { totalINR: 40_000 }, paidINR: 0, creditedINR: 0 },
+					{ status: 'draft', totals: { totalINR: 9_999 }, paidINR: 0, creditedINR: 0 },
+				],
+			} as never,
+			{ list: async () => [] },
+			{ forSupplier: async () => [] } as never,
+			{
+				balance: async () =>
+					ledgerRows
+						.filter((row) => row.side === 'payable')
+						.reduce((sum, row) => sum + (row.amountINR as number), 0),
+			} as never,
+		),
 	);
 
 	it('counts the unpaid posted purchase bills and our set-off entries', async () => {

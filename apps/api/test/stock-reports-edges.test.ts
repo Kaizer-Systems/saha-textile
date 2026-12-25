@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockReportsService } from '../src/purchasing/stock-reports.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 
 const withCost = { userId: 'adm_1', permissions: ['stock.cost'] } as never;
 const noCost = { userId: 'adm_2', permissions: [] } as never;
@@ -24,7 +25,9 @@ const fact = (over: Record<string, unknown>) => ({
 	...over,
 });
 
-function build(over: { stock?: object; entries?: object; orders?: object; support?: object } = {}) {
+function build(
+	over: { stock?: object; entries?: object; orders?: object; support?: object; selfInvoices?: object[] } = {},
+) {
 	const stock = {
 		list: vi.fn(async () => ({ items: [] })),
 		soldSince: vi.fn(async () => new Map()),
@@ -57,7 +60,12 @@ function build(over: { stock?: object; entries?: object; orders?: object; suppor
 			entries as never,
 			orders as never,
 			support as never,
-			{ list: async () => [] } as never,
+			new SupplierDues(
+				entries as never,
+				{ list: async () => [] },
+				{ openPayables: async () => over.selfInvoices ?? [] } as never,
+				{ balances: async () => new Map() } as never,
+			),
 		),
 		stock,
 		entries,
@@ -442,6 +450,7 @@ describe('stock reports: unpaid bills', () => {
 			billNumber: 'BW/1',
 			billDate: '2026-11-01',
 			dueOn: null,
+			status: 'posted',
 			totals: { totalINR: 100 },
 			paidINR: 0,
 			creditedINR: 0,
@@ -455,10 +464,15 @@ describe('stock reports: unpaid bills', () => {
 					bill({ id: 'pe_3', paidINR: 100 }),
 				],
 			},
+			selfInvoices: [
+				// Rent under reverse charge, older than the 150 days: unpaid, but no credit of ours hangs on paying it.
+				{ id: 'si_1', status: 'issued', date: '2026-04-01', taxableINR: 60_000, paidINR: 10_000 },
+			],
 		});
 		const report = await service.unpaidBills();
 		expect(report.alertDays).toBe(150);
 		expect(report.rows.map((row) => [row.id, row.days, row.nearLimit, row.leftINR])).toEqual([
+			['si_1', 237, false, 50_000],
 			['pe_2', 207, true, 100],
 			['pe_1', 23, false, 100],
 		]);

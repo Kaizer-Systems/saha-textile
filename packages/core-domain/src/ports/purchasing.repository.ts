@@ -218,7 +218,10 @@ export interface PurchaseEntryRepository {
 	): Promise<PurchaseEntry | null>;
 	/** The latest posted price per variant (before GST, per piece or metre). */
 	lastPurchases(variantIds: readonly string[], excludeEntryId: string | null): Promise<Map<string, LastPurchaseFact>>;
-	/** Posted, unpaid or part-paid entries (owed money, due dates, statements). */
+	/**
+	 * Posted entries with anything left on them, either way (owed money, due dates): still to pay, or paid beyond what
+	 * is owed because a debit note came after the payment.
+	 */
 	openPayables(supplierId?: string): Promise<PurchaseEntry[]>;
 	postedBetween(from: string, to: string): Promise<PurchaseEntry[]>;
 	forSupplier(supplierId: string): Promise<PurchaseEntry[]>;

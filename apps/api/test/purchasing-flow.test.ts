@@ -21,6 +21,7 @@ import {
 	MongoInventoryCostLayerRepository,
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
+	MongoLedgerRepository,
 	MongoMediaAssetRepository,
 	MongoNumberAllocator,
 	MongoOpeningStockRepository,
@@ -68,6 +69,7 @@ import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
 import { StockWriter } from '../src/purchasing/stock-writer';
 import { StockService } from '../src/purchasing/stock.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { MAIN, purchasePlaces } from './purchase-places-memory';
@@ -179,6 +181,12 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				: null;
 		},
 	} as never;
+	const dues = new SupplierDues(
+		repos.entries,
+		{ list: async () => [] },
+		{ openPayables: async () => [], forSupplier: async () => [] },
+		new MongoLedgerRepository(),
+	);
 	const suppliers = new SuppliersService(
 		repos.suppliers,
 		repos.itemCodes,
@@ -189,6 +197,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		{ forSupplier: async () => [] },
 		{ forSupplier: async () => [] },
 		{ list: async () => [] },
+		dues,
+		new MongoLedgerRepository(),
 	);
 	const items = new PurchaseItemsService(
 		repos.read,
@@ -253,7 +263,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		outbox,
 	);
 	// The papers of its payments, from the same store the payment vouchers' own page reads.
-	Object.assign(entries, { paymentVouchers: new MongoPaymentVoucherRepository() });
+	Object.assign(entries, { paymentVouchers: new MongoPaymentVoucherRepository(), supplierDues: dues });
 	const orders = new PurchaseOrdersService(
 		repos.orders,
 		repos.entries,

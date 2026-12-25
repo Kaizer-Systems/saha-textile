@@ -26,6 +26,8 @@ export interface SelfInvoiceRepository {
 	/** Drafts only. */
 	removeDraft(id: string): Promise<boolean>;
 	forSupplier(supplierId: string): Promise<SelfInvoice[]>;
+	/** Issued self-invoices with anything left on them; those made for an expense bill are left out (the bill is owed). */
+	openPayables(): Promise<SelfInvoice[]>;
 	/**
 	 * Issued (not cancelled) self-invoices of a GST registration whose tax counts within the days given (GSTR-3B 3.1(d)):
 	 * by `taxOn`, or by its own day on one issued before that was kept.

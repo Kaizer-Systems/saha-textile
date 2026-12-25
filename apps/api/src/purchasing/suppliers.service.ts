@@ -15,9 +15,9 @@ import {
 	panFromGstin,
 } from '@saha-textile/contracts';
 import {
-	billLeft,
 	type ExpenseBillRepository,
 	type CompanyRepository,
+	type LedgerRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
@@ -28,8 +28,8 @@ import {
 	type SupplierRepository,
 	GstinTakenError,
 	daysBetween,
-	entryOutstanding,
 	financialYearOfDay,
+	istDay,
 	purchaseTaxType,
 	supplierSide,
 	supplierStatement,
@@ -40,6 +40,7 @@ import { CountryOffer } from '../countries/country-offer';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	LEDGER_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -49,6 +50,7 @@ import {
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { PurchasingSupport, gstinTakenRefusal, missing, refuse } from './purchasing-support';
+import { SupplierDues } from './supplier-dues';
 
 /**
  * Suppliers (s01–s03). A supplier's GSTIN sets the tax on every bill from them: the shop's own State (its GSTIN's)
@@ -77,6 +79,8 @@ export class SuppliersService {
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'forSupplier'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
+		@Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'of' | 'open'>,
+		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'list'>,
 		/** The month the company's books year starts in (Settings › Company); without it, that setting's default. */
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
@@ -85,21 +89,8 @@ export class SuppliersService {
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
-	/**
-	 * What each supplier is owed across their posted bills: purchase entries and expense bills (brief 25 EB). One paid
-	 * and then lowered by their credit note counts as a minus: they owe us that much back.
-	 */
-	private async owedBySupplier(): Promise<Map<string, number>> {
-		const owed = new Map<string, number>();
-		const add = (supplierId: string, left: number) =>
-			owed.set(supplierId, roundMoney((owed.get(supplierId) ?? 0) + left));
-		for (const entry of await this.entries.openPayables()) add(entry.supplierId, entryOutstanding(entry));
-		for (const bill of await this.expenseBills.list({ status: 'posted' })) add(bill.supplierId, billLeft(bill));
-		return owed;
-	}
-
 	async list(query: SupplierListQuery): Promise<SupplierListResponse> {
-		const owed = await this.owedBySupplier();
+		const { bySupplier: owed } = await this.dues.open();
 		const [page, counts] = await Promise.all([this.suppliers.list(query, owed), this.suppliers.countActive()]);
 		const items = await Promise.all(
 			page.items.map(async (supplier) => {
@@ -138,59 +129,35 @@ export class SuppliersService {
 	/** The supplier page (s03): tiles and the statement, with self-invoices for their reverse-charge supplies. */
 	async summary(id: string): Promise<SupplierSummary> {
 		const supplier = await this.get(id);
-		const [entries, payments, returns, allSelfInvoices, vouchers, expenseBills] = await Promise.all([
+		const [entries, payments, returns, allSelfInvoices, vouchers, expenseBills, owed, account] = await Promise.all([
 			this.entries.forSupplier(id),
 			this.payments.forSupplier(id),
 			this.returns.forSupplier(id),
 			this.selfInvoices.forSupplier(id),
 			this.vouchers.forSupplier(id),
 			this.expenseBills.list({ supplierId: id }),
+			this.dues.of(id),
+			this.accounts.list(id, 'payable', { page: 1, pageSize: Number.MAX_SAFE_INTEGER }),
 		]);
-		// A posted expense bill is owed until its payment vouchers settle it (brief 25 EB), and counts in the tiles as a
-		// bill: its due day is the one saved with it (the bill date for bills saved before due days).
-		const postedExpense = expenseBills.filter((bill) => bill.status === 'posted');
-		const openExpense = postedExpense
-			.filter((bill) => billLeft(bill) > 0.005)
-			.map((bill) => ({
-				billDate: bill.billDate,
-				dueOn: bill.dueOn ?? bill.billDate,
-			}));
-		// Every bill netted, as the statement below nets them: one paid and then lowered counts as a minus.
-		const expenseBillsOwed = postedExpense.reduce((sum, bill) => sum + billLeft(bill), 0);
 		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only; the bill is what the supplier is owed.
 		const selfInvoices = allSelfInvoices.filter((invoice) => !invoice.expenseBillId);
-		// An issued self-invoice is owed to the supplier until its payment vouchers settle it.
-		const selfInvoicesOwed = selfInvoices
-			.filter((invoice) => invoice.status === 'issued')
-			.reduce((sum, invoice) => sum + invoice.taxableINR - invoice.paidINR, 0);
 		const today = this.support.today();
 		// "This year" is the company's books year, by its own setting (Settings › Company); no month is written here.
 		const yearStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
 		const posted = entries.filter((entry) => entry.status === 'posted');
-		const open = [
-			...posted
-				.filter((entry) => entryOutstanding(entry) > 0.005)
-				.map((entry) => ({ billDate: entry.billDate, dueOn: entry.dueOn })),
-			...openExpense,
-		];
+		const open = owed.papers.filter((paper) => paper.leftINR > 0);
 		const oldest = open.reduce<string | null>(
 			(first, bill) => (!first || bill.billDate < first ? bill.billDate : first),
 			null,
 		);
 		// B7-ED5: a cancelled return is no return.
 		const sentThisYear = returns.filter(
-			(doc) => doc.status !== 'cancelled' && doc.sentAt && doc.sentAt.slice(0, 10) >= yearStart,
+			(doc) => doc.status !== 'cancelled' && doc.sentAt && istDay(doc.sentAt) >= yearStart,
 		);
 		const thisYear = posted.filter((entry) => entry.billDate >= yearStart);
 		return {
 			supplier,
-			owedINR:
-				Math.round(
-					(posted.reduce((sum, entry) => sum + entryOutstanding(entry), 0) +
-						selfInvoicesOwed +
-						expenseBillsOwed) *
-						100,
-				) / 100,
+			owedINR: owed.owedINR,
 			owedBills: open.length,
 			nextDueOn: open.reduce<string | null>(
 				(next, bill) => (!next || bill.dueOn < next ? bill.dueOn : next),
@@ -208,6 +175,7 @@ export class SuppliersService {
 				selfInvoices,
 				selfInvoicePayments: vouchers,
 				expenseBills,
+				accountRows: account.rows,
 			}),
 		};
 	}

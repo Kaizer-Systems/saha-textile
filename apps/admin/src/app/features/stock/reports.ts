@@ -174,6 +174,12 @@ export class Reports {
 	}));
 
 	/* unpaid bills */
+	/** The page of each kind of paper a supplier is owed on. */
+	readonly paperPages = {
+		purchaseEntry: '/purchase-entries',
+		expenseBill: '/expense-bills',
+		selfInvoice: '/self-invoices',
+	};
 	readonly unpaid = injectQuery(() => ({
 		queryKey: [...STOCK_KEYS.reports, 'unpaid'],
 		queryFn: () => firstValueFrom(this.gateway.unpaidBills()),

@@ -253,6 +253,14 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 		expect((await entries.list(listFilter({ to: '2026-11-30' }))).total).toBe(2);
 		expect((await entries.openPayables(id('sup'))).map((row) => row.id)).toEqual([id('pe_posted')]);
 		expect((await entries.openPayables()).length).toBeGreaterThanOrEqual(1);
+		// Paid in full, it is settled; with goods sent back after that, the supplier owes us and it counts again.
+		const settled = { paymentStatus: 'paid', paidINR: 1_180, billNumber: 'B-paid' };
+		await entries.save(entry('pe_paid', 'posted', { ...settled, supplierId: id('sup_paid') }), null);
+		await entries.save(
+			entry('pe_over', 'posted', { ...settled, billNumber: 'B-o', creditedINR: 80, supplierId: id('sup_paid') }),
+			null,
+		);
+		expect((await entries.openPayables(id('sup_paid'))).map((row) => row.id)).toEqual([id('pe_over')]);
 		expect((await entries.postedBetween('2026-11-10', '2026-11-10')).map((row) => row.id)).toContain(
 			id('pe_posted'),
 		);

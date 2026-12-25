@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
 import { BusinessesService } from '../src/orders-setup/businesses.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 
 const write = {
 	legalName: 'Boutique Ltd',
@@ -25,6 +26,8 @@ interface Options {
 	balances?: { receivable: number; payable: number };
 	payableRows?: unknown[];
 	setOffs?: unknown[];
+	expenseBills?: unknown[];
+	selfInvoices?: unknown[];
 }
 
 async function setup(options: Options = {}) {
@@ -93,12 +96,17 @@ async function setup(options: Options = {}) {
 		{ issue: async () => 'RC/26-27/000001' } as never,
 		null,
 		options.purchases
-			? ({
-					forSupplier: async () => [
-						{ status: 'posted', totals: { totalINR: 1000 }, paidINR: 400, credits: [] },
-						{ status: 'draft', totals: { totalINR: 9999 }, paidINR: 0 },
-					],
-				} as never)
+			? new SupplierDues(
+					{
+						forSupplier: async () => [
+							{ status: 'posted', totals: { totalINR: 1000 }, paidINR: 400, credits: [] },
+							{ status: 'draft', totals: { totalINR: 9999 }, paidINR: 0 },
+						],
+					} as never,
+					{ list: async () => options.expenseBills ?? [] } as never,
+					{ forSupplier: async () => options.selfInvoices ?? [] } as never,
+					{ balance: async () => balances.payable } as never,
+				)
 			: null,
 	);
 	const created = await service.create(write as never, 'adm', true, true);
@@ -290,18 +298,20 @@ describe('businesses: changes', () => {
 	});
 
 	it('owes a business its bills of every kind, less what is overpaid', async () => {
-		const { service } = await setup({ purchases: true, balances: { receivable: 0, payable: 0 } });
-		Object.assign(service, {
-			expenseBills: { list: async () => [{ totalINR: 500, paidINR: 520, creditedINR: 30 }] },
-			selfInvoices: {
-				forSupplier: async () => [
-					{ status: 'issued', taxableINR: 300, paidINR: 100 },
-					{ status: 'issued', taxableINR: 900, paidINR: 0, expenseBillId: 'eb_1' },
-					{ status: 'draft', taxableINR: 700, paidINR: 0 },
-				],
-			},
+		const { service } = await setup({
+			purchases: true,
+			balances: { receivable: 0, payable: 0 },
+			expenseBills: [{ status: 'posted', totalINR: 500, paidINR: 520, creditedINR: 30 }],
+			selfInvoices: [
+				{ status: 'issued', taxableINR: 300, paidINR: 100 },
+				{ status: 'issued', taxableINR: 900, paidINR: 0, expenseBillId: 'eb_1' },
+				{ status: 'draft', taxableINR: 700, paidINR: 0 },
+			],
 		});
 		expect(await service.payableINR('biz_1')).toBe(600 - 50 + 200);
+		// Built by hand without the purchases side: only what the account holds.
+		const bare = await setup({ balances: { receivable: 0, payable: -40 } });
+		expect(await bare.service.payableINR('biz_1')).toBe(-40);
 	});
 
 	it('saves the set-off setting', async () => {

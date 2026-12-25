@@ -14,7 +14,9 @@ import {
 	entryOutstanding,
 	entryPaymentStatus,
 	roundMoney,
+	selfInvoiceLeft,
 	standingSetOffs,
+	supplierOwedINR,
 	type ExpenseBillRepository,
 	type GstReturnRepository,
 	type PaymentVoucherRepository,
@@ -124,7 +126,7 @@ export class SetOffBills {
 						]
 					: [],
 			),
-			netINR: roundMoney(papers.reduce((sum, { paper }) => sum + paper.leftINR, 0)),
+			netINR: supplierOwedINR(papers.map(({ paper }) => paper)),
 			advanceINR: advanceHeld(
 				advances,
 				expenses.flatMap((bill) => bill.setOffs ?? []),
@@ -168,7 +170,7 @@ export class SetOffBills {
 
 	/** Owed at its taxable value: the tax on it is ours to pay to the Government. */
 	private ofSelfInvoice(invoice: SelfInvoice): OpenBill {
-		const leftINR = roundMoney(invoice.taxableINR - invoice.paidINR);
+		const leftINR = selfInvoiceLeft(invoice);
 		const date = String(invoice.date);
 		return {
 			kind: 'selfInvoice',

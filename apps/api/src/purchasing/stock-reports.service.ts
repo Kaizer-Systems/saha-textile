@@ -7,9 +7,7 @@ import {
 	type ReorderRow,
 } from '@saha-textile/contracts';
 import {
-	billLeft,
 	AGEING_BANDS,
-	type ExpenseBillRepository,
 	type PurchaseEntryRepository,
 	REORDER_LOOKBACK_DAYS,
 	type StockItemFacts,
@@ -18,15 +16,15 @@ import {
 	addDays,
 	ageingBandOf,
 	daysBetween,
-	entryOutstanding,
 	reorderSuggestion,
 	toPaise,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { EXPENSE_BILL_REPOSITORY, PURCHASE_ENTRY_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
+import { PURCHASE_ENTRY_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchasingSupport, actorOf, canSeeCost, refuse } from './purchasing-support';
+import { SupplierDues } from './supplier-dues';
 
 const MS_DAY = 86_400_000;
 /** The widest list a report reads in one go; past it the report says it is partial. */
@@ -64,7 +62,7 @@ export class StockReportsService {
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: PurchaseEntryRepository,
 		private readonly orders: PurchaseOrdersService,
 		private readonly support: PurchasingSupport,
-		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
+		@Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'open'>,
 	) {}
 
 	private async everything(): Promise<StockItemFacts[]> {
@@ -348,47 +346,24 @@ export class StockReportsService {
 	}
 
 	/**
-	 * Unpaid bills, oldest first, with how close each is to the 180-day input-credit rule: purchase entries and posted
-	 * expense bills (brief 25 EB2), each saying which it is.
+	 * Unpaid bills, oldest first, each saying which paper it is, with how close it is to the 180-day input-credit rule. A
+	 * self-invoice never is: the credit on it is of tax we paid ourselves, and the rule leaves reverse charge out.
 	 */
 	async unpaidBills() {
 		const settings = await this.support.settings();
 		const today = this.support.today();
 		const nearLimit = (billDate: string) => billDate <= addDays(today, -settings.unpaidAlertDays);
-		const open = (await this.entries.openPayables()).filter((entry) => entryOutstanding(entry) > 0.005);
-		const expense = (await this.expenseBills.list({ status: 'posted' })).filter((bill) => billLeft(bill) > 0.005);
+		const { papers } = await this.dues.open();
 		return {
 			alertDays: settings.unpaidAlertDays,
-			rows: [
-				...open.map((entry) => ({
-					kind: 'purchaseEntry' as const,
-					id: entry.id,
-					number: entry.number,
-					supplierId: entry.supplierId,
-					supplierName: entry.supplierName,
-					billNumber: entry.billNumber,
-					billDate: entry.billDate,
-					dueOn: entry.dueOn,
-					totalINR: entry.totals.totalINR,
-					leftINR: entryOutstanding(entry),
-					days: daysBetween(entry.billDate, today),
-					nearLimit: nearLimit(entry.billDate),
-				})),
-				...expense.map((bill) => ({
-					kind: 'expenseBill' as const,
-					id: bill.id,
-					number: bill.number,
-					supplierId: bill.supplierId,
-					supplierName: bill.supplierName,
-					billNumber: bill.billNumber,
-					billDate: bill.billDate,
-					dueOn: bill.dueOn ?? bill.billDate,
-					totalINR: bill.totalINR,
-					leftINR: billLeft(bill),
-					days: daysBetween(bill.billDate, today),
-					nearLimit: nearLimit(bill.billDate),
-				})),
-			].sort((a, b) => b.days - a.days),
+			rows: papers
+				.filter((paper) => paper.leftINR > 0)
+				.map(({ locationId: _place, ...paper }) => ({
+					...paper,
+					days: daysBetween(paper.billDate, today),
+					nearLimit: paper.kind !== 'selfInvoice' && nearLimit(paper.billDate),
+				}))
+				.sort((a, b) => b.days - a.days),
 		};
 	}
 }

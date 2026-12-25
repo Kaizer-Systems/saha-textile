@@ -28,6 +28,7 @@ import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
+import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { bootOn, canRun, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
@@ -336,6 +337,10 @@ describe.skipIf(!canRun())('the papers a set-off settles', { timeout: 90_000 }, 
 				}),
 			);
 		expect([await shop.businesses.receivableINR(biz), await shop.businesses.payableINR(biz)]).toEqual([750, 930]);
+		// The supplier's page, its statement and a new set-off say the 930 the business page says.
+		const page = await service(app, SuppliersService).summary(biz);
+		expect([page.owedINR, page.statement.at(-1)?.balanceINR]).toEqual([930, 930]);
+		expect(await shop.setOffs.choices(biz, TODAY)).toMatchObject({ weOweINR: 930 });
 		const before = await shop.trial(TODAY);
 		const undone = await shop.setOffs.undo(biz, documentId, { reason: 'Settled by payments', on: null }, ACTOR);
 		expect(undone.map((row) => [row.side, row.amountINR]).sort()).toEqual([

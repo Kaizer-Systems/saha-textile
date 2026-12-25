@@ -27,6 +27,8 @@ import { InvoicesService } from '../../src/invoicing/invoices.service';
 import { LedgerService } from '../../src/ledger/ledger.service';
 import { MoneyLandingService } from '../../src/ledger/money-landing';
 import { BusinessesService } from '../../src/orders-setup/businesses.service';
+import { PurchaseEntriesService } from '../../src/purchasing/purchase-entries.service';
+import { SupplierDues } from '../../src/purchasing/supplier-dues';
 import { SuppliersService } from '../../src/purchasing/suppliers.service';
 import { BooksReportsService } from '../../src/reports/books-reports.service';
 import { ShippingAdminService } from '../../src/shipping/shipping-admin.service';
@@ -301,13 +303,21 @@ export class TwoAccounts {
 	/**
 	 * Everything that must agree, after any step, for these businesses together: the trial balance comes to nothing;
 	 * Sundry debtors is what their accounts hold (orders not invoiced yet are a hold, not a debt) and Sundry creditors what
-	 * their bills still owe; the business page, its two statements, the supplier's page and statement, and the aged lists
-	 * all say the same. Returns what each owes and is owed.
+	 * their bills still owe; the business page, its two statements, the supplier's page, statement and row in the
+	 * suppliers list, the tile of Purchase entries and the aged lists all say the same. Returns what each owes and is owed.
 	 */
 	async agree(ids: readonly string[], day: string, notInvoicedINR = 0) {
 		const trial = await this.trial(day);
 		const reports = service(this.app, BooksReportsService);
 		const [customers, suppliers] = [await reports.ageing('customers'), await reports.ageing('suppliers')];
+		const open = await service(this.app, SupplierDues).open();
+		const listed = await service(this.app, SuppliersService).list({
+			filter: 'all',
+			page: 1,
+			pageSize: 200,
+		} as never);
+		const { tiles } = await service(this.app, PurchaseEntriesService).list({ filter: 'all', page: 1 } as never);
+		expect(rs(tiles.owedINR)).toBe(suppliers.totals.total);
 		const of: Record<string, { owesUs: number; weOwe: number }> = {};
 		let owesUs = 0;
 		let weOwe = 0;
@@ -323,6 +333,8 @@ export class TwoAccounts {
 			const summary = await service(this.app, SuppliersService).summary(id);
 			expect(summary.owedINR).toBe(payable);
 			expect(summary.statement.at(-1)?.balanceINR ?? 0).toBe(payable);
+			expect(listed.items.find((row) => row.id === id)?.owedINR).toBe(Math.max(0, payable));
+			expect(open.bySupplier.get(id) ?? 0).toBe(payable);
 			expect(customers.rows.find((row) => row.partyId === id)?.total ?? 0).toBe(rs(Math.max(0, receivable)));
 			expect(suppliers.rows.find((row) => row.partyId === id)?.total ?? 0).toBe(rs(Math.max(0, payable)));
 		}

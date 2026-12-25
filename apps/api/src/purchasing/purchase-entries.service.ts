@@ -87,6 +87,7 @@ import { BillRegister } from './bill-register';
 import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
 import { PurchaseLocations } from './purchase-locations';
 import { SupplierBills } from './supplier-bills';
+import { SupplierDues } from './supplier-dues';
 
 /** Mongo's duplicate-key code: the unique index on supplier, bill number and financial year caught a race. */
 const isDuplicateKey = (error: unknown): boolean =>
@@ -174,7 +175,17 @@ export class PurchaseEntriesService {
 		 */
 		@Inject(PAYMENT_VOUCHER_REPOSITORY)
 		private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'forDocument' | 'cancel'> | null = null,
+		/**
+		 * What we owe suppliers, for the list's tiles. Not optional to the API (a missing provider stops the start); a
+		 * service built by hand without it refuses the list.
+		 */
+		@Inject(SupplierDues) private readonly supplierDues: Pick<SupplierDues, 'open'> | null = null,
 	) {}
+
+	private get dues(): Pick<SupplierDues, 'open'> {
+		if (!this.supplierDues) throw refuse('supplier_dues_unavailable', 'What suppliers are owed is not available.');
+		return this.supplierDues;
+	}
 
 	private get cash(): Pick<CashPayments, 'leaves' | 'answerFor'> {
 		if (!this.cashPayments) throw refuse('cash_limit_unavailable', 'A payment in cash cannot be checked here.');
@@ -1345,7 +1356,8 @@ export class PurchaseEntriesService {
 
 	/**
 	 * `reach`: the locations the reader works for, null for every location (V-19). The list and its tiles keep the
-	 * entries received at those locations, and those with no location.
+	 * entries received at those locations, and those with no location. What we owe suppliers, and what of it falls due in
+	 * 7 days, counts every bill of theirs (expense bills and self-invoices too), as the suppliers list does.
 	 */
 	async list(
 		query: PurchaseEntryListQuery,
@@ -1356,15 +1368,15 @@ export class PurchaseEntriesService {
 		const reached = (entry: PurchaseEntry) => !reach || !entry.locationId || reach.includes(entry.locationId);
 		const [page, open, monthly, everything] = await Promise.all([
 			this.entries.list({ ...query, today, reach }),
-			this.entries.openPayables().then((rows) => rows.filter(reached)),
+			this.dues.open(reach),
 			this.entries.postedBetween(monthStart, today).then((rows) => rows.filter(reached)),
 			// The tiles count the whole book in reach, whatever the list is filtered to.
 			this.entries.list({ filter: 'all', page: 1, pageSize: 1, today, reach }),
 		]);
-		const owed = open.map((entry) => ({ entry, left: entryOutstanding(entry) })).filter((row) => row.left > 0.005);
+		const owed = open.papers.filter((paper) => paper.leftINR > 0);
 		const soon = owed
-			.filter((row) => row.entry.dueOn <= addDays(today, 7))
-			.sort((a, b) => a.entry.dueOn.localeCompare(b.entry.dueOn));
+			.filter((paper) => paper.dueOn <= addDays(today, 7))
+			.sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 		const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value * 100, 0)) / 100;
 		return {
 			items: page.items.map((entry) => ({
@@ -1392,12 +1404,11 @@ export class PurchaseEntriesService {
 				boughtThisMonthINR: sum(monthly.map((entry) => entry.totals.totalINR)),
 				postedThisMonth: monthly.length,
 				piecesThisMonth: monthly.reduce((total, entry) => total + entry.totals.pieces, 0),
-				owedINR: sum(owed.map((row) => row.left)),
+				// One who owes us back is not netted against what the others are owed.
+				owedINR: sum([...open.bySupplier.values()].filter((left) => left > 0)),
 				owedBills: owed.length,
-				dueIn7DaysINR: sum(soon.map((row) => row.left)),
-				dueIn7DaysNext: soon[0]
-					? { supplierName: soon[0].entry.supplierName, dueOn: soon[0].entry.dueOn }
-					: null,
+				dueIn7DaysINR: sum(soon.map((paper) => paper.leftINR)),
+				dueIn7DaysNext: soon[0] ? { supplierName: soon[0].supplierName, dueOn: soon[0].dueOn } : null,
 				drafts: (everything.counts['draft'] ?? 0) + (everything.counts['checked'] ?? 0),
 			},
 		};

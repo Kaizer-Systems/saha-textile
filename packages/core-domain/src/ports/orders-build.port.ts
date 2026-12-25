@@ -362,6 +362,8 @@ export interface BusinessRepository {
 export interface LedgerRepository {
 	append(entry: LedgerEntry, context?: TransactionContext): Promise<LedgerEntry>;
 	balance(businessId: string, side: LedgerSide): Promise<number>;
+	/** Every business with a balance on one side, by its id. */
+	balances(side: LedgerSide): Promise<Map<string, number>>;
 	list(
 		businessId: string,
 		side: LedgerSide,

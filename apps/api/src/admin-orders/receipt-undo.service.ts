@@ -43,8 +43,8 @@ const refuse = (code: string, params?: Record<string, string | number>) =>
 const paise = (inr: number): number => Math.round(inr * 100);
 
 /**
- * A second run meeting what the first one wrote (the same account row by its id, the same voucher by its key, its
- * entry already turned round, a payment already taken back): the first one stands and this one changed nothing.
+ * A run meeting what an earlier one wrote (the same account row by its id, the same voucher by its key, its entry
+ * already turned round, a payment already taken back): the earlier one stands and this one changed nothing.
  */
 const metTheFirst = (error: unknown): boolean =>
 	(error as { code?: number } | null)?.code === 11000 ||
@@ -316,7 +316,8 @@ export class ReceiptUndoService {
 		const totalINR = roundMoney(found.amountINR + found.tdsINR);
 		const mayPost = !!principal?.permissions.includes('accounts.lock');
 		const receivedOn = istDay(new Date(found.receipt.at));
-		const result = await this.once('entered_wrongly', on, key, async (context) => {
+		const standing = async () => (await this.receiptOf(businessId, receiptId)).standing;
+		const result = await this.once('entered_wrongly', on, key, standing, async (context) => {
 			const settled = await this.inTurn(found.receipt, 'entered_wrongly', totalINR, 0, context);
 			if (!settled) return this.done('entered_wrongly', on, key, []);
 			let voucherId: string | null = null;
@@ -419,7 +420,8 @@ export class ReceiptUndoService {
 		const debtors = original?.lines.find((line) => line.creditPaise > 0) ?? null;
 		const number = found.receipt.documentNumber ?? '';
 		const source = { type: 'businessReceipt' as const, id: receiptId, number: found.receipt.documentNumber };
-		const result = await this.once('bounced', write.returnedOn, key, async (context) => {
+		const standing = async () => (await this.receiptOf(businessId, receiptId)).standing;
+		const result = await this.once('bounced', write.returnedOn, key, standing, async (context) => {
 			const settled = await this.inTurn(found.receipt, 'bounced', totalINR, found.tdsINR, context);
 			if (!settled) return this.done('bounced', write.returnedOn, key, []);
 			const reversal = await this.books.reverseByKey(
@@ -547,19 +549,22 @@ export class ReceiptUndoService {
 
 	/**
 	 * Runs an action's one transaction. A run that meets what an earlier one wrote (a double click, a retry, another
-	 * API copy at the same moment) is undone whole by the database, and answers what the first one did.
+	 * API copy at the same moment) is undone whole by the database. It answers what the earlier one did when that took
+	 * the money back in the same way; taken back in the other way, this one is refused and says so.
 	 */
 	private async once(
 		way: ReceiptUndoWay,
 		on: string,
 		key: string,
+		standing: () => Promise<ReceiptUndoWay | null>,
 		work: (context: TransactionContext) => Promise<ReceiptUndone>,
 	): Promise<ReceiptUndone> {
 		try {
 			return await this.transactions.withTransaction(work);
 		} catch (error) {
-			if (metTheFirst(error)) return this.done(way, on, key, []);
-			throw error;
+			const now = metTheFirst(error) ? await standing() : null;
+			if (now === way) return this.done(way, on, key, []);
+			throw now ? refuse(TAKEN_BACK[now]) : error;
 		}
 	}
 
@@ -600,7 +605,8 @@ export class ReceiptUndoService {
 		const key = paymentKey(payment.id);
 		const original = await this.books.voucherByKey(key);
 		const postOn = original && original.date > write.postOn ? original.date : write.postOn;
-		return this.once(way, write.on, key, async (context) => {
+		const standing = async () => (await this.paymentOf(orderId, paymentId)).voided?.why ?? null;
+		return this.once(way, write.on, key, standing, async (context) => {
 			const reversal = await this.books.reverseByKey(
 				key,
 				{
@@ -655,7 +661,7 @@ export class ReceiptUndoService {
 		const today = istDay(now);
 		const on = write.on ?? today;
 		if (payment.state === 'void' && payment.voided) {
-			if (payment.voided.why !== 'entered_wrongly') throw refuse('receipt_already_bounced');
+			if (payment.voided.why !== 'entered_wrongly') throw refuse(TAKEN_BACK.bounced);
 			return this.done('entered_wrongly', payment.voided.on, paymentKey(payment.id), [orderId]);
 		}
 		const why = paymentUndoRefusal(payment, 'order');
@@ -684,7 +690,7 @@ export class ReceiptUndoService {
 	): Promise<ReceiptUndone> {
 		const payment = await this.paymentOf(orderId, paymentId);
 		if (payment.state === 'void' && payment.voided) {
-			if (payment.voided.why !== 'bounced') throw refuse('receipt_already_reversed');
+			if (payment.voided.why !== 'bounced') throw refuse(TAKEN_BACK.entered_wrongly);
 			return this.done('bounced', payment.voided.on, paymentKey(payment.id), [orderId]);
 		}
 		const why = paymentUndoRefusal(payment, 'order');

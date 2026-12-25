@@ -560,12 +560,16 @@ describe.skipIf(!canRun())('opening balances of customers and suppliers', { time
 			expect((await agree())[biz]).toEqual({ owesUs: -4_000, weOwe: 0 });
 		});
 
-		it('is taken back in one way when both are asked at once', async () => {
-			const { biz, receiptId, due } = await paidAhead('both');
-			const ended = await raceAtOnce(2, (index) => (index ? bounced : wrongly)(biz, receiptId));
-			expect(ended.filter((each) => each.ok)).toHaveLength(1);
-			const lost = ended.find((each) => !each.ok)?.error;
-			expect(await refusal(Promise.reject(lost))).toMatch(/^receipt_already_(bounced|reversed)$/);
+		it.each([
+			['entered wrongly', 'bounced', wrongly, bounced, 'receipt_already_reversed'],
+			['bounced', 'entered wrongly', bounced, wrongly, 'receipt_already_bounced'],
+		] as const)('%s, and at the same moment as %s: the second is told', async (way, _other, first, then, said) => {
+			const { biz, receiptId, due } = await paidAhead(`both_${way.slice(0, 3)}`);
+			const reached = holdAfter(service(held.app, AccountMoneyService), 'usedOf');
+			const undoing = first(biz, receiptId);
+			await reached;
+			expect(await refusal(then(biz, receiptId))).toBe(said);
+			await undoing;
 			expect(await due()).toEqual([6_000, 4_000]);
 			expect((await agree())[biz]).toEqual({ owesUs: 10_000, weOwe: 0 });
 		});

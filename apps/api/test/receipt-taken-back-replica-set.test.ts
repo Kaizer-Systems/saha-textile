@@ -393,6 +393,38 @@ describe.skipIf(!canRun())('a payment on an order taken back', { timeout: 90_000
 		expect(await owedEntries(cheque)).toHaveLength(1);
 	});
 
+	it.each([
+		['bounced', 'entered wrongly', 'receipt_already_bounced'],
+		['entered wrongly', 'bounced', 'receipt_already_reversed'],
+	])('%s, and at the same moment as %s: the second is told, and it is owed once', async (way, _other, said) => {
+		shop.today('2027-04-06');
+		const now = await since();
+		const id = `ways_${way.slice(0, 3)}`;
+		await placed(id, [10_500]);
+		const cheque = await pay(id, 10_500, '2027-04-06');
+		await invoice(id, [0]);
+		const bounced = () => bounce(id, cheque, '2027-04-06');
+		const wrongly = () => undo().paymentEnteredWrongly(id, cheque, { reason: 'Another order’s' }, owner, ACTOR);
+		const [first, then] = way === 'bounced' ? [bounced, wrongly] : [wrongly, bounced];
+		// The first is held once its entries are written, long enough for the second to meet them.
+		const posting = service(app, BooksPostingService);
+		const owedAgain = posting.owedAgain.bind(posting);
+		const written = new Promise<void>((reached) => {
+			vi.spyOn(posting, 'owedAgain').mockImplementationOnce(async (...args) => {
+				const posted = await owedAgain(...args);
+				reached();
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				return posted;
+			});
+		});
+		const undoing = first();
+		await written;
+		expect(await refusal(then())).toBe(said);
+		await undoing;
+		expect([await now(), await due(id)]).toEqual([[0, 10_500], 10_500]);
+		expect(await owedEntries(cheque)).toHaveLength(1);
+	});
+
 	it('a business on account: its account, statement and ageing say what the ledger says', async () => {
 		const everyone: string[] = [];
 		const [, before] = await books();

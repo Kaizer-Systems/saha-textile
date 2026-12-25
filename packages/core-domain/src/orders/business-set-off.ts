@@ -158,18 +158,16 @@ export function standingSetOffRows(rows: readonly LedgerEntry[]): LedgerEntry[] 
 /**
  * The supplier account's side of the set-offs entered in the books, for its statement: the customer account holds the
  * one row, and what the set-off (TDS included) took off our bills, or its undo put back on them, is read from it. Never
- * stored, so the two accounts cannot part.
+ * stored, so the two accounts cannot part. Each carries the set-off's record, its undo too, so a screen can tell it from
+ * a row the account keeps itself.
  */
 export function payableSetOffRows(rows: readonly LedgerEntry[]): LedgerEntry[] {
-	const settled = new Map(
-		rows.flatMap((row) =>
-			row.setOff ? [[row.id, row.setOff.bills.reduce((sum, bill) => sum + toPaise(bill.amountINR), 0)]] : [],
-		),
-	);
+	const recorded = new Map(rows.flatMap((row) => (row.setOff ? [[row.id, row.setOff] as const] : [])));
 	return rows.flatMap((row) => {
-		const paise = settled.get(row.reversalOf ?? row.id);
-		if (paise === undefined) return [];
+		const setOff = recorded.get(row.reversalOf ?? row.id);
+		if (!setOff) return [];
+		const paise = setOff.bills.reduce((sum, bill) => sum + toPaise(bill.amountINR), 0);
 		const amountINR = fromPaise(row.reversalOf ? paise : -paise);
-		return [{ ...row, id: `${row.id}_payable`, side: 'payable' as const, amountINR }];
+		return [{ ...row, id: `${row.id}_payable`, side: 'payable' as const, amountINR, setOff }];
 	});
 }

@@ -85,14 +85,16 @@ export class SuppliersService {
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
-	/** What each supplier is owed across their posted, unpaid bills: purchase entries and expense bills (brief 25 EB). */
+	/**
+	 * What each supplier is owed across their posted bills: purchase entries and expense bills (brief 25 EB). One paid
+	 * and then lowered by their credit note counts as a minus: they owe us that much back.
+	 */
 	private async owedBySupplier(): Promise<Map<string, number>> {
 		const owed = new Map<string, number>();
 		const add = (supplierId: string, left: number) =>
 			owed.set(supplierId, roundMoney((owed.get(supplierId) ?? 0) + left));
 		for (const entry of await this.entries.openPayables()) add(entry.supplierId, entryOutstanding(entry));
-		for (const bill of await this.expenseBills.list({ status: 'posted' }))
-			if (billLeft(bill) > 0.005) add(bill.supplierId, billLeft(bill));
+		for (const bill of await this.expenseBills.list({ status: 'posted' })) add(bill.supplierId, billLeft(bill));
 		return owed;
 	}
 
@@ -146,20 +148,21 @@ export class SuppliersService {
 		]);
 		// A posted expense bill is owed until its payment vouchers settle it (brief 25 EB), and counts in the tiles as a
 		// bill: its due day is the one saved with it (the bill date for bills saved before due days).
-		const openExpense = expenseBills
-			.filter((bill) => bill.status === 'posted' && billLeft(bill) > 0.005)
+		const postedExpense = expenseBills.filter((bill) => bill.status === 'posted');
+		const openExpense = postedExpense
+			.filter((bill) => billLeft(bill) > 0.005)
 			.map((bill) => ({
 				billDate: bill.billDate,
 				dueOn: bill.dueOn ?? bill.billDate,
-				left: billLeft(bill),
 			}));
-		const expenseBillsOwed = openExpense.reduce((sum, bill) => sum + bill.left, 0);
+		// Every bill netted, as the statement below nets them: one paid and then lowered counts as a minus.
+		const expenseBillsOwed = postedExpense.reduce((sum, bill) => sum + billLeft(bill), 0);
 		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only; the bill is what the supplier is owed.
 		const selfInvoices = allSelfInvoices.filter((invoice) => !invoice.expenseBillId);
 		// An issued self-invoice is owed to the supplier until its payment vouchers settle it.
 		const selfInvoicesOwed = selfInvoices
 			.filter((invoice) => invoice.status === 'issued')
-			.reduce((sum, invoice) => sum + Math.max(0, invoice.taxableINR - invoice.paidINR), 0);
+			.reduce((sum, invoice) => sum + invoice.taxableINR - invoice.paidINR, 0);
 		const today = this.support.today();
 		// "This year" is the company's books year, by its own setting (Settings › Company); no month is written here.
 		const yearStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;

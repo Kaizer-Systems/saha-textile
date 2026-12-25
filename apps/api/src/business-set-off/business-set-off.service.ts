@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { LedgerEntry, type Business, type SetOffChoices, type SetOffWrite } from '@saha-textile/contracts';
+import {
+	LedgerEntry,
+	type Business,
+	type SetOffChoices,
+	type SetOffLeftOut,
+	type SetOffWrite,
+} from '@saha-textile/contracts';
 import {
 	accountTurn,
 	businessSetOffPosting,
@@ -16,6 +22,8 @@ import {
 	type CompanyRepository,
 	type LedgerRepository,
 	type LocationRepository,
+	type SetOffRefusal,
+	type SetOffSpreadRefusal,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -40,8 +48,21 @@ import { auditOrdersChange } from '../orders-setup/orders-audit';
 import { SetOffBills, type SupplierSide } from './set-off-bills';
 import { type CustomerSide, SetOffOrders } from './set-off-orders';
 
+/** Every reason a set-off or its undo is refused here; each has words in the admin (`pnpm check:refusal-words`). */
+type Refusal =
+	| SetOffRefusal
+	| SetOffSpreadRefusal
+	| `paper_${SetOffLeftOut}`
+	| 'switched_off'
+	| 'abroad'
+	| 'books_not_set_up'
+	| 'already_recorded'
+	| 'undo_before'
+	| 'already_reversed'
+	| 'entry_missing';
+
 /** Why a set-off is refused, in the shape every refusal of the business page has. */
-const refuse = (code: string, words: string, path = 'amountINR', params?: Record<string, string | number>) =>
+const refuse = (code: Refusal, words: string, path = 'amountINR', params?: Record<string, string | number>) =>
 	new ConflictException(codedRefusal(`setoff_${code}`, words, path, params));
 
 /** The key its entry is posted under: a set-off enters the books once. */
@@ -101,6 +122,11 @@ export class BusinessSetOffService {
 		return { supplier, customer, ...sides };
 	}
 
+	/** The company's switch, as every rule here reads it. */
+	allowedNow(): Promise<boolean> {
+		return this.businesses.setOffOpen();
+	}
+
 	/** What a set-off on one day could settle, both sides, for the pop-up. */
 	async choices(id: string, on: string | undefined, now = new Date()): Promise<SetOffChoices> {
 		await this.businesses.get(id);
@@ -120,7 +146,7 @@ export class BusinessSetOffService {
 
 	/** What must hold before any set-off of this business can be recorded, whatever it settles. */
 	private async allowed(business: Business, on: string, now: Date): Promise<void> {
-		if (!(await this.businesses.setOffOpen()))
+		if (!(await this.allowedNow()))
 			throw refuse('switched_off', 'Set-off is switched off. Settle each side by a payment.');
 		// The day dates the journal and decides the year of its number, so it is never after today in India.
 		if (on > istDay(now))
@@ -236,7 +262,9 @@ export class BusinessSetOffService {
 		await this.allowed(await this.businesses.get(id), on, now);
 		const tds = input.tds ? await this.tds.prepare(input.tds, id, on) : null;
 		const tdsINR = tds?.amountINR ?? 0;
+		// A paper with no location of its own is booked where the company's other entries without one are.
 		const home = defaultStockLocation(await this.locations.list());
+		if (!home) throw new ConflictException(accountsRefusal('books_need_a_location'));
 		const documentId = `jv_setoff_${input.requestKey}`;
 		const at = now.toISOString();
 		const who = { by: actor.id, at };
@@ -256,7 +284,7 @@ export class BusinessSetOffService {
 					narration: `Set-off · ${business.legalName} · ${input.note}`.slice(0, 500),
 					lines: businessSetOffPosting(
 						settled.bills.map((bill) => ({
-							locationId: bill.locationId ?? (home as string),
+							locationId: bill.locationId ?? home,
 							amountINR: bill.amountINR,
 						})),
 						tdsINR,
@@ -351,8 +379,7 @@ export class BusinessSetOffService {
 		const [record] = (await this.standing(id, documentId)) as [LedgerEntry];
 		if (on < (record.setOff?.on ?? istDay(new Date(record.at))))
 			throw refuse('undo_before', 'A set-off can’t be undone on a day before its own', 'on');
-		const hold = await this.books.undoHold([bookKey(documentId)], on, today);
-		if (hold) throw new ConflictException(accountsRefusal(hold));
+		await this.refuseHeld(documentId, on, today);
 		const entries = await this.transactions.withTransaction(async (context) => {
 			// Read again and written in the account's turn, so two presses can never both find it standing; each reversing
 			// row's id is made from the row it turns, and the database refuses a second one.
@@ -394,6 +421,12 @@ export class BusinessSetOffService {
 			on,
 		});
 		return entries;
+	}
+
+	/** Refuses an undo the books hold back: a day after today, or before the entry's own. */
+	private async refuseHeld(documentId: string, on: string, today: string): Promise<void> {
+		const hold = await this.books.undoHold([bookKey(documentId)], on, today);
+		if (hold) throw new ConflictException(accountsRefusal(hold));
 	}
 
 	/** The rows of a set-off that still stands; refused when there is none, or it was undone. */

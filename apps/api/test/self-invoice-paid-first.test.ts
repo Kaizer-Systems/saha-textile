@@ -178,6 +178,26 @@ describe('a self-invoice paid before it was made', () => {
 		expect(filed.kept().taxOn).toBe('2026-06-25');
 	});
 
+	it('counts the day of a set-off that settled part of it, while the set-off stands', async () => {
+		const setOff = { setOffId: 'so_1', number: 'JV/26-27/000009', date: '2026-06-20', amountINR: 1_000 };
+		const undone = {
+			on: '2026-07-01',
+			reason: 'Wrong day',
+			at: '2026-07-01T06:00:00.000Z',
+			by: null,
+			number: null,
+		};
+		const start = (over: object) => ({ paidINR: 1_000, businessSetOffs: [{ ...setOff, ...over }] });
+		const s = build({ start: start({}) });
+		const { voucher } = await s.pay('2026-06-25', 10_000);
+		expect(s.kept().taxOn).toBe('2026-06-20');
+		await s.service.cancelPaymentVoucher(voucher.id, { reason: 'wrong bank' } as never, owner, ISSUED_AT);
+		expect([s.kept().paidINR, s.kept().taxOn]).toEqual([1_000, '2026-06-20']);
+		const back = build({ start: start({ undone }) });
+		await back.pay('2026-06-25', 10_000);
+		expect(back.kept().taxOn).toBe('2026-06-25');
+	});
+
 	it('two clicks at once pay it once', async () => {
 		const s = build();
 		const done = await Promise.allSettled([s.pay('2026-06-25', 10_000), s.pay('2026-06-25', 10_000)]);

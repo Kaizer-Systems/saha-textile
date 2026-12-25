@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { expenseUnpaid, purchaseUnpaid } from '../src/gst/supplier-bills';
 import {
 	businessSetOffPosting,
+	payableSetOffRows,
 	setOffSides,
 	setOffStanding,
 	spreadSetOff,
@@ -278,18 +279,18 @@ describe('who reads a set-off as a payment', () => {
 		expect(
 			kinds('business_set_off').map((row) => [row.details, row.documentNumber, row.paidOrCreditedINR]),
 		).toEqual([
-			['PE/1', 'JV/1', 400],
-			['PE/1', 'JV/3', 50],
-			['SI/1', 'JV/1', 400],
-			['SI/1', 'JV/3', 50],
-			['EB/1', 'JV/1', 400],
-			['EB/1', 'JV/3', 50],
+			['Set-off, settles PE/1', 'JV/1', 400],
+			['Set-off, settles PE/1', 'JV/3', 50],
+			['Set-off, settles SI/1', 'JV/1', 400],
+			['Set-off, settles SI/1', 'JV/3', 50],
+			['Set-off, settles EB/1', 'JV/1', 400],
+			['Set-off, settles EB/1', 'JV/3', 50],
 		]);
 		expect(kinds('business_set_off_undone')).toHaveLength(3);
 		expect(kinds('business_set_off_undone')[0]).toMatchObject({
 			date: '2026-12-02',
 			documentNumber: 'JV/2',
-			details: 'Wrong business',
+			details: 'Set-off undone: Wrong business',
 			billINR: 50,
 		});
 		expect(kinds('credit_note')[0]).toMatchObject({ details: 'Their credit note CN-7', paidOrCreditedINR: 30 });
@@ -314,6 +315,30 @@ describe('who reads a set-off as a payment', () => {
 			['business_set_off', 'JV/1'],
 			['business_set_off_undone', 'JV/1'],
 		]);
-		expect(statement[1]?.details).toBe('B-1');
+		expect(statement[1]?.details).toBe('Set-off, settles B-1');
+	});
+});
+
+describe('the supplier account’s side of a set-off', () => {
+	it('is read from the customer account’s row: what it took off the bills, TDS included, and what the undo put back', () => {
+		const setOff = {
+			voucherId: 'jv_1',
+			on: '2026-11-25',
+			tdsINR: 20.1,
+			bills: [{ amountINR: 400.1 }, { amountINR: 120 }],
+			orders: [],
+		};
+		const rows = [
+			{ id: 'led_order', kind: 'orderOnAccount', side: 'receivable', amountINR: 900 },
+			{ id: 'led_1', kind: 'setOff', side: 'receivable', amountINR: -500, setOff },
+			{ id: 'led_1_reversed', kind: 'reversal', side: 'receivable', amountINR: 500, reversalOf: 'led_1' },
+			// A receipt taken back is no set-off, and one recorded before it entered the books keeps rows of its own.
+			{ id: 'led_receipt_back', kind: 'reversal', side: 'receivable', amountINR: 10, reversalOf: 'led_receipt' },
+			{ id: 'led_old', kind: 'setOff', side: 'receivable', amountINR: -50 },
+		] as unknown as LedgerEntry[];
+		expect(payableSetOffRows(rows)).toEqual([
+			{ ...rows[1], id: 'led_1_payable', side: 'payable', amountINR: -520.1, setOff },
+			{ ...rows[2], id: 'led_1_reversed_payable', side: 'payable', amountINR: 520.1, setOff },
+		]);
 	});
 });

@@ -68,7 +68,7 @@ export class TwoAccounts {
 		this.bankId = made.bankId;
 		await this.switches({ tax_invoices: true, business_accounts: true });
 		await service(this.app, MoneyLandingService).save(
-			MoneyLandingWrite.parse({ receivedByBank: made.bankId }),
+			MoneyLandingWrite.parse({ receivedByBank: made.bankId, paidByBank: made.bankId }),
 			OWNER_ID,
 		);
 		// Delivery is not under test: every parcel goes free.
@@ -327,7 +327,7 @@ export class TwoAccounts {
 			expect(suppliers.rows.find((row) => row.partyId === id)?.total ?? 0).toBe(rs(Math.max(0, payable)));
 		}
 		expect(trial['debtors_control'] ?? 0).toBe(rs(owesUs - notInvoicedINR));
-		expect(trial['creditors_control'] ?? 0).toBe(-rs(weOwe));
+		expect(trial['creditors_control'] ?? 0).toBe(0 - rs(weOwe));
 		return of;
 	}
 }

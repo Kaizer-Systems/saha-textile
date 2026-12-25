@@ -112,7 +112,7 @@ function build(
 		paid?: Record<string, unknown[]>;
 		samePan?: string[];
 		/** What set-offs paid of their bills, and the undos. */
-		setOffs?: unknown[];
+		setOffs?: unknown[] | null;
 	} = {},
 ) {
 	const inserted: unknown[] = [];
@@ -227,7 +227,8 @@ function build(
 		null,
 		{ get: async () => ({ taxableINR: 28_000, totalINR: 33_040 }) as never },
 		null,
-		{ setOffsOf: async () => (options.setOffs ?? []) as never },
+		// Null: a set-up of the tests with no business accounts to read.
+		options.setOffs === null ? undefined : { setOffsOf: async () => (options.setOffs ?? []) as never },
 	);
 	return { service, store, templates, ledger, log };
 }
@@ -299,6 +300,8 @@ describe('what a payee was paid this year (audit A-69)', () => {
 			],
 		});
 		expect([quote.paidThisYearINR, quote.paidThisMonthINR]).toEqual([56_000, 28_000]);
+		const without = await ask({ paid: { sup_landlord: paid(['06']) }, setOffs: null });
+		expect([without.paidThisYearINR, without.paidThisMonthINR]).toEqual([28_000, 0]);
 	});
 
 	it('leaves out what already carried TDS under the section, and what a reversed deduction no longer covers', async () => {

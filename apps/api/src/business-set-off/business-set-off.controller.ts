@@ -18,6 +18,18 @@ import { BusinessSetOffService } from './business-set-off.service';
 export class AdminBusinessSetOffController {
 	constructor(private readonly setOffs: BusinessSetOffService) {}
 
+	@Get('set-off-switch')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('business.settle')
+	@ApiOperation({
+		operationId: 'getSetOffSwitch',
+		summary:
+			'Whether the company allows set-offs (Settings › Features), before an agreement is saved on a business',
+	})
+	async switched() {
+		return { on: await this.setOffs.allowedNow() };
+	}
+
 	@Get(':id/set-off-choices')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('business.settle')

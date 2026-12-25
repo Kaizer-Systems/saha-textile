@@ -14,6 +14,7 @@ import {
 	entryOutstanding,
 	entryPaymentStatus,
 	roundMoney,
+	standingSetOffs,
 	type ExpenseBillRepository,
 	type GstReturnRepository,
 	type PaymentVoucherRepository,
@@ -234,7 +235,7 @@ export class SetOffBills {
 		const paid = (await this.vouchers.forDocument('selfInvoice', id))
 			.filter((voucher) => voucher.status === 'paid')
 			.map((voucher) => voucher.date);
-		const setOff = (next.businessSetOffs ?? []).filter((row) => !row.undone).map((row) => row.date);
+		const setOff = standingSetOffs(next.businessSetOffs).map((row) => row.on);
 		// Copied value: the day follows the payments in this same transaction, until the return holding it is filed.
 		const taxOn = await taxDayOf(
 			{ templates: this.templates, filings: this.filings },

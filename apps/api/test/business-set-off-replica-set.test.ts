@@ -42,11 +42,17 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		return id;
 	};
 	const agree = (day = TODAY) => shop.agree(everyone, day);
-	/** Two different presses at the same moment: which of them went through. */
-	const race = async (one: () => Promise<unknown>, other: () => Promise<unknown>) =>
-		(await raceAtOnce(2, async (index: number): Promise<void> => void (await (index ? other() : one())))).map(
-			(result) => result.ok,
+	/** Two different presses at the same moment: which of them went through; the other is told why in words. */
+	const race = async (one: () => Promise<unknown>, other: () => Promise<unknown>) => {
+		const ended = await raceAtOnce(
+			2,
+			async (index: number): Promise<void> => void (await (index ? other() : one())),
 		);
+		for (const result of ended)
+			if (!result.ok)
+				expect((result.error as { response?: unknown }).response, String(result.error)).toBeDefined();
+		return ended.map((result) => result.ok);
+	};
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
@@ -387,7 +393,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		await agree();
 		expect(await shop.left(bill.id)).toBe(0);
 
-		const next = await shop.bill(biz, 1_000, '2026-11-02');
+		await shop.bill(biz, 1_000, '2026-11-02');
 		if (settled[0]) await shop.order('racing2', biz, 1_180);
 		const money = await race(
 			() => shop.setOffs.record(biz, shop.write(1_180), ACTOR),
@@ -397,12 +403,14 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(money[1]).toBe(true);
 		await agree();
 
-		await shop.order('racing3', biz, 3_000);
+		const other = await business();
+		const twice = await shop.bill(other, 1_000, '2026-11-02');
+		await shop.order('racing3', other, 3_000);
 		const cancelled = await race(
-			() => shop.setOffs.record(biz, shop.write(100), ACTOR),
-			() => service(app, ExpenseBillsService).cancel(next.id, 'Entered twice', owner),
+			() => shop.setOffs.record(other, shop.write(100), ACTOR),
+			() => service(app, ExpenseBillsService).cancel(twice.id, 'Entered twice', owner),
 		);
-		expect(cancelled).toContain(true);
+		expect(cancelled.filter(Boolean)).toHaveLength(1);
 		await agree();
 	});
 

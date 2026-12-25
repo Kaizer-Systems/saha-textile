@@ -193,48 +193,20 @@ describe('locations: the remaining cases', () => {
 		await expect(svc.create(write({ shortCode: 'XYZ' }), null)).rejects.toBe('not an error');
 	});
 
-	it('checks where someone works: known places only, a home among them, the first place by default', async () => {
+	it('moves the pill among a person’s own locations and “All my locations”, for nobody else and nowhere else', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(repo);
 		const made = await svc.create(write(), null);
-		const base = { maySwitch: false, maySeeAll: false };
-		await expect(
-			savePlaces(repo, 'usr_staff', { ...base, worksAt: ['loc_none'], homeLocationId: null } as never),
-		).rejects.toBeInstanceOf(BadRequestException);
-		await expect(
-			savePlaces(repo, 'usr_staff', {
-				...base,
-				worksAt: [made.id],
-				homeLocationId: 'loc_other',
-			} as never),
-		).rejects.toBeInstanceOf(BadRequestException);
-		expect(
-			(await savePlaces(repo, 'usr_staff', { ...base, worksAt: [], homeLocationId: null } as never))
-				.homeLocationId,
-		).toBeNull();
-	});
-
-	it('refuses switching for nobody, for someone without the right, to all without “may see all”, or to a place not theirs', async () => {
-		const repo = new MemoryLocations();
-		const svc = service(repo);
-		const made = await svc.create(write(), null);
+		const other = await svc.create(write({ shortCode: 'GRH' }), null);
 		await expect(svc.setChip(undefined, made.id)).rejects.toBeInstanceOf(ForbiddenException);
-		await savePlaces(repo, 'usr_staff', {
-			worksAt: [made.id],
-			homeLocationId: null,
-			maySwitch: false,
-			maySeeAll: false,
-		} as never);
-		await expect(svc.setChip(staff, made.id)).rejects.toBeInstanceOf(ForbiddenException);
-		await savePlaces(repo, 'usr_staff', {
-			worksAt: [made.id],
-			homeLocationId: null,
-			maySwitch: true,
-			maySeeAll: false,
-		} as never);
-		await expect(svc.setChip(staff, null)).rejects.toBeInstanceOf(ForbiddenException);
-		await expect(svc.setChip(staff, 'loc_other')).rejects.toBeInstanceOf(ForbiddenException);
-		expect((await svc.setChip(staff, made.id)).current?.id).toBe(made.id);
+		await savePlaces(repo, 'usr_staff', { worksAt: [made.id], homeLocationId: null });
+		await expect(svc.setChip(staff, other.id)).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(svc.setChip(staff, 'loc_none')).rejects.toBeInstanceOf(ForbiddenException);
+		// Someone with one location is simply at it, whichever way the pill is put.
+		expect(await svc.setChip(staff, null)).toMatchObject({ current: { id: made.id }, maySwitch: false });
+		await savePlaces(repo, 'usr_staff', { worksAt: [made.id, other.id], homeLocationId: null });
+		expect(await svc.setChip(staff, other.id)).toMatchObject({ current: { id: other.id }, maySwitch: true });
+		expect(await svc.setChip(staff, null)).toMatchObject({ current: null, allLocations: true, maySeeAll: false });
 		expect(await svc.chip(undefined)).toMatchObject({ current: null, maySwitch: false, maySeeAll: false });
 	});
 });

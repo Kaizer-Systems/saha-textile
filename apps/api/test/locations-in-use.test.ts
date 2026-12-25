@@ -52,7 +52,15 @@ const company = {
 	getRegistration: async () => null,
 } as unknown as CompanyRepository;
 const shop = { get: async () => null, save: async () => undefined } as unknown as ShopDetailsRepository;
-const admin = { userId: 'usr_owner', sessionId: 's', audience: 'admin', role: 'admin', permissions: [] } as never;
+// The Administrator, as the session guard marks them.
+const admin = {
+	userId: 'usr_owner',
+	sessionId: 's',
+	audience: 'admin',
+	role: 'admin',
+	administrator: true,
+	permissions: ['stock.cost'],
+} as never;
 const roles = { findByKey: async (key: string) => (key === 'administrator' ? { id: 'role_admin' } : null) } as never;
 const assignments = {
 	findActive: async (userId: string, roleId: string) =>

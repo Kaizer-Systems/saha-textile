@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	EVERY_PLACE,
 	firstLocationFromShop,
+	homeOf,
 	inScope,
 	locationFromStore,
 	placeFromAddress,
@@ -9,6 +11,8 @@ import {
 	locationProblems,
 	locationScope,
 	normaliseKinds,
+	placesRefusal,
+	type PlacesWrite,
 } from '../src/locations/location-rules';
 
 const base = {
@@ -55,18 +59,14 @@ describe('locations (accounts brief K, L)', () => {
 	});
 
 	it('shows staff only where they work, and lets owners pick one location or all', () => {
-		const staff = locationScope(
-			{ worksAt: ['a', 'b'], homeLocationId: 'b', maySeeAll: false, maySwitch: false, currentLocationId: 'a' },
-			{ superAdmin: false, activeIds: ['a', 'b', 'c'] },
-		);
+		const works = { worksAt: ['a', 'b'], homeLocationId: 'b', maySeeAll: false, maySwitch: false };
+		const active = { superAdmin: false, activeIds: ['a', 'b', 'c'] };
+		// Anyone with two or more locations moves the pill; one put on none, or on a place not theirs, reads as home.
+		const staff = locationScope({ ...works, currentLocationId: 'c' }, active);
 		expect(staff).toEqual({ all: false, ids: ['a', 'b'], current: 'b' });
 		expect(inScope(staff, 'b')).toBe(true);
 		expect(inScope(staff, 'c')).toBe(false);
-		const switcher = locationScope(
-			{ worksAt: ['a', 'b'], homeLocationId: 'b', maySeeAll: false, maySwitch: true, currentLocationId: 'a' },
-			{ superAdmin: false, activeIds: ['a', 'b'] },
-		);
-		expect(switcher.current).toBe('a');
+		expect(locationScope({ ...works, currentLocationId: 'a' }, active).current).toBe('a');
 		const owner = locationScope(null, { superAdmin: true, activeIds: ['a', 'b'] });
 		expect(owner).toEqual({ all: true, ids: ['a', 'b'], current: null });
 		expect(inScope(owner, 'b')).toBe(true);
@@ -148,5 +148,49 @@ describe('locations (accounts brief K, L)', () => {
 		expect(
 			locationFromStore(noState, { takenShortCodes: [], pinDirectory: null, shopStateCode: '19' }),
 		).toMatchObject({ stateCode: '19', city: '' });
+	});
+});
+
+describe('setting where a person works is a grant (Users and Roles round 3)', () => {
+	const places = (patch: Partial<PlacesWrite>): PlacesWrite => ({
+		worksAt: [],
+		looksAt: [],
+		homeLocationId: null,
+		everyPlace: 'none',
+		...patch,
+	});
+	const known = ['loc_bar', 'loc_grh', 'loc_shop'];
+	const administrator = { administrator: true, reach: { see: EVERY_PLACE, act: EVERY_PLACE } };
+	/** Works at Barasat and can only look at Gariahat. */
+	const manager = {
+		administrator: false,
+		reach: { see: { every: false, ids: ['loc_bar', 'loc_grh'] }, act: { every: false, ids: ['loc_bar'] } },
+	} as const;
+
+	it('takes known locations only, each marked once, with a home among those worked at', () => {
+		const answer = (patch: Partial<PlacesWrite>) => placesRefusal(administrator, null, places(patch), known);
+		expect(answer({ worksAt: ['loc_none'] })).toBe('location_unknown');
+		expect(answer({ looksAt: ['loc_none'] })).toBe('location_unknown');
+		expect(answer({ worksAt: ['loc_bar'], looksAt: ['loc_bar'] })).toBe('place_marked_twice');
+		expect(answer({ worksAt: ['loc_bar'], homeLocationId: 'loc_grh' })).toBe('home_location_not_worked_at');
+		expect(answer({ worksAt: ['loc_bar'], looksAt: ['loc_grh'], homeLocationId: 'loc_bar' })).toBeNull();
+		expect(homeOf({ worksAt: ['loc_bar', 'loc_grh'], homeLocationId: 'loc_grh' })).toBe('loc_grh');
+		expect(homeOf({ worksAt: ['loc_bar'], homeLocationId: null })).toBe('loc_bar');
+		expect(homeOf({ worksAt: [], homeLocationId: null })).toBeNull();
+	});
+
+	it('gives only what the giver has, and judges only what is added', () => {
+		const answer = (before: Partial<PlacesWrite> | null, after: Partial<PlacesWrite>) =>
+			placesRefusal(manager, before && { ...places(before), maySeeAll: false }, places(after), known);
+		expect(answer(null, { worksAt: ['loc_bar'], looksAt: ['loc_grh'] })).toBeNull();
+		expect(answer(null, { worksAt: ['loc_grh'] })).toBe('places_beyond_own');
+		expect(answer(null, { looksAt: ['loc_shop'] })).toBe('places_beyond_own');
+		expect(answer(null, { everyPlace: 'look' })).toBe('places_beyond_own');
+		expect(answer(null, { everyPlace: 'work' })).toBe('works_everywhere_by_administrator_only');
+		// What someone with more reach gave earlier may stay on the card, or be taken away.
+		expect(answer({ worksAt: ['loc_shop'] }, { worksAt: ['loc_shop', 'loc_bar'] })).toBeNull();
+		expect(answer({ everyPlace: 'work' }, { everyPlace: 'work' })).toBeNull();
+		expect(answer({ worksAt: ['loc_shop'] }, {})).toBeNull();
+		expect(placesRefusal(administrator, null, places({ everyPlace: 'work' }), known)).toBeNull();
 	});
 });

@@ -140,8 +140,13 @@ const items = {
 		]),
 } as never;
 
-const owner = { userId: 'usr_owner', permissions: ['setting.index', 'location.edit'] } as never;
-const staff = { userId: 'usr_staff', permissions: ['setting.index'] } as never;
+// The Administrator, as the session guard marks them; staff hold only what their role gives them.
+const owner = {
+	userId: 'usr_owner',
+	administrator: true,
+	permissions: ['setting.index', 'location.edit', 'stock.cost'],
+} as never;
+const staff = { userId: 'usr_staff', administrator: false, permissions: ['setting.index'] } as never;
 const service = (withUse = true, withItems = true) =>
 	new LocationsService(
 		new MemoryLocations() as unknown as LocationRepository,
@@ -187,7 +192,6 @@ describe('a location’s page (K3)', () => {
 		const page = await service(false).page('loc_old', undefined);
 		expect(page).toMatchObject({
 			gstin: null,
-			stockValuePaise: 0,
 			pieces: 0,
 			openOrders: 0,
 			cashToday: { state: 'none', openedAt: null },
@@ -195,6 +199,9 @@ describe('a location’s page (K3)', () => {
 			transfers: [],
 			mayEdit: false,
 		});
+		// A reader without See stock cost is sent no value at all.
+		expect(page).not.toHaveProperty('stockValuePaise');
+		expect((await service(false).page('loc_old', owner)).stockValuePaise).toBe(0);
 	});
 
 	it('counts the stock placed before locations at the default stock location only (F4)', async () => {

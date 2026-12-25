@@ -11,7 +11,6 @@ import { hiddenFromSearch } from './search-visibility';
 
 const h3 = vi.hoisted(() => ({
 	getCookie: vi.fn(() => undefined as string | undefined),
-	getQuery: vi.fn((): Record<string, unknown> => ({})),
 	getRequestURL: vi.fn(() => ({
 		protocol: 'https:',
 		origin: 'https://origin.test',
@@ -375,7 +374,6 @@ describe('web manifest middleware', () => {
 	});
 
 	it('serves the Brand Kit in the language asked for', async () => {
-		h3.getQuery.mockReturnValue({ lang: 'bn' });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: true, json: async () => brand })),
@@ -394,13 +392,19 @@ describe('web manifest middleware', () => {
 	});
 
 	it('reads the path the visitor asked for, and refuses an unknown language', async () => {
-		h3.getQuery.mockReturnValue({ lang: 'de' });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: true, json: async () => brand })),
 		);
-		const input = { ...event('/index.html', { originalUrl: '/manifest.webmanifest?lang=de' }), method: 'HEAD' };
-		expect(await run(input)).toBe(true);
+		// As on the development server: Vite's own middleware has rewritten the address, and the language is only here.
+		const asked = (lang: string) => ({
+			...event('/index.html', { originalUrl: `/manifest.webmanifest?lang=${lang}` }),
+			method: 'HEAD',
+		});
+		expect(await run(asked('bn'))).toBe(true);
+		expect(sent()).toMatchObject({ start_url: '/bn/' });
+		h3.send.mockClear();
+		expect(await run(asked('de'))).toBe(true);
 		expect(sent()).toMatchObject({ start_url: '/en/' });
 	});
 

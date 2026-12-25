@@ -1,4 +1,4 @@
-import { defineEventHandler, getQuery, send, setResponseHeaders } from 'h3';
+import { defineEventHandler, send, setResponseHeaders } from 'h3';
 
 import { DEFAULT_LOCALE, isLocale, refreshSupportedLocales } from '../../app/core/i18n/locale';
 import { MANIFEST_PATH, webManifest } from '../../app/core/pwa/web-manifest';
@@ -16,10 +16,12 @@ export default defineEventHandler(async (event) => {
 	if (event.method !== 'GET' && event.method !== 'HEAD') return;
 	const req = event.node.req;
 	const url = 'originalUrl' in req && typeof req.originalUrl === 'string' ? req.originalUrl : event.path;
-	if (url.split('?')[0] !== MANIFEST_PATH) return;
+	const [path, query] = url.split('?');
+	if (path !== MANIFEST_PATH) return;
 
 	await refreshSupportedLocales(serverApiUrl());
-	const { lang } = getQuery(event);
+	// Read from the address the visitor asked for, as the path is: Vite's own middleware has rewritten `event.path`.
+	const lang = new URLSearchParams(query).get('lang');
 	const locale = isLocale(lang) ? lang : DEFAULT_LOCALE;
 
 	let brand = null;

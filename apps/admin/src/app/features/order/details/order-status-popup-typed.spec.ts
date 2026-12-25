@@ -35,7 +35,9 @@ describe('A save refused because the order changed meanwhile: what was typed', (
 		deliveredOn: null,
 		...patch,
 	});
-	const order = (patch: { revision?: number; status?: string; parcel?: object; allowedNext?: unknown[] } = {}) => {
+	const order = (
+		patch: { revision?: number; status?: string; parcel?: Record<string, unknown>; allowedNext?: unknown[] } = {},
+	) => {
 		return {
 			order: {
 				id: 'ord_1',

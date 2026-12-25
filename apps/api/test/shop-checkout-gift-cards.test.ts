@@ -151,6 +151,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{
 			waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
+			leftForAnotherCurrency: async () => [],
 			spendWallet: async (_order: Order, share: { takesINR: number }) => ({
 				id: 'pay_w',
 				method: 'wallet',

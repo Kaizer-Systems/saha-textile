@@ -183,6 +183,7 @@ export function harness(options: Options = {}) {
 			[...orders.values()].filter(
 				(order) => order.status === 'awaiting_payment' && order.holdUntil && new Date(order.holdUntil) <= now,
 			),
+		listUnpaidOfShopper: async () => [...orders.values()].filter((row) => row.status === 'awaiting_payment'),
 		listUnpaidShopOrders: async (cutoff: Date, limit: number, after: string | null = null) =>
 			[...orders.values()]
 				.filter(

@@ -124,6 +124,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{
 			waitingShares: async () => ({ orders: options.waiting ?? [], walletINR: 0, draws: [] }),
+			leftForAnotherCurrency: async () => [],
 			balancesOn: async () => ({ wallet: false, giftCards: false }),
 			earlier: async (id: string) => (calls.push(`earlier:${id}`), { kind: 'gone' }),
 			spendWallet: async (_order: Order, share: { takesINR: number }) => {

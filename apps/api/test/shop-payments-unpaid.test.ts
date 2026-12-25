@@ -357,3 +357,34 @@ describe('cancelledAsUnpaid', () => {
 		expect(cancelledAsUnpaid(replaced)).toBe(false);
 	});
 });
+
+describe('the shopper’s unpaid orders left for another currency (owner, 25 Dec 2026)', () => {
+	const bagOf = (...ids: string[]) => new Set(ids);
+	const left = (h: Awaited<ReturnType<typeof waiting>>, currency: string, bag: Set<string>) =>
+		h.service.leftForAnotherCurrency('cus_1', currency, bag, DAY_LATER);
+
+	it('finds the order of the same bag in another currency, by a piece or a gift card, and no other', async () => {
+		const h = await waiting();
+		const order = h.orders.get('ord_1') as Order;
+		const lineId = order.lines[0]?.lineId as string;
+		expect(await left(h, 'GBP', bagOf(lineId))).toEqual([
+			expect.objectContaining({ kind: 'free', order: expect.objectContaining({ id: 'ord_1' }) }),
+		]);
+		expect(await left(h, order.currency, bagOf(lineId))).toEqual([]);
+		expect(await left(h, 'GBP', bagOf('line_other'))).toEqual([]);
+		h.orders.set('ord_1', { ...order, giftCards: [{ lineId: 'line_card' }] as never });
+		expect(await left(h, 'GBP', bagOf('line_card'))).toHaveLength(1);
+	});
+
+	it('leaves out one cancelled while its gateway was asked', async () => {
+		const h = await waiting();
+		const order = h.orders.get('ord_1') as Order;
+		h.setStatus({ state: 'pending', onlyOpened: true });
+		const asked = h.service.earlier.bind(h.service);
+		h.service.earlier = async (id, now) => {
+			h.orders.set('ord_1', { ...order, status: 'cancelled' });
+			return asked(id, now);
+		};
+		expect(await left(h, 'GBP', bagOf(order.lines[0]?.lineId as string))).toEqual([]);
+	});
+});

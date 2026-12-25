@@ -148,6 +148,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{
 			waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
+			leftForAnotherCurrency: async () => [],
 			placeWhenNothingDue: async (order: Order) => order,
 			start: async () => ({ handoff: { kind: 'redirect', url: 'https://gateway.test' } }),
 		} as never,

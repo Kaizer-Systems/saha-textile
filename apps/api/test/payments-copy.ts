@@ -41,7 +41,7 @@ export class Bank {
 		const attempt = await new MongoPaymentAttemptRepository().findById(attemptId);
 		if (!said || !attempt) return null;
 		return {
-			gateway: 'ccavenue',
+			gateway: attempt.gateway,
 			attemptId,
 			gatewayReference: `ref-${attemptId}`,
 			state: 'pending',
@@ -87,8 +87,8 @@ export function paymentsCopy(options: {
 		options.stock as never,
 	);
 	Reflect.set(steps, 'coupons', options.coupons);
-	const gateway = {
-		gateway: 'ccavenue' as const,
+	const gatewayNamed = (gateway: 'ccavenue' | 'paypal') => ({
+		gateway,
 		createPayment: async (input: { attemptId: string }) => ({
 			attemptId: input.attemptId,
 			handoff: { kind: 'redirect' as const, url: `https://gateway.test/pay/${input.attemptId}` },
@@ -99,8 +99,8 @@ export function paymentsCopy(options: {
 			bank.refunds.push(refundReference);
 			return { outcome: 'accepted' as const, refundReference, refusalReason: null };
 		},
-	};
-	const gateways = { inr: gateway, paypal: null };
+	});
+	const gateways = { inr: gatewayNamed('ccavenue'), paypal: gatewayNamed('paypal') };
 	const vouchers = new Map<string, Pick<RefundVoucher, 'id' | 'paymentId' | 'eventKey'>>();
 	const numbers = {
 		issue: async () => `RV/26-27/${randomUUID()}`,

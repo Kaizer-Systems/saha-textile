@@ -245,8 +245,8 @@ export interface FreeOrder {
 /** How the shopper's earlier order stands, asked when it holds a piece or a coupon their new order needs. */
 export type EarlierOrder =
 	| FreeOrder
-	/** Paid, or money for it may be on its way: it is left alone. */
-	| { kind: 'beingPaid'; order: Order }
+	/** Paid, or money for it may be on its way: it is left alone. `unanswered`: its gateway could not be asked just now. */
+	| { kind: 'beingPaid'; order: Order; unanswered: boolean }
 	/** Cancelled meanwhile, so it holds nothing. */
 	| { kind: 'gone' };
 
@@ -1489,10 +1489,38 @@ export class ShopPaymentsService {
 		const { order, attempts, money } = await this.judge(orderId, await this.attempts.listByOrder(orderId), now);
 		if (order.status === 'cancelled') return { kind: 'gone' };
 		if (!moneyAllowsCancel(money) || order.status !== 'awaiting_payment' || order.paymentReview)
-			return { kind: 'beingPaid', order };
+			return { kind: 'beingPaid', order, unanswered: money === 'unanswered' };
 		// Pay pressed on it within the minute and no attempt yet: another request is starting its payment now.
-		if (!attempts && withinTheMinute(order.lastPayAt, now)) return { kind: 'beingPaid', order };
+		if (!attempts && withinTheMinute(order.lastPayAt, now)) return { kind: 'beingPaid', order, unanswered: false };
 		return { kind: 'free', order, attempts };
+	}
+
+	/**
+	 * The shopper's own unpaid orders that the new one takes the place of because they changed the currency (owner, 25 Dec
+	 * 2026: "New order, first cancelled at once"): made from this bag (they share one of its lines, whose ids an order
+	 * keeps) in another currency than `currency`. They are cancelled in the new order's own step (`replaceWithin`), so
+	 * their pieces, coupon uses and balance shares are free at that moment, not when the unpaid sweep comes round.
+	 *
+	 * One that is paid, or may be at this moment, stops Pay and is named: the bag would be paid for twice. One whose
+	 * gateway can't be asked just now stays as it is for the sweep, so a gateway that is down never stops the shopper from
+	 * paying at the other one.
+	 */
+	async leftForAnotherCurrency(
+		customerId: string,
+		currency: string,
+		bag: ReadonlySet<string | undefined>,
+		now: Date,
+	): Promise<FreeOrder[]> {
+		const free: FreeOrder[] = [];
+		for (const order of await this.orderRepo.listUnpaidOfShopper(customerId)) {
+			const shared = [...order.lines, ...(order.giftCards ?? [])].some((line) => bag.has(line.lineId));
+			if (order.currency === currency || !shared) continue;
+			const standing = await this.earlier(order.id, now);
+			if (standing.kind === 'free') free.push(standing);
+			if (standing.kind === 'beingPaid' && !standing.unanswered)
+				throw ownOrderBeingPaid(order.orderNumber, { kind: 'piece' });
+		}
+		return free;
 	}
 
 	/**

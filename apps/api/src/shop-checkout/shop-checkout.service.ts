@@ -225,8 +225,9 @@ export class ShopCheckoutService {
 	 * (`ShopPaymentsService.record`).
 	 *
 	 * A checkout changed in any way (an address corrected, a line added, another currency) has another key and makes
-	 * its own order. When the earlier one, unpaid, holds the last pieces, a coupon or the balance this one needs, this one
-	 * takes its place (`takingOver`); otherwise it stays open until it is paid or the unpaid sweep cancels it.
+	 * its own order. When the earlier one, unpaid, is in another currency, or holds the last pieces, a coupon or the balance
+	 * this one needs, this one takes its place (`takingOver`); otherwise it stays open until it is paid or the unpaid sweep
+	 * cancels it.
 	 */
 	async place(
 		input: CheckoutPlace,
@@ -305,8 +306,10 @@ export class ShopCheckoutService {
 		now: Date,
 		/** The order this step is for, when it is made already: it never takes its own place. */
 		own: string | null = null,
+		/** Orders whose place it takes whether it is short of anything or not (the shopper changed the currency). */
+		left: readonly FreeOrder[] = [],
 	): Promise<T> {
-		let earlier: FreeOrder[] = [];
+		let earlier = [...left];
 		/** What was short last. */
 		let short: ShortOf = { kind: 'piece' };
 		for (let retry = 0; ; retry += 1) {
@@ -487,6 +490,13 @@ export class ShopCheckoutService {
 		// while the page was open. The refusal is the page's own (path `request`): its popup shows the new figures,
 		// so the shop's error toast stays out.
 		if (input.seen !== quote.seen) throw amountChanged(input, quote);
+		// The same bag in the currency they paid in before: that order, unpaid, is cancelled in this one's own step.
+		const left = await this.payments.leftForAnotherCurrency(
+			built.customer.id,
+			quote.currency,
+			new Set([...built.goods, ...built.cards].map((line) => line.id)),
+			now,
+		);
 		const at = now.toISOString();
 		const actor = { id: built.customer.id, name: built.customer.displayName ?? built.billing.fullName };
 		// Promotional gift card money is a discount on the goods (brief "In the books"): spread over the lines as their
@@ -712,7 +722,7 @@ export class ShopCheckoutService {
 						throw error;
 					}
 				};
-				const made = await this.takingOver(step, input, principal, now);
+				const made = await this.takingOver(step, input, principal, now, null, left);
 				// "Save to my addresses" with "Name this address" (shop17): saved when Pay made the order, so a press
 				// that found the order already made saves nothing a second time.
 				for (const choice of [input.delivery, input.billing]) {

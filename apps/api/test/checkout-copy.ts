@@ -47,6 +47,8 @@ export interface World {
 	quantity: number;
 	deliveryINR: number;
 	coupon: { code: string; amountINR: number } | null;
+	/** Rates of the other currencies; left out, one costs a rupee and has no mark-up. */
+	rates?: Record<string, { rateFromINR: number; markupPercent: number }>;
 }
 
 export const line = (world: World): CartViewLine => ({
@@ -152,8 +154,7 @@ export function checkoutCopy(
 		{
 			convert: async (_amount: number, code: string) => ({
 				currency: code,
-				rateFromINR: 1,
-				markupPercent: 0,
+				...(worldNow().rates?.[code] ?? { rateFromINR: 1, markupPercent: 0 }),
 			}),
 			listForShop: async () => [{ code: 'INR' }],
 		} as never,
@@ -208,6 +209,7 @@ export function checkoutCopy(
 				order: await new MongoAdminOrderRepository().findById(orderId),
 			}),
 			waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
+			leftForAnotherCurrency: async () => [],
 			balancesOn: async () => ({ wallet: false, giftCards: false }),
 			start: async () => {
 				options.onStart();

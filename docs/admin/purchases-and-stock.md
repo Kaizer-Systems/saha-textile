@@ -170,7 +170,8 @@ One sum, the balance of the supplier's ledger, is behind every screen that says 
 - **Paid beyond what is owed.** A bill lowered by a debit note after it was paid counts as a minus: the supplier owes that much back.
 - **Set-offs recorded only on the business's account**, before set-offs settled bills, are taken off too, and are rows of the statement.
 - **Where it is read.** The suppliers list (**We owe**, and the **Owed money** filter), the supplier's page and its statement's last balance, the business list and page, a set-off, and the tiles of Purchase entries. **We owe suppliers** there adds what each supplier is owed; one who owes the company back is not netted against the others. For a person who works at some locations it counts the bills of those locations.
-- **Unpaid bills** (Stock › Reports) lists every bill with something left on it, self-invoices included, each opening its own page.
+- **Bills from before the books started** count at what was unpaid on that day ([Opening balances](./businesses-and-zones.md#opening-balances)). They are on the statement as **Opening bill**, age from their due day, and are paid from **Record payment**.
+- **Unpaid bills** (Stock › Reports) lists every bill with something left on it, self-invoices and opening bills included. Each opens its own page; an opening bill opens the supplier's.
 
 ## Stock value on a past day
 

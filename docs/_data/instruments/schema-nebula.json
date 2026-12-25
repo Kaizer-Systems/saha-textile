@@ -34,8 +34,8 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 234,
-		"existingModelCount": 218,
+		"nodeCount": 235,
+		"existingModelCount": 219,
 		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -2356,6 +2356,19 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/bill-parcels.model.ts",
 			"references": []
+		},
+		{
+			"id": "partyOpenings",
+			"label": "partyOpenings",
+			"cluster": "accounts-books",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "What customers and suppliers owed, or had paid ahead, when the books started: one document a bill or an advance, with what was settled on it since. A party has one standing of a number, side and kind.",
+			"source": "decisions § accounts, orders and wallet",
+			"currentModel": "packages/adapters-db-mongo/src/models/party-openings.model.ts",
+			"references": ["suppliers", "journalVouchers", "locations"]
 		},
 		{
 			"id": "selfInvoices",

@@ -29,11 +29,11 @@ A business that moves to this software from another accounting program brings it
 
 An import brings in ledger balances as at the day before the books start. It does not bring in past vouchers.
 
-| Brought in                                                                               | Entered separately                                           |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Every ledger's opening balance                                                           | Opening stock by item: Purchases › **Opening stock**         |
-| Customers' and suppliers' balances, on the control ledgers, each party named in its line | Open bills and invoices one by one                           |
-| Ledgers the chart lacks, made under the matching group                                   | Fixed assets with their details: Accounts › **Fixed assets** |
+| Brought in                                                                               | Entered separately                                                                                                                                 |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every ledger's opening balance                                                           | Opening stock by item: Purchases › **Opening stock**                                                                                               |
+| Customers' and suppliers' balances, on the control ledgers, each party named in its line | Bills still unpaid, one by one, as a part of that line: the business's page, [Opening balances](../admin/businesses-and-zones.md#opening-balances) |
+| Ledgers the chart lacks, made under the matching group                                   | Fixed assets with their details: Accounts › **Fixed assets**                                                                                       |
 
 ## Files that can be read
 
@@ -113,6 +113,7 @@ The journal sits on the eve of the books, the one day before the books start tha
 
 - An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. After that it is refused with `import_books_in_use`; correct with a journal.
 - Undoing reverses the opening journal on its own date and marks the import undone. Anybody else is refused with `reverse_super_admin_only`.
+- An import isn't undone while an opening bill or advance was entered against one of its lines (`import_has_openings`): undo those first.
 - The ledgers the import made stay in the chart.
 - The undo is written to the audit log as `accounts.import.undo`.
 

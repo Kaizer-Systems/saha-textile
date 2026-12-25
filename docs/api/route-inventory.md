@@ -63,6 +63,7 @@ source_of_truth:
     - apps/api/src/orders
     - apps/api/src/orders-setup
     - apps/api/src/page-builder
+    - apps/api/src/party-openings
     - apps/api/src/payment-methods
     - apps/api/src/payroll
     - apps/api/src/privacy
@@ -957,7 +958,7 @@ invoices and order documents.
 
 ## Orders setup routes
 
-Coupons, price zones, order settings and business accounts.
+Coupons, price zones, order settings, business accounts, and the opening balances of customers and suppliers.
 
 | Method   | Route                                                       | Access                          | Purpose                                                                                                                                               |
 | -------- | ----------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1006,6 +1007,15 @@ Coupons, price zones, order settings and business accounts.
 | `GET`    | `/admin/businesses/:id/documents/:documentId/pdf`           | `business.index`                | A receipt (RC) or journal voucher (JV) of the account, on its document format                                                                         |
 | `POST`   | `/admin/businesses/:id/set-off-setting`                     | `business.settle`               | Set-off: never, or under a standing written agreement                                                                                                 |
 | `GET`    | `/admin/businesses/:id/balances`                            | `business.index`                | What they owe us, what we owe them on their bills, and whether set-off is switched on                                                                 |
+| `GET`    | `/admin/businesses/:id/openings`                            | `accounts.index`                | What a customer or supplier owed, was owed or had paid ahead when the books started, bill by bill                                                     |
+| `POST`   | `/admin/businesses/:id/openings`                            | `accounts.post`                 | Enter an opening bill or advance, on the day before the books start                                                                                   |
+| `POST`   | `/admin/businesses/:id/openings/:openingId/undo`            | `accounts.post`                 | Undo an opening balance entered wrongly, while nothing was settled on it                                                                              |
+| `POST`   | `/admin/businesses/:id/openings/:openingId/pay`             | `accounts.edit`                 | Pay a supplier’s opening bill, with a payment voucher                                                                                                 |
+| `GET`    | `/admin/businesses/:id/account-money`                       | `business.settle`               | A customer’s money lying on their account, and the orders and opening bills it can go on                                                              |
+| `POST`   | `/admin/businesses/:id/account-money`                       | `business.settle`               | Put a customer’s account money on their orders and opening bills                                                                                      |
+| `POST`   | `/admin/businesses/:id/account-money/:documentId/undo`      | `business.settle`               | Take account money off the orders it was put on                                                                                                       |
+| `POST`   | `/admin/suppliers/:id/advance-uses`                         | `accounts.edit`                 | Set a purchase entry or an opening bill against the advance a supplier holds                                                                          |
+| `POST`   | `/admin/suppliers/:id/advance-uses/:useId/undo`             | `accounts.edit`                 | Undo a set-off against the advance: the bill is owed again and the supplier holds the money again                                                     |
 
 ## Admin returns and refund routes
 

@@ -15,6 +15,9 @@ source_of_truth:
     - apps/api/src/orders-setup/zones.service.ts
     - apps/api/src/orders-setup/business-documents.ts
     - apps/api/src/business-set-off
+    - apps/api/src/party-openings
+    - packages/core-domain/src/ledger/party-openings.ts
+    - packages/contracts/src/party-openings.ts
     - packages/core-domain/src/orders/business-set-off.ts
     - apps/api/src/invoicing/account-hold.service.ts
     - packages/core-domain/src/orders/account-hold.ts
@@ -79,6 +82,43 @@ Refusals, shown in the pop-up in words: a refund was paid or is being paid from 
 
 Release step `0060-receipts-reversed-apart-from-their-orders` lists receipts and order payments whose entry was reversed on the voucher page before these actions existed while the order or account still counts the money. Using the action on such a receipt books nothing more and brings the order and the account into line.
 
+### Opening balances
+
+A business that dealt with the shop before the company's books started has bills still unpaid, or money paid ahead, on that day. **Add an opening balance** enters them one by one, on the card **Opening balances: what they owed us** under **As customer**, and on **Opening balances: what we owed them** under **As supplier** and on the supplier's page (`/suppliers/:id`). It is there for a person who may read the accounts (`accounts.index`); entering and undoing need `accounts.post`, paying one `accounts.edit`.
+
+| Field                                                   | Rule                                                                                                                                                |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **What it is**                                          | A bill still unpaid, or money paid ahead of its bill                                                                                                |
+| **Bill no.** or **Voucher or receipt no.**, and its day | The paper's own. The day is before the books start: anything later belongs in these books as an ordinary bill or payment (`opening_in_these_books`) |
+| **Due day**                                             | For a bill: the day it is paid by, from which it ages                                                                                               |
+| **Still unpaid on it**, **Still held of it**            | What was still unpaid, or still held, on the day before the books start: not the whole bill if part of it was paid                                  |
+| **Part of a balance the import brought in**             | Shown when an import brought party balances in. The bill is then a part of that line and posts nothing again                                        |
+
+**In the books.** Each opening balance has its own journal voucher, dated the day before the books start:
+
+| Opening balance          | Debit                      | Credit                     |
+| ------------------------ | -------------------------- | -------------------------- |
+| Supplier's bill          | Opening balance difference | Sundry creditors           |
+| Paid ahead to a supplier | Advances to suppliers      | Opening balance difference |
+| Customer's bill          | Sundry debtors             | Opening balance difference |
+| Paid ahead by a customer | Opening balance difference | Sundry debtors             |
+
+**Opening balance difference** comes to nothing once every opening balance is in. A bill that is part of an imported line posts nothing: the import's journal already holds it. An advance to a supplier that was imported moves from Sundry creditors to Advances to suppliers.
+
+**After that it is an ordinary bill.** It is on the statement, in the aged lists, the unpaid bills report and the credit limit; it is paid from **Record payment**, settled by a receipt or by a set-off, and its payment has a payment voucher. No TDS is taken on that payment, because it was due when the bill was entered in the earlier books.
+
+**Undoing one.** Its undo asks for a reason and turns its entry round on the same day. It is refused, in words, once something was settled on it (`opening_settled`) or an advance was used (`opening_advance_used`), and once the first year is closed (`opening_year_closed`): undo the payment, receipt or set-off first. An import can't be undone while bills were entered against its lines (`import_has_openings`).
+
+**Refused altogether.** A supplier abroad: a bill in another currency needs its rate and Forms 15CA and 15CB, which only an expense bill keeps. Before the day the books start is set in Settings › Company, nothing can be entered (`opening_needs_books_start`).
+
+One form sends one key with every press, so a bill sent twice is entered once. The same number is entered once for each side of a business; a supplier's is also held in the register of supplier papers, so the same bill can't be entered again as a purchase entry or an expense bill.
+
+### Money paid ahead
+
+**A customer's.** Money on their account and on no order (what a receipt left over, or an opening advance) is shown as **On account, on no order** under **As customer**. **Use money on account** (`business.settle`) puts it on their orders with an invoice and on opening bills, oldest first or on the one picked. Nothing moves in the books: Sundry debtors already holds the money. The account shows a row of nought naming what it was put on, with **Take the money back off**. A receipt can't be taken back while money it left over is on an order.
+
+**Ours, with a supplier.** The supplier's page shows what the supplier holds of ours. **Set against a bill** (`accounts.edit`) puts it on a purchase entry or an opening bill, from the day typed: Sundry creditors debited, Advances to suppliers credited. Each use is listed under **Advance held**, with its undo. An expense bill is settled from an advance on its own page.
+
 ### Set-off
 
 A set-off settles what a business owes the shop against what the shop owes it: one entry in the books, no money moved. **The company's switch comes first:** **Set-off with a business that also sells to us** (`business_set_off`, Settings › Features), off on a new database. While it is off, the business page has no **Record a set-off** button and says to settle each side by a payment, the form offers no agreement, and the API refuses both (`setoff_switched_off`). Set-offs already recorded stay as they are, can be read, and can be undone with the switch off. `GET /admin/businesses/set-off-switch` answers the form; `GET /admin/businesses/:id/balances` answers the page with `setOffOpen`.
@@ -87,12 +127,12 @@ A set-off settles what a business owes the shop against what the shop owes it: o
 
 **What can be set off.** `GET /admin/businesses/:id/set-off-choices?on=<day>` reads both sides as they stand for the day picked:
 
-| Side           | What counts                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| They owe us    | Orders on account with an issued tax invoice dated by that day, less what is paid. An order without an invoice has put nothing in Sundry debtors |
-| We owe them    | Posted purchase entries, expense bills and self-invoices dated by that day, less payments, credit notes and advances set against them            |
-| Taken off that | From what they owe us, money of theirs lying on their account; from what we owe them, an advance not set against a bill                          |
-| Left out       | A paper in another currency, and one dated after the day; the pop-up names each. A business abroad is refused altogether (`setoff_abroad`)       |
+| Side           | What counts                                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| They owe us    | Orders on account with an issued tax invoice dated by that day, less what is paid. Their opening bills count too. An order without an invoice has put nothing in Sundry debtors |
+| We owe them    | Posted purchase entries, expense bills and self-invoices dated by that day, and opening bills, less payments, credit notes and advances set against them                        |
+| Taken off that | From what they owe us, money of theirs lying on their account; from what we owe them, an advance not set against a bill                                                         |
+| Left out       | A paper in another currency, and one dated after the day; the pop-up names each. A business abroad is refused altogether (`setoff_abroad`)                                      |
 
 The most a set-off can come to is the smaller of the two sides. **Record a set-off** fills the bills and the orders oldest first, and each amount can be changed; both lists must come to the amount. **Deduct TDS** works as on a payment: the bills are then settled by the amount and the TDS. What it offers to work the TDS on is the part of the bills before GST that had none yet: a bill whose TDS was taken with an earlier part payment is not taxed again ([A bill paid in parts](../accounts/tds.md#a-bill-paid-in-parts)). With the box ticked, the set-off can be recorded only once a section and an amount are picked and the TDS is worked out. When another day is picked, the TDS is worked out again for that day; a section that is not in force on it is cleared and has to be picked again.
 
@@ -152,6 +192,11 @@ The country list of a delivery address leaves out the [countries we don't offer]
 | `POST`, `PUT`, `DELETE /admin/businesses/:id/addresses[/:addressId]`               | `business.edit`                    |
 | `GET /admin/businesses/:id/open-orders`, `POST …/receipts`                         | `order.payment`                    |
 | `POST …/receipts/:receiptId/bounced`, `POST …/receipts/:receiptId/entered-wrongly` | `order.payment`                    |
+| `GET /admin/businesses/:id/openings`                                               | `accounts.index`                   |
+| `POST …/openings`, `POST …/openings/:openingId/undo`                               | `accounts.post`                    |
+| `POST …/openings/:openingId/pay`                                                   | `accounts.edit`                    |
+| `GET`, `POST …/account-money`, `POST …/account-money/:documentId/undo`             | `business.settle`                  |
+| `POST /admin/suppliers/:id/advance-uses`, `POST …/advance-uses/:useId/undo`        | `accounts.edit`                    |
 | `GET /admin/businesses/:id/wallet`, `GET …/owed`                                   | `business.index`                   |
 | `GET /admin/businesses/:id/money-held`                                             | `business.index` and `order.index` |
 

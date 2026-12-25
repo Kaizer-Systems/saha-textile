@@ -304,11 +304,13 @@ file ^orders-setup/
 or
 file ^business-set-off/
 or
+file ^party-openings/
+or
 file ^admin-orders/
 path ^/admin/(coupons|businesses)
 -->
 
-Coupons, price zones, order settings and business accounts.
+Coupons, price zones, order settings, business accounts, and the opening balances of customers and suppliers.
 
 ## Admin returns and refund routes
 

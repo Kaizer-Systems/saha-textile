@@ -145,14 +145,14 @@
 		}
 		<!-- Wide screens: one table, as picture 1 draws it. -->
 		<div class="d-none d-xl-block table-responsive datatable-wrapper border-table">
-			<table class="all-package theme-table no-footer table-fit table">
+			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'sn_col_checked' | transloco }}</th>
-						<th>{{ 'sn_col_piece' | transloco }}</th>
-						<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
-						<th>{{ 'sn_col_wrong' | transloco }}</th>
-						<th>{{ 'sn_col_happens' | transloco }}</th>
+						<th class="holds-text">{{ 'sn_col_checked' | transloco }}</th>
+						<th class="holds-name">{{ 'sn_col_piece' | transloco }}</th>
+						<th class="holds-count text-end">{{ 'ord_col_qty' | transloco }}</th>
+						<th class="holds-text">{{ 'sn_col_wrong' | transloco }}</th>
+						<th class="holds-pill">{{ 'sn_col_happens' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -280,7 +280,12 @@
 			class="object-fit-cover rounded"
 		/>
 		<div>
-			<h6 class="mb-0">{{ row.title }}</h6>
+			<h6
+				class="name-lines mb-0"
+				[title]="row.title"
+			>
+				{{ row.title }}
+			</h6>
 			<!-- Pictures 1 and 7, tablet and phone: "TANT-MAR-01 · × 1" (the table has its own Qty column). -->
 			<small class="text-muted">
 				{{ row.sku }}@if (card) { · × {{ row.quantity | stockQty: row.unit ?? 'piece' }} }

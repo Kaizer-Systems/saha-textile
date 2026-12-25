@@ -107,12 +107,12 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th class="text-start">{{ 'ships_from_item' | transloco }}</th>
-						<th class="text-start">
+						<th class="holds-name text-start">{{ 'ships_from_item' | transloco }}</th>
+						<th class="holds-text text-start">
 							{{ (v.split ? 'ships_from_goes_from' : 'ships_from_suggested') | transloco }}
 						</th>
 						@for (l of v.locations; track l.id) {
-						<th>{{ l.name }}</th>
+						<th class="holds-text">{{ l.name }}</th>
 						}
 					</tr>
 				</thead>
@@ -121,7 +121,12 @@
 					(suggested()?.lines?.[line.lineId] ?? null);
 					<tr>
 						<td class="text-start">
-							{{ line.title }}
+							<span
+								class="name-lines"
+								[title]="line.title"
+							>
+								{{ line.title }}
+							</span>
 							<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
 						</td>
 						<td class="text-start">
@@ -170,9 +175,9 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'ships_from_item' | transloco }}</th>
+						<th class="holds-name">{{ 'ships_from_item' | transloco }}</th>
 						@for (l of v.locations; track l.id) {
-						<th>{{ l.name }}</th>
+						<th class="holds-text">{{ l.name }}</th>
 						}
 					</tr>
 				</thead>
@@ -180,7 +185,12 @@
 					@for (line of v.lines; track line.lineId) {
 					<tr>
 						<td>
-							{{ line.title }}
+							<span
+								class="name-lines"
+								[title]="line.title"
+							>
+								{{ line.title }}
+							</span>
 							<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
 						</td>
 						@for (l of v.locations; track l.id) {
@@ -251,15 +261,20 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th class="text-start">{{ 'ships_from_item' | transloco }}</th>
-							<th class="text-start">{{ 'ships_from_goes_from' | transloco }}</th>
+							<th class="holds-name text-start">{{ 'ships_from_item' | transloco }}</th>
+							<th class="holds-text text-start">{{ 'ships_from_goes_from' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (line of v.lines; track line.lineId) {
 						<tr>
 							<td class="text-start">
-								{{ line.title }}
+								<span
+									class="name-lines"
+									[title]="line.title"
+								>
+									{{ line.title }}
+								</span>
 								<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
 							</td>
 							<td>

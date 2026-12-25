@@ -134,10 +134,10 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'ret_document' | transloco }}</th>
-						<th>{{ 'ret_number' | transloco }}</th>
-						<th>{{ 'status' | transloco }}</th>
-						<th class="text-end">{{ 'ret_amount' | transloco }}</th>
+						<th class="holds-label">{{ 'ret_document' | transloco }}</th>
+						<th class="holds-number">{{ 'ret_number' | transloco }}</th>
+						<th class="holds-label">{{ 'status' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_amount' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -254,18 +254,25 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'inv_item' | transloco }}</th>
-						<th>{{ (fromParcel() ? 'ret_in_this_parcel' : 'ret_bought') | transloco }}</th>
-						<th>{{ 'ret_returned_before' | transloco }}</th>
-						<th>{{ 'ret_return_now' | transloco }}</th>
-						<th class="text-end">{{ 'ret_price' | transloco }}</th>
+						<th class="holds-name">{{ 'inv_item' | transloco }}</th>
+						<th class="holds-count">
+							{{ (fromParcel() ? 'ret_in_this_parcel' : 'ret_bought') | transloco }}
+						</th>
+						<th class="holds-count">{{ 'ret_returned_before' | transloco }}</th>
+						<th class="holds-entry">{{ 'ret_return_now' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_price' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (row of returnRows(); track row.lineId) {
 					<tr>
 						<td>
-							{{ row.title }}
+							<span
+								class="name-lines"
+								[title]="row.title"
+							>
+								{{ row.title }}
+							</span>
 							<small class="text-muted d-block">
 								{{ (row.returnable ? 'ret_can_return' : 'ret_cannot_return') | transloco }}
 							</small>
@@ -432,16 +439,23 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'inv_item' | transloco }}</th>
-						<th class="text-end">{{ 'ret_paid' | transloco }}</th>
-						<th>{{ 'ret_lower_by' | transloco }}</th>
-						<th class="text-end">{{ 'ret_new_price' | transloco }}</th>
+						<th class="holds-name">{{ 'inv_item' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_paid' | transloco }}</th>
+						<th class="holds-entry">{{ 'ret_lower_by' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_new_price' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (row of v.returnable; track row.lineId) {
 					<tr>
-						<td>{{ row.title }}</td>
+						<td>
+							<span
+								class="name-lines"
+								[title]="row.title"
+							>
+								{{ row.title }}
+							</span>
+						</td>
 						<td class="text-end text-nowrap">{{ rupees(row.unitPriceINR * row.bought) }}</td>
 						<td>
 							<div class="input-group input-group-sm">

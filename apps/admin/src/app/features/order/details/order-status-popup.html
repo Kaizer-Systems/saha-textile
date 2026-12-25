@@ -344,10 +344,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'ord_col_item' | transloco }}</th>
-					<th class="text-center">{{ 'ord_parcel_on_order' | transloco }}</th>
-					<th class="text-center">{{ 'ord_parcel_earlier' | transloco }}</th>
-					<th>{{ (shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco }}</th>
+					<th class="holds-name">{{ 'ord_col_item' | transloco }}</th>
+					<th class="holds-text text-center">{{ 'ord_parcel_on_order' | transloco }}</th>
+					<th class="holds-text text-center">{{ 'ord_parcel_earlier' | transloco }}</th>
+					<th class="holds-entry">
+						{{ (shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco }}
+					</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -365,7 +367,12 @@
 							/>
 							}
 							<div>
-								{{ row.title }}
+								<span
+									class="name-lines"
+									[title]="row.title"
+								>
+									{{ row.title }}
+								</span>
 								<small class="d-block text-muted">{{ row.sku }}</small>
 							</div>
 						</div>

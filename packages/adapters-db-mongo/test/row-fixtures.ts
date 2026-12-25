@@ -11,7 +11,10 @@ export const now = () => new Date(NOW);
 export const locationRow = (id: string, over: Doc = {}): Doc => ({
 	_id: id,
 	name: `Place ${id}`,
-	shortCode: id.slice(-4).toUpperCase(),
+	shortCode: id
+		.replace(/[^a-z0-9]/gi, '')
+		.slice(-4)
+		.toUpperCase(),
 	stateCode: '19',
 	createdAt: AT,
 	updatedAt: AT,

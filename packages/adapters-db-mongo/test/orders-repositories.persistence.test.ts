@@ -220,6 +220,7 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 				_id: `${P}acct1` as never,
 				orderNumber: `${TAG}-A1`,
 				status: 'placed',
+				placedWith: 'onAccount',
 				buyer: { kind: 'business', businessId: `${P}biz` },
 				balance: { dueINR: 500 },
 				onAccountDueOn: '2026-12-01',
@@ -229,9 +230,23 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 				_id: `${P}acct2` as never,
 				orderNumber: `${TAG}-A2`,
 				status: 'placed',
+				placedWith: 'onAccount',
 				buyer: { kind: 'business', businessId: `${P}biz` },
 				balance: { dueINR: 200 },
 			},
+			// Not the account's: to be paid by a link, paid in full, or cancelled.
+			...[
+				{ placedWith: 'paymentLink' },
+				{ placedWith: 'onAccount', balance: { dueINR: 0 } },
+				{ placedWith: 'onAccount', status: 'cancelled' },
+			].map((over, index) => ({
+				_id: `${P}acct_not_${index}` as never,
+				orderNumber: `${TAG}-N${index}`,
+				status: 'placed',
+				buyer: { kind: 'business', businessId: `${P}biz` },
+				balance: { dueINR: 700 },
+				...over,
+			})),
 		]);
 		expect(await orders.listOpenOnAccount(`${P}biz`)).toEqual([
 			{

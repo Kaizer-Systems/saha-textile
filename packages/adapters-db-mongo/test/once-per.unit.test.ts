@@ -95,7 +95,15 @@ describe('the declared indexes', () => {
 
 	it('mark the guarded rules, which no schema declares', () => {
 		const guarded = ONCE_PER.filter((one) => one.guarded);
-		expect(guarded.map((one) => one.collection)).toEqual(['giftCards']);
+		expect(guarded.map((one) => one.collection)).toEqual([
+			'giftCards',
+			'taxInvoices',
+			'shipments',
+			'paymentRequests',
+			'tdsChallans',
+			'employees',
+			'orders',
+		]);
 		expect(missingOncePer(guarded, declaredIndexes(allModels()))).toEqual(guarded);
 	});
 });

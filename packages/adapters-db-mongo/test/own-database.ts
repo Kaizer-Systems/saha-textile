@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { afterAll, beforeAll, beforeEach } from 'vitest';
+import { afterAll, beforeAll, beforeEach, vi } from 'vitest';
 
 import { buildMongoConfig } from '../src/config';
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -71,4 +71,40 @@ export async function everything(): Promise<Record<string, unknown[]>> {
 	for (const collection of (await mongoose.connection.db?.collections()) ?? [])
 		rows[collection.collectionName] = await collection.find({}).sort({ _id: 1 }).toArray();
 	return rows;
+}
+
+interface Running {
+	exec: () => Promise<unknown>;
+}
+
+/**
+ * Another person, or another copy of the same step, acts just before (or after) the next query a model runs with one
+ * of its methods: the moment two of them meet, on the real database.
+ */
+export function meanwhile(
+	model: unknown,
+	method: string,
+	act: { before?: () => Promise<unknown>; after?: () => Promise<unknown> },
+): void {
+	const target = model as Record<string, (...args: unknown[]) => Running>;
+	const run = target[method]!.bind(model);
+	vi.spyOn(target, method).mockImplementationOnce((...args: unknown[]) => {
+		const query = run(...args);
+		const exec = query.exec.bind(query);
+		query.exec = async () => {
+			await act.before?.();
+			const answer = await exec();
+			await act.after?.();
+			return answer;
+		};
+		return query;
+	});
+}
+
+/** The server refuses the next query a model runs with one of its methods, with this error code. */
+export function refuseNext(model: unknown, method: string, code: number, message = 'refused by the server'): void {
+	const target = model as Record<string, (...args: unknown[]) => unknown>;
+	vi.spyOn(target, method).mockImplementationOnce(() => ({
+		exec: () => Promise.reject(Object.assign(new Error(message), { code })),
+	}));
 }

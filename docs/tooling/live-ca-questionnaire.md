@@ -56,8 +56,8 @@ The questions are never typed twice. The plugin reads the round pages in `docs/e
 
 The page is part of the private portal. The answers program trusts only the signed-in person that Cloudflare Access names: it checks the Access token on every request (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`), and maps the email to the developer, the owner or the CA with `PORTAL_ANSWERS_PEOPLE`. An email not on that list, or a service token, which names no person, is refused. Emails are never shown on the page or sent to it: the page sees only "the developer", "the owner" or "the CA".
 
-- **The developer** signs in to the portal as for any other page: the developers' Access group, from an enrolled device.
-- **The owner and the CA** sign in with the code Cloudflare emails them, without an enrolled device, through their own Access group, `saha-textile-ca-questionnaire`, and its policy in `docker/developer-portal/cloudflare/access.json` (`pnpm portal:access` prints the steps). That policy is marked temporary: delete it, the group and their two entries in `PORTAL_ANSWERS_PEOPLE` once the questionnaire is answered.
+- **The developer** signs in to the portal as for any other page: the developers' Access group, with a Cloudflare passkey.
+- **The owner and the CA** sign in with the code Cloudflare emails them, not a passkey, through their own Access group, `saha-textile-ca-questionnaire`, and its policy in `docker/developer-portal/cloudflare/access.json` (`pnpm portal:access` prints the steps). That policy is marked temporary: delete it, the group and their two entries in `PORTAL_ANSWERS_PEOPLE` once the questionnaire is answered.
 - **The release gate** checks it on every portal release: without access, `/live/` gets Cloudflare's sign-in; with the link checker's service token it reaches the portal and the program refuses it.
 
 ## Storage

@@ -3258,7 +3258,7 @@ Answered in the Servers Anywhere brief (question Q6), choice **A**: "the portal 
 - **Host:** `docs.sahatextile.com`, reached only through a Cloudflare tunnel; the portal's server opens no port. The
   owner moved it from `portal.sahatextile.com` on 7 Dec 2026: "that one should be docs.sahatextile.com". `portal` had
   only followed the app's folder name and had no other use.
-- **Who:** the owner plus developers the owner names, in the Access group `saha-textile-developers`, each from a WARP-enrolled device. Sessions last 12 hours. The application is hidden from the App Launcher, with no Bypass and no Everyone rule.
+- **Who:** the owner plus developers the owner names, in the Access group `saha-textile-developers`, each from a WARP-enrolled device (since 25 Dec 2026: with a Cloudflare passkey, no WARP; see that day's entry). Sessions last 12 hours. The application is hidden from the App Launcher, with no Bypass and no Everyone rule.
 - **Machines:** one service token, `saha-textile-portal-link-check`, used only by the portal's release gate.
 - **Bypass tests in every portal release** (`pnpm portal:gate`): eleven probes refused without access, a made-up token refused, the link-check token reading every probe with `noindex`, that token opening no other host, and the server's address refusing ports 22, 80, 443, 4400 and 8081.
 - **Where it runs:** on a server or on the Mac, the owner's choice at any time (owner, 6 Dec: "I may choose to deploy it or run it locally on my Mac. Both options should be there for me").
@@ -3809,3 +3809,24 @@ From the owner's messages of 25 Dec 2026.
   meanwhile. Whether that entry is built now is open.
 - Words: `.claude/audit-verdict-23dec/REQUEST.md`, Messages 29 and 30; the currency words are in
   `.claude/msg91-templates-brief/REQUEST.md`.
+
+## Developer decision (2026-12-25) — Release Console accounts, a two-step sign-in, and a passkey instead of WARP
+
+The brief https://claude.ai/artifact/LKRj1TpVy6EjGpKRzaNSgm was approved with all four recommended answers ("Approve all
+four"), with one addition during the build.
+
+- **Accounts.** The console gets accounts: the developer and anyone they add, all with full rights. Each account has its own
+  email, login ID, PIN or password, devices and picture, and Audit names who did what. The one PIN of before, its password and
+  its devices become the first account's. Adding a person makes a joining code; they choose their own PIN.
+- **Sign-in in two steps, in one card.** First the email or login ID, then that person's picture with the PIN boxes. A new
+  browser tab or **Lock now** starts at the ID with the last one filled in. The 15-minute idle lock opens at the picture and
+  the PIN: "make sure that it goes to the second stage login pin screen with the avatar displayed, because it's a mid-session
+  inactivity logout, not a full logout." Five wrong PINs lock that account for 15 minutes, not the whole console.
+- **Default picture:** GitHub's kind of 5 by 5 pattern on the console's dark, drawn by the console itself (no outside
+  service), until the person uploads a photo on their Profile.
+- **Cloudflare: a passkey, no WARP** (amends `DEC-PORTAL-PRIVATE-ACCESS` of 3 Dec 2026, for `docs.sahatextile.com` and
+  `console.sahatextile.com`). The tunnels and the Access applications stay as they are; only the "Require WARP" rule of the
+  two people-policies goes, and Cloudflare's own passkey login takes its place. The checker
+  (`scripts/portal/access-config.mjs`) now asks for it. WARP had never been switched on: no enrolment rule, no enrolled
+  device and no sign-in on the account (read 25 Dec 2026). The narrow exception of 23 Dec stays: the owner and the CA use the
+  emailed code until the questionnaire is answered. The servers' own SSH over WARP is a separate matter and is unchanged.

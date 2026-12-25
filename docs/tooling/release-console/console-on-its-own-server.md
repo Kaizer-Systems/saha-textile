@@ -30,7 +30,7 @@ The image that runs on the Mac also runs on a small server of its own, the **too
 
 ## What runs on the server
 
-`docker/release-console/server.compose.yaml` runs the same image with no published port. A Cloudflare tunnel is the only way in, and Cloudflare Access sits in front of it. The console's PIN or password still guards every change.
+`docker/release-console/server.compose.yaml` runs the same image with no published port. A Cloudflare tunnel is the only way in, and Cloudflare Access sits in front of it. People pass Access with a Cloudflare passkey (Touch ID, Face ID or a security key); no app is installed and no WARP is needed. The console's own sign-in comes after it, and your PIN or password still guards every change.
 
 | Part                                                       | What it is                                                                                                                                                                                 |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -1,7 +1,7 @@
 # Release Console on its own server (Servers Anywhere brief C1). Dormant: nothing starts it until the owner
 # makes that server. The same image as on this Mac, in server mode, with two differences that matter:
 #   - no published port: the Cloudflare tunnel below is the only way in, and Cloudflare Access stands in
-#     front of it (people through WARP or Access sign-in, the server agents with their service token);
+#     front of it (people with a Cloudflare passkey, the server agents with their service token);
 #   - no Mac helper: the server agents send it each server's figures. Its keys come in a key file that Deploy
 #     tools writes from Infisical (saha-textile-tools · prod · /release-console), read at the same path as on the
 #     Mac; Infisical's Free plan allows the console no machine identity of its own (owner, 7 Dec 2026), so changing

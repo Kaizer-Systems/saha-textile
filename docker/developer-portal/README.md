@@ -114,7 +114,7 @@ baseline and prints the steps to take in Zero Trust:
 - a self-hosted Access application over the whole host (no path), 12-hour sessions, hidden from the App Launcher,
   HttpOnly cookies;
 - people: the Access group `saha-textile-developers` (the owner's e-mail and each developer the owner names, added
-  in Zero Trust), each from an enrolled device (WARP);
+  in Zero Trust), each with a Cloudflare passkey (Touch ID, Face ID or a security key; no app to install);
 - machines: one service token, `saha-textile-portal-link-check`, for the release gate and link check in the job
   that deploys the portal, and nothing else;
 - no Bypass and no Everyone rule: anyone else gets the sign-in page.

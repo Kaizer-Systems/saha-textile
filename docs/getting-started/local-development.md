@@ -4,7 +4,7 @@ description: Local setup checklist for the monorepo and developer portal.
 search_keywords: 'mongo rs0 config.json env docker setup pnpm mongo:up check:naming replica set'
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - package.json
     - pnpm-workspace.yaml
@@ -102,6 +102,7 @@ The admin's development server bundles `@saha-textile/contracts` and `@saha-text
 | `pnpm e2e:session-rotation`                                                                                  | Run the session rotation end-to-end suite               |
 | `pnpm e2e:stack`                                                                                             | Build, seed a throwaway database, serve and test        |
 | `pnpm e2e:stack -- --two-copies`                                                                             | The same with two of every app part, then the races     |
+| `node e2e/stack/dev-servers.mjs`                                                                             | Open both apps on development servers of their own      |
 | `pnpm split-server:proof`                                                                                    | Run the production images on three stand-in servers     |
 | `pnpm report:single-copy`                                                                                    | List every single-copy finding without failing          |
 | `pnpm local:refresh`                                                                                         | Run the release steps on this machine (below)           |

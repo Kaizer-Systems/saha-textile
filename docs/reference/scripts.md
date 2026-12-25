@@ -3,7 +3,7 @@ title: Repository scripts
 description: A map of the scripts folder and the server's own scripts, with what each file does, how it is run and the page that explains its subject.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: scripts folder map check guards secrets deploy layout server pipeline geo spaces db accounts-e2e split-server portal release-console test-support test-report fonts speed gate bin deploy.sh receive-release observe
 source_of_truth:
     - scripts
@@ -173,18 +173,18 @@ The Release Console's commands and the code its Mac helper runs. [Release Consol
 
 ## `scripts/portal` and `scripts/ca-questionnaire`
 
-| File                                                    | What it does                                                                                                       | Run by                                     |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| `portal/build-site.mjs`                                 | The portal's one composite build: Docusaurus with Storybook, TypeDoc, the API reference and the database catalogue | The persistent portal and the portal image |
-| `portal/serve.mjs`                                      | Runs the portal's release image on a Mac                                                                           | `pnpm portal:serve`                        |
-| `portal/access-config.mjs`                              | Checks the portal's access settings file against its baseline                                                      | `pnpm portal:access`                       |
-| `portal/access-gate.mjs`, `site-probes.mjs`             | The portal's release gate and the list of addresses it probes                                                      | `pnpm portal:gate`                         |
-| `portal/portal-release.mjs`                             | Writes the folder a portal deploy ships, and runs the gate                                                         | The Deploy tools workflow                  |
-| `portal/sandbox-target.mjs`                             | Decides where the API reference's sandbox requests go                                                              | Imported                                   |
-| `portal/route-inventory.mjs`, `route-inventory-text.md` | Writes the API route inventory page from the controllers and its hand-written text                                 | `pnpm docs:routes`                         |
-| `ca-questionnaire/build-word.mjs`                       | Writes a questionnaire page as a Word form                                                                         | Directly with Node                         |
-| `ca-questionnaire/read-answers.mjs`                     | Reads the answers from a returned Word file                                                                        | Directly with Node                         |
-| `ca-questionnaire/live-questions.mjs`                   | Writes the questions file the live questionnaire page and its answers program read                                 | The portal build and the answers program   |
+| File                                                    | What it does                                                                                                       | Run by                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `portal/build-site.mjs`                                 | The portal's one composite build: Docusaurus with Storybook, TypeDoc, the API reference and the database catalogue | The persistent portal, the portal image and CI |
+| `portal/serve.mjs`                                      | Runs the portal's release image on a Mac                                                                           | `pnpm portal:serve`                            |
+| `portal/access-config.mjs`                              | Checks the portal's access settings file against its baseline                                                      | `pnpm portal:access`                           |
+| `portal/access-gate.mjs`, `site-probes.mjs`             | The portal's release gate and the list of addresses it probes                                                      | `pnpm portal:gate`                             |
+| `portal/portal-release.mjs`                             | Writes the folder a portal deploy ships, and runs the gate                                                         | The Deploy tools workflow                      |
+| `portal/sandbox-target.mjs`                             | Decides where the API reference's sandbox requests go                                                              | Imported                                       |
+| `portal/route-inventory.mjs`, `route-inventory-text.md` | Writes the API route inventory page from the controllers and its hand-written text                                 | `pnpm docs:routes`                             |
+| `ca-questionnaire/build-word.mjs`                       | Writes a questionnaire page as a Word form                                                                         | Directly with Node                             |
+| `ca-questionnaire/read-answers.mjs`                     | Reads the answers from a returned Word file                                                                        | Directly with Node                             |
+| `ca-questionnaire/live-questions.mjs`                   | Writes the questions file the live questionnaire page and its answers program read                                 | The portal build and the answers program       |
 
 ## Fonts and fallback pages
 

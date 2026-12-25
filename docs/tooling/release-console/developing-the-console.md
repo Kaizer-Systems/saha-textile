@@ -3,7 +3,7 @@ title: Developing the Release Console
 description: How the Release Console's code is organised and how to change it; its four packages, running it for development, how a screen is built and where a new screen, vendor, alert rule or push kind goes, and the checks and browser tests that guard it.
 status: implemented
 audience: [frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: release console develop packages angular nestjs contracts add a screen menu data icons loaders product screen registry vendor adapter kit blocks check:console e2e:console playwright ci console job tests
 source_of_truth:
     - apps/release-console/package.json

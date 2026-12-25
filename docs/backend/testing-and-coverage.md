@@ -3,7 +3,7 @@ title: Testing and coverage
 description: The test layers and where each lives, how pnpm coverage measures every workspace against the 100% floor, database tests and their test databases, the opt-in suites, race tests, browser tests on production builds, the speed gate and what CI runs.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: tests vitest unit coverage 100 floor COVERAGE_FLOOR pnpm coverage denominator database tests RUN_DB_IT test database saha_textile_it test login race tests two copies playwright e2e stack speed gate lighthouse pagespeed CI jobs pipeline local
 source_of_truth:
     - package.json
@@ -169,7 +169,13 @@ pnpm e2e                                               # the suite alone, agains
 | `admin-visual`        | The light and dark comparison, after everything else, when no test is changing data                                                                                                      |
 | `races`               | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                                                                                                    |
 
-The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`. After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. A spec whose every case pays, such as `e2e/pay-at-gateway.admin.spec.ts` (the last piece kept for the shopper who pressed Pay, and what a refused Pay says), is listed in that round alone. The steps such specs share, from a shopper's own browser to the payment page's button, are in `e2e/test-gateway.ts`. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
+The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`.
+
+The projects in `playwright.config.ts` run in an order, because some specs change what the whole shop does: the shop on desktop and phone with the administrator's sign-in, then the admin, then Shop details, the tax invoices, the money screens and last the admin's pictures. `dependencies` gives that order, and Playwright by itself leaves out every project behind one with a failure. A whole run therefore starts Playwright once for each step: every step runs whatever the one before it said, one red step makes the run red, and the last lines name the red ones. Only when the administrator could not sign in do the admin's steps not run. Each later step keeps its traces in a folder of its own beside the first one's. With a spec, a project or a flag named, Playwright runs once with what was named.
+
+The admin's cases share one sign-in: `e2e/admin.setup.ts` saves the session, and each case starts its browser from it. An admin access token lasts 15 minutes (`JWT_ACCESS_TTL`) and a refresh token works once, so a shared session cannot be refreshed: the second case to try hands in a used token, and the API ends the session. `e2e/admin-session.ts` (`globalSetup` in `playwright.config.ts`) therefore signs in again when half of the token's life is over and puts the new session in the saved one's place.
+
+After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. A spec whose every case pays, such as `e2e/pay-at-gateway.admin.spec.ts` (the last piece kept for the shopper who pressed Pay, and what a refused Pay says), is listed in that round alone. The steps such specs share, from a shopper's own browser to the payment page's button, are in `e2e/test-gateway.ts`. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
 
 **A case that fails only on CI.** CI's runners share a few slow cores, so a page there takes several times as long to run its scripts, and a race the suite never loses on a fast computer is lost there now and then. `--slow-pages=<rate>` slows the CPU of every page Chrome opens by that rate through the DevTools protocol (`e2e/stack/slow-pages.mjs`, loaded into Playwright's processes only; the stack's servers keep their own speed). It goes with any other flag and with spec paths, so one case can be repeated under it: `pnpm e2e:stack -- --slow-pages=3 e2e/consent.spec.ts --project=desktop --repeat-each=20`. With `E2E_STACK_LOGS` naming a folder, each part of the stack (the API or each copy, the workers, the storefront, the fronts, the admin) also writes what it prints to its own file there; without it that output is thrown away.
 
@@ -218,16 +224,17 @@ Three workflows use it:
 
 `.github/workflows/ci.yml` runs on every pull request to `main`, `dev` or `staging` and on every push to `main` or `dev`; the image build for `staging` calls it first. A newer push to the same branch cancels the run in progress.
 
-| Job                                   | Command                                                                    | Fails when                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`               | A guard, ESLint, a script test or a type fails                                   |
-| Tests at 100% coverage                | `pnpm coverage`, after building the packages and starting MongoDB          | A test fails or a workspace is below the floor                                   |
-| Production builds                     | `pnpm build:product-apps`                                                  | The storefront, the admin or the API does not build                              |
-| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in | A browser test fails                                                             |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test          | A test, a race or a duplicate check fails                                        |
-| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                              | A score is below the floor while enforcement is on                               |
-| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed       | Its lint, types, tests or build fail                                             |
-| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                   | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t` |
+| Job                                   | Command                                                                                                           | Fails when                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                                                      | A guard, ESLint, a script test or a type fails                                            |
+| Tests at 100% coverage                | `pnpm coverage`, after building the packages and starting MongoDB                                                 | A test fails or a workspace is below the floor                                            |
+| Production builds                     | `pnpm build:product-apps`                                                                                         | The storefront, the admin or the API does not build                                       |
+| Developer portal                      | `node scripts/portal/build-site.mjs`, on the whole git history                                                    | A page is stale or breaks a rule of the validator, or a part of the portal does not build |
+| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in; then `node e2e/stack/dev-servers.mjs` | A browser test fails, or a page stays blank on a development server                       |
+| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test                                                 | A test, a race or a duplicate check fails                                                 |
+| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                                                                     | A score is below the floor while enforcement is on                                        |
+| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed                                              | Its lint, types, tests or build fail                                                      |
+| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                                                          | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t`          |
 
 CI does not deploy. [Engineering standards](../governance/engineering-standards.md#the-lint-guards-one-by-one) explains each guard of the first job, and [GitHub workflows](../reference/workflows.md) lists every workflow with what starts it.
 
@@ -244,7 +251,12 @@ CI does not deploy. [Engineering standards](../governance/engineering-standards.
 5. `node e2e/stack/dev-servers.mjs` after a change to an app's modules or their imports, once the packages both apps read are built.
 6. `pnpm --filter @saha-textile/developer-portal validate` when a portal page or one of its sources changed.
 
-The browser suite walks production builds, and a unit test loads one file at a time, so neither sees two modules that import each other: the build orders them, while the development server sends each one as the browser asks for it, and the page can stay blank. `e2e/stack/dev-servers.mjs` starts each app's development server on a port of its own (4301 for the admin, 4201 for the shop; `E2E_DEV_ADMIN_PORT` and `E2E_DEV_SHOP_PORT` name others), opens the admin's sign-in page and the shop's home page in Chrome, and fails on an error the page did not catch, an empty page, or a shop page the browser never took over. It needs no database and no API, and takes under a minute.
+The browser suite walks production builds, and a unit test loads one file at a time, so neither sees two modules that import each other: the build orders them, while the development server sends each one as the browser asks for it, and the page can stay blank. The same goes for a value taken from the roots of `contracts` or `core-domain`, which the build bundles and the development server sends as it is. `e2e/stack/dev-servers.mjs` starts each app's development server on a port of its own (4301 for the admin, 4201 for the shop; `E2E_DEV_ADMIN_PORT` and `E2E_DEV_SHOP_PORT` name others) and opens, in Chrome:
+
+- the admin's sign-in page and, signed in, each page that takes such a value: orders, users, roles, notification templates, settlements, statement import, the currency exchange and payroll;
+- the shop's home page, a Page Builder preview link that is live, the same link once it has ended, and the home page again.
+
+It fails on an error the page did not catch, an empty page, a shop page the browser never took over, or an ended preview link that is not a plain `404` or that stops the shop's server. It needs no database and no API: the script itself answers who is signed in and what the preview link holds (`E2E_DEV_API_PORT`, 4109).
 
 ## Limitations
 

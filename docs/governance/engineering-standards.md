@@ -3,7 +3,7 @@ title: Engineering standards
 description: The standing rules of the codebase, the reason for each, and the repository guards that enforce them, with what every failure means and how to put it right.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: rules standards conventions hexagonal ports adapters dependency rule swappability typescript strict zod contracts INR law values rule data copied value any number of copies single copy query filter declared field schema strictQuery naming brand customer adminUser mock translations i18n parity icon titles security baseline conventional commits signed commits branches pull requests pnpm lint guards check allowlist
 source_of_truth:
     - AGENTS.md
@@ -46,6 +46,8 @@ These are the rules every change to the repository follows, whoever writes it. E
 | Tests                   | `pnpm coverage`: every workspace's tests, each at 100% coverage                                            | Before a commit, and CI         |
 | Architecture tests      | `runtime-purity.test.ts` in `core-domain` and `http-transport`, `place-marks.test.ts` in the API           | With the tests                  |
 | Browser tests           | `pnpm e2e:stack`, alone and with two copies of every part                                                  | CI on every pull request        |
+| Development servers     | `node e2e/stack/dev-servers.mjs`: pages that can stay blank on a development server only                   | CI on every pull request        |
+| Developer portal        | Every page against its sources, then the whole portal built (`scripts/portal/build-site.mjs`)              | CI on every pull request        |
 | Review                  | The rules no script can read: layering, how a copied value follows its source, names, reuse of existing UI | Every pull request              |
 
 CI runs `pnpm lint:shop`, which is `pnpm lint` without the Release Console's three workspaces; those are checked by `pnpm check:console` in a job of their own. [Testing and coverage](../backend/testing-and-coverage.md) describes the test side.

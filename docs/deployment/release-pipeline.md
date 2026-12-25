@@ -3,7 +3,7 @@ title: Release pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - .github/workflows/ci.yml
     - .github/workflows/publish-images.yml
@@ -74,7 +74,8 @@ flowchart TB
     - **Lint & Typecheck**: the repository guards, lint, the script tests and the type check.
     - **Tests at 100% coverage**: unit tests for every workspace, failing any workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs` (100: one missed statement, branch, function or line fails it) or with a failing test.
     - **Production builds**: the apps built as they ship.
-    - **Browser tests on production builds**: the Playwright suite against those builds.
+    - **Developer portal**: every page checked against its sources, then the whole portal built as its image builds it, without the image.
+    - **Browser tests on production builds**: the Playwright suite against those builds, then both apps opened on their development servers (`e2e/stack/dev-servers.mjs`).
     - **Business flows with two of every part**: the Playwright suite again with two copies of the API, the storefront and the worker and every timed job run 60 times as often, then the races between the API copies and the duplicate checks (see [Any number of copies](/maintenance/any-number-of-copies)).
     - **Speed gate**: Lighthouse on the shop's home page, split into parallel parts.
     - **Release Console**: its lint, types, tests and build, run only when a change touches the console or shared setup.

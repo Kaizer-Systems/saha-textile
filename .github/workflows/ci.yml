@@ -113,6 +113,39 @@ jobs:
       - name: Build the apps
         run: pnpm build:product-apps
 
+  portal:
+    name: Developer portal
+    runs-on: ubuntu-latest
+    env:
+      # The pages' dates are the owner's own (India), as in the portal's image.
+      TZ: Asia/Kolkata
+    steps:
+      # The pages' check compares each page's date with its sources' last commits, so it needs the whole history.
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # What docker/developer-portal/Dockerfile runs, without the image: the packages the portal's parts read, then the
+      # pages' check, Storybook, TypeDoc, the API reference, the database catalogue and Docusaurus.
+      - name: Build workspace packages
+        run: pnpm turbo run build --filter="./packages/*"
+
+      - name: Build the developer portal
+        run: node scripts/portal/build-site.mjs --out "$RUNNER_TEMP/developer-portal"
+
   browser:
     name: Browser tests on production builds
     runs-on: ubuntu-latest
@@ -207,6 +240,13 @@ jobs:
 
       - name: Browser tests
         run: pnpm e2e:stack
+
+      # The suite above walks production builds; this opens the pages that can stay blank on a development server only,
+      # and a live and an ended preview link. The stack step built the packages it reads, so it runs even when that step
+      # failed on a test.
+      - name: The admin and the shop on their development servers
+        if: ${{ !cancelled() }}
+        run: node e2e/stack/dev-servers.mjs
 
   two-copies:
     name: Business flows with two of every part

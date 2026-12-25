@@ -17,6 +17,7 @@ export const CHECKS = [
 	{ name: 'Tests at 100% coverage', run: 'pnpm coverage' },
 	{ name: 'Production builds', run: 'pnpm build:product-apps' },
 	{ name: 'Browser tests on production builds', run: 'pnpm e2e:stack' },
+	{ name: 'The admin and the shop on their development servers', run: 'node e2e/stack/dev-servers.mjs' },
 	{ name: 'Business flows with two of every part', run: 'pnpm e2e:stack -- --two-copies' },
 	{
 		name: 'Two search copies kept in step',
@@ -45,6 +46,8 @@ export const PROOF = { name: 'Production stack proof', run: 'bash scripts/produc
 /**
  * Commands only a fresh GitHub runner needs: this Mac already has its packages, certificates and a
  * real apps/api/.env. The Release Console has its own job and is not part of the shop's pipeline.
+ * The developer portal and the layouts have theirs too, which run `node` commands (the portal's needs the git history,
+ * which a clean copy of a commit does not carry).
  */
 export const CI_ONLY = ['pnpm install --frozen-lockfile', 'pnpm setup:local-https', 'pnpm check:console'];
 

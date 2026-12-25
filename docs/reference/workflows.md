@@ -3,7 +3,7 @@ title: GitHub workflows
 description: Reference of every GitHub Actions workflow in the repository, with what starts it, the form it shows, where it waits for approval and what it runs.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 search_keywords: github actions workflows ci deploy publish images rotation scale traffic deploy tools geo refresh speed gate nightly two copies workflow_dispatch inputs environment approval concurrency schedule cron
 source_of_truth:
     - .github/workflows/ci.yml
@@ -57,7 +57,8 @@ Runs on every pull request into `main`, `dev` or `staging` and every push to `ma
 | Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`         |
 | Tests at 100% coverage                | `pnpm coverage`, on a MongoDB the job starts                         |
 | Production builds                     | `pnpm build:product-apps`                                            |
-| Browser tests on production builds    | `pnpm e2e:stack`                                                     |
+| Developer portal                      | `scripts/portal/build-site.mjs`, on the whole git history            |
+| Browser tests on production builds    | `pnpm e2e:stack`, then `e2e/stack/dev-servers.mjs`                   |
 | Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-search-copies test    |
 | Speed gate                            | `pnpm e2e:stack -- --speed`, in parallel parts. Pull requests only   |
 | Release Console                       | `pnpm check:console`, only when the console or shared set-up changed |

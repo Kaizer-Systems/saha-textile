@@ -7,9 +7,9 @@ import {
 	type OrderRepository,
 	type ProductRepository,
 	type ShopEventRepository,
-	billedUnits,
 	dueTransition,
 	nextBoundary,
+	saleRecordOf,
 } from '@saha-textile/core-domain';
 
 import { CatalogService } from '../catalog/catalog.service';
@@ -215,7 +215,7 @@ export class EventClock implements OnModuleInit {
 					{
 						status: 'ended',
 						endedAt: now.toISOString(),
-						saleRecord: await this.saleRecord(event, now),
+						saleRecord: await this.saleRecord(event),
 						// The record keeps every SKU's prices; the working rules are not needed again.
 						sale: { categories: [], tags: [], products: [], includeSets: false },
 					},
@@ -229,43 +229,13 @@ export class EventClock implements OnModuleInit {
 		return true;
 	}
 
-	/** Each SKU's normal and sale price, and what the sale's window sold, from paid orders. */
-	private async saleRecord(event: ShopEvent, now: Date): Promise<SaleRecord> {
-		const prices = await this.catalog.salePrices(event);
-		const sold =
-			this.orders && event.startsAt
-				? await this.orders.listPaidLinesBetween(
-						event.startsAt,
-						now.toISOString(),
-						prices.map((row) => row.productId),
-					)
-				: [];
-		const rows = prices
-			.filter((row) => row.saleINR !== null)
-			.map((row) => {
-				const lines = sold.filter((line) => line.sku === row.sku && line.productId === row.productId);
-				const unitsSold = lines.reduce((sum, line) => sum + line.quantity, 0);
-				const revenueINR = lines.reduce((sum, line) => sum + line.lineTotalINR, 0);
-				// Cloth is counted in tenths of a metre and priced by the metre.
-				const normalWorthINR = row.normalINR * billedUnits(unitsSold, row.soldBy);
-				return {
-					productId: row.productId,
-					productTitle: row.productTitle,
-					sku: row.sku,
-					normalINR: row.normalINR,
-					saleINR: row.saleINR as number,
-					unitsSold,
-					revenueINR: Math.round(revenueINR),
-					discountINR: Math.max(0, Math.round(normalWorthINR - revenueINR)),
-				};
-			});
-		return {
-			rows,
-			orders: new Set(sold.map((line) => line.orderId)).size,
-			unitsSold: rows.reduce((sum, row) => sum + row.unitsSold, 0),
-			revenueINR: rows.reduce((sum, row) => sum + row.revenueINR, 0),
-			discountINR: rows.reduce((sum, row) => sum + row.discountINR, 0),
-		};
+	/** Each SKU's normal and sale price, and what was sold in the sale, from the paid order lines that name it. */
+	private async saleRecord(event: ShopEvent): Promise<SaleRecord> {
+		const prices = (await this.catalog.salePrices(event)).flatMap(
+			({ productId, productTitle, sku, normalINR, saleINR }) =>
+				saleINR === null ? [] : [{ productId, productTitle, sku, normalINR, saleINR }],
+		);
+		return saleRecordOf(prices, (await this.orders?.listPaidLinesInSale(event.id)) ?? []);
 	}
 
 	/** Search, price filters and sorting read the new prices. */

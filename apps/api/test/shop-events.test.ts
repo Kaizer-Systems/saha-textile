@@ -7,7 +7,7 @@ import {
 	ShopEvent,
 	type ShopEventWrite,
 } from '@saha-textile/contracts';
-import type { ShopEventRepository } from '@saha-textile/core-domain';
+import type { PaidSaleLine, ShopEventRepository } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminEventsController } from '../src/events/admin-events.controller';
@@ -103,6 +103,22 @@ class MemoryEvents implements ShopEventRepository {
 	}
 }
 
+/** Two cottons of ₹2,000 at ₹1,600 in the sale, on a paid order. */
+const soldInSale = (over: Partial<PaidSaleLine>): PaidSaleLine => ({
+	orderId: 'o1',
+	lineId: 'l1',
+	productId: 'p3',
+	title: 'p3',
+	sku: 'P3-A',
+	soldBy: 'piece',
+	quantity: 2,
+	lineTotalINR: 3_200,
+	regularUnitINR: 2_000,
+	saleUnitINR: 1_600,
+	set: null,
+	...over,
+});
+
 function harness() {
 	const now = Date.now();
 	const tree = [category('cat_saree'), category('cat_silk', 'cat_saree'), category('cat_cotton')];
@@ -163,9 +179,7 @@ function harness() {
 	};
 	const catalogService = { syncSearchMany: vi.fn(async (rows: readonly Product[]) => rows.length) };
 	const orders = {
-		listPaidLinesBetween: vi.fn(async () => [
-			{ orderId: 'o1', productId: 'p3', sku: 'P3-A', quantity: 2, lineTotalINR: 3_200 },
-		]),
+		listPaidLinesInSale: vi.fn(async (_saleEventId: string) => [soldInSale({})]),
 	};
 	const catalog = new EventCatalog(
 		productRepo as never,
@@ -372,9 +386,10 @@ describe('the clock', () => {
 		// ₹200 a metre, 20% off: ₹160. A cut of 2.3 m is ₹368 and one of 1.5 m ₹240, so ₹608 of the ₹760 it was worth.
 		h.products.set('p3', { ...(h.products.get('p3') as Product), soldBy: 'metre' });
 		h.variants.splice(0, h.variants.length, variant('p3', 'P3-A', 200));
-		h.orders.listPaidLinesBetween.mockResolvedValue([
-			{ orderId: 'o1', productId: 'p3', sku: 'P3-A', quantity: 23, lineTotalINR: 368 },
-			{ orderId: 'o2', productId: 'p3', sku: 'P3-A', quantity: 15, lineTotalINR: 240 },
+		const cloth = { soldBy: 'metre', regularUnitINR: 200, saleUnitINR: 160 } as const;
+		h.orders.listPaidLinesInSale.mockResolvedValue([
+			soldInSale({ ...cloth, quantity: 23, lineTotalINR: 368 }),
+			soldInSale({ ...cloth, orderId: 'o2', quantity: 15, lineTotalINR: 240 }),
 		]);
 		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
 		const rule = { kind: 'percent' as const, value: 20, skuPrices: {} };
@@ -385,7 +400,9 @@ describe('the clock', () => {
 		await h.clock.sweep(new Date(h.now + HOUR));
 		await h.clock.sweep(new Date(h.now + 2 * HOUR));
 		const record = h.events.rows.get(created.id)?.saleRecord;
-		expect(record).toMatchObject({ orders: 2, revenueINR: 608, discountINR: 152 });
+		expect(h.orders.listPaidLinesInSale).toHaveBeenCalledWith(created.id);
+		// Two cuts, not 38 tenths of a metre.
+		expect(record).toMatchObject({ orders: 2, unitsSold: 2, revenueINR: 608, discountINR: 152 });
 		expect(record?.rows).toMatchObject([{ sku: 'P3-A', normalINR: 200, saleINR: 160, revenueINR: 608 }]);
 	});
 

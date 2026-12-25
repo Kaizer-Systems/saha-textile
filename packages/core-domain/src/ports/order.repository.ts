@@ -27,6 +27,24 @@ export interface PaidOrderLine {
 	lineTotalINR: number;
 }
 
+/** One line of a paid order that names a sale event as what set its price, for that sale's record. */
+export interface PaidSaleLine {
+	orderId: string;
+	lineId: string;
+	productId: string;
+	title: string;
+	sku: string;
+	soldBy: 'piece' | 'metre';
+	/** Pieces, or tenths of a metre for cloth sold by the metre. */
+	quantity: number;
+	lineTotalINR: number;
+	/** For one piece or metre: before the sale, and in it. */
+	regularUnitINR: number;
+	saleUnitINR: number;
+	/** The set this is a piece of, when the sale lowered the set itself; else null. */
+	set: { lineId: string; productId: string; title: string; sku: string; quantity: number } | null;
+}
+
 /** Which of a person's orders to list: a part of the number, the id or the status, and when they were placed. */
 export interface CustomerOrderListQuery extends PageQuery {
 	search?: string;
@@ -46,6 +64,8 @@ export interface OrderRepository {
 	listPurchased(): Promise<PurchasedOrder[]>;
 	/** The lines of paid orders placed in [from, to), for the products given. */
 	listPaidLinesBetween(from: string, to: string, productIds: readonly string[]): Promise<PaidOrderLine[]>;
+	/** The lines of paid orders that name this sale event as what set their price, whenever the order was placed. */
+	listPaidLinesInSale(saleEventId: string): Promise<PaidSaleLine[]>;
 	/** How many paid orders were placed in [from, to), and their total in INR (Page Builder SG-23). */
 	paidTotalsBetween(from: string, to: string): Promise<{ orders: number; totalINR: number }>;
 	/** True when any order, in any status, has a line for this product (Sold by is then fixed, P11). */

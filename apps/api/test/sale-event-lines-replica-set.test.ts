@@ -49,6 +49,7 @@ import { CommissionRulesService } from '../src/commission/commission-rules.servi
 import { CompanyService } from '../src/company/company.service';
 import { CounterExchangeService } from '../src/counter/counter-exchange.service';
 import { CounterSalesService } from '../src/counter/counter-sales.service';
+import { EventClock } from '../src/events/event-clock';
 import type { SalePriceBook } from '../src/events/sale-price-book';
 import { SALE_PRICE_BOOK } from '../src/infra/tokens';
 import { InsightsSalesService } from '../src/insights/insights-sales.service';
@@ -643,5 +644,28 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 		]);
 		const inSale = await ask({ dim: 'saleEvent', saleEvent: 'evt_puja', measure: 'discounts' });
 		expect(inSale.total).toBe(800);
+	});
+
+	it('is what the sale’s own record counts: its lines, a cut of cloth as one, a set by its pieces', async () => {
+		await OrderModel.deleteMany({});
+		// Sold at ₹2,000 inside the sale's days, before it was published: no part of it.
+		await sell([{ productId: 'p_saree', quantity: 1 }]);
+		const event = await runSale(
+			'evt_puja',
+			{ p_saree: off(20), p_lining: off(20), p_set: off(10) },
+			{ includeSets: true },
+		);
+		await sell([...both, { productId: 'p_lining', quantity: 23 }]);
+		await sell([{ productId: 'p_set', quantity: 1 }]);
+		// Its saree, on sale at ₹1,600, brought the set down from ₹3,300 to ₹3,100: ₹1,771.43 of the saree, ₹114.28 off.
+		await sell([{ productId: 'p_held_set', quantity: 1 }]);
+		await service(app, EventClock).end(event);
+		const record = (await events.findById(event.id))?.saleRecord;
+		expect(record?.rows.map((row) => [row.sku, row.unitsSold, row.revenueINR, row.discountINR])).toEqual([
+			['SKU-p_saree', 3, 4_971, 914],
+			['SKU-p_lining', 1, 368, 92],
+			['SKU-p_set', 1, 2_700, 300],
+		]);
+		expect(record).toMatchObject({ orders: 3, unitsSold: 5, revenueINR: 8_039, discountINR: 1_306 });
 	});
 });

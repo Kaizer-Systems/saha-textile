@@ -125,6 +125,73 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 		expect(await orders.hasLinesFor(`${P}silk`)).toBe(true);
 	});
 
+	it('lists the paid lines that name a sale event, whenever they were ordered, with the set the sale lowered', async () => {
+		const sale = `${P}sale`;
+		const inSale = (regularUnitINR: number, saleUnitINR: number) => ({
+			pricing: { regularUnitINR, saleUnitINR, saleEventId: sale },
+		});
+		const line = (lineId: string, over: object) => ({
+			lineId,
+			productId: `${P}saree`,
+			title: { en: lineId },
+			sku: lineId.toUpperCase(),
+			quantity: 1,
+			lineTotalINR: 100,
+			...over,
+		});
+		const order = (id: string, status: string, lines: object[]) =>
+			insertRaw(OrderModel as never, {
+				_id: `${P}${id}`,
+				orderNumber: `${P}${id}`,
+				status,
+				currency: 'INR',
+				lines,
+			});
+		await insertRaw(ProductModel as never, {
+			_id: `${P}cloth`,
+			slug: `${P}cloth`,
+			sku: `${P}cloth`,
+			soldBy: 'metre',
+		});
+		await order('sold', 'paid', [
+			line('alone', { quantity: 2, lineTotalINR: 3_200, ...inSale(2_000, 1_600) }),
+			line('cut', { productId: `${P}cloth`, quantity: 23, lineTotalINR: 368, ...inSale(200, 160) }),
+			line('regular', { pricing: { regularUnitINR: 100, saleUnitINR: null, saleEventId: null } }),
+			line('other', { pricing: { regularUnitINR: 100, saleUnitINR: 90, saleEventId: `${P}other-sale` } }),
+			line('set', {
+				role: 'bundle',
+				quantity: 3,
+				set: { heading: 'components', priceINR: 2_700, saleEventId: sale },
+			}),
+			line('piece', { parentLineId: 'set', quantity: 3, lineTotalINR: 4_628.58, ...inSale(1_714.29, 1_542.86) }),
+			// A set no sale lowered, held to its pieces: the piece's own sale is not the set's.
+			line('held', { role: 'bundle', set: { heading: 'components', priceINR: 3_100 } }),
+			line('own', { parentLineId: 'held', lineTotalINR: 1_771.43, ...inSale(1_885.71, 1_771.43) }),
+		]);
+		await order('unpaid', 'pending_payment', [line('alone', inSale(2_000, 1_600))]);
+
+		const listed = await new MongoOrderRepository().listPaidLinesInSale(sale);
+		expect(listed.map((row) => [row.lineId, row.soldBy, row.quantity, row.lineTotalINR, row.set?.sku])).toEqual([
+			['alone', 'piece', 2, 3_200, undefined],
+			['cut', 'metre', 23, 368, undefined],
+			['piece', 'piece', 3, 4_628.58, 'SET'],
+			['own', 'piece', 1, 1_771.43, undefined],
+		]);
+		expect(listed[2]).toEqual({
+			orderId: `${P}sold`,
+			lineId: 'piece',
+			productId: `${P}saree`,
+			title: 'piece',
+			sku: 'PIECE',
+			soldBy: 'piece',
+			quantity: 3,
+			lineTotalINR: 4_628.58,
+			regularUnitINR: 1_714.29,
+			saleUnitINR: 1_542.86,
+			set: { lineId: 'set', productId: `${P}saree`, title: 'set', sku: 'SET', quantity: 3 },
+		});
+	});
+
 	it('lists products by type, shop visibility and ids, by main category and with videos', async () => {
 		const products = new MongoProductRepository();
 		await insertRaw(ProductModel as never, {

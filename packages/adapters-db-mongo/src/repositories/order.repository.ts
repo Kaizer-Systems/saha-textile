@@ -3,6 +3,7 @@ import {
 	leftOutOf,
 	type OrderRepository,
 	type PaidOrderLine,
+	type PaidSaleLine,
 	type Paginated,
 	type PurchasedOrder,
 	type PurchasedProduct,
@@ -124,6 +125,51 @@ export class MongoOrderRepository implements OrderRepository {
 					lineTotalINR: line.lineTotalINR,
 				})),
 		);
+	}
+
+	async listPaidLinesInSale(saleEventId: string): Promise<PaidSaleLine[]> {
+		const docs = await OrderModel.find({
+			status: { $in: PURCHASED_STORED_ORDER_STATUSES },
+			'lines.pricing.saleEventId': saleEventId,
+		})
+			.lean<OrderDoc[]>()
+			.exec();
+		const orders = docs.map(toOrder);
+		const productIds = [...new Set(orders.flatMap((order) => order.lines.map((line) => line.productId)))];
+		// How a product is sold cannot change once an order has it (P11), so the product answers for its lines.
+		const cloth = new Set(
+			(await ProductModel.distinct('_id', { _id: { $in: productIds }, soldBy: 'metre' }).exec()).map(String),
+		);
+		return orders.flatMap((order) => {
+			const itemOf = (line: Order['lines'][number]) => ({
+				lineId: line.lineId as string,
+				productId: line.productId,
+				title: line.title.en,
+				sku: line.sku,
+				quantity: line.quantity,
+			});
+			const loweredSets = new Map<string | null | undefined, PaidSaleLine['set']>(
+				order.lines
+					.filter((line) => line.set?.saleEventId === saleEventId)
+					.map((line) => [line.lineId, itemOf(line)]),
+			);
+			return order.lines.flatMap((line): PaidSaleLine[] => {
+				const { pricing } = line;
+				if (pricing?.saleEventId !== saleEventId) return [];
+				return [
+					{
+						orderId: order.id,
+						...itemOf(line),
+						soldBy: cloth.has(line.productId) ? 'metre' : 'piece',
+						lineTotalINR: line.lineTotalINR,
+						regularUnitINR: pricing.regularUnitINR,
+						// The sale price stands on every line that names its sale.
+						saleUnitINR: pricing.saleUnitINR as number,
+						set: loweredSets.get(line.parentLineId) ?? null,
+					},
+				];
+			});
+		});
 	}
 
 	async listRecentlyPurchased(since: string, limit: number): Promise<PurchasedProduct[]> {

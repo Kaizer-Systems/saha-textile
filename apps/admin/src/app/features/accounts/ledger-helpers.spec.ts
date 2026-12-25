@@ -91,6 +91,7 @@ describe('accounts screens: money and the chart (accounts brief Q1–Q3)', () =>
 	it('reads rupees as paise and writes Indian grouping with Dr and Cr', () => {
 		expect(toPaise('1,500.50')).toBe(150_050);
 		expect(toPaise('')).toBe(0);
+		expect([toPaise(null), toPaise(undefined)]).toEqual([0, 0]);
 		expect(toPaise('-5')).toBe(0);
 		expect(rupees(15_000_000)).toBe('₹1,50,000.00');
 		expect(drCr(-882_400)).toBe('₹8,824.00 Cr');

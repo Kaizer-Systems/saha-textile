@@ -81,6 +81,7 @@ const words = {
 	bp_source: '{{partner}} {{month}} {{file}} {{count}}',
 	bp_rows_on_bill: '{{count}} rows',
 	bp_rows_matched: '{{matched}} matched · {{reason}} reason',
+	bp_rows_repeated: ' · {{count}} charged again',
 	bp_rows_open: ' · {{open}} open',
 	bp_add_up_ok: '{{taxable}} + {{tax}} {{gst}} = {{total}}',
 	bp_add_up_more: '{{rows}} more {{diff}} than {{taxable}}',
@@ -249,6 +250,34 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 		expect(made.gateway.reason).toHaveBeenLastCalledWith('eb_1', expect.objectContaining({ reason: 'other' }));
 		expect(made.card.noteOf(given, 1)).toBe('');
 		expect(made.card.reasonOf(given, 1)).toBe('return_to_us');
+	});
+
+	it('asks why a parcel is charged for a second time, and names its row by its place in the bill', async () => {
+		const again = (amountINR: number) =>
+			row({ trackingNumber: 'T1', shipmentId: 'shp_1', orderId: 'ord_1', parcelNumber: 'ST-1/P1', amountINR });
+		const made = setup({
+			view: view({
+				match: { ...view().match, rows: [again(2_500), again(340)] } as never,
+				totals: { rows: 2, matched: 1, withReason: 0, repeated: 1, open: 0, rowsINR: 2_840, differenceINR: 0 },
+				repeats: [{ row: 1 }] as never,
+			}),
+		});
+		await made.loaded();
+		const [first, second] = made.card.rows() as [BillParcelRow, BillParcelRow];
+		expect([made.card.status(first, 0), made.card.status(second, 1)]).toEqual(['matched', 'repeated']);
+		expect([made.card.takesReason(first, 0), made.card.takesReason(second, 1)]).toEqual([false, true]);
+		expect(made.card.summary()?.counts).toBe('1 matched · 0 reason · 1 charged again');
+		// The two rows share one tracking number, so each keeps its own note.
+		made.card.setNote(second, 1, 'Weighed again');
+		expect([made.card.noteOf(first, 0), made.card.noteOf(second, 1)]).toEqual(['', 'Weighed again']);
+		await made.card.giveReason(second, 1, 'weight_difference');
+		expect(made.gateway.reason).toHaveBeenLastCalledWith('eb_1', {
+			trackingNumber: 'T1',
+			row: 1,
+			reason: 'weight_difference',
+			note: null,
+			version: 4,
+		});
 	});
 
 	it('keeps the bill as one sum and goes back to matching parcels', async () => {

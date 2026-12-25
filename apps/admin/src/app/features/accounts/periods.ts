@@ -166,9 +166,10 @@ export class PeriodsPage {
 	);
 
 	openFile(template: TemplateRef<unknown>, month: string): void {
-		if (!this.canLock() || !this.toFile(month).length) return;
+		const [first] = this.toFile(month);
+		if (!this.canLock() || !first) return;
 		this.fileMonth.set(month);
-		this.fileRegistration.set(this.unfiledRegistrations()[0]?.id ?? '');
+		this.fileRegistration.set(first.id);
 		this.arn.set('');
 		this.acknowledgement.set(null);
 		this.fileModal = this.modals.open(template, { centered: true });

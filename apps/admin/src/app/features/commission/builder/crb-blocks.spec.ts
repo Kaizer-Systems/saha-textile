@@ -138,6 +138,12 @@ describe('a commission block', () => {
 			[0, 1_000],
 			[1_000, null],
 		]);
+		// Changing one band leaves the others as they are.
+		c.patchBand(last() as CommissionBandsNode, 1, { to: 5_000 });
+		expect(bands().map((band) => [band.from, band.to])).toEqual([
+			[0, 1_000],
+			[1_000, 5_000],
+		]);
 		c.removeBand(last() as CommissionBandsNode, 0);
 		expect(bands().map((band) => band.from)).toEqual([1_000]);
 		c.setBandRate(start, 0, { percent: 2.5 });

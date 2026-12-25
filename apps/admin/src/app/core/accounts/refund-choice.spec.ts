@@ -4,6 +4,7 @@ import {
 	BUYER_ASKED_HOWS,
 	buyerAskedWrite,
 	choiceFromPlan,
+	choiceFromWay,
 	giftCardBound,
 	ledgerOf,
 	originalChoice,
@@ -155,5 +156,30 @@ describe('each payment’s own way back and the choices under Change', () => {
 			askedWords: 'Wallet please',
 		});
 		expect(choiceFromPlan('upi', 'wallet', null)).toMatchObject({ how: 'wallet', askedHow: '', askedWords: '' });
+	});
+});
+
+describe('a refund already asked for, opened again', () => {
+	it('opens on its way with its account and reference, closed when that is the payment’s own way', () => {
+		const byBank = { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR 77' } as never;
+		expect(choiceFromWay('gateway', byBank)).toEqual({
+			...ownChoice('gateway'),
+			open: true,
+			how: 'bank_transfer',
+			ledgerId: 'led_hdfc',
+			reference: 'UTR 77',
+		});
+		expect(choiceFromWay('gateway', { how: 'gateway' } as never)).toEqual(ownChoice('gateway'));
+	});
+
+	it('brings the buyer’s request with the shop wallet, when one was written', () => {
+		const wallet = (buyerAsked: object | null) => choiceFromWay('upi', { how: 'wallet', buyerAsked } as never);
+		expect(wallet({ how: 'whatsapp', words: 'Keep it for my next saree' })).toMatchObject({
+			open: true,
+			how: 'wallet',
+			askedHow: 'whatsapp',
+			askedWords: 'Keep it for my next saree',
+		});
+		expect(wallet(null)).toMatchObject({ how: 'wallet', askedHow: '', askedWords: '' });
 	});
 });

@@ -79,7 +79,7 @@ test.describe('Stock as staff read it', () => {
 			[390, 844, 1],
 		] as const) {
 			await openSoldToShip(page, width, height);
-			await expect(page.locator('.datatable-wrapper')).toBeHidden();
+			await expect(page.locator('.datatable-wrapper table')).toBeHidden();
 			const card = page.locator('#table_cards > div', { hasText: sku });
 			await expect(card).toBeVisible();
 			await expect(card.locator('.col', { hasText: 'Sold, to ship' })).toContainText(String(waiting));

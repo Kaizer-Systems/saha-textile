@@ -315,7 +315,12 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 	});
 
 	it('sums the month shown once it is over, else the last month over; hides what is not there', async () => {
-		const { c, go, find } = await calendar({ employeeId: 'rina', permissions: [], over: { holidaysAhead: [] } });
+		// The payslip opens with See payroll; the books' permissions do not open it (23 Dec 2026).
+		const { c, go, find } = await calendar({
+			employeeId: 'rina',
+			permissions: ['accounts.index'],
+			over: { holidaysAhead: [] },
+		});
 		expect(find('#cal_person_payslip_open')).toBeNull();
 		await go(() => c.anchor.set('2026-12-02'));
 		expect(c.summary()?.month).toBe('2026-11');

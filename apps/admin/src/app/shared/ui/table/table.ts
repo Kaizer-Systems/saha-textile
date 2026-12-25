@@ -131,7 +131,7 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	 */
 	nameOf(row: IBaseRow, column: ITableColumn | undefined): string | null {
 		if (column?.holds !== 'name' && column?.holds !== 'person') return null;
-		const words = String(row[String(column.dataField)] ?? '');
+		const words = String((row as IBaseRow & Record<string, unknown>)[String(column.dataField)] ?? '');
 		return words.includes('<') ? null : plainText(words);
 	}
 	/** The columns the list can be sorted by, offered above the cards as the table's headings offer them. */

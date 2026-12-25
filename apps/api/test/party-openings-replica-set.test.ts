@@ -457,7 +457,9 @@ describe.skipIf(!canRun())('opening balances of customers and suppliers', { time
 		expect(await refusal(openings().add(biz, { ...sent, amountINR: 800 }, owner))).toBe('opening_already_entered');
 		expect((await agree())[biz]).toEqual({ owesUs: 0, weOwe: 700 });
 		// The same number again: the register of supplier papers holds it; a customer's is held by its own index.
-		expect(await refusal(add(biz, { number: 'nt / 7' }))).toBe('bill_seen_before');
+		await expect(add(biz, { number: 'nt / 7' })).rejects.toMatchObject({
+			response: { message: 'bill_seen_before:paper:partyOpening:NT/7' },
+		});
 		await add(biz, { side: 'receivable', number: 'ST/9' });
 		expect(await refusal(add(biz, { side: 'receivable', number: 'st/ 9' }))).toBe('opening_already_entered');
 		// Two people entering one bill from two forms at the same moment: one is entered.

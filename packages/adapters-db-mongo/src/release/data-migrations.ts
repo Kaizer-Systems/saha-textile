@@ -632,7 +632,7 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 	{
 		id: '0087-msg91-sms-template-ids',
 		description:
-			'SMS templates (owner, 24 Dec 2026): the 20 SMS approved on the DLT portal on 23 Dec and added to MSG91 since get the template ID MSG91 gave them, so they can be sent; before, each of these messages failed as "Provider template id missing". The 18 MSG91 verified are marked approved; the two offers (sale, new collection) keep waiting until MSG91 verifies them, which it does only inside DLT’s hours for promotional messages. Only the ID and a waiting status are written, on the SMS rows of Settings › Notifications: an ID staff entered, a row given another DLT template and a disabled message stay as they are. The five SMS the DLT portal rejected get nothing. Safe to run twice: a row that has an ID is left alone',
+			'SMS templates (owner, 24 Dec 2026): the 20 SMS approved on the DLT portal on 23 Dec and added to MSG91 since get the template ID MSG91 gave them, so they can be sent; before, each of these messages failed as "Provider template id missing". MSG91 has verified all 20, the two offers (sale, new collection) on 25 Dec, so each is marked approved. Only the ID and a waiting status are written, on the SMS rows of Settings › Notifications: an ID staff entered, a row given another DLT template and a disabled message stay as they are. The five SMS the DLT portal rejected get nothing. Safe to run twice: a row that has an ID is left alone',
 		half: 'expand',
 		up: () => fillMsg91SmsTemplateIds(),
 	},

@@ -1,32 +1,22 @@
-import type { NotificationTemplateStatus } from '@saha-textile/contracts';
-
 import { NotificationTemplateModel } from '../models/index';
 
-/** One SMS added to MSG91: the DLT template it carries, the ID MSG91 gave it, and whether MSG91 has matched the two. */
+/** One SMS added to MSG91 and verified there: the DLT template it carries and the ID MSG91 gave it. */
 interface Msg91Sms {
 	key: string;
 	dltTemplateId: string;
 	msg91SmsTemplateId: string;
-	status: Extract<NotificationTemplateStatus, 'approved' | 'pending_approval'>;
 }
 
 const verified = (key: string, dltTemplateId: string, msg91SmsTemplateId: string): Msg91Sms => ({
 	key,
 	dltTemplateId,
 	msg91SmsTemplateId,
-	status: 'approved',
-});
-
-/** In MSG91, but its check of the DLT details has not passed yet: the ID is kept and the row goes on waiting. */
-const beingChecked = (key: string, dltTemplateId: string, msg91SmsTemplateId: string): Msg91Sms => ({
-	...verified(key, dltTemplateId, msg91SmsTemplateId),
-	status: 'pending_approval',
 });
 
 /**
  * The SMS added to MSG91 on 24 Dec 2026 (owner: "add the other 19 templates to msg91 too"), each with the DLT template
- * it was approved under on 23 Dec. MSG91 showed them "Verified by DLT", except the two offers: DLT checks a promotional
- * template only inside its sending hours. The contact change warning was in MSG91 before (migration 0031).
+ * it was approved under on 23 Dec. MSG91 shows all of them "Verified by DLT"; the two offers since 25 Dec, because DLT
+ * checks a promotional template only inside its sending hours. The contact change warning was in MSG91 before (migration 0031).
  */
 export const SMS_IN_MSG91: readonly Msg91Sms[] = [
 	verified('otp_register', '1777179795393787514', '6b2c653416b8c1470601a062'),
@@ -47,14 +37,14 @@ export const SMS_IN_MSG91: readonly Msg91Sms[] = [
 	verified('tax_invoice', '1777179795518633344', '6b2c657a7a3c65ac5109b9e2'),
 	verified('order_payment_link', '1777179795535792912', '6b2c65db74c7fca741017483'),
 	verified('order_extra_delivery', '1777179795548804129', '6b2c65e63a641114b007d112'),
-	beingChecked('sale_announcement', '1777179797473759513', '6b2c65d3d17e9c230d06dba3'),
-	beingChecked('new_launch_announcement', '1777179797489181115', '6b2c65d75373cc6151090372'),
+	verified('sale_announcement', '1777179797473759513', '6b2c65d3d17e9c230d06dba3'),
+	verified('new_launch_announcement', '1777179797489181115', '6b2c65d75373cc6151090372'),
 ];
 
 /**
  * Migration 0087 (24 Dec 2026): each SMS row that carries one of these DLT templates and has no MSG91 SMS template ID
  * gets it, so the message can be sent (`message-templates-per-channel.ts` wrote the rows waiting for it). A row still
- * waiting for approval becomes approved once MSG91 has verified the template; a row staff disabled keeps its status.
+ * waiting for approval becomes approved, because MSG91 has verified the template; a row staff disabled keeps its status.
  *
  * Safe to run twice: a row is changed only while its MSG91 ID is empty, so a second run, an ID staff entered in Settings ›
  * Notifications, a row given another DLT template, an email row and a missing row are all left alone. The IDs are
@@ -73,7 +63,7 @@ export async function fillMsg91SmsTemplateIds(now: () => Date = () => new Date()
 		const id = { msg91SmsTemplateId: sms.msg91SmsTemplateId, updatedAt: at };
 		const waiting = await NotificationTemplateModel.collection.updateOne(
 			{ ...empty, status: 'pending_approval' },
-			{ $set: { ...id, status: sms.status } },
+			{ $set: { ...id, status: 'approved' } },
 		);
 		const others = await NotificationTemplateModel.collection.updateOne(empty, { $set: id });
 		if (waiting.modifiedCount + others.modifiedCount) filled.push(sms.key);

@@ -21,7 +21,6 @@ if (ownDatabase) process.env.MONGODB_DB_NAME = `${base}_sms_in_msg91`;
 const AT = new Date('2026-12-23T00:00:00.000Z');
 const NOW = new Date('2026-12-24T01:00:00.000Z');
 const DONE = 'every SMS in MSG91 already has its template ID here';
-const OFFERS = ['sale_announcement', 'new_launch_announcement'];
 
 type Row = { dltTemplateId: string | null; status: string; msg91SmsTemplateId: string | null; updatedAt: Date };
 
@@ -51,8 +50,8 @@ const smsRow = (key: string, extra: Record<string, unknown> = {}) =>
 	});
 
 /**
- * Migration 0087 against the replica set: every SMS row waiting for its MSG91 template ID gets it and is approved once
- * MSG91 verified it, a row staff changed is left as they set it, and a second run changes nothing.
+ * Migration 0087 against the replica set: every SMS row waiting for its MSG91 template ID gets it and is approved,
+ * because MSG91 verified all of them, a row staff changed is left as they set it, and a second run changes nothing.
  */
 describe.skipIf(!hasMongoEnv() || !ownDatabase)('MSG91 SMS template IDs (rs0)', () => {
 	beforeAll(async () => {
@@ -70,7 +69,7 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('MSG91 SMS template IDs (rs0)', 
 		await disconnectMongo();
 	}, 120_000);
 
-	it('gives every waiting SMS its ID once, and leaves the offers waiting for MSG91’s check', async () => {
+	it('gives every waiting SMS its ID once and approves it, the two offers too', async () => {
 		await splitMessageTemplatesByChannel(() => AT);
 
 		expect(await fillMsg91SmsTemplateIds(() => NOW)).toBe(
@@ -80,7 +79,7 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('MSG91 SMS template IDs (rs0)', 
 			expect(await row(sms.key)).toMatchObject({
 				dltTemplateId: sms.dltTemplateId,
 				msg91SmsTemplateId: sms.msg91SmsTemplateId,
-				status: OFFERS.includes(sms.key) ? 'pending_approval' : 'approved',
+				status: 'approved',
 				updatedAt: NOW,
 			});
 		// The five the DLT portal rejected are not in MSG91, so they stay without an ID.

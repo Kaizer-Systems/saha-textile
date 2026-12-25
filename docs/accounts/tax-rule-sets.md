@@ -350,6 +350,8 @@ Nothing was deployed on the day the rate changed.
 
 A rule set is edited on its own page, Settings › Accounts templates › the set's code (`/setting/accounts-templates/rules/:code`): the entries as a table, the selected entry's fields, **Compare with vN**, **Save draft** and **Publish vN**. Publishing needs `accounts_template.edit`.
 
+Each row of the table is one entry. A key with several dates has a row for each, and the fields below the table belong to the row that was pressed: a change stays in that entry, and the others with its key keep theirs. An entry of the newest version keeps its key and cannot be deleted; one added to the draft can.
+
 Publishing runs `ruleSetProblems` and lists every problem:
 
 | Code                                                                                                                             | Meaning                                                            |

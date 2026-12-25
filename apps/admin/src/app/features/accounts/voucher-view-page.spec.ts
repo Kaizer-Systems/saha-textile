@@ -62,6 +62,7 @@ function mount(
 		id?: string | null;
 		voucher?: unknown;
 		permissions?: string[];
+		administrator?: boolean;
 		reverse?: ReturnType<typeof vi.fn>;
 		history?: unknown;
 	} = {},
@@ -97,7 +98,10 @@ function mount(
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
-				useValue: { permissions: signal(options.permissions ?? ['accounts.index', 'accounts.post']) },
+				useValue: {
+					permissions: signal(options.permissions ?? ['accounts.index', 'accounts.post']),
+					administrator: signal(options.administrator ?? true),
+				},
 			},
 			{
 				provide: ActivatedRoute,
@@ -182,9 +186,13 @@ describe('a voucher (Q3)', () => {
 		expect(el(reversal.fixture, '#voucher_reverse_open')).toBeNull();
 	});
 
-	it('offers no Reverse to someone who may not post, and reads nothing without an id', async () => {
+	it('offers no Reverse to someone who may not post or is no Administrator, and reads nothing without an id', async () => {
 		const reader = await opened({ permissions: ['accounts.index'] });
 		expect(el(reader.fixture, '#voucher_reverse_open')).toBeNull();
+		// The API reverses for an Administrator only; who may post still edits an entry of its own.
+		const accountant = await opened({ voucher: { ...VOUCHER, source: null }, administrator: false });
+		expect(el(accountant.fixture, '#voucher_reverse_open')).toBeNull();
+		expect(el(accountant.fixture, '#voucher_edit')).not.toBeNull();
 		const none = await opened({ id: null });
 		expect(none.page.id()).toBe('');
 		expect(none.calls.voucher).not.toHaveBeenCalled();

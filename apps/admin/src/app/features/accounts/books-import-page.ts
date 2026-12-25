@@ -14,6 +14,7 @@ import { yearStartMonth } from '@core/accounts/company-year';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiIssueParams, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { drCr, rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -63,7 +64,10 @@ export class BooksImportPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
+	private readonly auth = inject(AuthStore);
 
+	/** Undo turns the opening entry round, which the API takes from an Administrator who may also lock months. */
+	readonly administrator = computed(() => this.auth.administrator());
 	readonly steps = IMPORT_STEPS;
 	readonly money = rupees;
 	readonly balance = drCr;

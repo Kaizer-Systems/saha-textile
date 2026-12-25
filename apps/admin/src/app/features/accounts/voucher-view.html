@@ -41,7 +41,7 @@
 			>
 				{{ 'accounts_edit_voucher' | transloco }}
 			</a>
-			} @if (canPost() && (!v.postedByDocument || v.booksEve) && !v.reversedById && !v.reversalOfId) {
+			} @if (canReverse() && (!v.postedByDocument || v.booksEve) && !v.reversedById && !v.reversalOfId) {
 			<button
 				type="button"
 				class="btn btn-outline"

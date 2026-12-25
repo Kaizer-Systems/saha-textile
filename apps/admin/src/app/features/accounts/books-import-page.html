@@ -349,7 +349,7 @@
 					<td>
 						@if (e.undoneAt) {
 						<small class="text-muted">{{ 'import_was_undone' | transloco }}</small>
-						} @else {
+						} @else if (administrator()) {
 						<button
 							*hasPermission="'accounts.lock'"
 							type="button"

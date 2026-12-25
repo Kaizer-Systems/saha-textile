@@ -97,6 +97,7 @@ const IMPORTS = [
 function mount(
 	gateway: Record<string, unknown> = {},
 	permissions = ['accounts.index', 'accounts.post', 'accounts.lock'],
+	administrator = true,
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -128,7 +129,10 @@ function mount(
 				useValue: { list: vi.fn(() => of([{ id: 'l1', name: 'Barasat', active: true }])) },
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(permissions), administrator: signal(administrator) },
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(BooksImportPage);
@@ -136,8 +140,8 @@ function mount(
 	return { fixture, page: fixture.componentInstance, notifier, invalidate, calls };
 }
 
-async function importer(gateway: Record<string, unknown> = {}, permissions?: string[]) {
-	const harness = mount(gateway, permissions);
+async function importer(gateway: Record<string, unknown> = {}, permissions?: string[], administrator?: boolean) {
+	const harness = mount(gateway, permissions, administrator);
 	await settle(harness.fixture);
 	return harness;
 }
@@ -332,12 +336,16 @@ describe('imports done before', () => {
 		expect(page.busy()).toBe(false);
 	});
 
-	it('names a refused undo, offers Undo only to those who may lock, and says when there are none', async () => {
+	it('names a refused undo, offers Undo only to an Administrator who may lock, and says when there are none', async () => {
 		const refused = await importer({ undo: vi.fn(() => throwError(() => refusal('import_used_since'))) });
 		await refused.page.undo(IMPORTS[0] as never);
 		expect(refused.notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_used_since);
 		const accountant = await importer({}, ['accounts.index', 'accounts.post']);
 		expect(buttonSaying(accountant.fixture, 'import_undo')).toBeUndefined();
+		// The API undoes an import for an Administrator only: the right to lock months alone is refused there.
+		const mayLock = await importer({}, undefined, false);
+		expect(buttonSaying(mayLock.fixture, 'import_undo')).toBeUndefined();
+		expect(mayLock.fixture.nativeElement.querySelectorAll('tbody tr')).toHaveLength(IMPORTS.length);
 		const empty = await importer({ list: vi.fn(() => of([])) });
 		expect(empty.fixture.nativeElement.querySelector('tbody td[colspan]')).not.toBeNull();
 	});

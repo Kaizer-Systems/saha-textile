@@ -132,6 +132,8 @@ export class VoucherViewPage {
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly canPost = computed(() => this.auth.permissions().includes('accounts.post'));
+	/** The API turns an entry round for an Administrator only, so Reverse shows to nobody else. */
+	readonly canReverse = computed(() => this.canPost() && this.auth.administrator());
 	readonly reversing = signal(false);
 	readonly reverseDate = signal(today());
 	readonly reason = signal('');

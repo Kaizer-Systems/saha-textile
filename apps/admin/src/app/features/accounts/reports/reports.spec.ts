@@ -13,6 +13,7 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { REPORT_LIBRARY, ReportsLibraryPage } from './reports-library';
@@ -60,6 +61,8 @@ function mount<T>(component: Type<T>, providers: unknown[], route: Record<string
 			provideHttpClient(),
 			provideHttpClientTesting(),
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
+			// The library leaves out what the person may not open: the audit report needs this one.
+			{ provide: AuthStore, useValue: { permissions: () => ['accounts.lock'] } },
 			...(providers as never[]),
 		],
 	});

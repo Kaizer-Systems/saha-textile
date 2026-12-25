@@ -926,8 +926,8 @@
 				<table class="all-package theme-table no-footer fm-table table">
 					<thead>
 						<tr>
-							<th class="fm-namecol">{{ 'name' | transloco }}</th>
-							<th>{{ 'fm_used_on' | transloco }}</th>
+							<th class="fm-namecol holds-name">{{ 'name' | transloco }}</th>
+							<th class="holds-date">{{ 'fm_used_on' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -951,7 +951,12 @@
 									</div>
 									}
 									<div style="min-width: 0">
-										<h6>{{ row.name }}</h6>
+										<h6
+											class="name-lines"
+											[title]="row.name"
+										>
+											{{ row.name }}
+										</h6>
 										<p>{{ row.bytes | fileSize }}</p>
 									</div>
 								</div>

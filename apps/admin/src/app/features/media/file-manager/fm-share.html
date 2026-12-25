@@ -277,12 +277,12 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'fm_share_link' | transloco }}</th>
-					<th>{{ 'fm_share_who_short' | transloco }}</th>
-					<th>{{ 'fm_share_stops' | transloco }}</th>
-					<th>{{ 'fm_share_opened' | transloco }}</th>
-					<th>{{ 'fm_share_made_by' | transloco }}</th>
-					<th></th>
+					<th class="holds-text">{{ 'fm_share_link' | transloco }}</th>
+					<th class="holds-text">{{ 'fm_share_who_short' | transloco }}</th>
+					<th class="holds-choice">{{ 'fm_share_stops' | transloco }}</th>
+					<th class="holds-date">{{ 'fm_share_opened' | transloco }}</th>
+					<th class="holds-person">{{ 'fm_share_made_by' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -337,7 +337,14 @@
 						<small class="d-block text-muted">{{ link.lastOpenedAt | date: 'd MMM, HH:mm' }}</small>
 						}
 					</td>
-					<td>{{ link.createdByName ?? '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="link.createdByName ?? '—'"
+						>
+							{{ link.createdByName ?? '—' }}
+						</span>
+					</td>
 					<td>
 						@if (link.state === 'active' && canShare()) {
 						<ul id="actions">

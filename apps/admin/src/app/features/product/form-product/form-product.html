@@ -1396,9 +1396,9 @@
 										<table class="all-package theme-table no-footer table">
 											<thead>
 												<tr>
-													<th>{{ 'product' | transloco }}</th>
-													<th>{{ 'quantity' | transloco }}</th>
-													<th>{{ 'bundle_item_size' | transloco }}</th>
+													<th class="holds-name">{{ 'product' | transloco }}</th>
+													<th class="holds-entry">{{ 'quantity' | transloco }}</th>
+													<th class="holds-choice">{{ 'bundle_item_size' | transloco }}</th>
 												</tr>
 											</thead>
 											<tbody>
@@ -1407,7 +1407,12 @@
 												freeSetting(freeId);
 												<tr>
 													<td>
-														{{ freeInfo?.title ?? freeId }}
+														<span
+															class="name-lines"
+															[title]="freeInfo?.title ?? freeId"
+														>
+															{{ freeInfo?.title ?? freeId }}
+														</span>
 														<small class="help-text d-block">{{ freeInfo?.sku }}</small>
 													</td>
 													<td>

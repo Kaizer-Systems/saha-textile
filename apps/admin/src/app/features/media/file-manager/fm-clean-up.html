@@ -62,7 +62,7 @@
 	>
 		<thead>
 			<tr>
-				<th class="sm-width">
+				<th class="sm-width holds-pick">
 					<div class="custom-control custom-checkbox">
 						<input
 							type="checkbox"
@@ -73,10 +73,10 @@
 						/>
 					</div>
 				</th>
-				<th class="fm-namecol">{{ 'name' | transloco }}</th>
-				<th>{{ 'fm_clean_col_why' | transloco }}</th>
-				<th>{{ 'fm_location' | transloco }}</th>
-				<th>{{ 'type' | transloco }}</th>
+				<th class="fm-namecol holds-name">{{ 'name' | transloco }}</th>
+				<th class="holds-date">{{ 'fm_clean_col_why' | transloco }}</th>
+				<th class="holds-name">{{ 'fm_location' | transloco }}</th>
+				<th class="holds-label">{{ 'type' | transloco }}</th>
 			</tr>
 		</thead>
 		<tbody>
@@ -114,7 +114,12 @@
 						</div>
 						}
 						<div style="min-width: 0">
-							<h6>{{ row.file.name }}</h6>
+							<h6
+								class="name-lines"
+								[title]="row.file.name"
+							>
+								{{ row.file.name }}
+							</h6>
 							<p>{{ row.file.bytes | fileSize }}</p>
 						</div>
 					</div>
@@ -220,7 +225,7 @@
 	>
 		<thead>
 			<tr>
-				<th class="sm-width">
+				<th class="sm-width holds-pick">
 					<div class="custom-control custom-checkbox">
 						<input
 							type="checkbox"
@@ -231,10 +236,10 @@
 						/>
 					</div>
 				</th>
-				<th class="fm-namecol">{{ 'name' | transloco }}</th>
-				<th>{{ 'fm_email_col_photo' | transloco }}</th>
-				<th>{{ 'fm_email_col_used' | transloco }}</th>
-				<th>{{ 'type' | transloco }}</th>
+				<th class="fm-namecol holds-name">{{ 'name' | transloco }}</th>
+				<th class="holds-date">{{ 'fm_email_col_photo' | transloco }}</th>
+				<th class="holds-date">{{ 'fm_email_col_used' | transloco }}</th>
+				<th class="holds-label">{{ 'type' | transloco }}</th>
 			</tr>
 		</thead>
 		<tbody>

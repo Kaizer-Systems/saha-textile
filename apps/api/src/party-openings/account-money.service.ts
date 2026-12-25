@@ -83,6 +83,14 @@ export class AccountMoneyService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 	) {}
 
+	/**
+	 * Takes the account's turn: the first thing of every transaction that reads what lies on the account or what is
+	 * still to pay and writes by it, so nothing changes between that reading and the writing.
+	 */
+	takeTurn(businessId: string, context: TransactionContext): Promise<void> {
+		return this.turns.takeTurns([accountTurn(businessId)], null, context);
+	}
+
 	/** Everything still to pay, the oldest first: opening bills, then orders on account. Joins a transaction. */
 	async papers(businessId: string): Promise<BusinessOpenOrder[]> {
 		const openings = (await this.openings.unpaid(businessId, 'receivable')).map(paperOf);
@@ -109,6 +117,7 @@ export class AccountMoneyService {
 	/**
 	 * Whether money about to leave the account (a receipt's left-over part when the receipt is taken back, an opening
 	 * advance undone) was put on orders since, which would then be paid with nothing. What is left when it was, or null.
+	 * Asked inside the transaction that takes the money off, after the account's turn.
 	 */
 	async usedOf(businessId: string, amountINR: number): Promise<number | null> {
 		if (amountINR <= 0) return null;
@@ -127,7 +136,7 @@ export class AccountMoneyService {
 		const documentId = `use_${write.requestKey}`;
 		const on = istDay(now);
 		const { row, made } = await this.transactions.withTransaction(async (context) => {
-			await this.turns.takeTurns([accountTurn(businessId)], null, context);
+			await this.takeTurn(businessId, context);
 			const [earlier] = await this.accounts.forDocument(documentId, context);
 			if (earlier) return { row: earlier, made: false };
 			const { unspentINR, papers } = await this.of(businessId);
@@ -204,7 +213,7 @@ export class AccountMoneyService {
 	): Promise<LedgerEntry> {
 		const on = istDay(now);
 		const row = await this.transactions.withTransaction(async (context) => {
-			await this.turns.takeTurns([accountTurn(businessId)], null, context);
+			await this.takeTurn(businessId, context);
 			const found = (await this.accounts.forDocument(documentId, context)).find(
 				(each) => each.businessId === businessId && each.kind === 'accountMoneyUsed',
 			);

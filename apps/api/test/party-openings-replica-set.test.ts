@@ -23,6 +23,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AccountMoneyService } from '../src/party-openings/account-money.service';
+import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
@@ -446,6 +447,112 @@ describe.skipIf(!canRun())('opening balances of customers and suppliers', { time
 		await money.undo(biz, used.documentId, 'Receipt was wrong', ACTOR);
 		await wrongly();
 		expect((await agree())[biz]).toEqual({ owesUs: 600, weOwe: 0 });
+	});
+
+	describe('a receipt taken back while the money it left is put on an order', () => {
+		const wrongly = (biz: string, receiptId: string) =>
+			service(held.app, ReceiptUndoService).receiptEnteredWrongly(
+				biz,
+				receiptId,
+				ReceiptEnteredWrongly.parse({ reason: 'Another customer’s' }),
+				owner,
+				ACTOR,
+			);
+		const bounced = (biz: string, receiptId: string) =>
+			service(held.app, ReceiptUndoService).receiptBounced(
+				biz,
+				receiptId,
+				ReceiptBounced.parse({ returnedOn: TODAY, reason: 'Funds insufficient' }),
+				owner,
+				ACTOR,
+			);
+		const ways = [
+			['entered wrongly', wrongly],
+			['bounced', bounced],
+		] as const;
+		/** ₹10,000 received: ₹6,000 paid the first order and ₹4,000 lies on the account, then a ₹4,000 order comes. */
+		const paidAhead = async (name: string) => {
+			const biz = await business();
+			await held.shop.order(`${name}_1`, biz, 6_000);
+			const { documentId } = await receipt(biz, 10_000);
+			await held.shop.order(`${name}_2`, biz, 4_000);
+			held.shop.minute();
+			const requestKey = key();
+			return {
+				biz,
+				receiptId: documentId,
+				put: () =>
+					service(held.app, AccountMoneyService).use(
+						biz,
+						AccountMoneyWrite.parse({ requestKey, amountINR: 4_000 }),
+						ACTOR,
+					),
+				due: async () => [await held.shop.due(`${name}_1`), await held.shop.due(`${name}_2`)],
+			};
+		};
+		/**
+		 * Holds the next call of `method` once its work is done, long enough for another transaction to end if nothing
+		 * makes it wait. `reached` answers when it is held.
+		 */
+		const holdAfter = <T extends object>(on: T, method: keyof T & string): Promise<void> => {
+			const real = (on[method] as (...args: unknown[]) => Promise<unknown>).bind(on);
+			return new Promise((reached) => {
+				vi.spyOn(on as Record<string, () => Promise<unknown>>, method).mockImplementationOnce(
+					async (...args: unknown[]) => {
+						const answer = await real(...args);
+						reached();
+						await new Promise((resolve) => setTimeout(resolve, 500));
+						return answer;
+					},
+				);
+			});
+		};
+
+		it.each(ways)('%s first: the order is not paid with money that has gone', async (way, takeBack) => {
+			const { biz, receiptId, put, due } = await paidAhead(`undo_${way.slice(0, 3)}`);
+			const reached = holdAfter(service(held.app, AccountMoneyService), 'usedOf');
+			const undoing = takeBack(biz, receiptId);
+			await reached;
+			expect(await refusal(put())).toBe('account_money_short');
+			await undoing;
+			expect(await due()).toEqual([6_000, 4_000]);
+			expect((await agree())[biz]).toEqual({ owesUs: 10_000, weOwe: 0 });
+		});
+
+		it.each(ways)('put on the order first: the receipt is not %s', async (way, takeBack) => {
+			const { biz, receiptId, put, due } = await paidAhead(`use_${way.slice(0, 3)}`);
+			const reached = holdAfter(service(held.app, AdminOrdersService), 'settleFromReceipt');
+			const putting = put();
+			await reached;
+			expect(await refusal(takeBack(biz, receiptId))).toBe('receipt_left_over_used');
+			await putting;
+			expect(await due()).toEqual([0, 0]);
+			expect((await agree())[biz]).toEqual({ owesUs: 0, weOwe: 0 });
+		});
+
+		it.each(ways)(
+			'%s pressed twice at once is done once, and both are answered the same',
+			async (way, takeBack) => {
+				const { biz, receiptId, due } = await paidAhead(`twice_${way.slice(0, 3)}`);
+				const [one, two] = await raceAtOnce(2, () => takeBack(biz, receiptId));
+				const answer = (each: typeof one) =>
+					each?.ok ? { ...(each.value as object), orderIds: null } : each?.error;
+				expect(answer(one)).toEqual(answer(two));
+				expect(answer(one)).toMatchObject({ voucherId: expect.any(String) });
+				expect(await due()).toEqual([6_000, 4_000]);
+				expect((await agree())[biz]).toEqual({ owesUs: 10_000, weOwe: 0 });
+			},
+		);
+
+		it('is taken back in one way when both are asked at once', async () => {
+			const { biz, receiptId, due } = await paidAhead('both');
+			const ended = await raceAtOnce(2, (index) => (index ? bounced : wrongly)(biz, receiptId));
+			expect(ended.filter((each) => each.ok)).toHaveLength(1);
+			const lost = ended.find((each) => !each.ok)?.error;
+			expect(await refusal(Promise.reject(lost))).toMatch(/^receipt_already_(bounced|reversed)$/);
+			expect(await due()).toEqual([6_000, 4_000]);
+			expect((await agree())[biz]).toEqual({ owesUs: 10_000, weOwe: 0 });
+		});
 	});
 
 	it('enters each once: a double press, two copies at once, the same number, a bill entered elsewhere', async () => {

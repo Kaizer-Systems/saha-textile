@@ -57,6 +57,9 @@ interface ReceiptSettled {
 	kept: { orderId: string; amountINR: number }[];
 }
 
+/** Why a receipt already taken back is not taken back in the other way. */
+const TAKEN_BACK = { bounced: 'receipt_already_bounced', entered_wrongly: 'receipt_already_reversed' } as const;
+
 /** The key of the entry a business receipt posted, and of the entry an order payment posted (books-posting). */
 const receiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
 const paymentKey = (paymentId: string): string => `receipt:${paymentId}`;
@@ -76,7 +79,8 @@ const paymentKey = (paymentId: string): string => `receipt:${paymentId}`;
  *
  * Both are linked reversals through `LedgerService.reverseByKey`, each under its own key (`<key>:undo`,
  * `<key>:bounced`: one journal voucher per idempotency key, `once-per.ts`), and each payment is taken back by one
- * guarded write (`voidPayment`). Everything is one transaction: a double click or two API copies make one.
+ * guarded write (`voidPayment`). Everything is one transaction: a double click or two API copies make one. A business
+ * receipt's transaction takes the account's turn first and reads there what the receipt settled (`inTurn`).
  *
  * The order's money is never patched: a voided payment simply stops counting in the one order money rule, and
  * `AdminOrdersService.settle` works the balance out again from it. An on-account invoice's due is not stored either;
@@ -100,7 +104,7 @@ export class ReceiptUndoService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(BooksPostingService) private readonly posting: Pick<BooksPostingService, 'owedAgain'>,
 		@Inject(OpeningBills) private readonly openings: Pick<OpeningBills, 'settledBy' | 'settle' | 'unsettle'>,
-		@Inject(AccountMoneyService) private readonly accountMoney: Pick<AccountMoneyService, 'usedOf'>,
+		@Inject(AccountMoneyService) private readonly accountMoney: Pick<AccountMoneyService, 'takeTurn' | 'usedOf'>,
 	) {}
 
 	/** The day a bounce's entries are dated: the return day, or the first open day the person accepted. */
@@ -221,6 +225,25 @@ export class ReceiptUndoService {
 		return { orders, openings, kept };
 	}
 
+	/**
+	 * The account's turn, the first thing of a business receipt's undo, and only then what the receipt settled: money it
+	 * left on the account can't be put on an order between that check and the undo. Null when another run took the
+	 * receipt back in the same way while this one waited: what that run did is the answer.
+	 */
+	private async inTurn(
+		receipt: LedgerEntry,
+		way: ReceiptUndoWay,
+		totalINR: number,
+		tdsStaysINR: number,
+		context: TransactionContext,
+	): Promise<ReceiptSettled | null> {
+		await this.accountMoney.takeTurn(receipt.businessId, context);
+		const { standing } = await this.receiptOf(receipt.businessId, receipt.documentId);
+		if (standing === way) return null;
+		if (standing) throw refuse(TAKEN_BACK[standing]);
+		return this.settledBy(receipt, totalINR, tdsStaysINR);
+	}
+
 	/** The receipt's part of each opening bill taken off again; the TDS that stands after a bounce goes on settling it. */
 	private async takeOffOpenings(
 		receipt: LedgerEntry,
@@ -284,16 +307,18 @@ export class ReceiptUndoService {
 		const today = istDay(now);
 		const on = write.on ?? today;
 		const key = receiptKey(receiptId);
-		if (found.standing === 'bounced') throw refuse('receipt_already_bounced');
+		if (found.standing === 'bounced') throw refuse(TAKEN_BACK.bounced);
 		if (found.standing === 'entered_wrongly') return this.done('entered_wrongly', on, key, []);
 		// The TDS leg of a receipt recorded before it was booked with the receipt has its own entry (books-catch-up).
 		const keys = [key, `${key}:tds`];
 		const hold = await this.books.undoHold(keys, on, today);
 		if (hold) throw refuse(hold);
-		const settled = await this.settledBy(found.receipt, roundMoney(found.amountINR + found.tdsINR), 0);
+		const totalINR = roundMoney(found.amountINR + found.tdsINR);
 		const mayPost = !!principal?.permissions.includes('accounts.lock');
 		const receivedOn = istDay(new Date(found.receipt.at));
 		const result = await this.once('entered_wrongly', on, key, async (context) => {
+			const settled = await this.inTurn(found.receipt, 'entered_wrongly', totalINR, 0, context);
+			if (!settled) return this.done('entered_wrongly', on, key, []);
 			let voucherId: string | null = null;
 			for (const each of keys) {
 				const reversal = await this.books.reverseByKey(
@@ -373,7 +398,7 @@ export class ReceiptUndoService {
 		const found = await this.receiptOf(businessId, receiptId);
 		const today = istDay(now);
 		const key = receiptKey(receiptId);
-		if (found.standing === 'entered_wrongly') throw refuse('receipt_already_reversed');
+		if (found.standing === 'entered_wrongly') throw refuse(TAKEN_BACK.entered_wrongly);
 		if (found.standing === 'bounced') return this.done('bounced', write.returnedOn, key, []);
 		const original = await this.books.voucherByKey(key);
 		const receivedOn = original?.date ?? istDay(new Date(found.receipt.at));
@@ -381,7 +406,7 @@ export class ReceiptUndoService {
 		const asked = await this.bounceDay(write, receivedOn, 'businessReceipt', mayPost, today);
 		// A receipt booked late sits after its own day: its reversal is never dated before it.
 		const postOn = original && original.date > asked ? original.date : asked;
-		const settled = await this.settledBy(found.receipt, roundMoney(found.amountINR + found.tdsINR), found.tdsINR);
+		const totalINR = roundMoney(found.amountINR + found.tdsINR);
 		const chart = await this.books.chart();
 		const charge = write.charge;
 		if (charge) {
@@ -395,6 +420,8 @@ export class ReceiptUndoService {
 		const number = found.receipt.documentNumber ?? '';
 		const source = { type: 'businessReceipt' as const, id: receiptId, number: found.receipt.documentNumber };
 		const result = await this.once('bounced', write.returnedOn, key, async (context) => {
+			const settled = await this.inTurn(found.receipt, 'bounced', totalINR, found.tdsINR, context);
+			if (!settled) return this.done('bounced', write.returnedOn, key, []);
 			const reversal = await this.books.reverseByKey(
 				key,
 				{

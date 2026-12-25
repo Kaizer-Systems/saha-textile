@@ -404,7 +404,7 @@ Stock › All stock (`GET /admin/stock`, `StockService.list`) shows one row per 
 
 **Being checked** (`beingChecked`) is the pieces on a started stock-out note (printed, or with a piece marked) that is still open; a piece left out is not counted. They are inside On hand and In orders. **Sold, to ship** is worked out by core's `soldToShip` each time the list is read: for every order that is Placed, Processing, Packed, Shipped or Out for delivery and has a stock-out note that became a tax invoice, the pieces that note sold, less the pieces of the same line already in a parcel. Nothing is stored for either figure, so they cannot differ from the notes and parcels. The **Sold, to ship** button keeps the list to items with such pieces and shows how many pieces there are (a cut of fabric counts as one). The export carries both figures and the oldest piece's age.
 
-Below desktop width (1200 pixels) each row is a small card and nothing scrolls sideways (`cards` in the table's configuration; see [Forms, tables and CRUD](./forms-tables-and-crud.md#table-configuration)).
+Below desktop width (1200 pixels) each row is a small card and nothing scrolls sideways (as every list on the shared table does; see [Forms, tables and CRUD](./forms-tables-and-crud.md#column-widths)).
 
 A hold's reason is one of `HoldReason`: Waiting for supplier, Photoshoot, Store display, Quality check, At an exhibition, With a tailor (all six offered in the Adjust window), Damaged (from a checked return) and Missing from the shelf (from a stock-out note).
 

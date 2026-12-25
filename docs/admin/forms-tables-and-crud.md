@@ -60,18 +60,44 @@ Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, d
 
 `ITableConfig` carries these fields beside `columns`, `rowActions`, `data` and `total`:
 
-| Field          | Meaning                                                                                                                                                                                                                                                                                                                                     |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bulkActions`  | Buttons shown while rows are ticked (`ITableBulkAction`: `label`, `actionToPerform`, `icon`, `permission`, `more`, `danger`, `direct`). A bulk action asks through the confirmation modal unless it is `direct`, and `more` lists it under **More**                                                                                         |
-| `pickView`     | How a ticked row shows in the chips and the picked list (`title`, `image`, `detail`, `status`, `statusClass`)                                                                                                                                                                                                                               |
-| `maxPicks`     | The most rows one bulk action takes; past it the bar asks to act in two goes                                                                                                                                                                                                                                                                |
-| `bulkDelete`   | False hides the table's own bulk Delete, for a page whose bulk actions include it                                                                                                                                                                                                                                                           |
-| `actionsWidth` | The Actions column's width in pixels                                                                                                                                                                                                                                                                                                        |
-| `fit`          | Sizes each column to what it holds, with headings on one line (the theme's `table-fit`), instead of sharing the width out equally                                                                                                                                                                                                           |
-| `compact`      | With `fit`: narrower gaps between the columns (Bootstrap's `table-sm`), for a list of many short number columns that would otherwise scroll sideways on a desktop screen                                                                                                                                                                    |
-| `cards`        | Below desktop width (1200 pixels) draws each row as a small card: the first column is the card's name, the row actions sit in its corner and every other column is a label with its value. A numbered list labels its name too, and a list with tick boxes has one on each card. For tables without a switch, image, price or rating column |
+| Field         | Meaning                                                                                                                                                                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bulkActions` | Buttons shown while rows are ticked (`ITableBulkAction`: `label`, `actionToPerform`, `icon`, `permission`, `more`, `danger`, `direct`). A bulk action asks through the confirmation modal unless it is `direct`, and `more` lists it under **More** |
+| `pickView`    | How a ticked row shows in the chips and the picked list (`title`, `image`, `detail`, `status`, `statusClass`)                                                                                                                                       |
+| `maxPicks`    | The most rows one bulk action takes; past it the bar asks to act in two goes                                                                                                                                                                        |
+| `bulkDelete`  | False hides the table's own bulk Delete, for a page whose bulk actions include it                                                                                                                                                                   |
+| `compact`     | Narrower gaps between the columns (Bootstrap's `table-sm`), for a list that shares its row with something else. A list of nine columns or more is narrower by itself                                                                                |
 
-A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width, and a dropdown with a long name in it shrinks to the card. Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed unless `fit` is set), `wrapTitle` to let a heading of a `fit` table break onto a second line, `action` to make the cell a link that emits that action with the row instead of opening the row ("6 products" on a tag), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width, and a dropdown with a long name in it shrinks to the card. Columns accept `align: 'end'` for numbers, `action` to make the cell a link that emits that action with the row instead of opening the row ("6 products" on a tag), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+
+## Column widths
+
+Every column is as wide as what it holds, between a least and a most. Each column names its kind: a list's column with `holds` (`TableColumnKind`, required on `ITableColumn`), a hand-written table with the class `holds-<kind>` on the `<th>`. The cells below follow their heading, and the widths are set once in `apps/admin/public/assets/scss/components/_table.scss`.
+
+| Kind      | What it holds                                | Width in pixels | Lines                         |
+| --------- | -------------------------------------------- | --------------- | ----------------------------- |
+| `pick`    | A tick box                                   | from 44         | One                           |
+| `picture` | A photo or a logo by itself                  | from 64         | One                           |
+| `actions` | A row's icons or buttons                     | from 60         | One                           |
+| `count`   | Pieces, days, a percentage                   | from 44         | One                           |
+| `entry`   | A box for a figure, a time or a day          | 112 to 180      | As the box needs              |
+| `date`    | A day or a month                             | from 72         | One                           |
+| `moment`  | A day with its time                          | 112 to 200      | The time may go under its day |
+| `money`   | Rupees                                       | from 64         | One                           |
+| `number`  | A document number, SKU, GSTIN, PAN or phone  | from 72         | One                           |
+| `pill`    | A status or a switch, with words under it    | 72 to 260       | Each pill on one              |
+| `label`   | A few fixed words: a method, a kind, a State | 64 to 200       | Breaks between words          |
+| `name`    | A product, a business, an account, a thing   | 150 to 360      | Two at most                   |
+| `person`  | A customer, an employee, who did something   | 110 to 260      | Two at most                   |
+| `text`    | A sentence: a reason, a note, a list         | 100 to 320      | Breaks between words          |
+| `choice`  | A dropdown or a box for words                | 160 to 340      | As the box needs              |
+
+- **Names take two lines at most.** The shared list holds a plain name to two lines by itself and shows the whole of it on hover. A cell with markup of its own builds its name with `nameLines()` (`core/purchasing/purchasing-format.ts`); a template puts the class `name-lines` and the whole name as `title` on the element that holds the name.
+- **A thumbnail stands beside its name**, in a flex row, never over or under it.
+- **Nine columns or more** stand closer together, ten or more closer still, and eleven or more use a size of words one pixel smaller.
+- **Below desktop width (1200 pixels)** the shared list draws each row as a card (`NarrowScreen`, `shared/util/narrow-screen.ts`): the picture and the name on top, the row actions in the corner, every other column a label with its value, and the page's tick box and the sorting links above the cards. A table written in a page's own template and wider than its frame does the same by itself (`RowCards`, `shared/util/row-cards.ts`, started once by the app): its markup stays a table, and each cell shows its column's heading above it. A table that fits stays a table. Three kinds never turn into cards and scroll inside their frame: one that keeps its first column in place (`table-sticky-first`: a month of attendance, a payroll run), a calendar, and one with the class `stays-table` (a financial statement, whose figures are read down a column).
+
+`e2e/table-columns.admin.spec.ts` opens every page of the menu with the shop's records, then with the longest names and crores in English and in Bengali, at 1440, 820 and 390 pixels. It fails when anything runs past its cell or breaks inside a word or a figure, when a tablet's page scrolls sideways, when a name takes a third line, when a thumbnail stands between words, or when a table is wider than its place on a desktop screen. `shared/ui/table/table-columns.spec.ts` fails when a heading names no kind.
 
 ## Table request lifecycle
 

@@ -148,7 +148,7 @@
 	<div class="alert alert-warning py-2">{{ problemText(p) }}</div>
 	}
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer statement-table table">
+		<table class="all-package theme-table stays-table no-footer statement-table table">
 			<thead>
 				<tr>
 					<th class="holds-text text-start">{{ 'statement_particulars' | transloco }}</th>
@@ -256,7 +256,7 @@
 	<!-- E10: a note under no line (contingent liabilities), below the statement with the other notes. -->
 	@if (showNotes()) { @for (note of notesUnderNoLine(s); track note.number) {
 	<div class="table-responsive datatable-wrapper border-table mt-3">
-		<table class="all-package theme-table no-footer statement-table table">
+		<table class="all-package theme-table stays-table no-footer statement-table table">
 			<thead>
 				<tr>
 					<th class="holds-text text-start">{{ note.number }}. {{ note.title }}</th>
@@ -284,7 +284,7 @@
 		class="table-responsive datatable-wrapper border-table mt-3"
 		[id]="'statement_note_' + note.kind"
 	>
-		<table class="all-package theme-table no-footer statement-table table">
+		<table class="all-package theme-table stays-table no-footer statement-table table">
 			<thead>
 				<tr>
 					<th class="holds-text text-start">{{ note.number }}. {{ 'stmt_note_' + note.kind | transloco }}</th>
@@ -306,7 +306,7 @@
 		class="table-responsive datatable-wrapper border-table mt-3"
 		id="statement_capital_accounts"
 	>
-		<table class="all-package theme-table no-footer statement-table table">
+		<table class="all-package theme-table stays-table no-footer statement-table table">
 			<thead>
 				<tr>
 					<th class="holds-text text-start">{{ 'cap_partners_title' | transloco }}</th>

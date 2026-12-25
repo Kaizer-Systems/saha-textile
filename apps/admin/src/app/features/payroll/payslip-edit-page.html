@@ -379,7 +379,7 @@
 						<tr>
 							<td>{{ 'rev_gross' | transloco }}</td>
 							<td
-								class="text-end text-nowrap"
+								class="text-end"
 								id="pe_gross"
 							>
 								{{ money(r.grossPaise) }} → {{ money(l.grossPaise) }}
@@ -387,9 +387,7 @@
 						</tr>
 						<tr>
 							<td>{{ 'pe_deductions' | transloco }}</td>
-							<td class="text-end text-nowrap">
-								{{ money(deductionsTotal(r)) }} → {{ money(deductionsTotal(l)) }}
-							</td>
+							<td class="text-end">{{ money(deductionsTotal(r)) }} → {{ money(deductionsTotal(l)) }}</td>
 						</tr>
 						@if (l.claimsPaise) {
 						<tr>
@@ -405,7 +403,7 @@
 						<tr>
 							<td><b>{{ 'pe_net' | transloco }}</b></td>
 							<td
-								class="text-end text-nowrap"
+								class="text-end"
 								id="pe_net"
 							>
 								<b>{{ money(r.netPaise) }} → {{ money(l.netPaise) }}</b>

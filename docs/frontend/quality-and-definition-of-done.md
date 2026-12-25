@@ -91,6 +91,10 @@ A new shop screen passes both when it uses the shop's named colours (`--st-*`, s
 
 `e2e/phone-width.admin.spec.ts` opens every page of the admin's menu (`shared/data/menu.ts`) at 390 pixels wide, and `e2e/phone-width.spec.ts` the shop's main pages. A page fails when it draws anything past the right edge of the screen, and the failure names each piece and where it ends (`pastTheScreen` in `e2e/phone-width.ts`). A wide table or a row of tabs that scrolls inside its own box is allowed. A page added to the admin's menu is covered without a change to the spec. The admin spec also checks the top bar at 360, 375 and 390 with every kind of location pill, in both languages and both modes, and the lists' filters with very long names.
 
+### Every admin table's columns fit what they hold
+
+`e2e/table-columns.admin.spec.ts` opens every page of the admin's menu at 820, 1440 and 390 pixels, first with the shop's records and then with a 90-letter product name, long business names and amounts of a crore, in English and in Bengali. The failure names the table, the cell and what is wrong with it (`tableFaults` in `e2e/table-columns.ts`). The column kinds are in [Forms, tables and CRUD](../admin/forms-tables-and-crud.md#column-widths).
+
 ## Definition of done
 
 A change is done when it passes these checks, not when it renders once.

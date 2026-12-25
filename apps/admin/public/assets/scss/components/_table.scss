@@ -161,17 +161,15 @@ table .name-lines,
 	-webkit-line-clamp: 2;
 }
 
+// A word stays whole in every table: the page's own rule may break one that is a hair wider than its column.
+.table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+	overflow-wrap: normal;
+	word-break: normal;
+}
+
 .theme-table {
 	table-layout: auto;
 	border: none;
-
-	// A word stays whole: the page's own rule may break one that is a hair wider than its column.
-	> thead > tr > th,
-	> tbody > tr > :is(th, td),
-	> tfoot > tr > :is(th, td) {
-		overflow-wrap: normal;
-		word-break: normal;
-	}
 
 	> thead > tr > th {
 		@each $kind, $least in $column-least {
@@ -554,6 +552,128 @@ app-credit-note-page .theme-table.table-sm {
 		padding-left: 4px !important;
 		padding-right: 4px !important;
 		font-size: 13px;
+	}
+}
+
+// A table wider than its place on a tablet or a phone (`RowCards`): each row is a card as the shared list draws them,
+// the row's name on top and every other column under its own heading.
+.theme-table.row-cards {
+	display: block;
+	min-width: 0 !important;
+
+	> thead,
+	> tbody,
+	> tfoot {
+		display: block;
+	}
+
+	> thead {
+		// The headings stand in the cards; a tick box or a sorting link among them stays above.
+		&:not(:has(input, button, a)),
+		> tr > th:not(:has(input, button, a)) {
+			display: none;
+		}
+
+		> tr {
+			display: flex;
+		}
+	}
+
+	> tbody {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+		gap: 8px;
+		padding: 8px;
+	}
+
+	> tfoot {
+		padding: 0 8px 8px;
+	}
+
+	> :is(tbody, tfoot) > tr {
+		// Two to a line; a cell that needs more than half a card has a line to itself.
+		display: flex;
+		flex-wrap: wrap;
+		align-content: flex-start;
+		gap: 8px;
+		padding: 8px;
+		position: relative;
+		border: 1px solid var(--bs-border-color);
+		border-radius: 6px;
+		background-color: transparent;
+
+		// A tick box stands before the row's name, as on the shared list's cards.
+		> [data-holds='pick'] {
+			position: absolute;
+			top: 8px;
+			left: 8px;
+		}
+
+		&:has(> [data-holds='pick']) > [data-holds='lead'] {
+			padding-left: 28px !important;
+		}
+
+		&:has(> [colspan]) {
+			grid-column: 1 / -1;
+		}
+
+		> :is(th, td) {
+			display: block;
+			flex: 1 1 calc(50% - 4px);
+			width: auto !important;
+			max-width: 100% !important;
+			padding: 0 !important;
+			text-align: start !important;
+
+			&[data-label]:not([data-label=''])::before {
+				content: attr(data-label);
+				display: block;
+				color: var(--bs-secondary-color);
+				font-size: 0.875em;
+				font-weight: 400;
+				white-space: normal;
+			}
+
+			&:is([colspan], [data-holds='lead'], [data-holds='actions']) {
+				flex-basis: 100%;
+			}
+
+			&:not([data-holds='money'], [data-holds='number'], [data-holds='date'], [data-holds='count']) {
+				white-space: normal !important;
+			}
+
+			&[data-holds='lead'] {
+				font-weight: 600;
+			}
+
+			&:is([data-holds='lead'], [data-holds='actions'], [data-holds='pick'])[data-label]::before {
+				display: none;
+			}
+
+			&:is([data-holds='actions'], :empty) {
+				order: 1;
+			}
+
+			&:empty {
+				display: none;
+			}
+
+			> ul {
+				justify-content: flex-start !important;
+			}
+
+			:is(select, input, .select2-container) {
+				max-width: 100%;
+			}
+		}
+	}
+}
+
+// A sheet of names and figures (no headings) on a phone stands closer.
+@media (max-width: 575.98px) {
+	.theme-table:not(:has(> thead)) > tbody > tr > :is(th, td) {
+		padding-left: 6px !important;
+		padding-right: 6px !important;
 	}
 }
 

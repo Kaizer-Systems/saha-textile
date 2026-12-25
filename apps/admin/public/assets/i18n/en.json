@@ -18790,6 +18790,7 @@
 	"tds_crossed_year": "Paid this supplier {{paid}} before GST so far this year: this payment crosses the section’s yearly limit, so TDS applies to the whole of it.",
 	"tds_earlier_untaxed": "{{untaxed}} of that carried no TDS. If your CA wants TDS on the whole year now, type {{whole}} in the box above: TDS {{tds}}.",
 	"tds_pick_or_untick": "Pick the TDS section and its amount, or untick Deduct TDS.",
+	"tds_taken_already": "TDS on this whole bill was deducted earlier. Untick Deduct TDS to pay the rest.",
 	"tds_under_limits": "Under the section’s limits (paid {{paid}} before GST so far this year): no TDS on this payment.",
 	"sms_hours_menu": "Offer SMS hours",
 	"sms_hours_title": "Offer SMS hours by country",

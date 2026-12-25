@@ -95,7 +95,7 @@ TDS is worked once on each rupee of a bill. The pop-up sends the paper it is pay
 | First part, ₹40,000                                                 | ₹1,00,000          | ₹2,000    |
 | Second part                                                         | ₹0                 | none      |
 
-The first part offers the whole of what is left, so the bill's TDS is taken with it. An accountant who spreads the TDS over the parts types each part's own share instead; the next part then offers what is left. When nothing is left, the box asks for an amount or to be unticked, and the payment is recorded without it.
+The first part offers the whole of what is left, so the bill's TDS is taken with it. An accountant who spreads the TDS over the parts types each part's own share instead; the next part then offers what is left. When nothing is left, the box says "TDS on this whole bill was deducted earlier. Untick Deduct TDS to pay the rest.", and the payment is recorded without it.
 
 A [set-off with the business](../admin/businesses-and-zones.md#set-off) counts like a payment, both ways: what it had TDS worked on is not offered again with the bill's payment, and its own pop-up offers only what of each bill had none. A set-off deducts once for all the bills it settles, so each bill has its share of that amount, by what was settled of it before GST (`TdsService.workedOn`).
 

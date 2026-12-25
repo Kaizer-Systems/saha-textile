@@ -27,6 +27,7 @@ const WORDS = {
 	tds_problem_failed: 'Could not work out the TDS',
 	tds_problem_tds_supplier_abroad: 'Payees in India only',
 	tds_pick_or_untick: 'Pick the section, or untick',
+	tds_taken_already: 'Taken already: untick',
 };
 
 const CHOICES = [
@@ -100,7 +101,7 @@ async function block(gateway: { choices?: () => unknown; quote?: () => unknown }
 describe('Deduct TDS on a paper paid in parts', () => {
 	it('never offers again what an earlier payment of the same paper had TDS on, and starts anew for another paper', async () => {
 		let answer = quote();
-		const { fixture, deduct, tds, picked, tick, pick, enter } = await block({ quote: () => of(answer) });
+		const { fixture, deduct, tds, picked, tick, pick, enter, text } = await block({ quote: () => of(answer) });
 		const settle = async (inputs: Record<string, unknown>) => {
 			for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
 			for (let i = 0; i < 4; i++) {
@@ -111,7 +112,7 @@ describe('Deduct TDS on a paper paid in parts', () => {
 		// ₹1,00,000 before GST, ₹80,000 of it with TDS on already; what is left to pay is ₹50,000 of it.
 		await settle({ paperId: 'eb_1', paperINR: 100_000 });
 		await tick();
-		expect(deduct.baseText()).toBe('50000');
+		expect([deduct.baseText(), text('#tds_wait')]).toEqual(['50000', 'Pick the section, or untick']);
 		answer = quote({ workedOnPaperINR: 80_000 });
 		await pick('contract');
 		expect([deduct.baseText(), picked.at(-1)]).toEqual([
@@ -126,6 +127,7 @@ describe('Deduct TDS on a paper paid in parts', () => {
 		answer = quote({ workedOnPaperINR: 100_000 });
 		await pick('fees');
 		expect([deduct.baseText(), picked.at(-1), deduct.waits()]).toEqual(['0', null, 'pick']);
+		expect(text('#tds_wait')).toBe('Taken already: untick');
 		// One typed by hand is asked about as typed: the CA may want it.
 		await enter('70000');
 		expect([Number(deduct.baseText()), picked.at(-1)?.baseINR]).toEqual([70_000, 70_000]);

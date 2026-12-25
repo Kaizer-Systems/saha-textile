@@ -219,12 +219,14 @@ test.describe('TDS on what suppliers are paid', () => {
 		await save(page, '#eb_pay_confirm');
 		expect((await billNow(api, id)).paidINR).toBe(42_000);
 
-		// Nothing of the bill is left without its TDS, so the box asks to be unticked and the rest is paid as it is.
+		// Nothing of the bill is left without its TDS, so the box says so, and the rest is paid with it unticked.
 		const rest = await openPayment(page, `/expense-bills/${id}`, '#eb_pay_open');
 		await rest.locator('#tds_on').check();
 		await rest.locator('#tds_section').selectOption(CONTRACTOR);
 		await expect(rest.locator('#tds_base')).toHaveValue('0');
-		await expect(rest.locator('#tds_wait')).toBeVisible();
+		await expect(rest.locator('#tds_wait')).toHaveText(
+			'TDS on this whole bill was deducted earlier. Untick Deduct TDS to pay the rest.',
+		);
 		await expect(rest.locator('#eb_pay_confirm')).toBeDisabled();
 		await rest.locator('#tds_on').uncheck();
 		await expect(rest.locator('#eb_pay_amount')).toHaveValue('76000');

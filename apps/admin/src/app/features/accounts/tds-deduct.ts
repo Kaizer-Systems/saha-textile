@@ -97,6 +97,11 @@ export class TdsDeduct {
 		return Math.max(0, Math.min(this.base(), Math.round((paper - this.worked()) * 100) / 100));
 	});
 
+	/** What a box still to be filled says; a paper that had TDS on all of it says so, as there is nothing to pick. */
+	readonly pickWords = computed(() =>
+		this.worked() && !this.offerable() && !Number(this.baseText()) ? 'tds_taken_already' : 'tds_pick_or_untick',
+	);
+
 	/** The amount last offered; one typed by hand is never written over. */
 	private offered = '';
 	/** Counts the questions, so an answer that comes after a later question is dropped. */

@@ -4,7 +4,7 @@ wide: true
 description: How admin guards, layouts, lazy routes, and feature families compose the operator workspace.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/app.routes.ts
     - apps/admin/src/app/routes/content.routes.ts
@@ -51,7 +51,7 @@ The header's right side holds the location chip (below desktop width, its short 
 
 #### Quick add
 
-Add Product and Add Order open from a round "+" that floats at the bottom right of every content-shell page, above the fixed footer, on phones too (`layout/quick-add`); the header carries neither. A press opens the two named actions above it; Escape, a click outside, or the × closes them. Each action follows its permission (`product.create`, `order.create`): with only one allowed, the "+" goes straight to that page, and with neither there is no button. On Add Product or Add Order itself, that page's own action is left out. The button sits under popups, side panels and the Media upload tray, and in a right-to-left language it moves to the bottom left. Its corner, round button and opening fan are the shop theme's `.theme-option`, `.setting-box` and `.theme-setting-2`, copied under the `adm-` prefix.
+Add Product and Add Order open from a round "+" that floats at the bottom right of every content-shell page, above the fixed footer, on phones too (`layout/quick-add`); the header carries neither. A press opens the two named actions above it; Escape, a click outside, or the × closes them. Each action follows its permission (`product.create`, `order.create`): with only one allowed, the "+" goes straight to that page, and with neither there is no button. On Add Product or Add Order itself, that page's own action is left out. Every content-shell page ends with room under its last button (the footer's own padding), so at the end of a page the "+" stands below Save and never on it. The button sits under popups, side panels and the Media upload tray, and in a right-to-left language it moves to the bottom left. Its corner, round button and opening fan are the shop theme's `.theme-option`, `.setting-box` and `.theme-setting-2`, copied under the `adm-` prefix.
 
 ### Full shell
 

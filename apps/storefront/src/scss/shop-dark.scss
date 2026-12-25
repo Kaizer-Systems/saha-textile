@@ -172,9 +172,11 @@ html.dark .form-floating > label {
 	color: var(--st-text-muted);
 }
 
-// Every pop-up's words (titles, labels, questions) fall back to it too; its helper and success words have Bootstrap's
-// light-page colours, and its select boxes stayed white (owner, 25 Dec 2026).
-html.dark .theme-modal .modal-content {
+// Every pop-up's words (titles, labels, questions) and every card's (an order's Summary and Delivery) fall back to it
+// too; a pop-up's helper and success words have Bootstrap's light-page colours, and its select boxes stayed white
+// (owner, 25 Dec 2026).
+html.dark .theme-modal .modal-content,
+html.dark .card {
 	color: var(--st-text-body);
 }
 // The cookie settings popup writes its greys and the pale box at its end by hand, for a white page.

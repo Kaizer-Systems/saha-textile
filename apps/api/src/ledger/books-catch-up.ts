@@ -295,9 +295,10 @@ export class BooksCatchUpService implements OnModuleInit {
 	 * receivable short by the TDS the customer deducted, and the customer's account (since migration 0026) reads below
 	 * Debtors. Each such receipt gets the missing leg as its own journal on the receipt voucher's day and location (TDS
 	 * receivable debited, Debtors credited, `tdsDeductedPosting`), keyed `businessReceipt:<id>:tds` so a second run posts
-	 * nothing; the receipt's voucher is never edited. The books' own checks decide: a receipt in a locked period, a
-	 * filed month or before the books start is not posted but listed in the log with why, at every start, until a person
-	 * corrects it in an open period. Every leg posted is in the audit trail as a voucher posted by the system.
+	 * nothing; the receipt's voucher is never edited. The books' own checks decide: a leg whose month is locked,
+	 * closed or filed goes on the first open day, and its narration keeps the true day (`late: 'automatic'`). One from
+	 * before the books start, or with no open month to go to, is not posted but listed in the log with why, at every
+	 * start, until a person puts it right. Every leg posted is in the audit trail as a voucher posted by the system.
 	 */
 	async postMissingTdsLegsAtStart(): Promise<void> {
 		try {

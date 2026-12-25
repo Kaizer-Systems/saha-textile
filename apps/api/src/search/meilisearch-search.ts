@@ -198,8 +198,9 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 		locales: readonly string[] | (() => readonly string[]),
 		/**
 		 * The admin's search words as synonyms, read from MongoDB each time the settings are applied (N-10), so a copy
-		 * applying settings for a new language never sends an older list back. Absent (the worker): settings are
-		 * applied without synonyms, and the index keeps the ones it has.
+		 * applying settings for a new language never sends an older list back. The API, the worker and the
+		 * search release step all give it; without it, settings are applied without synonyms and the index keeps the
+		 * ones it has.
 		 */
 		private readonly synonymsNow?: () => Promise<Readonly<Record<string, readonly string[]>>>,
 		/** How far each copy is behind the queue, from MongoDB; absent where nothing searches (the worker). */

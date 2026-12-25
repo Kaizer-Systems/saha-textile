@@ -1504,7 +1504,7 @@ export class PayrollService {
 
 	/**
 	 * NB-01 (owner, 23 Dec 2026): a posted run's posting is undone here, never on its voucher's page; the run goes
-	 * back to approved, to be put right (sent back to draft from there) and posted again under a new key.
+	 * back to approved, to be posted again under a new key. An approved run never goes back to a draft.
 	 *
 	 * Never once the run is paid (`payroll_undo_paid`): salaries that left the bank are corrected in the next run.
 	 * Refused while something stands on it: a later month's run approved, posted or paid, whose tax and advances were

@@ -1,9 +1,9 @@
 import type { NotificationTemplate } from '@saha-textile/contracts';
 
 /**
- * The payment reminder of a tax invoice on credit: registered at MSG91 on 24 Dec 2026 and waiting for its approval, so
- * the row starts `pending_approval`; staff mark it approved in Settings › Notifications. First-run setup adds it to a new
- * database, and data migration 0072 to one that exists. Its switch (Settings › Communications) starts off.
+ * The payment reminder of a tax invoice on credit: registered at MSG91 on 24 Dec 2026 and approved there, checked on 25
+ * Dec. First-run setup adds the row to a new database as it stands now, approved; data migration 0072 added it to one
+ * that existed while it still waited, and 0131 marks that row approved. Its switch (Settings › Communications) starts on.
  */
 export const PAYMENT_REMINDER_EMAIL_TEMPLATE = {
 	id: 'tpl_payment_reminder_email',
@@ -16,7 +16,7 @@ export const PAYMENT_REMINDER_EMAIL_TEMPLATE = {
 	msg91SmsTemplateId: null,
 	whatsappTemplateId: null,
 	emailTemplateId: 'saha_textile_email_payment_reminder',
-	status: 'pending_approval',
+	status: 'approved',
 } as const satisfies NotificationTemplate;
 
 /**

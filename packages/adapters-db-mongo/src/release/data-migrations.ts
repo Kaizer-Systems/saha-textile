@@ -17,6 +17,7 @@ import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { fillInvoiceCreditDueDays } from '../migrations/invoice-credit-due-days';
+import { approveInvoiceEmails } from '../migrations/invoice-emails-approved';
 import { keepLastPricesPaid } from '../migrations/last-prices-paid';
 import { linkTransferredPieces } from '../migrations/transferred-pieces-entry';
 import { remakeInsightsRows } from '../migrations/insights-credit-rows';
@@ -547,7 +548,7 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 	{
 		id: '0072-payment-reminders-follow-first-send',
 		description:
-			'Payment reminders for a tax invoice on credit (24 Dec 2026): they follow the day the invoice was first sent to its buyer, by the settings a weekly gap, the days before the due day, the due day and the gap past it. Order settings saved with the first three numbers (days before, days after, repeat) lose them and take the starting value of each new number they lack; what the three were is said, not carried over, and the sending hours stay as saved. The message also gets the email row it is sent through, naming the MSG91 template registered for it and waiting for approval; its switch in Settings › Communications stays off until staff turn it on. No invoice, order, payment or month changes, and nothing is sent. Safe to run twice: the settings are written only while they hold an old number, and the row only when the message has none on email',
+			'Payment reminders for a tax invoice on credit (24 Dec 2026): they follow the day the invoice was first sent to its buyer, by the settings a weekly gap, the days before the due day, the due day and the gap past it. Order settings saved with the first three numbers (days before, days after, repeat) lose them and take the starting value of each new number they lack; what the three were is said, not carried over, and the sending hours stay as saved. The message also gets the email row it is sent through, naming the MSG91 template registered for it and waiting for approval; its switch in Settings › Communications is not touched. No invoice, order, payment or month changes, and nothing is sent. Safe to run twice: the settings are written only while they hold an old number, and the row only when the message has none on email',
 		half: 'expand',
 		up: () => followFirstSendForPaymentReminders(),
 	},
@@ -809,5 +810,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Open orders (25 Dec 2026): an order kept open while a buyer collects pieces kept the totals it was opened with, so the orders list, the shop’s order page, the dashboard and the customer’s page showed less than it came to; and in pounds or another currency each piece added, and the delivery at closing, was saved with its rupee figure. This step works the order’s own totals, those pieces and that delivery out again from the rupees the order holds, at the rate and mark-up it was opened at. What was asked, paid, due or owed back does not change, and no invoice, note, voucher, payment or month is touched; an invoiced order’s own totals are put right too. Names each order with its total before and after. Safe to run twice: an order whose figures are right is left alone',
 		half: 'expand',
 		up: () => bringOpenedOrdersToTheirOwnFigures(),
+	},
+	{
+		id: '0131-invoice-emails-approved',
+		description:
+			'Invoice emails (owner, 25 Dec 2026: both on from the start). MSG91 has approved the template of the payment reminder and the new version of the tax invoice’s, so both emails start switched on in Settings › Communications. The payment reminder’s row in Settings › Notifications still said waiting for approval and is marked approved here; the tax invoice’s said approved already. No switch is written: only one a person changed is stored, and it stays as that person left it; one switched off is named. Nothing is sent by this step. After it, the tax invoice still goes only when staff press Send tax invoice; an unpaid invoice on credit that staff sent before gets the one reminder its days are in, never the ones it missed, and an invoice nobody has sent gets none. Safe to run twice: a row that is no longer waiting is left alone',
+		half: 'expand',
+		up: () => approveInvoiceEmails(),
 	},
 ];

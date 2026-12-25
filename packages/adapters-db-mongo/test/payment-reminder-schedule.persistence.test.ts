@@ -1,5 +1,5 @@
 import { OrderSettings } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { TEST_DATABASE_NAME } from '../src/config';
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -78,5 +78,14 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('release step 0072: payment remi
 		await save({ daysBefore: 3, weeklyEveryDays: 14, onDueDay: false });
 		await followFirstSendForPaymentReminders();
 		expect((await stored())?.creditReminders).toEqual({ ...start, weeklyEveryDays: 14, onDueDay: false });
+	});
+
+	it('a row another runner adds at the same moment is found there; any other database error stops the step', async () => {
+		const write = vi.spyOn(NotificationTemplateModel.collection, 'updateOne');
+		write.mockRejectedValueOnce(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+		expect(await followFirstSendForPaymentReminders()).toContain('the payment reminder email row is already there');
+		write.mockRejectedValueOnce(new Error('down'));
+		await expect(followFirstSendForPaymentReminders()).rejects.toThrow('down');
+		write.mockRestore();
 	});
 });

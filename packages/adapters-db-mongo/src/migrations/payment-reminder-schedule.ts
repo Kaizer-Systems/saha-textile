@@ -7,7 +7,8 @@ import { PAYMENT_REMINDER_EMAIL_TEMPLATE } from '../seed/notification-templates'
 const OLD_KEYS = ['daysBefore', 'daysAfter', 'repeatEveryDays'] as const;
 const at = (key: string) => `value.creditReminders.${key}`;
 
-type Stored = { value?: { creditReminders?: Record<string, unknown> } };
+/** What the settings hold when the write below finds them: its filter asks for one of the three numbers. */
+type Stored = { value: { creditReminders: Record<string, unknown> } };
 
 /** The reminders' settings take the schedule's own shape; says what the old numbers were. */
 async function reshapeReminderSettings(): Promise<string> {
@@ -39,14 +40,19 @@ async function reshapeReminderSettings(): Promise<string> {
 		.lean<Stored>()
 		.exec();
 	if (!before) return 'no order settings hold the first payment reminder numbers';
-	const old = before.value?.creditReminders ?? {};
+	const old = before.value.creditReminders;
 	const were = OLD_KEYS.map((key) => `${key} ${String(old[key] ?? 'not set')}`).join(', ');
 	return `the payment reminder settings follow the schedule from the first send; the numbers they held (${were}) are not carried over`;
 }
 
-/** The email row the reminder is sent through, when the message has none: a send without it fails. */
+/**
+ * The email row the reminder is sent through, when the message has none: a send without it fails. The row is written as it
+ * stood on the day of this step, waiting for MSG91; first-run setup writes it approved now, and step 0131 brings this one
+ * to the same.
+ */
 async function addPaymentReminderTemplate(now: Date): Promise<string> {
-	const { id, key, channel, ...rest } = PAYMENT_REMINDER_EMAIL_TEMPLATE;
+	const { id, key, channel, ...row } = PAYMENT_REMINDER_EMAIL_TEMPLATE;
+	const rest = { ...row, status: 'pending_approval' as const };
 	const result = await NotificationTemplateModel.collection
 		.updateOne(
 			{ key, channel },
@@ -71,8 +77,8 @@ async function addPaymentReminderTemplate(now: Date): Promise<string> {
  *    each number of the new shape they lack; the sending hours stay as saved. What the three were is said, not carried:
  *    the new schedule has no place for them.
  * 2. The message `payment_reminder` gets its email row, waiting for MSG91's approval, on a database that has none. The
- *    message's switch (Settings › Communications) is not touched and starts off. The template's name is written once and
- *    kept as set on purpose: it names a template registered at MSG91; staff change it in Settings › Notifications.
+ *    message's switch (Settings › Communications) is not touched. The template's name is written once and kept as set
+ *    on purpose: it names a template registered at MSG91; staff change it in Settings › Notifications.
  *
  * Safe to run twice, and by two runners at once: the settings are written only while they hold one of the old numbers,
  * and the row only when the message has none on email (a unique key), so a second run changes nothing and a row or a

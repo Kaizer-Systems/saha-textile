@@ -269,6 +269,9 @@ vi.mock('../src/migrations/demo-tags-off-products', () => ({
 vi.mock('../src/migrations/open-orders-own-figures', () => ({
 	bringOpenedOrdersToTheirOwnFigures: step('bringOpenedOrdersToTheirOwnFigures'),
 }));
+vi.mock('../src/migrations/invoice-emails-approved', () => ({
+	approveInvoiceEmails: step('approveInvoiceEmails'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -373,6 +376,7 @@ describe('the release data migrations list', () => {
 			'keepBonusesPaidInOneEntry',
 			'takeDemoTagsOffProducts',
 			'bringOpenedOrdersToTheirOwnFigures',
+			'approveInvoiceEmails',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

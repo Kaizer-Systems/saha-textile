@@ -3,7 +3,7 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { PERMISSION_CODES } from '@saha-textile/contracts';
+import { PERMISSION_CODES } from '@saha-textile/contracts/values';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, forkJoin, map, of } from 'rxjs';
 

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { LIST_IDS_MAX } from './values';
+
 /**
  * The locked primary/fallback locale. English is the primary locale and every
  * `I18nString` must carry it (owner lock: i18n section).
@@ -104,8 +106,6 @@ export const LatinDigits = z.string().transform((value) => toLatinDigits(cleanTe
 export const Id = z.string().min(1);
 export type Id = z.infer<typeof Id>;
 
-/** The most records one list read is asked for by their ids. */
-export const LIST_IDS_MAX = 50;
 /** A list read's `ids=a,b,c`: only these records, each once, `LIST_IDS_MAX` at the most. */
 export const ListIds = z.preprocess(
 	(value) => (typeof value === 'string' ? [...new Set(value.split(',').filter(Boolean))] : value),

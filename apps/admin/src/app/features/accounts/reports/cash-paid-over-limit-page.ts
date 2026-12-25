@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink, type Params } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { financialYearMonths } from '@saha-textile/core-domain';
+import { financialYearMonths } from '@saha-textile/core-domain/payroll-rules';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';

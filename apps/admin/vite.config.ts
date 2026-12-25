@@ -83,16 +83,7 @@ export default defineConfig(() => ({
 			'@ngx-loading-bar/core',
 			'@ngx-loading-bar/http-client',
 			'@ngx-loading-bar/router',
-			// Our own packages are linked and built as CommonJS. Vite hands a linked package to the browser as it
-			// is, where CommonJS has no exports, so a page that takes a value from one (not a type) stays blank:
-			// "does not provide an export named". Listed, they are bundled as ES modules like any dependency.
-			'@saha-textile/contracts',
-			'@saha-textile/core-domain',
 		],
-		// Vite keeps its bundle until the lockfile or this file changes and never looks at our packages' `dist`, so a
-		// name added to one would stay unknown here. Every start bundles anew; a package rebuilt while the server runs
-		// needs a restart.
-		force: true,
 	},
 	// SPA / client-rendered via the standalone Angular Vite plugin (no Nitro/SSR).
 	// The admin is internal (behind login) — SSR adds no SEO/first-paint value and

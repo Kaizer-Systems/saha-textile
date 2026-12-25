@@ -7,6 +7,7 @@ export * from './pt-starting-sets';
 export {
 	HEALTH_126_2026,
 	RENT_CITIES_2026,
+	financialYearMonths,
 	financialYearOf,
 	healthByGroup,
 	type Health126Limits,

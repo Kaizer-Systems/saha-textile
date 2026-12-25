@@ -3,7 +3,8 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { bankOfFeeInvoice, type FeeInvoice, type Settlement, type SettlementKind } from '@saha-textile/contracts';
+import { bankOfFeeInvoice } from '@saha-textile/contracts/values';
+import type { FeeInvoice, Settlement, SettlementKind } from '@saha-textile/contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 

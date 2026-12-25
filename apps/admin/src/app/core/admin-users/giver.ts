@@ -1,6 +1,7 @@
 import { computed, inject, type Signal } from '@angular/core';
 
-import { placeReach, type Giver, type PlaceReach } from '@saha-textile/core-domain';
+import { placeReach } from '@saha-textile/core-domain/access';
+import type { Giver, PlaceReach } from '@saha-textile/core-domain';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 

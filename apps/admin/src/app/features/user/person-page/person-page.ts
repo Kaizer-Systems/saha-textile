@@ -4,8 +4,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { PERMISSION_CODES, PERMISSIONS_NOT_IN_USE } from '@saha-textile/contracts';
-import { extrasNeedingSee, extrasWithSee, staffIdLetters } from '@saha-textile/core-domain';
+import { PERMISSION_CODES, PERMISSIONS_NOT_IN_USE } from '@saha-textile/contracts/values';
+import { extrasNeedingSee, extrasWithSee, staffIdLetters } from '@saha-textile/core-domain/access';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';

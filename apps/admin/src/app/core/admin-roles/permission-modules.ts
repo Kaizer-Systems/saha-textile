@@ -1,4 +1,5 @@
-import { PERMISSIONS_NOT_IN_USE, type PermissionCode } from '@saha-textile/contracts';
+import { PERMISSIONS_NOT_IN_USE } from '@saha-textile/contracts/values';
+import type { PermissionCode } from '@saha-textile/contracts';
 
 /**
  * The role page's modules (Users and Roles brief, rounds 1 and 2, approved 22 Dec 2026): every permission of the

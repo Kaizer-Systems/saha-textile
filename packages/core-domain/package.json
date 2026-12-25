@@ -113,13 +113,23 @@
       "types": "./dist/ledger/edit-tax-lines.d.ts",
       "import": "./dist/esm/edit-tax-lines/ledger/edit-tax-lines.js",
       "default": "./dist/ledger/edit-tax-lines.js"
+    },
+    "./access": {
+      "types": "./dist/auth/access-entry.d.ts",
+      "import": "./dist/esm/access/auth/access-entry.js",
+      "default": "./dist/auth/access-entry.js"
+    },
+    "./order-rules": {
+      "types": "./dist/orders/order-rules-entry.d.ts",
+      "import": "./dist/esm/order-rules/orders/order-rules-entry.js",
+      "default": "./dist/orders/order-rules-entry.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.commission-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.countries-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.commission-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.countries-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json && tsc -p tsconfig.access-esm.json && tsc -p tsconfig.order-rules-esm.json",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint .",
     "test": "vitest run"

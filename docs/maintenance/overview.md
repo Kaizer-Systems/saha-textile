@@ -48,10 +48,10 @@ Follow [Migration discipline](/database/transactions-and-generation#migration-di
 
 ## Adding a permission
 
-1. Add the code to `packages/contracts/src/permission.ts`.
+1. Add the code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, in alphabetical order; its resource and action are declared in `packages/contracts/src/permission.ts`.
 2. Declare it on the route with `@RequirePermissions`.
 3. Give the route its place mark from `apps/api/src/locations/place.decorator.ts`: `@AtPlace`, `@PlaceNamed`, `@WithinReach` or `@EveryPlaceOnly` for a route that reads or changes a location's records, or `@NotPlaceBound('<why>')` for one that belongs to the whole company. `apps/api/test/place-marks.test.ts` fails on an admin route with no mark.
-4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in the same file, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission.
+4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in `permission.ts`, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission.
 
 ## API compatibility
 

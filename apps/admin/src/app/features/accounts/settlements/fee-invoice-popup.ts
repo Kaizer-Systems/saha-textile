@@ -3,14 +3,13 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import {
-	bankInvoiceOf,
-	bankOfFeeInvoice,
-	type FeeChargeHow,
-	type FeeInvoiceBooked,
-	type Ledger,
-	type PaymentMethodRowView,
-	type SupplierListRow,
+import { bankInvoiceOf, bankOfFeeInvoice } from '@saha-textile/contracts/values';
+import type {
+	FeeChargeHow,
+	FeeInvoiceBooked,
+	Ledger,
+	PaymentMethodRowView,
+	SupplierListRow,
 } from '@saha-textile/contracts';
 import { firstValueFrom } from 'rxjs';
 

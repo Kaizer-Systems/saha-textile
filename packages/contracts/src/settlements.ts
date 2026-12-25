@@ -277,13 +277,6 @@ export const FeeInvoiceLine = z.object({
 });
 export type FeeInvoiceLine = z.infer<typeof FeeInvoiceLine>;
 
-/** A bank's own monthly invoice for its charges is kept under its account's ledger, in place of a payment method's row. */
-const BANK_INVOICE = 'bank:';
-export const bankInvoiceOf = (ledgerId: string): string => `${BANK_INVOICE}${ledgerId}`;
-/** The ledger of the bank account a fee invoice is for; null when a payment method's provider sent it. */
-export const bankOfFeeInvoice = (methodRowId: string): string | null =>
-	methodRowId.startsWith(BANK_INVOICE) ? methodRowId.slice(BANK_INVOICE.length) : null;
-
 export const FeeInvoiceWrite = z.object({
 	/** The provider's row in Settings › Payment methods (a gateway's row for CCAvenue or PayPal), or `bankInvoiceOf` a bank account. */
 	methodRowId: Id,

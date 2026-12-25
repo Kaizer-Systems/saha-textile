@@ -1,4 +1,5 @@
 export * from './common';
+export * from './values';
 export * from './currency';
 export * from './fx';
 export * from './catalog';

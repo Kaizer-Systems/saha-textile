@@ -87,7 +87,7 @@ Each script documents its allow marker or allowlist file for deliberate exceptio
 
 `pnpm typecheck` compiles each app's code with `ngc` and then its test files with `tsconfig.spec.json`, so a test whose types disagree with the code fails the check even though Vitest, which strips types, still runs it.
 
-The admin's development server bundles `@saha-textile/contracts` and `@saha-textile/core-domain` when it starts, so a page can load their values. After rebuilding one of them, restart the server; until then, a name just added to the package leaves the pages that import it blank.
+A page of the shop or the admin takes only types from `@saha-textile/contracts` and `@saha-textile/core-domain`. Both packages are built as CommonJS, which a browser can't load. A value comes from an entry that is also built as ES modules: `@saha-textile/contracts/values` for lists and limits, and `@saha-textile/core-domain/purchasing`, `/access`, `/order-rules` and the other entries in that package's `exports` for rules. The admin's `storefront-setting.spec.ts` fails when a page imports a value from either package's root.
 
 ## Other commands
 

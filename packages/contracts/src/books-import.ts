@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
+import { IMPORT_FILE_MAX_BYTES } from './values';
 
 /** Bringing books in from another program (accounts brief I1, W1–W3) and taking them out (W4). */
 
@@ -22,7 +23,6 @@ export type ImportStart = z.infer<typeof ImportStart>;
  *   (`client_max_body_size 12m` in `docker/production/nginx/edge.conf.template` and `docker/stack/nginx/edge.conf`;
  *   `scripts/deploy/edge-config.test.mjs` keeps the three in step). Every other route keeps the ordinary limits.
  */
-export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 export const IMPORT_TEXT_MAX_CHARS = IMPORT_FILE_MAX_BYTES;
 export const IMPORT_BODY_MAX_BYTES = 12 * 1024 * 1024;
 

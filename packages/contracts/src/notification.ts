@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { NOTIFICATION_PLAN_PERIODS } from './values';
 
 /** Outbound customer-messaging channels (provider = MSG91 primary, adapter-swappable). */
 export const NotificationChannel = z.enum(['email', 'sms', 'whatsapp']);
@@ -15,8 +16,8 @@ export type NotificationChannel = z.infer<typeof NotificationChannel>;
 export const NotificationCategory = z.enum(['transactional', 'marketing']);
 export type NotificationCategory = z.infer<typeof NotificationCategory>;
 
-/** How often a message plan's count starts again: each day, each Monday or each month, by India's calendar. */
-export const NotificationPlanPeriod = z.enum(['day', 'week', 'month']);
+/** `NOTIFICATION_PLAN_PERIODS`, as the API takes one. */
+export const NotificationPlanPeriod = z.enum(NOTIFICATION_PLAN_PERIODS);
 export type NotificationPlanPeriod = z.infer<typeof NotificationPlanPeriod>;
 
 /**

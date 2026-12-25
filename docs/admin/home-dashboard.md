@@ -4,7 +4,7 @@ wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/admin/src/app/features/dashboard
     - apps/admin/src/app/shared/ui/period-picker
@@ -160,7 +160,7 @@ Until the seed runs, the widgets behind those codes stay hidden from the adminis
 
 ### Add a widget
 
-1. Add a code to the registry in `packages/contracts/src/permission.ts`, with a server-only reason when no navigation entry uses it.
+1. Add a code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, with a server-only reason in `permission.ts` when no navigation entry uses it.
 2. Add the response schema to `packages/contracts/src/dashboard.ts` and a method to the `DashboardRepository` port.
 3. Implement the method in `MongoDashboardRepository` with a period or a row limit, and add an index for its sort.
 4. Add the route to `AdminDashboardController` with `@RequirePermissions`, then run `pnpm check:route-authorization` and `pnpm check:route-contracts`.

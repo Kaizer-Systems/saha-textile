@@ -2,13 +2,13 @@ import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
-import {
-	type AdminProductList,
-	type AdminShopEventListResponse,
-	type CommissionConditionGroup,
-	type CommissionNode,
-	type CommissionRuleSetBody,
-	LIST_IDS_MAX,
+import { LIST_IDS_MAX } from '@saha-textile/contracts/values';
+import type {
+	AdminProductList,
+	AdminShopEventListResponse,
+	CommissionConditionGroup,
+	CommissionNode,
+	CommissionRuleSetBody,
 } from '@saha-textile/contracts';
 import { type Select2Option } from 'ng-select2-component';
 import { type Observable, Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';

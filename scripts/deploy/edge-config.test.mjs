@@ -237,7 +237,9 @@ test('the edge file: an upstream per part from its lists, least busy first, kept
 
 test('the books import: its own location with its own request limit, the same as the API’s; the site keeps its own', () => {
 	// The one ceiling (a 5 MB file) and the request limit that follows from it, as the contract states them.
-	const contract = readFileSync(join(ROOT, 'packages/contracts/src/books-import.ts'), 'utf8');
+	const contract = ['values.ts', 'books-import.ts']
+		.map((file) => readFileSync(join(ROOT, 'packages/contracts/src', file), 'utf8'))
+		.join('\n');
 	const megabytes = (name) => {
 		const found = new RegExp(`export const ${name} = (\\d+) \\* 1024 \\* 1024;`).exec(contract);
 		assert.ok(found, `${name} is stated in megabytes in the contract`);

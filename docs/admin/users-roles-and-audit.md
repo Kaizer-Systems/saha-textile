@@ -47,10 +47,10 @@ source_of_truth:
 - A person's permissions are their role's codes plus their extras. `resolveEffectivePermissions` in `packages/core-domain` is the one place this is worked out. The session guard calls it for every admin request, so a route with no `@RequirePermissions` reads the same set as a route with one.
 - The **level** (`staff` or `admin`) comes from the role and is written in the same step that gives the role. It is a label and a ceiling on which roles a person may hand out. It is not authority by itself: a store manager has Admin level too. Code that needs "is this person an Administrator" reads `principal.administrator` or `AccessService.isAdministrator`.
 - An **Administrator** is an active account holding the system Administrator role.
-- The registry of codes is the closed enum `PermissionCode` in `packages/contracts/src/permission.ts` (199 codes). A code has the form `resource.action`, for example `customer.index`. `@RequirePermissions` on an API route takes this union, so a mistyped code does not compile.
+- The registry of codes is the closed enum `PermissionCode` in `packages/contracts/src/permission.ts`, made from the list in `permission-codes.ts` beside it (199 codes). A code has the form `resource.action`, for example `customer.index`. `@RequirePermissions` on an API route takes this union, so a mistyped code does not compile.
 - Operators are `admin_user.*`; shop customers are `customer.*`. There is no `admin_user.destroy`: an operator is disabled, never deleted, so the audit trail keeps its subject.
 - `SERVER_ONLY_PERMISSION_CODES` in the same file lists codes that guard a route or a control but have no sidebar entry, each with the surface it guards. A check script keeps the sidebar and the registry in agreement.
-- `PERMISSIONS_NOT_IN_USE` in `packages/contracts/src/role.ts` lists the codes nothing reads. The server refuses to add one to a role, to a person or to an invitation.
+- `PERMISSIONS_NOT_IN_USE` in `packages/contracts/src/permission-codes.ts` lists the codes nothing reads. The server refuses to add one to a role, to a person or to an invitation.
 
 `GET /admin/permissions` (`permission.index`) returns every code with its resource, its action and whether it is server-only. The role form builds its checkbox list from it.
 

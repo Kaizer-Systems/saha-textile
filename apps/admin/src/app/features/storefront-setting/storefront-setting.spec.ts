@@ -15,10 +15,12 @@ function sources(folder: string): string[] {
 	});
 }
 
-/** Names brought in as values (not `type`) from `@saha-textile/contracts`. */
+/** Names brought in as values (not `type`) from the whole of `@saha-textile/contracts` or `@saha-textile/core-domain`. */
 function valueImports(text: string): string[] {
 	const names: string[] = [];
-	for (const match of text.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s*from\s*'@saha-textile\/contracts'/g)) {
+	for (const match of text.matchAll(
+		/import\s+(type\s+)?\{([^}]*)\}\s*from\s*'@saha-textile\/(?:contracts|core-domain)'/g,
+	)) {
 		if (match[1]) continue;
 		for (const part of (match[2] ?? '').split(',')) {
 			const name = part.trim();
@@ -34,8 +36,8 @@ describe('Sharing tab app list', () => {
 	});
 });
 
-describe('imports from @saha-textile/contracts', () => {
-	it('are types only in the admin and the storefront, because the browser cannot load its CommonJS build', () => {
+describe('imports from @saha-textile/contracts and @saha-textile/core-domain', () => {
+	it('are types only in the admin and the storefront: a value comes from an entry of its own (`/values`, `/access` …)', () => {
 		const apps = resolve(__dirname, '../../../../..');
 		const offenders = ['admin/src', 'storefront/src']
 			.flatMap((folder) => sources(join(apps, folder)))

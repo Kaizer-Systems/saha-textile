@@ -2,7 +2,7 @@ import { Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NotificationPlanPeriod } from '@saha-textile/contracts';
+import { NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
@@ -103,7 +103,7 @@ export class NotificationSettings {
 
 	readonly badges = TEMPLATE_STATUS_BADGES;
 	readonly periods = translatedOptions(() =>
-		NotificationPlanPeriod.options.map((value) => ({ value, key: `ntpl_period_${value}` })),
+		NOTIFICATION_PLAN_PERIODS.map((value) => ({ value, key: `ntpl_period_${value}` })),
 	);
 
 	/** The table: one row per message, in the groups and order of `NOTIFICATION_MESSAGES`. */
@@ -209,9 +209,9 @@ export class NotificationSettings {
 	}
 
 	setPeriod(row: NotificationChannelSettings, value: unknown): void {
-		const planPeriod = NotificationPlanPeriod.safeParse(value);
-		if (!planPeriod.success || planPeriod.data === row.planPeriod) return;
-		this.toggleMutation.mutate({ channel: row.channel, category: row.category, planPeriod: planPeriod.data });
+		const planPeriod = NOTIFICATION_PLAN_PERIODS.find((period) => period === value);
+		if (!planPeriod || planPeriod === row.planPeriod) return;
+		this.toggleMutation.mutate({ channel: row.channel, category: row.category, planPeriod });
 	}
 
 	setTurnsOff(row: NotificationChannelSettings, event: Event): void {

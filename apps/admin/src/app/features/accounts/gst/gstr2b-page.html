@@ -103,7 +103,8 @@
 						<small class="text-muted d-block">{{ row.supplierGstin }}</small>
 					</td>
 					<td class="text-nowrap">
-						{{ row.number }}
+						<span class="d-inline text-nowrap">{{ row.number }}</span>
+						&ngsp;
 						<small
 							class="text-muted d-block"
 							[innerHTML]="day(row.date) + (row.entryNumber ? ' · ' + row.entryNumber : '') | wholeNumbers"

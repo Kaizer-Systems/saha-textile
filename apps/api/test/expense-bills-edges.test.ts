@@ -313,14 +313,12 @@ describe('an unregistered transporter of the shop’s own State', () => {
 			},
 		});
 		expect([s.ledger.post.mock.calls, s.bills.get(draft.id)?.status]).toEqual([[], 'draft']);
-		// A ledger no rule of the list books to asks nothing.
-		const courier = build({
-			parts: { suppliers: { findById: async () => LOCAL } },
-			law: (entry) => ({ ...entry, expenseRole: 'legal_fees', alsoRoles: [] }),
-		});
-		const plain = await courier.service.create(write({ supplierId: 'sup_local' }, { reverseCharge: null }), NOW);
-		expect(await courier.service.post(plain.id, ca, NOW)).toMatchObject({ status: 'posted', reverseCharge: false });
-		expect(courier.invoices).toEqual([]);
+		// A line goes by its own service code: one the list does not name asks nothing, even on the freight ledger.
+		const packing = local();
+		const line = { reverseCharge: null, sac: '998599', what: 'Folding and packing' };
+		const plain = await packing.service.create(write({ supplierId: 'sup_local' }, line), NOW);
+		expect(await packing.service.post(plain.id, ca, NOW)).toMatchObject({ status: 'posted', reverseCharge: false });
+		expect(packing.invoices).toEqual([]);
 	});
 });
 

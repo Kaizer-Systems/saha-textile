@@ -100,6 +100,15 @@ describe('a payment voucher’s page', () => {
 		await vi.waitFor(() => expect(page.paidFrom.data()).toEqual({ led_sbi: 'SBI current' }));
 		fixture.detectChanges();
 		expect(fixture.nativeElement.textContent).toContain('SBI current');
+		expect(page.againstLink(voucher as never)).toEqual(['/accounts/self-invoices', 'si_1']);
+		expect(page.againstLink({ against: { kind: 'purchaseEntry', id: 'pe_31' } } as never)).toEqual([
+			'/purchase-entries',
+			'pe_31',
+		]);
+		// A bill from before the books started has no page of its own: its supplier's page shows it.
+		expect(
+			page.againstLink({ against: { kind: 'openingBill', id: 'open_1' }, supplierId: 'sup_1' } as never),
+		).toEqual(['/suppliers', 'sup_1']);
 		expect([page.day('2026-11-21'), page.inr(60_000)]).toEqual(['21 Nov 2026', '₹60,000.00']);
 		await page.print();
 		expect(gateway.voucherPdf).toHaveBeenCalledWith('pv_1');

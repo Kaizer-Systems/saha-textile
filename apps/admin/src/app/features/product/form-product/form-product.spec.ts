@@ -956,7 +956,11 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		expect(page.form.get('sku')?.value).toBe('KAN-1');
 		expect(page.soldBy()).toBe('metre');
 		expect(page.draft()?.kind).toBe('new');
-		const missing = render({ type: 'create', query: { draft: 'gone' } });
+		const missing = render({
+			type: 'create',
+			query: { draft: 'gone' },
+			drafts: { get: vi.fn(() => throwError(() => ({ status: 404 }))) },
+		});
 		await flush();
 		expect(missing.toasts.showError).toHaveBeenCalledWith('draft_not_found');
 	});

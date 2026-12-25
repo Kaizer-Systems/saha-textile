@@ -3,10 +3,10 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbConfig, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
@@ -18,8 +18,6 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { RolePage } from './role-page';
 
 /** The question before saving a role, when it could not be asked whether somebody keeps a "See" being taken out. */
-
-afterEach(() => document.querySelectorAll('ngb-modal-window, ngb-modal-backdrop').forEach((node) => node.remove()));
 
 describe('saving a role people hold, with a See taken out', () => {
 	it('says that it could not be checked who keeps it, never the same as "nobody"', async () => {
@@ -77,6 +75,8 @@ describe('saving a role people hold, with a See taken out', () => {
 		TestBed.overrideComponent(RolePage, {
 			set: { imports: [TranslocoTestingModule], schemas: [NO_ERRORS_SCHEMA] },
 		});
+		// The question closes at once, so nothing of it is left to finish after the test.
+		TestBed.inject(NgbConfig).animation = false;
 		const fixture = TestBed.createComponent(RolePage);
 		fixture.componentRef.setInput('mode', 'edit');
 		for (let i = 0; i < 5; i += 1) {
@@ -99,5 +99,6 @@ describe('saving a role people hold, with a See taken out', () => {
 		expect(asked()).toBe('ur_role_keep_see_unread');
 		TestBed.inject(NgbModal).dismissAll();
 		expect(asked()).toBeUndefined();
+		TestBed.inject(NgbModal).dismissAll();
 	});
 });

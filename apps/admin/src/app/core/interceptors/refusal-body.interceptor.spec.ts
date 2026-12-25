@@ -2,13 +2,15 @@ import {
 	HTTP_INTERCEPTORS,
 	HttpClient,
 	HttpErrorResponse,
+	HttpRequest,
 	provideHttpClient,
 	withInterceptorsFromDi,
 } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import type { ClassProvider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
@@ -16,6 +18,7 @@ import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { appConfig } from '../../app.config';
 import { GlobalErrorHandlerInterceptor } from './global-error-handler.interceptor';
 import { RefusalBodyInterceptor } from './refusal-body.interceptor';
 
@@ -74,6 +77,24 @@ describe('a refusal that came as a file', () => {
 		expect(apiIssueParams(error)).toEqual({ year: '2026-27' });
 		expect([error.status, error.statusText, error.url]).toEqual([409, 'Refused', '/form16']);
 		expect(showError.mock.calls).toEqual([['form16_not_ready']]);
+	});
+
+	it('stands nearest the API in the app, so everyone above it is given the reason', () => {
+		const order = appConfig.providers.flatMap((one) =>
+			'provide' in one && one.provide === HTTP_INTERCEPTORS ? [(one as ClassProvider).useClass] : [],
+		);
+		expect(order.at(-1)).toBe(RefusalBodyInterceptor);
+	});
+
+	it('reads one whose answer names no address', async () => {
+		const answer = new HttpErrorResponse({ status: 409, error: NOT_READY });
+		const read = firstValueFrom(
+			new RefusalBodyInterceptor().intercept(new HttpRequest('GET', '/form16'), {
+				handle: () => throwError(() => answer),
+			}),
+		).catch((error: unknown) => error);
+		expect(((await read) as HttpErrorResponse).url).toBeNull();
+		expect(apiIssues(await read)[0]?.code).toBe('form16_not_ready');
 	});
 
 	it('reads one that came as plain text the same way', async () => {

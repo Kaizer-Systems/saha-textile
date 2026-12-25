@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -90,6 +90,38 @@ describe('the credit note of a return being settled', () => {
 		await page.save();
 		await type('#settle_amount', '1000');
 		expect([find('.alert')?.textContent?.trim(), said()]).toEqual([refused, 'settle_note_unchecked']);
+	});
+});
+
+describe('the note read while the person goes on typing', () => {
+	it('takes no answer for a number or a date typed over since, and reads nothing without them', async () => {
+		const answers: Subject<unknown>[] = [];
+		const returnCreditNote = vi.fn(() => {
+			answers.push(new Subject());
+			return answers.at(-1);
+		});
+		const { page } = await settling({ returnCreditNote });
+		const answer = async (one: number, usedINR: number) => {
+			answers[one]?.next({ number: '', totalINR: 1_000, usedINR, leftINR: 1_000 - usedINR, returns: [] });
+			answers[one]?.complete();
+			await new Promise((done) => setTimeout(done, 0));
+		};
+		await page.readNote();
+		expect(returnCreditNote).not.toHaveBeenCalled();
+		page.reference.set('CN/8');
+		void page.readNote();
+		page.reference.set('CN/9');
+		void page.readNote();
+		await answer(1, 400);
+		await answer(0, 900);
+		expect([page.amount(), page.noteUse()?.usedINR]).toEqual(['600', 400]);
+		void page.readNote();
+		page.noteDate.set('2026-11-01');
+		await answer(2, 950);
+		expect(page.amount()).toBe('600');
+		page.noteDate.set('');
+		await page.readNote();
+		expect(returnCreditNote).toHaveBeenCalledTimes(3);
 	});
 });
 

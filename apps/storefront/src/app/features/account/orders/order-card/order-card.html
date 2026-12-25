@@ -8,7 +8,7 @@
 		<span class="st-order-card-id">
 			<span class="st-order-card-number">#{{ o.orderNumber }}</span>
 			@if (o.placedAt) {
-			<span class="st-order-card-date">{{ o.placedAt | date: 'd MMM yyyy' }}</span>
+			<span class="st-order-card-date">{{ o.placedAt | date: 'd MMM yyyy' : '+0530' }}</span>
 			}
 		</span>
 		<i
@@ -53,7 +53,8 @@
 		</span>
 		@if (o.statusAt) {
 		<span class="st-order-card-since">
-			{{ (settled() ? 'my_orders_on' : 'my_orders_since') | transloco: { date: (o.statusAt | date: 'd MMM') } }}
+			{{ (settled() ? 'my_orders_on' : 'my_orders_since') | transloco: { date: (o.statusAt | date: 'd MMM' :
+			'+0530') } }}
 		</span>
 		} @if (o.split; as split) {
 		<!-- OD11: a split order says how many of its items have shipped. -->

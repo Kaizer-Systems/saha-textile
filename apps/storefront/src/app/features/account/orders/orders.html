@@ -29,7 +29,7 @@
 					@for (order of orders(); track order.orderNumber) {
 					<tr>
 						<td class="mo-number"><span class="fw-bolder">#{{ order.orderNumber }}</span></td>
-						<td class="mo-date">{{ order.placedAt | date: 'd MMM yyyy' }}</td>
+						<td class="mo-date">{{ order.placedAt | date: 'd MMM yyyy' : '+0530' }}</td>
 						<td class="mo-items">
 							<div class="d-flex align-items-center gap-3">
 								<app-thumb-stack

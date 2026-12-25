@@ -49,7 +49,7 @@
 						class="ri-calendar-line"
 						aria-hidden="true"
 					></i>
-					{{ 'my_order_placed_on' | transloco: { date: (o.placedAt | date: 'd MMM yyyy') } }}
+					{{ 'my_order_placed_on' | transloco: { date: (o.placedAt | date: 'd MMM yyyy' : '+0530') } }}
 				</span>
 				}
 				<span class="st-piece-chip">
@@ -538,7 +538,7 @@
 						>
 							{{ use.orderNumber }}
 						</a>
-						{{ 'my_order_left_went_on' | transloco: { date: (use.at | date: 'd MMM') } }}
+						{{ 'my_order_left_went_on' | transloco: { date: (use.at | date: 'd MMM' : '+0530') } }}
 					</div>
 				</li>
 				} @for (back of gone.givenBack; track $index) {
@@ -549,7 +549,8 @@
 					></i>
 					<div>
 						<b>{{ money(back.amount, o.currency) }}</b>
-						{{ 'my_order_left_back_' + back.how | transloco: { date: (back.at | date: 'd MMM') } }}
+						{{ 'my_order_left_back_' + back.how | transloco: { date: (back.at | date: 'd MMM' : '+0530') }
+						}}
 					</div>
 				</li>
 				} @if (gone.held > 0) {

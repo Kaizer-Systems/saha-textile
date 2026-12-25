@@ -194,6 +194,27 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		await disconnectMongo();
 	});
 
+	it('counts what comes back at its part of what the line was sold for, not at a price per tenth of a metre rounded first', async () => {
+		await seedOrder('o1');
+		// 2.3 m at ₹175.55 a metre is ₹403.77; the invoice's ₹17.56 a tenth × 23 would read ₹403.88.
+		await OrderModel.collection.updateOne(raw({ _id: `${P}o1` }), {
+			$set: { 'lines.0.quantity': 23, 'lines.0.unitPriceINR': 175.55, 'lines.0.lineTotalINR': 403.77 },
+		});
+		const back = (id: string, quantity: number) => {
+			const entry = orderReturn(id, 'o1');
+			return returns.insert({
+				...entry,
+				lines: entry.lines.map((l) => ({ ...l, quantity, unitPriceINR: 17.56 })),
+			});
+		};
+		await back('r_all', 23);
+		await refresh('all');
+		expect((await rowsOf('returns', 'o1')).map((row) => row.metrics.returns)).toEqual([403.77]);
+		await back('r_part', 10);
+		await refresh('changed');
+		expect((await rowsOf('returns', 'o1')).map((row) => row.metrics.returns).sort()).toEqual([175.55, 403.77]);
+	});
+
 	it('a return on an order placed long before the look-back days shows after the next refresh, and the order is left as it was', async () => {
 		await seedOrder('o1');
 		await refresh('all');

@@ -188,6 +188,18 @@ describe('buildSalesRows', () => {
 		expect(row?.dims).toMatchObject({ customerType: 'returning', saleEventId: 'ev1' });
 	});
 
+	it('counts what the sale took off, whatever was added to the line', () => {
+		// A ₹2,000 saree at ₹1,600 in the sale, with ₹800 of stitching: ₹400 off, not the nothing that ₹2,400 reads as.
+		const discountOf = (pricing: object, unitPriceINR: number) =>
+			buildSalesRows(
+				order({ lines: [line({ quantity: 1, unitPriceINR, lineTotalINR: unitPriceINR, pricing })] }),
+				ctx(),
+			)[0]?.metrics.saleDiscount;
+		expect(discountOf({ regularUnitINR: 2000, saleUnitINR: 1600, saleEventId: 'ev1' }, 2400)).toBe(400);
+		// A business's own price, below the shop's, is counted against the price charged as before.
+		expect(discountOf({ regularUnitINR: 2000, saleUnitINR: null, saleEventId: null }, 1800)).toBe(200);
+	});
+
 	it('uses the line rate, then the dated rate list, when there is no tax amount', () => {
 		const [row] = buildSalesRows(order({ lines: [line({ tax: { taxINR: null, ratePercent: 12 } })] }), ctx());
 		expect(row?.metrics.gst).toBeCloseTo((9500 * 12) / 112);

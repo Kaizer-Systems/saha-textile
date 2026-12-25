@@ -246,6 +246,8 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 		const averageCost = knownCost === null && line.variationId ? ctx.averageCost(line.variationId) : null;
 		const unitCost = knownCost ?? averageCost ?? 0;
 		const regular = line.pricing?.regularUnitINR ?? line.unitPriceINR;
+		// A sale's own price where one set it: stitching and the like added to the line are no part of the sale.
+		const charged = line.pricing?.saleUnitINR ?? line.unitPriceINR;
 		const lineId = line.lineId ?? String(index);
 
 		return {
@@ -293,7 +295,7 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				taxable: net - gst,
 				gst,
 				coupon: (line.couponINR * quantity) / line.quantity,
-				saleDiscount: Math.max(0, regular - line.unitPriceINR) * measured,
+				saleDiscount: Math.max(0, regular - charged) * measured,
 				pieces: soldBy === 'metre' ? 1 : quantity,
 				quantity,
 				measured,

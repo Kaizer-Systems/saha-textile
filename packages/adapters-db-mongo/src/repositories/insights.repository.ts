@@ -56,6 +56,7 @@ import {
 	hsnSoldUnder,
 	latestVersion,
 	priceBandOf,
+	roundMoney,
 	saleTaxSetup,
 	type SaleTaxLocation,
 	type SaleTaxRegistration,
@@ -762,7 +763,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 						orderId: string;
 						reason?: string | null;
 						createdAt?: string;
-						lines?: Array<{ lineId: string; quantity: number; unitPriceINR: number }>;
+						lines?: Array<{ lineId: string; quantity: number }>;
 					}>
 				>()
 				.exec(),
@@ -877,7 +878,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 						date: day,
 						dims: { ...sale.dims, reason: item.reason ?? null, returnId: item._id },
 						metrics: {
-							returns: line.quantity * line.unitPriceINR,
+							// Its part of what the line was sold for: the invoice's price of a tenth of a metre is rounded,
+							// and multiplied out again would be some paise off.
+							returns: roundMoney((sale.metrics.sales * line.quantity) / sale.metrics.quantity),
 							// Counted as the sale counts them: a cut of fabric is one piece, so part of it back is part of one.
 							returnedPieces: (line.quantity * sale.metrics.pieces) / sale.metrics.quantity,
 						},

@@ -216,7 +216,7 @@ shop. The client is the queues' own Redis connection (one Redis, or the main one
 opens once when the long-running API starts and reconnects by itself after Redis restarts; a count sent before it is
 open is let through. On stop it disconnects without sending a command (a `QUIT` would open a connection that never
 opened). A count that Redis does not answer within half a second (`COUNT_WITHIN_MS`, the general request limit's too)
-is let through. `apps/api/test/shared-limit-redis.test.ts` (`RUN_REDIS_IT=1`, database 15) checks on a real Redis that the 61st
+is let through, and is never sent again on a later connection. `apps/api/test/shared-limit-redis.test.ts` (`RUN_REDIS_IT=1`, database 15) checks on a real Redis that the 61st
 use of a 60-a-minute limit is refused across two copies, and that uses are let through while Redis is away.
 
 `pause(ms, signal)` (in `cluster-config.ts`) is the wait to use inside a run: it ends at once when the run's `signal`

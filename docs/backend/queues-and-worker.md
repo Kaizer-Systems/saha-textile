@@ -40,6 +40,8 @@ The queue counts on the operations address (`BullMqQueueStats`) read the media a
 
 Every queue, worker and count takes its connection from `redisConnectionOptions(config)` in `redis-connection.ts`; work outside BullMQ (the shared request limits) opens a plain client with `createRedisClient(config, purpose, overrides)` on the same connection, named `saha-textile-<purpose>` in Redis's client list. The config is checked with zod.
 
+With Sentinels, a connection that owes an answer and stays silent for 15 seconds is closed and opened again (`REDIS_SILENT_MS`), and a Sentinel that does not answer within 2 seconds is passed over. A frozen server or a cut network keeps connections open without a word, so without these limits a server waited minutes for Redis after the network was back. A short read that closes its queue at once (`BullMqQueueStats`) does not listen to the Sentinels: closing a queue leaves those listeners open.
+
 - With one Redis (`REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`) the options are host, port, database, password and `maxRetriesPerRequest: null` (a BullMQ worker's blocking command waits for Redis instead of giving up).
 - With `REDIS_SENTINELS` (comma-separated `host:port`, `[ipv6]:port` allowed) and `REDIS_MASTER_NAME` set together, the same config asks the Sentinels for the main Redis, listens for a promotion (`failoverDetector`), and opens the connection again when a demoted main answers `READONLY`. `REDIS_SENTINEL_PASSWORD` is the Sentinels' own password when they ask for one. Standbys need three Sentinels on three servers, so the layout lists them only then.
 

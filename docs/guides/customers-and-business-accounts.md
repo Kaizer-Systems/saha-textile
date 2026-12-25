@@ -3,7 +3,7 @@ title: Customers and business accounts
 description: Add and look after a customer, add a business that buys on account, set its credit limit and days, put it on hold or block it, record what it pays, send its statement, and read a wallet or a gift card.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: add customer activation link customer page addresses offers stop offers delete restore customer ledger business add business buys from us credit limit credit days standing credit on hold blocked record a receipt TDS deducted statement export set-off wallet held money owed by the customer gift cards promotional card block resend refund to buyer
 source_of_truth:
     - apps/admin/src/app/features/customer
@@ -215,7 +215,7 @@ A promotional card is free: nobody paid for it. It works until its last day and 
 | A business saved from Create order cannot be chosen as the buyer             | It was saved with **Buys from us** off.                                       | Edit the business and switch **Buys from us** on.                                   |
 | **Record a receipt**, **Change standing** or **Record a set-off** is missing | You do not hold its permission.                                               | See the table at the top.                                                           |
 | A new order for a business is refused, or only paid ways are offered         | Its standing is **Blocked** or **Credit on hold**.                            | Read the reason on the account. Change the standing only when the cause is settled. |
-| "The tax invoice’s email template is not ready yet, so nothing was sent."    | The email waits for approval by the mail provider.                            | Print or download the invoice and send it yourself until it is ready.               |
+| "The tax invoice’s email template is not ready yet, so nothing was sent."    | Its email is disabled or has no ID in **Settings › Notification settings**.   | Print or download the invoice and send it. Ask an administrator to correct the row. |
 | **Send a reminder now** is greyed                                            | The invoice was never sent, or reminders are switched off.                    | Press **Send tax invoice** first. An administrator switches reminders on.           |
 | **Refund to buyer** is not on a gift card's page                             | The card is older than 7 days, someone has added it, or it is promotional.    | A card that was added stays with its holder; it cannot be refunded to the buyer.    |
 | "That didn't work. Please try again."                                        | The step was not saved.                                                       | Reload the page and repeat the step.                                                |

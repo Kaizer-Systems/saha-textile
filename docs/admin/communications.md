@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Communications screen, the list of messages and channels, the rules the API applies to each switch, and how every sender obeys them.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/communication-use.ts
     - packages/core-domain/src/communications/communication-rules.ts
@@ -24,7 +24,7 @@ Reading needs `setting.index`; changing a switch needs `setting.edit`. The route
 
 ## The list of messages
 
-`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-five messages: nine in **account and security**, twelve in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds, the tax invoice, whose email starts switched off, and the payment reminder for an invoice on credit, which is email only and starts switched off), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code sends; the admin only switches channels on and off. Each cell has:
+`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-five messages: nine in **account and security**, twelve in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds, the tax invoice, and the payment reminder for an invoice on credit, which is email only), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code sends; the admin only switches channels on and off. Each cell has:
 
 | Field       | Meaning                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |
@@ -34,6 +34,8 @@ Reading needs `setting.index`; changing a switch needs `setting.edit`. The route
 | `reasonKey` | Translation key of the reason shown on the i mark and in the password popup               |
 
 The red (`danger`) cells are email verification and staff invitation by SMS or WhatsApp. They stay off and cannot be switched on: both links prove that a person owns an email address, and sending them to a phone would skip that proof.
+
+The emails of the tax invoice and of the payment reminder start on, as every other email does. The tax invoice still goes only when someone presses **Send tax invoice**, and reminders go only about an invoice that was sent ([Tax invoices](../accounts/tax-invoices.md#send-tax-invoice)).
 
 ## Stored state
 

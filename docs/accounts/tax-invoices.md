@@ -3,7 +3,7 @@ title: Tax invoices
 description: Tax invoices issued when goods leave, numbered per GSTIN, with HSN and GST on every line, posted to the books, printed as the three Rule 48 copies, emailed to the buyer with reminders when on credit, and registered as e-invoices.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: tax invoice dispatch shipped GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks send tax invoice email payment reminder credit days due day
 source_of_truth:
     - packages/contracts/src/tax-invoice.ts
@@ -46,7 +46,7 @@ An order that isn't packed gets no invoice from Generate; its e-document is reco
 - **Who it goes to.** A business gets it at its accounts contact's email, as the Businesses page has it on the day of sending; when that contact has no email, at the first contact that has one. Any other buyer gets it at the email on the order.
 - **Once a day.** An invoice gets at most one message a day. The first press is its first send; a press on a later day sends it again. A second press the same day, or two people pressing together, sends nothing more.
 - **What the card shows.** "Sent on 22 Dec 2026, 3:40 pm to `accounts@…`", and, once it was sent again, the last time. Both come from the invoice's own record, which keeps the address it went to.
-- **The email** is `tax_invoice`. Its row in Settings › Communications is **Tax invoice**, and its email switch starts off: it is switched on when MSG91 has approved the version of the template that words an invoice on credit.
+- **The email** is `tax_invoice`. Its row in Settings › Communications is **Tax invoice**, and its email switch starts on.
 - **Refusals**, each in words on the screen: `invoice_send_already_today`, `invoice_send_switched_off`, `invoice_send_template_off` (the template is switched off or not registered), `invoice_send_cannot` (no provider, or the period's plan is used up), `invoice_send_no_email`, `invoice_send_no_file` (the PDF could not be made), `invoice_send_failed`, `invoice_send_missing`.
 
 ## An invoice on credit, and its reminders
@@ -76,6 +76,15 @@ An invoice never gets two messages on one day, and the first send is that day's 
 
 A reminder missed on its day (the server was down, or the message was switched off) still goes on a later day, until the next reminder's day; only the latest one goes, never a backlog. A message that went by hand on a reminder's day or since stands in for it. The settings are changed through the order settings API; no screen has them.
 
+So switching reminders on in a shop that already has unpaid invoices on credit sends no backlog:
+
+| The invoice                                        | What its buyer gets                                                                                                                                                            |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Nobody ever sent it                                | Nothing, also when it is long overdue. The Worklist names it until someone presses **Send tax invoice**                                                                        |
+| Sent before, and one or more reminder days went by | One message in the first round within the sending hours: the latest reminder that fell, which may be a few days old. The ones before it never go. The next goes on its own day |
+| Sent before, and no reminder day has come yet      | Nothing until its first reminder day                                                                                                                                           |
+| Paid meanwhile                                     | Nothing                                                                                                                                                                        |
+
 ### The rules
 
 | Fact                | Rule                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -84,7 +93,7 @@ A reminder missed on its day (the server was down, or the message was switched o
 | What is still due   | Worked out at each read by the order money rule: money received settles the order's invoices oldest first (`invoiceDues`). Nothing is stored on the invoice                                                                                                                                                                                                                                                     |
 | The order page      | The Tax invoice card says "payment due by 21 Jan 2027" with a **Not paid yet** pill; the Summary's small row reads "Due by 21 Jan 2027"; the **Credit** card adds **Payment due by**, the next three days a reminder goes and **Send a reminder now**. Before the first send it says that reminders start when the tax invoice is sent                                                                          |
 | The print           | While money is due on the order, the Payment line reads "Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027". Once nothing is due the line is left out                                                                                                                                                                                                                                              |
-| The message         | The email `payment_reminder`, with the invoice's PDF attached, to the same address as the invoice. Its row in Settings › Communications is **Payment reminder for an invoice on credit**: email only, and off until it is switched on. While it is off, nothing is sent and nothing is claimed                                                                                                                  |
+| The message         | The email `payment_reminder`, with the invoice's PDF attached, to the same address as the invoice. Its row in Settings › Communications is **Payment reminder for an invoice on credit**: email only, and it starts on. While it is off, nothing is sent and nothing is claimed                                                                                                                                 |
 | The timed round     | `credit-reminder-round` runs every hour under the lease registry, one API copy at a time. It reads the invoices on credit that are not settled, asks which reminder is to go today (`reminderToSend`), and sends within the settings' hours. An invoice with nothing left due is marked settled and is not read again until money that settled it is taken back; this also takes an unsent one off the Worklist |
 | Sent once           | Each message, the first send included, is first claimed on its invoice by one guarded write (`claimReminder`), which refuses a second message with the same key (`first`, `again:<day>`, `weekly:1`, `before:7`, `due`, `overdue:1`, `asked:<day>`) and a second message on the same day. Only the caller that got the claim sends, under a send key of its own. A message that did not go gives the claim back |
 | Send a reminder now | `POST /admin/orders/:id/invoices/:invoiceId/reminders` (`order.send`, at a location the person works at), as that day's message. Refusals: `reminder_invoice_not_sent` (send the invoice first), `reminder_already_sent`, `reminder_switched_off`, `reminder_template_off`, `reminder_cannot`, `reminder_no_email`, `reminder_no_file`, `reminder_nothing_due`, `reminder_failed`, `reminder_invoice_missing`   |
@@ -195,7 +204,7 @@ Generate e-way bill opens the by-hand popup and names the invoice to enter on th
 
 ## Screens
 
-- **Order page › Tax invoice card:** each invoice with its number and day, **Print** and **Download** with the three copies or all three, **Email to buyer** (shown but switched off), and **Accounting** for people who may see the books.
+- **Order page › Tax invoice card:** each invoice with its number and day, **Print** and **Download** with the three copies or all three, **Send tax invoice** ([above](#send-tax-invoice)) for people who hold `order.send`, and **Accounting** for people who may see the books.
 - **Accounts › the invoice's page** (`/accounts/invoices/:id`, `accounts.index`): Details, Accounting (the lines it posted, by ledger and location), Checks, Edit log and Prints, with "Checks it passed" beside: period open, number in series with no gap, place of supply, stock at cost, GST rates, and cancel (always through a credit note).
 
 ## API
@@ -219,5 +228,4 @@ An order line is on one issued tax invoice only. The invoice step refuses a line
 ## Limitations
 
 - The GST rates by HSN chapter are not confirmed by the CA; every invoice is marked `ratesPendingCa`.
-- Email to buyer is shown switched off: print or download the invoice.
 - The automatic e-way bill needs Part B from the courier booking, which isn't connected.

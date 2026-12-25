@@ -12,7 +12,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { indiaToday } from './order-status-popup';
 
-import type { Order } from '@saha-textile/contracts';
+import type { EDocumentByHandReason, Order } from '@saha-textile/contracts';
 
 /** A date typed in the form (India) as the API takes it: the start of that day in India. */
 const indiaDayStart = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
@@ -56,8 +56,10 @@ export class OrderEDocPopup {
 
 	/** The tax invoice the portal entry is for (D1); null when the order has none yet. */
 	readonly invoiceNumber = signal<string | null>(null);
-	/** Why the connection refused it, in words; null when there is no connection for this GSTIN. */
+	/** Why the connection refused it, in words; null when nothing was refused. */
 	readonly refused = signal<string | null>(null);
+	/** AE7: why a connection there is was not used this time; null when there is none for this GSTIN. */
+	readonly why = signal<EDocumentByHandReason | null>(null);
 
 	start(
 		order: Order,

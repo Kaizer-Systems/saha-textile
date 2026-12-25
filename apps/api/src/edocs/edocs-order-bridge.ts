@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
-import type { EInvoiceRecord, EWayBillRecord, Order, TaxInvoice } from '@saha-textile/contracts';
+import type { EDocumentByHandReason, EInvoiceRecord, EWayBillRecord, Order, TaxInvoice } from '@saha-textile/contracts';
 import {
 	buildEInvoiceJson,
 	type EDocParty,
@@ -36,7 +36,7 @@ type EDocsStatus = { readonly eInvoice: boolean; readonly eWayBill: boolean };
 /**
  * The order page's Generate e-invoice / Generate e-way bill through the chosen path (addendum 2, AE1, AE7): the
  * by-hand path, untested keys or a connection that doesn't answer all return "notConnected", so the same button
- * opens the by-hand popup. An automatic e-invoice registers the order's tax invoice (D1), issued when a packed
+ * opens the by-hand popup; where there is a connection, the answer says why it wasn't used (AE7). An automatic e-invoice registers the order's tax invoice (D1), issued when a packed
  * order's Generate is pressed. An automatic e-way bill needs Part B from the courier booking, which isn't connected
  * yet, so it falls back to the by-hand popup and says why.
  *
@@ -136,22 +136,20 @@ export class EDocsOrderBridge implements OnModuleInit {
 				durationMs,
 				by: 'system',
 			});
-		if (!invoice) {
-			await log(
-				false,
+		const byHand = async (why: EDocumentByHandReason, message: string, durationMs: number | null = null) => {
+			await log(false, why, message, durationMs);
+			return { kind: 'notConnected' as const, why };
+		};
+		if (!invoice)
+			return byHand(
 				'invoice_not_issued',
 				'The tax invoice is issued when a packed order is generated; by hand until then',
 			);
-			return { kind: 'notConnected' };
-		}
-		if (kind === 'eWayBill' || auto.gateway.kind !== 'eInvoice') {
-			await log(
-				false,
+		if (kind === 'eWayBill' || auto.gateway.kind !== 'eInvoice')
+			return byHand(
 				'part_b_needed',
 				'Part B comes from the courier booking, which is not connected yet; by hand',
 			);
-			return { kind: 'notConnected' };
-		}
 		const settings = await this.edocs.settingsFor(auto.gstin);
 		const sale = saleFromTaxInvoice(invoice, await this.parties(invoice, order));
 		const duty = await this.edocs.eInvoiceDuty(invoice.date);
@@ -180,25 +178,20 @@ export class EDocsOrderBridge implements OnModuleInit {
 				await log(false, error.code, error.message, Date.now() - started);
 				return { kind: 'refused', message: `${error.code}: ${error.message}` };
 			} else {
-				// A connection that doesn't answer: the by-hand popup, with the reason in the activity log (AE7).
-				await log(
-					false,
+				// A connection that doesn't answer: the by-hand popup, with the reason there and in the activity log (AE7).
+				return byHand(
 					'unreachable',
 					error instanceof Error ? error.message : 'No answer',
 					Date.now() - started,
 				);
-				return { kind: 'notConnected' };
 			}
 		}
-		if (!result) {
-			await log(
-				false,
+		if (!result)
+			return byHand(
 				'duplicate_not_found',
 				'Registered before, but its IRN could not be fetched',
 				Date.now() - started,
 			);
-			return { kind: 'notConnected' };
-		}
 		const record: Omit<EInvoiceRecord, 'by' | 'at'> = {
 			irn: result.irn,
 			ackNo: result.ackNo,

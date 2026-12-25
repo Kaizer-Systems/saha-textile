@@ -872,6 +872,19 @@ export const EWayBillWrite = z.object({
 export type EWayBillWrite = z.infer<typeof EWayBillWrite>;
 
 /**
+ * Why a connected e-invoice or e-way bill path is done by hand this time, as the activity log records it: the system
+ * did not answer; it has the invoice already and its IRN could not be fetched; an e-way bill's Part B comes from the
+ * courier; the order has no tax invoice yet, so there was nothing to send.
+ */
+export const EDocumentByHandReason = z.enum([
+	'unreachable',
+	'duplicate_not_found',
+	'part_b_needed',
+	'invoice_not_issued',
+]);
+export type EDocumentByHandReason = z.infer<typeof EDocumentByHandReason>;
+
+/**
  * Raise e-invoice / Raise e-way bill: the integration's answer, or "not connected" → manual popup. Not connected
  * names the tax invoice the details typed by hand will be recorded against (OS-11: the order's first issued invoice
  * with no IRN yet; for an e-way bill, the invoice waiting for its parcel), so the pop-up shows that number and no
@@ -882,6 +895,8 @@ export type EWayBillWrite = z.infer<typeof EWayBillWrite>;
 export const RaiseEDocumentResult = z.discriminatedUnion('outcome', [
 	z.object({
 		outcome: z.literal('notConnected'),
+		/** Set when there is a connection and it could not be used this time (AE7); absent when there is none. */
+		why: EDocumentByHandReason.optional(),
 		invoice: z.object({ id: Id, number: z.string() }).nullable().optional(),
 	}),
 	z.object({ outcome: z.literal('raised'), order: Order }),

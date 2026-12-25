@@ -21,7 +21,8 @@
 		<div>
 			@if (refused(); as why) { {{ why }}
 			<div class="mt-1">{{ 'ord_edoc_refused_next' | transloco }}</div>
-			} @else { {{ 'ord_edoc_not_connected' | transloco }} } @if (invoiceNumber(); as number) {
+			} @else { {{ (why() ? 'ord_edoc_why_' + why() : 'ord_edoc_not_connected') | transloco }} } @if
+			(invoiceNumber(); as number) {
 			<div class="mt-1">{{ 'inv_portal_document_number' | transloco: { number } }}</div>
 			}
 		</div>

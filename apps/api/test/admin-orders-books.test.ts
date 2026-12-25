@@ -3,6 +3,7 @@ import {
 	type ManualPaymentWrite,
 	Order,
 	OrderSettings,
+	RaiseEDocumentResult,
 	readOrderSettings,
 	type OrderPayment,
 	type PaymentRequest,
@@ -817,6 +818,19 @@ describe('e-invoice and e-way bill', () => {
 		expect(await service.raise('ord_1', 'eInvoice', actor)).toEqual({
 			outcome: 'refused',
 			message: '2150: Duplicate IRN',
+			invoice: { id: 'inv_1', number: 'TI/26-27/000041' },
+		});
+	});
+
+	it('passes on why a connection there is was not used, so that nobody reads "no connection" (AE7)', async () => {
+		const { service } = harness({
+			eInvoice: { connected: true, raise: async () => ({ kind: 'notConnected', why: 'unreachable' }) },
+			invoices: { current: { id: 'inv_1', number: 'TI/26-27/000041' } },
+		});
+		const answer = await service.raise('ord_1', 'eInvoice', actor);
+		expect(RaiseEDocumentResult.parse(answer)).toEqual({
+			outcome: 'notConnected',
+			why: 'unreachable',
 			invoice: { id: 'inv_1', number: 'TI/26-27/000041' },
 		});
 	});

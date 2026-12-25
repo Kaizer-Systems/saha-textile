@@ -1721,7 +1721,8 @@ export class AdminOrdersService implements OnModuleInit {
 		// Typed by hand next, also after a refusal: the answer names the invoice it will be recorded against (the one
 		// read just above).
 		const named = invoice?.number ? { id: invoice.id, number: invoice.number } : null;
-		if (outcome.kind === 'notConnected') return { outcome: 'notConnected', invoice: named };
+		if (outcome.kind === 'notConnected')
+			return { outcome: 'notConnected', ...(outcome.why ? { why: outcome.why } : {}), invoice: named };
 		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message, invoice: named };
 		const at = now.toISOString();
 		const record = { ...outcome.record, by: actor.id ?? 'unknown', at };

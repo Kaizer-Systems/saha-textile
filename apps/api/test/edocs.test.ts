@@ -301,7 +301,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		);
 		await bridge.refresh();
 		expect(bridge.connected('eInvoice')).toBe(true);
-		expect(await bridge.raise(order, 'eInvoice')).toEqual({ kind: 'notConnected' });
+		expect(await bridge.raise(order, 'eInvoice')).toEqual({ kind: 'notConnected', why: 'invoice_not_issued' });
 		expect(repo.calls.at(-1)).toMatchObject({ action: 'generate', ok: false, code: 'invoice_not_issued' });
 	});
 
@@ -403,7 +403,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			},
 		});
 		expect(sent[0]).toMatchObject({ DocDtls: { No: 'TI/26-27/000001', Dt: '23/11/2026' } });
-		// The e-way bill needs Part B from the courier booking: by hand for now.
+		// The e-way bill's path is by hand here: no connection, so no reason beside it.
 		expect(await bridge.raise(order, 'eWayBill')).toEqual({ kind: 'notConnected' });
 	});
 

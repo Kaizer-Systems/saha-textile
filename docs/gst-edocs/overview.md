@@ -3,7 +3,7 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
@@ -107,8 +107,19 @@ Raise answers in one of three ways. The last two name the tax invoice that detai
 | `outcome`      | Meaning                                           | The order page                                                |
 | -------------- | ------------------------------------------------- | ------------------------------------------------------------- |
 | `raised`       | The document is made and recorded.                | Shows it.                                                     |
-| `notConnected` | No automatic path answered.                       | Opens the by-hand pop-up.                                     |
+| `notConnected` | No automatic path answered.                       | Opens the by-hand pop-up, with the reason when there is one.  |
 | `refused`      | Our own check or the government's system said no. | Says why, and opens the by-hand pop-up with the reason in it. |
+
+`notConnected` carries a `why` when the GSTIN has a connection and it could not be used this time (AE7). The by-hand pop-up says it in words (`ord_edoc_why_…`), and the activity log keeps the same code:
+
+| `why`                 | Meaning                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `unreachable`         | The e-invoice system did not answer. Generate again later: an IRN it had registered is fetched then.                         |
+| `duplicate_not_found` | The system already has the invoice, and its IRN could not be fetched.                                                        |
+| `part_b_needed`       | An e-way bill's vehicle or transport document comes from the courier booking, so the connection can't make it from the page. |
+| `invoice_not_issued`  | The order has no tax invoice yet, so nothing was sent.                                                                       |
+
+Without a `why` there is no connection for the GSTIN, and the pop-up says so.
 
 A refusal's `message` is the government's own code and sentence (`2150: Duplicate IRN`), shown as it is. When our own check stopped the invoice before anything was sent, it is the codes of what was found (`hsn_digits, doc_date_too_old`, from `eInvoiceProblems` in core); `edocRefusal` in the admin puts them in words.
 

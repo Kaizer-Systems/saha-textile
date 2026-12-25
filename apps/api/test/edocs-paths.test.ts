@@ -418,11 +418,11 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 	it('leaves an automatic e-way bill by hand until Part B comes from the courier, and a wrong adapter too', async () => {
 		const ewb = setup({ invoices: [INVOICE] });
 		await ewb.connect('ewbDirect');
-		expect(await ewb.bridge.raise(order(), 'eWayBill')).toEqual({ kind: 'notConnected' });
+		expect(await ewb.bridge.raise(order(), 'eWayBill')).toEqual({ kind: 'notConnected', why: 'part_b_needed' });
 		expect(ewb.calls.at(-1)).toMatchObject({ code: 'part_b_needed', documentNumber: INVOICE.number });
 		const wrong = setup({ invoices: [INVOICE], gatewayKind: 'eWayBill' });
 		await wrong.connect('irpDirect');
-		expect(await wrong.bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected' });
+		expect(await wrong.bridge.raise(order(), 'eInvoice')).toMatchObject({ kind: 'notConnected' });
 	});
 
 	it('cites the shipped invoice when none waits, and refuses where the law asks for no e-invoices', async () => {
@@ -443,7 +443,7 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 				},
 			});
 			await connect('irpDirect');
-			expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected' });
+			expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected', why: 'unreachable' });
 			expect(calls.at(-1)).toMatchObject({ code: 'unreachable' });
 		}
 		for (const byDocument of [async () => null, async () => Promise.reject(new Error('gone'))]) {
@@ -455,7 +455,10 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 				byDocument,
 			});
 			await connect('irpDirect');
-			expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected' });
+			expect(await bridge.raise(order(), 'eInvoice')).toEqual({
+				kind: 'notConnected',
+				why: 'duplicate_not_found',
+			});
 			expect(calls.at(-1)).toMatchObject({ code: 'duplicate_not_found' });
 		}
 	});

@@ -1371,6 +1371,18 @@ describe('the order page: actions', () => {
 		}
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_edoc_saved');
 	});
+
+	it('hands the by-hand popup the reason a connection there is was not used (AE7)', async () => {
+		data.set(detail());
+		const { page, gateway, instance } = render({ popups: [new Error('closed'), new Error('closed')] });
+		const box = Object.assign(instance, { why: { set: vi.fn() } });
+		await page.eDocument('eWayBill');
+		expect(box.why.set).not.toHaveBeenCalled();
+		gateway.raiseEWayBill.mockReturnValueOnce(of({ outcome: 'notConnected', why: 'part_b_needed', invoice: null }));
+		await page.eDocument('eWayBill');
+		expect(box.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', null, null);
+		expect(box.why.set.mock.calls).toEqual([['part_b_needed']]);
+	});
 });
 
 describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => {

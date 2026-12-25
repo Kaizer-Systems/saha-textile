@@ -1720,14 +1720,17 @@ export class Details {
 			// always there beside a direct or provider path).
 			const refused = raised.outcome === 'refused' ? edocRefusal(kind, raised.message, this.t) : null;
 			if (refused) this.notifier.showError(refused);
-			// No integration yet: the details are typed in by hand (owner, 2026-11-20).
+			// No connection, or one that could not be used this time: the details are typed in by hand (owner,
+			// 2026-11-20), and the pop-up says which of the two it is (AE7).
 			const popup = this.modals.open(OrderEDocPopup, {
 				centered: true,
 				size: 'lg',
 				windowClass: 'theme-modal',
 				ariaLabelledBy: 'order_edoc_popup_title',
 			});
-			(popup.componentInstance as OrderEDocPopup).start(order, kind, raised.invoice?.number ?? null, refused);
+			const box = popup.componentInstance as OrderEDocPopup;
+			box.start(order, kind, raised.invoice?.number ?? null, refused);
+			if (raised.outcome === 'notConnected' && raised.why) box.why.set(raised.why);
 			if (await popup.result.catch(() => null)) await this.refresh('ord_edoc_saved');
 		});
 	}

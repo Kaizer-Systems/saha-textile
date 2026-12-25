@@ -5,6 +5,7 @@ import type {
 	CouponListQuery,
 	CouponListResponse,
 	DocumentNumberingSettings,
+	EDocumentByHandReason,
 	EInvoiceRecord,
 	EWayBillRecord,
 	GeoCountry,
@@ -491,8 +492,11 @@ export interface GeoDataPort {
 /* E-invoice and e-way bill (no adapter yet: the admin types the details)                          */
 /* ---------------------------------------------------------------------------------------------- */
 
+/** `notConnected` with a `why`: there is a connection, and it could not be used this time (AE7). */
 export type EDocumentOutcome<T> =
-	{ kind: 'notConnected' } | { kind: 'raised'; record: T } | { kind: 'refused'; message: string };
+	| { kind: 'notConnected'; why?: EDocumentByHandReason }
+	| { kind: 'raised'; record: T }
+	| { kind: 'refused'; message: string };
 
 export interface EInvoicePort {
 	readonly connected: boolean;

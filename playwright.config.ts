@@ -25,6 +25,8 @@ const NEEDS_GATEWAY = process.env['E2E_GATEWAY_SIMULATOR_URL'] ? [] : [/pay-at-g
  */
 export default defineConfig({
 	testDir: './e2e',
+	// The admin cases share one saved session, and a slow computer needs longer for them than its token lasts.
+	globalSetup: './e2e/admin-session.ts',
 	outputDir: process.env['E2E_OUTPUT'] ?? 'node_modules/.cache/playwright',
 	fullyParallel: true,
 	forbidOnly: !!process.env['CI'],

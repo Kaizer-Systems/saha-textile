@@ -3,7 +3,7 @@ title: Gateway simulator
 description: A test-only stand-in for CCAvenue, PayPal and the Contact Us mailbox's Gmail on the local machine. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
 status: implemented
 audience: [backend, qa]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: gateway simulator CCAvenue PayPal Gmail mailbox Contact Us test e2e local payment outcome refund payout webhook fault latency redirect preload playwright e-cheque quick invoice
 source_of_truth:
     - packages/gateway-simulator

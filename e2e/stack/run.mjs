@@ -56,6 +56,14 @@
  *   E2E_GATEWAY_SIMULATOR_PORT=4746 E2E_DATABASE=saha_textile_own_e2e E2E_SEARCH_INDEX=products_own_e2e \
  *   pnpm e2e:stack -- --two-copies
  *
+ * A whole run (no spec, project or Playwright flag named) starts Playwright once for each step of the order that
+ * `dependencies` gives the projects in playwright.config.ts: the shop and the sign-in, then the admin, then the specs
+ * that must not run beside it. The order is all those projects need of each other, while Playwright by itself also
+ * leaves out every project behind a red one, and with it what those would have said. Here each step runs whatever the
+ * one before it said, and one red step makes the run red. Only without a signed-in administrator do the admin's steps
+ * not run. Each step keeps its traces and pictures in a folder of its own under `node_modules/.cache/playwright` (or
+ * `E2E_OUTPUT`).
+ *
  * The specs that pay at a gateway (GATEWAY_SPECS) run once more at the end, in the gateway round: the API restarts on
  * CCAvenue's and PayPal's test settings with the gateway simulator's test-only redirect (packages/gateway-simulator),
  * whose stand-in Gmail also gives the Contact Us race its mailbox, so
@@ -64,7 +72,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -466,12 +474,69 @@ const drill = pullThePlug
 			log: (line) => process.stdout.write(`> Drill: ${line}\n`),
 		})
 	: null;
-// Under the drill a request can be cut when its copy is killed, as on a server; the retry finds another copy.
-const testsStatus = await runToEnd(
-	'pnpm',
-	['exec', 'playwright', 'test', ...(pullThePlug ? ['--retries=2'] : []), ...playwrightArgs],
-	{ env: playwrightEnv },
-);
+/** Where Playwright keeps what a red case leaves; `part` is the folder of one step, so a later step clears only its own. */
+const tracesOf = (part) =>
+	resolve(ROOT, process.env.E2E_OUTPUT ?? 'node_modules/.cache/playwright', ...(part ? [part] : []));
+
+/** One Playwright run of the browser suite. */
+const playwrightRun = (runArgs, part) =>
+	runToEnd(
+		'pnpm',
+		// Under the drill a request can be cut when its copy is killed, as on a server; the retry finds another copy.
+		['exec', 'playwright', 'test', ...(pullThePlug ? ['--retries=2'] : []), ...runArgs],
+		{ env: { ...playwrightEnv, E2E_OUTPUT: tracesOf(part) } },
+	);
+
+/** The projects in the order their `dependencies` give: a step holds every project whose earlier ones all came before. */
+function stepsOf(projects) {
+	const steps = [];
+	const placed = new Set();
+	let left = projects;
+	while (left.length) {
+		const step = left.filter((project) => (project.dependencies ?? []).every((name) => placed.has(name)));
+		if (!step.length)
+			throw new Error(`These projects wait for each other: ${left.map(({ name }) => name).join(', ')}`);
+		steps.push(step.map(({ name }) => name));
+		for (const { name } of step) placed.add(name);
+		left = left.filter((project) => !step.includes(project));
+	}
+	return steps;
+}
+
+/** The whole browser suite, step by step (the comment at the top says why); its exit status. */
+async function wholeSuite() {
+	// The settings list the races' project only when the copies are named.
+	if (twoCopies) process.env.E2E_API_COPIES = playwrightEnv.E2E_API_COPIES;
+	const { default: settings } = await import('../../playwright.config.ts');
+	/** The administrator's session, written by `admin.setup.ts` in the first step (`ADMIN_STATE` in e2e/support.ts). */
+	const adminState = resolve(ROOT, 'node_modules/.cache/playwright/admin-state.json');
+	rmSync(adminState, { force: true });
+	const steps = stepsOf(settings.projects);
+	const red = [];
+	let status = 0;
+	for (const [index, names] of steps.entries()) {
+		const said = names.join(', ');
+		if (index && !existsSync(adminState)) {
+			process.stdout.write(
+				`> Browser suite: the test administrator is not signed in, so this did not run: ${said}\n`,
+			);
+			continue;
+		}
+		process.stdout.write(`> Browser suite, step ${index + 1} of ${steps.length}: ${said}\n`);
+		const stepStatus = await playwrightRun(
+			['--no-deps', ...names.map((name) => `--project=${name}`)],
+			index ? names.join('-') : '',
+		);
+		if (stepStatus) red.push(said);
+		status ||= stepStatus;
+	}
+	process.stdout.write(
+		red.length ? `> Browser suite: red in ${red.join(' · ')}\n` : `> Browser suite: every step passed\n`,
+	);
+	return status;
+}
+
+const testsStatus = await (playwrightArgs.length ? playwrightRun(playwrightArgs, '') : wholeSuite());
 drill?.stop();
 if (drill) process.stdout.write(`> Drill: ${drill.pulled.length} plugs pulled during the browser suite\n`);
 
@@ -514,7 +579,11 @@ async function gatewayRound() {
 		['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin', '--workers=1'],
 		{
 			cwd: ROOT,
-			env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
+			env: {
+				...playwrightEnv,
+				E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR,
+				E2E_OUTPUT: tracesOf('gateway-round'),
+			},
 			stdio: 'inherit',
 		},
 	);
@@ -534,7 +603,7 @@ async function twoCopiesRound() {
 	await apisOnTheSimulator();
 	const races = spawnSync('pnpm', ['exec', 'playwright', 'test', '--project=races'], {
 		cwd: ROOT,
-		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
+		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR, E2E_OUTPUT: tracesOf('races') },
 		stdio: 'inherit',
 	});
 	const duplicates = spawnSync(

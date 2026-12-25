@@ -3,7 +3,7 @@ title: Any number of copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/single-copy-allowlist.json

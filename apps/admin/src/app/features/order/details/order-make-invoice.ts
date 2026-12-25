@@ -150,13 +150,11 @@ export class OrderMakeInvoice {
 	}
 
 	/**
-	 * The note or the order changed meanwhile: both are read again, and the pop-up goes on from what they now say. False
-	 * when the note can no longer become an invoice (already invoiced, closed, a piece unmarked again, nothing good).
+	 * The note or the order changed meanwhile: both are read again, and the pop-up goes on from what they now say.
+	 * `over`: the note can no longer become an invoice (already invoiced, closed, a piece unmarked again, nothing good).
+	 * `unread`: they could not be read, so nothing is known and the pop-up stays as it was.
 	 */
-	private async readAgain(): Promise<boolean> {
-		const note = this.note();
-		const detail = this.detail();
-		if (!note || !detail) return false;
+	private async readAgain(note: StockOutNoteView, detail: AdminOrderDetail): Promise<'ready' | 'over' | 'unread'> {
 		await this.queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
 		const url = `${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(detail.order.id)}/stock-out-notes`;
 		try {
@@ -165,14 +163,14 @@ export class OrderMakeInvoice {
 				firstValueFrom(this.orders.detail(detail.order.id)),
 			]);
 			const fresh = notes.find((n) => n.id === note.id);
-			if (!fresh || fresh.status !== 'open' || !fresh.ready || fresh.nothingToInvoice) return false;
+			if (!fresh || fresh.status !== 'open' || !fresh.ready || fresh.nothingToInvoice) return 'over';
 			this.note.set(fresh);
 			this.detail.set(order);
 			// A choice the fresh order no longer offers falls back to holding the money.
 			if (!this.choices().includes(this.choice())) this.choice.set('hold');
-			return true;
+			return 'ready';
 		} catch {
-			return false;
+			return 'unread';
 		}
 	}
 
@@ -204,9 +202,11 @@ export class OrderMakeInvoice {
 			this.modal.close(write.moneyLeft);
 		} catch (error) {
 			const { code, params } = orderRefusal(error);
-			const refusal = this.refusal(code, params);
+			let refusal = this.refusal(code, params);
 			if (NOTE_STALE.includes(code) || code === 'stock_out_nothing_to_invoice') {
-				if (!(await this.readAgain())) {
+				const now = await this.readAgain(note, detail);
+				if (now === 'unread') refusal = { message: this.t('ord_changed_unread'), fix: null };
+				if (now === 'over') {
 					// Nothing left to invoice from this note: the page, already read again, shows why.
 					this.notifier.showError(refusal.message);
 					this.saving.set(false);

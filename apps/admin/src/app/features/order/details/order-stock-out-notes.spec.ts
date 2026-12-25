@@ -415,4 +415,21 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 		expect(gone.notifier.showError).toHaveBeenCalledWith('sn_changed');
 		expect(gone.modal.dismiss).toHaveBeenCalled();
 	});
+
+	it('says so when the note could not be read again, and stays open with the choice made', async () => {
+		const stale = () => throwError(() => ({ error: { error: { message: 'stock_out_note_changed' } } }));
+		const { c, http, modal, notifier } = popup(stale);
+		c.start(detail(), checked);
+		c.choice.set('wallet');
+		http.get.mockReturnValueOnce(throwError(() => new Error('down')) as never);
+		await c.make();
+		expect(c.error()).toEqual({ message: 'ord_changed_unread', fix: null });
+		expect([c.choice(), c.saving(), c.note()?.revision]).toEqual(['wallet', false, 2]);
+		expect([modal.dismiss.mock.calls, modal.close.mock.calls, notifier.showError.mock.calls]).toEqual([[], [], []]);
+		// Read the next time: the note went into an invoice meanwhile, so there is nothing left to do here.
+		http.get.mockReturnValueOnce(of([note({ ...checked, status: 'invoiced' })]));
+		await c.make();
+		expect(notifier.showError).toHaveBeenCalledWith('sn_changed');
+		expect(modal.dismiss).toHaveBeenCalledTimes(1);
+	});
 });

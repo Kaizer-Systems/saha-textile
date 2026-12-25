@@ -296,7 +296,7 @@ describe('Offer SMS hours: add or change', () => {
 		);
 	});
 
-	it('opens India’s row and a season as they were written, and knows no default on a day before the first', async () => {
+	it('opens India’s row and a season as they were written, and names no default on a day without one', async () => {
 		const india = await setup(
 			row({ key: 'IN-1', country: 'IN', locked: true, basis: null, sourceTitle: null, sourceLink: null }),
 		);
@@ -308,6 +308,12 @@ describe('Offer SMS hours: add or change', () => {
 			page: { ...page, rows: [row({ key: 'default-0', country: null, to: '2026-12-31' })] },
 		});
 		expect(season.popup.to()).toBe('2027-03-09');
-		expect(season.text('.alert-info')).toContain('Inside both your default () and its rules.');
+		expect(season.text('.alert-info')).not.toContain('Inside both your default');
+	});
+
+	it('names the default in force today for a rule that took effect before the first default', async () => {
+		const { type, text } = await setup(COLOMBIA);
+		await type('#h_from', '2023-10-10');
+		expect(text('.alert-info')).toContain('Inside both your default (09:00–21:00) and its rules.');
 	});
 });

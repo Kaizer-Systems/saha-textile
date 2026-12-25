@@ -110,6 +110,8 @@ export class HoursPopup {
 
 	/** Every row of the page, for the default in force on the day typed. */
 	private readonly rows = signal<readonly OfferSmsHoursRow[]>([]);
+	/** The shop's date, from the page. */
+	private readonly today = signal('');
 	/** The row being changed; null when hours are added for a country picked here. */
 	readonly row = signal<OfferSmsHoursRow | null>(null);
 	/** The country picked, or DEFAULT_ROW; '' until one is. */
@@ -180,13 +182,16 @@ export class HoursPopup {
 		const holidays = this.noPublicHolidays() ? `, ${this.t('sms_hours_not_on_holidays')}` : '';
 		return `${hoursSentence(sending, this.t)}${holidays}`;
 	});
-	/** The default in force on the first day typed: every other row's hours are cut to it. */
-	private readonly defaultHours = computed(() => {
-		const from = this.from();
+	/**
+	 * Every other row's hours are cut to the default in force on the first day they are used: the day typed, or today for
+	 * a rule that took effect earlier (the API's own rule, `planSmsHours`). Nothing when no default is in force that day.
+	 */
+	private readonly insideNote = computed(() => {
+		const day = this.from() > this.today() ? this.from() : this.today();
 		const row = this.rows().find(
-			({ rule }) => rule.country === null && rule.from <= from && (rule.to === null || rule.to >= from),
+			({ rule }) => rule.country === null && rule.from <= day && (rule.to === null || rule.to >= day),
 		);
-		return row ? sendLines(row.sending, this.t).join(', ') : '';
+		return row ? this.t('sms_hours_note_inside', { hours: sendLines(row.sending, this.t).join(', ') }) : '';
 	});
 	/** Why these are the hours, and what they do to the row before them. */
 	readonly note = computed(() => {
@@ -197,13 +202,13 @@ export class HoursPopup {
 				? this.t('sms_hours_note_default')
 				: this.row()?.rule.locked
 					? this.t('sms_hours_note_locked')
-					: this.t('sms_hours_note_inside', { hours: this.defaultHours() }),
+					: this.insideNote(),
 		];
 		if (preview.dailyLimit !== null)
 			sentences.push(this.t('sms_hours_limit_sentence', { limit: preview.dailyLimit }));
 		if (preview.replaces) sentences.push(this.t('sms_hours_note_replaces'));
 		if (preview.ends) sentences.push(this.t('sms_hours_note_ends', { date: dayWords(preview.ends.on) }));
-		return sentences.join(' ');
+		return sentences.filter(Boolean).join(' ');
 	});
 	readonly problems = computed(() => (this.preview()?.problems ?? []).map((one) => `sms_hours_problem_${one}`));
 	readonly zones = computed(() => {
@@ -243,6 +248,7 @@ export class HoursPopup {
 	/** Opens for a new country, or for a change of one row: its hours to start from, from tomorrow on. */
 	start(page: OfferSmsHoursPage, countries: Select2Option[], row: OfferSmsHoursRow | null): void {
 		this.rows.set(page.rows);
+		this.today.set(page.today);
 		this.row.set(row);
 		if (!row) {
 			this.countryOptions.set(countries);

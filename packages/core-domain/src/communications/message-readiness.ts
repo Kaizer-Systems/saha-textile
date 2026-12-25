@@ -12,8 +12,9 @@ const EMAIL_AND_SMS = ['email', 'sms'] as const;
 
 /**
  * Every message the shop sends, by the template it sends it with, and the channels it goes on. A message sent on a new
- * channel, or a new message, is added here, so the go-live check asks for its template. WhatsApp is on hold (owner, 19
- * Nov 2026) and carries none of them.
+ * channel, or a new message, is added here, so the go-live check asks for its template. A message that has a template
+ * and a Communications row but that nothing sends (`order_on_backorder`, `newsletter_issue`) is not here, so its
+ * template holds nothing up. WhatsApp is on hold (owner, 19 Nov 2026) and carries none of them.
  */
 export const SENT_MESSAGES: Readonly<Record<string, readonly NotificationChannel[]>> = {
 	otp_register: EMAIL_AND_SMS,
@@ -43,7 +44,6 @@ export const SENT_MESSAGES: Readonly<Record<string, readonly NotificationChannel
 	gift_card_reminder: EMAIL_AND_SMS,
 	sale_announcement: EMAIL_AND_SMS,
 	new_launch_announcement: EMAIL_AND_SMS,
-	newsletter_issue: EMAIL,
 	newsletter_confirm: EMAIL,
 };
 

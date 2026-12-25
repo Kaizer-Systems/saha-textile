@@ -79,6 +79,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { testDatabaseUri } from '../../scripts/secrets/test-login.mjs';
 import { pullPlugs } from '../../scripts/test-support/plug-puller.mjs';
+import { takenPorts } from '../../scripts/test-support/taken-ports.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DATABASE = process.env.E2E_DATABASE ?? 'saha_textile_e2e';
@@ -152,6 +153,9 @@ const listening = [
 ];
 if (new Set(listening).size !== listening.length)
 	throw new Error(`Two parts of the stack were given the same port: ${listening.join(', ')}`);
+// Another run's server on the other of localhost's two addresses would not stop this one from starting: its pages would.
+const taken = await takenPorts(listening);
+if (taken.length > 0) throw new Error(`Something already answers on this run's ports: ${taken.join(', ')}`);
 
 const envFile = resolve(ROOT, 'apps/api/.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);

@@ -202,7 +202,7 @@ The shop's own screens use named colours instead of typed values, so they work i
 | `--st-danger-on-tint`                         | `#c62828`                       | `#ff8a80`                       | Red words on a pale red tint: the "% off" label, the "Out of Stock" chip |
 | `--st-warning-text`                           | `#b54708`                       | the dark amber mix              | Amber words on a pale amber tint, such as "Only 2 left"                  |
 
-Light values live in `scss/utils/_shop-colours.scss` (part of the light theme) and dark values in `scss/shop-dark.scss`, which `dark.scss` imports, so they load only in dark mode. `shop-dark.scss` also holds the few dark colours the theme itself lacks: Bootstrap tables, form labels, status pills, stock chips, the gallery arrows, the newsletter popup text, and hero text that keeps its light colours. Every rule in it is a colour.
+Light values live in `scss/utils/_shop-colours.scss` (part of the light theme) and dark values in `scss/shop-dark.scss`, which `dark.scss` imports, so they load only in dark mode. `shop-dark.scss` also holds the few dark colours the theme itself lacks: Bootstrap tables, form labels, status pills, stock chips, the gallery arrows, the words of every popup (`.theme-modal`), the greys of the cookie settings popup and of Account › Notifications, Bootstrap's grey helper, green success and red error words, select boxes, and hero text that keeps its light colours. Every rule in it is a colour.
 
 ### Contrast in both modes
 

@@ -4,7 +4,7 @@ wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/shipping-rules.ts
     - packages/core-domain/src/shipping
@@ -66,7 +66,7 @@ Shipping is never silently ₹0. Checkout stops with a message, and staff are to
 - a branch the cart reaches has no result;
 - a line can't be shipped to the delivery country.
 
-Before a rule set can be made active, `validateShippingRuleSet` names every block that would cause one of these, together with conditions that can never hold, bands with gaps or overlaps, and line facts used outside a line loop. A draft with mistakes can still be saved.
+Before a rule set can be made active, `validateShippingRuleSet` names every block that would cause one of these, together with conditions that can never hold, bands with gaps or overlaps, and line facts used outside a line loop. The shared builder also asks for an Otherwise under bands on a fact that can be missing; every value a shipping band reads is always there, so it asks for none here. A draft with mistakes can still be saved.
 
 ## Versions
 

@@ -3,7 +3,7 @@ title: Sales commission
 description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
 source_of_truth:
     - packages/contracts/src/commission.ts
@@ -36,6 +36,8 @@ An exchange's new bill takes the salesman picked, else the old bill's.
 Rule sets are made and changed on Settings › Commission rules. A commission rule set is built from the same blocks as a shipping rule set (`packages/contracts/src/rule-builder.ts`, `packages/core-domain/src/rule-builder`): conditions joined by and / or, If / Then / Otherwise, and Choose by value with its bands. The fields, values and results are commission's own.
 
 - **Fields** read the line (category, main category, product, taxable value, selling price, MRP, discounted, discount %, sale event, sold by, quantity), the bill (value, pieces, paid by, buyer has a GSTIN, shop), the salesman (designation, department, person, months since joining) and the month (day of the week, sale date, the salesman's sales this month).
+- **Prices are per piece, or per metre for cloth.** The selling price and the MRP a rule reads are for one piece, or for one metre of cloth sold by the metre, never for the tenths of a metre a cut is counted in. The bill, Try it on a sale and the saved test sales read them the same way, so the same goods give the same rupees in each.
+- **A line can have no MRP.** A bill line keeps an MRP only when it is above the price charged, so a piece sold at exactly its MRP has none. Such a line is in none of the bands of a Choose by value on MRP, so that block needs its **Otherwise** before the rule set can be made active (`bands_value_missing`). Which facts can be missing is kept beside the facts themselves (`CAN_BE_EMPTY` in `packages/core-domain/src/commission/facts.ts`: the MRP, the main category and the sale event), and MRP is the only one of them a band can read.
 - **Values are picked, never typed as ids.** A category, a shop, a designation, a person, how the bill was paid and the day of the week come from lists. A product and a sale event come from a dropdown whose search box asks the server (products by name or SKU, sales by name); what a rule set already names stays in the list under its own name, and the plain-words summary reads by that name. The two lists open for whoever may write commission rules (`payroll.edit` or `payroll.post`, what the rule set writes ask) as well as for `product.index` (or `event.index`): the product list route (`GET /admin/catalog/products`) and the events list route (`GET /admin/events`) take any of them. A reader with none of these gets no product (or sale event) list and the box takes the id as text. The names of the products and sales a rule set already holds come from the same two lists, asked for by their ids (`ids`, up to 50 at a time). A product or a sale event that has been deleted is shown as such in words, in the dropdown and in the summary. Try it on a sale picks its products from the same kind of dropdown, live products only.
 - **A result** is a percentage of the line's taxable value, a rupee amount per line or per piece, or nothing, with when it is paid: in the month of the sale, or a number of days after it.
 - **After the lines**: the lines are added up, or only the highest line counts; then at most, at least and round-down adjustments on the bill's total, shared back over the lines.
@@ -66,7 +68,10 @@ A credit note issued on a counter bill takes back the commission of the pieces t
 - an entry **still unpaid** is cut down, or cancelled at nothing; no money moves;
 - an entry **already paid** gets a minus line. Payroll takes it from the next commission due; when there is none, from the payslip within the limit on deductions; what doesn't fit waits a month.
 
-A credit note that takes no pieces back changes nothing. A credit note cancelled, or undone by a debit note, gives back what it took.
+A credit note that takes no pieces back changes nothing. A credit note cancelled, or undone by a debit note, gives back what it took:
+
+- **The salesman was never changed.** An unpaid entry gets its cut back, and the part of a minus line payroll has not recovered yet is dropped. What payroll had recovered, and a cut on an entry paid since, come back as a new entry due that day.
+- **The salesman was changed, before or after the return.** The pieces that come back count for the bill's present salesman, who then earns what the bill earns now: by their own rule set, on the version they took the bill over on, with the pieces of any other credit note still left out. An unpaid entry is brought to that amount, and an entry already paid gets a new one for the difference, on the rule's own pay date. The salesman before them gets nothing back, and a minus line of theirs stays as it is.
 
 Changing a bill's salesman (`PATCH /admin/orders/:orderId/salesman`, `order.edit`, with a reason kept in the order's history) takes back everything the old salesman still earns on the bill and, when the bill was made with commission on, gives the new salesman what the bill earns now.
 
@@ -103,9 +108,10 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 
 ## Right with any number of copies
 
-- Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note and entry), so the same bill, change or credit note never writes twice.
+- Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note issued or undone and entry), so the same bill, change or credit note never writes twice.
 - Every change to an entry names the version it read. A payroll approval and a return on the same entry never both win: one is refused and nothing is half done.
 - A bill's salesman change saves the order over its revision, so two changes at once make one.
+- A credit note issued or undone on a bill with commission saves the order in the same transaction too, so it and a salesman change at the same moment never both go by the bill as it was: the change is made before it or after it, or is refused (`order_changed`) and can be made again.
 
 ## Limitations
 
@@ -113,6 +119,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 - A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run.
 - The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.
+- With no change of salesman, a credit note undone gives back what that note took. Where the rate depends on the bill's value and another credit note stands on the same bill, the rest is not worked out again.
 
 ## API
 

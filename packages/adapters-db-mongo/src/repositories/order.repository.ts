@@ -7,7 +7,7 @@ import {
 	type PurchasedOrder,
 	type PurchasedProduct,
 	type TransactionContext,
-	type UserOrdersQuery,
+	type CustomerOrderListQuery,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
@@ -25,7 +25,7 @@ const statusesNamed = (words: string): string[] => {
 		.map(([stored]) => stored);
 };
 
-const userOrdersFilter = (userId: string, query: UserOrdersQuery): Record<string, unknown> => {
+const userOrdersFilter = (userId: string, query: CustomerOrderListQuery): Record<string, unknown> => {
 	const search = query.search?.trim();
 	const words = search ? new RegExp(escapeRegex(search), 'i') : null;
 	const placed = {
@@ -52,7 +52,7 @@ export class MongoOrderRepository implements OrderRepository {
 		return doc ? toOrder(doc) : null;
 	}
 
-	async listByUser(userId: string, query: UserOrdersQuery): Promise<Paginated<Order>> {
+	async listByUser(userId: string, query: CustomerOrderListQuery): Promise<Paginated<Order>> {
 		const page = query.page && query.page > 0 ? query.page : 1;
 		const pageSize = query.pageSize && query.pageSize > 0 ? query.pageSize : 20;
 		const filter = userOrdersFilter(userId, query);

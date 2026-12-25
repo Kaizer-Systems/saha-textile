@@ -286,7 +286,7 @@ export class MongoCashRepository implements CashRepository {
 			.lean<
 				Array<{
 					orderId: string;
-					recoveries?: Array<{ on: string; method?: string | null; amountINR: number }>;
+					recoveries: Array<{ on: string; method?: string | null; amountINR: number }>;
 				}>
 			>()
 			.exec();
@@ -300,7 +300,7 @@ export class MongoCashRepository implements CashRepository {
 			.exec();
 		const buyers = new Map(orders.map((order) => [order._id, cashBuyerOf(order)]));
 		return disputes.flatMap((dispute) =>
-			(dispute.recoveries ?? [])
+			dispute.recoveries
 				.filter((row) => row.method === 'cash' && counts(row.on))
 				.map((row) => ({
 					orderId: dispute.orderId,

@@ -837,8 +837,9 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 		const [scope = 'ip', action = 'login'] = key.split(':');
 		// The window in the row is over (the TTL sweep is about a minute behind), or there is no row yet.
 		const expired = { $lte: [{ $ifNull: ['$expiresAt', at] }, at] };
-		const attempt = () =>
-			AuthRateLimitModel.findOneAndUpdate(
+		// The row it wrote, always: an upsert that asks for the row after the write has one to give.
+		const attempt = async () => {
+			const written = await AuthRateLimitModel.findOneAndUpdate(
 				{ _id: key, $or: [{ count: { $lt: max } }, { expiresAt: { $lte: at } }] },
 				[
 					{
@@ -858,18 +859,18 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 			)
 				.lean<{ count: number }>()
 				.exec();
+			return (written as { count: number }).count;
+		};
 
 		try {
-			const doc = await attempt();
-			return { allowed: true, count: doc?.count ?? 1 };
+			return { allowed: true, count: await attempt() };
 		} catch (error) {
 			if (!isDuplicateKeyError(error)) throw error;
 		}
 		// Refused by the duplicate key. Either the budget is spent, or this call lost the race to insert the first row
 		// of the window: one more try tells the two apart, and it can only take if there is room.
 		try {
-			const doc = await attempt();
-			return { allowed: true, count: doc?.count ?? 1 };
+			return { allowed: true, count: await attempt() };
 		} catch (error) {
 			if (!isDuplicateKeyError(error)) throw error;
 			return { allowed: false, count: max };

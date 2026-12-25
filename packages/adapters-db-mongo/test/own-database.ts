@@ -107,7 +107,9 @@ export function meanwhile(
 /** The server refuses the next query a model runs with one of its methods, with this error code. */
 export function refuseNext(model: unknown, method: string, code: number, message = 'refused by the server'): void {
 	const target = model as Record<string, (...args: unknown[]) => unknown>;
-	vi.spyOn(target, method).mockImplementationOnce(() => ({
+	const query: Record<string, () => unknown> = {
 		exec: () => Promise.reject(Object.assign(new Error(message), { code })),
-	}));
+	};
+	for (const step of ['select', 'sort', 'limit', 'session', 'lean']) query[step] = () => query;
+	vi.spyOn(target, method).mockImplementationOnce(() => query);
 }

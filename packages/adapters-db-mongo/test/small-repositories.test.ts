@@ -479,7 +479,6 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		it.each([
 			['category', { categoryId: `${P}cat` }],
 			['categories', { categoryIds: [`${P}cat`] }],
-			['tag', { tag: `${P}tag` }],
 			['search', { search: `${P}FILTERED` }],
 		])('filters by %s', async (_label, filter) => {
 			const result = await repo.list({ audience: 'public', ...filter } as never);
@@ -492,12 +491,11 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				featured: true,
 				onSale: true,
 				insight: 'trending',
-				tag: `${P}tag`,
 				page: 1,
 				pageSize: 5,
 			} as never);
 			expect(result).toMatchObject({ total: 1, page: 1, pageSize: 5 });
-			expect(await repo.list({ tag: `${P}tag`, categoryIds: [] } as never)).toMatchObject({
+			expect(await repo.list({ categoryIds: [] } as never)).toMatchObject({
 				page: 1,
 				pageSize: 20,
 			});

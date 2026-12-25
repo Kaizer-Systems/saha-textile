@@ -175,8 +175,8 @@ export class MongoProductTagRepository implements ProductTagRepository {
 			const kind = event.type === 'sale' ? 'sale' : 'launch';
 			const tagIds =
 				kind === 'sale'
-					? ((event.sale as { tags?: Array<{ tagId: string }> }).tags ?? []).map((line) => line.tagId)
-					: ((event.launch as { tagIds?: string[] }).tagIds ?? []);
+					? (event.sale as { tags: Array<{ tagId: string }> }).tags.map((line) => line.tagId)
+					: (event.launch as { tagIds: string[] }).tagIds;
 			note(tagIds, { kind, id: event._id, name: event.name });
 		}
 		const coupons = await CouponModel.find(

@@ -6,6 +6,7 @@ import { expenseBillTotals } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsService, prepaidLedgers } from '../src/expense-bills/expense-bills';
+import { OPEN_REGISTER, STILL_TAX_DAY } from './bill-register-memory';
 
 /**
  * Brief 26 revision 10 on expense bills: a recharge billed at once to Prepaid expenses (H3), the supplier's credit and
@@ -13,7 +14,7 @@ import { ExpenseBillsService, prepaidLedgers } from '../src/expense-bills/expens
  */
 
 const NOW = new Date('2026-11-30T06:30:00.000Z');
-const ca = { userId: 'adm_ca' } as never;
+const ca = { userId: 'adm_ca', permissions: ['accounts.post'] } as never;
 const SUPPLIER = {
 	id: 'sup_msg',
 	shortName: 'MSG91',
@@ -92,7 +93,8 @@ function build(
 	};
 	const ledger = {
 		post: vi.fn(async (_request: { lines: unknown[] }) => ({ id: 'jv_9' })),
-		voucherByKey: vi.fn(async () => null),
+		// A cancel has the ledger turn the bill's own vouchers round, by their keys.
+		reverseByKey: vi.fn(async () => ({ id: 'jv_10' })),
 		chart: async () => CHART,
 		attachmentLinks: vi.fn(async (files: { assetId: string; name: string }[]) =>
 			files.map((f) => ({ ...f, url: `https://cdn/${f.assetId}` })),
@@ -124,6 +126,11 @@ function build(
 		null,
 		null,
 		(options.assets === false ? null : assets) as never,
+		null,
+		null,
+		OPEN_REGISTER,
+		null,
+		STILL_TAX_DAY,
 	);
 	return { service, bills, ledger, log, assets };
 }

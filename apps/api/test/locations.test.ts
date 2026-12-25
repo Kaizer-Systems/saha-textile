@@ -115,9 +115,11 @@ const write = (patch: Partial<LocationWrite> = {}): LocationWrite => ({
 	expectedUpdatedAt: null,
 	...patch,
 });
-const admin = { userId: 'usr_owner', sessionId: 's', audience: 'admin', role: 'admin', permissions: [] } as never;
-// A store manager has the coarse `admin` role too; only the Administrator role makes a super admin.
-const staff = { userId: 'usr_staff', sessionId: 's', audience: 'admin', role: 'admin', permissions: [] } as never;
+// A store manager has the coarse `admin` role too: the session guard says on every request who is an Administrator.
+const person = (userId: string, administrator: boolean) =>
+	({ userId, sessionId: 's', audience: 'admin', role: 'admin', permissions: [], administrator }) as never;
+const admin = person('usr_owner', true);
+const staff = person('usr_staff', false);
 const roles = { findByKey: async (key: string) => (key === 'administrator' ? { id: 'role_admin' } : null) } as never;
 const assignments = {
 	findActive: async (userId: string, roleId: string) =>

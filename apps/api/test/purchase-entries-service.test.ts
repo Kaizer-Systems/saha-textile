@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntriesService, entryView } from '../src/purchasing/purchase-entries.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
+import { OPEN_REGISTER } from './bill-register-memory';
 import { payingCash } from './cash-memory';
 
 /** The GST financial year, April to March. */
@@ -144,6 +145,15 @@ interface Options {
 	outbox?: 'none' | 'fails';
 }
 
+const SUPPLIER = {
+	legalName: 'Bose Textiles Pvt Ltd',
+	gstin: null,
+	stateCode: '19',
+	stateName: 'West Bengal',
+	address: { line: '4 College Street', city: 'Kolkata', pin: '700073' },
+	phone: '',
+	email: '',
+};
 const owner = { userId: 'adm_b', permissions: ['stock.cost'] } as never;
 const viewer = { userId: 'adm_c', permissions: [] } as never;
 
@@ -294,7 +304,12 @@ function setupEntries(o: Options = {}) {
 					} as never),
 		),
 	);
-	Object.assign(service, { paymentVouchers: vouchers });
+	Object.assign(service, {
+		paymentVouchers: vouchers,
+		billRegister: OPEN_REGISTER,
+		// The supplier as posting reads it, to keep on the goods receipt.
+		supplierStore: { findById: async () => SUPPLIER },
+	});
 	return {
 		service,
 		vouchers,
@@ -701,6 +716,8 @@ describe('posting', () => {
 			setupEntries({
 				entries: [entry],
 				built: () => ({ ...entry, __order: order }),
+				// Posting reads the order again, as it stands now.
+				orders: [order],
 				variants: { p1: [{ onHand: 0, held: 0 }], p2: [{ onHand: 3, held: 1 }] },
 				products: {
 					p1: { id: 'p1', lifetimeUnitsReceived: 4, backInStockAt: null },
@@ -713,7 +730,12 @@ describe('posting', () => {
 			{ requestKey: 'post-key-0001', acceptWarningCodes: keys } as never,
 			owner,
 		)) as unknown as Row & { lines: Row[] };
-		expect(posted).toMatchObject({ status: 'posted', number: 'PE/26-27/000007', version: 2 });
+		expect(posted).toMatchObject({
+			status: 'posted',
+			number: 'PE/26-27/000007',
+			version: 2,
+			supplierOnPaper: { ...SUPPLIER, copied: 'atIssue' },
+		});
 		expect(layers).toHaveLength(3);
 		expect(layers[0]).toMatchObject({ unitCostINR: 100, receivedAt: expect.stringContaining('2026') });
 		expect(moves).toHaveLength(3);
@@ -733,6 +755,8 @@ describe('posting', () => {
 			expect.objectContaining({ status: 'posted' }),
 			{},
 			'adm_b',
+			// Nobody who may post into a month closed for staff, and no later day asked for.
+			{ mayPostWhenClosed: false, bookOn: undefined },
 		);
 		expect(audit[0]?.text).toContain('across 3 SKUs, cost ₹0, IGST ₹50.');
 		expect(audit[0]?.text).toContain('Accepted 3 warnings: SAR-1 Up 30%;  Up 9%; No HSN');

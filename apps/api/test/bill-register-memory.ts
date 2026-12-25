@@ -8,6 +8,8 @@ export const OPEN_REGISTER = {
 	refuseIfSeen: async () => undefined,
 	hold: async () => undefined,
 	release: async () => undefined,
+	guarded: async <T>(_own: unknown, work: () => Promise<T>) => work(),
+	explain: async () => undefined,
 	rethrow: () => (error: unknown) => {
 		throw error;
 	},

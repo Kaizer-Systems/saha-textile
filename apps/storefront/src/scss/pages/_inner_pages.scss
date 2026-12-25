@@ -1766,11 +1766,13 @@
      Log In Us Scss
 ==========================**/
 .log-in-section {
-	overflow-x: hidden;
+	// `clip` cuts sideways only; `hidden` also cut off an open list (the phone codes) at the section's foot.
+	overflow-x: clip;
 	display: flex;
 	align-items: center;
 	position: relative;
-	z-index: 0;
+	// Above the footer, which an open list reaches.
+	z-index: 1;
 
 	&::after {
 		@include pos;

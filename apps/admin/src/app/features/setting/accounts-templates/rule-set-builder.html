@@ -79,10 +79,10 @@
 						</tr>
 					</thead>
 					<tbody>
-						@for (e of c.entries; track e.key) {
+						@for (e of c.entries; track $index) {
 						<tr
-							[class.table-active]="selected() === e.key"
-							(click)="choose(e.key)"
+							[class.table-active]="selected() === $index"
+							(click)="choose($index)"
 						>
 							<td>
 								<a
@@ -140,13 +140,13 @@
 				@if (entry(); as e) {
 				<div class="d-flex justify-content-between align-items-center mb-2">
 					<b>{{ 'tb_selected' | transloco: { name: e.name } }}</b>
-					@if (canEdit() && isNew(e.key)) {
+					@if (canEdit() && isNew()) {
 					<a
 						href="javascript:void(0)"
 						class="text-danger"
 						id="rs_remove"
 						[title]="'delete' | transloco"
-						(click)="remove(e.key)"
+						(click)="remove()"
 					>
 						<i class="ri-delete-bin-line"></i>
 					</a>
@@ -166,10 +166,10 @@
 							maxlength="200"
 							[disabled]="!canEdit()"
 							[ngModel]="e.name"
-							(ngModelChange)="patch(e.key, { name: $event })"
+							(ngModelChange)="patch({ name: $event })"
 						/>
 					</div>
-					@if (isNew(e.key)) {
+					@if (isNew()) {
 					<div class="col-md-6">
 						<label
 							class="form-label-title"
@@ -182,7 +182,7 @@
 							id="rs_key"
 							[disabled]="!canEdit()"
 							[ngModel]="e.key"
-							(change)="patch(e.key, { key: $any($event.target).value })"
+							(change)="patch({ key: $any($event.target).value })"
 						/>
 					</div>
 					} @if (list() !== 'limits') {
@@ -199,7 +199,7 @@
 							maxlength="20"
 							[disabled]="!canEdit()"
 							[ngModel]="e.code"
-							(ngModelChange)="patch(e.key, { code: $event })"
+							(ngModelChange)="patch({ code: $event })"
 						/>
 					</div>
 					<div class="col-md-3">
@@ -218,7 +218,7 @@
 							step="0.01"
 							[disabled]="!canEdit()"
 							[ngModel]="e.ratePercent"
-							(ngModelChange)="patch(e.key, { ratePercent: +$event })"
+							(ngModelChange)="patch({ ratePercent: +$event })"
 						/>
 					</div>
 					} @if (e.due; as d) {
@@ -234,7 +234,7 @@
 							id="rs_due_return"
 							[disabled]="!canEdit()"
 							[ngModel]="d.returnType"
-							(ngModelChange)="patchDue(e, { returnType: $event })"
+							(ngModelChange)="patchDue({ returnType: $event })"
 						>
 							@for (r of ['GSTR-1', 'GSTR-3B', 'GSTR-9']; track r) {
 							<option [value]="r">{{ r }}</option>
@@ -253,7 +253,7 @@
 							id="rs_due_scheme"
 							[disabled]="!canEdit()"
 							[ngModel]="d.scheme ?? ''"
-							(ngModelChange)="patchDue(e, { scheme: $event || null })"
+							(ngModelChange)="patchDue({ scheme: $event || null })"
 						>
 							<option value="">{{ 'rs_due_scheme_any' | transloco }}</option>
 							<option value="monthly">{{ 'rs_due_scheme_monthly' | transloco }}</option>
@@ -275,7 +275,7 @@
 							max="31"
 							[disabled]="!canEdit()"
 							[ngModel]="d.day"
-							(ngModelChange)="patchDue(e, { day: +$event })"
+							(ngModelChange)="patchDue({ day: +$event })"
 						/>
 					</div>
 					<div class="col-md-2">
@@ -293,7 +293,7 @@
 							max="12"
 							[disabled]="!canEdit()"
 							[ngModel]="d.monthsAfter"
-							(ngModelChange)="patchDue(e, { monthsAfter: +$event })"
+							(ngModelChange)="patchDue({ monthsAfter: +$event })"
 						/>
 					</div>
 					<div class="col-md-8">
@@ -308,7 +308,7 @@
 							id="rs_due_states"
 							[disabled]="!canEdit()"
 							[ngModel]="d.states.join(', ')"
-							(ngModelChange)="patchDue(e, { states: statesOf($event) })"
+							(ngModelChange)="patchDue({ states: statesOf($event) })"
 						/>
 					</div>
 					<div class="col-md-4">
@@ -324,7 +324,7 @@
 							type="month"
 							[disabled]="!canEdit()"
 							[ngModel]="d.period ?? ''"
-							(ngModelChange)="patchDue(e, { period: $event || null })"
+							(ngModelChange)="patchDue({ period: $event || null })"
 						/>
 					</div>
 					} @if (list() === 'reverseCharge') {
@@ -340,7 +340,7 @@
 							id="rs_role"
 							[disabled]="!canEdit()"
 							[ngModel]="rolesText(e)"
-							(change)="role(e.key, $any($event.target).value)"
+							(change)="role($any($event.target).value)"
 						/>
 					</div>
 					} @else {
@@ -359,7 +359,7 @@
 							step="1"
 							[disabled]="!canEdit()"
 							[ngModel]="e.limitINR"
-							(ngModelChange)="limit(e.key, $event)"
+							(ngModelChange)="limit($event)"
 						/>
 					</div>
 					<div class="col-md-3">
@@ -374,7 +374,7 @@
 							id="rs_per"
 							[disabled]="!canEdit()"
 							[ngModel]="e.limitPer ?? ''"
-							(ngModelChange)="patch(e.key, { limitPer: $event || null })"
+							(ngModelChange)="patch({ limitPer: $event || null })"
 						>
 							<option value="">{{ 'rs_per_none' | transloco }}</option>
 							@for (per of pers; track per) {
@@ -391,7 +391,7 @@
 								id="rs_all"
 								[disabled]="!canEdit()"
 								[checked]="e.kinds === null"
-								(change)="allKinds(e.key, $any($event.target).checked)"
+								(change)="allKinds($any($event.target).checked)"
 							/>
 							{{ 'at_all_kinds' | transloco }}
 						</label>
@@ -402,7 +402,7 @@
 								[id]="'rs_kind_' + k"
 								[disabled]="!canEdit()"
 								[checked]="e.kinds.includes(k)"
-								(change)="toggleKind(e, k, $any($event.target).checked)"
+								(change)="toggleKind(k, $any($event.target).checked)"
 							/>
 							{{ 'co_kind_' + k | transloco }}
 						</label>
@@ -421,7 +421,7 @@
 							id="rs_from_input"
 							[disabled]="!canEdit()"
 							[ngModel]="e.from"
-							(ngModelChange)="patch(e.key, { from: $event })"
+							(ngModelChange)="patch({ from: $event })"
 						/>
 					</div>
 					<div class="col-md-3">
@@ -437,7 +437,7 @@
 							id="rs_to"
 							[disabled]="!canEdit()"
 							[ngModel]="e.to ?? ''"
-							(ngModelChange)="patch(e.key, { to: $event || null })"
+							(ngModelChange)="patch({ to: $event || null })"
 						/>
 					</div>
 					<div class="col-md-6">
@@ -453,7 +453,7 @@
 							maxlength="300"
 							[disabled]="!canEdit()"
 							[ngModel]="e.source"
-							(ngModelChange)="patch(e.key, { source: $event })"
+							(ngModelChange)="patch({ source: $event })"
 						/>
 					</div>
 					<div class="col-12">
@@ -463,7 +463,7 @@
 								id="rs_reviewed"
 								[disabled]="!canEdit()"
 								[checked]="e.caReview === 'reviewed'"
-								(change)="patch(e.key, { caReview: $any($event.target).checked ? 'reviewed' : 'pending' })"
+								(change)="patch({ caReview: $any($event.target).checked ? 'reviewed' : 'pending' })"
 							/>
 							{{ 'rs_reviewed' | transloco }}
 						</label>

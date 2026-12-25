@@ -177,17 +177,18 @@ describe('adding and changing a due-date rule', () => {
 
 	it('merges one changed field into the rule and keeps it selected', async () => {
 		const { page } = await open();
-		page.patchDue(DUE_RULES[1] as TaxRuleEntry, { day: 24, states: [] });
+		page.choose(1);
+		page.patchDue({ day: 24, states: [] });
 		expect(page.content()?.entries[1]?.due).toEqual(
 			due({ returnType: 'GSTR-3B', scheme: 'qrmp', day: 24, monthsAfter: 1, states: [] }),
 		);
-		expect(page.selected()).toBe('gstr3b_qrmp_22');
+		expect(page.selected()).toBe(1);
 		expect(page.dirty()).toBe(true);
 	});
 
 	it('edits each field of the selected rule in its form', async () => {
 		const { fixture, page } = await open();
-		page.selected.set('gstr3b_qrmp_22');
+		page.selected.set(1);
 		await drawn(fixture);
 		const current = () => page.entry()?.due as Due;
 		expect(field<HTMLSelectElement>(fixture, 'rs_due_return').value).toBe('GSTR-3B');
@@ -220,10 +221,10 @@ describe('adding and changing a due-date rule', () => {
 		);
 		// Pasted text with a word in it is cleaned to the codes kept, and the rule opens again with them.
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('19, 27, 33');
-		page.selected.set('gstr1_monthly');
+		page.selected.set(0);
 		await drawn(fixture);
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('');
-		page.selected.set('gstr3b_qrmp_22');
+		page.selected.set(1);
 		await drawn(fixture);
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('19, 27, 33');
 	});
@@ -242,7 +243,7 @@ describe('adding and changing a due-date rule', () => {
 
 	it('shows the due-date form read-only to someone who may not edit templates', async () => {
 		const { fixture, page } = await open(dueSet(), []);
-		page.selected.set('gstr1_monthly');
+		page.selected.set(0);
 		await drawn(fixture);
 		const ids = ['rs_due_return', 'rs_due_scheme', 'rs_due_day', 'rs_due_months', 'rs_due_states', 'rs_due_period'];
 		expect(ids.map((id) => field<HTMLInputElement>(fixture, id).disabled)).toEqual(ids.map(() => true));

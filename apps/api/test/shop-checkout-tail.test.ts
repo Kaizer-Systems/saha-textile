@@ -1,5 +1,5 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { Coupon, OrderSettings, readOrderSettings, type CheckoutRequest, type Order } from '@saha-textile/contracts';
+import { Coupon, readOrderSettings, type CheckoutRequest, type Order } from '@saha-textile/contracts';
 import { orderSettingsInUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 

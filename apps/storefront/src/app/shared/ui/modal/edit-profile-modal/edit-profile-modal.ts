@@ -16,6 +16,7 @@ import { injectCountryList } from '@core/geo/geo.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { IAccountUser } from '@data-access/interfaces/account.interface';
 import { ContactChangeService, type PendingContactChange } from '@data-access/services/contact-change.service';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { refusedCountry } from '@shared/util/country-rows';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
@@ -56,7 +57,7 @@ type ContactField = 'email' | 'phone';
 	selector: 'app-edit-profile-modal',
 	templateUrl: './edit-profile-modal.html',
 	styleUrls: ['./edit-profile-modal.scss'],
-	imports: [Button, ReactiveFormsModule, Select2, TranslocoModule, TitleCaseDirective],
+	imports: [Button, ReactiveFormsModule, Select2, SearchFromStartDirective, TranslocoModule, TitleCaseDirective],
 })
 export class EditProfileModal {
 	private modalService = inject(NgbModal);

@@ -15,6 +15,7 @@ import { ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { IUserAddress } from '@data-access/interfaces/user.interface';
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { resolveAddressLocation, type CountryRecord, type StateRecord } from '@shared/util/address-location';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
@@ -26,7 +27,7 @@ import { Button } from '../../button/button';
 	selector: 'address-modal',
 	templateUrl: './address-modal.html',
 	styleUrls: ['./address-modal.scss'],
-	imports: [Button, ReactiveFormsModule, Select2, AsyncPipe, TranslocoModule],
+	imports: [Button, ReactiveFormsModule, Select2, SearchFromStartDirective, AsyncPipe, TranslocoModule],
 })
 export class AddressModal {
 	private modalService = inject(NgbModal);

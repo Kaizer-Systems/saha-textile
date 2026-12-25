@@ -13,6 +13,7 @@ source_of_truth:
     - apps/storefront/src/app/core/navigation/quiet-pages.ts
     - apps/storefront/src/app/core/i18n/locale.ts
     - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
+    - apps/storefront/src/app/shared/directives/search-from-start.directive.ts
     - apps/storefront/src/app/shared/directives/server-slides.directive.ts
     - apps/storefront/src/app/shared/ui/menu/menu.ts
 ---
@@ -125,6 +126,13 @@ Catalogue option, add-on, attribute, taxonomy and measurement labels are data. R
 2. The shop's address form and checkout call `titleCaseWords` and `addressCaseWords` from `@saha-textile/core-domain/title-case` in their own blur handlers instead; their fields carry `autocapitalize="words"` by hand.
 3. Leave it off email, PIN code, GSTIN and phone fields.
 4. Add the field to `shared/directives/title-case-fields.spec.ts`. The rules are described in [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses).
+
+## Recipe: use a theme dropdown with a search box
+
+**Use when:** a form picks from a long list, such as the phone codes, with `select2`.
+
+1. Import `Select2` and, beside it, `SearchFromStartDirective` (`shared/directives/search-from-start.directive.ts`).
+2. Nothing goes in the template: the directive sits on every `select2` of that component. The list opens scrolled to the chosen line, and the directive takes it back to its first line whenever the search words change, so the first match is in sight.
 
 ## Recipe: render a repeated collection
 

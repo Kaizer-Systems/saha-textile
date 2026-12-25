@@ -14,6 +14,7 @@ import { clearNotifyIntent, readNotifyIntent } from '@core/catalog/notify-intent
 import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { AuthService } from '@data-access/services/auth.service';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { Alert } from '@shared/ui/alert/alert';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
@@ -57,7 +58,17 @@ type Method = 'password' | 'code';
 	selector: 'app-login',
 	templateUrl: './login.html',
 	styleUrls: ['./login.scss'],
-	imports: [Breadcrumb, Alert, ReactiveFormsModule, RouterLink, Button, TranslocoModule, SocialSignIn, Select2],
+	imports: [
+		Breadcrumb,
+		Alert,
+		ReactiveFormsModule,
+		RouterLink,
+		Button,
+		TranslocoModule,
+		SocialSignIn,
+		Select2,
+		SearchFromStartDirective,
+	],
 })
 export class Login {
 	private authStore = inject(AuthStore);

@@ -8,6 +8,7 @@ import { Select2 } from 'ng-select2-component';
 
 import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { Alert } from '@shared/ui/alert/alert';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
@@ -48,7 +49,16 @@ type Channel = 'email' | 'phone';
 	selector: 'app-forgot-password',
 	templateUrl: './forgot-password.html',
 	styleUrls: ['./forgot-password.scss'],
-	imports: [Breadcrumb, Alert, ReactiveFormsModule, Button, TranslocoModule, Select2, RouterLink],
+	imports: [
+		Breadcrumb,
+		Alert,
+		ReactiveFormsModule,
+		Button,
+		TranslocoModule,
+		Select2,
+		SearchFromStartDirective,
+		RouterLink,
+	],
 })
 export class ForgotPassword {
 	private authStore = inject(AuthStore);

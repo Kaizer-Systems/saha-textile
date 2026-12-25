@@ -18,6 +18,7 @@ import { ACCOUNT_LINK_REFUSALS, accountLinkWords, consentLocale, newRequestKey }
 import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
@@ -114,6 +115,7 @@ function typedText(value: unknown): string {
 		Breadcrumb,
 		ReactiveFormsModule,
 		Select2,
+		SearchFromStartDirective,
 		Button,
 		RouterLink,
 		TranslocoModule,

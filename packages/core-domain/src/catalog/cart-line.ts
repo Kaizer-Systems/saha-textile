@@ -125,6 +125,7 @@ export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice):
 				variantLabel: null,
 				galleryIndex: null,
 				basePriceINR: set.totalINR,
+				...(set.sale ? { sale: set.sale } : {}),
 				unitPriceINR: set.totalINR,
 				mrpINR: set.separatelyINR > set.totalINR ? set.separatelyINR : null,
 				available: page.bundle.stock.setsPossible,

@@ -176,6 +176,7 @@ export class OpenOrdersService {
 				quantity: line.quantity,
 				soldBy: line.soldBy,
 				unitPriceINR: line.unitPriceINR,
+				sale: line.sale,
 				mrpINR: line.mrpINR,
 				setHeading: line.setHeading,
 				children: line.children,

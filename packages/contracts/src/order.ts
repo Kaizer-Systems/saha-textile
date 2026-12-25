@@ -238,6 +238,8 @@ export const OrderLine = z.object({
 			heading: z.enum(['components', 'choose']),
 			priceINR: PriceINR,
 			separatelyINR: PriceINR.nullable(),
+			/** The sale event that set `priceINR`; left out when none did. */
+			saleEventId: Id.optional(),
 		})
 		.nullable()
 		.default(null),

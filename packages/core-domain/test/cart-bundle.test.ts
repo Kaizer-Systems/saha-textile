@@ -2,6 +2,7 @@ import type { CatalogPageBundle, CatalogPageBundleItem, CatalogPageFreeWith } fr
 import { describe, expect, it } from 'vitest';
 
 import { freeItemsFor, priceBundleLine, productFreeChildren } from '../src/catalog/cart-bundle';
+import { priceCartLine } from '../src/catalog/cart-line';
 
 const item = (key: string, price: number, over: Partial<CatalogPageBundleItem> = {}): CatalogPageBundleItem => ({
 	key,
@@ -103,6 +104,8 @@ const set = (over: Partial<CatalogPageBundle> = {}): CatalogPageBundle => ({
 	saleWindow: null,
 	...over,
 });
+/** A level of one piece that is always in the set. */
+const one = { label: 'Piece', take: 1, choice: false, priceMode: 'difference' as const };
 const choice = (over = {}) => ({ picks: {}, variants: {}, extras: [], free: {}, ...over });
 
 describe('a set as a cart line', () => {
@@ -123,12 +126,116 @@ describe('a set as a cart line', () => {
 		expect(plain.saleLowered).toBe(false);
 		const base = set();
 		const lowered = priceBundleLine(
-			{ ...base, pricing: { ...base.pricing, eventSale: [{ kind: 'percent', value: 10, skuPrices: {} }] } },
+			{
+				...base,
+				pricing: {
+					...base.pricing,
+					eventSale: [{ eventId: 'evt_puja', kind: 'percent', value: 10, skuPrices: {} }],
+				},
+			},
 			choice(),
 		);
 		if (!lowered.ok) throw new Error(lowered.reason);
 		expect(lowered.saleLowered).toBe(true);
 		expect(lowered.totalINR).toBeLessThan(plain.totalINR);
+	});
+
+	it('names the sale on the set and on each piece whose money it lowered, in rupees for one set', () => {
+		// A ₹2,000 saree and a ₹1,500 blouse, with a ₹100 box added.
+		const pair = (setPrice: number, over: Partial<CatalogPageBundle['pricing']>, saree = {}) =>
+			set({
+				levels: [
+					{ ...one, code: 'saree', items: [item('saree', 2000, saree)] },
+					{ ...one, code: 'blouse', items: [item('blouse', 1500)] },
+				],
+				extras: [item('box', 100)],
+				pricing: {
+					...set().pricing,
+					base: { kind: 'fixed', input: 'setPrice' },
+					params: { setPrice },
+					methodRules: [],
+					capAtSeparately: true,
+					...over,
+				},
+			});
+		const sales = (bundle: CatalogPageBundle) => {
+			const line = priceBundleLine(bundle, choice({ extras: ['box'] }));
+			if (!line.ok) throw new Error(line.reason);
+			return { set: line.sale, pieces: line.children.map((child) => [child.key, child.priceINR, child.sale]) };
+		};
+		const puja = { eventId: 'evt_puja', kind: 'percent' as const, value: 10, skuPrices: {} };
+		const rath = { saleINR: 1600, todayINR: 1600, saleEventId: 'evt_rath' };
+
+		// A ₹3,000 set, 10% off in the Puja sale: ₹2,700, and both pieces are the sale's. The box is not in it.
+		expect(sales(pair(3000, { eventSale: [puja] }))).toEqual({
+			set: { eventId: 'evt_puja', regularINR: 3100, saleINR: 2800 },
+			pieces: [
+				['saree', 1542.86, { eventId: 'evt_puja', regularINR: 1714.29, saleINR: 1542.86 }],
+				['blouse', 1157.14, { eventId: 'evt_puja', regularINR: 1285.71, saleINR: 1157.14 }],
+				['box', 100, undefined],
+			],
+		});
+		// The saree alone is at ₹1,600 in the Rath sale, and a ₹3,000 set is still under the ₹3,100 they cost: no sale.
+		expect(sales(pair(3000, {}, rath))).toEqual({
+			set: undefined,
+			pieces: [
+				['saree', 1714.29, undefined],
+				['blouse', 1285.71, undefined],
+				['box', 100, undefined],
+			],
+		});
+		// A ₹3,300 set is held to ₹3,100 by the saree's sale: the saree's money is that sale's, the blouse's is not.
+		expect(sales(pair(3300, {}, rath))).toEqual({
+			set: undefined,
+			pieces: [
+				['saree', 1771.43, { eventId: 'evt_rath', regularINR: 1885.71, saleINR: 1771.43 }],
+				['blouse', 1328.57, undefined],
+				['box', 100, undefined],
+			],
+		});
+	});
+
+	it('hands the set’s own sale on with the cart line, and none when no sale lowered it', () => {
+		const lineOf = (bundle: CatalogPageBundle) => {
+			const priced = priceCartLine({ slug: 'set', selected: null, bundle } as never, {
+				variationId: null,
+				addons: [],
+				bundle: choice(),
+			});
+			if (!priced.ok) throw new Error(priced.reason);
+			return priced.line;
+		};
+		const eventSale = [{ eventId: 'evt_puja', kind: 'percent' as const, value: 10, skuPrices: {} }];
+		// ₹14,850 less 10% is ₹13,365.
+		expect(lineOf(set({ pricing: { ...set().pricing, eventSale } }))).toMatchObject({
+			basePriceINR: 13_365,
+			setOnSale: true,
+			sale: { eventId: 'evt_puja', regularINR: 14_850, saleINR: 13_365 },
+		});
+		expect(lineOf(set())).not.toHaveProperty('sale');
+	});
+
+	it('names no sale on a piece that costs nothing in the set', () => {
+		const line = priceBundleLine(
+			set({
+				levels: [
+					{ ...one, code: 'saree', items: [item('saree', 2000)] },
+					{ ...one, code: 'bag', items: [item('bag', 300, { priceInSetINR: 0 })] },
+				],
+				extras: [],
+				pricing: {
+					...set().pricing,
+					methodRules: [],
+					eventSale: [{ eventId: 'evt_puja', kind: 'percent', value: 10, skuPrices: {} }],
+				},
+			}),
+			choice(),
+		);
+		if (!line.ok) throw new Error(line.reason);
+		expect(line.children.map((child) => [child.key, child.priceINR, child.sale?.eventId])).toEqual([
+			['saree', 1800, 'evt_puja'],
+			['bag', 0, undefined],
+		]);
 	});
 
 	it('refuses a set that cannot be bought, a missing size and a missing free choice', () => {

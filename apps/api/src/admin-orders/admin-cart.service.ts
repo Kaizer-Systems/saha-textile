@@ -227,6 +227,7 @@ export class AdminCartService {
 							variantLabel: child.variantLabel,
 							quantity: child.quantity,
 							priceINR: child.priceINR,
+							...(child.sale ? { sale: child.sale } : {}),
 							mrpINR: child.mrpINR,
 						}))
 					: [],

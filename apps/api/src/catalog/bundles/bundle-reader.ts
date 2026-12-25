@@ -234,6 +234,8 @@ export class BundleReader {
 			priceInSetINR: item.priceInSetINR,
 			todayINR: item.todayINR,
 			onSale: item.saleINR !== null,
+			regularINR: item.sellingINR,
+			saleEventId: item.saleEventId,
 			perTenth: item.soldBy === 'metre',
 		});
 		return {
@@ -372,6 +374,7 @@ export class BundleReader {
 			saleINR: item.saleINR,
 			priceInSetINR: item.priceInSetINR,
 			todayINR: item.todayINR,
+			...(item.saleEventId ? { saleEventId: item.saleEventId } : {}),
 			quantity: item.quantity,
 			soldBy: item.soldBy,
 			inStock: item.live && item.capacity >= 1,

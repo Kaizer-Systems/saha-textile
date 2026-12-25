@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { keepsStock, parcelUnits } from '../src/orders/order-tree';
+import { childLines, keepsStock, parcelUnits, setLine } from '../src/orders/order-tree';
 
 const child = (over: Record<string, unknown>) =>
 	({
@@ -55,5 +55,48 @@ describe('the order tree shared by the shop and staff orders (bundle builder bri
 		expect(keepsStock({ role: 'bundle' } as never)).toBe(false);
 		expect(keepsStock({ role: 'piece' } as never)).toBe(true);
 		expect(keepsStock({ role: 'product', madeToOrder: true } as never)).toBe(false);
+	});
+
+	it('names the sale a set was sold in on its line and on the pieces whose money it lowered, and on no other', () => {
+		const puja = (regularINR: number, saleINR: number) => ({ eventId: 'evt_puja', regularINR, saleINR });
+		// Two sets of ₹3,000, each ₹2,700 in the sale; the blouse piece is two to a set. The box is bought beside them.
+		const line = {
+			id: 's',
+			productId: 'set',
+			variationId: null,
+			quantity: 2,
+			unitPriceINR: 2_800,
+			mrpINR: 3_600,
+			sale: puja(3_100, 2_800),
+			setHeading: 'components' as const,
+			children: [
+				child({ key: 'saree', priceINR: 1_542.86, sale: puja(1_714.29, 1_542.86) }),
+				child({ key: 'blouse', quantity: 2, priceINR: 1_157.14, sale: puja(1_285.71, 1_157.14) }),
+				child({ role: 'extra', key: 'box', priceINR: 100 }),
+				child({ role: 'free', key: 'bag', priceINR: 0 }),
+			],
+		};
+		const same = (amount: number) => amount;
+		const at = '2026-12-26T06:30:00.000Z';
+		expect(setLine({ lineId: 's' } as never, line)[0]?.set).toEqual({
+			heading: 'components',
+			priceINR: 2_800,
+			separatelyINR: 3_600,
+			saleEventId: 'evt_puja',
+		});
+		const rows = childLines(line, { lineId: 's' } as never, same, 0, at);
+		expect(rows.map((row) => [row.lineTotalINR, row.pricing])).toMatchObject([
+			[3_085.72, { regularUnitINR: 1_714.29, saleUnitINR: 1_542.86, saleEventId: 'evt_puja' }],
+			// Four pieces: ₹578.57 each, ₹642.86 had no sale run.
+			[2_314.28, { regularUnitINR: 642.86, saleUnitINR: 578.57, saleEventId: 'evt_puja' }],
+			[200, { regularUnitINR: 100, saleUnitINR: null, saleEventId: null }],
+			[0, { regularUnitINR: 0, saleUnitINR: null, saleEventId: null }],
+		]);
+		// A set no sale lowered keeps the words it always had.
+		expect(setLine({ lineId: 's' } as never, { ...line, sale: undefined })[0]?.set).toEqual({
+			heading: 'components',
+			priceINR: 2_800,
+			separatelyINR: 3_600,
+		});
 	});
 });

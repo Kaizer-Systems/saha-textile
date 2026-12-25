@@ -6,7 +6,7 @@ import { Id, IsoDateTime, LocaleCode, Slug } from './common';
 import { FreeWithTake } from './free-with';
 import { ResolvedImage } from './media';
 import { BundleLevelPriceMode } from './product-bundle';
-import { PriceSale, SaleRule } from './shop-event';
+import { PriceSale, SetSaleRule } from './shop-event';
 import { ProductVideo } from './site-settings';
 
 const money = z.number().int().nonnegative();
@@ -334,6 +334,8 @@ export const CatalogPageBundleItem = z.object({
 	priceInSetINR: money,
 	/** What one unit costs bought alone today (the sale price while a sale runs). */
 	todayINR: amount,
+	/** The event of `saleINR`, from the same answer; left out when no sale runs on it. */
+	saleEventId: Id.optional(),
 	quantity: z.number().int().positive(),
 	soldBy: z.enum(['piece', 'metre']).default('piece'),
 	inStock: z.boolean(),
@@ -386,7 +388,7 @@ export const CatalogPageBundle = z.object({
 		capAtSeparately: z.boolean(),
 		roundTo: z.enum(['none', 'one', 'ten']),
 		/** Running sale events that include sets and reach this one: the lowest price wins, as for products. */
-		eventSale: z.array(SaleRule).default([]),
+		eventSale: z.array(SetSaleRule).default([]),
 	}),
 	stock: z.object({
 		setsPossible: z.number().int().nonnegative(),

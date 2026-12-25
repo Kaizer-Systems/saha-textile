@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { Category, PriceSale, Product, ProductVariant, SaleRule, ShopEvent } from '@saha-textile/contracts';
+import type { Category, PriceSale, Product, ProductVariant, SetSaleRule, ShopEvent } from '@saha-textile/contracts';
 import {
 	type CategoryRepository,
 	type ProductRepository,
@@ -185,13 +185,13 @@ export class SalePriceBook {
 	}
 
 	/**
-	 * The rules of the sales running now that include sets and reach this set; the set's quote applies the
-	 * lowest. Empty for a set no such sale reaches.
+	 * The rules of the sales running now that include sets and reach this set, each with its event; the set's quote
+	 * applies the lowest and names whose it is. Empty for a set no such sale reaches.
 	 */
-	setRules(productId: string, now = new Date()): SaleRule[] {
+	setRules(productId: string, now = new Date()): SetSaleRule[] {
 		return this.running(productId, now.getTime())
 			.filter((entry) => entry.includeSets)
-			.flatMap((entry) => entry.candidates.map((candidate) => candidate.rule));
+			.flatMap(({ candidates, eventId }) => candidates.map(({ rule }) => ({ ...rule, eventId })));
 	}
 
 	/** The row as the shop sees it now: while a sale lowers it, the sale price in `salePriceINR` and the sale itself. */

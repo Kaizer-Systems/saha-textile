@@ -334,6 +334,30 @@ describe('free items and the set block on the product page', () => {
 	});
 });
 
+describe('a piece in a running sale, in the set block', () => {
+	it('keeps the sale’s event beside its price, for the page and for the set’s own price; a piece in no sale has none', async () => {
+		const { service } = reader({
+			sales: true,
+			products: [product('prd_1'), product('prd_2')],
+			variants: [
+				variant('v_sale', 'prd_1', { isBaseVariant: true }),
+				variant('v_2', 'prd_2', { isBaseVariant: true }),
+			],
+		});
+		const resolved = await service.resolve(
+			bundle({ levels: [level('g', [{ productId: 'prd_1' }]), level('h', [{ productId: 'prd_2' }])] }),
+		);
+		const drawn = await service.page(resolved, product('prd_set', { type: 'bundle' }), async () => null);
+		const [inSale, inNone] = (drawn?.levels ?? []).map((row) => row.items[0]);
+		expect(inSale).toMatchObject({ saleINR: 800, saleEventId: 'evt_diwali' });
+		expect(inNone).not.toHaveProperty('saleEventId');
+		expect(service.toQuote(resolved).levels.map((row) => row.items[0])).toMatchObject([
+			{ regularINR: inSale?.sellingINR, todayINR: 800, saleEventId: 'evt_diwali' },
+			{ regularINR: inNone?.sellingINR, todayINR: inNone?.sellingINR, saleEventId: null },
+		]);
+	});
+});
+
 describe('pieces with choices, on the product page', () => {
 	const image = async () => null;
 

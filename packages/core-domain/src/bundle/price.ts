@@ -4,7 +4,7 @@ import type {
 	BundlePriceRule,
 	BundleRuleAction,
 	BundleRuleCombine,
-	SaleRule,
+	SetSaleRule,
 } from '@saha-textile/contracts';
 
 import { roundMoney } from '../pricing/money';
@@ -33,6 +33,10 @@ export interface QuoteItem {
 	/** What one unit costs bought on its own today: the sale price while a sale runs, else the selling price. */
 	todayINR: number;
 	onSale: boolean;
+	/** What one unit costs bought on its own when no sale runs. Left out: `todayINR`. */
+	regularINR?: number;
+	/** The sale event that set `todayINR`, if one did. */
+	saleEventId?: string | null;
 	/** Metre lines price per metre; quantity is then tenths. */
 	perTenth?: boolean;
 }
@@ -61,7 +65,7 @@ export interface QuoteBundle {
 	capAtSeparately: boolean;
 	roundTo: 'none' | 'one' | 'ten';
 	/** Running sale events that include sets and reach this one; the lowest price they give wins. */
-	eventSale?: readonly SaleRule[];
+	eventSale?: readonly SetSaleRule[];
 }
 
 export interface QuoteChoice {
@@ -84,6 +88,8 @@ export interface QuotedPiece {
 	priceInSetINR: number;
 	todayINR: number;
 	free: boolean;
+	/** The sale event that lowered this piece's part of the set price; null when none did. */
+	saleEventId: string | null;
 }
 
 export interface QuotedExtra {
@@ -108,6 +114,10 @@ export interface BundleQuote {
 	setPriceINR: number;
 	/** The set price before a sale event lowered it; null when no event did. */
 	beforeEventINR: number | null;
+	/** The set price had no sale run at all: neither on the set nor on a piece whose price the set is held to. */
+	regularINR: number;
+	/** The sale event that lowered the set itself; null when none did. */
+	saleEventId: string | null;
 	extrasINR: number;
 	/** What the shopper pays for one set. */
 	totalINR: number;
@@ -250,9 +260,11 @@ export function quoteBundle(bundle: QuoteBundle, choice: QuoteChoice = {}, now: 
 	const freePicks = new Set(priceActions.filter((a) => a.kind === 'makePickFree').flatMap((a) => a.items));
 	const freeExtras = new Set(priceActions.filter((a) => a.kind === 'makeExtraFree').flatMap((a) => a.items));
 
-	const pieces: QuotedPiece[] = [];
+	const pieces: Omit<QuotedPiece, 'saleEventId'>[] = [];
+	const ownSale = new Map<string, string>();
 	let subtotal = 0;
 	let separately = 0;
+	let separatelyRegular = 0;
 	let running = 0;
 	const fixed = bundle.method.base.kind === 'fixed';
 	if (fixed) running = bundle.params[(bundle.method.base as { input: string }).input] ?? 0;
@@ -277,6 +289,8 @@ export function quoteBundle(bundle: QuoteBundle, choice: QuoteChoice = {}, now: 
 			});
 			subtotal += inSet;
 			separately += lineOf(item, item.todayINR);
+			separatelyRegular += lineOf(item, item.regularINR ?? item.todayINR);
+			if (item.saleEventId) ownSale.set(key, item.saleEventId);
 		}
 		if (!fixed) continue;
 		if (!isChoiceLevel(level)) continue;
@@ -323,23 +337,35 @@ export function quoteBundle(bundle: QuoteBundle, choice: QuoteChoice = {}, now: 
 	const extrasINR = extras.reduce((sum, extra) => sum + extra.priceINR, 0);
 	const extrasToday = extras.reduce((sum, extra) => sum + extra.todayINR, 0);
 
-	if (bundle.capAtSeparately) running = Math.min(running, separately);
-	const ownPriceINR = round(running, bundle.roundTo);
+	// "Never more than the pieces bought separately": what they cost today, so a piece's own sale can lower the set.
+	const heldTo = (bought: number) =>
+		round(bundle.capAtSeparately ? Math.min(running, bought) : running, bundle.roundTo);
+	const ownPriceINR = heldTo(separately);
+	const regularINR = heldTo(separatelyRegular);
 	// A sale event that includes sets works on the set's own price, after its rules (owner, 2026-11-23).
-	const eventINR = lowestEventPrice(bundle.eventSale ?? [], ownPriceINR);
-	const setPriceINR = eventINR ?? ownPriceINR;
+	const event = lowestEventPrice(bundle.eventSale ?? [], ownPriceINR);
+	const setPriceINR = event ? event.priceINR : ownPriceINR;
+	// Whose sale lowered a piece's money: the set's own sale for every piece the shopper pays for; else, where the set
+	// costs less because its pieces do today, the piece's own.
+	const saleOf = (piece: Pick<QuotedPiece, 'key' | 'free'>): string | null => {
+		if (piece.free) return null;
+		if (event) return event.eventId;
+		return ownPriceINR < regularINR ? (ownSale.get(piece.key) ?? null) : null;
+	};
 	const totalINR = round(setPriceINR + extrasINR, 'none');
 	const separatelyAll = round(separately + extrasToday, 'none');
 	return {
 		ok: problems.length === 0,
 		problems,
-		pieces,
+		pieces: pieces.map((piece) => ({ ...piece, saleEventId: saleOf(piece) })),
 		extras,
 		offered,
 		requiredExtras: [...requiredExtras],
 		subtotalINR: round(subtotal, 'none'),
 		setPriceINR,
-		beforeEventINR: eventINR === null ? null : ownPriceINR,
+		beforeEventINR: event ? ownPriceINR : null,
+		regularINR,
+		saleEventId: event ? event.eventId : null,
 		extrasINR: round(extrasINR, 'none'),
 		totalINR,
 		separatelyINR: separatelyAll,
@@ -348,12 +374,16 @@ export function quoteBundle(bundle: QuoteBundle, choice: QuoteChoice = {}, now: 
 	};
 }
 
-/** The lowest price the running events give a set price, or null when none lowers it. */
-function lowestEventPrice(rules: readonly SaleRule[], priceINR: number): number | null {
-	let best: number | null = null;
+/** The lowest price the running events give a set price, with the event that gives it; null when none lowers it. */
+function lowestEventPrice(
+	rules: readonly SetSaleRule[],
+	setPriceINR: number,
+): { priceINR: number; eventId: string } | null {
+	let best: { priceINR: number; eventId: string } | null = null;
 	for (const rule of rules) {
-		const price = applySaleRule(rule, priceINR, '');
-		if (price !== null && (best === null || price < best)) best = price;
+		const priceINR = applySaleRule(rule, setPriceINR, '');
+		if (priceINR !== null && (best === null || priceINR < best.priceINR))
+			best = { priceINR, eventId: rule.eventId };
 	}
 	return best;
 }

@@ -217,6 +217,93 @@ describe('the staff and counter cart', () => {
 	});
 });
 
+describe('a set’s pieces in the bag and in the staff and counter cart', () => {
+	const piece = (key: string, sellingINR: number, over: object = {}) => ({
+		key,
+		productId: key,
+		slug: key,
+		title: key,
+		sku: key,
+		image: null,
+		mrpINR: null,
+		sellingINR,
+		saleINR: null,
+		priceInSetINR: sellingINR,
+		todayINR: sellingINR,
+		quantity: 1,
+		soldBy: 'piece',
+		inStock: true,
+		available: 5,
+		variantId: null,
+		variantLabel: null,
+		variants: [],
+		freeWith: null,
+		...over,
+	});
+	// ₹3,300, and never more than the pieces bought separately: ₹3,100 while the saree is at ₹1,600.
+	const set = {
+		...page(false),
+		selected: null,
+		bundle: {
+			heading: 'components',
+			levels: [
+				piece('p_saree', 2_000, { saleINR: 1_600, todayINR: 1_600, saleEventId: 'evt_puja' }),
+				piece('p_shawl', 1_500),
+			].map((item) => ({
+				code: item.key,
+				label: '',
+				take: 1,
+				choice: false,
+				priceMode: 'included',
+				items: [item],
+			})),
+			extras: [],
+			pricing: {
+				base: { kind: 'fixed', input: 'setPrice' },
+				eventSale: [],
+				inputs: [],
+				methodRules: [],
+				methodCombine: 'all',
+				params: { setPrice: 3_300 },
+				rules: [],
+				combine: 'all',
+				capAtSeparately: true,
+				roundTo: 'one',
+			},
+			stock: { setsPossible: 5, state: 'in_stock', soldOutPieces: [], soldOutChoices: [] },
+			buyable: true,
+			saleWindow: null,
+		},
+	};
+	const catalog = { cartRead: async () => ({ slug: 'set', title: 'Set', page: set }) } as never;
+	const none = {} as never;
+	const named = [
+		[1_771.43, { eventId: 'evt_puja', regularINR: 1_885.71, saleINR: 1_771.43 }],
+		[1_328.57, undefined],
+	];
+
+	it('carry the sale that lowered them, and a piece in no sale none', async () => {
+		const bag = new CartLinesService(none, none, catalog, none, none) as unknown as {
+			lineView(line: object, reach: string): Promise<CartViewLine>;
+		};
+		const shown = await bag.lineView({ id: 'l1', productId: 'p_set', quantity: 1, addons: [] }, 'website');
+		expect(shown.children.map((child) => [child.priceINR, child.sale])).toEqual(named);
+		const staff = await new AdminCartService(
+			catalog,
+			none,
+			{ convert: async () => ({ currency: 'INR', rateFromINR: 1, markupPercent: 0, amount: 0 }) } as never,
+			none,
+			none,
+			none,
+		).price({
+			buyer: null,
+			currency: 'INR',
+			lines: [{ productId: 'p_set', variationId: null, quantity: 1, addons: [] }],
+		} as never);
+		expect(staff.lines[0]?.children.map((child) => [child.priceINR, child.sale])).toEqual(named);
+	});
+});
+
 describe('a counter bill’s order line', () => {
 	const sold = (over: Record<string, unknown> = {}) =>
 		counterLines(

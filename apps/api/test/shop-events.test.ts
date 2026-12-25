@@ -983,7 +983,7 @@ describe('the sale price book', () => {
 		);
 		await h.events.save({ ...on, status: 'live' });
 		await h.book.refresh();
-		expect(h.book.setRules('p3')).toEqual([rule]);
+		expect(h.book.setRules('p3')).toEqual([{ ...rule, eventId: on.id }]);
 		expect(h.book.endsAtFor('p3', new Date(h.now), { isSet: true })).toBe(new Date(h.now + HOUR).toISOString());
 		expect(h.book.setRules('p3', new Date(h.now + 2 * HOUR))).toEqual([]);
 	});

@@ -113,6 +113,8 @@ export const CartViewChild = z.object({
 	quantity: z.number().int().positive(),
 	/** The piece's share of the set price, an extra's price, or 0 for a free item. */
 	priceINR: money,
+	/** The running sale that lowered this piece's share, for one set, as `priceINR` is; left out when none did. */
+	sale: PriceSale.optional(),
 	mrpINR: money.nullable().default(null),
 });
 export type CartViewChild = z.infer<typeof CartViewChild>;

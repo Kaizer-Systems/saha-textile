@@ -7,6 +7,7 @@ import {
 	MongoAdminOrderRepository,
 	MongoCommissionRepository,
 	MongoInsightsRepository,
+	MongoProductBundleRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	MongoShippingRuleRepository,
@@ -29,6 +30,7 @@ import {
 	type Order,
 	type OrderLine,
 	Product,
+	ProductBundle,
 	ProductVariant,
 	type SaleRule,
 	ShippingSettings,
@@ -184,6 +186,27 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 		};
 		await make('p_saree', 2_000);
 		await make('p_shawl', 1_500);
+		// Two sets of one saree and one shawl: ₹3,000, and ₹3,300 but never more than the pieces bought separately.
+		for (const [id, price] of [
+			['p_set', 3_000],
+			['p_held_set', 3_300],
+		] as const) {
+			await make(id, price, { type: 'bundle' });
+			await new MongoProductBundleRepository().save(
+				ProductBundle.parse({
+					id: `bundle_${id}`,
+					status: 'live',
+					productId: id,
+					levels: ['p_saree', 'p_shawl'].map((productId) => ({
+						code: productId,
+						label: { en: productId },
+						take: 1,
+						items: [{ productId, variantId: null, quantity: 1, priceInSetINR: null }],
+					})),
+					pricing: { methodId: 'bpm_fixed_price', params: { setPrice: price }, capAtSeparately: true },
+				}),
+			);
+		}
 		await service(app, OpeningStockService).post(
 			['p_saree', 'p_shawl'].map((id, index) => ({
 				row: index + 1,
@@ -409,6 +432,44 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 		});
 	});
 
+	const shares = (regularUnitINR: number, saleUnitINR: number, saleEventId: string) => ({
+		regularUnitINR,
+		saleUnitINR,
+		saleEventId,
+	});
+
+	it('names a set’s own sale on the set and both its pieces, at the counter and in a staff order', async () => {
+		await runSale('evt_puja', { p_set: off(10) }, { includeSets: true });
+		// ₹3,000 less 10%: ₹2,700, shared as ₹2,000 to ₹1,500.
+		const goods = [{ productId: 'p_set', quantity: 1 }];
+		for (const made of [await sell(goods), await staffOrder(goods)]) {
+			expect(made.lines.find((row) => row.role === 'bundle')?.set).toMatchObject({
+				priceINR: 2_700,
+				saleEventId: 'evt_puja',
+			});
+			expect(priced(made.lines.filter((row) => row.role === 'piece'))).toEqual({
+				'SKU-p_saree': shares(1_714.29, 1_542.86, 'evt_puja'),
+				'SKU-p_shawl': shares(1_285.71, 1_157.14, 'evt_puja'),
+			});
+		}
+	});
+
+	it('names a piece’s own sale only where the set costs what its pieces do today', async () => {
+		await runSale('evt_puja', { p_saree: off(20) });
+		// ₹3,000 is under the ₹3,100 the pieces cost today: no sale has any part in the price.
+		const under = await sell([{ productId: 'p_set', quantity: 1 }]);
+		expect(under.totalINR).toBe(3_000);
+		expect(under.lines.map((row) => row.pricing?.saleEventId ?? null)).toEqual([null, null, null]);
+		// ₹3,300 is held to ₹3,100 by the saree's ₹1,600: the saree's money is the sale's, the shawl's is not.
+		const held = await sell([{ productId: 'p_held_set', quantity: 1 }]);
+		expect(held.totalINR).toBe(3_100);
+		expect(held.lines.find((row) => row.role === 'bundle')?.set).not.toHaveProperty('saleEventId');
+		expect(priced(held.lines.filter((row) => row.role === 'piece'))).toEqual({
+			'SKU-p_saree': shares(1_885.71, 1_771.43, 'evt_puja'),
+			'SKU-p_shawl': { regularUnitINR: 1_328.57, ...NO_SALE },
+		});
+	});
+
 	/* ---------------------------------------------------------------- the readers */
 
 	const pay = { after: 'saleMonth' } as const;
@@ -506,6 +567,21 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 			tryIt: 14.29,
 			testSale: 14.29,
 			leftOut: ['saleEvent', null],
+		});
+	});
+
+	it('leaves a set sold in a sale out of commission whole, and only the piece on sale of one held to its pieces: ₹12.65', async () => {
+		await runSale('evt_puja', { p_saree: off(20), p_set: off(10) }, { includeSets: true });
+		// The set on sale earns nothing. Of the other (₹3,300 less 0%, held to ₹3,100), the shawl's ₹1,328.57 has
+		// ₹1,265.30 before GST: 1% is ₹12.65.
+		const goods = [
+			{ productId: 'p_set', quantity: 1 },
+			{ productId: 'p_held_set', quantity: 1 },
+		];
+		expect(await commissionOn(body(onePercent, true), goods)).toMatchObject({
+			bill: 12.65,
+			tryIt: 12.65,
+			testSale: 12.65,
 		});
 	});
 

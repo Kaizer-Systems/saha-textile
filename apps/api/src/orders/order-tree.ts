@@ -1,5 +1,7 @@
-import type { CartViewChild, OrderLine } from '@saha-textile/contracts';
-import { type OrderChildMoney, childrenPaid, orderChildMoney } from '@saha-textile/core-domain';
+import type { CartViewChild, OrderLine, PriceSale } from '@saha-textile/contracts';
+import { type OrderChildMoney, childrenPaid, orderChildMoney, roundMoney } from '@saha-textile/core-domain';
+
+import { saleOnLine } from './sale-on-line';
 
 /**
  * A cart line as an order's line tree (bundle builder brief E05–E09, approved 2026-11-22), shared by the shop
@@ -14,6 +16,8 @@ export interface TreeLine {
 	quantity: number;
 	soldBy?: 'piece' | 'metre';
 	unitPriceINR: number;
+	/** The running sale that set the price; for a set, the one that lowered the set itself. */
+	sale?: PriceSale;
 	mrpINR: number | null;
 	setHeading?: 'components' | 'choose' | null;
 	children?: readonly CartViewChild[];
@@ -44,8 +48,8 @@ export function parcelUnits(lines: readonly TreeLine[]) {
 
 /**
  * A set's own line (bundle builder brief E05–E08): its name, picture and quantity, with no money of its own; the
- * set price and what its pieces cost separately ride along for the order pages' "You save". Other lines pass as
- * they are.
+ * set price and what its pieces cost separately ride along for the order pages' "You save", with the sale event that
+ * lowered the set (a copied value, kept as sold on purpose, as `saleOnLine` says). Other lines pass as they are.
  */
 export function setLine(own: OrderLine, line: TreeLine): OrderLine[] {
 	if (!line.setHeading) return [own];
@@ -59,7 +63,12 @@ export function setLine(own: OrderLine, line: TreeLine): OrderLine[] {
 			lineTotalPaid: 0,
 			couponINR: 0,
 			pricing: undefined,
-			set: { heading: line.setHeading, priceINR: line.unitPriceINR, separatelyINR: line.mrpINR },
+			set: {
+				heading: line.setHeading,
+				priceINR: line.unitPriceINR,
+				separatelyINR: line.mrpINR,
+				...(line.sale ? { saleEventId: line.sale.eventId } : {}),
+			},
 		},
 	];
 }
@@ -88,6 +97,13 @@ export function childLines(
 		// orderChildMoney returns one row per child, in order, so the row is always there.
 		const row = money[at2] as OrderChildMoney;
 		const { unitPriceINR, lineTotalINR } = row;
+		// The cart keeps a piece's sale for one set; the line keeps it for one unit, as its price.
+		const perUnit = (perSetINR: number) => roundMoney((perSetINR * line.quantity) / row.quantity);
+		const sale = child.sale && {
+			eventId: child.sale.eventId,
+			regularINR: perUnit(child.sale.regularINR),
+			saleINR: unitPriceINR,
+		};
 		return {
 			lineId: idOf(child.key),
 			productId: child.productId,
@@ -104,10 +120,8 @@ export function childLines(
 			lineTotalINR,
 			lineTotalPaid: paid[at2] as number,
 			pricing: {
-				regularUnitINR: unitPriceINR,
+				...saleOnLine(sale, unitPriceINR),
 				mrpUnitINR: child.mrpINR !== null && child.mrpINR > unitPriceINR ? child.mrpINR : null,
-				saleUnitINR: null,
-				saleEventId: null,
 				zoneRule: null,
 				discounted: false,
 				addOnsZonePriced: false,

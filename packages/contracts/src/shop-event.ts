@@ -50,6 +50,10 @@ export type SaleRule = z.infer<typeof SaleRule>;
 export const PriceSale = z.object({ eventId: Id, regularINR: PriceINR, saleINR: PriceINR });
 export type PriceSale = z.infer<typeof PriceSale>;
 
+/** A running sale's rule on a set, with its event: the set's quote takes the lowest price and names whose it is. */
+export const SetSaleRule = SaleRule.extend({ eventId: Id });
+export type SetSaleRule = z.infer<typeof SetSaleRule>;
+
 /** One product inside a category, or with a tag, that does not follow that line's rule. */
 export const SaleException = z.object({
 	productId: Id,

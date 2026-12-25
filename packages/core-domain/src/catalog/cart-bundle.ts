@@ -4,10 +4,12 @@ import type {
 	CatalogPageBundleItem,
 	CatalogPageFreeWith,
 	FreePick,
+	PriceSale,
 } from '@saha-textile/contracts';
 
 import { quoteBundle, type QuoteBundle, type QuoteItem } from '../bundle/price';
 import { splitShares } from '../bundle/shares';
+import { roundMoney } from '../pricing/money';
 
 /**
  * A set or a product with free items, as a cart line (bundle builder brief E01–E04, approved 2026-11-22). The server
@@ -27,6 +29,8 @@ export interface PricedChild {
 	variantLabel: string | null;
 	quantity: number;
 	priceINR: number;
+	/** The running sale that lowered `priceINR`, both for one set; left out when none did. */
+	sale?: PriceSale;
 	mrpINR: number | null;
 }
 
@@ -40,6 +44,8 @@ export function quoteFromPage(bundle: CatalogPageBundle): QuoteBundle {
 		priceInSetINR: row.priceInSetINR,
 		todayINR: row.todayINR,
 		onSale: row.saleINR !== null,
+		regularINR: row.sellingINR,
+		saleEventId: row.saleEventId ?? null,
 		perTenth: row.soldBy === 'metre',
 	});
 	const p = bundle.pricing;
@@ -135,7 +141,15 @@ export function priceBundleLine(
 	choice: BundleChoice,
 	now: Date = new Date(),
 ):
-	| { ok: true; totalINR: number; children: PricedChild[]; separatelyINR: number; saleLowered: boolean }
+	| {
+			ok: true;
+			totalINR: number;
+			children: PricedChild[];
+			separatelyINR: number;
+			saleLowered: boolean;
+			/** The running sale that lowered the set itself, for one set with its extras; left out when none did. */
+			sale?: PriceSale;
+	  }
 	| { ok: false; reason: ChildRefusal } {
 	if (!bundle.buyable) return { ok: false, reason: 'bundle_not_on_sale' };
 	const quote = quoteBundle(quoteFromPage(bundle), { picks: choice.picks, extras: choice.extras }, now);
@@ -143,12 +157,17 @@ export function priceBundleLine(
 	const items = new Map<string, { item: CatalogPageBundleItem; level: string | null }>();
 	for (const level of bundle.levels) for (const item of level.items) items.set(item.key, { item, level: level.code });
 	for (const item of bundle.extras) items.set(item.key, { item, level: null });
-	const shares = splitShares(
-		quote.setPriceINR,
-		quote.pieces.map((piece) => ({ key: piece.key, weightINR: piece.priceInSetINR })),
-	);
+	const weights = quote.pieces.map((piece) => ({ key: piece.key, weightINR: piece.priceInSetINR }));
+	const shares = splitShares(quote.setPriceINR, weights);
+	// What each piece's share would have been had no sale run.
+	const regularShares = splitShares(quote.regularINR, weights);
 	const children: PricedChild[] = [];
-	const row = (role: 'piece' | 'extra', key: string, priceINR: number): ChildRefusal | null => {
+	const row = (
+		role: 'piece' | 'extra',
+		key: string,
+		priceINR: number,
+		sale: PriceSale | null = null,
+	): ChildRefusal | null => {
 		const found = items.get(key);
 		if (!found || !found.item.inStock) return 'bundle_incomplete';
 		const { item, level } = found;
@@ -172,6 +191,7 @@ export function priceBundleLine(
 			variantLabel: item.variantLabel ?? item.variants.find((v) => v.id === variantId)?.label ?? null,
 			quantity: item.quantity,
 			priceINR,
+			...(sale ? { sale } : {}),
 			mrpINR: item.mrpINR,
 		});
 		if (item.freeWith) {
@@ -183,7 +203,11 @@ export function priceBundleLine(
 	};
 	for (const piece of quote.pieces) {
 		// splitShares gives every piece a share.
-		const refused = row('piece', piece.key, shares.get(piece.key) as number);
+		const saleINR = shares.get(piece.key) as number;
+		const regularINR = regularShares.get(piece.key) as number;
+		// A piece that costs nothing in the set was lowered by no sale.
+		const eventId = regularINR > saleINR ? piece.saleEventId : null;
+		const refused = row('piece', piece.key, saleINR, eventId ? { eventId, regularINR, saleINR } : null);
 		if (refused) return { ok: false, reason: refused };
 	}
 	for (const extra of quote.extras) {
@@ -197,5 +221,14 @@ export function priceBundleLine(
 		children,
 		separatelyINR: quote.separatelyINR,
 		saleLowered: quote.beforeEventINR !== null,
+		...(quote.saleEventId
+			? {
+					sale: {
+						eventId: quote.saleEventId,
+						regularINR: roundMoney(quote.regularINR + quote.extrasINR),
+						saleINR: quote.totalINR,
+					},
+				}
+			: {}),
 	};
 }

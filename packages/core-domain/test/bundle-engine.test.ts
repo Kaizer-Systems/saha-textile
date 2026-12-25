@@ -104,8 +104,8 @@ describe('quoteBundle: the seeded methods', () => {
 			{
 				...pair,
 				eventSale: [
-					{ kind: 'percent', value: 10, skuPrices: {} },
-					{ kind: 'amount', value: 2000, skuPrices: {} },
+					{ eventId: 'evt_puja', kind: 'percent', value: 10, skuPrices: {} },
+					{ eventId: 'evt_diwali', kind: 'amount', value: 2000, skuPrices: {} },
 				],
 			},
 			{},
@@ -113,12 +113,65 @@ describe('quoteBundle: the seeded methods', () => {
 		);
 		expect(onSale.setPriceINR).toBe(40410);
 		expect(onSale.beforeEventINR).toBe(44900);
+		// The event whose price won names the set, whatever order the rules came in.
+		expect(onSale).toMatchObject({ saleEventId: 'evt_puja', regularINR: 44900 });
 		expect(onSale.totalINR).toBe(40410);
 		expect(onSale.saveINR).toBe(56700 - 40410);
 		// A rule that would not lower the price is no sale.
-		const dearer = quoteBundle({ ...pair, eventSale: [{ kind: 'fixed', value: 50000, skuPrices: {} }] }, {}, NOW);
+		const dearer = quoteBundle(
+			{ ...pair, eventSale: [{ eventId: 'evt_puja', kind: 'fixed', value: 50000, skuPrices: {} }] },
+			{},
+			NOW,
+		);
 		expect(dearer.setPriceINR).toBe(44900);
 		expect(dearer.beforeEventINR).toBeNull();
+		expect(dearer).toMatchObject({ saleEventId: null, regularINR: 44900 });
+	});
+
+	it('says which sale each piece’s money was lowered by: the set’s, or its own where the set costs what the pieces do today', () => {
+		// A ₹2,000 saree and a ₹1,500 blouse; the saree alone is at ₹1,600 in the Rath sale.
+		const saree: QuoteItem = {
+			...item('saree', 2000, 1600),
+			regularINR: 2000,
+			saleEventId: 'evt_rath',
+		};
+		const blouse = item('blouse', 1500);
+		const set = (setPrice: number, over: Partial<QuoteBundle> = {}) =>
+			quoteBundle(
+				bundle({
+					method: method('fixed_price'),
+					params: { setPrice },
+					levels: [
+						{ code: 'saree', take: 1, priceMode: 'difference', items: [saree] },
+						{ code: 'blouse', take: 1, priceMode: 'difference', items: [blouse] },
+					],
+					capAtSeparately: true,
+					...over,
+				}),
+				{},
+				NOW,
+			);
+		const named = (quote: ReturnType<typeof set>) => ({
+			set: [quote.regularINR, quote.setPriceINR, quote.saleEventId],
+			pieces: quote.pieces.map((piece) => piece.saleEventId),
+		});
+		const puja = { eventId: 'evt_puja', kind: 'percent' as const, value: 10, skuPrices: {} };
+		// ₹3,000 is under the ₹3,100 the pieces cost today: no sale has any part in it.
+		expect(named(set(3000))).toEqual({ set: [3000, 3000, null], pieces: [null, null] });
+		// ₹3,300 is held to ₹3,100 by the saree's own sale: its money, not the blouse's.
+		expect(named(set(3300))).toEqual({ set: [3300, 3100, null], pieces: ['evt_rath', null] });
+		// Not held to them: ₹3,300 stands, though the saree is on sale.
+		expect(named(set(3300, { capAtSeparately: false }))).toEqual({ set: [3300, 3300, null], pieces: [null, null] });
+		// A sale on the set itself: 10% off, its own for both pieces.
+		expect(named(set(3000, { eventSale: [puja] }))).toEqual({
+			set: [3000, 2700, 'evt_puja'],
+			pieces: ['evt_puja', 'evt_puja'],
+		});
+		// Both at once: the set's own sale is what set the price that is charged.
+		expect(named(set(3300, { eventSale: [puja] }))).toEqual({
+			set: [3300, 2790, 'evt_puja'],
+			pieces: ['evt_puja', 'evt_puja'],
+		});
 	});
 
 	it('fixed price: a dearer pick adds the difference, a cheaper one is included (owner, 21 Nov)', () => {

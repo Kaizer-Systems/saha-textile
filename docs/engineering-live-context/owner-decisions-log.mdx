@@ -3793,8 +3793,19 @@ From the owner's messages of 25 Dec 2026.
   emails to be on from the start?": "yes". A switch someone set by hand stays as it is.
 - **An order's currency, rate and foreign price are fixed when it is placed** ("whatever pound/foreign currency amount was
   committed to them at that point based on exchange rates calculation remains locked"). Pieces added to an open order and
-  its delivery at closing use the order's own rate, in every currency. A payment link's currency is asked in the message
-  templates brief, Round 14.
+  its delivery at closing use the order's own rate, in every currency.
+- **A payment link always asks in the order's own currency, at that locked rate** ("yes"). Staff no longer choose a
+  currency in Request online payment. A link in another currency stays valid for 24 hours ("24 hours, as now"). The warning
+  for a buyer billed in India and its Switch to ₹ stay, so the payment link is not switched off for them at Create order.
+- **The shop, paying in another currency:** "New order, first cancelled at once". The first unpaid order from the same bag
+  is cancelled in the new order's own step, whether or not anything is short, and its pieces, coupon uses and balances are
+  free at that moment. A second order rather than the first one rewritten: a payment page already open for the first can
+  still be paid, and that money must meet the order it was for. Order numbers are a month and a random part, so none is
+  wasted.
+- **Admin, Switch to ₹ on an order already placed in another currency:** "Cancel it and make a new ₹ order". It joins the
+  shared branch once the owner approves its pictures (message templates brief, Round 15).
+- **The two currency pop-up switches of Settings › Payment method count** ("fix those two switches? - yes"). They were
+  saved and never read.
 - **The USA is one window for offer SMS** ("No, one window for the whole USA"). An offer SMS goes only while it is daytime in
   every zone at once, Alaska and Hawaii included: 14:00–19:00 New York time in winter, 15:00–19:00 in summer. No
   customer's address is used. This replaces the brief's proposal to send Alaska and Hawaii in their own time.

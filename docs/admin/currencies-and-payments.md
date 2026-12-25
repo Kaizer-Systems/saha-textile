@@ -79,9 +79,9 @@ The pencil opens a popup to type the rate in rupees per unit and switch the curr
 
 A table shows which gateway takes each currency: ₹ goes to the active INR gateway, chosen in the select (`ccavenue`, `razorpay` or "None", which stops rupee payments). Razorpay shows "not built yet" and cannot be chosen, because the API's `built` flag for it is false; CCAvenue and PayPal are built. Every other currency goes to PayPal. Shoppers never see a gateway name.
 
-Two switches are kept for the shopper popups (`popups` in the settings). The checkout does not read them: `paymentPopup` in `packages/core-domain/src/orders/shop-payment.ts` alone decides which popup opens after an unfinished payment.
+Two switches turn the shopper popups on and off (`popups` in the settings). `paymentPopup` in `packages/core-domain/src/orders/shop-payment.ts` picks the popup after an unfinished payment and reads them; with its popup off, the shopper gets the line saying the payment didn't go through.
 
-- **If a PayPal payment fails or comes back unpaid**: show "Choose your currency" on the cart, so a payer inside India can switch to ₹.
+- **If a PayPal payment fails or comes back unpaid**: show "Choose your currency" on the checkout, so a payer inside India can switch to ₹.
 - **If the INR gateway rejects a card from abroad**: show "Switch to your region's currency" when the gateway's reason says so and the shop sells another currency (not while PayPal's keys are missing).
 
 Tabs for PayPal, CCAvenue and Razorpay each show the same rows:

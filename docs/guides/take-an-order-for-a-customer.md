@@ -135,7 +135,7 @@ After **Place order and request payment**, the Payments card shows the request w
 
 A pending UPI payment can take up to 15 minutes; the gateway reports the result by itself. When the buyer pays another way instead, press **Record payment**: the open request is cancelled.
 
-A request can be made on any order with money due. Press **Request online payment**, check the **Amount** (at most the amount due, in whole rupees), the **Currency** and who it is sent to, and press **Send the request**.
+A request can be made on any order with money due. Press **Request online payment**, check the **Amount** (at most the amount due, in whole rupees) and who it is sent to, and press **Send the request**.
 
 ### Record a payment taken by hand
 

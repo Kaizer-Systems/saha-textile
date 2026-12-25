@@ -7,9 +7,11 @@ import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -197,6 +199,8 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 });
 
 describe('the "Give back" pop-up', () => {
+	afterEach(() => setDateLanguage('en'));
+
 	function popup(
 		post: () => unknown = () => of({}),
 		chartOf: () => unknown = () => of(chart),
@@ -329,6 +333,18 @@ describe('the "Give back" pop-up', () => {
 		await none.c.give();
 		expect(none.notifier.showError).toHaveBeenCalledWith('gb_none');
 		expect(none.modal.dismiss).toHaveBeenCalled();
+	});
+
+	it.each([
+		['en', '26 Dec 2026'],
+		['bn', '26 ডিসেঃ 2026'],
+	])('names the cash box that is short, the day and the amount (%s)', async (lang, day) => {
+		setDateLanguage(lang);
+		const { c, modal } = popup(() => throwError(() => CASH_SHORT));
+		await c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
+		await c.give();
+		expect(c.error()).toBe(`cash_problem_cash_box_below_zero_by(Gariahat till|${day}|₹1,500)`);
+		expect(modal.close).not.toHaveBeenCalled();
 	});
 });
 

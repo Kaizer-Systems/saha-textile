@@ -65,12 +65,10 @@ export class RefundVouchersGateway {
 /**
  * The API's refusals for Cancel and refund and refund vouchers as word keys: `nothing_to_refund` →
  * rf_problem_nothing_to_refund; a set-off's own (W24) too, `set_off_paypal_off` → rf_problem_set_off_paypal_off.
+ * Never the books' own: a cash box too short is named with its day and amount by `cashShortWords`, asked where this is null.
  */
 export function refundProblemKey(message: string): string | null {
-	return message === 'nothing_to_refund' ||
-		message === 'cash_box_below_zero' ||
-		message.startsWith('refund_') ||
-		message.startsWith('set_off_')
+	return message === 'nothing_to_refund' || message.startsWith('refund_') || message.startsWith('set_off_')
 		? `rf_problem_${message}`
 		: null;
 }

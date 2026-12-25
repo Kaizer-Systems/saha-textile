@@ -3,10 +3,12 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -88,5 +90,23 @@ describe('Pay by bank transfer (C2, B7-RF3)', () => {
 			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
 			expect(modal.close).not.toHaveBeenCalled();
 		}
+	});
+});
+
+describe('a refund paid by hand from a cash box that is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount, and stays open (%s)', async (lang, said) => {
+		const { popup, modal, notifier, byHand } = setup();
+		const words = speak(lang);
+		await popup.start('rf_18', [{ id: 'led_cash', name: 'Gariahat till' }] as never);
+		byHand.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await popup.confirm();
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Another refusal reads as before.
+		byHand.mockReturnValueOnce(throwError(() => refused('refund_needs_cash_or_bank')));
+		await popup.confirm();
+		expect(notifier.showError).toHaveBeenLastCalledWith(words['rf_problem_refund_needs_cash_or_bank']);
+		expect(modal.close).not.toHaveBeenCalled();
 	});
 });

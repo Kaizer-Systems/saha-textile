@@ -73,5 +73,7 @@ describe('returns gateway (accounts brief B)', () => {
 			params: { sku: '' },
 		});
 		expect(returnProblemKey('Someone else changed the order')).toBeNull();
+		// The books' own refusal: `cashShortWords` names the box, the day and the amount.
+		expect(returnProblemKey('cash_box_below_zero')).toBeNull();
 	});
 });

@@ -6,10 +6,12 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -256,5 +258,23 @@ describe("a refund voucher's promotional gift card money (B10-PROMO screens)", (
 		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
 		await vi.waitFor(() => expect(page.order.data()).toBeTruthy());
 		expect(page.promoLines()).toEqual({ how: [], changed: [] });
+	});
+});
+
+describe('a refund refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		const { page, gateway, notifier } = setup();
+		const words = speak(lang);
+		gateway.retry.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await page.retry();
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Another refusal reads as before.
+		gateway.retry.mockReturnValueOnce(throwError(() => refused('refund_needs_cash_or_bank')));
+		await page.retry();
+		expect(notifier.showError).toHaveBeenLastCalledWith(words['rf_problem_refund_needs_cash_or_bank']);
+		// Why an earlier send stopped keeps its code alone, so it is said without the three; never as a bare code.
+		expect(page.stoppedWords('cash_box_below_zero')).toBe(words['rf_problem_cash_box_below_zero']);
 	});
 });

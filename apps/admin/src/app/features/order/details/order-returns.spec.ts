@@ -7,10 +7,12 @@ import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { ownChoice } from '@core/accounts/refund-choice';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -475,5 +477,23 @@ describe('a split order’s returns card (OD11 A10–A11, Q3)', () => {
 		expect(one.card.split()).toBe(false);
 		one.fixture.componentRef.setInput('waitingPieces', '2 × Tant');
 		expect(one.card.split()).toBe(true);
+	});
+});
+
+describe('a return refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		const { card, gateway, notifier } = setup();
+		const words = speak(lang);
+		gateway.start.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await card.start();
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Another refusal reads as before, naming the piece.
+		gateway.start.mockReturnValueOnce(throwError(() => refused('return_too_many:BAN-3')));
+		await card.start();
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			String(words['ret_problem_return_too_many']).replace('{{sku}}', 'BAN-3'),
+		);
 	});
 });

@@ -6,12 +6,14 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { DocumentLocksGateway } from '@core/accounts/document-locks.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -1052,5 +1054,25 @@ describe('Reverse this refund (B7-ED5)', () => {
 		unread.fixture.detectChanges();
 		await vi.waitFor(() => expect(unread.page.note.data()).toBeTruthy());
 		expect(unread.page.refundFrom()).toBe('');
+	});
+});
+
+describe('a credit note’s refund refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		const { page, gateway, notifier } = setup();
+		const words = speak(lang);
+		const due = note({ status: 'issued', totalINR: 4_680, refund: { status: 'due' } as never });
+		gateway.refund.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await page.refund(due);
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Other refusals read as before: a refund's own, and a note's.
+		for (const code of ['refund_needs_cash_or_bank', 'credit_note_changed']) {
+			gateway.refund.mockReturnValueOnce(throwError(() => refused(code)));
+			await page.refund(due);
+			const key = code === 'credit_note_changed' ? `ret_problem_${code}` : `rf_problem_${code}`;
+			expect(notifier.showError).toHaveBeenLastCalledWith(words[key]);
+		}
 	});
 });

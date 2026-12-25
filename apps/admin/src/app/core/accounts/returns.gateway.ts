@@ -139,9 +139,9 @@ export const REFUND_DESTINATIONS = {
 /** The API's refusal codes for returns and notes as word keys: `return_too_many:BAN-3` → ret_problem_return_too_many. */
 export function returnProblemKey(message: string): { key: string; params: { sku: string } } | null {
 	const [code = '', first = '', second = ''] = message.split(':');
-	// W24: a set-off refused on Refund now reads as Cancel and refund's does; so does a wallet refusal (7 Dec 2026), and
-	// a cash box that doesn't hold what is to be given back.
-	if (code.startsWith('set_off_') || code.startsWith('refund_wallet_') || code === 'cash_box_below_zero')
+	// W24: a set-off refused on Refund now reads as Cancel and refund's does; so does a wallet refusal (7 Dec 2026). A
+	// cash box that doesn't hold what is to be given back is named by `cashShortWords`, which the pages ask next.
+	if (code.startsWith('set_off_') || code.startsWith('refund_wallet_'))
 		return { key: `rf_problem_${code}`, params: { sku: first } };
 	if (!code.startsWith('return_') && !code.startsWith('credit_note_')) return null;
 	if (code === 'credit_note_problem') return { key: `ret_problem_${first}`, params: { sku: second } };

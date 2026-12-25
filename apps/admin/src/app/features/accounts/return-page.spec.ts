@@ -4,9 +4,11 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ReturnPage } from './return-page';
@@ -102,5 +104,21 @@ describe('a return’s page (B3)', () => {
 		await page.saveCheck(entry('received'));
 		await page.makeCreditNote(entry('checked'));
 		expect(notifier.showError).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('a return’s step refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		const { page, gateway, notifier } = setup();
+		const words = speak(lang);
+		gateway.step.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await page.step('received');
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Another refusal reads as before.
+		gateway.step.mockReturnValueOnce(throwError(() => refused('return_check_incomplete')));
+		await page.step('received');
+		expect(notifier.showError).toHaveBeenLastCalledWith(words['ret_problem_return_check_incomplete']);
 	});
 });

@@ -3,11 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ownChoice } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -1204,5 +1206,33 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		expect(popup.paidText()).toBe('en.rf_paid_gift_card + en.rf_paid_paypal');
 		popup.start(detail({ payments: [paypal] }));
 		expect(popup.paidText()).toBe('en.rf_paid_paypal');
+	});
+});
+
+describe('Cancel and refund refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		for (const [refusal, shown] of [
+			[CASH_SHORT, () => said],
+			// Another refusal reads as before.
+			[
+				refused('refund_needs_cash_or_bank'),
+				(words: Record<string, string>) => words['rf_problem_refund_needs_cash_or_bank'],
+			],
+		] as const) {
+			const { popup, orders, refunds, close } = setup(refusal);
+			const words = speak(lang);
+			const paid = detail({ payments: [gatewayPayment] });
+			// The pop-up reads the order again as it opens.
+			Object.assign(orders, { detail: () => of(paid) });
+			popup.start(paid);
+			await vi.waitFor(() => expect(popup.reading()).toBe(false));
+			popup.to.set('cancelled');
+			await popup.save();
+			expect(refunds.cancelAndRefund).toHaveBeenCalledTimes(1);
+			expect(popup.error()).toContain(shown(words));
+			expect(close).not.toHaveBeenCalled();
+		}
 	});
 });

@@ -612,7 +612,8 @@ describe('Run › Live deploy (this computer)', () => {
 			expect.objectContaining({ text: 'passed in 61s', level: 'ok' }),
 			expect.objectContaining({ text: 'failed · lint', level: 'err' }),
 		]);
-		expect(read(passed.c, 'releaseTone')).toBe('g');
+		// The run's colour comes with the list of runs, a read of its own that can answer after the run's events.
+		await vi.waitFor(() => expect(read(passed.c, 'releaseTone')).toBe('g'));
 		expect(read(passed.c, 'titleTone')).toBe('g');
 		const failed = make(DeployScreen, {
 			jobs: [{ id: 'j3', status: 'failed' }],

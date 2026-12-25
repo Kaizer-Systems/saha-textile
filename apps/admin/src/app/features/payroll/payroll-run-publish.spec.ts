@@ -59,6 +59,8 @@ interface Options {
 	permissions?: string[];
 	answers?: unknown[];
 	gateway?: Record<string, unknown>;
+	/** Words of the English file a case reads; none otherwise, so a key stands for itself. */
+	words?: Record<string, string>;
 }
 
 /** The run page with its pop-ups answered in turn: true, false, null, or 'dismissed'. */
@@ -81,7 +83,7 @@ async function opened(current: ReturnType<typeof run>, options: Options = {}) {
 		imports: [
 			PayrollRunPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: options.words ?? {} },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -318,6 +320,28 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		await page.publish(asRun(run()));
 		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_not_locked');
 		expect([notifier.showSuccess.mock.calls.length, page.busy()]).toEqual([0, false]);
+	});
+
+	it('names the person and the amounts when a run takes more of an advance than is due', async () => {
+		const refused = {
+			error: {
+				error: {
+					issues: [
+						{
+							code: 'payroll_advance_over',
+							message: 'payroll_advance_over',
+							params: { name: 'Asha Das', askedINR: 1200.5, dueINR: 1000 },
+						},
+					],
+				},
+			},
+		};
+		const { page, notifier } = await opened(run(), {
+			gateway: { step: vi.fn(() => throwError(() => refused)) },
+			words: { payroll_problem_payroll_advance_over: '{{name}}: {{askedINR}} asked, {{dueINR}} due' },
+		});
+		await page.publish(asRun(run()));
+		expect(notifier.showError).toHaveBeenCalledWith('Asha Das: ₹1,200.50 asked, ₹1,000 due');
 	});
 
 	it('offers Approve to who may approve, Publish to who may post as well, held while a payslip has a blocking check', async () => {

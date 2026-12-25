@@ -12,7 +12,7 @@ import { claimsOn } from '@saha-textile/core-domain';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { askUndo } from '@features/accounts/document-undo';
@@ -205,7 +205,7 @@ export class PayrollRunPage {
 		try {
 			saveBlob(`payslips-${this.month()}.pdf`, await firstValueFrom(this.gateway.payslipsPdf(this.month())));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		}
 	}
 
@@ -404,7 +404,7 @@ export class PayrollRunPage {
 			}
 			this.notifier.showSuccess(this.transloco.translate('pe_published'));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });

@@ -15,6 +15,8 @@ import {
 	hereLabel,
 	inline,
 	isAnswered,
+	named,
+	restored,
 	roleLabel,
 	roleName,
 	roundKeys,
@@ -36,6 +38,7 @@ const answer = (over = {}) => ({
 	cells: {},
 	qhash: 'h',
 	by: 'owner',
+	who: '',
 	at: '2026-12-18T16:43:31.000Z',
 	from: 'pdf',
 	...over,
@@ -188,5 +191,36 @@ describe('words', () => {
 		);
 		assert.equal(described({ ticked: [], note: '', status: null }), 'chose no option');
 		assert.equal(described({ ticked: ['ia', 'iib'], note: '', status: null }), 'chose (ia) and (iib)');
+	});
+});
+
+describe('people and their unsaved answers', () => {
+	it('puts the login ID behind the role, when there is one', () => {
+		assert.equal(named('the CA', 'ca@example.com'), 'the CA (ca@example.com)');
+		assert.equal(named('the owner', ''), 'the owner');
+	});
+
+	it('brings back what the same login was writing when the portal locked', () => {
+		const mine = { ...EMPTY_DRAFT, note: 'half an answer' };
+		const kept = JSON.stringify({
+			who: 'ca ca@example.com',
+			drafts: { 'r2:A1.1': mine, 'r2:A1.2': mine, 'r2:gone': mine },
+			bases: { 'r2:A1.1': 1, 'r2:gone': 2 },
+		});
+		const questions = { 'r2:A1.1': {}, 'r2:A1.2': {} };
+		const saved = { 'r2:A1.1': answer(), 'r2:B1': answer({ qkey: 'r2:B1', rev: 7 }) };
+		assert.deepEqual(restored(kept, 'ca ca@example.com', questions, saved), {
+			drafts: { 'r2:A1.1': mine, 'r2:A1.2': mine },
+			bases: { 'r2:A1.1': 1, 'r2:A1.2': null },
+			conflicts: {},
+		});
+		const theirs = { 'r2:A1.1': answer({ rev: 2 }), 'r2:A1.2': answer({ qkey: 'r2:A1.2' }) };
+		assert.deepEqual(restored(kept, 'ca ca@example.com', questions, theirs).conflicts, theirs);
+	});
+
+	it('leaves another person’s, nothing, and a damaged one alone', () => {
+		assert.equal(restored(JSON.stringify({ who: 'owner x', drafts: {}, bases: {} }), 'ca y', {}, {}), null);
+		assert.equal(restored(null, 'ca y', {}, {}), null);
+		assert.equal(restored('{', 'ca y', {}, {}), null);
 	});
 });

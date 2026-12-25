@@ -67,6 +67,8 @@ export interface Answer extends Draft {
 	rev: number;
 	qhash: string;
 	by: Role;
+	/** The login ID that saved it; empty for an answer from before people signed in with one. */
+	who: string;
 	at: string;
 	from: 'pdf' | null;
 }
@@ -170,8 +172,44 @@ export function roleLabel(role: Role): string {
 export function roleName(role: Role): string {
 	return NAMES[role];
 }
+/** A person's words with their login ID behind them, when there is one: "the CA (ca@example.com)". */
+export function named(words: string, who: string): string {
+	return who ? `${words} (${who})` : words;
+}
 export function statusLabel(status: Status): string {
 	return STATUSES[status];
+}
+
+/** Answers someone was writing when the portal locked, kept in their own tab until they are back. */
+export interface Unsaved {
+	who: string;
+	drafts: Record<string, Draft>;
+	bases: Record<string, number | null>;
+}
+
+/**
+ * The unsaved answers to put back after the PIN: only for the same login, only for questions that still exist, and with
+ * the answer someone else saved meanwhile, if any, so that the card asks which one to keep.
+ */
+export function restored(
+	kept: string | null,
+	who: string,
+	questions: Record<string, unknown>,
+	answers: Record<string, Answer>,
+): (Omit<Unsaved, 'who'> & { conflicts: Record<string, Answer> }) | null {
+	let unsaved: Unsaved | null;
+	try {
+		unsaved = JSON.parse(kept ?? 'null') as Unsaved | null;
+	} catch {
+		return null;
+	}
+	if (unsaved?.who !== who) return null;
+	const drafts = Object.fromEntries(Object.entries(unsaved.drafts).filter(([key]) => key in questions));
+	const bases = Object.fromEntries(Object.keys(drafts).map((key) => [key, unsaved.bases[key] ?? null]));
+	const conflicts = Object.fromEntries(
+		Object.entries(answers).filter(([key, answer]) => key in drafts && answer.rev !== bases[key]),
+	);
+	return { drafts, bases, conflicts };
 }
 
 /** "Also here now": the other roles with the page open, in words. */

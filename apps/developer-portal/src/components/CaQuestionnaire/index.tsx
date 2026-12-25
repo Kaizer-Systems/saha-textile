@@ -28,6 +28,8 @@ import {
 	hereLabel,
 	inline,
 	isAnswered,
+	named,
+	restored,
 	roleName,
 	roundKeys,
 	sectionKeys,
@@ -38,6 +40,8 @@ import { setPageToc } from './toc';
 
 const DATA = live as LiveQuestions;
 const HOLD_MS = 6000;
+/** Where this tab keeps what was being written while the portal is locked. */
+const UNSAVED = 'caq-unsaved';
 const FILTERS: { key: Filter; label: string }[] = [
 	{ key: 'all', label: 'All' },
 	{ key: 'unanswered', label: 'Unanswered' },
@@ -105,6 +109,8 @@ const BlockText = ({ block }: { block: Block }): ReactNode => {
 	);
 };
 
+const idOf = (me: Me): string => `${me.role} ${me.who}`;
+
 /** The state with one answer put in. History counts a save once, whether its event or its reply comes first. */
 function withAnswer(now: State, answer: Answer, seq: number): State {
 	const before = now.answers[answer.qkey];
@@ -137,6 +143,7 @@ export default function CaQuestionnaire(): ReactNode {
 	draftsRef.current = drafts;
 	const basesRef = useRef(bases);
 	basesRef.current = bases;
+	const meRef = useRef<Me | null>(null);
 	/** Questions whose save is on its way: their own event is not someone else's save. */
 	const saving = useRef(new Set<string>());
 
@@ -157,8 +164,15 @@ export default function CaQuestionnaire(): ReactNode {
 		try {
 			const [who, now] = await Promise.all([client.me(), client.state()]);
 			setMe(who);
+			meRef.current = who;
 			setState(now);
 			setDown(false);
+			const back = restored(sessionStorage.getItem(UNSAVED), idOf(who), DATA.questions, now.answers);
+			sessionStorage.removeItem(UNSAVED);
+			if (!back) return;
+			setDrafts((mine) => ({ ...back.drafts, ...mine }));
+			setBases((mine) => ({ ...back.bases, ...mine }));
+			setConflicts((mine) => ({ ...back.conflicts, ...mine }));
 		} catch {
 			setDown(true);
 		}
@@ -207,8 +221,20 @@ export default function CaQuestionnaire(): ReactNode {
 		const warn = (event: BeforeUnloadEvent) => {
 			if (Object.keys(draftsRef.current).length) event.preventDefault();
 		};
+		// The portal is locking (15 minutes without use, or the lock button): nothing to ask. What is being written stays
+		// in this tab, and the PIN brings it back.
+		const keep = () => {
+			if (!meRef.current || !Object.keys(draftsRef.current).length) return;
+			const unsaved = { who: idOf(meRef.current), drafts: draftsRef.current, bases: basesRef.current };
+			sessionStorage.setItem(UNSAVED, JSON.stringify(unsaved));
+			draftsRef.current = {};
+		};
 		window.addEventListener('beforeunload', warn);
-		return () => window.removeEventListener('beforeunload', warn);
+		window.addEventListener('portal:leaving', keep);
+		return () => {
+			window.removeEventListener('beforeunload', warn);
+			window.removeEventListener('portal:leaving', keep);
+		};
 	}, []);
 
 	const answers = state?.answers ?? {};
@@ -337,7 +363,7 @@ export default function CaQuestionnaire(): ReactNode {
 			{me && state ? (
 				<div className={styles.who}>
 					<span className="portalStatusPill">
-						Signed in as <b>{roleName(me.role)}</b>
+						Signed in as <b>{named(roleName(me.role), me.who)}</b>
 					</span>
 					<span className={clsx('portalBadge', !down && 'portalBadge--live')}>
 						{down ? 'Reconnecting' : 'Live'}

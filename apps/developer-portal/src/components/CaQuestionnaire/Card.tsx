@@ -18,6 +18,7 @@ import {
 	draftOf,
 	hasContent,
 	inline,
+	named,
 	roleLabel,
 	statusLabel,
 	tick,
@@ -271,7 +272,7 @@ function Body({
 }
 
 function historyLine(entry: HistoryEntry): string {
-	const who = roleLabel(entry.by);
+	const who = named(roleLabel(entry.by), entry.who);
 	switch (entry.action) {
 		case 'undo':
 			return `${who}: undid the last save, back to: ${described(entry)}.`;
@@ -434,7 +435,7 @@ export default function Card(props: CardProps): ReactNode {
 	else if (answer && hasContent(answer))
 		meta = (
 			<span className={styles.meta}>
-				Saved by {roleLabel(answer.by)} · {when(answer.at)}
+				Saved by {named(roleLabel(answer.by), answer.who)} · {when(answer.at)}
 				{props.undoable ? (
 					<>
 						{' · '}
@@ -551,8 +552,8 @@ export default function Card(props: CardProps): ReactNode {
 				>
 					<p>
 						<b>
-							{cap(roleLabel(conflict.by))} saved an answer to {question.id} {ago(conflict.at)}, while you
-							were writing.
+							{cap(named(roleLabel(conflict.by), conflict.who))} saved an answer to {question.id}{' '}
+							{ago(conflict.at)}, while you were writing.
 						</b>{' '}
 						They chose{' '}
 						{conflict.ticked.length ? conflict.ticked.map((key) => `(${key})`).join(' and ') : 'no option'}
@@ -594,8 +595,10 @@ export default function Card(props: CardProps): ReactNode {
 							className={clsx(styles.comment, comment.resolved && styles.resolved)}
 						>
 							<span className={styles.whenLine}>
-								<b>{roleLabel(comment.by)}</b> · {when(comment.at)}
-								{comment.resolved ? ' · resolved' : ''}
+								<b>{named(roleLabel(comment.by), comment.who)}</b> · {when(comment.at)}
+								{comment.resolved
+									? ` · resolved by ${named(roleLabel(comment.resolved.by), comment.resolved.who)}, ${when(comment.resolved.at)}`
+									: ''}
 								{comment.replyTo ? ' · a reply' : ''}
 							</span>
 							<span>{comment.text}</span>
@@ -632,7 +635,9 @@ export default function Card(props: CardProps): ReactNode {
 						</div>
 					))}
 					<label className={styles.field}>
-						<span>{reply.to ? `Reply to ${roleLabel(reply.to.by)}` : 'Add a comment'}</span>
+						<span>
+							{reply.to ? `Reply to ${named(roleLabel(reply.to.by), reply.to.who)}` : 'Add a comment'}
+						</span>
 						<textarea
 							placeholder="Ask or answer about this question."
 							value={reply.text}

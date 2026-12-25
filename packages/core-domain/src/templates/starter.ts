@@ -34,6 +34,8 @@ import {
 	LAW_YEARS_V2,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
+	TDS_CHALLAN_LINES,
+	TDS_CHALLAN_RULE_SET,
 	TDS_SECTIONS_V2,
 	TDS_SECTIONS_V3,
 } from './law-packs';
@@ -740,6 +742,15 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				GST_RETURN_RULES,
 				'FORM GSTR-3B, CGST Rules 2017 and the portal advisories named on each entry; to be confirmed by the CA.',
 				'2026-12-24',
+			),
+		]),
+		// Which line of a TDS section a challan pays, as the tax portal takes it from the tax year 2026-27.
+		template(TDS_CHALLAN_RULE_SET, 'taxRules', 'TDS challans: section codes and payees', { all: true, kinds: [] }, [
+			version(
+				1,
+				TDS_CHALLAN_LINES,
+				'Income-tax Act 2025 s.393, Forms 140 and 141, ITNS 281N; to be confirmed by the CA.',
+				'2026-12-25',
 			),
 		]),
 		...STARTER_REPORTS.map((starter) =>

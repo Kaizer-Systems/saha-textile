@@ -19,21 +19,31 @@
 				</tr>
 			</thead>
 			<tbody>
-				@for (r of rows.data() ?? []; track r.month + r.code) {
+				@for (r of rows.data() ?? []; track rowKey(r)) {
 				<tr>
 					<td>{{ month(r.month) }}</td>
-					<td>{{ r.code }}</td>
+					<td>
+						{{ sectionOf(r) }} @if (r.line; as line) {
+						<small class="text-muted d-block">
+							{{ line.name }} @if (r.payee) { · {{ 'tds_payee_' + r.payee | transloco }} }
+						</small>
+						} @if (r.unplaced) {
+						<small class="text-danger d-block">
+							{{ 'tds_unplaced' | transloco: { left: inr(r.paidINR) } }}
+						</small>
+						}
+					</td>
 					<td class="text-end">{{ inr(r.deductedINR) }}</td>
 					<td [class.text-danger]="r.paidINR < r.deductedINR && r.dueOn < today">{{ day(r.dueOn) }}</td>
 					<td>
-						@for (c of r.challans; track c.cin) {
+						@for (c of r.challans; track $index) {
 						<small class="d-block">
 							{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ day(c.paidOn) }} @if (c.id) {
 							<button
 								*hasPermission="'accounts.edit'"
 								type="button"
 								class="btn btn-sm btn-outline ms-2"
-								[id]="'tds_challan_undo_' + c.id"
+								[id]="'tds_challan_undo_' + rowKey(r) + '_' + c.id"
 								(click)="undoChallan(c)"
 							>
 								{{ 'undo_this' | transloco }}
@@ -48,7 +58,7 @@
 							*hasPermission="'accounts.edit'"
 							type="button"
 							class="btn btn-sm btn-outline"
-							[id]="'tds_challan_' + r.month + '_' + r.code"
+							[id]="'tds_challan_' + rowKey(r)"
 							(click)="open(challanPopup, r)"
 						>
 							{{ 'tds_record_challan' | transloco }}
@@ -141,7 +151,7 @@
 					>
 						{{ d.partyPan || ('tds_no_pan' | transloco) }}
 					</td>
-					<td>{{ d.code }} · {{ d.name }}</td>
+					<td>{{ d.code }} @if (d.line) { · {{ d.line }} } · {{ d.name }}</td>
 					<td class="text-end text-nowrap">{{ inr(d.taxedINR ?? d.baseINR) }}</td>
 					<td class="text-end">{{ d.ratePercent }}%</td>
 					<td class="text-end text-nowrap">{{ inr(d.amountINR) }}</td>
@@ -301,7 +311,7 @@
 <ng-template #challanPopup>
 	@if (challan(); as c) {
 	<div class="modal-header">
-		<h5 class="mb-0">{{ 'tds_challan_title' | transloco: { code: c.row.code, month: c.row.month } }}</h5>
+		<h5 class="mb-0">{{ 'tds_challan_title' | transloco: { code: sectionOf(c.row), month: c.row.month } }}</h5>
 		<button
 			type="button"
 			class="btn btn-close"
@@ -310,6 +320,14 @@
 		></button>
 	</div>
 	<div class="modal-body theme-form theme-form-2">
+		@if (c.row.line; as line) {
+		<small
+			class="help-text d-block mb-2"
+			id="tds_challan_line"
+		>
+			{{ line.name }} @if (c.row.payee) { · {{ 'tds_payee_' + c.row.payee | transloco }} }
+		</small>
+		}
 		<div class="row g-3">
 			<div class="col-md-6">
 				<label

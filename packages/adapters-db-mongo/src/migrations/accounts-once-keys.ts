@@ -8,7 +8,7 @@ import { TDS_CHALLAN_KEY } from '../models/guarded-indexes';
  * Migration 0056 (24 Dec 2026). Two records of the accounts are made once only, each by a unique key
  * (`once-per.ts`), so a second click, a retry or a second copy of the API makes nothing more:
  *
- * 1. A TDS challan stands once for its month, section and CIN. The CIN is compared as `cinKey` (letters and digits,
+ * 1. A TDS challan stands once for its month, section, line, payees and CIN. The CIN is compared as `cinKey` (letters and digits,
  *    capitals), which a challan recorded before the key was kept does not carry: each gets it here, from its own CIN.
  *    A unique key cannot be built over rows that already break it, so the standing challans are read first. Where a
  *    month and section holds a CIN twice, each was recorded twice and paid TDS payable from the bank twice: they are
@@ -71,7 +71,19 @@ async function keepChallansOnce(): Promise<string> {
 	const twice = await rows
 		.aggregate<Twice>([
 			{ $match: TDS_CHALLAN_KEY.partialFilterExpression },
-			{ $group: { _id: { month: '$month', code: '$code', cinKey: '$cinKey' }, ids: { $push: '$_id' } } },
+			{
+				$group: {
+					_id: {
+						month: '$month',
+						code: '$code',
+						// Absent on a challan recorded for the section as a whole: read as the key reads it.
+						line: { $ifNull: ['$line', null] },
+						payee: { $ifNull: ['$payee', null] },
+						cinKey: '$cinKey',
+					},
+					ids: { $push: '$_id' },
+				},
+			},
 			{ $match: { 'ids.1': { $exists: true } } },
 			{ $sort: { '_id.month': 1, '_id.code': 1 } },
 		])

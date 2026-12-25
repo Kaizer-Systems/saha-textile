@@ -4,6 +4,7 @@ import {
 	challanCinKey,
 	financialYearStart,
 	monthsOfYear,
+	onTdsLines,
 	panOf,
 	salaryTdsCode,
 	salaryTdsDeductions,
@@ -17,6 +18,7 @@ import {
 	tdsPayableRows,
 	tdsQuote,
 	LAW_YEARS,
+	TDS_CHALLAN_LINES,
 	TDS_DUE_DATES,
 	TDS_SECTIONS_V2,
 	TDS_SECTIONS_V3,
@@ -43,6 +45,9 @@ const quote = (key: string, baseINR: number, more: { noPan?: boolean; year?: num
 		paidThisYearINR: more.year ?? 0,
 		paidThisMonthINR: more.month ?? 0,
 	});
+
+/** A deduction of a section with no lines of its own: it stands on the section as a whole. */
+const whole = { line: null, payee: null } as const;
 
 describe('the sections offered (B2)', () => {
 	it('offers each section once, with every limit it counts against', () => {
@@ -200,14 +205,15 @@ describe('postings, due dates and quarters (B2, B3)', () => {
 	it('lists each month and section with what was deducted, due and paid, newest first', () => {
 		const rows = tdsPayableRows(
 			[
-				{ date: '2026-11-03', code: '194C', amountINR: 1_695, reversed: false },
-				{ date: '2026-11-20', code: '194C', amountINR: 300, reversed: false },
-				{ date: '2026-11-21', code: '194C', amountINR: 999, reversed: true },
-				{ date: '2026-10-05', code: '194J', amountINR: 5_000, reversed: false },
-				{ date: '2026-11-07', code: '194J', amountINR: 100, reversed: false },
+				{ date: '2026-11-03', code: '194C', amountINR: 1_695, reversed: false, ...whole },
+				{ date: '2026-11-20', code: '194C', amountINR: 300, reversed: false, ...whole },
+				{ date: '2026-11-21', code: '194C', amountINR: 999, reversed: true, ...whole },
+				{ date: '2026-10-05', code: '194J', amountINR: 5_000, reversed: false, ...whole },
+				{ date: '2026-11-07', code: '194J', amountINR: 100, reversed: false, ...whole },
 			],
-			[{ month: '2026-10', code: '194J', cin: '0510308', paidOn: '2026-11-06', amountINR: 5_000 }],
+			[{ id: 'c1', month: '2026-10', code: '194J', cin: '0510308', paidOn: '2026-11-06', amountINR: 5_000 }],
 			dueOn,
+			(_, line) => line,
 		);
 		expect(rows.map((r) => [r.month, r.code, r.deductedINR, r.dueOn, r.paidINR, r.challans.length])).toEqual([
 			['2026-11', '194C', 1_995, '2026-12-07', 0, 0],
@@ -247,33 +253,48 @@ describe('salary TDS on TDS payable (REQUEST-37)', () => {
 		]);
 		expect(
 			tdsPayableRows(
-				deductions,
-				[{ month: '2026-09', code: '392', cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
+				onTdsLines(TDS_CHALLAN_LINES.entries, deductions),
+				[{ id: 'c1', month: '2026-09', code: '392', cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
 				dueOn,
+				(_, line) => line,
 			),
 		).toEqual([
 			{
 				month: '2026-09',
 				code: '392',
+				line: null,
+				payee: null,
+				unplaced: false,
 				deductedINR: 7_345,
 				dueOn: '2026-10-07',
 				paidINR: 7_345,
-				challans: [{ id: null, cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
+				challans: [{ id: 'c1', cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
 			},
-			{ month: '2026-03', code: '192', deductedINR: 1_500.5, dueOn: '2026-04-30', paidINR: 0, challans: [] },
+			{
+				month: '2026-03',
+				code: '192',
+				line: null,
+				payee: null,
+				unplaced: false,
+				deductedINR: 1_500.5,
+				dueOn: '2026-04-30',
+				paidINR: 0,
+				challans: [],
+			},
 		]);
 	});
 });
 
 describe('what a month and section still owe, and a challan’s compare key (money arithmetic)', () => {
 	const deductions = [
-		{ date: '2026-11-03', code: '194C', amountINR: 1_695.5, reversed: false },
-		{ date: '2026-11-20', code: '194C', amountINR: 300.25, reversed: false },
-		{ date: '2026-11-21', code: '194C', amountINR: 999, reversed: true },
-		{ date: '2026-11-07', code: '194J', amountINR: 100, reversed: false },
-		{ date: '2026-10-05', code: '194C', amountINR: 5_000, reversed: false },
+		{ date: '2026-11-03', code: '194C', amountINR: 1_695.5, reversed: false, ...whole },
+		{ date: '2026-11-20', code: '194C', amountINR: 300.25, reversed: false, ...whole },
+		{ date: '2026-11-21', code: '194C', amountINR: 999, reversed: true, ...whole },
+		{ date: '2026-11-07', code: '194J', amountINR: 100, reversed: false, ...whole },
+		{ date: '2026-10-05', code: '194C', amountINR: 5_000, reversed: false, ...whole },
 	];
 	const challan = (month: string, code: string, amountINR: number, undone = false) => ({
+		id: 'c1',
 		month,
 		code,
 		amountINR,
@@ -300,7 +321,7 @@ describe('what a month and section still owe, and a challan’s compare key (mon
 			[[challan('2026-11', '194J', 250)], '2026-11', '194J', -15_000],
 		];
 		for (const [challans, month, code, owed] of rows)
-			expect(tdsOwedPaise(deductions, challans, month, code)).toBe(owed);
+			expect(tdsOwedPaise(deductions, challans, { month, code, ...whole })).toBe(owed);
 	});
 
 	it('compares a CIN by its letters and digits in capitals, so spaces, dashes and small letters make no second challan', () => {

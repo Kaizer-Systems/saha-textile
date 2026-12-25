@@ -90,6 +90,7 @@ describe('accounts templates (T2)', () => {
 			'RS-DOC-FIELDS',
 			'RS-GSTR1-DOCS',
 			'RS-GST-RETURNS',
+			'RS-TDS-CHALLANS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -193,6 +194,7 @@ describe('accounts templates (T2)', () => {
 			'RS-DOC-FIELDS',
 			'RS-GSTR1-DOCS',
 			'RS-GST-RETURNS',
+			'RS-TDS-CHALLANS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -280,6 +282,7 @@ describe('what a kind opens (AT1)', () => {
 				entries: 9,
 			},
 			{ code: 'RS-GST-RETURNS', name: 'GST return rules', version: 1, entries: 10 },
+			{ code: 'RS-TDS-CHALLANS', name: 'TDS challans: section codes and payees', version: 1, entries: 15 },
 		]);
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-NCE-PL', 'RP-NCE-BS-PROP', 'RP-NCE-BS']);
 		// RS-CARO is for companies only, RS-PARTNERS for firms and LLPs.

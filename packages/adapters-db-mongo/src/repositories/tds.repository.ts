@@ -60,7 +60,7 @@ export class MongoTdsRepository implements TdsRepository {
 		try {
 			await TdsChallanModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 		} catch (error) {
-			// The once-only key: a challan already stands for this month, section and CIN (`TDS_CHALLAN_KEY`).
+			// The once-only key: a challan already stands for this month, section, line, payees and CIN (`TDS_CHALLAN_KEY`).
 			if ((error as { code?: number }).code === 11000)
 				throw new Error('tds_challan_already_recorded', { cause: error });
 			throw error;

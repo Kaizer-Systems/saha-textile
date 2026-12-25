@@ -100,8 +100,17 @@ export function statutoryDues(sources: StatutoryDueSources, today: string, withi
 				owedPaise: null,
 				status: status(r.dueOn),
 			});
+	// One line for each month and section: what its rows of TDS payable owe, less what older challans of the section have
+	// left without a row.
+	const sections = new Map<string, { row: TdsPayableRow; owed: number }>();
 	for (const r of sources.tds) {
 		const owed = Math.round((r.deductedINR - r.paidINR) * 100);
+		const key = `${r.month}|${r.code}`;
+		const found = sections.get(key) ?? { row: r, owed: 0 };
+		found.owed += r.unplaced ? owed : Math.max(0, owed);
+		sections.set(key, found);
+	}
+	for (const { row: r, owed } of sections.values())
 		if (owed > 0)
 			rows.push({
 				area: 'tds',
@@ -112,7 +121,6 @@ export function statutoryDues(sources: StatutoryDueSources, today: string, withi
 				owedPaise: owed,
 				status: status(r.dueOn),
 			});
-	}
 	for (const r of sources.payroll) {
 		// Paid in full, or (before payments were recorded) marked filed: done. Part paid: what is still owed.
 		if (r.paidOn || (r.status === 'filed' && !r.paidPaise)) continue;

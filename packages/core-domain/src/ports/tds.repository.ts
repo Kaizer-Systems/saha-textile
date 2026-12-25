@@ -16,7 +16,7 @@ export interface TdsRepository {
 	/** Marks the deduction of a reversed or cancelled payment. */
 	markReversed(id: string, context?: TransactionContext): Promise<void>;
 	/**
-	 * Keeps a challan. One stands once for its month, section and CIN as compared (`cinKey`): a second one is refused
+	 * Keeps a challan. One stands once for its month, section, line, payees and CIN as compared (`cinKey`): a second is refused
 	 * with `tds_challan_already_recorded`, whatever the caller read before.
 	 */
 	insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void>;

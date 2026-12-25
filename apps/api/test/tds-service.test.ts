@@ -669,7 +669,7 @@ describe('TDS payable and its challans (B3)', () => {
 		const { service, templates } = build();
 		await service.payable();
 		// Every installed entry, read once; each month takes the entry in force for it (salary's section from RS-TDS).
-		expect(templates.ruleSetEntries.mock.calls).toEqual([['RS-TDS'], ['RS-TDS-DUE']]);
+		expect(templates.ruleSetEntries.mock.calls).toEqual([['RS-TDS'], ['RS-TDS-CHALLANS'], ['RS-TDS-DUE']]);
 		expect(
 			await build({ dueRules: [] })
 				.service.payable()

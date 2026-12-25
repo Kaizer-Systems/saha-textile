@@ -47,8 +47,8 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
 }
 
 /**
- * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
- * bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
+ * Accounts › TDS payable (brief 26 B3): each month and section's TDS, a row for each line of the section with company
+ * payees apart, with its due date, paid by a challan of its own from the bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
  */
 @Component({
 	selector: 'app-tds-payable-page',
@@ -68,6 +68,11 @@ export class TdsPayablePage {
 	/** "June 2026" and "7 Jul 2026", as the brief's picture names them. */
 	readonly month = (month: string) => monthLabel(month, this.transloco.getActiveLang());
 	readonly day = shortDate;
+	/** A row's section as the challan quotes it: "393 · 1009", or the section alone where it has no lines. */
+	readonly sectionOf = (row: TdsPayableRow) => (row.line ? `${row.code} · ${row.line.code}` : row.code);
+	/** A row by its month, section, line and payees: one month and section can have several. */
+	readonly rowKey = (row: TdsPayableRow) =>
+		[row.month, row.code, row.line?.code, row.payee, row.unplaced && 'unplaced'].filter(Boolean).join('_');
 	readonly today = indiaToday();
 	readonly rows = injectQuery(() => ({
 		queryKey: TDS_KEYS.payable,
@@ -91,7 +96,7 @@ export class TdsPayablePage {
 	});
 
 	/**
-	 * A refusal in words, with its own figure (what the month and section still owe); the books' refusals (the challan's
+	 * A refusal in words, with its own figure (what the row still owes); the books' refusals (the challan's
 	 * month is locked, no ledger plays a role) keep theirs.
 	 */
 	private words(error: unknown): RefusalWords {
@@ -230,6 +235,8 @@ export class TdsPayablePage {
 				this.gateway.challan({
 					month: c.row.month,
 					code: c.row.code,
+					line: c.row.line?.code ?? null,
+					payee: c.row.payee,
 					amountINR: Number(c.amount),
 					paidOn: c.paidOn,
 					cin: c.cin.trim(),
@@ -268,7 +275,7 @@ export class TdsPayablePage {
 				d.date,
 				d.partyName,
 				d.partyPan || t('tds_no_pan'),
-				`${d.code} · ${d.name}`,
+				[d.code, d.line, d.name].filter(Boolean).join(' · '),
 				d.taxedINR ?? d.baseINR,
 				d.ratePercent,
 				d.amountINR,

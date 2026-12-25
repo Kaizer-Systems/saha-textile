@@ -28,13 +28,17 @@ const WORDS = {
 	tds_challan_title: '{{code}} for {{month}}',
 	tds_problem_tds_challan_over_due: 'No more than {{owed}} is owed.',
 	tds_problem_tds_statement_unreadable: 'That file could not be read.',
+	tds_unplaced: '{{left}} is on no line.',
 };
 
+/** A row of a section with no lines, for all its payees. */
+const whole = { line: null, payee: null, unplaced: false };
 const ROWS: TdsPayableRow[] = [
 	// Unpaid and past its due date.
-	{ month: '2026-10', code: '194C', deductedINR: 1_500, dueOn: '2026-11-07', paidINR: 0, challans: [] },
+	{ ...whole, month: '2026-10', code: '194C', deductedINR: 1_500, dueOn: '2026-11-07', paidINR: 0, challans: [] },
 	// Part paid, not yet due.
 	{
+		...whole,
 		month: '2026-11',
 		code: '194J',
 		deductedINR: 2_000.4,
@@ -44,12 +48,38 @@ const ROWS: TdsPayableRow[] = [
 	},
 	// Paid in full, though its due date is past.
 	{
+		...whole,
 		month: '2026-09',
 		code: '194I',
 		deductedINR: 900,
 		dueOn: '2026-10-07',
 		paidINR: 900,
 		challans: [{ cin: '0510308 06102026 00011', paidOn: '2026-10-06', amountINR: 900 }],
+	},
+];
+/** One month of one section: a contractor company, others, and an older challan recorded for the section as a whole. */
+const rent = { code: '1009', name: 'Rent of land, a building or furniture' };
+const contractor = { code: '1024', name: 'Contractor, others' };
+const november = { month: '2026-11', code: '393', dueOn: '2026-12-07', unplaced: false };
+const BY_LINE: TdsPayableRow[] = [
+	{ ...november, line: rent, payee: 'others', deductedINR: 6_000, paidINR: 0, challans: [] },
+	{
+		...november,
+		line: contractor,
+		payee: 'company',
+		deductedINR: 800,
+		paidINR: 800,
+		challans: [{ id: 'tdc_9', cin: '0510308 05122026 00042', paidOn: '2026-12-05', amountINR: 800 }],
+	},
+	{ ...november, line: contractor, payee: 'others', deductedINR: 500, paidINR: 0, challans: [] },
+	{
+		...november,
+		line: null,
+		payee: null,
+		unplaced: true,
+		deductedINR: 0,
+		paidINR: 700,
+		challans: [{ id: 'tdc_8', cin: '0510308 04122026 00041', paidOn: '2026-12-04', amountINR: 700 }],
 	},
 ];
 const deduction = (id: string, over: Partial<TdsQuarterRow> = {}) =>
@@ -61,6 +91,7 @@ const deduction = (id: string, over: Partial<TdsQuarterRow> = {}) =>
 		partyPan: 'AAAPN1234K',
 		key: 'contract',
 		code: '194C',
+		line: null,
 		name: 'Contractors',
 		baseINR: 50_000,
 		ratePercent: 1,
@@ -304,6 +335,39 @@ describe('TDS payable (B3)', () => {
 		expect(el.textContent).toContain('tds_payable_help');
 	});
 
+	it('lists each line of a section and each class of payee on its own, and says which challan is on none', async () => {
+		const { el, rows } = await payable({ rows: BY_LINE });
+		expect(rows('tds_payable').map((row) => row.slice(1, 3))).toEqual([
+			['393 · 1009 Rent of land, a building or furniture · tds_payee_others', '₹6,000.00'],
+			['393 · 1024 Contractor, others · tds_payee_company', '₹800.00'],
+			['393 · 1024 Contractor, others · tds_payee_others', '₹500.00'],
+			['393 ₹700.00 is on no line.', '₹0.00'],
+		]);
+		const ids = [...el.querySelectorAll('[id^="tds_challan_"]')].map((button) => button.id);
+		expect(ids).toEqual([
+			'tds_challan_2026-11_393_1009_others',
+			'tds_challan_undo_2026-11_393_1024_company_tdc_9',
+			'tds_challan_2026-11_393_1024_others',
+			'tds_challan_undo_2026-11_393_unplaced_tdc_8',
+		]);
+	});
+
+	it('records a challan for the row it was opened on: its line and its payees', async () => {
+		const { el, modal, enter, settle, gateway } = await payable({ rows: BY_LINE });
+		(el.querySelector('#tds_challan_2026-11_393_1009_others') as HTMLButtonElement).click();
+		await settle();
+		expect(modal('h5')?.textContent?.trim()).toBe('393 · 1009 for 2026-11');
+		expect(modal('#tds_challan_line')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+			'Rent of land, a building or furniture · tds_payee_others',
+		);
+		await enter('#tds_challan_cin', '0510308 28112026 00007');
+		modal<HTMLButtonElement>('#tds_challan_save')?.click();
+		await settle();
+		expect(gateway.challan.mock.calls[0]).toMatchObject([
+			{ month: '2026-11', code: '393', line: '1009', payee: 'others', amountINR: 6_000 },
+		]);
+	});
+
 	it('says when nothing is payable, and offers no challan to someone who may only read', async () => {
 		const empty = await payable({ rows: [] });
 		expect(empty.rows('tds_payable')).toEqual([['tds_none']]);
@@ -361,6 +425,8 @@ describe('TDS payable (B3)', () => {
 				{
 					month: '2026-10',
 					code: '194C',
+					line: null,
+					payee: null,
 					amountINR: 1_500,
 					paidOn: '2026-11-28',
 					cin: '0510308 28112026 00007',

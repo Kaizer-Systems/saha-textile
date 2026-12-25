@@ -138,14 +138,29 @@ export type TdsDeduction = z.infer<typeof TdsDeduction>;
  */
 export const TdsQuarterRow = TdsDeduction.extend({
 	challan: z.object({ cin: z.string(), paidOn: IsoDate }).nullable(),
+	/** The section code the return quotes for it (RS-TDS-CHALLANS); null where the section itself is quoted. */
+	line: z.string().nullable(),
 });
 export type TdsQuarterRow = z.infer<typeof TdsQuarterRow>;
 
-/** B3: a challan paying a month's TDS of one section to the government. */
+/**
+ * Whose TDS a challan pays: company payees, or everyone else. The tax portal takes them on separate challans from the
+ * tax year the rule data names (RS-TDS-CHALLANS); null where one challan pays both.
+ */
+export const TdsPayee = z.enum(['company', 'others']);
+export type TdsPayee = z.infer<typeof TdsPayee>;
+
+/** B3: a challan paying a month's TDS of one section to the government, for one line of it and one class of payee. */
 export const TdsChallanWrite = z.object({
 	/** A real month (audit 2 DT-05: `2027-99` was taken). */
 	month: YearMonth,
 	code: z.string().trim().min(1).max(20),
+	/**
+	 * The line of the section it pays, by its section code (RS-TDS-CHALLANS), and the payees it is for, as the row of TDS
+	 * payable names them. Left out, the month and section must have one row only.
+	 */
+	line: z.string().trim().min(1).max(20).nullable().optional(),
+	payee: TdsPayee.nullable().optional(),
 	amountINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	paidOn: IsoDate,
 	/** The challan identification number (BSR code, date and serial). */
@@ -163,8 +178,9 @@ export const TdsChallan = TdsChallanWrite.extend({
 	id: Id,
 	/**
 	 * The CIN as it is compared (core `challanCinKey`: letters and digits only, capitals), written with the challan and
-	 * never changed after: a challan stands once for its month, section and this key (`once-per.ts`), so a second
-	 * click, a retry or a second copy of the API records nothing more. Absent on a challan recorded before the key was
+	 * never changed after: a challan stands once for its month, section, line, payees and this key (`once-per.ts`), so a
+	 * second click, a retry or a second copy of the API records nothing more. One bank challan paying several lines is
+	 * recorded once for each. Absent on a challan recorded before the key was
 	 * kept, until release step 0056 fills it.
 	 */
 	cinKey: z.string().max(40).optional(),
@@ -179,10 +195,20 @@ export const TdsChallan = TdsChallanWrite.extend({
 });
 export type TdsChallan = z.infer<typeof TdsChallan>;
 
-/** B3: a month's TDS of one section: deducted, due, and the challans that paid it. */
+/**
+ * B3: a month's TDS of one section, one line of it and one class of payee: deducted, due, and the challans that paid it.
+ */
 export const TdsPayableRow = z.object({
 	month: z.string(),
 	code: z.string(),
+	/** The section code of the line and its words (RS-TDS-CHALLANS); null where the section has none. */
+	line: z.object({ code: z.string(), name: z.string() }).nullable(),
+	payee: TdsPayee.nullable(),
+	/**
+	 * True on the row that holds what challans recorded for the whole section have left, when it can't be said which
+	 * line it pays: nothing is deducted on it, and the challan is undone and recorded again for its line.
+	 */
+	unplaced: z.boolean(),
 	deductedINR: PriceINR,
 	dueOn: IsoDate,
 	paidINR: PriceINR,

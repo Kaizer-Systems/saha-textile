@@ -1,6 +1,8 @@
 import type { TdsChallan, TdsChallanWrite, TdsDeduction } from '@saha-textile/contracts';
 import {
 	LAW_YEARS,
+	TDS_CHALLAN_LINES,
+	TDS_CHALLAN_RULE_SET,
 	TDS_DUE_DATES,
 	TDS_DUE_RULE_SET,
 	TDS_SECTIONS_V3,
@@ -16,8 +18,9 @@ import { TdsService } from '../src/ledger/tds.service';
  *  - the same challan sent again (a second click, a retry) answers with the one recorded and posts nothing;
  *  - two sent at the same moment end with one: the second's insert is refused by the once-only key, its entry leaves
  *    with its transaction, and it answers with the one that stands;
- *  - the same month, section and CIN with another amount is refused, never recorded over;
- *  - the amount is never more than the month and section still owe, to the paisa, salary TDS included.
+ *  - the same row and CIN with another amount is refused, never recorded over;
+ *  - the amount is never more than its row still owes, to the paisa, salary TDS included;
+ *  - it pays its own line of the section and class of payee, never another's.
  * The key itself on a real database: `adapters-db-mongo/test/tds-challan-once.persistence.test.ts`.
  */
 
@@ -56,17 +59,23 @@ const write = (over: Partial<TdsChallanWrite> = {}): TdsChallanWrite => ({
 	...over,
 });
 
-function build(options: { deductions?: TdsDeduction[]; salaryTdsPaise?: number } = {}) {
+function build(options: { deductions?: TdsDeduction[]; salaryTdsPaise?: number; payeesTogether?: boolean } = {}) {
 	/** What the database holds: challans kept, and entries posted by transactions that committed. */
 	const kept: TdsChallan[] = [];
 	const posted: { key: string }[] = [];
 	const store = {
 		deductions: vi.fn(async () => options.deductions ?? [deduction('tds_1', 1_695.5), deduction('tds_2', 300.25)]),
 		challans: vi.fn(async () => [...kept]),
-		// The once-only key, as the database keeps it: one standing challan per month, section and CIN as compared.
+		// The once-only key, as the database keeps it: one standing challan per month, section, line, payees and CIN.
 		insertChallan: vi.fn(async (challan: TdsChallan) => {
 			const taken = kept.some(
-				(c) => !c.undone && c.month === challan.month && c.code === challan.code && c.cinKey === challan.cinKey,
+				(c) =>
+					!c.undone &&
+					c.month === challan.month &&
+					c.code === challan.code &&
+					c.line === challan.line &&
+					c.payee === challan.payee &&
+					c.cinKey === challan.cinKey,
 			);
 			if (taken) throw new Error('tds_challan_already_recorded');
 			kept.push(challan);
@@ -82,7 +91,13 @@ function build(options: { deductions?: TdsDeduction[]; salaryTdsPaise?: number }
 	const sections = TDS_SECTIONS_V3.entries;
 	const templates = {
 		ruleSetEntries: async (set: string) =>
-			set === TDS_DUE_RULE_SET ? TDS_DUE_DATES.entries : set === 'RS-YEARS' ? LAW_YEARS.entries : sections,
+			({
+				[TDS_DUE_RULE_SET]: TDS_DUE_DATES.entries,
+				[TDS_CHALLAN_RULE_SET]: options.payeesTogether
+					? TDS_CHALLAN_LINES.entries.map((entry) => ({ ...entry, challan: { companyPan: null } }))
+					: TDS_CHALLAN_LINES.entries,
+				'RS-YEARS': LAW_YEARS.entries,
+			})[set] ?? sections,
 		tdsSectionsOn: async (day: string) =>
 			entriesInForce(sections, day, { kind: 'private_limited', deductor: 'company' })
 				.filter((entry) => (entry.tds?.effect ?? 'deduct') === 'deduct')
@@ -246,5 +261,106 @@ describe('a challan is never for more than the month and section still owe (mone
 		expect(kept).toHaveLength(1);
 		expect(await service.salaryTdsPaid('2026-11')).toBe(true);
 		expect(await service.salaryTdsPaid('2026-10')).toBe(false);
+	});
+});
+
+describe('a challan pays its own line of the section (rent and a contractor, both 393)', () => {
+	/** Worked by hand: a contractor company's ₹800, a person's rent of ₹6,000, and a firm of contractors' ₹500. */
+	const three = () => [
+		deduction('work', 800, { partyPan: 'AABCR1234K' }),
+		deduction('rent', 6_000, { key: 'rent_building', date: '2026-11-09' }),
+		deduction('firm', 500, { partyPan: 'AAKFR1234M', date: '2026-11-12' }),
+	];
+	const ONE_CIN = '0510308-07122026-00042';
+
+	it('lists a row for each, and records one bank challan once for each line it pays', async () => {
+		const { service, kept, ledger, store } = build({ deductions: three() });
+		const rows = async () =>
+			(await service.payable()).map((r) => [r.line, r.payee, r.deductedINR, r.paidINR, r.unplaced]);
+		const contractor = { code: '1024', name: 'Contractor, others' };
+		const rent = { code: '1009', name: 'Rent of land, a building or furniture' };
+		expect(await rows()).toEqual([
+			[rent, 'others', 6_000, 0, false],
+			[contractor, 'company', 800, 0, false],
+			[contractor, 'others', 500, 0, false],
+		]);
+		await service.challan(write({ line: '1009', payee: 'others', amountINR: 6_000, cin: ONE_CIN }), owner, NOW);
+		await service.challan(write({ line: '1024', payee: 'company', amountINR: 800, cin: ONE_CIN }), owner, NOW);
+		expect(kept.map((c) => [c.line, c.payee, c.amountINR])).toEqual([
+			['1009', 'others', 6_000],
+			['1024', 'company', 800],
+		]);
+		expect(store.tieChallan.mock.calls.map(([ids, id]: unknown[]) => [ids, id === kept[0]?.id])).toEqual([
+			[['rent'], true],
+			[['work'], false],
+			[['rent'], true],
+		]);
+		expect(ledger.post.mock.calls.map(([request]) => (request as { narration?: string }).narration)).toEqual([
+			`TDS 393 (1009) for 2026-11 · challan ${ONE_CIN}`,
+			`TDS 393 (1024) for 2026-11 · challan ${ONE_CIN}`,
+		]);
+		expect(await rows()).toEqual([
+			[rent, 'others', 6_000, 6_000, false],
+			[contractor, 'company', 800, 800, false],
+			[contractor, 'others', 500, 0, false],
+		]);
+	});
+
+	it('takes no more for a line than the line owes, though the section owes more', async () => {
+		const { service } = build({ deductions: three() });
+		const over = await service
+			.challan(write({ line: '1024', payee: 'company', amountINR: 800.01 }), owner, NOW)
+			.catch((error: { response: { issues: unknown[] } }) => error.response.issues[0]);
+		expect(over).toMatchObject({ code: 'tds_challan_over_due', params: { owedINR: 800 } });
+		// A line the month has nothing of owes nothing.
+		const none = write({ line: '1027', payee: 'others', amountINR: 1 });
+		expect(await service.challan(none, owner, NOW).catch(code)).toBe('tds_challan_over_due');
+	});
+
+	it('asks for the line when the section has several, and needs none when it can be only one', async () => {
+		const { service, kept } = build({ deductions: three() });
+		expect(await service.challan(write({ amountINR: 500 }), owner, NOW).catch(code)).toBe(
+			'tds_challan_line_needed',
+		);
+		expect(await service.challan(write({ line: '1024', amountINR: 500 }), owner, NOW).catch(code)).toBe(
+			'tds_challan_line_needed',
+		);
+		await service.challan(write({ line: '1009', amountINR: 6_000 }), owner, NOW);
+		expect(kept.map((c) => [c.line, c.payee])).toEqual([['1009', 'others']]);
+		const alone = build({ deductions: three().slice(0, 1) });
+		await alone.service.challan(write({ amountINR: 800 }), owner, NOW);
+		expect(alone.kept.map((c) => [c.line, c.payee])).toEqual([['1024', 'company']]);
+	});
+
+	it('answers the same line sent twice with the one recorded, and refuses a CIN recorded for the whole section', async () => {
+		const { service, kept } = build({ deductions: three() });
+		const rent = write({ line: '1009', payee: 'others', amountINR: 6_000 });
+		const first = await service.challan(rent, owner, NOW);
+		expect(await service.challan(rent, owner, NOW)).toEqual(first);
+		expect(kept).toHaveLength(1);
+		const older = build({ deductions: three() });
+		const { line: _l, payee: _p, ...whole } = { ...first, id: 'tdc_old', amountINR: 6_800 };
+		older.kept.push(whole);
+		expect(await older.service.challan(rent, owner, NOW).catch(code)).toBe('tds_challan_already_recorded');
+	});
+
+	it('keeps one row and one challan for a line whose payees the rules put together, sent twice too', async () => {
+		const { service, kept } = build({ deductions: three(), payeesTogether: true });
+		const work = write({ line: '1024', amountINR: 1_300 });
+		const first = await service.challan(work, owner, NOW);
+		expect(await service.challan(work, owner, NOW)).toEqual(first);
+		expect(kept.map((c) => [c.line, c.payee, c.amountINR])).toEqual([['1024', null, 1_300]]);
+	});
+
+	it('names the challan and the section code on the 26Q, and never says whose class a payee is', async () => {
+		const [work, rent] = three() as [TdsDeduction, TdsDeduction];
+		const { service, kept } = build({ deductions: [{ ...work, challanId: 'tdc_1' }, rent] });
+		kept.push({ ...write({ line: '1024' }), id: 'tdc_1' } as TdsChallan);
+		const rows = await service.quarter('2026-Q3');
+		expect(rows.map((r) => [r.id, r.line, r.challan?.cin ?? null])).toEqual([
+			['work', '1024', '0510308-07122026-00042'],
+			['rent', '1009', null],
+		]);
+		expect(rows[0]).not.toHaveProperty('payee');
 	});
 });

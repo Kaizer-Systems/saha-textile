@@ -233,6 +233,9 @@ vi.mock('../src/migrations/payout-holds', () => ({
 vi.mock('../src/migrations/advances-read-wrongly', () => ({
 	listAdvancesReadWrongly: step('listAdvancesReadWrongly'),
 }));
+vi.mock('../src/migrations/tds-challans-by-line', () => ({
+	tieChallansToTheirLines: step('tieChallansToTheirLines'),
+}));
 vi.mock('../src/migrations/debts-left-on-advances', () => ({
 	listDebtsLeftOnAdvances: step('listDebtsLeftOnAdvances'),
 }));
@@ -385,6 +388,7 @@ describe('the release data migrations list', () => {
 			'approveInvoiceEmails',
 			'listSetOffsOutsideBooks',
 			'listDebtsLeftOnAdvances',
+			'tieChallansToTheirLines',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

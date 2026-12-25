@@ -1,4 +1,4 @@
-import { challanTies } from '@saha-textile/core-domain';
+import { challanTies, onTdsLines, TDS_CHALLAN_LINES } from '@saha-textile/core-domain';
 
 import { TdsChallanModel } from '../models/cash.model';
 import { MongoTdsRepository } from '../repositories/tds.repository';
@@ -27,7 +27,8 @@ export async function tieTdsDeductions(): Promise<string> {
 	for (const {
 		_id: { month, code },
 	} of paid) {
-		const deductions = await store.deductions(`${month}-01`, `${month}-31`);
+		// Each on its line of the section, by the rule data as shipped: a challan pays the deductions of its own row.
+		const deductions = onTdsLines(TDS_CHALLAN_LINES.entries, await store.deductions(`${month}-01`, `${month}-31`));
 		const ties = challanTies(deductions, challans, month, code);
 		// One at a time: a deduction someone's payment or challan matched meanwhile keeps what it was given.
 		for (const tie of ties) await store.tieChallan([tie.deductionId], tie.challanId);

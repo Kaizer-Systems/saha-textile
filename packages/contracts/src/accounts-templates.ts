@@ -284,13 +284,19 @@ export const TaxRuleEntry = z.object({
 			registeredPaper: z.enum(['self_invoice', 'supplier_bill']).optional(),
 		})
 		.optional(),
+	/**
+	 * RS-TDS-CHALLANS: the line of a TDS section a challan pays and the return quotes, for the TDS section of the same
+	 * `key` (RS-TDS); `code` is the section code of that line and `name` its words. `companyPan` is the fourth letter of
+	 * a company's PAN where TDS on company payees goes on a challan apart from everyone else's; null = one challan.
+	 */
+	challan: z.object({ companyPan: z.string().length(1).nullable() }).optional(),
 });
 export type TaxRuleEntry = z.infer<typeof TaxRuleEntry>;
 
 /**
  * What a tax rule set lists (AT5-D1): its columns follow it, and it is fixed once the set is published. `lawValues`
  * holds dated law values that are not rates of a supply: time limits, day counts, percentages, code lists and windows
- * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR, RS-GSTR1-DOCS, RS-GST-RETURNS); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
+ * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR, RS-GSTR1-DOCS, RS-GST-RETURNS, RS-TDS-CHALLANS); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
  * of an HSN prefix by price band (RS-HSN-RATES).
  */
 export const TaxRuleList = z.enum([

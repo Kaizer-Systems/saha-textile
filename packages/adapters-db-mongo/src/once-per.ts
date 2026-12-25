@@ -262,7 +262,7 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		key: { 'source.type': 1, 'source.id': 1 },
 	},
 	{
-		rule: 'one standing TDS challan per month, section and CIN (undone ones no longer count)',
+		rule: 'one standing TDS challan per month, section, line, payees and CIN (undone ones no longer count)',
 		collection: TDS_CHALLAN_KEY.collection,
 		key: TDS_CHALLAN_KEY.key,
 		partialFilterExpression: TDS_CHALLAN_KEY.partialFilterExpression,

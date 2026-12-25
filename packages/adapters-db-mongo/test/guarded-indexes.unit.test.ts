@@ -30,7 +30,7 @@ describe('guarded indexes', () => {
 			['taxInvoices', 'issued_invoice_order_line', ['orderId', 'lines.lineId']],
 			['shipments', 'order_parcel_number', ['orderId', 'number']],
 			['paymentRequests', 'order_request_number', ['orderId', 'number']],
-			['tdsChallans', 'tds_challan_month_section_cin', ['month', 'code', 'cinKey']],
+			['tdsChallans', 'tds_challan_month_section_line_cin', ['month', 'code', 'line', 'payee', 'cinKey']],
 			['employees', 'employee_login', ['userId']],
 			['orders', 'shop_order_per_checkout', ['checkoutKey']],
 		]);

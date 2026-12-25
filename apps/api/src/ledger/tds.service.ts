@@ -31,6 +31,7 @@ import {
 import {
 	LATE_PAYMENT_LEDGERS,
 	roundMoney,
+	TDS_CHALLAN_RULE_SET,
 	TDS_DUE_RULE_SET,
 	kindEffects,
 	precedingFinancialYear,
@@ -45,13 +46,16 @@ import {
 	istDay,
 	matchTdsStatement,
 	monthsOfYear,
+	onTdsLines,
 	panOf,
 	salaryTdsCode,
 	salaryTdsDeductions,
+	sameTdsRow,
 	tdsChallanPosting,
 	tdsChoiceFor,
 	tdsChoices,
 	tdsDueOn,
+	tdsLineName,
 	tdsNeedsTan,
 	tdsOwedPaise,
 	tdsPayableRows,
@@ -59,6 +63,9 @@ import {
 	tdsReturnPeriod,
 	tdsReturnPeriodDays,
 	tdsReturnPeriods,
+	tdsRowOf,
+	tdsRowsOf,
+	type TdsRow,
 	readTdsStatement,
 	type CompanyRepository,
 	beforeGst,
@@ -510,18 +517,27 @@ export class TdsService {
 	}
 
 	/**
-	 * Audit C-12: works out again which challan pays each deduction of a month and section (core `challanTies`), in the
-	 * transaction of whatever changed them: a challan recorded or undone, a deduction kept or reversed. A deduction's
+	 * Audit C-12: works out again which challan pays each deduction of a month and section, line by line and payees apart
+	 * (core `challanTies`), in the transaction of whatever changed them: a challan recorded or undone, a deduction kept or reversed. A deduction's
 	 * `challanId` is a copy that follows its challans and the month's deductions here, in that same transaction. Answers
 	 * with the month as it was read, claimed (`claimMonth`), so a caller can check what is owed on the same figures.
 	 */
 	private async tieMonth(month: string, code: string, context: TransactionContext) {
 		const read = await this.store.claimMonth(month, code, context);
+		const deductions = onTdsLines(await this.challanLines(), read.deductions);
 		const byChallan = new Map<string, string[]>();
-		for (const tie of challanTies(read.deductions, read.challans, month, code))
+		for (const tie of challanTies(deductions, read.challans, month, code))
 			byChallan.set(tie.challanId, [...(byChallan.get(tie.challanId) ?? []), tie.deductionId]);
 		for (const [challanId, ids] of byChallan) await this.store.tieChallan(ids, challanId, context);
-		return read;
+		return { deductions, challans: read.challans };
+	}
+
+	/**
+	 * The lines of each TDS section a challan pays and the return quotes, and whose TDS goes on a challan apart
+	 * (RS-TDS-CHALLANS, dated rule data): each deduction reads the entry in force on its own day.
+	 */
+	private challanLines(): Promise<TaxRuleEntry[]> {
+		return this.templates.ruleSetEntries(TDS_CHALLAN_RULE_SET);
 	}
 
 	/** A payment's TDS, worked out before it is saved and kept in the payment's own transaction. */
@@ -568,19 +584,21 @@ export class TdsService {
 	}
 
 	/**
-	 * B3: each month and section, due date and challans; salary TDS as its own section, the one the TDS sections rule
-	 * set names for each month (RS-TDS `salary`).
+	 * B3: each month and section, line by line and company payees apart where the law asks for it, with its due date
+	 * and challans; salary TDS as its own section, the one the TDS sections rule set names for each month (RS-TDS
+	 * `salary`).
 	 */
 	async payable(): Promise<TdsPayableRow[]> {
-		const [deductions, recorded, runs, salaryCode] = await Promise.all([
+		const [deductions, recorded, runs, salaryCode, lines] = await Promise.all([
 			this.store.deductions(...EVERY_DAY),
 			this.store.challans(),
 			this.payroll.list(),
 			this.salaryCodeOf(),
+			this.challanLines(),
 		]);
 		// NB-01: a challan that was undone pays nothing.
 		const challans = recorded.filter((c) => !c.undone);
-		const all = [...deductions, ...salaryTdsDeductions(runs, salaryCode)];
+		const all = [...onTdsLines(lines, deductions), ...onTdsLines(lines, salaryTdsDeductions(runs, salaryCode))];
 		// Owner lock (12 Dec 2026): each month's due day is the TDS due-date rule in force for that month (every
 		// installed entry read, each applying by its own dates to the period it is for).
 		const rules = await this.templates.ruleSetEntries(TDS_DUE_RULE_SET);
@@ -590,12 +608,17 @@ export class TdsService {
 			if (!day) throw refuse('tds_due_dates_not_installed');
 			due.set(month, day);
 		}
-		return tdsPayableRows(all, challans, (month) => due.get(month) as string);
+		return tdsPayableRows(
+			all,
+			challans,
+			(month) => due.get(month) as string,
+			(month, line) => tdsLineName(lines, month, line) as string,
+		);
 	}
 
 	/**
 	 * The answer to a challan sent again (a second click, a retry, a second copy of the API): the one that stands for
-	 * its month, section and CIN when it says the same, and a refusal when it says something else (another amount,
+	 * its row of TDS payable and CIN when it says the same, and a refusal when it says something else (another amount,
 	 * day, bank or interest): that one is undone first, never recorded over.
 	 */
 	private sameChallan(standing: TdsChallan, write: TdsChallanWrite): TdsChallan {
@@ -609,12 +632,20 @@ export class TdsService {
 		return standing;
 	}
 
-	/** The challan that stands (not undone) for a month, section and CIN, by the key it is compared with. */
-	private async standingChallan(write: Pick<TdsChallanWrite, 'month' | 'code' | 'cin'>): Promise<TdsChallan | null> {
-		const cinKey = challanCinKey(write.cin);
+	/**
+	 * The challan that stands (not undone) for a row of TDS payable and a CIN, by the key it is compared with. One
+	 * recorded for the section as a whole, before lines were kept, stands for each of its lines.
+	 */
+	private async standingChallan(row: TdsRow, cin: string): Promise<TdsChallan | null> {
+		const cinKey = challanCinKey(cin);
 		return (
 			(await this.store.challans()).find(
-				(c) => !c.undone && c.month === write.month && c.code === write.code && challanCinKey(c.cin) === cinKey,
+				(c) =>
+					!c.undone &&
+					c.month === row.month &&
+					c.code === row.code &&
+					challanCinKey(c.cin) === cinKey &&
+					(!c.line || (c.line === row.line && (c.payee ?? null) === row.payee)),
 			) ?? null
 		);
 	}
@@ -624,10 +655,15 @@ export class TdsService {
 	 * without the company's TAN (a challan quotes it). Audit 2 DT-04: never dated after today. C-12: the month's
 	 * deductions it pays are tied to it, for the 26Q.
 	 *
-	 * Once only: a challan stands once for its month, section and CIN (`once-per.ts`; the CIN compared as core
-	 * `challanCinKey` reads it). The same challan sent again answers with the one recorded and posts nothing; two sent
-	 * at the same moment end with one, because the second's insert is refused by the key and its entry leaves with
-	 * its transaction. Never for more than the month and section still owe (`tds_challan_over_due`).
+	 * It pays one row of TDS payable: a line of the section and a class of payee (rent apart from a contractor, company
+	 * payees apart from others), so the 26Q names it for the deductions it paid and for no other. A bank challan paying
+	 * several lines is recorded once for each, with the same CIN. A call that names no line is taken when the month and
+	 * section have one row only, and refused otherwise (`tds_challan_line_needed`).
+	 *
+	 * Once only: a challan stands once for its row and CIN (`once-per.ts`; the CIN compared as core `challanCinKey`
+	 * reads it). The same challan sent again answers with the one recorded and posts nothing; two sent at the same
+	 * moment end with one, because the second's insert is refused by the key and its entry leaves with its transaction.
+	 * Never for more than its row still owes (`tds_challan_over_due`).
 	 */
 	async challan(
 		write: TdsChallanWrite,
@@ -635,27 +671,34 @@ export class TdsService {
 		now = new Date(),
 	): Promise<TdsChallan> {
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
-		const standing = await this.standingChallan(write);
-		if (standing) return this.sameChallan(standing, write);
-		const [month, recorded, runs, salaryCode] = await Promise.all([
+		const [deducted, recorded, runs, salaryCode, lines] = await Promise.all([
 			this.store.deductions(`${write.month}-01`, `${write.month}-31`),
 			this.store.challans(),
 			this.payroll.list(),
 			this.salaryCodeOf(),
+			this.challanLines(),
 		]);
-		const challans = recorded.filter((c) => !c.undone);
-		// What the month and section still owe: its deductions and the month's salary TDS, less the challans that stand.
-		const salary = salaryTdsDeductions(
-			runs.filter((run) => run.month === write.month),
-			salaryCode,
+		const month = onTdsLines(lines, deducted);
+		// The month's salary TDS stands on its own section, beside the payments' deductions.
+		const salary = onTdsLines(
+			lines,
+			salaryTdsDeductions(
+				runs.filter((run) => run.month === write.month),
+				salaryCode,
+			),
 		);
-		const owedPaise = tdsOwedPaise([...month, ...salary], challans, write.month, write.code);
+		const row = this.rowPaid(write, tdsRowsOf([...month, ...salary], write.month, write.code));
+		const standing = await this.standingChallan(row, write.cin);
+		if (standing) return this.sameChallan(standing, write);
+		const challans = recorded.filter((c) => !c.undone);
+		// What the row still owes: its deductions less the challans that stand.
+		const owedPaise = tdsOwedPaise([...month, ...salary], challans, row);
 		const overDue = (owed: number) =>
 			new BadRequestException(accountsRefusal('tds_challan_over_due', { owedINR: Math.max(0, owed) / 100 }));
 		if (Math.round(write.amountINR * 100) > owedPaise) throw overDue(owedPaise);
 		// V-06: a challan quotes the company's TAN, unless every deduction it pays is under a section paid by PAN (194M,
 		// 194-IB, 194-IA on Forms 26QD, 26QC, 26QB), which needs none; salary TDS always does.
-		const paying = month.filter((d) => d.code === write.code && !d.reversed);
+		const paying = month.filter((d) => !d.reversed && sameTdsRow(tdsRowOf(d), row));
 		let byPan = paying.length > 0;
 		for (const d of paying) byPan &&= !tdsNeedsTan(await this.entryOf(d.key, d.date));
 		if (!byPan && !(await this.hasTan())) throw refuse('tds_tan_missing');
@@ -675,7 +718,7 @@ export class TdsService {
 					{
 						kind: 'payment',
 						date: write.paidOn,
-						narration: `TDS ${write.code} for ${write.month} · challan ${write.cin}`,
+						narration: `TDS ${write.code}${row.line ? ` (${row.line})` : ''} for ${write.month} · challan ${write.cin}`,
 						lines: tdsChallanPosting(write.amountINR, { id: write.paidFromLedgerId }, interest).map(
 							(line) => ({ ...line, locationId }),
 						),
@@ -689,6 +732,10 @@ export class TdsService {
 				const made = TdsChallan.parse({
 					...write,
 					id,
+					// The row it was recorded for, kept as recorded on purpose: a later change of the rule data never
+					// moves a challan the bank has; one recorded wrongly is undone and recorded again.
+					line: row.line,
+					payee: row.payee,
 					// The CIN as it is compared, written here once with the challan and never changed after (the
 					// challan's CIN is not edited: a wrong one is undone and recorded again).
 					cinKey: challanCinKey(write.cin),
@@ -696,12 +743,12 @@ export class TdsService {
 					createdAt: new Date().toISOString(),
 					createdBy: by,
 				});
-				// The once-only key refuses a second challan for the month, section and CIN; the entry above leaves
+				// The once-only key refuses a second challan for the row and CIN; the entry above leaves
 				// with this transaction then.
 				await this.store.insertChallan(made, context);
 				// Checked again on what the transaction itself reads: another challan or a reversal may have come first.
 				const now = await this.tieMonth(write.month, write.code, context);
-				const left = tdsOwedPaise([...now.deductions, ...salary], now.challans, write.month, write.code);
+				const left = tdsOwedPaise([...now.deductions, ...salary], now.challans, row);
 				if (left < 0) throw overDue(left + Math.round(write.amountINR * 100));
 				return made;
 			});
@@ -711,7 +758,7 @@ export class TdsService {
 		} catch (error) {
 			if (!(error instanceof Error) || error.message !== 'tds_challan_already_recorded') throw error;
 			// Another click or copy recorded it at the same moment: theirs stands, and this call recorded nothing.
-			const theirs = await this.standingChallan(write);
+			const theirs = await this.standingChallan(row, write.cin);
 			if (!theirs) throw new ConflictException(accountsRefusal('tds_challan_already_recorded'));
 			return this.sameChallan(theirs, write);
 		}
@@ -719,6 +766,21 @@ export class TdsService {
 			{ field: 'amount', before: null, after: write.amountINR },
 		]);
 		return challan;
+	}
+
+	/**
+	 * The row of TDS payable a challan pays: among those its month and section have, the only one it can be for by the
+	 * line and payees it names. Refused when it names too little to tell two apart.
+	 */
+	private rowPaid(write: TdsChallanWrite, rows: readonly TdsRow[]): TdsRow {
+		const meant = rows.filter(
+			(row) =>
+				(write.line === undefined || write.line === row.line) &&
+				(write.payee === undefined || write.payee === row.payee),
+		);
+		if (meant.length > 1) throw refuse('tds_challan_line_needed');
+		const { month, code, line = null, payee = null } = write;
+		return meant[0] ?? { month, code, line, payee };
 	}
 
 	/**
@@ -778,17 +840,19 @@ export class TdsService {
 		if (!periods) throw refuse('tds_due_dates_not_installed');
 		const period = periods[index - 1];
 		if (!period) throw refuse('tds_quarter_unknown');
-		const [rows, challans] = await Promise.all([
+		const [rows, challans, lines] = await Promise.all([
 			this.store.deductions(`${period.from}-01`, `${period.to}-31`),
 			this.store.challans(),
+			this.challanLines(),
 		]);
 		const byId = new Map(challans.map((c) => [c.id, c]));
-		return rows
-			.filter((d) => !d.reversed)
-			.map((d) => {
-				const challan = d.challanId ? byId.get(d.challanId) : undefined;
-				return { ...d, challan: challan ? { cin: challan.cin, paidOn: challan.paidOn } : null };
-			});
+		return onTdsLines(
+			lines,
+			rows.filter((d) => !d.reversed),
+		).map(({ payee: _payee, ...d }) => {
+			const challan = d.challanId ? byId.get(d.challanId) : undefined;
+			return { ...d, challan: challan ? { cin: challan.cin, paidOn: challan.paidOn } : null };
+		});
 	}
 
 	/**

@@ -91,6 +91,7 @@ import { keepOrderChildNumbersOnce } from '../migrations/order-child-number-keys
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
+import { tieChallansToTheirLines } from '../migrations/tds-challans-by-line';
 import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
@@ -833,5 +834,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Bounced cheques (26 Dec 2026): a payment taken back ("Cheque bounced" or "Payment entered wrongly") after its order’s tax invoice had used the money left what the customer owes again on Customer advances, below nothing, and nothing owed on Customers. A payment taken back owes the invoice again on Customers in its own step now. This step names each order where an older one still stands, with the amount, and says apart what is short for another reason. It changes nothing: no voucher, order, payment or month. Post them on Accounts › Periods and locks books each one, once. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listDebtsLeftOnAdvances(),
+	},
+	{
+		id: '0138-tds-challans-by-line',
+		description:
+			'TDS challans (26 Dec 2026): two payments under one section number (rent and a contractor, both 393) shared one total and any challan of the month, so with two challans the 26Q could name the wrong one for each. A challan is recorded for its line of the section and its payees now, company payees apart from others, and pays only those. The once-only key counts the line and payees too: the new key is built, then the older one dropped. Each challan recorded before that can’t be placed on one line with certainty is named with what it was matched to; a person undoes it on Accounts › TDS payable and records it again for its line. No challan, deduction, voucher, amount, month or return changes. Safe to run twice: a key in place is left alone, and the listing only reads',
+		half: 'expand',
+		up: () => tieChallansToTheirLines(),
 	},
 ];

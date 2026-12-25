@@ -1509,3 +1509,118 @@ export const LABOUR_LAW: TaxRuleSetContent = {
 		}),
 	],
 };
+
+/* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS-CHALLANS: the line of a TDS section a challan pays, and whose TDS goes on a challan apart  */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** The rule set that names the line of a TDS section a challan pays and the return quotes. */
+export const TDS_CHALLAN_RULE_SET = 'RS-TDS-CHALLANS';
+
+/** The fourth letter of a company's PAN (the status of its holder). */
+const COMPANY_PAN = 'C';
+const FORM_140 = (line: string) =>
+	`Form 140 Note 15, ${line} (traces.tdscpc.gov.in, form-no-140.pdf); separate challans for company payees: ITNS 281N FAQ Q10 (incometax.gov.in); read 25 Dec 2026; ${CA}`;
+const FORM_141 = (line: string) =>
+	`Form 141, s.393(1) Table Sl. No. ${line}: its own challan-cum-statement for each payee (traces.tdscpc.gov.in, form-no-141.pdf, read 25 Dec 2026); ${CA}`;
+
+/** One line for the TDS sections of these keys (RS-TDS), from the tax year 2026-27. */
+const challanLine = (
+	keys: readonly string[],
+	code: string,
+	name: string,
+	source: string,
+	companyPan: string | null = COMPANY_PAN,
+): TaxRuleEntry[] =>
+	keys.map((key) =>
+		entry({
+			key,
+			code,
+			name,
+			from: ACT_2025_FROM,
+			testedOn: 'credit_or_payment',
+			challan: { companyPan },
+			source,
+		}),
+	);
+
+/**
+ * Which line of section 393 the TDS of each section of RS-TDS stands on, by the section code the challan (ITNS 281N)
+ * and the quarter's return (Form 140) ask for: rent of a building is 1009 and rent of plant 1008, though both are
+ * section 393. TDS on company payees goes on a challan apart from everyone else's (`companyPan`). Before this Act the
+ * section itself was the code, so an earlier day has no entry and its TDS stands on its section. The lines paid with a
+ * Form 141 have no section code of their own and are named by their line of the table.
+ */
+export const TDS_CHALLAN_LINES: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...challanLine(
+			['contractor_individual_payment', 'contractor_individual_year'],
+			'1023',
+			'Contractor, individual or HUF',
+			FORM_140('s.393(1) Table Sl. No. 6(i).D(a)'),
+			// An individual or a family is never a company: one challan.
+			null,
+		),
+		...challanLine(
+			['contractor_other_payment', 'contractor_other_year'],
+			'1024',
+			'Contractor, others',
+			FORM_140('s.393(1) Table Sl. No. 6(i).D(b)'),
+		),
+		...challanLine(
+			['technical_fees'],
+			'1026',
+			'Fees for technical services',
+			FORM_140('s.393(1) Table Sl. No. 6(iii).D(a)'),
+		),
+		...challanLine(
+			['professional_fees'],
+			'1027',
+			'Fees for professional services',
+			FORM_140('s.393(1) Table Sl. No. 6(iii).D(b)'),
+		),
+		...challanLine(
+			['rent_plant'],
+			'1008',
+			'Rent of plant, machinery or equipment',
+			FORM_140('s.393(1) Table Sl. No. 2(ii).D(a)'),
+		),
+		...challanLine(
+			['rent_building'],
+			'1009',
+			'Rent of land, a building or furniture',
+			FORM_140('s.393(1) Table Sl. No. 2(ii).D(b)'),
+		),
+		...challanLine(['commission'], '1006', 'Commission or brokerage', FORM_140('s.393(1) Table Sl. No. 1(ii)')),
+		...challanLine(
+			['interest_other'],
+			'1022',
+			'Interest other than on securities',
+			FORM_140('s.393(1) Table Sl. No. 5(iii)'),
+		),
+		...challanLine(['purchase_of_goods'], '1031', 'Purchase of goods', FORM_140('s.393(1) Table Sl. No. 8(ii)')),
+		...challanLine(
+			['partner_payments'],
+			'1067',
+			'Salary, interest and commission to partners',
+			FORM_140('s.393(3) Table Sl. No. 7'),
+		),
+		...challanLine(
+			['contract_fees_commission_by_individual'],
+			'6(ii)',
+			'Contract work, fees or commission paid by an individual (Form 141)',
+			FORM_141('6(ii)'),
+			null,
+		),
+		...challanLine(['rent_by_individual'], '2(i)', 'Rent paid by an individual (Form 141)', FORM_141('2(i)'), null),
+		...challanLine(
+			['immovable_property_purchase'],
+			'3(i)',
+			'Buying immovable property (Form 141)',
+			FORM_141('3(i)'),
+			null,
+		),
+	],
+};

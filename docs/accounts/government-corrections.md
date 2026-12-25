@@ -3,7 +3,7 @@ title: Government corrections
 description: Corrections filed with, or demanded by, the government for a period already filed or a year already closed; the demand split into tax, interest, late fee and penalty; payments with challans, payments under protest, the appeal's decision and refunds, each posted in the open year naming the year it belongs to; the contingent liabilities note and the prior-period line in the statements.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: government corrections GC register demand order assessment order DRC-03 GSTR-1 amendment revised income-tax return TDS correction statement challan CIN CPIN BSR tax paid under protest appeal pre-deposit contingent liability prior-period items tax for earlier years interest on taxes late fee penalty not allowed refund interest drawings finalised year
 source_of_truth:
     - packages/contracts/src/gov-corrections.ts

@@ -166,8 +166,8 @@ export class EventClock implements OnModuleInit {
 			failed: [] as { productId: string; gaps: { field: string; locale: string | null }[] }[],
 		};
 		report.liveCategoryIds = await this.catalog.liveCategories(event.launch.categoryIds);
-		for (const productId of [...event.launch.productIds, ...(await this.draftsInGroups(event))]) {
-			if (report.liveProductIds.includes(productId) || report.skippedProductIds.includes(productId)) continue;
+		// One product may be picked alone, sit in a category and have a tag: it is tried, and reported, once.
+		for (const productId of new Set([...event.launch.productIds, ...(await this.draftsInGroups(event))])) {
 			const product = await this.products.findById(productId, 'admin');
 			if (!product || product.status === 'discontinued') continue;
 			if (product.status === 'live') {

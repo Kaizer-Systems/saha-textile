@@ -390,6 +390,25 @@ describe('the clock', () => {
 		expect(h.events.rows.get(created.id)?.status).toBe('live');
 	});
 
+	it('tries a launch product once when it is picked alone, in a category and tagged', async () => {
+		h.products.set('d2', { ...(h.products.get('d2') as Product), tags: ['ptag_puja'] });
+		const created = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				type: 'launch',
+				endsAt: null,
+				launch: { categoryIds: ['cat_new'], tagIds: ['ptag_puja'], productIds: ['d2'], heldProductIds: [] },
+			},
+			null,
+		);
+		await h.events.save({ ...created, status: 'scheduled' });
+		await h.clock.sweep(new Date(h.now + HOUR));
+		const report = h.events.rows.get(created.id)?.launchReport;
+		expect(report?.failed).toEqual([{ productId: 'd2', gaps: [{ field: 'description', locale: 'bn' }] }]);
+		expect(report?.liveProductIds).toEqual(['d1']);
+		expect(h.builder.goLive.mock.calls.map(([id]) => id)).toEqual(['d2', 'd1']);
+	});
+
 	it('cancels a running sale and restores prices at once', async () => {
 		const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
 		await h.events.save({ ...created, status: 'live' });

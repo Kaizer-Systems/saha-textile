@@ -94,7 +94,7 @@ A set-off settles what a business owes the shop against what the shop owes it: o
 | Taken off that | From what they owe us, money of theirs lying on their account; from what we owe them, an advance not set against a bill                          |
 | Left out       | A paper in another currency, and one dated after the day; the pop-up names each. A business abroad is refused altogether (`setoff_abroad`)       |
 
-The most a set-off can come to is the smaller of the two sides. **Record a set-off** fills the bills and the orders oldest first, and each amount can be changed; both lists must come to the amount. **Deduct TDS** works as on a payment: the bills are then settled by the amount and the TDS. With the box ticked, the set-off can be recorded only once a section and an amount are picked and the TDS is worked out.
+The most a set-off can come to is the smaller of the two sides. **Record a set-off** fills the bills and the orders oldest first, and each amount can be changed; both lists must come to the amount. **Deduct TDS** works as on a payment: the bills are then settled by the amount and the TDS. With the box ticked, the set-off can be recorded only once a section and an amount are picked and the TDS is worked out. When another day is picked, the TDS is worked out again for that day; a section that is not in force on it is cleared and has to be picked again.
 
 **What saving does** (`POST /admin/businesses/:id/set-offs`), in one transaction taken in the account's turn:
 

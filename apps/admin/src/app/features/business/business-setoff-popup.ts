@@ -254,16 +254,14 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 				</div>
 			</div>
 			@if (business(); as b) {
-				@for (day of [on()]; track day) {
-					<app-tds-deduct
-						class="d-block mt-3"
-						[supplierId]="b.id"
-						[day]="day"
-						[base]="tdsBase()"
-						(picked)="pickTds($event)"
-						(asking)="tdsAsking.set($event)"
-					/>
-				}
+				<app-tds-deduct
+					class="d-block mt-3"
+					[supplierId]="b.id"
+					[day]="on()"
+					[base]="tdsBase()"
+					(picked)="pickTds($event)"
+					(asking)="tdsAsking.set($event)"
+				/>
 			}
 			@for (side of sides(); track side.key) {
 				@if (side.rows.length) {
@@ -339,9 +337,6 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 			}
 			@if (splitProblem(); as words) {
 				<p class="small text-danger mb-0">{{ words }}</p>
-			}
-			@if (tdsAsking() === 'pick') {
-				<p class="small text-danger mb-0">{{ 'biz_setoff_tds_pick' | transloco }}</p>
 			}
 			<ul class="list-unstyled small mt-3 mb-0">
 				<li class="mb-1">
@@ -532,9 +527,9 @@ export class BusinessSetOffPopup {
 		this.refill();
 	}
 
+	/** Another day: its papers are read, and the TDS box works the TDS out again for that day; saving waits for both. */
 	setDay(value: string): void {
 		this.on.set(value);
-		this.tds.set(null);
 		this.choices.set(null);
 		void this.read();
 	}

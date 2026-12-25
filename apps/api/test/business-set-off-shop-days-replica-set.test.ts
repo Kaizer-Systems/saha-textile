@@ -7,6 +7,7 @@ import {
 	GstRegistrationWrite,
 	PeriodLockWrite,
 } from '@saha-textile/contracts';
+import { MongoTdsRepository } from '@saha-textile/adapters-db-mongo';
 import { rolesOf } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +17,7 @@ import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { TdsService } from '../src/ledger/tds.service';
 import { BooksReportsService } from '../src/reports/books-reports.service';
 import { bootOn, canRun, gstin, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { addPlace } from './accuracy/moving';
@@ -279,6 +281,38 @@ describe.skipIf(!canRun())('a shop’s days around a set-off', { timeout: 90_000
 		// Only the bill the undo left unpaid: ₹360 of credit.
 		expect(await takenBack()).toEqual({ igst: 0, cgst: rs(180), sgst: rs(180) });
 		await agree();
+	});
+
+	it('deducts TDS by the day it is dated: the old year’s payments count on 31 March, and none on 1 April', async () => {
+		const biz = await business();
+		await shop.bill(biz, 100_000, '2026-11-01');
+		await shop.order('both_years', biz, 200_000);
+		await shop.record(biz, 118_000);
+		await shop.bill(biz, 20_000, '2026-11-03');
+		shop.today('2027-04-05');
+		const books = service(app, TdsService);
+		const tds = { key: 'contractor_other_payment', baseINR: 20_000 };
+		const quote = (day: string) => books.quote({ ...tds, supplierId: biz, day });
+		const [march, april] = [await quote('2027-03-31'), await quote('2027-04-01')];
+		expect([march.applies, march.paidThisYearINR, april.applies, april.paidThisYearINR]).toEqual([
+			true,
+			100_000,
+			false,
+			0,
+		]);
+		const taken = async () =>
+			(await new MongoTdsRepository().deductions('2026-04-01', '2027-04-05')).filter(
+				(one) => one.supplierId === biz,
+			);
+		const old = await shop.record(biz, 23_600 - march.amountINR, { on: '2027-03-31', tds });
+		expect(await taken()).toMatchObject([{ date: '2027-03-31', amountINR: march.amountINR, reversed: false }]);
+		await agree('2027-04-05');
+		// Entered on the wrong day: undone on the day it was dated, and recorded again on the next, a new year's first.
+		await shop.undo(biz, old, '2027-03-31');
+		expect(await refusal(shop.record(biz, 23_600, { on: '2027-04-01', tds }))).toBe('tds_under_limit');
+		await shop.record(biz, 23_600, { on: '2027-04-01' });
+		expect(await taken()).toMatchObject([{ date: '2027-03-31', reversed: true }]);
+		expect(await agree('2027-04-05')).toMatchObject({ [biz]: { owesUs: 58_400, weOwe: 0 } });
 	});
 
 	it('is dated the year’s last day while that year is open, and after it is shut only undone in the new one', async () => {

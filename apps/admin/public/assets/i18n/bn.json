@@ -8264,7 +8264,6 @@
 	"biz_setoff_advance": "আগাম দেওয়া {{amount}}, যা এখনও কোনো বিলের সঙ্গে মেটানো হয়নি, বাদ দিয়ে।",
 	"biz_setoff_settles_bills": "ওঁদের যে বিলগুলো এতে মেটে",
 	"biz_setoff_settles_orders": "ওঁদের যে অর্ডারগুলো এতে মেটে",
-	"biz_setoff_tds_pick": "TDS-এর ধারা আর টাকার অঙ্ক বেছে নিন, নয়তো TDS কাটুন-এর টিক তুলে দিন।",
 	"biz_setoff_settles_help": "পুরোনোটা আগে ভরা হয়েছে; দুপক্ষ নির্দিষ্ট কাগজ ঠিক করে থাকলে ভাগ বদলে দিন।",
 	"biz_col_this_setoff": "এই সেট-অফ",
 	"biz_setoff_card_open": "{{amount}} বাকি · দেওয়ার তারিখ {{day}}",

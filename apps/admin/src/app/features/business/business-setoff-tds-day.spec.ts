@@ -1,0 +1,161 @@
+import { TestBed } from '@angular/core/testing';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { of, throwError, type Observable } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { TdsGateway } from '@core/accounts/tds.gateway';
+import { BusinessesGateway } from '@core/business/businesses.gateway';
+
+import { BusinessSetOffPopup } from './business-setoff-popup';
+
+import type { Business, SetOffChoices } from '@saha-textile/contracts';
+
+/**
+ * A set-off with TDS picked and then another day chosen (25 Dec 2026): the box stays ticked, the TDS is worked out
+ * again for that day, a section not in force on it is asked for again, and nothing is recorded without the TDS a
+ * person ticked. The pop-up and its TDS box are the real ones here.
+ */
+
+const BUSINESS = { id: 'biz_1', legalName: 'Roy Textiles LLP', setOff: { mode: 'agreement', reference: 'STS/1' } };
+/** ₹11,800 owed on a bill of ₹10,000 before GST, against an order of ₹20,000. */
+const choices = (on: string): SetOffChoices => ({
+	on,
+	bills: [
+		{
+			kind: 'expenseBill',
+			id: 'eb_1',
+			number: 'EB/1',
+			billNumber: 'RT/1',
+			date: '2026-03-01',
+			dueOn: null,
+			leftINR: 11_800,
+			leftBeforeGstINR: 10_000,
+		} as never,
+	],
+	orders: [
+		{
+			orderId: 'ord_1',
+			orderNumber: 'ST-1',
+			invoiceNumbers: ['TI/1'],
+			date: '2026-03-02',
+			dueOn: null,
+			leftINR: 20_000,
+		},
+	],
+	leftOut: [],
+	owesUsINR: 20_000,
+	weOweINR: 11_800,
+	advanceINR: 0,
+	mostINR: 11_800,
+});
+const YEAR_START = '2026-04-01';
+/** Before 1 April one section is in force, from that day another, and `both` on either side. */
+const inForce = (day: string) => [{ key: day < YEAR_START ? 'old_contract' : 'contract' }, { key: 'both' }];
+
+async function open() {
+	const quote = vi.fn((query: { day: string; baseINR: number }): Observable<unknown> => {
+		const percent = query.day < YEAR_START ? 1 : 2;
+		return of({
+			applies: true,
+			ratePercent: percent,
+			amountINR: (query.baseINR * percent) / 100,
+			paidThisYearINR: 0,
+		});
+	});
+	const recordSetOff = vi.fn((_id: string, _body: unknown) => of([{ id: 'led_1' }]));
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		imports: [
+			BusinessSetOffPopup,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {} },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
+			{ provide: NgbModal, useValue: { open: vi.fn() } },
+			{
+				provide: BusinessesGateway,
+				useValue: { setOffChoices: vi.fn((_id: string, on: string) => of(choices(on))), recordSetOff },
+			},
+			{ provide: TdsGateway, useValue: { choices: vi.fn((day: string) => of(inForce(day))), quote } },
+		],
+	});
+	const fixture = TestBed.createComponent(BusinessSetOffPopup);
+	const page = fixture.nativeElement as HTMLElement;
+	const settle = async () => {
+		for (let turn = 0; turn < 4; turn += 1) {
+			fixture.detectChanges();
+			await fixture.whenStable();
+		}
+	};
+	const c = fixture.componentInstance;
+	await c.start(BUSINESS as unknown as Business);
+	c.note.set('Agreed on the phone');
+	await settle();
+	const box = page.querySelector('app-tds-deduct') as HTMLElement;
+	const tick = box.querySelector('input[type=checkbox]') as HTMLInputElement;
+	const pick = async (key: string) => {
+		const section = box.querySelector('select') as HTMLSelectElement;
+		section.value = key;
+		section.dispatchEvent(new Event('change'));
+		await settle();
+	};
+	tick.click();
+	await settle();
+	const day = async (value: string) => {
+		c.setDay(value);
+		await settle();
+	};
+	return { c, page, settle, pick, day, quote, recordSetOff, tick };
+}
+
+describe('a set-off with TDS, and then another day', () => {
+	it('keeps the tick and works the TDS out again for the new day, also across 1 April', async () => {
+		const { c, pick, day, quote, recordSetOff, page, tick } = await open();
+		expect([c.canSave(), !!page.querySelector('#tds_wait')]).toEqual([false, true]);
+		await pick('both');
+		expect([c.tds()?.amountINR, c.amount(), c.canSave()]).toEqual([200, '11600', true]);
+		await day('2026-04-01');
+		expect([c.tds()?.amountINR, c.amount(), c.canSave(), tick.checked]).toEqual([200, '11600', true, true]);
+		await day('2026-03-31');
+		expect(quote.mock.calls.at(-1)?.[0]).toMatchObject({ day: '2026-03-31', baseINR: 10_000 });
+		expect([c.tds()?.amountINR, c.amount(), c.canSave(), tick.checked]).toEqual([100, '11700', true, true]);
+		await c.save();
+		expect(recordSetOff.mock.calls[0]?.[1]).toMatchObject({
+			on: '2026-03-31',
+			amountINR: 11_700,
+			tds: { key: 'both', baseINR: 10_000 },
+		});
+	});
+
+	it('asks again for a section that is not in force on the new day, and records nothing until it is picked', async () => {
+		const { c, pick, day, recordSetOff, page, tick } = await open();
+		await pick('contract');
+		expect(c.canSave()).toBe(true);
+		await day('2026-03-31');
+		expect([tick.checked, c.tds(), c.tdsAsking(), c.canSave()]).toEqual([true, null, 'pick', false]);
+		expect(page.querySelector('#tds_wait')).not.toBeNull();
+		await c.save();
+		expect(recordSetOff).not.toHaveBeenCalled();
+		await pick('old_contract');
+		expect([c.tds()?.amountINR, c.canSave(), page.querySelector('#tds_wait')]).toEqual([100, true, null]);
+	});
+
+	it('waits while the new day’s TDS cannot be worked out, and is freed by unticking it', async () => {
+		const { c, pick, day, quote, settle, recordSetOff, tick } = await open();
+		await pick('both');
+		quote.mockReturnValue(throwError(() => new Error('offline')));
+		await day('2026-04-02');
+		expect([c.tdsAsking(), c.canSave()]).toEqual(['answer', false]);
+		tick.click();
+		await settle();
+		expect([c.tds(), c.amount(), c.canSave()]).toEqual([null, '11800', true]);
+		await c.save();
+		expect(recordSetOff.mock.calls[0]?.[1]).toMatchObject({ on: '2026-04-02', amountINR: 11_800, tds: null });
+	});
+});

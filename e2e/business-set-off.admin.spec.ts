@@ -200,7 +200,21 @@ test.describe('Set-off with a business that also sells to us', () => {
 		await expect(popup.locator('#setoff_amount')).toHaveValue(/^2,?360(\.00)?$/);
 		await expect(popup).toContainText(bill.number);
 		await popup.locator('#setoff_note').fill('Agreed on the phone');
-		await popup.getByRole('button', { name: 'Record set-off' }).dblclick();
+		// A ticked "Deduct TDS" stays ticked through another day and is waited for; unticking it frees the set-off.
+		const save = popup.getByRole('button', { name: 'Record set-off' });
+		const tds = popup.locator('app-tds-deduct input[type=checkbox]').first();
+		await expect(save).toBeEnabled();
+		await tds.check();
+		await expect(popup.locator('#tds_wait')).toBeVisible();
+		await popup.locator('#setoff_on').fill(new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10));
+		await expect(popup.locator('#setoff_amount')).toHaveValue('0');
+		await popup.locator('#setoff_on').fill(today);
+		await expect(popup.locator('#setoff_amount')).toHaveValue(/^2,?360(\.00)?$/);
+		await expect(tds).toBeChecked();
+		await expect(save).toBeDisabled();
+		await tds.uncheck();
+		await expect(save).toBeEnabled();
+		await save.dblclick();
 		await expect(popup).toHaveCount(0);
 		const rows = await withDatabase((db) =>
 			db.collection('ledgerEntries').find({ businessId: business, kind: 'setOff' }).toArray(),

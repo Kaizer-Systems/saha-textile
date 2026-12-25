@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	MongoOrderPaymentRepository,
 	MongoPartyOpeningRepository,
 	MongoPurchaseEntryRepository,
 	MongoTdsRepository,
@@ -543,6 +544,21 @@ describe.skipIf(!canRun())('opening balances of customers and suppliers', { time
 				expect((await agree())[biz]).toEqual({ owesUs: 10_000, weOwe: 0 });
 			},
 		);
+
+		it('settles an order once when two receipts for it are recorded at the same moment', async () => {
+			const biz = await business();
+			await held.shop.order('meet', biz, 4_000);
+			held.shop.minute();
+			const reached = holdAfter(service(held.app, AccountMoneyService), 'papers');
+			const first = receipt(biz, 4_000);
+			await reached;
+			await Promise.all([first, receipt(biz, 4_000)]);
+			const paid = (await new MongoOrderPaymentRepository().listByOrder('meet')).map((each) => each.amountINR);
+			expect(paid).toEqual([4_000]);
+			// The other ₹4,000 lies on the account, for the next order.
+			expect(await service(held.app, AccountMoneyService).of(biz)).toMatchObject({ unspentINR: 4_000 });
+			expect((await agree())[biz]).toEqual({ owesUs: -4_000, weOwe: 0 });
+		});
 
 		it('is taken back in one way when both are asked at once', async () => {
 			const { biz, receiptId, due } = await paidAhead('both');

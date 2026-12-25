@@ -62,7 +62,8 @@ export class BusinessReceiptsService {
 		return this.account.papers(businessId);
 	}
 
-	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
+	/** What a receipt settles, of what is still owed: as split by hand, or the oldest first. */
+	private async splitOf(businessId: string, input: BusinessReceiptWrite) {
 		const open = await this.account.papers(businessId);
 		// Revision 10, H7: TDS the customer deducted settles their orders with the amount received.
 		const settles = roundMoney(input.amountINR + (input.tdsDeducted?.amountINR ?? 0));
@@ -73,6 +74,10 @@ export class BusinessReceiptsService {
 				codedRefusal(`receipt_${refusal}`, 'That split does not fit the open orders', 'allocations'),
 			);
 		}
+		return { open, allocations };
+	}
+
+	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
 		// Revision 9 (F4): a method picked from Settings › Payment methods is checked there (a cheque is a transfer's
 		// kind); a card machine's receipt needs one, since the fixed list has no machine.
 		// Revision 11 (Q-b): the list follows where the receipt was taken (the person's store, or the one they picked).
@@ -104,8 +109,11 @@ export class BusinessReceiptsService {
 						Math.round((input.tdsDeducted?.amountINR ?? 0) * 100),
 					) / 100
 				: 0;
-		const openingBills = new Map(open.filter((row) => row.opening).map((row) => [row.orderId, row]));
-		const entry = await this.transactions.withTransaction(async (context) => {
+		const { entry, open, allocations } = await this.transactions.withTransaction(async (context) => {
+			// In the account's turn, so of two receipts at once the second sees what the first one paid.
+			await this.account.takeTurn(businessId, context);
+			const { open, allocations } = await this.splitOf(businessId, input);
+			const openingBills = new Set(open.filter((row) => row.opening).map((row) => row.orderId));
 			// A-65: cash over the limit for one person is refused before anything of the receipt is written.
 			if (input.method === 'cash')
 				await this.cashReceipts?.refuseOver(
@@ -182,7 +190,7 @@ export class BusinessReceiptsService {
 					context,
 				);
 			}
-			return entry;
+			return { entry, open, allocations };
 		});
 		// The receipt email goes once the receipt is saved, never for one that was rolled back.
 		if (this.notices) {

@@ -42,7 +42,7 @@ function harness(
 		} as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{ businessReceipt: async (...args: unknown[]) => void posted.push(args) } as never,
-		{ papers: async () => options.open ?? open } as never,
+		{ papers: async () => options.open ?? open, takeTurn: async () => undefined } as never,
 		{ settle: async (...args: unknown[]) => void openings.push(args) } as never,
 		options.noNotices
 			? null

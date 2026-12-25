@@ -186,7 +186,11 @@ function copy() {
 		adminOrders,
 		tx,
 		{ businessReceipt: async () => undefined } as never,
-		{ papers: (id: string) => orders.listOpenOnAccount(id) } as never,
+		{
+			papers: (id: string) => orders.listOpenOnAccount(id),
+			takeTurn: (id: string, context: never) =>
+				new MongoCashRepository().takeTurns([`account:${id}`], null, context),
+		} as never,
 		NO_OPENINGS,
 		null,
 		null,
@@ -301,9 +305,9 @@ describe.skipIf(!hasMongoEnv())('the limit on cash from one person, on orders an
 		expect((lost as { error: unknown }).error).toMatchObject(over('day', 120_000));
 		const taken = await new MongoCashRepository().cashReceivedOn(TODAY);
 		expect(taken.map((row) => row.paise)).toEqual([12_000_000]);
-		// One payment on one order, and one receipt row on the account, whichever won.
+		// One payment on one order, whichever won; a receipt row on the account only when the receipt did.
 		expect(await PaymentModel.countDocuments({}).exec()).toBe(1);
-		expect(await LedgerEntryModel.countDocuments({ kind: 'receipt' }).exec()).toBe(1);
+		expect(await LedgerEntryModel.countDocuments({ kind: 'receipt' }).exec()).toBe(results[1]?.ok ? 1 : 0);
 	});
 
 	it('judges cash paid back after a lost dispute in turn with staff cash taken at the same moment', async () => {

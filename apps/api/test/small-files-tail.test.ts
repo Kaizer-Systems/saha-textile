@@ -113,6 +113,7 @@ describe('settings, sign-in and operations: the last cases', () => {
 	it('lets an operations call through while the shared count cannot be read', async () => {
 		const guard = new OpsTokenGuard({ ops: { token: 'ops-token' } } as never, {
 			take: async () => ({ allowed: true, remaining: 60, retryAfterMs: 0 }),
+			giveBack: async () => undefined,
 		});
 		await expect(
 			guard.canActivate({

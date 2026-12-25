@@ -15,11 +15,18 @@ const unmarked = () => undefined;
 OpsCaller('console')(forConsole);
 OpsCaller('servers')(forServers);
 class Routes {}
-const context = (authorization?: string, ip = '10.0.0.1', handler: () => undefined = forConsole) =>
+const context = (
+	authorization?: string,
+	ip = '10.0.0.1',
+	handler: () => undefined = forConsole,
+	more: Record<string, unknown> = {},
+) =>
 	({
 		getHandler: () => handler,
 		getClass: () => Routes,
-		switchToHttp: () => ({ getRequest: () => ({ headers: authorization ? { authorization } : {}, ip }) }),
+		switchToHttp: () => ({
+			getRequest: () => ({ headers: { ...(authorization ? { authorization } : {}), ...more }, ip }),
+		}),
 	}) as never;
 
 /** One shared fixed-window count for every guard made here, as two API copies share one Redis. */
@@ -30,6 +37,7 @@ const sharedCounts = () => {
 			counts.set(key, (counts.get(key) ?? 0) + 1);
 			return { count: counts.get(key) ?? 0, resetInMs: 30_000 };
 		},
+		back: async (key: string) => void counts.set(key, (counts.get(key) ?? 1) - 1),
 	});
 };
 
@@ -89,6 +97,77 @@ describe('operations address', () => {
 			} as never),
 		).resolves.toBe(true);
 		expect(take).toHaveBeenLastCalledWith('ops:unknown', 60, 60_000);
+	});
+
+	/** One call to a guard: what it answered. */
+	const answered = (guard: OpsTokenGuard, ...call: Parameters<typeof context>) =>
+		guard.canActivate(context(...call)).then(
+			() => 200,
+			(error: HttpException) => error.getStatus(),
+		);
+	/** The private address every server's scaler calls from. */
+	const SCALERS = '172.30.0.254';
+
+	it('counts each server on its own once its key has matched: three healthy servers pass the old limit together', async () => {
+		const limit = sharedCounts();
+		const copies = [1, 2].map(
+			() => new OpsTokenGuard({ ops: { token: TOKEN, consoleToken: CONSOLE_TOKEN } }, limit),
+		);
+		const from = (server: string, index: number) =>
+			answered(copies[index % 2] as OpsTokenGuard, `Bearer ${TOKEN}`, SCALERS, forServers, {
+				'x-ops-server': server,
+			});
+		// A minute of three servers: 22 calls each is 66, above the 60 one address may make.
+		const minute = [];
+		for (let i = 0; i < 22; i++)
+			for (const server of ['web-1', 'web-2', 'db-1']) minute.push(await from(server, i));
+		expect(minute).toEqual(Array(66).fill(200));
+		// Each has a limit of its own still: web-1's 61st call is refused, on either copy, and web-2 is not touched by it.
+		for (let i = 22; i < 60; i++) expect(await from('web-1', i)).toBe(200);
+		expect([await from('web-1', 0), await from('web-1', 1), await from('web-2', 0)]).toEqual([429, 429, 200]);
+	});
+
+	it('gives a visitor nothing for typing a server’s name: refused, and counted under its own address', async () => {
+		const limit = sharedCounts();
+		const take = vi.spyOn(limit, 'take');
+		const guard = new OpsTokenGuard({ ops: { token: TOKEN, consoleToken: CONSOLE_TOKEN } }, limit);
+		const stranger = '203.0.113.9';
+		const answers = [];
+		// A new made-up name each time, with a wrong key, no key, or the console's key on a servers' route.
+		for (let i = 0; i < 63; i++)
+			answers.push(
+				await answered(
+					guard,
+					[`Bearer guess-${i}`, undefined, `Bearer ${CONSOLE_TOKEN}`][i % 3],
+					stranger,
+					forServers,
+					{
+						'x-ops-server': `web-${i}`,
+					},
+				),
+			);
+		expect(answers).toEqual([...Array(60).fill(401), 429, 429, 429]);
+		expect(new Set(take.mock.calls.map(([key]) => key))).toEqual(new Set([`ops:${stranger}`]));
+		// The console, on its own route with its own key, is counted by its address too, whatever name it types.
+		expect(
+			await answered(guard, `Bearer ${CONSOLE_TOKEN}`, '203.0.113.10', forConsole, { 'x-ops-server': 'web-1' }),
+		).toBe(200);
+		expect(take).toHaveBeenLastCalledWith('ops:203.0.113.10', 60, 60_000);
+		// None of it used up web-1's own calls.
+		expect(await answered(guard, `Bearer ${TOKEN}`, SCALERS, forServers, { 'x-ops-server': 'web-1' })).toBe(200);
+		expect(take).toHaveBeenLastCalledWith('ops:server:web-1', 60, 60_000);
+		// Past its limit a guess learns nothing: the right key itself is refused there, whatever server it names.
+		expect(await answered(guard, `Bearer ${TOKEN}`, stranger, forServers, { 'x-ops-server': 'web-1' })).toBe(429);
+	});
+
+	it('counts the servers’ key by address when it names no server, or something that is no server’s name', async () => {
+		const limit = sharedCounts();
+		const take = vi.spyOn(limit, 'take');
+		const guard = new OpsTokenGuard({ ops: { token: TOKEN } }, limit);
+		for (const name of [undefined, '', 'Web 1', 'a'.repeat(41), ['web-1', 'web-2']]) {
+			expect(await answered(guard, `Bearer ${TOKEN}`, SCALERS, forServers, { 'x-ops-server': name })).toBe(200);
+			expect(take).toHaveBeenLastCalledWith(`ops:${SCALERS}`, 60, 60_000);
+		}
 	});
 
 	it('summarises messages per channel without any destination, and reads queue counts', async () => {

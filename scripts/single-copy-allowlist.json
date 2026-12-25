@@ -51,7 +51,7 @@
 		},
 		"N-13": {
 			"title": "Operations address limit counted in each copy",
-			"explained": "Fixed in ee1fb51b2: the operations address limit counted across copies."
+			"explained": "Fixed in ee1fb51b2: the operations address limit counted across copies. Amended on 25 Dec 2026 (owner): each server is counted on its own once its key has matched; everybody else by address."
 		},
 		"N-14": {
 			"title": "Insights refresh single-flight per copy; delete-then-insert rows",

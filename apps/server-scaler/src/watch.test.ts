@@ -43,6 +43,8 @@ function opsApi(clock: Clock) {
 		rotation: new Map<string, { state: 'in' | 'out'; by: string; at: number }>(),
 		claims: new Map<string, { holder: string; token: string; until: number }>(),
 		calls: [] as string[],
+		/** Which server each caller said it was, by the watcher whose report it sent. */
+		named: new Map<string, string | null>(),
 		fetch: (async () => new Response()) as typeof fetch,
 	};
 	let tokens = 0;
@@ -72,6 +74,7 @@ function opsApi(clock: Clock) {
 			return Response.json(state);
 		}
 		if (method === 'PUT') {
+			api.named.set(server, new Headers(init?.headers).get('x-ops-server'));
 			api.reports.set(server, { at: clock.now, ...OpsWatchReport.parse(body) });
 			return new Response(null, { status: 204 });
 		}
@@ -167,7 +170,7 @@ function fleet(
 		const watcher = new Watcher({
 			io,
 			selfPath: '/h/self.json',
-			client: new WatchClient(OPS, OPS_TOKEN, api.fetch),
+			client: new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => server.name),
 			desk,
 			fetch: net.from(server.name),
 			now: own,
@@ -214,11 +217,16 @@ function fleet(
 describe('WatchClient', () => {
 	it('answers null or false for every failure, and only a real answer counts', async () => {
 		const answers: Array<Response | Error> = [];
-		const client = new WatchClient(OPS, OPS_TOKEN, async () => {
-			const next = answers.shift() as Response | Error;
-			if (next instanceof Error) throw next;
-			return next;
-		});
+		const client = new WatchClient(
+			OPS,
+			OPS_TOKEN,
+			async () => {
+				const next = answers.shift() as Response | Error;
+				if (next instanceof Error) throw next;
+				return next;
+			},
+			async () => 'web-1',
+		);
 		answers.push(new Error('down'), new Response('not json'), Response.json({ at: 'yesterday' }));
 		expect(await client.state()).toBeNull();
 		expect(await client.state()).toBeNull();
@@ -254,6 +262,12 @@ describe('WatchClient', () => {
 });
 
 describe('the servers’ health watchers (R3-E d)', () => {
+	it('name their own server on every call, so that the API counts each server apart', async () => {
+		const { api, round } = fleet();
+		await round();
+		expect([...api.named]).toEqual(SERVERS.map(({ name }) => [name, name]));
+	});
+
 	it('stay idle on a one-server layout, without the ops key, and before the host helper describes the server', async () => {
 		const clock: Clock = { now: START };
 		const api = opsApi(clock);
@@ -270,7 +284,7 @@ describe('the servers’ health watchers (R3-E d)', () => {
 				activity: async () => undefined,
 			});
 		};
-		const client = new WatchClient(OPS, OPS_TOKEN, api.fetch);
+		const client = new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => 'web-1');
 		for (const idle of [
 			watcher(null, client),
 			watcher(selfFile(null), client),
@@ -573,8 +587,8 @@ describe('the watcher inside the scaler', () => {
 			now: () => clock.now,
 			system: new SystemReader('/none/proc', '/none/cgroup'),
 			edge: new EdgeFigures(),
-			ops: new OpsReader(OPS, undefined, api.fetch),
-			watch: new WatchClient(OPS, OPS_TOKEN, api.fetch),
+			ops: new OpsReader(OPS, undefined, api.fetch, async () => null),
+			watch: new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => 'web-1'),
 			edgeStatusUrl: 'http://edge:8090/edge-status',
 			log: (text) => void logs.push(text),
 		});
@@ -795,8 +809,8 @@ globalThis.fetch = async (input, init = {}) => {
 				now: () => clock.now,
 				system: new SystemReader(join(dir, 'proc'), join(dir, 'cgroup')),
 				edge: new EdgeFigures(),
-				ops: new OpsReader(OPS, undefined, api.fetch),
-				watch: new WatchClient(OPS, OPS_TOKEN, api.fetch),
+				ops: new OpsReader(OPS, undefined, api.fetch, async () => null),
+				watch: new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => 'web-1'),
 				edgeStatusUrl: 'http://edge:8090/edge-status',
 				log: () => undefined,
 			});

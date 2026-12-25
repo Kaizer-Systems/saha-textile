@@ -161,8 +161,78 @@ describe('the general request limit', () => {
 		const call = <T>(fn: unknown, input: unknown) => (fn as (input: unknown) => T)(input);
 		expect(call(options.allowList, { method: 'GET', url: '/catalog/home' })).toBe(true);
 		expect(call(options.allowList, { method: 'POST', url: '/auth/storefront/login/password' })).toBe(false);
+		expect(call(options.allowList, { method: 'GET', url: '/health/ready', headers: {} })).toBe(false);
 		expect(call(options.keyGenerator, { headers: {}, ip: '203.0.113.9' })).toBe('203.0.113.9');
 		expect(call(options.errorResponseBuilder, {})).toBeInstanceOf(HttpException);
+	});
+
+	describe('the servers’ own calls', () => {
+		const KEY = 'k'.repeat(64);
+		const CONSOLE_KEY = 'c'.repeat(64);
+		const LIMIT = 5;
+		const edge = {
+			'x-forwarded-proto': 'https',
+			'x-forwarded-for': '203.0.113.9',
+			'cf-connecting-ip': '203.0.113.9',
+		};
+		/** One API copy behind the edge, at five calls a minute. */
+		const behindTheEdge = async (env: Record<string, string> = {}) => {
+			const app = Fastify();
+			apps.push(app);
+			await app.register(
+				rateLimit,
+				requestLimitOptions(
+					config({
+						RATE_LIMIT_MAX: String(LIMIT),
+						TRUST_PROXY: 'true',
+						CLIENT_IP_HEADER: 'cf-connecting-ip',
+						OPS_TOKEN: KEY,
+						OPS_CONSOLE_TOKEN: CONSOLE_KEY,
+						...env,
+					}),
+				),
+			);
+			for (const path of ['/health/ready', '/health/live', '/ops/jobs', '/opsy'])
+				app.get(path, async () => ({ ok: true }));
+			await app.ready();
+			/** How many of ten calls one after the other were let through. */
+			return async (url: string, headers: Record<string, string> = {}, remoteAddress = '172.30.0.254') => {
+				let through = 0;
+				for (let i = 0; i < 10; i++)
+					if ((await app.inject({ method: 'GET', url, headers, remoteAddress })).statusCode === 200)
+						through += 1;
+				return through;
+			};
+		};
+
+		it('leave the general limit: the private readiness check, and the operations address with one of its keys', async () => {
+			const letThrough = await behindTheEdge();
+			expect(await letThrough('/health/ready')).toBe(10);
+			expect(await letThrough('/ops/jobs', { authorization: `Bearer ${KEY}` })).toBe(10);
+			expect(await letThrough('/ops/jobs?hours=1', { ...edge, authorization: `Bearer ${CONSOLE_KEY}` })).toBe(10);
+			// None of them used the address's share: its other calls still have all of it, and no more.
+			expect(await letThrough('/health/live')).toBe(LIMIT);
+		});
+
+		it('are nobody else’s: a visitor’s readiness check, a wrong key and a typed server name count as before', async () => {
+			const letThrough = await behindTheEdge();
+			expect(await letThrough('/health/ready', edge)).toBe(LIMIT);
+			const visitor = (address: string) => ({ ...edge, 'cf-connecting-ip': address });
+			expect(await letThrough('/ops/jobs', { ...visitor('203.0.113.10'), 'x-ops-server': 'web-1' })).toBe(LIMIT);
+			expect(
+				await letThrough('/ops/jobs', { ...visitor('203.0.113.11'), authorization: `Bearer ${KEY.slice(1)}` }),
+			).toBe(LIMIT);
+			// The key opens nothing outside the operations address, and another spelling is another address.
+			expect(await letThrough('/opsy', { ...visitor('203.0.113.12'), authorization: `Bearer ${KEY}` })).toBe(
+				LIMIT,
+			);
+			expect(await letThrough('/health/ready?x=1')).toBe(LIMIT);
+		});
+
+		it('are counted while no proxy is trusted, when nothing tells a private call from a visitor’s', async () => {
+			const letThrough = await behindTheEdge({ TRUST_PROXY: 'false' });
+			expect(await letThrough('/health/ready')).toBe(LIMIT);
+		});
 	});
 
 	it('says once a minute that Redis is unreachable, never on every reconnect', () => {

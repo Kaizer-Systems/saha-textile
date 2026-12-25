@@ -1,5 +1,7 @@
 import { createSocket } from 'node:dgram';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -145,6 +147,32 @@ describe('start', () => {
 		expect(logs[0]).toMatch(/^Scaler started/);
 		await running.stop();
 		await expect(start(settings(port), () => undefined).then((again) => again.stop())).resolves.toBeUndefined();
+	});
+
+	it('calls the operations address under the name the host helper gave this server', async () => {
+		const names: unknown[] = [];
+		const api = createServer((request, response) => {
+			names.push(request.headers['x-ops-server']);
+			response.writeHead(503).end();
+		});
+		await new Promise<void>((done) => api.listen(0, '127.0.0.1', done));
+		const self = join(dir, 'host', 'self.json');
+		await writeFile(
+			self,
+			JSON.stringify({ server: 'web-2', privateAddress: null, publicAddress: null, parts: [] }),
+		);
+		const running = await start(
+			readSettings({
+				...settings(20_000 + Math.floor(Math.random() * 20_000)),
+				OPS_TOKEN: 'o'.repeat(32),
+				OPS_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
+			}),
+			() => undefined,
+		);
+		await vi.waitFor(() => expect(names.length).toBeGreaterThan(0));
+		await running.stop();
+		await new Promise((done) => api.close(done));
+		expect(new Set(names)).toEqual(new Set(['web-2']));
 	});
 
 	it('refuses a port it cannot take', async () => {

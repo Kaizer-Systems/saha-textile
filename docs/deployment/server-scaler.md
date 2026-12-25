@@ -11,6 +11,7 @@ source_of_truth:
     - apps/server-scaler/src/edge.ts
     - apps/server-scaler/src/watch.ts
     - apps/server-scaler/src/rotate.ts
+    - apps/server-scaler/src/own-server.ts
     - apps/api/src/ops/ops-watch.service.ts
     - docker/production/bin/scaler-host.sh
     - docker/production/parts/scaler.yaml
@@ -63,7 +64,7 @@ In `on` mode the decider asks for the scale (`scale <part> <n>`, who `scaler`, w
 
 On a layout of several servers, each scaler also runs a watcher. Every 10 seconds it checks every server that holds a public address, itself included, at that server's edge on the private network: `http://<private address>:8091/ready/<part>` for each public part the server serves (shop, API, admin). That listener answers through the edge's own list of copies, so a server counts as well while its edge can still serve its names. The watcher waits 2 seconds for each part. A part answers sooner whatever another server does: the API gives a search copy, and the reads behind the search line, 1 second each.
 
-The watchers share what they see through the API's operations address, with the scaler's operations key:
+The watchers share what they see through the API's operations address, with the scaler's operations key and the name of its server, under which the API [counts its calls](../backend/readiness-testing-and-observability.md#who-is-counted):
 
 | Route                              | Use                                                                                            |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------- |

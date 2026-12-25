@@ -3884,3 +3884,19 @@ console." The setup below was then approved ("Yes, set it up").
 - **On the account** (25 Dec 2026, read back): the group `saha-textile-portal-readers` and the policy "Owner and CA with a
   passkey" were added to the portal's application. The console's application was right already and was not changed.
 - Words: `.claude/portal-signin-brief/REQUEST.md`.
+
+## Owner decision (2026-12-25) — each of our servers is counted on its own in the request limits
+
+Asked whether the servers' own calls should each have a count, the owner: "yes thats better". This amends N-13 of the
+any-number-of-copies review ("the operations address limit is counted per address across copies").
+
+- **`/ops`:** 60 calls a minute for each server, not for all of them together. On the private network every server's scaler
+  calls from one address, so three healthy servers made 66 calls against 60 and the watchers' reports were refused.
+- **The name is believed only after the servers' key has matched.** A visitor who types a server's name gains nothing: they
+  are counted under their own address, as before, and past 60 even the right key is refused there.
+- **The general limit** no longer counts a call of `/ops` that carries one of its keys, or the readiness check on the private
+  network. Shoppers, staff, the Release Console and anybody without a key keep their limits to the number.
+- **What it costs, said plainly:** the servers together may now ask more than one address's share. Each keeps a limit of its
+  own, so a server that loops can't use up another's calls. Nothing that a visitor can reach is loosened.
+- How it works: `docs/backend/readiness-testing-and-observability.md` (Who is counted) and
+  `docs/backend/security-and-identity.md` (The servers' own calls).

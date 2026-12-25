@@ -61,7 +61,7 @@ Redact tokens, cookies, OTPs, passwords, raw IPs, provider secrets, payment payl
 
 ## Operations counts
 
-The Release Console and the on-server scaler read routes that answer with counts and times only, with no personal data. They use a bearer key instead of a session. They answer at most 60 reads a minute per client address across every API copy: `OpsTokenGuard` counts in Redis through `SharedLimit` (key `ops:<address>`), and a Redis outage lets the read through to the key check.
+The Release Console and the on-server scaler read routes that answer with counts and times only, with no personal data. They use a bearer key instead of a session. They answer at most 60 calls a minute for each server or address across every API copy ([who is counted](#who-is-counted)), and a Redis outage lets the call through to the key check.
 
 The operations address has two keys, so that the key kept on the operator's computer cannot do what the servers do:
 
@@ -81,6 +81,20 @@ The operations address has two keys, so that the key kept on the operator's comp
 | `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due; running and late are judged on the database's clock |
 | `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                                                 |
 | `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts                            |
+
+### Who is counted
+
+On the private network every server's scaler calls the API from the same address, so `OpsTokenGuard` counts the servers by name. It counts in Redis through `SharedLimit`, in this order:
+
+1. Every call takes a place in its address's count (`ops:<address>`), 60 a minute, before its key is looked at. A caller past the limit gets 429 whatever key it sends, so a guess past it learns nothing.
+2. The key is compared. A missing or wrong key keeps the place and answers 401.
+3. When the key is the servers' own and the call names its server in the `x-ops-server` header, the place is given back and the call takes one in that server's own count (`ops:server:<name>`), also 60 a minute.
+
+The name is believed only after step 2. From a caller without the servers' key it changes nothing: the console's key, a wrong key and no key are all counted by address. A call with the servers' key and no name, or with text that is not a layout's server name, is counted by address too, as on a layout of one server.
+
+The scaler and its watcher take the name from `scaler/host/self.json` (`apps/server-scaler/src/own-server.ts`); the server scripts take it from `LAYOUT_SERVER` (`docker/production/bin/env-lock.sh`).
+
+For example, three healthy servers send 22 calls a minute each, 66 from one address. Each is counted to 22 of its own 60. A visitor who sends 63 calls with a made-up key and a new server name each time gets 60 refusals with 401 and then 429.
 
 The same guard and limit cover the rest of the operations address: for the console, the shop's switches (`GET /ops/switches`) and the background-jobs-paused notice (`/ops/jobs-paused`); for the servers, the health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
 

@@ -128,6 +128,10 @@ test('a restart takes the environment lock first, then the server’s, and gives
 		/--profile ops run --rm --no-deps -T ops curl .*http:\/\/api:4000\/ops\/locks\/environment\/take/,
 	);
 	assert.match(s.read('configs.log'), new RegExp(`header = "Authorization: Bearer ${KEY}"`));
+	// Every call names its server, under the name the API and the scaler use: each server's calls are counted apart.
+	assert.match(s.read('configs.log'), /^header = "X-Ops-Server: web-1"$/m);
+	for (const file of ['apps/api/src/ops/ops-key.ts', 'apps/server-scaler/src/own-server.ts'])
+		assert.match(readFileSync(join(BIN, '../../..', file), 'utf8'), /_HEADER = 'x-ops-server'/, file);
 });
 
 test('a change held elsewhere: a restart, a scale and a traffic change are refused at once with the holder’s name', () => {

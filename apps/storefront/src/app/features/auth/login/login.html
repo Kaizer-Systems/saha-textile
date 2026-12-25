@@ -1,3 +1,15 @@
+@if (asking()) {
+<!-- A page for signed-in shoppers, drawn by the server: the theme's loader box (as on the cart page) holds its place
+     until the browser says who is asking. -->
+<div class="custom-box-loader">
+	<div class="box-loader">
+		<app-loader
+			[loaderClass]="'custom-loader-wrapper bg-transparent'"
+			[screen]="'page_change'"
+		/>
+	</div>
+</div>
+} @else {
 <app-breadcrumb [breadcrumb]="breadcrumb()" />
 <section class="log-in-section background-image-2 section-b-space">
 	<div class="container-fluid-lg w-100">
@@ -295,3 +307,4 @@
 		</div>
 	</div>
 </section>
+}

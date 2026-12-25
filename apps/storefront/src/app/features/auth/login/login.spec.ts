@@ -40,6 +40,7 @@ vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
 const render = (platform = 'browser', notice: string | null = null) => {
 	const store = {
+		isResolving: signal(false),
 		error: signal<string | null>(null),
 		pending: signal(false),
 		requestLoginOtp: vi.fn(async () => true),
@@ -305,6 +306,21 @@ describe('Login.submit with a code', () => {
 		login.form.patchValue({ code: '123456' });
 		await login.submit();
 		expect(router.navigateByUrl).not.toHaveBeenCalled();
+	});
+});
+
+describe('Login in place of a page for signed-in shoppers', () => {
+	it('waits while nobody knows yet who is asking, and is the form for a guest', () => {
+		const { login, store } = render('server');
+		store.isResolving.set(true);
+		// The sign-in page asked for by its own address is drawn whole.
+		expect(login.asking()).toBe(false);
+		const stopped = render('server');
+		stopped.auth.redirectUrl = '/checkout';
+		stopped.store.isResolving.set(true);
+		expect(stopped.login.asking()).toBe(true);
+		stopped.store.isResolving.set(false);
+		expect(stopped.login.asking()).toBe(false);
 	});
 });
 

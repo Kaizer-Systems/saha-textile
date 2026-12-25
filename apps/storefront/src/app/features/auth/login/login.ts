@@ -18,6 +18,7 @@ import { SearchFromStartDirective } from '@shared/directives/search-from-start.d
 import { Alert } from '@shared/ui/alert/alert';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
+import { Loader } from '@shared/ui/loader/loader';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
@@ -61,6 +62,7 @@ type Method = 'password' | 'code';
 	imports: [
 		Breadcrumb,
 		Alert,
+		Loader,
 		ReactiveFormsModule,
 		RouterLink,
 		Button,
@@ -88,6 +90,13 @@ export class Login {
 	public readonly codes = computed(() =>
 		phoneCodeOptions(phoneCodesFor({ countries: everyCountry(this.countries()), notOffered: [] }, ['91'])),
 	);
+
+	/**
+	 * Drawn by the server in place of a page for signed-in shoppers (checkout, account). The server never knows who is
+	 * asking (the session cookie stays with the API), so it draws a loader: Log In would show for a moment to somebody
+	 * who is signed in. The browser knows before it draws, and shows the page asked for or this form.
+	 */
+	public readonly asking = computed(() => this.authStore.isResolving() && !!this.authService.redirectUrl);
 
 	/** Bound by the template so a failed sign-in is visible instead of silent. */
 	public readonly error = this.authStore.error;

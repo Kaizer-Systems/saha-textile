@@ -60,6 +60,8 @@ Every route is served under the page language (`/en/…`, `/bn/…`) and is neve
 
 `AuthGuard` sends a signed-out shopper to `/auth/login` and remembers the route asked for (the router's own internal address, never an absolute one), so sign-in returns there. `guestOnlyGuard` sends a signed-in shopper to `/account/dashboard`. Both guards decide what to draw, not what may be read: the API authorizes every request against the session.
 
+The shop's server never receives the session cookie, so it cannot say who is asking for a guarded address such as `/checkout` or `/account/dashboard`. It draws a loader there (`Login.asking`), never the sign-in form, and the browser then shows the page asked for, or the form to a guest. `/auth/login` asked for by its own address is drawn whole.
+
 ## The session in the browser
 
 The browser holds no token. The API sets the session in httpOnly cookies, and the storefront keeps only a sanitised copy of who is signed in.

@@ -194,22 +194,31 @@ test.describe('Business Insights, once something is sold', () => {
 		await expect(best.locator('.ins-blank')).toHaveCount(0);
 		// The race steps once a second and stops on its last month: with the two months a test database holds that is a
 		// second after Play, sooner than a busy machine presses Pause. So the page's clock stands still from here and
-		// moves only when this says so: a moment after each press, for the page to draw it, and then the race's seconds.
+		// moves only as this moves it. The page draws by that clock too (what came in, the loading screen's end, what a
+		// press changed), so each try at a press moves it a little.
 		await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
-		const press = async (button: Locator) => {
-			await button.click();
-			await page.clock.runFor(100);
+		let moved = 0;
+		const move = async (ms: number) => {
+			await page.clock.runFor(ms);
+			moved += ms;
 		};
-		await press(play);
-		await press(pause);
-		await expect(play).toBeVisible();
+		const press = (button: Locator, brings: Locator) =>
+			expect(async () => {
+				await move(20);
+				if (!(await brings.isVisible())) await button.click({ timeout: 1_000 });
+				await move(20);
+				await expect(brings).toBeVisible({ timeout: 250 });
+			}).toPass();
+		await press(play, pause);
+		moved = 0;
+		await press(pause, play);
+		expect(moved, 'Pause stopped the race, which had not come to its own end').toBeLessThan(900);
 		// Paused, it stays on its month however long that takes; played on, it reaches the last one and stops there.
-		await page.clock.runFor(5_000);
+		await move(5_000);
 		await expect(best.locator('#ins_race_stop')).toBeVisible();
-		await press(play);
-		await expect(pause).toBeVisible();
+		await press(play, pause);
 		await expect(async () => {
-			await page.clock.runFor(1_000);
+			await move(1_000);
 			await expect(play).toBeVisible({ timeout: 250 });
 		}).toPass();
 		await page.clock.resume();

@@ -3,7 +3,7 @@ title: Connections and keys
 description: How the console gets its vendor keys from Infisical without ever storing one, the Connections tab, linking and checking a key, the key file, every key name and the rights each key needs.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console connections keys infisical key file console.env console:env link a key check unlink token github fine-grained digitalocean spaces cloudflare read change token expiry ops token search console key states verified expiring expired failed
 source_of_truth:
     - apps/release-console/src/app/pages/connections.ts

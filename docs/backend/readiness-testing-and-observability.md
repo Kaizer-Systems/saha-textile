@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/ops
@@ -96,7 +96,7 @@ The scaler and its watcher take the name from `scaler/host/self.json` (`apps/ser
 
 For example, three healthy servers send 22 calls a minute each, 66 from one address. Each is counted to 22 of its own 60. A visitor who sends 63 calls with a made-up key and a new server name each time gets 60 refusals with 401 and then 429.
 
-The same guard and limit cover the rest of the operations address: for the console, the shop's switches (`GET /ops/switches`) and the background-jobs-paused notice (`/ops/jobs-paused`); for the servers, the health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
+The same guard and limit cover the rest of the operations address: for the console, the shop's switches with the names of saved settings that cannot be read (`GET /ops/switches`) and the background-jobs-paused notice (`/ops/jobs-paused`); for the servers, the health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
 
 ## Environment-wide locks
 

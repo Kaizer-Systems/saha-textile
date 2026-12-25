@@ -69,7 +69,11 @@ describe('the error notice for a books refusal', () => {
 			imports: [
 				TranslocoTestingModule.forRoot({
 					langs: {
-						bn: { country_not_offered: 'দেশ: {{country}}', prod_problem_product_no_price: 'দাম নেই' },
+						bn: {
+							country_not_offered: 'দেশ: {{country}}',
+							prod_problem_product_no_price: 'দাম নেই',
+							order_settings_unreadable: 'পড়া যাচ্ছে না: {{setting}}',
+						},
 					},
 					translocoConfig: { availableLangs: ['bn'], defaultLang: 'bn' },
 					preloadLangs: true,
@@ -83,6 +87,10 @@ describe('the error notice for a books refusal', () => {
 		expect(service.getClientErrorMessage(refused)).toBe(`দেশ: ${sanMarino}`);
 		expect(service.getClientErrorMessage({ error: { error: { issues: [{ code: 'product_no_price' }] } } })).toBe(
 			'দাম নেই',
+		);
+		const unread = { code: 'order_settings_unreadable', params: { setting: 'paymentLinkDays' } };
+		expect(service.getClientErrorMessage({ error: { error: { issues: [unread] } } })).toBe(
+			'পড়া যাচ্ছে না: paymentLinkDays',
 		);
 	});
 

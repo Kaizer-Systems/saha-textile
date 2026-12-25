@@ -1,5 +1,11 @@
 import { Order, OrderSettings, type LedgerEntry, type OrderPayment, type Shipment } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, type NotificationMessage } from '@saha-textile/core-domain';
+import {
+	NOT_CONNECTED_EINVOICE,
+	NOT_CONNECTED_EWAYBILL,
+	orderSettingsInUse,
+	readOrderSettings,
+	type NotificationMessage,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService, attentionTimesOf, paymentDetailOf } from '../src/admin-orders/admin-orders.service';
@@ -142,6 +148,31 @@ const shipped = {
 	lineIds: [],
 	revision: 0,
 };
+
+describe('an order setting that cannot be read', () => {
+	const unread = (name: string) => ({
+		settings: { get: async () => orderSettingsInUse(readOrderSettings({ [name]: 'unreadable' })) },
+	});
+
+	it('still opens the order’s page when it is only shown there', async () => {
+		const { svc } = service(baseOrder());
+		Object.assign(svc, unread('paypalCancelChargePercent'));
+		const page = await svc.detail('ord_1');
+		expect(page.order.id).toBe('ord_1');
+		expect(page.paypalCancelChargePercent).toBeUndefined();
+	});
+
+	it('refuses the step it decides, by name, and moves nothing', async () => {
+		const { svc, shipments, current } = service(baseOrder());
+		Object.assign(svc, unread('eInvoiceRequired'));
+		await expect(svc.changeStatus('ord_1', shipped, actor)).rejects.toMatchObject({
+			name: 'OrderSettingsUnreadableError',
+			setting: 'eInvoiceRequired',
+		});
+		expect(shipments).toEqual([]);
+		expect(current().status).toBe('packed');
+	});
+});
 
 describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 	it('names the payout that paid each gateway payment, and its bank (brief 26 revision 8, E3)', async () => {

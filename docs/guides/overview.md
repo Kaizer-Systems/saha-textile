@@ -3,7 +3,7 @@ title: Guides for people who use the admin
 description: What the task guides cover, how to read one, the roles the admin starts with, and which guides each role needs.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: guides how to user guide task roles administrator staff store manager accountant auditor counter staff godown packing purchases content marketing customer support permissions locations works here can only look worklist access denied
 source_of_truth:
     - packages/adapters-db-mongo/src/seed/system-roles.ts

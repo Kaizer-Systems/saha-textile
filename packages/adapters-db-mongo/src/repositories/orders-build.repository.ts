@@ -30,6 +30,8 @@ import {
 	StaleRevisionError,
 	WelcomeCouponTakenError,
 	normalizeForSearch,
+	orderSettingsInUse,
+	readOrderSettings,
 	supplierSideMissing,
 	type AdminOrderRepository,
 	type BusinessRepository,
@@ -37,6 +39,7 @@ import {
 	type DocumentNumberingRepository,
 	type LedgerRepository,
 	type OrderPaymentRepository,
+	type OrderSettingsRead,
 	type OrderSettingsRepository,
 	type PaymentAttemptRepository,
 	type PaymentRequestEnd,
@@ -1440,16 +1443,6 @@ export class MongoLedgerRepository implements LedgerRepository {
 /* Settings kept as typed site settings, with a revision check                                     */
 /* ---------------------------------------------------------------------------------------------- */
 
-async function readSetting<T>(key: SiteSettingKey, parse: (value: unknown) => T, fallback: () => T): Promise<T> {
-	const doc = await SiteSettingModel.findById(key).lean<{ value?: unknown }>().exec();
-	if (!doc?.value) return fallback();
-	try {
-		return parse(doc.value);
-	} catch {
-		return fallback();
-	}
-}
-
 async function writeSetting<T extends { revision: number }>(
 	key: SiteSettingKey,
 	value: T,
@@ -1457,13 +1450,13 @@ async function writeSetting<T extends { revision: number }>(
 ): Promise<T> {
 	const next = { ...value, revision: expectedRevision + 1 };
 	if (expectedRevision === 0) {
-		// The first save, when the record may not exist yet, is one guarded write: it matches a record still at revision 0
-		// (or one made without a revision) and inserts when there is none. A record someone saved a moment ago no longer
-		// matches, and the insert this then tries is refused by its `_id`, so two first saves at once save one (it used
-		// to look first and then write over whatever was there by then).
+		// The first save, when the record may not exist yet, is one guarded write: it matches a record still at revision 0,
+		// or one whose revision is missing or cannot be read, and inserts when there is none. A record someone saved a
+		// moment ago no longer matches, and the insert this then tries is refused by its `_id`, so two first saves at
+		// once save one.
 		try {
 			await SiteSettingModel.updateOne(
-				{ _id: key, 'value.revision': { $in: [0, null] } },
+				{ _id: key, 'value.revision': { $not: { $gt: 0 } } },
 				{ $set: { value: next } },
 				{ upsert: true },
 			).exec();
@@ -1518,11 +1511,12 @@ export class MongoDocumentNumberingRepository implements DocumentNumberingReposi
 
 export class MongoOrderSettingsRepository implements OrderSettingsRepository {
 	async get(): Promise<OrderSettings> {
-		return readSetting(
-			'orders.settings',
-			(value) => OrderSettings.parse(value),
-			() => OrderSettings.parse({}),
-		);
+		return orderSettingsInUse(await this.read());
+	}
+
+	async read(): Promise<OrderSettingsRead> {
+		const doc = await SiteSettingModel.findById('orders.settings').lean<{ value?: unknown }>().exec();
+		return readOrderSettings(doc?.value);
 	}
 
 	async save(settings: OrderSettings, expectedRevision: number): Promise<OrderSettings> {

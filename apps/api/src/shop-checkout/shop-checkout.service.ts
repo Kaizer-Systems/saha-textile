@@ -1004,10 +1004,11 @@ export class ShopCheckoutService {
 		const totalINR = round2(sale.totalINR + cardsINR);
 
 		const notes: CheckoutQuote['notes'] = [];
-		if (settings.warnIndiaBillingForeignCurrency && warnIndiaBillingForeignCurrency(billingCountry, code)) {
+		// Each setting is read only for a sale it is about: one that cannot be read never stops the others.
+		if (warnIndiaBillingForeignCurrency(billingCountry, code) && settings.warnIndiaBillingForeignCurrency) {
 			notes.push('payFromIndiaInRupees');
 		}
-		if (settings.importDutyNotice === 'buyerPaysOnDelivery' && deliveryCountry !== shippingSettings.homeCountry) {
+		if (deliveryCountry !== shippingSettings.homeCountry && settings.importDutyNotice === 'buyerPaysOnDelivery') {
 			notes.push('importDutyBuyerPays');
 		}
 		// What the shop sells, not every enabled currency: with rupees alone (PayPal's keys missing) there is nothing

@@ -3,7 +3,7 @@ title: Orders list and order page
 description: Orders › All orders with its tiles, filters and search, and the order page card by card, covering items, the status pop-up, payments typed by hand, payment requests and the pay link, shipments, documents, the summary, held money, the buyer and the invoice address, with the routes, permissions and refusals behind them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: orders list all orders needs attention awaiting payment to pack part shipped part delivered order page update status record payment request online payment payment link pay page check payment status cancel request invoice address history summary held money left over buyer card comment order.index order.payment order.send
 source_of_truth:
     - packages/contracts/src/order-admin.ts

@@ -384,6 +384,8 @@ export const attentionItemSchema = z.object({
 		'old-keys',
 		/** Release Path brief C1: values changed in Infisical wait for a deploy with rotation. */
 		'rotation-waiting',
+		/** A setting saved in an environment's shop cannot be read there, so what needs it waits. */
+		'setting-unreadable',
 	]),
 	title: z.string(),
 	detail: z.string(),

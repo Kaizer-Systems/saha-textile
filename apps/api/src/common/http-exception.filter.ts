@@ -1,9 +1,19 @@
-import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import {
+	type ArgumentsHost,
+	Catch,
+	type ExceptionFilter,
+	HttpException,
+	HttpStatus,
+	Logger,
+	ServiceUnavailableException,
+} from '@nestjs/common';
 import { type ApiErrorCode, ApiErrorResponse, type FieldIssue } from '@saha-textile/contracts';
+import { OrderSettingsUnreadableError } from '@saha-textile/core-domain';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { SessionRefusal } from '../auth/session-refusal';
 import { maskAddress } from '../infra/log-masking';
+import { codedRefusal } from './coded-refusal';
 import { CsrfRefusal } from './csrf-refusal';
 import { REQUEST_ID_HEADER } from './request-context';
 
@@ -71,6 +81,19 @@ const toFieldIssues = (payload: ValidationPayload): FieldIssue[] =>
 	});
 
 /**
+ * An order setting that cannot be read stops only the request that needs it, and the answer says which: a 503, since the
+ * same request works once the setting is saved again. Anything else is itself.
+ */
+const answered = (exception: unknown): unknown =>
+	exception instanceof OrderSettingsUnreadableError
+		? new ServiceUnavailableException(
+				codedRefusal('order_settings_unreadable', 'An order setting cannot be read', 'settings', {
+					setting: exception.setting,
+				}),
+			)
+		: exception;
+
+/**
  * The single place an error becomes an HTTP response.
  *
  * Every failure — thrown `HttpException`, validation rejection, or an unexpected crash —
@@ -87,7 +110,8 @@ const toFieldIssues = (payload: ValidationPayload): FieldIssue[] =>
 export class HttpExceptionFilter implements ExceptionFilter {
 	private readonly logger = new Logger('HttpException');
 
-	catch(exception: unknown, host: ArgumentsHost): void {
+	catch(thrown: unknown, host: ArgumentsHost): void {
+		const exception = answered(thrown);
 		const context = host.switchToHttp();
 		const request = context.getRequest<FastifyRequest>();
 		const reply = context.getResponse<FastifyReply>();
@@ -107,7 +131,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 			// Log the real cause here — it must never reach the client.
 			this.logger.error(
 				`${request.method} ${maskAddress(request.url)} failed [requestId=${String(requestId)}]`,
-				exception instanceof Error ? exception.stack : String(exception),
+				thrown instanceof Error ? thrown.stack : String(thrown),
 			);
 		}
 

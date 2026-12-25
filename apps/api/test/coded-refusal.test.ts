@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { ArgumentsHost } from '@nestjs/common';
+import { orderSettingsInUse, readOrderSettings } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { codedRefusal, staleSaveRefusal } from '../src/common/coded-refusal';
@@ -30,6 +31,34 @@ function render(exception: unknown): { status: number; error: Record<string, unk
 	new HttpExceptionFilter().catch(exception, host);
 	return { status: sent.status, error: sent.body.error as Record<string, unknown> };
 }
+
+describe('an order setting that cannot be read (owner, 25 Dec 2026)', () => {
+	it('answers 503 with the setting’s name, and never what was saved in it', () => {
+		const settings = orderSettingsInUse(readOrderSettings({ paymentLinkDays: 'ten days' }));
+		let thrown: unknown;
+		try {
+			void settings.paymentLinkDays;
+		} catch (error) {
+			thrown = error;
+		}
+		const answer = render(thrown);
+		expect(answer.status).toBe(503);
+		expect(answer.error.issues).toEqual([
+			{
+				path: ['settings'],
+				message: 'An order setting cannot be read',
+				code: 'order_settings_unreadable',
+				params: { setting: 'paymentLinkDays' },
+			},
+		]);
+		expect(JSON.stringify(answer.error)).not.toContain('ten days');
+	});
+
+	it('leaves any other failure a plain 500', () => {
+		expect(render(new Error('disk full'))).toMatchObject({ status: 500, error: { code: 'internal', issues: [] } });
+		expect(render('a thrown word')).toMatchObject({ status: 500, error: { code: 'internal', issues: [] } });
+	});
+});
 
 describe('coded refusals reach the admin (shipping rules brief: stale saves, super admin only)', () => {
 	it('keeps the status and carries the stable code in issues', () => {

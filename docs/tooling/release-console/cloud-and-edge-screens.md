@@ -3,7 +3,7 @@ title: Cloud, edge and governance screens
 description: The DigitalOcean, Cloudflare and Governance screens of the Release Console; the engine that draws them from live product reads, how a change is sent and followed, what the console refuses by design, Cloudflare rules and page rules, and the pieces each screen family shows.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console digitalocean cloudflare governance product screens tabs forms changes followed refused by design rules page rules plan locks spaces certificates monitoring security events dns costs quotas domains audit who has access
 source_of_truth:
     - apps/release-console-api/src/products

@@ -23,6 +23,7 @@ import type {
 	ShipmentStatus,
 } from '@saha-textile/contracts';
 
+import type { OrderSettingsRead } from '../orders/order-settings-read';
 import type { TransactionContext } from './transaction-manager.port';
 
 /**
@@ -457,7 +458,15 @@ export interface DocumentNumberingRepository {
 }
 
 export interface OrderSettingsRepository {
+	/**
+	 * The settings for whatever follows them; the starting values only while nothing was ever saved. A saved setting that
+	 * cannot be read refuses with `OrderSettingsUnreadableError` when it is used, and only it: selling under the starting
+	 * value would be selling under other rules than the owner's.
+	 */
 	get(): Promise<OrderSettings>;
+	/** The same record for the people who look after it: what reads, and the names of what does not. */
+	read(): Promise<OrderSettingsRead>;
+	/** Saves over the revision read. A record whose revision cannot be read is at revision 0, so it can be put right. */
 	save(settings: OrderSettings, expectedRevision: number): Promise<OrderSettings>;
 }
 

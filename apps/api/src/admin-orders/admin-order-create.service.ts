@@ -1177,8 +1177,8 @@ export class AdminOrderCreateService {
 		}
 		const warnings: AdminCheckoutQuote['warnings'] = [];
 		if (
-			settings.warnIndiaBillingForeignCurrency &&
-			warnIndiaBillingForeignCurrency(billing.countryCode ?? billing.country, view.currency)
+			warnIndiaBillingForeignCurrency(billing.countryCode ?? billing.country, view.currency) &&
+			settings.warnIndiaBillingForeignCurrency
 		) {
 			warnings.push('indiaBillingForeignCurrency');
 		}

@@ -164,6 +164,18 @@ describe('the setup still to finish (B7, B8)', () => {
 		expect(rows({ inr: false, inrBank: false, paypal: false, paypalBank: false })).toEqual([]);
 		expect(rows({})).toEqual([]);
 	});
+
+	it('names the saved order settings that cannot be read in one step, gone once each reads', () => {
+		expect(setupItems(facts({ orderSettingsUnreadable: ['paymentLinkDays', 'openOrders'] }))).toEqual([
+			{
+				check: 'order_settings_unreadable',
+				key: 'orders',
+				params: { settings: 'paymentLinkDays, openOrders' },
+				recordId: null,
+			},
+		]);
+		expect(setupItems(facts({ orderSettingsUnreadable: [] }))).toEqual([]);
+	});
 });
 
 describe('leave types, penalty sets and shifts still in use (B8)', () => {

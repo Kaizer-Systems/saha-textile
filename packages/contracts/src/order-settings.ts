@@ -119,5 +119,12 @@ export const OrderSettings = z.object({
 });
 export type OrderSettings = z.infer<typeof OrderSettings>;
 
+/**
+ * The order settings as `GET /admin/order-settings` answers them. `unreadable`: the names of saved settings that cannot
+ * be read, each shown here at its starting value and used nowhere until it is saved again.
+ */
+export const OrderSettingsView = OrderSettings.extend({ unreadable: z.array(z.string()) });
+export type OrderSettingsView = z.infer<typeof OrderSettingsView>;
+
 export const OrderSettingsWrite = OrderSettings.omit({ updatedAt: true, updatedBy: true });
 export type OrderSettingsWrite = z.infer<typeof OrderSettingsWrite>;

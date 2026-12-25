@@ -19,6 +19,7 @@ import {
 	type OpeningNumber,
 	type OpeningNumberSaved,
 	type OpeningNumberWrite,
+	type OrderSettingsView,
 	type OrderSettingsWrite,
 	type SeriesFormatPreview,
 	type SeriesFormatPreviewResult,
@@ -101,8 +102,10 @@ export class OrderSettingsService {
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
 
-	getSettings(): Promise<OrderSettings> {
-		return this.settings.get();
+	/** The saved settings, and the names of any that cannot be read (shown at their starting value, used nowhere). */
+	async getSettings(): Promise<OrderSettingsView> {
+		const { settings, unreadable } = await this.settings.read();
+		return { ...settings, unreadable };
 	}
 
 	/** A super admin holds the active Administrator role (never the coarse session role). */
@@ -110,17 +113,26 @@ export class OrderSettingsService {
 		return this.access ? this.access.isAdministrator(userId) : false;
 	}
 
-	/** Only a super admin changes the PayPal cancellation charge (owner, 28 Nov). */
+	/**
+	 * Only a super admin changes the PayPal cancellation charge (owner, 28 Nov), so only a super admin saves over one that
+	 * cannot be read. Saving puts right whatever could not be read; the log of changes names it.
+	 */
 	async saveSettings(input: OrderSettingsWrite, actor: string | null): Promise<OrderSettings> {
-		const current = await this.settings.get();
-		if (input.paypalCancelChargePercent !== current.paypalCancelChargePercent && !(await this.superAdmin(actor)))
+		const { settings: current, unreadable } = await this.settings.read();
+		const chargeChanges =
+			unreadable.includes('paypalCancelChargePercent') ||
+			input.paypalCancelChargePercent !== current.paypalCancelChargePercent;
+		if (chargeChanges && !(await this.superAdmin(actor)))
 			throw new ForbiddenException('paypal_cancel_charge_super_admin_only');
 		const next = OrderSettings.parse({ ...input, updatedAt: new Date().toISOString(), updatedBy: actor });
 		const saved = await refuseStale(
 			() => this.settings.save(next, input.revision),
 			'Someone else changed the order settings first',
 		);
-		await auditOrdersChange(this.audit, actor, 'orders.settings', 'settings', null, { ...input });
+		await auditOrdersChange(this.audit, actor, 'orders.settings', 'settings', null, {
+			...input,
+			...(unreadable.length ? { putRight: unreadable } : {}),
+		});
 		return saved;
 	}
 

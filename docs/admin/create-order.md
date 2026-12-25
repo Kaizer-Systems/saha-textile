@@ -3,7 +3,7 @@ title: Create order
 description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money and the payment cards, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: create order admin order cart product cards zone price variant set bundle metre checkout delivery address billing address Indian invoice address coupon wallet held money payment link UPI card bank transfer cash on delivery on account keep the order open place order idempotency credit limit override cart_problems method_off checkout_amount_changed
 source_of_truth:
     - packages/contracts/src/order-admin.ts

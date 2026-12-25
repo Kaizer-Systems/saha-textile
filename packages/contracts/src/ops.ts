@@ -59,6 +59,11 @@ export const OpsSwitches = z.object({
 			updatedAt: z.string().nullable(),
 		}),
 	),
+	/**
+	 * Saved settings that cannot be read, so what needs them waits: the setting's key and the names inside it, never a
+	 * value. Empty while every one reads.
+	 */
+	unreadableSettings: z.array(z.object({ setting: z.string(), names: z.array(z.string()) })),
 });
 export type OpsSwitches = z.infer<typeof OpsSwitches>;
 

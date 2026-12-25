@@ -3,7 +3,7 @@ title: Shop screens
 description: The Release Console screens that read the shop itself; job queues, schedules, the message switches, messages, client versions and search engines, and the shop API's read-only operations address they use.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console shop screens job queues schedules timed jobs switches kill switches messages client versions x-client-build search engines sitemap check pages not found redirect search console ops token operations address
 source_of_truth:
     - apps/release-console/src/app/screens/ops-screens.ts
@@ -53,7 +53,7 @@ Without the environment's operations key, a screen says which one to add.
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `GET /ops/jobs`                         | Job queues; the move watch                                                                                  |
 | `GET /ops/messages`                     | Messages                                                                                                    |
-| `GET /ops/switches`                     | Switches                                                                                                    |
+| `GET /ops/switches`                     | Switches; Attention, for saved settings that cannot be read                                                 |
 | `GET /ops/timed-jobs`                   | Schedules, All jobs                                                                                         |
 | `GET /ops/timed-jobs/<job>`             | Schedules, One job                                                                                          |
 | `GET`, `PUT`, `DELETE /ops/jobs-paused` | The notice during a Redis move ([Layout and data moves](./layout-and-data-moves.md#background-jobs-paused)) |

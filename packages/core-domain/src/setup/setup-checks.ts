@@ -6,6 +6,7 @@ import type { MessagesNotReady } from '../communications/message-readiness';
  * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them, so
  * is the day the books start, until a person has set or confirmed it, so is the Tax invoices switch left off by a
  * shop that has its GST registration, and so is every message with no approved template or provider id on a channel.
+ * A saved order setting that cannot be read is one more: what needs it waits until it is saved again.
  */
 
 export type SetupCheck =
@@ -24,7 +25,8 @@ export type SetupCheck =
 	| 'books_start_not_set'
 	| 'books_start_not_confirmed'
 	| 'opening_pay_missing'
-	| 'tax_invoices_off';
+	| 'tax_invoices_off'
+	| 'order_settings_unreadable';
 
 export interface SetupFacts {
 	locations: readonly {
@@ -83,6 +85,8 @@ export interface SetupFacts {
 	 * active GST registration; `on`: the switch. Left out: not asked here.
 	 */
 	taxInvoices?: { registered: boolean; on: boolean };
+	/** The names of saved order settings that cannot be read. Left out: not asked here. */
+	orderSettingsUnreadable?: readonly string[];
 }
 
 export interface SetupItem {
@@ -160,6 +164,13 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 		});
 	if (facts.taxInvoices && facts.taxInvoices.registered && !facts.taxInvoices.on)
 		items.push({ check: 'tax_invoices_off', key: 'features', params: {}, recordId: null });
+	if (facts.orderSettingsUnreadable?.length)
+		items.push({
+			check: 'order_settings_unreadable',
+			key: 'orders',
+			params: { settings: facts.orderSettingsUnreadable.join(', ') },
+			recordId: null,
+		});
 	return items;
 }
 

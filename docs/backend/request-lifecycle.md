@@ -3,7 +3,7 @@ title: Request lifecycle and boundary tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 wide: true
 search_keywords: 'flight simulator photon checkout place idempotency transaction ghost stages trace'
 source_of_truth:

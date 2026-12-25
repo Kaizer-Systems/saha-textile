@@ -7,7 +7,13 @@ import {
 	type PaymentRequest,
 	type Shipment,
 } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, type EInvoicePort } from '@saha-textile/core-domain';
+import {
+	NOT_CONNECTED_EINVOICE,
+	NOT_CONNECTED_EWAYBILL,
+	orderSettingsInUse,
+	readOrderSettings,
+	type EInvoicePort,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -323,6 +329,9 @@ describe('the order page helpers', () => {
 		expect(
 			attentionOf(open, [], OrderSettings.parse({ openOrders: { enabled: true, remindAfterDays: 30 } }), NOW),
 		).toEqual([]);
+		// The reminder only shows: a list still opens, without it, while its setting cannot be read.
+		const unread = orderSettingsInUse(readOrderSettings({ openOrders: { enabled: true, remindAfterDays: '3' } }));
+		expect(attentionOf(open, [], unread, NOW)).toEqual([]);
 	});
 
 	it('words the payment line from the live request, how it will be paid, or the last payment received', () => {

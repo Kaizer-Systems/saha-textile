@@ -3,7 +3,7 @@ title: Levels, menus and screen layout
 description: The console's three levels and their addresses, the top bar, rail, search and environment switch, the phone and tablet layouts, environment tags and labels, Attention, loading, and the rules every screen follows.
 status: implemented
 audience: [operator, frontend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console levels console project repository rail top bar search command k environment switch phone tablet layout tab bar environment tags labels attention loader boot sequence plan lock screens later kit blocks hover names
 source_of_truth:
     - apps/release-console/src/app/app.routes.ts
@@ -133,7 +133,8 @@ Attention lists what needs action:
 - the latest run of a workflow on `main`, `staging` or `dev` that failed;
 - runs waiting for approval;
 - for a project with an environment on this computer, the firing alerts;
-- a server's deploy token within 30 days of its end, and old keys to remove 30 days after a rotation.
+- a server's deploy token within 30 days of its end, and old keys to remove 30 days after a rotation;
+- a setting saved in an environment's shop that its release cannot read: the order settings by name, or the document number formats. The console asks each environment that has an operations key; one that does not answer adds no row.
 
 The console level shows only project names and counts. `GET /api/attention` answers the counts and `GET /api/projects/:id/attention` one project's items.
 

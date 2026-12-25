@@ -87,6 +87,7 @@ import {
 	type LedgerRepository,
 	manualPaymentPrefill,
 	openTooLong,
+	orderSettingToShow,
 	orderBalance,
 	orderGiftCardsINR,
 	type OrderNotice,
@@ -321,7 +322,7 @@ export function machineSettings(
 ): StatusMachineSettings {
 	return {
 		outForDeliveryOnlyFromCourier: settings.outForDeliveryOnlyFromCourier,
-		eInvoiceRequired: settings.eInvoiceRequired && eInvoiceEnabled,
+		eInvoiceRequired: eInvoiceEnabled && settings.eInvoiceRequired,
 		eWayBillThresholdINR: eWayBillLimitINR,
 		courierConnected: false,
 	};
@@ -336,7 +337,10 @@ export function metaOf(order: Order): { attention: AttentionReason[] } {
 	return { attention };
 }
 
-/** Why an order waits on staff (ol03): worked out from the order, its payments and its requests. */
+/**
+ * Why an order waits on staff (ol03): worked out from the order, its payments and its requests. The reminder on open
+ * orders only shows, so a list still opens without it while its setting cannot be read.
+ */
 export function attentionOf(
 	order: Order,
 	requests: readonly PaymentRequest[],
@@ -355,12 +359,8 @@ export function attentionOf(
 	}
 	if (order.paymentStatus === 'pending_at_bank') reasons.push('pendingAtBank');
 	if (order.paymentReview) reasons.push('paymentReview');
-	if (
-		order.status === 'open' &&
-		settings.openOrders.enabled &&
-		order.openedAt &&
-		openTooLong(order.openedAt, now, settings.openOrders.remindAfterDays)
-	) {
+	const openOrders = order.status === 'open' ? orderSettingToShow(settings, 'openOrders') : null;
+	if (openOrders?.enabled && order.openedAt && openTooLong(order.openedAt, now, openOrders.remindAfterDays)) {
 		reasons.push('openTooLong');
 	}
 	return reasons;
@@ -962,7 +962,8 @@ export class AdminOrdersService implements OnModuleInit {
 				permission: statusStepPermission(step.to),
 			})),
 			attention: attentionOf(order, requests, settings, now),
-			paypalCancelChargePercent: settings.paypalCancelChargePercent,
+			// Only shown here, so the page opens without it while it cannot be read.
+			paypalCancelChargePercent: orderSettingToShow(settings, 'paypalCancelChargePercent') ?? undefined,
 			// Brief "Gift cards" A3: the gift card share's new date and why, for Cancel and refund; absent without one.
 			...(Object.keys(giftCardRefunds).length ? { giftCardRefunds } : {}),
 			credit: await this.credit(order, money),

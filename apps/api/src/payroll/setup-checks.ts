@@ -18,6 +18,7 @@ import {
 	type LocationRepository,
 	type MessagesNotReady,
 	type NotificationTemplateRepository,
+	type OrderSettingsRepository,
 	type PayrollRunRepository,
 	type SetupItem,
 	type SiteSettingsRepository,
@@ -34,6 +35,7 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	NOTIFICATION_TEMPLATE_REPOSITORY,
+	ORDER_SETTINGS_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
@@ -61,6 +63,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	books_start_not_confirmed: () => ['/setting/company'],
 	opening_pay_missing: () => ['/payroll/employees'],
 	tax_invoices_off: () => ['/setting/features'],
+	order_settings_unreadable: () => ['/setting'],
 };
 
 /** Revision 8 (E2): a gateway's row opens Settings on the Payment method tab, at that gateway's own tab. */
@@ -83,7 +86,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
  * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, the
  * day the books start not set or not confirmed by a person, the pay of this year's months before the books start not
  * brought in for someone, Tax invoices still switched off in a shop that has an
- * active GST registration (owner, 23 Dec 2026), and the messages with no approved template or MSG91 id, by channel.
+ * active GST registration (owner, 23 Dec 2026), the messages with no approved template or MSG91 id, by channel, and
+ * saved order settings that cannot be read.
  */
 @Injectable()
 export class SetupChecksService {
@@ -121,6 +125,10 @@ export class SetupChecksService {
 		@Optional()
 		@Inject(COMMUNICATION_SWITCH_REPOSITORY)
 		private readonly switches: Pick<CommunicationSwitchRepository, 'list'> | null = null,
+		/** The named order settings, for one that was saved and cannot be read. */
+		@Optional()
+		@Inject(ORDER_SETTINGS_REPOSITORY)
+		private readonly orderSettings: Pick<OrderSettingsRepository, 'read'> | null = null,
 	) {}
 
 	/** The messages that cannot go for want of an approved template or its MSG91 id; undefined where it is not asked. */
@@ -189,6 +197,7 @@ export class SetupChecksService {
 		const taxInvoices = await this.taxInvoices();
 		const booksStart = await this.booksStart();
 		const notReady = await this.messagesNotReady();
+		const unreadable = (await this.orderSettings?.read())?.unreadable;
 		// GL-1: asked while the financial year the books start in runs; those months are part of its tax and Form 16.
 		const before = monthsBeforeBooks(booksStart?.on ?? null);
 		const payMissing = people.filter((e) => openingPayMissing(booksStart?.on ?? null, e)).length;
@@ -213,6 +222,7 @@ export class SetupChecksService {
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,
 			...(openingNumbersConfirmed === undefined ? {} : { openingNumbersConfirmed }),
 			...(taxInvoices === undefined ? {} : { taxInvoices }),
+			...(unreadable === undefined ? {} : { orderSettingsUnreadable: unreadable }),
 			...(booksStart === undefined ? {} : { booksStart }),
 			...(askPay ? { openingPayMissing: { count: payMissing, year: before.year as string } } : {}),
 		});

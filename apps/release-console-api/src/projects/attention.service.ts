@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
 	type AttentionCount,
 	type AttentionItem,
+	type OpsSwitchesView,
 	TOKEN_WARN_DAYS,
 	graceDaysLeft,
 	rotateRowsOf,
@@ -65,6 +66,7 @@ export class AttentionService {
 			const runs = await this.reads.runs(project.id, r.id);
 			if (runs.state === 'ok') items.push(...runAttention(project.id, r.id, runs.data));
 			items.push(...this.rotationItems(project.id, r.id, r.environments));
+			items.push(...(await this.settingItems(project.id, r.id, r.environments)));
 		}
 		items.push(...(await this.tokenItems(project.id)));
 		this.cache.set(projectId, { at: Date.now(), items });
@@ -104,6 +106,29 @@ export class AttentionService {
 				});
 		}
 		return out;
+	}
+
+	/**
+	 * Saved settings an environment's shop cannot read, by name only. Every environment is asked at once; one that is not
+	 * connected or does not answer adds nothing here, since Health already says so.
+	 */
+	private async settingItems(
+		projectId: string,
+		repositoryId: string,
+		envs: readonly { name: string; label: string }[],
+	): Promise<AttentionItem[]> {
+		const answers = await Promise.all(
+			envs.map(async (e) => ({ e, read: await this.reads.ops(projectId, repositoryId, e.name, 'switches') })),
+		);
+		return answers.flatMap(({ e, read }) =>
+			(read.state === 'ok' ? (read.data as OpsSwitchesView).unreadableSettings : []).map((one) => ({
+				projectId,
+				repositoryId,
+				kind: 'setting-unreadable' as const,
+				title: `${e.label}: ${one.setting} can’t be read`,
+				detail: `Saved in the shop but not readable by its release${one.names.length ? ` (${one.names.join(', ')})` : ''}, so whatever needs it waits until it is saved again.`,
+			})),
+		);
 	}
 
 	/** Deploy tokens that end within 30 days (Release Path brief C6). */

@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -115,34 +115,34 @@ The `/internal/critical-css` routes are the shop's server only, over the private
 
 `POST /notifications/delivery-reports/sms` and `/email` are where the message provider (MSG91) reports what became of each message it accepted. They need no session: the provider sends `MSG91_RECEIPT_TOKEN` in the `x-delivery-report-token` header (or as the address's `token` value), compared in constant time; a missing or wrong key answers 401, and both answer 404 while the setting is blank. A call without the right key is held to `RATE_LIMIT_MAX` a minute for its address, counted before the key is compared; calls with it have a budget of their own, `DELIVERY_REPORT_RATE_LIMIT_MAX` a minute. Each report changes only the delivery state of the outbox row its message id names; see [Notifications](/backend/notifications#delivery-reports).
 
-| Method   | Route                                        | Access               | Purpose                                                                           |
-| -------- | -------------------------------------------- | -------------------- | --------------------------------------------------------------------------------- |
-| `GET`    | `/internal/critical-css/answers/:id`         | Shop server key      | A stored critical CSS answer, for a shop copy                                     |
-| `POST`   | `/internal/critical-css/answers/:id/samples` | Shop server key      | A page the answer does not cover; hands back the work when this copy should do it |
-| `PUT`    | `/internal/critical-css/answers/:id`         | Shop server key      | A worked-out answer, kept while the lease still holds                             |
-| `POST`   | `/notifications/delivery-reports/:channel`   | Message provider key | Delivery reports from the message provider: each message's delivery state         |
-| `GET`    | `/health/live`                               | Public               | Liveness probe — process is running (no dependency checks)                        |
-| `GET`    | `/health/ready`                              | Public               | Readiness probe — required dependencies are usable                                |
-| `GET`    | `/health`                                    | Public               | Legacy probe; alias of `/health/live`                                             |
-| `GET`    | `/admin/jobs-paused`                         | Admin session        | Whether background jobs are paused, for the banner on every admin page            |
-| `GET`    | `/ops/jobs-paused`                           | Ops key              | The background-jobs-paused notice the admin shows                                 |
-| `PUT`    | `/ops/jobs-paused`                           | Ops key              | Show the admin the background-jobs-paused notice for up to an hour                |
-| `DELETE` | `/ops/jobs-paused`                           | Ops key              | Take the background-jobs-paused notice down                                       |
-| `GET`    | `/ops/certificates/public`                   | Ops key              | The environment's public certificate, for the edges                               |
-| `PUT`    | `/ops/certificates/public`                   | Ops key              | Hand over the environment's renewed public certificate                            |
-| `POST`   | `/ops/locks/:name/take`                      | Ops key              | Take an environment-wide lock for a while                                         |
-| `POST`   | `/ops/locks/:name/renew`                     | Ops key              | Keep an environment-wide lock for longer                                          |
-| `POST`   | `/ops/locks/:name/release`                   | Ops key              | Give an environment-wide lock back                                                |
-| `GET`    | `/ops/switches`                              | Ops key              | The message kill switches per channel and kind                                    |
-| `GET`    | `/ops/timed-jobs`                            | Ops key              | Every timed job: its last run, its copy and its next run                          |
-| `GET`    | `/ops/timed-jobs/:job`                       | Ops key              | One timed job and its runs of the last 14 days                                    |
-| `GET`    | `/ops/watch`                                 | Ops key              | Every watcher’s last report, and the rotation                                     |
-| `PUT`    | `/ops/watch/:watcher`                        | Ops key              | A watcher’s report of every server                                                |
-| `POST`   | `/ops/watch/:server/claim`                   | Ops key              | Take a server’s rotation change, for two minutes                                  |
-| `POST`   | `/ops/watch/:server/rotated`                 | Ops key              | Record a server’s rotation change, and give the claim back                        |
-| `GET`    | `/ops/jobs`                                  | Ops key              | Queue job counts for the Release Console                                          |
-| `GET`    | `/ops/sale-events`                           | Ops key              | Sale events coming up and running (ids and times), for the server's scaler        |
-| `GET`    | `/ops/messages`                              | Ops key              | Message counts for the last `hours` hours, for the Release Console                |
+| Method   | Route                                        | Access               | Purpose                                                                                |
+| -------- | -------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| `GET`    | `/internal/critical-css/answers/:id`         | Shop server key      | A stored critical CSS answer, for a shop copy                                          |
+| `POST`   | `/internal/critical-css/answers/:id/samples` | Shop server key      | A page the answer does not cover; hands back the work when this copy should do it      |
+| `PUT`    | `/internal/critical-css/answers/:id`         | Shop server key      | A worked-out answer, kept while the lease still holds                                  |
+| `POST`   | `/notifications/delivery-reports/:channel`   | Message provider key | Delivery reports from the message provider: each message's delivery state              |
+| `GET`    | `/health/live`                               | Public               | Liveness probe — process is running (no dependency checks)                             |
+| `GET`    | `/health/ready`                              | Public               | Readiness probe — required dependencies are usable                                     |
+| `GET`    | `/health`                                    | Public               | Legacy probe; alias of `/health/live`                                                  |
+| `GET`    | `/admin/jobs-paused`                         | Admin session        | Whether background jobs are paused, for the banner on every admin page                 |
+| `GET`    | `/ops/jobs-paused`                           | Ops key              | The background-jobs-paused notice the admin shows                                      |
+| `PUT`    | `/ops/jobs-paused`                           | Ops key              | Show the admin the background-jobs-paused notice for up to an hour                     |
+| `DELETE` | `/ops/jobs-paused`                           | Ops key              | Take the background-jobs-paused notice down                                            |
+| `GET`    | `/ops/certificates/public`                   | Ops key              | The environment's public certificate, for the edges                                    |
+| `PUT`    | `/ops/certificates/public`                   | Ops key              | Hand over the environment's renewed public certificate                                 |
+| `POST`   | `/ops/locks/:name/take`                      | Ops key              | Take an environment-wide lock for a while                                              |
+| `POST`   | `/ops/locks/:name/renew`                     | Ops key              | Keep an environment-wide lock for longer                                               |
+| `POST`   | `/ops/locks/:name/release`                   | Ops key              | Give an environment-wide lock back                                                     |
+| `GET`    | `/ops/switches`                              | Ops key              | The message kill switches per channel and kind, and saved settings that cannot be read |
+| `GET`    | `/ops/timed-jobs`                            | Ops key              | Every timed job: its last run, its copy and its next run                               |
+| `GET`    | `/ops/timed-jobs/:job`                       | Ops key              | One timed job and its runs of the last 14 days                                         |
+| `GET`    | `/ops/watch`                                 | Ops key              | Every watcher’s last report, and the rotation                                          |
+| `PUT`    | `/ops/watch/:watcher`                        | Ops key              | A watcher’s report of every server                                                     |
+| `POST`   | `/ops/watch/:server/claim`                   | Ops key              | Take a server’s rotation change, for two minutes                                       |
+| `POST`   | `/ops/watch/:server/rotated`                 | Ops key              | Record a server’s rotation change, and give the claim back                             |
+| `GET`    | `/ops/jobs`                                  | Ops key              | Queue job counts for the Release Console                                               |
+| `GET`    | `/ops/sale-events`                           | Ops key              | Sale events coming up and running (ids and times), for the server's scaler             |
+| `GET`    | `/ops/messages`                              | Ops key              | Message counts for the last `hours` hours, for the Release Console                     |
 
 ## Sandbox routes
 

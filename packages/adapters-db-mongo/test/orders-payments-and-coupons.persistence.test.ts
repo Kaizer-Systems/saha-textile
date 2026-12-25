@@ -1,5 +1,10 @@
 import { type Business, Coupon, Order, PaymentRequest } from '@saha-textile/contracts';
-import { CouponUsedUpError, GstinTakenError, StaleRevisionError } from '@saha-textile/core-domain';
+import {
+	CouponUsedUpError,
+	GstinTakenError,
+	OrderSettingsUnreadableError,
+	StaleRevisionError,
+} from '@saha-textile/core-domain';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { InsightOrderChangeModel, OrderModel, SupplierModel } from '../src/models/index';
@@ -335,13 +340,43 @@ describe.skipIf(!hasMongoEnv())('orders, payments, links, businesses and coupons
 			await expect(repository.save(settings, 0)).rejects.toThrow(StaleRevisionError);
 		});
 
-		it('gives the usual order settings when the saved record cannot be read, and leaves the record as it is', async () => {
+		it('keeps the owner’s other settings when one saved setting cannot be read, and refuses that one when it is used', async () => {
+			const repository = new MongoOrderSettingsRepository();
+			const saved = { ...(await repository.get()), refundReaskAfterMinutes: 30, revision: 4 };
+			const unreadable = { _id: 'orders.settings', value: { ...saved, paymentLinkDays: 'ten' } };
+			await put(SiteSettingModel, unreadable);
+			const settings = await repository.get();
+			expect(settings.refundReaskAfterMinutes).toBe(30);
+			expect(() => settings.paymentLinkDays).toThrow(OrderSettingsUnreadableError);
+			expect(await repository.read()).toMatchObject({
+				unreadable: ['paymentLinkDays'],
+				settings: { paymentLinkDays: 7, refundReaskAfterMinutes: 30, revision: 4 },
+			});
+			expect(await stored(SiteSettingModel, 'orders.settings')).toMatchObject(unreadable);
+			// Put right over the revision it still has; the screen's older copy is refused as stale.
+			await expect(repository.save({ ...saved, paymentLinkDays: 10 }, 3)).rejects.toThrow(StaleRevisionError);
+			await repository.save({ ...saved, paymentLinkDays: 10 }, 4);
+			expect((await repository.get()).paymentLinkDays).toBe(10);
+		});
+
+		it.each([['four'], [null], [undefined]])('puts right a record whose revision is %s, once', async (revision) => {
 			const repository = new MongoOrderSettingsRepository();
 			const usual = await repository.get();
-			const unreadable = { _id: 'orders.settings', value: { ...usual, revision: 'four' } };
-			await put(SiteSettingModel, unreadable);
-			expect(await repository.get()).toEqual(usual);
-			expect(await stored(SiteSettingModel, 'orders.settings')).toMatchObject(unreadable);
+			await put(SiteSettingModel, { _id: 'orders.settings', value: { ...usual, paymentLinkDays: 0, revision } });
+			const { settings } = await repository.read();
+			expect(settings.revision).toBe(0);
+			const saves = await Promise.allSettled([repository.save(settings, 0), repository.save(settings, 0)]);
+			expect(saves.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+			expect(await repository.read()).toMatchObject({ unreadable: [], settings: { revision: 1 } });
+		});
+
+		it('puts right a saved value that is not a record of settings at all', async () => {
+			const repository = new MongoOrderSettingsRepository();
+			await put(SiteSettingModel, { _id: 'orders.settings', value: 'on' });
+			const { settings, unreadable } = await repository.read();
+			expect(unreadable).toContain('adminPaymentMethods');
+			expect((await repository.save(settings, 0)).revision).toBe(1);
+			expect((await repository.read()).unreadable).toEqual([]);
 		});
 	});
 

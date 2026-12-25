@@ -1,5 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Coupon, OrderSettings, type CheckoutRequest, type Order } from '@saha-textile/contracts';
+import { orderSettingsInUse, readOrderSettings } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
@@ -179,7 +180,7 @@ function harness(options: Options = {}) {
 				return order;
 			},
 		} as never,
-		{ get: async () => OrderSettings.parse(options.settings ?? {}) } as never,
+		{ get: async () => orderSettingsInUse(readOrderSettings(options.settings)) } as never,
 		{
 			getSettings: async () => ({
 				homeCountry: 'IN',
@@ -305,6 +306,17 @@ describe('shop checkout: the last cases', () => {
 		expect(abroad.notes).toContain('importDutyBuyerPays');
 		const home = await harness({ settings }).svc.quote(ask(), shopper, NOW);
 		expect(home.notes).toEqual([]);
+	});
+
+	it('goes on selling at home while a setting about sales abroad cannot be read, and never sells abroad without it', async () => {
+		const abroad = ask({ delivery: typed('GB'), addressInIndia: indiaAddress, currency: 'GBP' });
+		const setting = (name: string) => harness({ settings: { [name]: 'unreadable' } }).svc;
+		for (const name of ['importDutyNotice', 'warnIndiaBillingForeignCurrency', 'inrGatewayForeignCards'])
+			expect((await setting(name).quote(ask(), shopper, NOW)).notes).toEqual([]);
+		await expect(setting('importDutyNotice').quote(abroad, shopper, NOW)).rejects.toMatchObject({
+			name: 'OrderSettingsUnreadableError',
+			setting: 'importDutyNotice',
+		});
 	});
 
 	it('opens no currency picker when the shop sells rupees alone (PayPal off, owner 6 Dec)', async () => {

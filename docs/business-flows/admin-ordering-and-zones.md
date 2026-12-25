@@ -3,7 +3,7 @@ title: Admin ordering, zones and payments
 description: The overview of orders in the admin, covering what an order is and the path it takes from Create order or the shop's Pay to a delivered parcel, with the pages that own each part, the customer messages, the order settings and how a shop order is paid.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: admin orders overview create order order page fulfilment routing zones payments payment request customer messages order settings open orders paying at the shop checkout quote order_confirmed order_shipped
 source_of_truth:
     - packages/contracts/src/order.ts
@@ -148,6 +148,17 @@ The order settings (`OrderSettings`, one document saved with a `revision`) have 
 | `creditReminders`                          | see the link           | When [payment reminders](../accounts/tax-invoices.md#when-a-reminder-goes) of an invoice on credit go.      |
 | `refundWaitingWorklistAfterDays`           | 3 (1 to 60)            | A refund with no answer this many days after its voucher was made goes on the Worklist.                     |
 | `outForDeliveryOnlyFromCourier`            | on                     | "Out for delivery" is set only by a connected courier.                                                      |
+
+### A setting that cannot be read
+
+A saved setting that does not fit its field in the table is never replaced by the default. The other settings stay as they were saved, and whatever needs the unreadable one waits:
+
+- **The API** refuses the request that needs it with a 503, code `order_settings_unreadable`, naming the setting in `params.setting`, and logs the reason. A request that does not need it goes on: with `importDutyNotice` unreadable, a delivery in India is still sold and one abroad is not. The timed jobs that need it (unpaid shop orders, refunds asked about again, payment reminders) fail that round and say so in their own log.
+- **An order's page and the orders list** still open when the setting is only shown there (`paypalCancelChargePercent`, the reminder of `openOrders`); it is left out.
+- **The Worklist** has a row under **Setup to finish** that names the settings ([Worklist](../admin/worklist.md)), and the Release Console lists them under **Attention**, from `unreadableSettings` in `GET /ops/switches`.
+- **`GET /admin/order-settings`** names them in `unreadable` and shows each at its default. Saving the settings puts them right, over the revision the record has; the audit log names them in `putRight`. A saved `paypalCancelChargePercent` that cannot be read is saved over by the Administrator role only, as any change to it.
+
+Nothing saved yet is not an error: the defaults apply until the first save.
 
 ## Order setup routes
 

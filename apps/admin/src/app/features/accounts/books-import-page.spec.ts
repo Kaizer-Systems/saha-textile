@@ -31,6 +31,8 @@ const REFUSED = {
 	import_problem_import_not_tally: 'That is not a Tally file.',
 	import_problem_import_books_not_empty: 'The books already have entries.',
 	import_problem_import_used_since: 'Entries after it use its ledgers.',
+	import_problem_import_start_differs: 'The books start on {{startsOn}}, not {{typed}}.',
+	import_problem_file_too_large: 'Larger than {{limit}} MB.',
 };
 const row = (name: string, how: string, over: Record<string, unknown> = {}) => ({
 	name,
@@ -227,6 +229,66 @@ describe('reading the file (W1)', () => {
 		await page.check();
 		expect(notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_not_tally);
 		expect([page.step(), page.busy()]).toEqual(['source', false]);
+	});
+});
+
+describe('a file larger than one import takes', () => {
+	const TOO_LARGE = 'Larger than 5 MB.';
+
+	it('is refused in words before it is read, and clears the one read before it', async () => {
+		const { page, notifier, calls } = await importer();
+		await page.read(fileEvent({ name: 'Master.xml', size: 1_000, text: async () => '<ENVELOPE/>' }));
+		expect([page.fileName(), page.text()]).toEqual(['Master.xml', '<ENVELOPE/>']);
+		const text = vi.fn(async () => 'never read');
+		const target = {
+			value: 'C:\\fakepath\\Whole.xml',
+			files: [{ name: 'Whole.xml', size: 5 * 1024 * 1024 + 1, text }],
+		};
+		await page.read({ target } as unknown as Event);
+		expect(notifier.showError).toHaveBeenCalledWith(TOO_LARGE);
+		expect(text).not.toHaveBeenCalled();
+		// The box is emptied, so picking the same file again is a change the page hears.
+		expect([target.value, page.fileName(), page.text()]).toEqual(['', '', '']);
+		expect(calls.check).not.toHaveBeenCalled();
+	});
+
+	it('is taken at exactly the most one import takes', async () => {
+		const { page, notifier } = await importer();
+		await page.read(fileEvent({ name: 'Full.xml', size: 5 * 1024 * 1024, text: async () => '<ENVELOPE/>' }));
+		expect(page.fileName()).toBe('Full.xml');
+		expect(notifier.showError).not.toHaveBeenCalled();
+	});
+
+	it('is named the same way when the server, or the proxy before it, finds the request too large', async () => {
+		const { page, notifier } = await importer({
+			check: vi.fn(() => throwError(() => ({ status: 413, error: '<html>Request Entity Too Large</html>' }))),
+		});
+		await page.check();
+		expect(notifier.showError).toHaveBeenCalledWith(TOO_LARGE);
+		expect([page.step(), page.busy()]).toEqual(['source', false]);
+	});
+});
+
+describe('a refusal that names days', () => {
+	it('writes them as the screens write a day, not as the API sends them', async () => {
+		const differs = {
+			status: 409,
+			error: {
+				error: {
+					issues: [
+						{
+							path: ['refused'],
+							code: 'import_start_differs',
+							message: 'import_start_differs',
+							params: { startsOn: '2026-10-01', typed: '2026-04-01' },
+						},
+					],
+				},
+			},
+		};
+		const { page, notifier } = await importer({ check: vi.fn(() => throwError(() => differs)) });
+		await page.check();
+		expect(notifier.showError).toHaveBeenCalledWith('The books start on 1 Oct 2026, not 1 Apr 2026.');
 	});
 });
 

@@ -292,6 +292,19 @@ describe('paying an expense bill (EB2)', () => {
 		expect([chart.mock.calls.length, popups.length, page.mode()]).toEqual([1, 2, 'bank_transfer']);
 	});
 
+	it('names the paper it issues: a supplier payment, or the GST payment voucher when we pay the GST ourselves', async () => {
+		for (const [reverseCharge, words] of [
+			[undefined, 'eb_pay_sp_note'],
+			[true, 'eb_pay_voucher_note'],
+		] as const) {
+			document.querySelectorAll('.ebp-test-modal').forEach((one) => one.remove());
+			const { fixture } = await opened({ bill: bill({ reverseCharge }) });
+			(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
+			await settle(fixture);
+			expect(modal('.alert-info')?.textContent?.trim()).toBe(words);
+		}
+	});
+
 	it('pays part or all of what is owed on a day, never more, nor nothing, nor without a day', async () => {
 		const { fixture, page, popups } = await opened({ banks: 1 });
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();

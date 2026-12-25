@@ -865,7 +865,7 @@
 			}
 			<div class="alert alert-info d-flex align-items-center gap-2">
 				<i class="ri-information-line"></i>
-				<span>{{ 'eb_pay_voucher_note' | transloco }}</span>
+				<span>{{ (v.reverseCharge ? 'eb_pay_voucher_note' : 'eb_pay_sp_note') | transloco }}</span>
 			</div>
 			<div class="row g-2">
 				<!-- Brief 26 revision 10, H2: a bill from abroad is paid in its currency, the rupees charged typed beside it. -->

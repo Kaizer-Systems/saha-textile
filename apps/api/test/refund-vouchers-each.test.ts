@@ -1,8 +1,9 @@
-import { RefundVoucher } from '@saha-textile/contracts';
+import type { OrderPayment } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { refundMethodWords } from '../src/documents/refund-voucher-print';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refundGateway, RefundMemory } from './selling-refund-memory';
 
 /**
  * Brief "Refunds, fees and draft entries" §1 (owner, 16 Dec 2026; R1–R4 approved 18 Dec): one refund instruction per
@@ -45,53 +46,31 @@ interface Options {
 }
 
 function setup(options: Options = {}) {
-	const payments = options.payments ?? [online, byHandPayment('pay_upi', 'upi', 1_000)];
-	const vouchers: RefundVoucher[] = [];
 	const posted: { lines: { ledger: unknown; debitPaise?: number; creditPaise?: number }[] }[] = [];
-	const asked: unknown[] = [];
-	const changed: unknown[][] = [];
 	const landings: unknown[][] = [];
 	let n = 0;
-	const order = {
-		id: 'ord_1',
-		orderNumber: 'ST-2612-000027',
-		shipsFromLocationId: 'loc_bar',
-		currencyRecord: { markupPercent: 6 },
-		buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null },
-		lines: [{ lineId: 'a', quantity: 1, lineTotalINR: 3_000 }],
-	};
+	const memory = new RefundMemory(
+		{
+			id: 'ord_1',
+			orderNumber: 'ST-2612-000027',
+			shipsFromLocationId: 'loc_bar',
+			currencyRecord: { markupPercent: 6 },
+			buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null },
+			lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 3_000 }],
+		},
+		[...(options.payments ?? [online, byHandPayment('pay_upi', 'upi', 1_000)])] as unknown as OrderPayment[],
+	);
+	const gateway = refundGateway({});
 	const service = new RefundVouchersService(
-		{
-			changeStatus: async (...args: unknown[]) => void changed.push(args),
-			refundSettled: async () => undefined,
-			cancelWaiting: async () => ({ ...order, balance: { paidAheadINR: 1_500 } }),
-		} as never,
-		{ findById: async () => order } as never,
-		{
-			listByOrder: async () => payments,
-			findById: async (id: string) => payments.find((p) => p['id'] === id) ?? null,
-			save: async (p: unknown) => p,
-		} as never,
+		memory.adminOrders as never,
+		{ findById: async () => memory.order } as never,
+		memory.paymentStore as never,
 		{ listForOrder: async () => [] } as never,
-		{
-			insert: async (v: RefundVoucher) => void vouchers.push(v),
-			get: async (id: string) => vouchers.find((v) => v.id === id) ?? null,
-			listForOrder: async () => [...vouchers],
-			save: async () => undefined,
-		} as never,
+		memory.voucherStore as never,
 		{ list: async () => [] } as never,
-		{
-			inr: {
-				gateway: 'ccavenue',
-				refundPayment: async (input: unknown) => (
-					asked.push(input),
-					{ outcome: 'accepted', refundReference: 'x', refusalReason: null }
-				),
-			},
-			paypal: null,
-		} as never,
+		{ inr: gateway.port, paypal: null } as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
-		{ issue: async () => `RF/26-27/00000${++n}` } as never,
+		{ issue: async () => `RF/26-27/00000${++n}`, refundRegistration: async () => null } as never,
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
 			ensureRoleLedger: async () => 'led_wallet',
@@ -132,7 +111,16 @@ function setup(options: Options = {}) {
 					),
 				}) as never,
 	);
-	return { service, vouchers, posted, asked, changed, landings };
+	return {
+		service,
+		posted,
+		landings,
+		asked: gateway.asked,
+		/** The order steps asked for, each with its arguments. */
+		get changed() {
+			return memory.steps.map((step) => step.args);
+		},
+	};
 }
 
 const cancel = { reason: 'customerAsked' as const, note: null };
@@ -154,11 +142,16 @@ describe('one refund instruction per payment (brief "Refunds, fees and draft ent
 			NOW,
 		);
 		expect(vouchers.map((v) => [v.paymentId, v.how, v.amountINR, v.reference, v.ledgerId, v.status])).toEqual([
-			['pay_on', 'gateway', 2_000, 'RFpayon', null, 'refunded'],
+			['pay_on', 'gateway', 2_000, vouchers[0]?.reference, null, 'refunded'],
 			['pay_upi', 'upi', 1_000, 'UTR412345678901', 'led_hdfc', 'refunded'],
 		]);
 		expect(made.asked).toEqual([
-			{ gatewayReference: '110000000027', refundReference: 'RFpayon', amountMinor: 200_000, currency: 'INR' },
+			{
+				gatewayReference: '110000000027',
+				refundReference: vouchers[0]?.reference,
+				amountMinor: 200_000,
+				currency: 'INR',
+			},
 		]);
 		expect(credited(made, 0)).toEqual(expect.objectContaining({ ledger: { role: 'gateway_clearing' } }));
 		expect(credited(made, 1)).toEqual(

@@ -422,9 +422,10 @@ export class RefundVouchersService {
 		money: OrderMoney;
 		payments: readonly OrderPayment[];
 	}): { payment: OrderPayment; leftPaise: number }[] {
-		return refundablePayments(worked.payments).flatMap((payment) => {
-			const leftPaise = toPaise(worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0);
-			return leftPaise > 0 ? [{ payment, leftPaise }] : [];
+		const refundable = refundablePayments(worked.payments);
+		return worked.money.payments.flatMap((row) => {
+			const payment = refundable.find((one) => one.id === row.id);
+			return payment && row.leftINR > 0 ? [{ payment, leftPaise: toPaise(row.leftINR) }] : [];
 		});
 	}
 

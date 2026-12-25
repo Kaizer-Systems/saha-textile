@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { Subject, of, throwError } from 'rxjs';
+import { type EMPTY, Subject, of, switchMap, throwError, timer } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GeoGateway } from '@core/geo/geo.gateway';
@@ -567,5 +567,95 @@ describe('Ships from (Order to Invoice brief, pictures 7, 8 and 16)', () => {
 		await vi.waitFor(() => expect(c.currentName()).toBe('Barasat warehouse'));
 		await c.assign();
 		expect(notifier.showError).toHaveBeenCalledWith('ships_from_failed');
+	});
+});
+
+describe('Assign location after "changed meanwhile": the card is read again', () => {
+	const place = (lineId: string, goesFrom: string) => ({
+		lineId,
+		sku: `SKU-${lineId}`,
+		title: lineId,
+		quantity: 1,
+		free: { loc_bar: 4, loc_mad: 4 },
+		goesFrom,
+	});
+	const before = {
+		current: 'loc_bar',
+		revision: 2,
+		split: false,
+		splitByHand: false,
+		open: true,
+		locations: [
+			{ id: 'loc_bar', name: 'Barasat warehouse' },
+			{ id: 'loc_mad', name: 'Madhyamgram shop' },
+		],
+		lines: [place('a', 'loc_bar'), place('b', 'loc_bar')],
+		candidates: [],
+		suggestion: null,
+		afterTransfer: null,
+	};
+	/** Someone else sent it from the shop meanwhile. */
+	const moved = {
+		...before,
+		current: 'loc_mad',
+		revision: 3,
+		lines: [place('a', 'loc_mad'), place('b', 'loc_mad')],
+	};
+
+	/** The card as first read, a save the server refuses as out of date, and what the next read answers. */
+	async function stale(again: () => unknown, code = 'order_changed') {
+		let reads = 0;
+		// As over the network: the answer comes a moment later, never at once.
+		const http = {
+			get: vi.fn(() => timer(5).pipe(switchMap(() => (reads++ ? again() : of(before)) as typeof EMPTY))),
+			post: vi.fn(() => throwError(() => ({ error: { error: { issues: [{ code }] } } }))),
+		};
+		const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+		const modalRef = { close: vi.fn() };
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [
+				provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+				{ provide: HttpClient, useValue: http },
+				{ provide: NgbModal, useValue: { open: vi.fn(() => modalRef) } },
+				{ provide: NotificationService, useValue: notifier },
+				{ provide: TranslocoService, useValue: { translate: t } },
+				{ provide: AuthStore, useValue: { permissions: () => ['order.edit'] } },
+			],
+		});
+		TestBed.overrideComponent(OrderShipsFromCard, { set: { imports: [], template: '' } });
+		const fixture = TestBed.createComponent(OrderShipsFromCard);
+		fixture.componentRef.setInput('orderId', 'ord_1');
+		fixture.detectChanges();
+		const c = fixture.componentInstance;
+		await vi.waitFor(() => expect(c.currentName()).toBe('Barasat warehouse'));
+		c.open({} as never);
+		c.choice.set(c.SPLIT);
+		c.pick('b', 'loc_mad');
+		await c.assign();
+		return { c, http, notifier, modalRef };
+	}
+
+	it('starts again from the places the order now goes from, read once', async () => {
+		const { c, http, notifier, modalRef } = await stale(() => of(moved));
+		expect(c.choice()).toBe('loc_mad');
+		expect(c.picks()).toEqual({ a: 'loc_mad', b: 'loc_mad' });
+		expect(notifier.showError).toHaveBeenCalledWith('ships_from_changed');
+		expect(modalRef.close).not.toHaveBeenCalled();
+		expect(http.get).toHaveBeenCalledTimes(2);
+	});
+
+	it('closes when the order was closed meanwhile', async () => {
+		const { notifier, modalRef } = await stale(() => of({ ...moved, open: false }), 'ships_from_closed');
+		expect(modalRef.close).toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenCalledWith('ships_from_closed');
+	});
+
+	it('says that the order could not be read again, and keeps the places picked', async () => {
+		const { c, notifier, modalRef } = await stale(() => throwError(() => new Error('down')));
+		expect(notifier.showError.mock.calls).toEqual([['ord_changed_unread']]);
+		expect(c.choice()).toBe(c.SPLIT);
+		expect(c.picks()).toEqual({ a: 'loc_bar', b: 'loc_mad' });
+		expect([modalRef.close.mock.calls.length, c.saving()]).toEqual([0, false]);
 	});
 });

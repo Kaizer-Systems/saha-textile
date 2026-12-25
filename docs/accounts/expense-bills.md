@@ -3,7 +3,7 @@ title: Expense bills
 description: Bills from registered suppliers for services and expenses (rent, software, fees) booked with their GST credit, paid by payment voucher, and counted in supplier statements, rule 37, GSTR-2B and GSTR-6.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: 2026-12-25
 search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC reverse charge registered supplier goods transporter GTA advocate import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
@@ -129,7 +129,9 @@ for an exception or "paid anyway" first, and so does an advance in cash
 ([Cash paid to one person](./cash.md#cash-paid-to-one-person)). A payment dated in a month shut for its part of the books is
 refused with the first open day; the pop-up asks "Book it on _day_?" with the reason and sends it again with `bookOn`,
 and the paper keeps the day it was paid ([A late document](./general-ledger.md#a-late-document)). The pop-up reads the banks to pay from and the
-TDS sections with `purchase.payment` alone. A ticked **Deduct TDS** holds the payment until its TDS is known
+TDS sections with `purchase.payment` alone, and so does **Record payment** on a supplier's page: a person who holds
+neither `accounts.index` nor `expense_bill.create` is given the posted bills with something still owed, at the locations
+they work at, and no other expense bill. A ticked **Deduct TDS** holds the payment until its TDS is known
 ([Deducting TDS on a payment](./tds.md#deducting-tds-on-a-payment)). The paper is a **Supplier payment** (`SP/…`,
 counted for the whole company) for a bill from India, and a **Payment voucher** (`PV/…`, counted by the bill
 location's GST registration) for a bill under reverse charge (`MONEY_PAPERS` in

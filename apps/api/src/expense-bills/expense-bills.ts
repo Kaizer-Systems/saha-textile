@@ -102,7 +102,7 @@ import { z } from 'zod';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
-import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { Audience, RequirePermissions, meets, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { gstLaw } from '../gst/gst-law-entries';
@@ -1356,15 +1356,22 @@ export class ExpenseBillsController {
 	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	// Users and Roles round 2: whoever may enter expense bills reads them too, at their own locations.
-	@RequirePermissions(['accounts.index', 'expense_bill.create'])
+	// Users and Roles round 2: whoever may enter expense bills reads them too, at their own locations. Record payments
+	// made to suppliers opens it as well, for the bills it may pay and no others.
+	@RequirePermissions(['accounts.index', 'expense_bill.create', 'purchase.payment'])
 	@ApiOperation({ operationId: 'expenseBills', summary: 'Expense bills (brief 25 EB1)' })
 	async list(
 		@Query(new ZodValidationPipe(ExpenseBillListQuery)) query: z.infer<typeof ExpenseBillListQuery>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
+		const locationOf = (bill: ExpenseBill) => [bill.locationId];
 		// Audit D-09: the bills of the locations the person may see.
-		return seenRows(principal, await this.bills.list(query), (bill) => [bill.locationId]);
+		if (meets(['accounts.index', 'expense_bill.create'], principal?.permissions ?? []))
+			return seenRows(principal, await this.bills.list(query), locationOf);
+		// Someone who only pays reads what can be paid: posted, something still owed, at a location they work at.
+		const owed = (await this.bills.list({ ...query, status: 'posted' })).filter((bill) => billLeft(bill) > 0.005);
+		const reach = principal?.reach;
+		return seenRows(reach && { reach: { see: reach.act, act: reach.act } }, owed, locationOf);
 	}
 
 	@WithinReach('act')

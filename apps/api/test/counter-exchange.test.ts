@@ -278,6 +278,41 @@ describe('an exchange at the counter (P3)', () => {
 	});
 });
 
+describe('who an exchange needs', () => {
+	it('gives money back only for someone who may, judged before any cash moves', async () => {
+		const cashier = { userId: 'adm_priya', permissions: ['cash.count'] } as never;
+		const { service, returns, sales } = setup();
+		for (const who of [cashier, undefined])
+			await expect(service.exchange('ord_c', write(), who, NOW)).rejects.toMatchObject({
+				status: 403,
+				response: {
+					issues: [
+						{ code: 'counter_exchange_money_back_not_allowed', params: { permission: 'refund.action' } },
+					],
+				},
+			});
+		expect(returns.refund).not.toHaveBeenCalled();
+		expect(sales.sell).not.toHaveBeenCalled();
+		// A buyer who pays the difference takes nothing out of the till.
+		const paysMore = setup({ backINR: 650 });
+		await expect(
+			paysMore.service.exchange('ord_c', write({ expectedBackINR: 650 }), cashier, NOW),
+		).resolves.toMatchObject({ differenceINR: 0 });
+	});
+
+	it('takes the old bill’s salesman when none is picked, and refuses a bill with neither', async () => {
+		const none = setup();
+		await expect(
+			none.service.exchange('ord_c', write({ salesmanEmployeeId: undefined }), principal, NOW),
+		).rejects.toThrow('counter_salesman_needed');
+		expect(none.sales.sell).not.toHaveBeenCalled();
+		ORDERS['ord_sold'] = { ...(ORDERS['ord_c'] as object), id: 'ord_sold', salesman: { employeeId: 'emp_7' } };
+		const old = setup();
+		await old.service.exchange('ord_sold', write({ salesmanEmployeeId: undefined }), principal, NOW);
+		expect((old.sales.sell.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ salesmanEmployeeId: 'emp_7' });
+	});
+});
+
 describe('finding a counter bill by its number', () => {
 	it('takes the order number or the tax invoice number, and only a counter bill in reach', async () => {
 		const { service } = setup();

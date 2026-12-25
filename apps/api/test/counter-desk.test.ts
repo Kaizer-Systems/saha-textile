@@ -264,6 +264,23 @@ describe('the counter’s items priced with their tax', () => {
 	});
 });
 
+describe('the counter’s whole-rupee total', () => {
+	it('is half up, with its paise shown as Round off', async () => {
+		const { service, price } = setup({ all: true, ids: [], current: null });
+		const lines = [{ productId: 'p_a', variationId: null, quantity: 1, scanned: true }];
+		price.mockResolvedValueOnce({ lines: [PRICED], subtotalINR: 1250.5 });
+		expect(await service.quote({ locationId: 'loc_gar', lines }, undefined)).toMatchObject({
+			totalINR: 1251,
+			roundOffINR: 0.5,
+		});
+		price.mockResolvedValueOnce({ lines: [PRICED], subtotalINR: 1250.4 });
+		expect(await service.quote({ locationId: 'loc_gar', lines }, undefined)).toMatchObject({
+			totalINR: 1250,
+			roundOffINR: -0.4,
+		});
+	});
+});
+
 describe('a counter sale’s print', () => {
 	it('prints the original on the format’s paper or the roll, only a counter sale at a store in reach', async () => {
 		const { service, renderActiveCopies, sellerOf } = setup({ all: false, ids: ['loc_gar'], current: null });

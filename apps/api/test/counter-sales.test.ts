@@ -1,6 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import type { TaxRuleEntry } from '@saha-textile/contracts';
-import { GST_LAW, entryTestedOn } from '@saha-textile/core-domain';
+import { DuplicateOrderKeyError, GST_LAW, entryTestedOn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -54,11 +54,19 @@ function setup(
 		methods?: unknown;
 		/** RS-GST's entries the rule 46 address limit is read from (the shipped ones when left out). */
 		law?: readonly TaxRuleEntry[];
+		/** The bill already made under the write's key, with its payments. */
+		made?: { order: unknown; payments: unknown[] };
+		/** How many times the next order number turns out to be given already. */
+		numberTaken?: number;
+		/** The salesman's service is not wired. */
+		noCommission?: boolean;
 	} = {},
 ) {
 	const saved: unknown[] = [];
 	const posted: unknown[] = [];
 	const moves: string[] = [];
+	const skipOrderNumber = vi.fn(async () => undefined);
+	let taken = options.numberTaken ?? 0;
 	let n = 0;
 	const service = new CounterSalesService(
 		{
@@ -84,6 +92,7 @@ function setup(
 				number: 'TI/26-27/000151',
 				order,
 			})),
+			listForOrder: async () => [{ id: 'inv_1', number: 'TI/26-27/000151' }],
 		} as never,
 		{ paymentReceived: vi.fn(async (payment: unknown) => void posted.push(payment)) } as never,
 		{
@@ -94,7 +103,14 @@ function setup(
 						: [{ id: 'led_upi', active: true, systemKey: 'upi_card_clearing', roles: [] }],
 			}),
 		} as never,
-		{ orderNumber: async () => 'ST-2611-000001', issue: async () => `RC/26-27/00000${++n}` } as never,
+		{
+			orderNumber: async () => {
+				if (taken-- > 0) throw new DuplicateOrderKeyError('orderNumber');
+				return 'ST-2611-000001';
+			},
+			skipOrderNumber,
+			issue: async () => `RC/26-27/00000${++n}`,
+		} as never,
 		{
 			limitOn: async () => (options.limit === undefined ? 200_000 : options.limit),
 			ruleOn: vi.fn(async (_code: string, key: string, day: string, opts: { testedOn: 'invoice_date' }) => {
@@ -109,8 +125,14 @@ function setup(
 				locationIds: options.scope ?? [],
 			}),
 		} as never,
-		{ create: vi.fn(async (order: unknown) => order), findByIdempotencyKey: async () => null } as never,
-		{ save: vi.fn(async (payment: unknown) => void saved.push(payment)), listByOrder: async () => saved } as never,
+		{
+			create: vi.fn(async (order: unknown) => order),
+			findByIdempotencyKey: async () => options.made?.order ?? null,
+		} as never,
+		{
+			save: vi.fn(async (payment: unknown) => void saved.push(payment)),
+			listByOrder: async () => options.made?.payments ?? saved,
+		} as never,
 		{
 			findByPhone: async () =>
 				options.customer ? { id: 'cus_1', displayName: 'Shreya Ghosh', email: 's@example.test' } : null,
@@ -133,18 +155,20 @@ function setup(
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		(options.methods ?? null) as never,
 		// Salesman and commission: every counter sale names one of the shop's staff; commission is off in these cases.
-		{
-			salesmanAt: async (id: string | undefined) => {
-				if (!id) throw new Error('counter_salesman_needed');
-				return { id, name: 'Sohini Pal', code: 'E015', designation: 'Sales' };
-			},
-			withCategories: async (lines: unknown[]) => lines,
-			ready: async () => null,
-			decide: async () => ({ on: false, ruleSetId: null }),
-			earn: async () => undefined,
-		} as never,
+		(options.noCommission
+			? null
+			: {
+					salesmanAt: async (id: string | undefined) => {
+						if (!id) throw new Error('counter_salesman_needed');
+						return { id, name: 'Sohini Pal', code: 'E015', designation: 'Sales' };
+					},
+					withCategories: async (lines: unknown[]) => lines,
+					ready: async () => null,
+					decide: async () => ({ on: false, ruleSetId: null }),
+					earn: async () => undefined,
+				}) as never,
 	);
-	return { service, saved, posted, moves };
+	return { service, saved, posted, moves, skipOrderNumber };
 }
 
 const principal = { userId: 'adm_priya' } as never;
@@ -295,6 +319,91 @@ describe('a counter sale (P2)', () => {
 		await expect(setup({ problem: 'limited' }).service.sell(sale(), principal, NOW)).resolves.toBeTruthy();
 		// No limit set: any cash is taken.
 		await expect(setup({ limit: null }).service.sell(sale(), principal, NOW)).resolves.toBeTruthy();
+	});
+
+	it('needs a salesman, and for a GSTIN an address, whatever the limit in force', async () => {
+		await expect(setup({ noCommission: true }).service.sell(sale(), principal, NOW)).rejects.toThrow(
+			'counter_salesman_needed',
+		);
+		const buyer = { phone: '', name: 'X', address: '', gstin: '19AAAAA0000A1Z5' };
+		const limited = setup().service.sell(sale({ buyer }), principal, NOW);
+		await expect(limited).rejects.toMatchObject({ response: { issues: [{ params: { limitINR: 50_000 } }] } });
+		// With no limit in force the refusal names none.
+		const refusal = await setup({ law: [] })
+			.service.sell(sale({ buyer }), principal, NOW)
+			.catch((error: unknown) => error);
+		expect(refusal).toMatchObject({ response: { issues: [{ code: 'counter_address_needed' }] } });
+		expect(
+			(refusal as { response: { issues: { params?: unknown }[] } }).response.issues[0]?.params,
+		).toBeUndefined();
+	});
+
+	it('makes the sale again with the next number when an order number is taken, and gives up in the end', async () => {
+		const once = setup({ numberTaken: 1 });
+		await expect(once.service.sell(sale(), principal, NOW)).resolves.toMatchObject({
+			orderNumber: 'ST-2611-000001',
+		});
+		expect(once.skipOrderNumber.mock.calls).toEqual([[NOW]]);
+		expect(once.posted).toHaveLength(2);
+		const always = setup({ numberTaken: 99 });
+		await expect(always.service.sell(sale(), principal, NOW)).rejects.toBeInstanceOf(DuplicateOrderKeyError);
+		expect(always.saved).toEqual([]);
+	});
+
+	it('answers a second press with the bill already made, whatever order its lines and payments are kept in', async () => {
+		const made = (lines: unknown[]) => ({
+			order: {
+				id: 'ord_7',
+				orderNumber: 'ST-2611-000007',
+				shipsFromLocationId: 'loc_gar',
+				totalINR: 1950,
+				salesman: { employeeId: 'emp_sohini' },
+				buyer: { name: 'Shreya Ghosh', mobile: '+91 98311 22334', gstin: null },
+				lines,
+			},
+			payments: [
+				{ method: 'cash', amountINR: 1000, reference: null, receiptNumber: 'RC/26-27/000011' },
+				// A payment from before counter money had receipts.
+				{ method: 'upi', amountINR: 950, reference: '409912345678', receiptNumber: null },
+			],
+		});
+		const a = { productId: 'p_a', variationId: null, quantity: 1 };
+		const b = { productId: 'p_b', variationId: null, quantity: 2 };
+		for (const lines of [
+			[a, b],
+			[b, a],
+		]) {
+			const { service, moves } = setup({ made: made(lines) });
+			await expect(service.sell(sale(), principal, NOW)).resolves.toMatchObject({
+				orderNumber: 'ST-2611-000007',
+				receiptNumbers: ['RC/26-27/000011'],
+				changeINR: 500,
+			});
+			expect(moves).toEqual([]);
+		}
+		await expect(
+			setup({ made: made([a, { ...b, quantity: 1 }]) }).service.sell(sale(), principal, NOW),
+		).rejects.toMatchObject({
+			response: {
+				issues: [
+					{
+						code: 'counter_sale_already_made',
+						params: { number: 'ST-2611-000007', invoice: 'TI/26-27/000151' },
+					},
+				],
+			},
+		});
+	});
+
+	it('leaves a failed sale of an exchange to the exchange, which answers its own repeat', async () => {
+		const { service } = setup();
+		const orders = (service as unknown as { orders: { findByIdempotencyKey: () => Promise<unknown> } }).orders;
+		const asked = vi.spyOn(orders, 'findByIdempotencyKey');
+		const changed = sale({ expectedTotalINR: 1900 });
+		await expect(service.sell(changed, principal, NOW, 'cn_1')).rejects.toThrow('counter_price_changed');
+		expect(asked).toHaveBeenCalledTimes(1);
+		await expect(service.sell(changed, principal, NOW)).rejects.toThrow('counter_price_changed');
+		expect(asked).toHaveBeenCalledTimes(3);
 	});
 
 	it('needs the buyer’s address from ₹50,000, and takes it when given', async () => {

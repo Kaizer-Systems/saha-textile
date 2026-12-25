@@ -93,11 +93,17 @@ describe('the starting audit reports', () => {
 		expect(
 			runReport(
 				'auditLines',
-				[row({ action: 'payroll.rules.add' }), row({ action: 'payroll.payslip.edit' })],
+				[
+					row({ action: 'payroll.rules.add' }),
+					row({ action: 'country.not_offered.add' }),
+					row({ action: 'offer_sms_hours.added' }),
+					row({ action: 'offer_sms_hours.zone_set' }),
+					row({ action: 'payroll.payslip.edit' }),
+				],
 				settings as NonNullable<typeof settings>,
 				50,
 			).count,
-		).toBe(1);
+		).toBe(4);
 	});
 });
 

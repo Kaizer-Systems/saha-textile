@@ -205,6 +205,8 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 			'country.not_offered.add',
 			'country.not_offered.change',
 			'country.not_offered.remove',
+			'offer_sms_hours.added',
+			'offer_sms_hours.zone_set',
 			'company.convert',
 			'accounts.template.install',
 			'accounts.role.point',

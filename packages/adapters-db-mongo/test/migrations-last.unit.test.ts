@@ -16,7 +16,7 @@ const exec = <T>(value: () => T) => ({ exec: async () => value() });
 vi.mock('../src/models/index', () => ({
 	BundlePriceMethodModel: {},
 	ProductBundleModel: {
-		find: () => ({ lean: () => exec(() => world.bundles) }),
+		find: () => ({ setOptions: () => ({ lean: () => exec(() => world.bundles) }) }),
 		updateOne: (_filter: unknown, update: unknown) => exec(() => void world.updates.push(update)),
 	},
 	ProductModel: {

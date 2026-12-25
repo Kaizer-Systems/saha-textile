@@ -2,13 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { COLLECTION_NAMES } from '../src/collection-names';
 import { reconcileIndexes } from '../src/migrations/reconcile-indexes';
-import { GUARDED_INDEXES, SOLD_CARD_LINE_KEY, guardedIndexNames } from '../src/models/guarded-indexes';
+import {
+	CHECKOUT_ORDER_KEY,
+	GUARDED_INDEXES,
+	SOLD_CARD_LINE_KEY,
+	STANDING_ORDER_STATUSES,
+	guardedIndexNames,
+} from '../src/models/guarded-indexes';
 import { describeDrift } from '../src/release/coupon-counts';
 import { describeTwice, type LineIssuedTwice } from '../src/release/gift-card-line-key';
 
 describe('guarded indexes', () => {
 	it('name one live sold gift card per order line, on the gift card collection only', () => {
-		expect(GUARDED_INDEXES).toEqual([SOLD_CARD_LINE_KEY]);
 		expect(SOLD_CARD_LINE_KEY).toEqual({
 			collection: COLLECTION_NAMES.GiftCard,
 			name: 'sold_card_order_line',
@@ -16,7 +21,39 @@ describe('guarded indexes', () => {
 			partialFilterExpression: { kind: 'sold', blocked: null, refundedAt: null },
 		});
 		expect([...guardedIndexNames(COLLECTION_NAMES.GiftCard)]).toEqual(['sold_card_order_line']);
-		expect(guardedIndexNames('orders').size).toBe(0);
+		expect(guardedIndexNames('products').size).toBe(0);
+	});
+
+	it('name every rule a person may have to settle first, each on its own collection', () => {
+		expect(GUARDED_INDEXES.map(({ collection, name, key }) => [collection, name, Object.keys(key)])).toEqual([
+			['giftCards', 'sold_card_order_line', ['orderId', 'lineId']],
+			['taxInvoices', 'issued_invoice_order_line', ['orderId', 'lines.lineId']],
+			['shipments', 'order_parcel_number', ['orderId', 'number']],
+			['paymentRequests', 'order_request_number', ['orderId', 'number']],
+			['tdsChallans', 'tds_challan_month_section_cin', ['month', 'code', 'cinKey']],
+			['employees', 'employee_login', ['userId']],
+			['orders', 'shop_order_per_checkout', ['checkoutKey']],
+		]);
+	});
+
+	it('keep a checkout’s key on every order but a cancelled one, older stored statuses included', () => {
+		expect(STANDING_ORDER_STATUSES).toEqual([
+			'open',
+			'awaiting_payment',
+			'placed',
+			'processing',
+			'packed',
+			'shipped',
+			'out_for_delivery',
+			'delivered',
+			'not_delivered',
+			'pending',
+			'paid',
+		]);
+		expect(CHECKOUT_ORDER_KEY.partialFilterExpression).toEqual({
+			checkoutKey: { $type: 'string' },
+			status: { $in: STANDING_ORDER_STATUSES },
+		});
 	});
 
 	it('are neither leftovers nor dropped when the index step rebuilds their collection', async () => {

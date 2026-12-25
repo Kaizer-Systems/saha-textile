@@ -1,18 +1,16 @@
 import { AccountGroup, FixedAsset, Ledger } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { connectMongo, disconnectMongo, getMongoose } from '../src/connection';
 import { giveFixedAssetLedgersTheirRoles } from '../src/migrations/fixed-asset-ledgers';
 import { AccountGroupModel, FixedAssetModel, LedgerModel } from '../src/models/index';
 
 import { hasMongoEnv } from './mongo-test-env';
+import { ownDatabase } from './own-database';
 
 /**
  * Release step 0088 on a real database: each fixed asset ledger found by its name gains its role once, two of one name
  * are named and left alone, and what a person has to answer is listed. Run twice, the second run changes nothing. It
- * reads every ledger and asset, so it empties its own test database first:
- *
- *   node scripts/secrets/test-login.mjs run saha_textile_s26_test -- pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/fixed-asset-ledgers.persistence.test.ts
+ * reads every ledger and asset, so it runs in a database of its own.
  */
 const at = '2026-12-24T06:00:00.000Z';
 const ledger = (id: string, name: string, over: Record<string, unknown> = {}) => {
@@ -52,14 +50,7 @@ const asset = (tag: string, over: Record<string, unknown>) => {
 };
 
 describe.skipIf(!hasMongoEnv())('0088: fixed asset ledgers by role', () => {
-	beforeAll(async () => {
-		await connectMongo();
-		const { connection } = getMongoose();
-		if (connection.name !== 'saha_textile_s26_test')
-			throw new Error(`not this test's database: ${connection.name}`);
-		await connection.dropDatabase();
-	}, 60_000);
-	afterAll(() => disconnectMongo());
+	ownDatabase('fixed_asset_ledgers');
 
 	it('gives each its role once, and lists what a person answers', async () => {
 		expect(await giveFixedAssetLedgersTheirRoles()).toBe(

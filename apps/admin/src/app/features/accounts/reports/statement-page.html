@@ -190,7 +190,7 @@
 						@if (showNotes() && line.note) {
 						<a
 							role="button"
-							class="text-reset"
+							class="text-reset d-inline-flex align-items-start gap-1"
 							[attr.aria-expanded]="opened().has(line.key)"
 							(click)="toggle(line.key)"
 						>

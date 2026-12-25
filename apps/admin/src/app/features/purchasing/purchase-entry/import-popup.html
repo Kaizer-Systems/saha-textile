@@ -134,7 +134,9 @@
 							<span class="d-inline text-nowrap">{{ item.sku }}</span>
 							· {{ item.title }}
 						</span>
-						@if (item.optionsLabel) {, {{ item.optionsLabel }} } } @else if (picking() === i) {
+						@if (item.optionsLabel) {
+						<small class="d-block text-muted">{{ item.optionsLabel }}</small>
+						} } @else if (picking() === i) {
 						<app-line-search
 							[supplierId]="supplierId()"
 							[placeholder]="'import_pick_exact_sku'"

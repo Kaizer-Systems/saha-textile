@@ -163,8 +163,11 @@
 						>
 							{{ row.actorName ?? '—' }}
 						</span>
-						@if (row.approverName && row.approverName !== row.actorName) { · {{ 'approved_by' | transloco: {
-						name: row.approverName } }} }
+						@if (row.approverName && row.approverName !== row.actorName) {
+						<small class="d-block text-muted">
+							{{ 'approved_by' | transloco: { name: row.approverName } }}
+						</small>
+						}
 					</td>
 					<td class="text-end text-nowrap">
 						<strong

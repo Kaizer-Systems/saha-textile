@@ -92,9 +92,11 @@
 									>
 										{{ item.title }}
 									</span>
-									@if (item.optionsLabel) { · {{ item.optionsLabel }} }
 								</h6>
-								<small class="text-muted text-nowrap">{{ item.sku }}</small>
+								<small class="text-muted">
+									<span class="d-inline text-nowrap">{{ item.sku }}</span>
+									@if (item.optionsLabel) { · {{ item.optionsLabel }} }
+								</small>
 							</td>
 							<td class="text-end">
 								<input

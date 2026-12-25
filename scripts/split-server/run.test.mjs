@@ -30,6 +30,7 @@ import {
 	secret,
 	seed,
 	waitFor,
+	watcherMatrices,
 	watcherReports,
 	writeWholeRelease,
 } from './run.mjs';
@@ -52,6 +53,7 @@ function machine(overrides = {}) {
 		volumes: ['saha-textile-split-a-docker'],
 		reports: '[]',
 		reportStatus: 0,
+		matrix: '',
 		duplicates: 0,
 		pages: () => 200,
 		mongo: ['m1'],
@@ -70,6 +72,7 @@ function machine(overrides = {}) {
 		if (args[0] !== 'exec') return answer();
 		const inner = args.filter((arg) => !arg.startsWith('--interactive') && !arg.startsWith('--detach')).slice(2);
 		if (inner[0] === 'docker' && inner[1] === 'info') return answer('', settings.dockerInfo);
+		if (inner[0] === 'cat') return answer(settings.matrix, settings.matrix === 'none' ? 1 : 0);
 		if (inner[0] === 'pgrep') return answer('', settings.helper);
 		if (inner[0] === 'docker' && inner[1] === 'ps') {
 			if (inner.includes('--all')) return answer(settings.listed);
@@ -324,6 +327,32 @@ test("the watchers' reports through the first member that answers; none when no 
 	}
 });
 
+/** A scaler's state.json with its watcher's verdict on each server. */
+const stateWith = (/** @type {Record<string, string>} */ verdicts) =>
+	JSON.stringify({
+		watchers: { servers: Object.entries(verdicts).map(([server, verdict]) => ({ server, verdict })) },
+	});
+const onlySplitC = stateWith({ 'split-a': 'well', 'split-b': 'well', 'split-c': 'unwell' });
+
+test("each other server's watcher verdicts from its scaler's state; none while there is no state to read", () => {
+	const read = (/** @type {string} */ matrix) => watcherMatrices(machine({ matrix }).io, servers, 'split-c');
+	assert.deepEqual(
+		read(onlySplitC).map((item) => [item.watcher, item.matrix?.servers.length]),
+		[
+			['split-a', 3],
+			['split-b', 3],
+		],
+	);
+	assert.deepEqual(
+		read('none').map((item) => item.matrix),
+		[null, null],
+	);
+	assert.deepEqual(
+		read('').map((item) => item.matrix),
+		[null, null],
+	);
+});
+
 const awayRows = JSON.stringify(
 	['split-a', 'split-b'].map((watcher) => ({ kind: 'report', watcher, views: [{ server: 'split-c', ok: false }] })),
 );
@@ -331,7 +360,7 @@ const awayRows = JSON.stringify(
 test('the drills: each holds, the other edges answer, everything comes back, then the database checks', async () => {
 	const { work } = await deployed();
 	try {
-		const box = machine({ reports: awayRows });
+		const box = machine({ reports: awayRows, matrix: onlySplitC });
 		let checks = 0;
 		box.io.run = ((run) => (command, args, options) => {
 			// After each drill's hold, the watchers see the server well again.
@@ -382,8 +411,8 @@ test('the drills: a watcher whose report comes late is waited for, and one alone
 	const report = (watcher, ok) => ({ kind: 'report', watcher, views: [{ server: 'split-c', ok }] });
 	const away = [report('split-a', false), report('split-b', false)];
 	const drill = DRILLS.filter((item) => item.id === 'freeze');
-	const verdicts = async (reads) => {
-		const box = machine({ reports: '[]' });
+	const verdicts = async (reads, matrix = onlySplitC) => {
+		const box = machine({ reports: '[]', matrix });
 		let read = 0;
 		const words = [];
 		box.io.log = (line) => words.push(line);
@@ -393,15 +422,29 @@ test('the drills: a watcher whose report comes late is waited for, and one alone
 			return { status: 0, stdout: JSON.stringify(reads(read)), stderr: '' };
 		})(box.io.run);
 		const results = await runDrills(box.io, servers, work, drill);
-		return results.find((result) => /watchers see split-c unwell/.test(result.words));
+		return {
+			seen: results.find((result) => /watchers see split-c unwell/.test(result.words)),
+			only: results.find((result) => /would take split-c out/.test(result.words)),
+		};
 	};
 	try {
 		const late = await verdicts((read) => (read < 3 ? [away[0]] : read === 3 ? away : [report('split-a', true)]));
-		assert.equal(late?.ok, true);
-		assert.match(late?.words ?? '', /2 watchers see split-c unwell/);
-		const alone = await verdicts(() => [away[0]]);
-		assert.equal(alone?.ok, false);
-		assert.match(alone?.words ?? '', /1 watchers see split-c unwell/);
+		assert.equal(late.seen?.ok, true);
+		assert.match(late.seen?.words ?? '', /2 watchers see split-c unwell$/);
+		assert.deepEqual(late.only, {
+			ok: true,
+			words: 'split-c frozen: the watchers would take split-c out, and no other server',
+		});
+		const alone = await verdicts(() => [away[0], { kind: 'report', watcher: 'split-b', views: [] }]);
+		assert.equal(alone.seen?.ok, false);
+		assert.match(alone.seen?.words ?? '', /1 watchers see split-c unwell \(0 see it well, 1 do not look at it\)$/);
+		// Every server looks unwell, so the frozen one is kept in: the votes are there, and shoppers still go to it.
+		const kept = await verdicts(() => away, stateWith({ 'split-a': 'kept', 'split-b': 'kept', 'split-c': 'kept' }));
+		assert.equal(kept.seen?.ok, true);
+		assert.equal(kept.only?.ok, false);
+		assert.match(kept.only?.words ?? '', /\(split-a says split-a kept, split-b kept, split-c kept; split-b says /);
+		const silent = await verdicts(() => away, 'none');
+		assert.match(silent.only?.words ?? '', /\(split-a says nothing; split-b says nothing\)$/);
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}

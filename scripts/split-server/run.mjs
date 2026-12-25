@@ -24,7 +24,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DOOR_PORT, doorArgs, doorConf, doorConfArgs, doorUri, verdictFits, verdictOn } from './checks.mjs';
+import {
+	DOOR_PORT,
+	doorArgs,
+	doorConf,
+	doorConfArgs,
+	doorUri,
+	takesOutOnly,
+	verdictFits,
+	verdictOn,
+} from './checks.mjs';
 import { chosenDrills, primarySeenBy } from './drills.mjs';
 import { serverOfMember } from './stand-in.mjs';
 import {
@@ -704,6 +713,26 @@ export function watcherReports(io, servers, work, away) {
 	return [];
 }
 
+/**
+ * What the watcher of each server still there decided about every server: its scaler's state.json, null while it
+ * cannot be read.
+ * @param {Io} io
+ * @param {import('./stand-in.mjs').StandIn[]} servers
+ * @param {string} away
+ * @returns {Array<{ watcher: string, matrix: { servers: Array<{ server: string, verdict: string }> } | null }>}
+ */
+export function watcherMatrices(io, servers, away) {
+	return servers
+		.filter((server) => server.name !== away)
+		.map((server) => {
+			const ran = io.run('docker', inServer(server, ['cat', `${SERVER_ROOT}/scaler/out/state.json`]));
+			return {
+				watcher: server.name,
+				matrix: ran.status === 0 && ran.stdout ? JSON.parse(ran.stdout).watchers : null,
+			};
+		});
+}
+
 /** The host helper's command line inside a server, as its systemd unit runs it (lib.sh scaler_host_unit). */
 export const HOST_HELPER = `bash ${SERVER_ROOT}/current/bin/scaler-host.sh`;
 
@@ -876,7 +905,7 @@ export async function runDrills(io, servers, work, drills) {
 		}
 		await io.sleep(HOLD_MS);
 		if (WATCHED.includes(drill.id)) {
-			let verdict = { well: 0, unwell: 0 };
+			let verdict = { well: 0, unwell: 0, blind: 0 };
 			const seen = await waitFor(
 				io,
 				() => {
@@ -886,7 +915,27 @@ export async function runDrills(io, servers, work, drills) {
 				SEEN_AWAY_MS,
 				5_000,
 			);
-			record(seen, `${acted.words}: ${verdict.unwell} watchers see ${acted.target} unwell`);
+			const others = seen ? '' : ` (${verdict.well} see it well, ${verdict.blind} do not look at it)`;
+			record(seen, `${acted.words}: ${verdict.unwell} watchers see ${acted.target} unwell${others}`);
+			/** @type {ReturnType<typeof watcherMatrices>} */
+			let matrices = [];
+			const only = await waitFor(
+				io,
+				() => {
+					matrices = watcherMatrices(io, servers, acted.target);
+					return matrices.every(({ matrix }) => takesOutOnly(matrix, acted.target));
+				},
+				SEEN_AWAY_MS,
+				5_000,
+			);
+			const said = matrices.map(
+				({ watcher, matrix }) =>
+					`${watcher} says ${matrix?.servers.map((row) => `${row.server} ${row.verdict}`).join(', ') ?? 'nothing'}`,
+			);
+			record(
+				only,
+				`${acted.words}: the watchers would take ${acted.target} out, and no other server${only ? '' : ` (${said.join('; ')})`}`,
+			);
 		}
 		for (const server of servers.filter((item) => item.name !== acted.target)) {
 			for (const flow of FLOWS.filter((item) => item.held && reaches(plan, server.name).has(item.part))) {

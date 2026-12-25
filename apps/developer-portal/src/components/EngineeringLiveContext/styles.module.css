@@ -5,6 +5,11 @@
 	margin: 0 4px;
 }
 
+/* It leads to the portal's other pages, which the owner and the CA do not open. */
+:global([data-portal-view='guest']) .container {
+	display: none;
+}
+
 .trigger {
 	display: inline-flex;
 	align-items: center;

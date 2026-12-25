@@ -411,16 +411,25 @@ describe('FormAdminUser', () => {
 		const { page, auth, router } = setup();
 		page.submit();
 		expect(auth.createInvite).not.toHaveBeenCalled();
-		page.form.patchValue({ email: 'a@b.co', role: 'admin' });
+		page.form.patchValue({ email: 'a@b.co', firstName: ' Meera ', surname: 'Das', role: 'role_staff' });
 		page.submit();
 		await settle();
-		expect(auth.createInvite).toHaveBeenCalledWith({ email: 'a@b.co', role: 'admin' });
+		expect(auth.createInvite).toHaveBeenCalledWith({
+			email: 'a@b.co',
+			firstName: 'Meera',
+			surname: 'Das',
+			roleId: 'role_staff',
+		});
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/admin-user');
 	});
 
 	it('sets the status when editing, and needs an id', async () => {
 		const { page, users } = setup({ type: 'edit' }, { id: 'u1' });
-		page.form.patchValue({ email: 'a@b.co', status: false });
+		// Once both reads answer, the names and the role rest: they change on their own.
+		q.authority.set({ roles: [] });
+		q.users.set({ items: [{ id: 'u1', email: 'a@b.co', role: 'admin', status: 'active' }] });
+		TestBed.tick();
+		page.form.patchValue({ status: false });
 		page.submit();
 		page.form.patchValue({ status: true });
 		page.submit();
@@ -428,7 +437,7 @@ describe('FormAdminUser', () => {
 		expect(users.setStatus).toHaveBeenCalledWith('u1', { status: 'disabled' });
 		expect(users.setStatus).toHaveBeenCalledWith('u1', { status: 'active' });
 		const noId = setup({ type: 'edit' });
-		noId.page.form.patchValue({ email: 'a@b.co' });
+		noId.page.form.patchValue({ email: 'a@b.co', firstName: 'Meera', surname: 'Das', role: 'role_staff' });
 		noId.page.submit();
 		expect(noId.users.setStatus).not.toHaveBeenCalled();
 	});
@@ -456,13 +465,13 @@ describe('FormAdminUser', () => {
 		expect(noId.users.assignRole).not.toHaveBeenCalled();
 	});
 
-	it('says in words why a role above the person’s tier was refused, anything else as it came (audit F-02)', async () => {
+	it('says in words why a role with more than one’s own was refused, anything else as it came (audit F-02)', async () => {
 		const { page, users, toasts } = setup({ type: 'edit' }, { id: 'u1' });
 		const refused = (code: string) =>
 			throwError(
 				() => new HttpErrorResponse({ status: 400, error: { error: { issues: [{ code, message: code }] } } }),
 			);
-		users.assignRole.mockReturnValueOnce(refused('role_above_user_tier'));
+		users.assignRole.mockReturnValueOnce(refused('grant_beyond_own'));
 		page.roleAssignForm.patchValue({ roleId: 'role_system_administrator' });
 		page.assignRole();
 		await settle();
@@ -470,7 +479,7 @@ describe('FormAdminUser', () => {
 		page.roleAssignForm.patchValue({ roleId: 'r2' });
 		page.assignRole();
 		await settle();
-		expect(toasts.showError.mock.calls).toEqual([['role_above_user_tier'], ['As the API said.']]);
+		expect(toasts.showError.mock.calls).toEqual([['ur_refused_grant_beyond_own'], ['As the API said.']]);
 	});
 
 	it('revokes a role when the user is known', async () => {

@@ -57,7 +57,7 @@ function setup(fail = false, shown: unknown = view) {
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ReturnsGateway, useValue: gateway },
 			{ provide: NgbModal, useValue: { open: () => ({ close }) } },
-			{ provide: AuthStore, useValue: { permissions: signal(['order.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['order.return']) } },
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});

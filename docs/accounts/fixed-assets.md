@@ -3,7 +3,7 @@ title: Fixed assets
 description: The asset register, assets the books start with, the ledger each asset sits in, the book depreciation and taking a month of it back, the first month's policy, selling or scrapping an asset, an asset entered by mistake, the asset rules as dated data, and the register tied to the books.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: undo this month undo its purchase first month by days yearly depreciation register against the books fixed assets register sell scrap dispose disposal profit loss on sale undo disposal entered by mistake depreciation straight line written down value WDV Schedule II residual books start earlier depreciation accumulated depreciation ledger tie opening balances block rate 180 days
 source_of_truth:
     - packages/contracts/src/assets.ts

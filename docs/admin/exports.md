@@ -3,7 +3,7 @@ title: Exports
 description: The Export menu on admin lists and reports, which downloads what the screen shows as CSV, Excel or PDF, made on the server.
 status: implemented
 audience: [backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: export menu download csv excel xlsx pdf report list exceljs byte order mark bengali audit log accounts filters
 source_of_truth:
     - packages/contracts/src/exports.ts
@@ -31,6 +31,7 @@ every row matching the screen's filters, not only the page in view, with the col
 
 `POST /admin/exports` takes the format and that data (`ExportRequest`: at most 20,000 rows and 40 columns) and returns the
 file. Any signed-in admin may call it, because the rows come from a screen that admin already sees. Nothing is read from the database, so an export can never show more than the screen did.
+An export the server refuses (a table over those limits, a file name it can't use) shows "The export didn't go through. Try again." in the reader's language.
 
 | Format | Made with             | Holds                                                                                                                                                                                                                        |
 | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -60,6 +60,7 @@ const REGISTRATIONS: Record<string, unknown> = {
 		stateCode: '19',
 		terms: [terms('2026-07-01', { scheme: 'qrmp', annualReturn: false }), terms('2026-01-01')],
 	},
+	reg_comp: { id: 'reg_comp', gstin: GSTIN, stateCode: '19', terms: [terms('2026-04-01', { kind: 'composition' })] },
 };
 
 const line = (over: Record<string, unknown> = {}) => ({
@@ -163,6 +164,10 @@ function build(
 		branches?: unknown[];
 		/** The company profile (its books start, for the period order of approvals, audit 2 C-18). */
 		profile?: unknown;
+		/** What the GSTIN's first 3B here starts from; recorded as none before unless given. */
+		opening?: object;
+		/** The fixed assets sold with GST in the period, by their documents. */
+		assetPapers?: object[];
 	} = {},
 ) {
 	const store = new Map((options.drafts ?? []).map((d) => [d.id, d]));
@@ -252,7 +257,23 @@ function build(
 		schemes,
 		branches as never,
 		// The credit the GSTIN's first 3B starts from, recorded as none before.
-		{ forFirst: async () => ({ carriedIn: undefined, toReclaim: undefined, opening: null }) } as never,
+		{
+			forFirst: async () => ({ carriedIn: undefined, toReclaim: undefined, opening: null, ...options.opening }),
+		} as never,
+		null,
+		null,
+		options.assetPapers
+			? ({
+					between: async () => ({
+						invoices: [],
+						notes: [],
+						extraTax: [],
+						papers: [],
+						problems: [],
+						documents: options.assetPapers,
+					}),
+				} as never)
+			: null,
 	);
 	return { service, drafts, store, invoices, credit, debit, templates, inputs, schemes, branches };
 }
@@ -740,6 +761,82 @@ describe('a return filed outside the app (R2-05)', () => {
 		const gstr3b = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
 		expect(gstr3b.setOff).toMatchObject({ liability: each(30) });
 	});
+
+	it('takes a composition quarter’s CMP-08 as filed, all of it paid in cash', async () => {
+		const { service } = build({ profile: { booksStartOn: '2026-07-01' } });
+		const filed = {
+			returnType: 'CMP-08' as const,
+			turnover: 5_000_00,
+			cgst: 25_00,
+			sgst: 25_00,
+			reverseCharge: { igst: 9_00, cgst: 0, sgst: 0 },
+		};
+		const quarter = await service.filedOutside(
+			{ gstRegistrationId: 'reg_comp', month: '2026-09', filed } as never,
+			ca,
+			now,
+		);
+		expect(quarter).toMatchObject({ returnType: 'CMP-08', status: 'approved', filedOutside: filed });
+		expect(quarter.setOff).toMatchObject({
+			cash: { igst: 9_00, cgst: 25_00, sgst: 25_00 },
+			reverseChargeCash: { igst: 9_00, cgst: 0, sgst: 0 },
+			carried: NIL,
+		});
+		expect(quarter.credit).toBeUndefined();
+	});
+
+	it('takes a quarterly filer’s GSTR-3B with the quarter’s bills and what was deposited in its first months', async () => {
+		const { service, schemes } = build({
+			profile: { booksStartOn: '2026-07-01' },
+			books,
+			opening: { carriedIn: each(3) },
+		});
+		const quarter = await service.filedOutside(
+			{ gstRegistrationId: 'reg_qrmp', month: '2026-09', filed: typed() } as never,
+			ca,
+			now,
+		);
+		expect(quarter.setOff).toMatchObject({ carried: each(10), deposited: { igst: 0, cgst: 100, sgst: 100 } });
+		expect(quarter.credit).toEqual([bill(32)]);
+		expect(schemes.quarterMonths).toHaveBeenCalledWith('reg_qrmp', '2026-09');
+	});
+
+	it('is refused for a GSTIN’s first GSTR-3B here until the credit it starts from is known', async () => {
+		const first = (options: Parameters<typeof build>[0]) =>
+			build({ profile: { booksStartOn: '2026-10-01' }, books, ...options }).service.filedOutside(
+				october({ credit: each(35) }),
+				ca,
+				now,
+			);
+		await expect(first({ opening: { opening: 'unanswered' } })).rejects.toMatchObject(
+			refusal('gst_opening_credit_first'),
+		);
+		await expect(first({ opening: { opening: 'filed_elsewhere' } })).rejects.toMatchObject(
+			refusal('gst_opening_covers_month:2026-10'),
+		);
+		// No credit was brought in: the return's own is all there is.
+		expect((await first({})).setOff).toMatchObject({ credit: each(35), carried: each(10) });
+		// September's was marked filed with nobody having recorded its figures.
+		const september = { ...filing('GSTR-3B', '2026-09'), months: ['2026-09'] };
+		await expect(first({ profile, filings: [september] })).rejects.toMatchObject(
+			refusal('gst_earlier_figures_missing:2026-09'),
+		);
+	});
+
+	it('keeps what was undone of its postings when it is written again, so new ones take new numbers', async () => {
+		const undone = [{ at, by: 'adm_ca', byName: 'ca', reason: 'Wrong bank' }];
+		const { service } = build({
+			drafts: [
+				three('gsr_oct', '2026-10', { status: 'checked', postingRun: 2, postingsUndone: undone as never }),
+			],
+			profile: { booksStartOn: '2026-10-01' },
+			books,
+		});
+		expect(await service.filedOutside(october({ credit: each(35) }), ca, now)).toMatchObject({
+			postingRun: 2,
+			postingsUndone: undone,
+		});
+	});
 });
 
 describe('who took each step, by name (G4)', () => {
@@ -793,6 +890,61 @@ describe('a filed return (G4)', () => {
 			await expect(service.step('gsr_1', { to, version: 0 }, ca, now)).rejects.toMatchObject(
 				refusal('gst_return_wrong_step'),
 			);
+	});
+});
+
+describe('what a return’s page says of its filing', () => {
+	const setOff = { carried: { igst: 0, cgst: 0, sgst: 0 } } as never;
+	const filed = (month: string) => ({
+		gstRegistrationId: 'reg_wb',
+		returnType: 'GSTR-1',
+		month,
+		arn: `AA19${month.slice(5)}26000001Q`,
+		filedOn: `${month}-28`,
+	});
+
+	it('lets the last one filed be taken back, and one with a later return standing on it not', async () => {
+		const { service } = build({
+			drafts: [draft('gsr_sep', { month: '2026-09' }), draft('gsr_oct', { month: '2026-10' })],
+			filings: [filed('2026-09'), filed('2026-10'), { ...filed('2026-11'), gstRegistrationId: 'reg_late' }],
+		});
+		const page = async (id: string) => (await service.view(id, now)).filing;
+		expect(await page('gsr_oct')).toEqual({ waits: null, canTakeBack: true, canRecordOutside: false });
+		expect(await page('gsr_sep')).toEqual({ waits: null, canTakeBack: false, canRecordOutside: false });
+	});
+
+	it('waits for its approval; a return whose figures no other needs doesn’t', async () => {
+		const page = async (over: Partial<GstReturnDraft>) => {
+			const { service } = build({ drafts: [draft('gsr_1', { month: '2026-10', ...over })] });
+			return (await service.view('gsr_1', now)).filing;
+		};
+		expect((await page({ status: 'checked' })).waits).toBe('gst_return_not_approved');
+		expect((await page({ status: 'approved' })).waits).toBeNull();
+		expect(await page({ returnType: 'PMT-06', gstRegistrationId: 'reg_qrmp', setOff })).toMatchObject({
+			waits: null,
+			canRecordOutside: false,
+		});
+	});
+
+	it('names an asset’s invoice made or taken back since it was prepared', async () => {
+		const { service } = build({
+			drafts: [draft('gsr_1', { summary: [{ table: '4A', taxable: 1 }] as never })],
+			assetPapers: [
+				{ kind: 'invoice', number: 'AS/1', issuedAt: '2026-11-29T06:00:00.000Z', cancelledAt: null },
+				{ kind: 'creditNote', number: 'AS/N1', issuedAt: '2026-11-01T06:00:00.000Z', cancelledAt: null },
+			],
+		});
+		expect(await service.changes('gsr_1')).toMatchObject({
+			changed: true,
+			documents: [{ number: 'AS/1', kind: 'invoice', change: 'issued' }],
+		});
+	});
+
+	it('offers the grounds credit can be taken back on in the return’s month, from the rules', async () => {
+		const { service } = build();
+		const { grounds } = await service.reversalGrounds({ month: '2026-11' });
+		expect(grounds.length).toBeGreaterThan(0);
+		expect(grounds).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'mistake' })]));
 	});
 });
 
@@ -1009,6 +1161,7 @@ describe('the GST return routes', () => {
 		const query = { gstRegistrationId: 'reg_wb', chip: 'due' } as const;
 		const body = prepare();
 		const stepTo = { to: 'checked', version: 0 } as const;
+		const outside = { gstRegistrationId: 'reg_wb', month: '2026-10' } as never;
 		expect([
 			c.calendar(query),
 			c.prepare(body, accountant),
@@ -1016,6 +1169,8 @@ describe('the GST return routes', () => {
 			c.get('gsr_1'),
 			c.step('gsr_1', stepTo, ca),
 			c.step('gsr_1', stepTo),
+			c.filedOutside(outside, ca),
+			c.reversalGrounds({ month: '2026-11' }),
 		]).toEqual([
 			['calendar', query],
 			['prepare', body, accountant],
@@ -1023,6 +1178,8 @@ describe('the GST return routes', () => {
 			['view', 'gsr_1'],
 			['step', 'gsr_1', stepTo, ca],
 			['step', 'gsr_1', stepTo, undefined],
+			['filedOutside', outside, ca],
+			['reversalGrounds', { month: '2026-11' }],
 		]);
 		const perm = (m: keyof GstReturnsController) =>
 			new Reflector().get(PERMISSIONS_KEY, GstReturnsController.prototype[m]);

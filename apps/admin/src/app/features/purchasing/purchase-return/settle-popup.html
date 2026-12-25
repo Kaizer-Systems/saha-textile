@@ -120,8 +120,8 @@
 			</div>
 			<p class="help-text">
 				@if (noteUse()?.returns?.length) { {{ 'settle_note_used' | transloco: { used: money(noteUse()?.usedINR
-				?? 0), returns: noteReturns(), left: noteLeftText() } }} } @else { {{ 'settle_note_total_help' |
-				transloco }} }
+				?? 0), returns: noteReturns(), left: noteLeftText() } }} } @else if (noteUnread()) { {{
+				'settle_note_unchecked' | transloco }} } @else { {{ 'settle_note_total_help' | transloco }} }
 			</p>
 		</div>
 	</div>

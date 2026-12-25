@@ -4013,6 +4013,7 @@
 	"settle_note_date": "Credit note date",
 	"settle_note_total": "Credit note total",
 	"settle_note_total_help": "The total printed on it. When it also covers other returns, settle each of them with this same number: every return keeps its own share.",
+	"settle_note_unchecked": "It couldn't be checked just now whether another return already uses this credit note; it is checked again when you save.",
 	"settle_note_used": "{{used}} of it already settles {{returns}}. {{left}} is left.",
 	"settle_share": "This return's share",
 	"settle_more_than_note": "More than is left of the credit note ({{left}}).",

@@ -49,6 +49,8 @@ export class SettlePopup {
 	readonly noteDate = signal(istDay(new Date()));
 	readonly noteTotal = signal('');
 	readonly noteUse = signal<ReturnCreditNoteUse | null>(null);
+	/** It could not be read whether another return uses the note: said, since "not used" would be a guess. */
+	readonly noteUnread = signal(false);
 	readonly copy = signal<FmPicked | null>(null);
 	readonly banks = signal<Ledger[]>([]);
 	readonly receivedIn = signal('');
@@ -123,6 +125,8 @@ export class SettlePopup {
 		// Typed on since: the answer is for another note.
 		if (number !== this.reference().trim() || date !== this.noteDate()) return;
 		this.noteUse.set(use);
+		// The server counts every share again when this one is saved, so the person may go on.
+		this.noteUnread.set(!use);
 		if (!use || (use.totalINR === null && !use.usedINR)) return;
 		// Used before its total was kept: it covers those shares and this one, until the total on it is typed.
 		const total = use.totalINR ?? Math.round((use.usedINR + this.open()) * 100) / 100;

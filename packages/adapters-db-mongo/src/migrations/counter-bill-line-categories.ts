@@ -25,13 +25,14 @@ const EMPTY = { $in: [[], null] };
  * This step gives each such line the categories its product has today. Copied values, and how they follow their
  * source: a line keeps the categories of its sale day on purpose, as a shop order's lines do; for these older bills
  * the sale day's were never kept, so the product's of the day this step runs are the nearest that is known, and from
- * then on they stay as written. Only those two fields of those lines are written: no price, quantity, tax, total,
+ * then on they stay as written. Only those two fields of those lines are filled: no price, quantity, tax, total,
  * status, invoice, voucher or history changes, and the order's revision is left alone (a save made by the app from a
  * copy read just before would put the empty lists back; the next run fills them again).
  *
  * Safe to run twice, and by two runners at once: the update names the line by its product and writes only where the
- * list is still empty, so a line filled meanwhile, here or by the app, is left as it is. A line whose product is gone
- * or has no category stays empty and is counted.
+ * list is still empty, so a line filled meanwhile, here or by the app, is left as it is and not counted, and a bill
+ * with none left to fill is not written to (its `updatedAt` stays; that of a bill filled here moves, as on any write).
+ * A line whose product is gone or has no category stays empty and is counted.
  */
 export async function fillCounterBillLineCategories(): Promise<string> {
 	const categoriesOf = new Map<string, string[]>();
@@ -55,22 +56,29 @@ export async function fillCounterBillLineCategories(): Promise<string> {
 		let filled = 0;
 		for (const productId of new Set(empty.map((line) => line.productId as string))) {
 			const categoryIds = await read(productId);
-			const count = empty.filter((line) => line.productId === productId).length;
+			const ofProduct = (line: BillLine) => line.productId === productId && !line.categoryIds?.length;
 			if (!categoryIds.length) {
-				left += count;
+				left += empty.filter(ofProduct).length;
 				continue;
 			}
-			const done = await OrderModel.updateOne(
-				{ _id: bill._id },
+			// The bill as it was just before the write: only what was still empty then was filled here.
+			const before = await OrderModel.findOneAndUpdate(
+				{ _id: bill._id, lines: { $elemMatch: { productId, categoryIds: EMPTY } } },
 				{
 					$set: {
 						'lines.$[line].categoryIds': categoryIds,
 						'lines.$[line].mainCategoryId': mainCategoryId(categoryIds),
 					},
 				},
-				{ arrayFilters: [{ 'line.productId': productId, 'line.categoryIds': EMPTY }] },
-			).exec();
-			if (done.modifiedCount) filled += count;
+				{
+					arrayFilters: [{ 'line.productId': productId, 'line.categoryIds': EMPTY }],
+					returnDocument: 'before',
+					projection: { lines: 1 },
+				},
+			)
+				.lean<{ lines: BillLine[] }>()
+				.exec();
+			filled += (before?.lines ?? []).filter(ofProduct).length;
 		}
 		if (filled) bills += 1;
 		lines += filled;

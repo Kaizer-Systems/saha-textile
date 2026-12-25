@@ -13,7 +13,7 @@ import { PaymentModel } from '../src/models/orders-build.model';
 import { RefundVoucherModel } from '../src/models/returns.model';
 
 import { hasMongoEnv } from './mongo-test-env';
-import { allStored, type Doc, everything, ownDatabase, put, stored } from './own-database';
+import { allStored, type Doc, everything, meanwhile, ownDatabase, put, stored } from './own-database';
 import {
 	AT,
 	chart,
@@ -461,6 +461,36 @@ describe.skipIf(!hasMongoEnv())('the books from before (integration, rs0)', () =
 			const before = await everything();
 			expect(await fillCounterBillLineCategories()).toBe(`${right}${left}`);
 			expect(await everything()).toEqual(before);
+		});
+
+		it('counts only the lines it fills itself, and leaves a bill somebody else filled first as it is', async () => {
+			await put(ProductModel, { _id: 'saree', categoryIds: ['cat_silk'] });
+			const saved = new Date(AT);
+			const empty = (lineId: string) => ({ lineId, productId: 'saree', categoryIds: [] });
+			const filled = (lineId: string) => ({ ...empty(lineId), categoryIds: ['cat_theirs'] });
+			await put(
+				OrderModel,
+				{ _id: 'b1', channel: 'counter', updatedAt: saved, lines: [empty('a')] },
+				{ _id: 'b2', channel: 'counter', updatedAt: saved, lines: [empty('a'), empty('b'), empty('c')] },
+			);
+			// The app saves both bills between this step's reading of the products and its first write.
+			meanwhile(ProductModel, 'findOne', {
+				after: async () => {
+					const write = (_id: string, lines: Doc[]) =>
+						OrderModel.collection.updateOne({ _id } as never, { $set: { lines } });
+					await write('b1', [filled('a')]);
+					await write('b2', [filled('a'), empty('b'), empty('c')]);
+				},
+			});
+			expect(await fillCounterBillLineCategories()).toBe(
+				'2 lines on 1 counter bill got the categories of their products',
+			);
+			expect(await stored(OrderModel, 'b1')).toMatchObject({ updatedAt: saved, lines: [filled('a')] });
+			expect(await linesOf('b2')).toEqual([
+				['a', ['cat_theirs'], undefined],
+				['b', ['cat_silk'], 'cat_silk'],
+				['c', ['cat_silk'], 'cat_silk'],
+			]);
 		});
 
 		it('says one line and one bill in the singular, and counts none of a bill gone meanwhile', async () => {

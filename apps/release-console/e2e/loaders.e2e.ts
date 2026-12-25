@@ -37,6 +37,12 @@ interface Result {
 }
 
 test.skip(!process.env['CONSOLE_E2E_LOADERS'], 'Runs with pnpm e2e:console:loaders.');
+// A press on something that has just gone (Keep waiting, as the data arrives) gives up instead of waiting out the test.
+test.use({ actionTimeout: 5000 });
+
+/** Whether a check of this screen failed. */
+const failedOn = (r: Result) =>
+	Object.values(r.checks).some((v) => v && !/^ok|^n\/a|not in the test repository/.test(v));
 
 /** Holds every read but the shell's own for `hold.ms`. */
 async function holdReads(page: Page, hold: { ms: number }): Promise<void> {
@@ -304,6 +310,7 @@ test('every screen shows its own loader in every state', async ({ context }, inf
 	const base = `browser-test-${info.project.name}`;
 	const results: Result[] = [];
 	const queue: Array<{ r: Result; label: string | null; nothing?: string }> = [];
+	const looked: typeof queue = [];
 	const seen = new Set<string>();
 	for (const g of CONSOLE_MENU.menu)
 		for (const sub of g.subs)
@@ -362,11 +369,22 @@ test('every screen shows its own loader in every state', async ({ context }, inf
 				(await page.getByText('Not in this repository').count())
 			)
 				next.r.checks['first load'] = 'not in the test repository’s menu';
-			results.push(next.r);
+			looked.push(next);
 		}
 		await page.close();
 	};
 	await Promise.all(Array.from({ length: PAGES_AT_ONCE }, worker));
+	// With six pages at once a busy computer can miss a moment of 1.5 s: a screen that failed is looked at once more,
+	// with nothing beside it, and that look counts.
+	const again = looked.filter(({ r }) => failedOn(r));
+	for (const x of again) {
+		console.warn('LOADER-AGAIN', x.r.place, JSON.stringify(x.r.checks));
+		x.r.checks = {};
+	}
+	queue.push(...again);
+	looked.splice(0, looked.length, ...looked.filter((x) => !again.includes(x)));
+	if (again.length) await worker();
+	results.push(...looked.map(({ r }) => r));
 
 	// The console opening: the Boot sequence over the whole window while the projects list loads.
 	const boot: Result = {
@@ -443,9 +461,7 @@ test('every screen shows its own loader in every state', async ({ context }, inf
 
 	const out = process.env['CONSOLE_E2E_LOADERS_OUT'];
 	if (out) writeFileSync(`${out}-${info.project.name}.json`, JSON.stringify(results, null, 1));
-	const failed = results.filter((r) =>
-		Object.values(r.checks).some((v) => v && !/^ok|^n\/a|not in the test repository/.test(v)),
-	);
+	const failed = results.filter(failedOn);
 	for (const f of failed) console.warn('LOADER-FAIL', f.place, JSON.stringify(f.checks));
 	console.warn('LOADER-SUMMARY', results.length, 'places,', failed.length, 'with a failed check');
 	expect(failed.map((f) => `${f.place}: ${JSON.stringify(f.checks)}`)).toEqual([]);

@@ -3,7 +3,7 @@ title: Backend path
 description: Reading path for API, contract, domain and adapter work.
 status: implemented
 audience: [backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/api/src
     - packages/core-domain/src

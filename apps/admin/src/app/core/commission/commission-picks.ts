@@ -3,13 +3,6 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 
 import { TranslocoService } from '@jsverse/transloco';
 import { LIST_IDS_MAX } from '@saha-textile/contracts/values';
-import type {
-	AdminProductList,
-	AdminShopEventListResponse,
-	CommissionConditionGroup,
-	CommissionNode,
-	CommissionRuleSetBody,
-} from '@saha-textile/contracts';
 import { type Select2Option } from 'ng-select2-component';
 import { type Observable, Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
 
@@ -18,6 +11,14 @@ import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
+
+import type {
+	AdminProductList,
+	AdminShopEventListResponse,
+	CommissionConditionGroup,
+	CommissionNode,
+	CommissionRuleSetBody,
+} from '@saha-textile/contracts';
 
 /** What a commission rule's condition picks by search: a product, or a sale event. */
 export type CommissionPickKind = 'product' | 'saleEvent';

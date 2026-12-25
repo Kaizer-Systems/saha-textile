@@ -4,10 +4,9 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { claimsOn } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
-
-import { claimsOn } from '@saha-textile/core-domain/payroll-rules';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';

@@ -4,13 +4,6 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankInvoiceOf, bankOfFeeInvoice } from '@saha-textile/contracts/values';
-import type {
-	FeeChargeHow,
-	FeeInvoiceBooked,
-	Ledger,
-	PaymentMethodRowView,
-	SupplierListRow,
-} from '@saha-textile/contracts';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -25,6 +18,14 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+
+import type {
+	FeeChargeHow,
+	FeeInvoiceBooked,
+	Ledger,
+	PaymentMethodRowView,
+	SupplierListRow,
+} from '@saha-textile/contracts';
 
 /** One line as typed: amounts stay text until read. */
 export interface FeeLineForm {

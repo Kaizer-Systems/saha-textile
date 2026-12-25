@@ -1,4 +1,5 @@
 import { PERMISSIONS_NOT_IN_USE } from '@saha-textile/contracts/values';
+
 import type { PermissionCode } from '@saha-textile/contracts';
 
 /**

@@ -4,7 +4,6 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankOfFeeInvoice } from '@saha-textile/contracts/values';
-import type { FeeInvoice, Settlement, SettlementKind } from '@saha-textile/contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -25,6 +24,8 @@ import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/pe
 import { FeeInvoicePopup } from './fee-invoice-popup';
 import { SettlementImportPopup } from './settlement-import-popup';
 import { SettlementView } from './settlement-view';
+
+import type { FeeInvoice, Settlement, SettlementKind } from '@saha-textile/contracts';
 
 export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod', 'card_machine'];
 

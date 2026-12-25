@@ -25,7 +25,7 @@ const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
 const SCHEMA_NEBULA_NODE_COUNT = 232;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 215;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 216;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -44,6 +44,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['legalPages', 'legal-page.model.ts'],
 	['legalPageRevisions', 'legal-page.model.ts'],
 	['productDrafts', 'product-draft.model.ts'],
+	['productTags', 'product-tag.model.ts'],
 	['shippingRuleSets', 'shipping.model.ts'],
 	['shippingRuleSetVersions', 'shipping.model.ts'],
 	['shippingExceptions', 'shipping.model.ts'],

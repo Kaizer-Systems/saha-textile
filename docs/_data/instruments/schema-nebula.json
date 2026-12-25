@@ -36,8 +36,8 @@
 	},
 	"inventory": {
 		"nodeCount": 232,
-		"existingModelCount": 215,
-		"targetOnlyCount": 17,
+		"existingModelCount": 216,
+		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
 	},
@@ -192,15 +192,16 @@
 			"references": ["categories"]
 		},
 		{
-			"id": "tags",
-			"label": "tags",
+			"id": "productTags",
+			"label": "productTags",
 			"cluster": "catalog-taxonomy",
-			"currentState": "planned",
-			"targetAction": "add",
+			"currentState": "existing",
+			"targetAction": "refactor",
 			"owningChunks": ["F"],
 			"blockingDecisions": [],
-			"purpose": "Loose merchandising and search labels that do not form a hierarchy.",
+			"purpose": "Staff-only labels that group products, such as a season or a display, with no hierarchy: a name, one of each whatever its capitals and spaces, and a description. Products, sale and launch events and coupons hold the tag's id, never its name. No shop answer carries one.",
 			"source": "catalog §7.4",
+			"currentModel": "packages/adapters-db-mongo/src/models/product-tag.model.ts",
 			"references": []
 		},
 		{
@@ -240,7 +241,14 @@
 			"purpose": "Product identity, localized SEO, classification, option definitions, merchandising, lifecycle, and searchable summary.",
 			"source": "catalog §7.7",
 			"currentModel": "packages/adapters-db-mongo/src/models/product.model.ts",
-			"references": ["categories", "tags", "attributeDefinitions", "addonTemplates", "mediaAssets", "taxClasses"]
+			"references": [
+				"categories",
+				"productTags",
+				"attributeDefinitions",
+				"addonTemplates",
+				"mediaAssets",
+				"taxClasses"
+			]
 		},
 		{
 			"id": "productDrafts",
@@ -317,7 +325,7 @@
 			"purpose": "Scoped discounts, coupons, and campaigns with timing and applicability rules.",
 			"source": "catalog §7.19",
 			"currentModel": "packages/adapters-db-mongo/src/models/promotion.model.ts",
-			"references": ["products", "categories", "tags"]
+			"references": ["products", "categories", "productTags"]
 		},
 		{
 			"id": "shopEvents",
@@ -330,7 +338,7 @@
 			"purpose": "Launch and sale events: a launch puts draft categories and products live at its start; a sale lays % off, rupees off or fixed prices over shop reads between its start and end. Both languages of the shop line and message, the popup image, publish state, the launch report, and the compact record a sale keeps after it ends.",
 			"source": "decisions § launch and sale events (2026-11-09)",
 			"currentModel": "packages/adapters-db-mongo/src/models/shop-event.model.ts",
-			"references": ["products", "categories", "categoryPlacements", "mediaAssets", "orders"]
+			"references": ["products", "categories", "categoryPlacements", "productTags", "mediaAssets", "orders"]
 		},
 		{
 			"id": "seoRoutes",
@@ -1841,7 +1849,7 @@
 			"purpose": "Coupons built in the coupon builder: kind and value, what they apply to, sale pieces in or out, minimum order, who may use them, channels, use limits, dates, and whether they combine.",
 			"source": "decisions § orders and checkout brief approved, with changes (2026-11-20)",
 			"currentModel": "packages/adapters-db-mongo/src/models/orders-build.model.ts",
-			"references": ["categories", "products"]
+			"references": ["categories", "products", "productTags"]
 		},
 		{
 			"id": "couponUses",

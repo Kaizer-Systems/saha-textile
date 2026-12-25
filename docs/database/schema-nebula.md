@@ -50,7 +50,7 @@ Schema Nebula is an interactive map of the MongoDB collections in the platform d
 | Amber relationship | Another collection references the selected collection. |
 | Decision badge     | An open decision affects the collection's final shape. |
 
-The map has 232 stars: 215 solid and 17 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
+The map has 232 stars: 216 solid and 16 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll.
 
 Some collections sit with the area they serve, beside their nearest neighbour:
 

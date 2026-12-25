@@ -288,7 +288,7 @@ describe('the agreement behind a set-off', () => {
 		expect(c.signedCopy()).toEqual({ assetId: 'med_2', name: 'letter.pdf' });
 		for (const nothing of [Promise.reject(new Error('closed')), Promise.resolve([])]) {
 			nothing.catch(() => undefined);
-			picks(nothing);
+			void picks(nothing);
 			await c.pickCopy();
 		}
 		expect([modals.open.mock.calls.length, c.signedCopy()?.assetId]).toEqual([3, 'med_2']);

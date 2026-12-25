@@ -19,7 +19,26 @@ type MenuItem = (typeof menu)[number];
 const pathsOf = (items: readonly MenuItem[]): string[] =>
 	items.flatMap((item) => [...(item.path ? [item.path] : []), ...pathsOf(item.children ?? [])]);
 
-/** The menu's pages, and the lists that stand behind a tab of one of them. */
+/** The reports opened from Accounts › Reports, which the menu doesn't name. */
+const REPORTS = [
+	'ageing/customers',
+	'ageing/suppliers',
+	'audit',
+	'caro-stock',
+	'cash-flow',
+	'cash-paid-over-limit',
+	'customer-money',
+	'form-3cd-quantities',
+	'pl-by-location',
+	'ratios',
+	'small-supplier-dues',
+	'statement/balanceSheet',
+	'statement/profitLoss',
+	'statutory-dues',
+	'trial-balance',
+];
+
+/** The menu's pages, the reports, and the lists that stand behind a tab of one of them. */
 const PAGES = [
 	...new Set([
 		...pathsOf(menu),
@@ -27,6 +46,11 @@ const PAGES = [
 			(list) => `/accounts/vouchers/${list}`,
 		),
 		...['age', 'gst', 'register', 'movements', 'due'].map((tab) => `/stock/reports?tab=${tab}`),
+		...REPORTS.map((report) => `/accounts/reports/${report}`),
+		'/accounts/assets/depreciation',
+		'/accounts/gst/annual',
+		'/accounts/sales-and-purchases/purchaseBills',
+		'/accounts/sales-and-purchases/taxInvoices',
 		'/page-builder/home',
 		'/setting/image-profiles',
 		'/setting/accounts-templates',

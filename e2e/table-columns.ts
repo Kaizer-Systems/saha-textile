@@ -72,6 +72,7 @@ export function atRest(page: Page): Promise<void> {
  * - a heading breaks between its words only;
  * - a name takes two lines at most;
  * - a thumbnail stands beside its name, with no words over or under it;
+ * - an arrow, an icon or a tick box before a name stands beside it, not over it;
  * - with `whole`, no table is wider than its place, but for one that keeps its first column in place while the rest
  *   scrolls sideways (`table-sticky-first`: a month of days, a payroll run), one that says it stays a table, and, on a tablet
  *   or a phone, one that is no list (a calendar, a chart's figures, the Media page's own list).
@@ -194,6 +195,15 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 							(rect.bottom <= at.top + 2 || rect.top >= at.bottom - 2),
 					);
 				if (stacked) say('has its thumbnail between its words instead of beside them');
+			}
+			for (const held of cell.querySelectorAll('.name-lines')) {
+				const icon = held.previousElementSibling;
+				if (
+					icon?.matches('i, img, svg, input') &&
+					seen(icon) &&
+					icon.getBoundingClientRect().bottom <= held.getBoundingClientRect().top + 2
+				)
+					say('has its icon over its name instead of beside it');
 			}
 		};
 

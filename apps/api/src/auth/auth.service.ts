@@ -991,9 +991,9 @@ export class AuthService {
 				await this.recordStepUpRefusal(customerId, 'too_many_attempts');
 			throw triesSpent();
 		}
-		const proved = usesPassword
-			? await this.verifyPassword(state, proof.password as string)
-			: await this.stepUpCodeFits(customerId, proof.otpCode as string);
+		const proved = await (usesPassword
+			? this.verifyPassword(state, proof.password as string)
+			: this.stepUpCodeFits(customerId, proof.otpCode as string));
 		if (!proved) {
 			await this.recordStepUpRefusal(customerId, usesPassword ? 'wrong_password' : 'wrong_code');
 			throw stepUpFailed;

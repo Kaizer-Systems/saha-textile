@@ -17,6 +17,7 @@ import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gat
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
 import { ReviewsGateway } from '@core/media/reviews.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { BlogService } from '@data-access/services/blog.service';
 import { FaqService } from '@data-access/services/faq.service';
@@ -423,7 +424,14 @@ describe('Blog list', () => {
 	});
 });
 
+/** Somebody signed in with these rights. */
+const signedIn = (...permissions: string[]) => ({
+	provide: AuthStore,
+	useValue: { permissions: signal(permissions) },
+});
+
 const productDeps = () => [
+	signedIn('product.publish'),
 	{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 	{ provide: ProductService, useValue: { goLive: vi.fn() } },
 	{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
@@ -860,7 +868,8 @@ describe('Add-on templates', () => {
 	];
 	const setup = (url = '/addon-template', answer: unknown = of(rows)) => {
 		const api = { list: vi.fn(() => answer), remove: vi.fn(() => of(undefined)), save: vi.fn(() => of({})) };
-		return { ...render(AddonTemplate, [{ provide: AddonTemplateService, useValue: api }], url), api };
+		const deps = [signedIn('product.edit', 'product.price'), { provide: AddonTemplateService, useValue: api }];
+		return { ...render(AddonTemplate, deps, url), api };
 	};
 
 	it('loads the list, or nothing on failure', () => {

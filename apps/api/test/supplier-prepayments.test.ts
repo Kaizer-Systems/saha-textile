@@ -277,6 +277,27 @@ describe('Pay in advance', () => {
 		expect([ledger.post, vouchers.insert, log.append].map((made) => made.mock.calls.length)).toEqual([0, 0, 0]);
 	});
 
+	it('knows a form sent again that named neither a reference nor a bank, and takes no cash it can’t check', async () => {
+		const plain = { ...pay, mode: 'cash' as const, reference: null };
+		const first = {
+			...advance('pv_advance-1', 20_000),
+			supplierId: 'sup_ship',
+			mode: 'cash',
+		} as unknown as PaymentVoucher;
+		const { service, ledger } = setup({ vouchers: [first] });
+		const paidFrom = { role: 'cash' };
+		expect(await service.payAdvance('sup_ship', plain, paidFrom, principal, NOW)).toBe(first);
+		await expect(
+			service.payAdvance('sup_ship', { ...plain, reference: 'CASH 7' }, paidFrom, principal, NOW),
+		).rejects.toMatchObject({ status: 409 });
+		const unchecked = setup();
+		Object.assign(unchecked.service, { cashPayments: null });
+		await expect(unchecked.service.payAdvance('sup_ship', plain, paidFrom, principal, NOW)).rejects.toMatchObject({
+			response: { message: 'cash_limit_unavailable' },
+		});
+		expect([ledger.post, unchecked.ledger.post].map((post) => post.mock.calls)).toEqual([[], []]);
+	});
+
 	it('refuses a payment dated ahead, an unknown supplier, and books with no stock location', async () => {
 		await expect(
 			setup().service.payAdvance('sup_ship', { ...pay, paidOn: '2026-12-01' }, { role: 'cash' }, principal, NOW),
@@ -352,6 +373,7 @@ describe('Set against the advance', () => {
 		await expect(attempt({}, { amountINR: 16_521 })).rejects.toThrow('overpayment');
 		await expect(attempt({}, { date: '2026-12-01' })).rejects.toThrow('paid_in_future');
 		await expect(attempt({}, { date: '2026-11-24' })).rejects.toThrow('expense_bill_paid_before_bill');
+		await expect(attempt({ selfInvoiceId: 'si_1' })).rejects.toThrow('self_invoices_unavailable');
 		await expect(attempt({}, { amountINR: 16_000 }).catch(() => null)).resolves.not.toBeNull();
 		const short = setup({ vouchers: [advance('a1', 50)], bills: [bill()] });
 		await expect(

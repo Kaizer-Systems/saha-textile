@@ -3,7 +3,7 @@ title: Statutory returns and tax
 description: How payroll works out provident fund, ESI, professional tax, the labour welfare fund, gratuity and bonus, income tax under both regimes and the month's TDS, and the returns that follow - portal files, due days, marking filed, paying, and Form 16 Part B.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: provident fund pf eps edli ecr esi esic professional tax labour welfare fund lwf gratuity provision statutory bonus code on wages income tax new regime old regime declaration proof hra 80c section 126 home loan tds 24q form 16 part b statutory returns due date challan trrn mark filed paid late contributions 36(1)(va) statutory dues tan
 source_of_truth:
     - packages/contracts/src/payroll.ts

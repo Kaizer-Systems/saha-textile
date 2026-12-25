@@ -3,7 +3,7 @@ title: Books import and export
 description: Bringing opening balances in from another accounting program as one opening journal, undoing an import, and exporting the books as a Tally file, a trial balance, every ledger line or the edit log.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
 source_of_truth:
     - packages/contracts/src/books-import.ts
@@ -109,10 +109,10 @@ The journal sits on the eve of the books, the one day before the books start tha
 
 ## Undoing an import
 
-**Imports so far**, under the steps, lists each import with **Undo** for people who hold `accounts.lock`.
+**Imports so far**, under the steps, lists each import, with **Undo** for an Administrator: undoing asks `accounts.lock`, and turning the opening journal round asks the Administrator role.
 
 - An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. After that it is refused with `import_books_in_use`; correct with a journal.
-- Undoing reverses the opening journal on its own date and marks the import undone. Reversing a voucher needs the Administrator role (`reverse_super_admin_only`).
+- Undoing reverses the opening journal on its own date and marks the import undone. Anybody else is refused with `reverse_super_admin_only`.
 - The ledgers the import made stay in the chart.
 - The undo is written to the audit log as `accounts.import.undo`.
 
@@ -146,7 +146,7 @@ Financial statements as PDF or Excel are made on the statement's own page, and t
 | GET    | `/admin/accounts/import`          | `accounts.index` | Imports so far                                         |
 | POST   | `/admin/accounts/import/check`    | `accounts.post`  | Read a file and match its ledgers; saves nothing       |
 | POST   | `/admin/accounts/import`          | `accounts.post`  | Bring in: the file again, the location and the choices |
-| POST   | `/admin/accounts/import/:id/undo` | `accounts.lock`  | Undo an import                                         |
+| POST   | `/admin/accounts/import/:id/undo` | `accounts.lock`  | Undo an import (Administrator)                         |
 | GET    | `/admin/accounts/export`          | `accounts.index` | A file: `format`, `from`, `to`, `locationId`           |
 
 Every route covers the whole company and needs every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
@@ -155,7 +155,7 @@ The file is read in the browser and sent as text (`ImportInput.text`). Bring in 
 
 ### How large a file may be
 
-One import takes a file of up to 5 MB. That is the one ceiling; the other limits follow from it and are stated together in `packages/contracts/src/books-import.ts`.
+One import takes a file of up to 5 MB. That is the one ceiling (`IMPORT_FILE_MAX_BYTES` in `packages/contracts/src/values.ts`); the other limits follow from it and are stated together in `packages/contracts/src/books-import.ts`.
 
 | Where it is checked                         | Limit                                                                                                                                     | Why                                                                                                                                  |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

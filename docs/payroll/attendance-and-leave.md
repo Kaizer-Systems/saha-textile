@@ -3,7 +3,7 @@ title: Attendance and leave
 description: Attendance day by day - marking in and out, shifts, weekly offs, holidays, closures and extra working days, leave types, balances and requests, penalties, the biometric report, the month lock, My attendance and the calendars.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: attendance mark in mark out shift grace late half day absent incomplete weekly off holiday closure closed by the company extra working day comp off compensatory leave type balance request approve withdraw notice half day opening leave penalty late marks correction biometric machine report upload lock the month my attendance my calendar organisation calendar week roster payroll sheet
 source_of_truth:
     - packages/contracts/src/payroll.ts

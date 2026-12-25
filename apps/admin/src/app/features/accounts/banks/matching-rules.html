@@ -69,9 +69,10 @@
 						id="bank_rule_gst"
 						type="number"
 						min="0"
-						max="28"
+						max="100"
+						[placeholder]="lawRate() ?? ''"
 						[ngModel]="rule.gstPercent"
-						(ngModelChange)="set('gstPercent', +$event)"
+						(ngModelChange)="set('gstPercent', $event)"
 					/>
 				</div>
 				}

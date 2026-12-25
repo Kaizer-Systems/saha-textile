@@ -252,16 +252,15 @@ export class ReconcileService implements OnModuleInit {
 	}
 
 	/**
-	 * BA10, as the page shows them: an app rule's bank charge with no rate of its own shows the rate RS-HSN-RATES gives
-	 * a bank's charges today; each line still takes the rate of its own day.
+	 * BA10, as the page shows them: a bank-charge rule says beside its own rate the one RS-HSN-RATES gives a bank's
+	 * charges today (`lawGstPercent`). The two stay apart, so saving a rule never turns today's rate into its own; a rule
+	 * with none takes the rate of each line's day.
 	 */
 	async rulesShown(now = new Date()): Promise<MatchRule[]> {
 		const rates = this.templates ? await hsnRates(this.templates) : [];
 		const day = istDay(now);
 		return (await this.rules()).map((rule) =>
-			rule.then === 'bank_charge' && rule.gstPercent === null
-				? { ...rule, gstPercent: hsnRateOn(rates, BANK_CHARGE_SAC, 0, day) }
-				: rule,
+			rule.then === 'bank_charge' ? { ...rule, lawGstPercent: hsnRateOn(rates, BANK_CHARGE_SAC, 0, day) } : rule,
 		);
 	}
 

@@ -3,7 +3,7 @@ title: Bank accounts
 description: Current, savings, cash credit, overdraft and fixed deposit accounts as ledgers with the bank's details, the opening balance posted on its day, the number shown whole only to those who manage accounts, and statements imported line by line.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: 2026-12-25
 search_keywords: fee invoice MDR card type rupay terminal rent provider state igst store filter credit card bank account ifsc current savings cash credit overdraft fixed deposit opening balance cheque book upi ledger masked number statement import csv layout columns bank lines reconcile matching rules suggested match accept link bank charges interest draft entry confirm edit before confirming split line reversed entry history
 source_of_truth:
     - packages/contracts/src/bank.ts
@@ -65,7 +65,7 @@ Reconcile (from the account's page, `/accounts/banks/:id/reconcile`) shows the p
 | Words "INT CR" on money in                   | Interest received                              | Draft                          |
 | Anything else                                | Left for a person                              | Not matched                    |
 
-The built-in bank-charge rule has no rate of its own: each line takes the rate RS-HSN-RATES gives a bank's charges (SAC heading 9971, `BANK_CHARGE_SAC`) on the line's own day, and the rules page shows today's (`ReconcileService.rulesShown`); with no entry in force the charge is made without GST. A rate a person sets on a rule stands, and must be one RS-GST puts in force on the day the rule is saved, and again on the line's own day when the line is accepted; otherwise `gst_rate_not_in_force` names the rates that work that day.
+The built-in bank-charge rule has no rate of its own: each line takes the rate RS-HSN-RATES gives a bank's charges (SAC heading 9971, `BANK_CHARGE_SAC`) on the line's own day, and the rules page shows today's (`lawGstPercent`, `ReconcileService.rulesShown`): in the rule's words, and in grey in the form's empty GST box, which keeps the rule on the law's rate; with no entry in force the charge is made without GST. A rate a person sets on a rule stands, and must be one RS-GST puts in force on the day the rule is saved, and again on the line's own day when the line is accepted; otherwise `gst_rate_not_in_force` names the rates that work that day.
 
 - **Entries offered** are the account's ledger lines 7 days either side of the period, one per voucher, netted to money in or out, never one already held by an accepted line. References come from the voucher's source (an order payment's reference). Payout references come from the imported [settlements](#settlements): a payout's UTR is on its voucher.
 - **Accept** makes a suggestion of entries the line's match. An entry the app would make is a draft and Accept refuses it (`bank_line_draft_needs_confirm`). **Accept all sure matches** takes every sure entry suggestion of the period and never a draft.

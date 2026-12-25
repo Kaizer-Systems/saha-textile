@@ -21,11 +21,11 @@ import {
 
 const { app, registered, hooks, connect, disconnect } = vi.hoisted(() => {
 	const registered: Array<[unknown, Record<string, (...args: never[]) => unknown>]> = [];
-	const hooks: Array<(...args: unknown[]) => void> = [];
+	const hooks: Array<[string, (...args: unknown[]) => void]> = [];
 	const app = {
 		getHttpAdapter: () => ({
 			getInstance: () => ({
-				addHook: (_name: string, hook: (...args: unknown[]) => void) => hooks.push(hook),
+				addHook: (name: string, hook: (...args: unknown[]) => void) => hooks.push([name, hook]),
 			}),
 		}),
 		register: async (plugin: unknown, options: Record<string, (...args: never[]) => unknown>) => {
@@ -167,7 +167,7 @@ describe('createApp', () => {
 		await createApp(config);
 		const reply = { header: vi.fn() };
 		const done = vi.fn();
-		hooks[0]?.({ id: 'r1' }, reply, 'body', done);
+		for (const [name, hook] of hooks) if (name === 'onSend') hook({ id: 'r1' }, reply, 'body', done);
 		expect(reply.header).toHaveBeenCalledWith(expect.any(String), 'r1');
 		expect(reply.header).toHaveBeenCalledWith('X-Robots-Tag', 'noindex, nofollow');
 		expect(done).toHaveBeenCalledTimes(1);

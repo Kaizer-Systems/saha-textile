@@ -40,7 +40,7 @@ interface Harness {
 	queue: { close: Mock };
 	config: Record<string, unknown>;
 	boot: { failed: unknown[] };
-	invite: { deliver: boolean };
+	invite: { deliver: boolean; asked?: { roleId: string; by: string } };
 	createApp: Mock;
 	firstAdmin: Mock;
 	firstRun: Mock;
@@ -107,8 +107,26 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		// The storage check the demo uploads pass (composeMongoMediaService).
 		MongoMediaFolderRepository: blank,
 		MongoStorageLedgerRepository: blank,
-		MongoRoleRepository: blank,
-		MongoAdminUserRoleAssignmentRepository: blank,
+		MongoRoleRepository: repository(() => ({
+			listAll: async () => [
+				{ id: 'role_admin', key: 'administrator', label: 'Administrator', isSystem: true, baseRole: 'admin' },
+				{ id: 'role_staff', key: 'staff', label: 'Staff', isSystem: true, baseRole: 'staff' },
+				{
+					id: 'role_manager',
+					key: 'store-manager',
+					label: 'Store manager',
+					isSystem: false,
+					baseRole: 'staff',
+				},
+			],
+		})),
+		MongoAdminUserRoleAssignmentRepository: repository(() => ({
+			listActiveForRole: async (roleId: string) => (roleId === 'role_admin' ? [{ userId: 'adm_owner' }] : []),
+		})),
+		MongoAdminUserExtraPermissionRepository: blank,
+		MongoLocationRepository: blank,
+		MongoPendingAccountMessageRepository: blank,
+		MongoStaffIdReservationRepository: blank,
 		MongoAdminInviteRepository: blank,
 		MongoAdminUserRepository: blank,
 		MongoAuditLogRepository: blank,
@@ -164,6 +182,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		})),
 		giftCardLineKeyStep: () => fakeStep('gift-card-line-key', false),
 		couponCountsStep: () => fakeStep('coupon-counts', false),
+		refundMoneyCheckStep: () => fakeStep('refund-money-check', false),
+		invoicedLineKeyStep: () => fakeStep('invoiced-line-key', false),
+		orderToInvoiceCheckStep: () => fakeStep('order-to-invoice-check', false),
 	};
 });
 /** A release step that does nothing, or fails when `h.failStep` names it. */
@@ -285,10 +306,11 @@ vi.mock('../src/auth/admin-invite.service', () => ({
 			send: (message: unknown) => Promise<unknown>;
 			isChannelEnabled: () => Promise<boolean>;
 		};
-		async create(input: { request: { email: string; role: string } }) {
+		async create(input: { request: { email: string; roleId: string }; invitedByUserId: string }) {
+			h.invite.asked = { roleId: input.request.roleId, by: input.invitedByUserId };
 			await this.notifications.isChannelEnabled();
 			if (h.invite.deliver) await this.notifications.send({ variables: { token: 'tok_1' } });
-			return { emailNormalized: input.request.email, role: input.request.role, expiresAt: 'soon' };
+			return { emailNormalized: input.request.email, staffId: null, expiresAt: 'soon' };
 		}
 	},
 }));
@@ -594,7 +616,7 @@ describe('release-steps', () => {
 		expect(result.out).toContain('– gift-card-line-key: test; fine');
 		expect(result.out).toContain('– coupon-counts: test; fine');
 		expect(result.out).toContain('– accounts-templates: release local-test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 5 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 8 had nothing to do.');
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 	});
 
@@ -607,7 +629,7 @@ describe('release-steps', () => {
 		expect((await run('releaseSteps')).out).not.toContain('postal-places');
 		const result = await run('releaseSteps', ['--postal-places']);
 		expect(result.out).toContain('– postal-places: test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 6 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 9 had nothing to do.');
 	});
 
 	it('prints JSON events for the console, and can leave search out', async () => {
@@ -876,6 +898,8 @@ describe('reset-local-customer', () => {
 describe('invite-local-admin', () => {
 	beforeEach(() => {
 		h.invite.deliver = true;
+		// Sent in the name of an active Administrator of this database.
+		h.adminAuth.activeAmong = vi.fn(async (ids: string[]) => ids);
 	});
 
 	it('needs a local database name', async () => {
@@ -894,7 +918,8 @@ describe('invite-local-admin', () => {
 	it('prints the link, by default on the local admin host', async () => {
 		const result = await run('invite', ['--i-am-local', '--email', 'a@b.co']);
 		expect(result.out).toContain('https://localhost:4300/auth/accept-invite?token=tok_1');
-		expect(result.out).toContain('role:    staff');
+		expect(result.out).toContain('role:    Staff');
+		expect(h.invite.asked).toEqual({ roleId: 'role_staff', by: 'adm_owner' });
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 	});
 
@@ -909,7 +934,18 @@ describe('invite-local-admin', () => {
 			'https://admin.example.test',
 		]);
 		expect(result.out).toContain('https://admin.example.test/auth/accept-invite');
-		expect(result.out).toContain('role:    admin');
+		expect(result.out).toContain('role:    Administrator');
+		const keyed = await run('invite', ['--i-am-local', '--email', 'a@b.co', '--role-key', 'store-manager']);
+		expect(keyed.out).toContain('role:    Store manager');
+		expect(h.invite.asked).toEqual({ roleId: 'role_manager', by: 'adm_owner' });
+	});
+
+	it('refuses a role this database does not have, and a database with no active Administrator', async () => {
+		const unknown = await run('invite', ['--i-am-local', '--email', 'a@b.co', '--role-key', 'owner']);
+		expect(unknown.err).toContain('Refused: no role "owner" in this database');
+		h.adminAuth.activeAmong = vi.fn(async () => []);
+		const alone = await run('invite', ['--i-am-local', '--email', 'a@b.co']);
+		expect(alone.err).toContain('no active Administrator to send it as');
 	});
 
 	it('notices a token that never arrived', async () => {

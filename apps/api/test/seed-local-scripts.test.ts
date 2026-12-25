@@ -59,6 +59,12 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoStockMovement: plain,
 		MongoStockReadRepository: plain,
 		MongoTransactionManager: plain,
+		// The document numbers' own reads: the company's books year and its registrations.
+		MongoCompanyRepository: plain,
+		MongoDocumentNumberingRepository: plain,
+		MongoLocationRepository: plain,
+		MongoShopDetailsRepository: plain,
+		MongoTaxInvoiceRepository: plain,
 		MongoProductQuestionRepository: class {
 			listAnsweredForProduct = async () => ({ items: h.answered });
 		},

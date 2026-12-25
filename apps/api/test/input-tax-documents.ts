@@ -12,6 +12,8 @@ export interface TestInputTax {
 	feeInvoices?: unknown[];
 	payouts?: { kind: string }[];
 	petty?: { id: string; date: string }[];
+	/** How many payouts or petty expenses one page of a list holds; all of them when left out. */
+	perPage?: number;
 	/** The petty expenses whose entry was reversed since. */
 	pettyReversed?: string[];
 	/** Standing vouchers of the providers' charges. */
@@ -25,8 +27,12 @@ export interface TestInputTax {
 }
 
 /** The one list of input tax documents, as the API builds it, over a test's books. */
-export const inputTaxDocuments = (books: TestInputTax): InputTaxDocuments =>
-	new InputTaxDocuments(
+export const inputTaxDocuments = (books: TestInputTax): InputTaxDocuments => {
+	const pageOf = <T>(all: T[], page: number) => {
+		const size = books.perPage ?? all.length;
+		return { items: all.slice((page - 1) * size, page * size), total: all.length };
+	};
+	return new InputTaxDocuments(
 		{
 			getRegistration: async (id: string) =>
 				books.registration
@@ -39,16 +45,18 @@ export const inputTaxDocuments = (books: TestInputTax): InputTaxDocuments =>
 		(books.transfers ?? { branchInvoicesTo: async () => [] }) as never,
 		{
 			feeInvoices: async () => books.feeInvoices ?? [],
-			list: async ({ kind, page }: { kind: string; page: number }) => {
-				const items = (books.payouts ?? []).filter((payout) => payout.kind === kind);
-				return { items: page === 1 ? items : [], total: items.length };
-			},
+			list: async ({ kind, page }: { kind: string; page: number }) =>
+				pageOf(
+					(books.payouts ?? []).filter((payout) => payout.kind === kind),
+					page,
+				),
 		} as never,
 		{
-			listPetty: async ({ from, to, page }: { from: string; to: string; page: number }) => {
-				const items = (books.petty ?? []).filter(({ date }) => date >= from && date <= to);
-				return { items: page === 1 ? items : [], total: items.length };
-			},
+			listPetty: async ({ from, to, page }: { from: string; to: string; page: number }) =>
+				pageOf(
+					(books.petty ?? []).filter(({ date }) => date >= from && date <= to),
+					page,
+				),
 		} as never,
 		{
 			vouchersOfSource: async (_type: string, id: string) => [
@@ -67,3 +75,4 @@ export const inputTaxDocuments = (books: TestInputTax): InputTaxDocuments =>
 				books.abroad?.[id] === undefined ? null : { id, abroad: { ourChargesINR: books.abroad[id] } },
 		} as never,
 	);
+};

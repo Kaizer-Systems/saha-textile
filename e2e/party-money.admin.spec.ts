@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi, ensureShopMakesTaxInvoices, gstinFor, indianToday, type Json } from './business-setup';
 import { pastTheScreen } from './phone-width';
-import { ADMIN } from './support';
+import { ADMIN, openDropdown } from './support';
 import { wordKeysOn } from './word-keys';
 
 /**
@@ -292,6 +292,12 @@ test.describe('What a supplier is owed and a customer owes', () => {
 		await expect(row).toContainText(`${party.name}, bill ${near.billNumber}: ₹2,360 is to be paid by`);
 
 		await page.goto(`${ADMIN}/accounts/reports/small-supplier-dues`);
+		// The page opens on the last year ended, when neither bill was there; the running year has both.
+		await expect(page.locator('#ssd_year')).toBeVisible();
+		const [year, month] = today.split('-').map(Number) as [number, number];
+		const from = month < 4 ? year - 1 : year;
+		await openDropdown(page.locator('#ssd_year'));
+		await page.locator('.select2-results__option', { hasText: `${from}-${String(from + 1).slice(2)}` }).click();
 		await expect(page.locator('#ssd_totals')).toBeVisible();
 		await expect(page.locator('app-table')).toContainText(late.billNumber);
 		await expect(page.locator('app-table')).toContainText(near.billNumber);
@@ -308,8 +314,9 @@ test.describe('What a supplier is owed and a customer owes', () => {
 		await closed(page);
 		await expect(notice).toContainText(`bill ${near.billNumber}`);
 		await page.goto(`${ADMIN}/expense-bills/${late.id}`);
-		await expect(page.locator('body')).toContainText(late.billNumber);
+		await expect(page.locator('body')).toContainText('₹1,180.00 paid of ₹1,180.00');
 		await expect(notice).toHaveCount(0);
+		await booksLevel(api);
 	});
 
 	test('a self-invoice is part of what the suppliers list says is owed', async ({ page }) => {

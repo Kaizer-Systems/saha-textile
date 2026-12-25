@@ -4,7 +4,7 @@ wide: true
 description: How the shop serves each page in the language of its address, where its words come from, how Bengali pages are typeset, and how a shopper picks a currency and sees every price converted.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: language locale en bn bengali bangla address prefix transloco dictionary translation language menu st_locale hreflang font noto sans bengali digits dates currency picker rates inr rupees paypal markup exchange rate selectedCurrency convert price pipe shopDate intlLocale
 source_of_truth:
     - apps/storefront/src/app/core/i18n/locale.ts

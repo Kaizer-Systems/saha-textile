@@ -4,7 +4,7 @@ wide: true
 description: What the shop tells search engines and link previews on each page, the titles, descriptions, canonical and language alternates, robots rules, the sitemap, structured data per page type, short addresses and old-address redirects.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: seo title meta description canonical hreflang x-default alternate robots noindex sitemap robots.txt structured data json-ld schema.org product productgroup offer breadcrumb faqpage itemlist blogposting videoobject store organization open graph og twitter card share preview short address redirect 301 410 gone soft 404 staging x-robots-tag
 source_of_truth:
     - apps/storefront/src/app/core/i18n/locale-seo.ts

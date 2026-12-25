@@ -4,7 +4,7 @@ wide: true
 description: The product form tab by tab, options and variants, prices in whole rupees, HSN and GST, fabric sold by the metre, free items, videos, the product's own FAQ, Show on shop, the Go Live checks and the permissions behind price and status.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: product form add product edit product variants options variation add-on no stitching blouse design colour MRP selling price HSN GST sold by metre quick lengths free with this product videos FAQ show on shop go live discontinue SKU made to order badges
 source_of_truth:
     - apps/admin/src/app/features/product/product.routes.ts
@@ -107,7 +107,7 @@ The badges are Sale, Featured, Bestseller, Trending, New, Low stock and Back in 
 
 | Field                                                               | Rule                                                                                                                                                                                                                                                                                           |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tags**                                                            | Up to 40, ticked in the Tags list. A stored tag the list does not hold stays on the product; the form cannot show or untick it.                                                                                                                                                                |
+| **Tags**                                                            | Any number, from the list of [product tags](./catalogue-setup.md#tags). For staff only: never shown on the shop. Someone who holds `tag.create` can add a tag here: when no tag has the typed letters, Enter adds it. A tag deleted meanwhile is left out by the save.                         |
 | **Categories**                                                      | Up to 50. The first is the main category. A product with no category cannot go live.                                                                                                                                                                                                           |
 | **HSN**                                                             | 4, 6 or 8 digits, or empty. See [HSN and GST](#hsn-and-gst).                                                                                                                                                                                                                                   |
 | **Can be returned**                                                 | Shows the main category's answer until the switch is flipped; from then it is this product's own answer. **Follow … again** returns to the category's. The shop shows **Delivery & Return** under the buy box when the answer is yes. Each order line keeps the answer of the day it was sold. |
@@ -336,19 +336,19 @@ Price and status are checked field by field inside the save, against what is sto
 
 All routes are under `/admin/catalog/products` and are for staff sessions only.
 
-| Method | Path                     | Permission                                        | What it does                                                                                                                                                        |
-| ------ | ------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/`                      | `product.index`, `payroll.edit` or `payroll.post` | The list, every status, with `search`, `ids` (up to 50), `status`, `type`, `shop`, `missing`. The payroll codes open it for the product picker of a commission rule |
-| `GET`  | `/replacement-targets`   | `product.edit`                                    | Live products and collections a discontinued product may point to                                                                                                   |
-| `GET`  | `/:idOrSlug`             | `product.index`                                   | One product and its variants, as the form reads them                                                                                                                |
-| `POST` | `/`                      | `product.create`                                  | Adds a product; it starts disabled with one base variant                                                                                                            |
-| `POST` | `/:idOrSlug`             | `product.edit`                                    | Saves the form                                                                                                                                                      |
-| `POST` | `/:idOrSlug/go-live`     | `product.publish`                                 | Puts the product on sale, or lists what stops it                                                                                                                    |
-| `POST` | `/:idOrSlug/discontinue` | `product.publish`                                 | Discontinues the product and writes its redirect                                                                                                                    |
-| `GET`  | `/:idOrSlug/bundle`      | `product.index`                                   | A set's levels and pricing                                                                                                                                          |
-| `POST` | `/:idOrSlug/bundle`      | `product.edit`                                    | Saves a set                                                                                                                                                         |
+| Method | Path                     | Permission                                        | What it does                                                                                                                                                               |
+| ------ | ------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/`                      | `product.index`, `payroll.edit` or `payroll.post` | The list, every status, with `search`, `ids` (up to 50), `status`, `type`, `shop`, `tag`, `missing`. The payroll codes open it for the product picker of a commission rule |
+| `GET`  | `/replacement-targets`   | `product.edit`                                    | Live products and collections a discontinued product may point to                                                                                                          |
+| `GET`  | `/:idOrSlug`             | `product.index`                                   | One product and its variants, as the form reads them                                                                                                                       |
+| `POST` | `/`                      | `product.create`                                  | Adds a product; it starts disabled with one base variant                                                                                                                   |
+| `POST` | `/:idOrSlug`             | `product.edit`                                    | Saves the form                                                                                                                                                             |
+| `POST` | `/:idOrSlug/go-live`     | `product.publish`                                 | Puts the product on sale, or lists what stops it                                                                                                                           |
+| `POST` | `/:idOrSlug/discontinue` | `product.publish`                                 | Discontinues the product and writes its redirect                                                                                                                           |
+| `GET`  | `/:idOrSlug/bundle`      | `product.index`                                   | A set's levels and pricing                                                                                                                                                 |
+| `POST` | `/:idOrSlug/bundle`      | `product.edit`                                    | Saves a set                                                                                                                                                                |
 
-The bulk routes are listed on [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#the-six-bulk-actions). The request and response shapes are `ProductCreate`, `ProductMerchandisingWrite`, `AdminProductDetail`, `GoLiveResult` and `DiscontinueProduct` in `packages/contracts/src/catalog-write.ts`.
+The bulk routes are listed on [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#the-seven-bulk-actions). The request and response shapes are `ProductCreate`, `ProductMerchandisingWrite`, `AdminProductDetail`, `GoLiveResult` and `DiscontinueProduct` in `packages/contracts/src/catalog-write.ts`.
 
 ### What a save writes
 
@@ -387,11 +387,8 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 
 ## Limitations
 
-- Some controls are shown by the form and are not part of the save. Each says so in the line under it:
+- One control is shown by the form and is not part of the save. The line under it says so:
 
-    | Control          | Tab            | What holds the answer instead                                         |
-    | ---------------- | -------------- | --------------------------------------------------------------------- |
-    | **Tax**          | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list |
-    | **Social share** | Status         | The shop shows the Share button on every product page                 |
-
-- The **Tags** list is read from a file the admin ships (`public/assets/data/tag.json`), not from the database, and a product stores the ids of that list as text. Tags are not sent to the search index, and the shop does not show them.
+    | Control | Tab            | What holds the answer instead                                         |
+    | ------- | -------------- | --------------------------------------------------------------------- |
+    | **Tax** | Shipping & Tax | The GST on a sale comes from the HSN code and the installed rate list |

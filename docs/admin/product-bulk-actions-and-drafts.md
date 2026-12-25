@@ -1,10 +1,10 @@
 ---
 title: Product list bulk actions and drafts
 wide: true
-description: Ticks that stay on every admin list, the product list's six bulk actions (Go Live, Take off shop, Put on sale, Discontinue, Duplicate, Delete), the row's Status switch, Save as draft on the product form and the Products › Drafts screen.
+description: Ticks that stay on every admin list, the product list's seven bulk actions (Go Live, Take off shop, Put on sale, Tags, Discontinue, Duplicate, Delete), the row's Status switch, Save as draft on the product form and the Products › Drafts screen.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/product-bulk.ts
     - packages/contracts/src/product-draft.ts
@@ -18,6 +18,7 @@ source_of_truth:
     - apps/admin/src/app/features/product/product.ts
     - apps/admin/src/app/features/product/bulk/product-bulk-popup.ts
     - apps/admin/src/app/features/product/bulk/product-sale-popup.ts
+    - apps/admin/src/app/features/product/bulk/product-tags-popup.ts
     - apps/admin/src/app/features/product/form-product/form-product.ts
     - apps/admin/src/app/features/product/form-product/product-draft-state.ts
     - apps/admin/src/app/features/product/product-drafts/product-drafts.ts
@@ -45,7 +46,9 @@ Columns: No., Image, Name, SKU, Price, Stock, Status and **Show on shop**. The S
 
 A product on which the signed-in person has a draft of changes shows a "Draft of changes" chip under its name.
 
-## The six bulk actions
+The **Tag** filter above the table keeps only the products with one [tag](./catalogue-setup.md#tags) (`?tag=<id>` in the address), and the search box finds products by a tag's name as well as by name and SKU.
+
+## The seven bulk actions
 
 Each action asks first with a **dry run** — the same call with `dryRun: true`, which changes nothing — and names how many it will change, which it skips and why, and the products that need work. After the action, products done or skipped are unticked; products it could not do stay ticked with an amber chip.
 
@@ -57,6 +60,7 @@ Each action asks first with a **dry run** — the same call with `dryRun: true`,
 | Duplicate     | `duplicate`                                   | `product.create`                                          | A copy that is not live yet, "Copy of …" in every language, codes ending `-C1` (or the next free number), no stock, no barcode, in no sale; same photos, prices, options, categories, questions and offered products. |
 | Delete        | `delete`                                      | `product.destroy`                                         | Only a product never live, never stocked (no stock history), on no order and named by no launch or sale. Everything else is refused with "discontinue it instead". The row's bin icon runs the same check.            |
 | Put on sale   | `POST /admin/events/sale-products`            | `event.edit` (existing sale) or `event.create` (new sale) | See below.                                                                                                                                                                                                            |
+| Tags          | `tags`                                        | `product.edit`                                            | Puts tags on every ticked product and takes others off. See [Tags on many products](#tags-on-many-products).                                                                                                          |
 
 Every route takes up to 200 product ids. Each product is done on its own inside one request — one failing never stops the others — and every change writes an activity-log line (`catalog.product.take-off`, `catalog.product.duplicate`, `catalog.product.delete` and the go-live and discontinue lines).
 
@@ -70,6 +74,12 @@ The products join a sale from Events as product lines of their own, so every sal
 Every price in the popup comes from the sale engine through a dry run, so it is what the shop will charge. A product already in another sale over the same time, a rule that cannot apply to a product's price, or a discontinued product is left out and named. Adding to a running sale changes prices straight away. A new sale is a draft named "Sale from the product list · _date_"; the admin lands on it in Events to give it its name, dates and message and press Publish.
 
 The sale form uses the full page width, and its Discounts table never wraps (it scrolls sideways on a narrow screen); a product priced per colour shows a price box per SKU.
+
+## Tags on many products
+
+**Tags** opens a window with two boxes: **Put on**, which offers every tag, and **Take off**, which offers only the tags the ticked products have. One press does both. A tag already on a product stays once, and taking off a tag a product does not have changes nothing, so pressing twice does no harm. Products that already are that way are skipped.
+
+The whole change is refused when a tag named in **Put on** was deleted meanwhile. When a running sale chooses its items by one of the tags, the products join or leave it at once, as they do when their category changes.
 
 ## Save as draft
 

@@ -4,7 +4,7 @@ wide: true
 description: Practical rules for TanStack Query, SignalStore, classic NgRx, services, and local component state.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/core/config/runtime-config.ts
@@ -67,7 +67,7 @@ The server also writes finished public queries into the page, and the browser hy
 
 Before editing a screen, trace its exact query and service method to find which source it reads.
 
-Four more services read a JSON file and have no page that calls them: `attribute` (the collection page uses the service only for its filter drawer's open flag), `order-status`, `store` and `tag`. `OrderService` also keeps `order.json` reads (`injectOrdersQuery`, `injectOrderByNumberQuery`) that no page uses; My orders reads `/orders/mine`.
+Three more services read a JSON file and have no page that calls them: `attribute` (the collection page uses the service only for its filter drawer's open flag), `order-status` and `store`. `OrderService` also keeps `order.json` reads (`injectOrdersQuery`, `injectOrderByNumberQuery`) that no page uses; My orders reads `/orders/mine`.
 
 `core/catalog/from-api.ts` maps API catalogue responses to the view models that product cards and pages use.
 

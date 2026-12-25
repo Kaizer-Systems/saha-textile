@@ -4,7 +4,7 @@ wide: true
 description: How the product share button builds its message and pictures, how link previews, short addresses and Media share links work, and how the shop reads the Brand Kit for logos, icons, colours, profiles and app badges.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/widgets/product-social-share
     - apps/storefront/src/app/core/catalog/short-address.ts
@@ -33,7 +33,7 @@ The shop shares two kinds of thing: a product, through the product page's share 
 
 ## The share button
 
-The product page's share button opens the theme's "Share it" block in a popover beside the wishlist and compare buttons. Nothing is stored per product: the message is built when the menu opens, from the product on the page and the wording in the language files.
+The product page's share button opens the theme's "Share it" block in a popover beside the wishlist and compare buttons. Admin › Storefront settings › Sharing has one switch for the button on every product page (`onProductPages` of `GET /catalog/share-settings`). While it is off, the server draws the page without the button, and the browser takes the same answer from the page. Without an answer the button is there. Nothing is stored per product: the message is built when the menu opens, from the product on the page and the wording in the language files.
 
 - **The message** carries the product name, the live price with any offer, three of the product's facts and an invitation, in the page's language.
 - **The link** opens the colour or design the shopper is looking at (`?variant=`).

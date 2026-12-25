@@ -4,7 +4,7 @@ description: Mongoose models, repositories, mappers, seed tools and local replic
 search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
@@ -89,7 +89,7 @@ save/upsert → strip public id → findByIdAndUpdate($set) → mapper
 
 ## Query behaviour
 
-- Product listing supports category, tag, status, search, pagination and newest-first sorting, with a `CatalogAudience` that defaults to public. Public reads resolve to `live`, and public callers cannot widen the filter.
+- Product listing supports category, tag (staff reads only), status, search, pagination and newest-first sorting, with a `CatalogAudience` that defaults to public. Public reads resolve to `live`, and public callers cannot widen the filter.
 - The category tree returns a flat sort by depth and display order. Consumers rebuild the hierarchy.
 - Active promotions use a start and end window with priority sorting.
 - Credential lookups explicitly request hidden hashes, and public mapping returns none of them.

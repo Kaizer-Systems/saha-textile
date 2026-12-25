@@ -3,7 +3,7 @@ title: Run a sale event
 description: Set up a sale with its dates, discounts, popup and customer message, check every sale price, publish it, watch it run, change or end it early, and read its results - with the differences for a launch.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: sale event launch new sale discount percent off rupees off fixed sale price category rule exception held back sets bundles countdown top bar popup pictures preview message offers email SMS send me a test review publish unpublish end now cancel event results units sold revenue discount given India time
 source_of_truth:
     - apps/admin/src/app/features/event
@@ -42,7 +42,7 @@ Building an event and publishing it are separate permissions, so a draft can be 
 Before you begin, have these ready:
 
 - the start and end, as India time;
-- the categories and products in the sale, and the discount for each;
+- the categories, tags and products in the sale, and the discount for each;
 - the sale's line for the shop and the message to customers, in every language the shop shows;
 - up to five portrait pictures for the popup, if it should have any, uploaded to **Media**.
 
@@ -70,7 +70,7 @@ Before you begin, have these ready:
 
 Open the **Discounts** tab.
 
-1. Under **Categories**, pick each category in the sale. Under **Products**, pick single products. Each one becomes a row in the table.
+1. Under **Categories**, pick each category in the sale. Under **Tags**, pick a tag to take every product that has it, also one that gets it while the sale runs. Under **Products**, pick single products. Each one becomes a row in the table.
 2. On each row choose the **Rule** and type the **Value**:
 
     | Rule                 | Value        | Sale price                                                           |
@@ -79,11 +79,11 @@ Open the **Discounts** tab.
     | **₹ off**            | Whole rupees | The normal price less that amount                                    |
     | **Fixed sale price** | A price      | That price. A product with several prices takes a price per colour.  |
 
-3. A category's rule reaches every product in it and in the categories under it. To treat one product differently, press **Exceptions** on the category's row. In the window, set that product's **Rule** to its own **% off**, **₹ off** or **Fixed sale price**, or switch **In sale** off to hold it back. Press **Save**.
-4. **Sets (bundles)** decides whether the sale reaches sets at all. Off: sets keep their own price, whatever category they sit in. On: a set the sale reaches takes the sale's rule on its set price.
+3. A category's rule reaches every product in it and in the categories under it. A tag's rule reaches every product with the tag. To treat one product differently, press **Exceptions** on the category's or tag's row. In the window, set that product's **Rule** to its own **% off**, **₹ off** or **Fixed sale price**, or switch **In sale** off to hold it back. Press **Save**.
+4. **Sets (bundles)** decides whether the sale reaches sets at all. Off: sets keep their own price, whatever category they sit in or tag they have. On: a set the sale reaches takes the sale's rule on its set price.
 5. Press **Save event**.
 
-When several rules could apply to one product, the software uses them in this order: a product's own row, then an exception, then the category rule. A product held back in any category stays out of the sale. A product in two categories of the sale takes the lower price. Add-ons are not discounted.
+When several rules could apply to one product, the software uses them in this order: a product's own row, then an exception, then the category or tag rule. A product held back in any category or tag row stays out of the sale. A product two rows reach takes the lower price. Add-ons are not discounted.
 
 ## Step 3: set the popup
 
@@ -111,7 +111,7 @@ Open the **Review** tab.
 
 1. Read **Publish is waiting on:**. Each line is something that holds the publish, such as a title missing in a language, or a start time that has passed. Fix each one on its tab and save.
 2. Read the reach line: how many customers the message will go to.
-3. Read the price table. Every product in the sale is listed with its **Normal price**, its **Sale price** and the **Rule from** which it came (**Product rule**, **Exception**, **Category rule** or **Held back**). Two warnings appear in the table:
+3. Read the price table. Every product in the sale is listed with its **Normal price**, its **Sale price** and the **Rule from** which it came (**Product rule**, **Exception**, **Category rule**, **Tag rule** or **Held back**). Two warnings appear in the table:
     - **More than 60% off** does not stop the publish. It is there to catch a typing slip, such as 90 meant as 9.
     - **Rule can't apply to this price** means the rule would give a price of nothing, a price at or above the normal one, or more rupees off than the product costs. That product stays at its normal price until the rule is corrected.
 4. The person who holds **Publish to the shop** presses **Publish**.
@@ -152,11 +152,11 @@ Open an ended sale and go to the **Review** tab. **Results** shows the sale's **
 
 **Events › New Launch** opens the same form. A launch has a start and no end.
 
-| Part of the form | What differs for a launch                                                                                                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **General**      | No end time. **Keep a Now live line for (days)** says how long the top bar still shows the launch after it starts. The popup stops 60 days after the start.                                                                                       |
-| **Items**        | Takes the place of Discounts. Pick draft **Categories** (they go live at the start, with their draft products) and single draft **Products**. The table shows each item's **Readiness**: **Ready**, or what is **Missing** before it can go live. |
-| **Review**       | A product that is not ready holds the publish. After the start, **Launch report** says how many products went live, how many already were, and any that stayed draft.                                                                             |
+| Part of the form | What differs for a launch                                                                                                                                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **General**      | No end time. **Keep a Now live line for (days)** says how long the top bar still shows the launch after it starts. The popup stops 60 days after the start.                                                                                                                                                        |
+| **Items**        | Takes the place of Discounts. Pick draft **Categories** (they go live at the start, with their draft products), **Tags** (the draft products with the tag go live at the start) and single draft **Products**. The table shows each item's **Readiness**: **Ready**, or what is **Missing** before it can go live. |
+| **Review**       | A product that is not ready holds the publish. After the start, **Launch report** says how many products went live, how many already were, and any that stayed draft.                                                                                                                                              |
 
 At the start, each draft product is checked once more. One that was edited since the publish and has become incomplete stays draft and is named in the report. A launch that has started cannot be undone as a whole: take a product off the shop from the product itself.
 
@@ -168,10 +168,10 @@ At the start, each draft product is checked once more. One that was edited since
 | "Set a start time" / "Set an end time"                                               | A sale needs both.                                                     | Set them on **General**.                                                   |
 | "The start time has passed. Set a new one."                                          | The start is not in the future.                                        | Move the start.                                                            |
 | "The end must come after the start"                                                  | The end is at or before the start.                                     | Move the end.                                                              |
-| "Pick at least one category or product"                                              | The sale discounts nothing.                                            | Add rows on **Discounts**.                                                 |
+| "Pick at least one category, tag or product"                                         | The sale discounts nothing.                                            | Add rows on **Discounts**.                                                 |
 | "The rule for … can never apply"                                                     | A rule gives no valid price for any of the item's products.            | Change the rule or its value.                                              |
 | "Already in another sale at that time: …"                                            | A product is in another published sale over the same time.             | Take it out of one of the two, or move the dates.                          |
-| A line under **Publish is waiting on:** names an item that is gone                   | A category or product was deleted after it was picked.                 | Remove its row on **Discounts** or **Items**.                              |
+| A line under **Publish is waiting on:** names an item that is gone                   | A category, tag or product was deleted after it was picked.            | Remove its row on **Discounts** or **Items**.                              |
 | "This event changed after you opened it: …"                                          | Someone else saved it since, or it started or ended.                   | Open the event again and make your change on it as it is now.              |
 | "This event is already published"                                                    | **Publish** was pressed twice, or by two people.                       | Nothing; it is published.                                                  |
 | "Only a draft can be deleted. Cancel a published event instead."                     | **Delete** was pressed on a published event.                           | Use **Cancel event**.                                                      |

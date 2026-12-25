@@ -4,7 +4,7 @@ wide: true
 description: What the Store Front screens control, with the three groups of Storefront settings (Search, YouTube, Sharing), the Theme Options form, and the settings file the shop reads for its top bar, footer, product page helpers and contact page.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: store front storefront settings theme options show first search youtube sharing share menu x account hashtags site-config top bar footer copyright back to top cart style contact page
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -35,7 +35,7 @@ It is for staff who set these values and for developers who add a setting or con
 | The home hero and the promo banners                                                   | Store Front › Home banners                  | Content blocks in the database            | [Home banners](./storefront-content.md#home-banners) |
 | Categories that show first in search                                                  | Store Front › Storefront settings › Search  | `storefront.search` site setting          | This page                                            |
 | The YouTube channel and the home rail                                                 | Store Front › Storefront settings › YouTube | `youtube` site setting                    | [Videos](./videos.md)                                |
-| The share menu's apps, the X account and hashtags                                     | Store Front › Storefront settings › Sharing | `storefront.share` site setting           | This page                                            |
+| The Share button on product pages, the share menu's apps, the X account and hashtags  | Store Front › Storefront settings › Sharing | `storefront.share` site setting           | This page                                            |
 | Logos, the shop's name, social profiles, loading animations, the admin's theme colour | Settings › Brand Kit                        | `brand` site setting                      | [Brand Kit](./brand-kit.md)                          |
 | The top bar, the footer's words and links, product page helpers, the contact page     | The shop's settings file                    | `site-config.json`, shipped with the shop | This page                                            |
 
@@ -57,13 +57,14 @@ The **Channel** handle, **Videos on the home rail**, **Show the rail on the home
 
 ### Sharing
 
-| Field                      | Rule                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **X account**              | Letters, digits and underscores, up to 15; a leading `@` is dropped. X posts name it as "via @…". It is the same value as the X profile in the Brand Kit: saving it here changes it there. Empty for none. |
-| **Hashtags on X**          | On: up to three tags from the product's facts are added to X posts only.                                                                                                                                   |
-| **Apps in the share menu** | A tick for each of WhatsApp, Instagram (phones), Facebook, Telegram, Email, X, LinkedIn and Pinterest. The menu keeps its own order. **Link** and **More apps** are always there.                          |
+| Field                             | Rule                                                                                                                                                                                                       |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Share button on product pages** | One switch for the whole shop, on at the start. Off: no product page has the Share button, in the page the server sends or in the browser.                                                                 |
+| **X account**                     | Letters, digits and underscores, up to 15; a leading `@` is dropped. X posts name it as "via @…". It is the same value as the X profile in the Brand Kit: saving it here changes it there. Empty for none. |
+| **Hashtags on X**                 | On: up to three tags from the product's facts are added to X posts only.                                                                                                                                   |
+| **Apps in the share menu**        | A tick for each of WhatsApp, Instagram (phones), Facebook, Telegram, Email, X, LinkedIn and Pinterest. The menu keeps its own order. **Link** and **More apps** are always there.                          |
 
-Saving writes the audit line `storefront.settings.share`. The share menu itself, its messages and its pictures are on [Sharing and brand](../storefront/sharing-and-brand.md).
+Saving writes the audit line `storefront.settings.share`. Turning the button off shows on the shop within five minutes. The share menu itself, its messages and its pictures are on [Sharing and brand](../storefront/sharing-and-brand.md).
 
 ### What Save does
 

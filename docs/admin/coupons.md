@@ -4,7 +4,7 @@ wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/admin/src/app/features/coupon
     - apps/admin/src/app/core/coupons/coupons.gateway.ts
@@ -54,14 +54,14 @@ The list needs `coupon.index`. It has filter buttons with counts (**All**, **On*
 
 `/coupon/create` and `/coupon/edit/:id` hold one form in six tabs.
 
-| Tab                  | Holds                                                                                                                                                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **General**          | **Code** (letters, digits and hyphens, 3 to 24, saved in capitals; shoppers type it at checkout), **Title** (staff only) and **Welcome coupon for newsletter guests** (see below).                                                                                                         |
-| **Discount**         | **% off**, **₹ off** or **Free delivery**, **Amount**, and **At most** (the cap, percentage coupons only).                                                                                                                                                                                 |
-| **Items**            | **Which items**: **Whole order**, **Categories** (with **Include sub-categories**) or **Products**; **Leave out** (products never discounted); **Pieces already on sale**; **Sets (bundles)**; **Minimum order**.                                                                          |
-| **Who can use it**   | **Everyone**, **First order only**, **Chosen customers** or **Chosen businesses**. **Only for customers who get our offers by** **Email** / **SMS** (see below). **Where**: **Shop checkout (the shopper types the code)** and **Admin orders (staff apply it)**; at least one must be on. |
-| **Dates and limits** | **From** and **Until** (the end must be after the start), **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited).                                                                                                                                  |
-| **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                                                                                            |
+| Tab                  | Holds                                                                                                                                                                                                                                                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **General**          | **Code** (letters, digits and hyphens, 3 to 24, saved in capitals; shoppers type it at checkout), **Title** (staff only) and **Welcome coupon for newsletter guests** (see below).                                                                                                                                                        |
+| **Discount**         | **% off**, **₹ off** or **Free delivery**, **Amount**, and **At most** (the cap, percentage coupons only).                                                                                                                                                                                                                                |
+| **Items**            | **Which items**: **Whole order**, **Categories** (with **Include sub-categories**), **Tags** (every product with one of the picked [tags](./catalogue-setup.md#tags), as they are on the day of the order) or **Products**; **Leave out** (products never discounted); **Pieces already on sale**; **Sets (bundles)**; **Minimum order**. |
+| **Who can use it**   | **Everyone**, **First order only**, **Chosen customers** or **Chosen businesses**. **Only for customers who get our offers by** **Email** / **SMS** (see below). **Where**: **Shop checkout (the shopper types the code)** and **Admin orders (staff apply it)**; at least one must be on.                                                |
+| **Dates and limits** | **From** and **Until** (the end must be after the start), **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited).                                                                                                                                                                                 |
+| **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                                                                                                                                           |
 
 A coupon made with **Add Coupon** starts as a 10% off, whole-order coupon with sale pieces and zone prices left out, for everyone, on both channels, once per customer, not combining and switched off.
 

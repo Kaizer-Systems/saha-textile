@@ -4,7 +4,7 @@ wide: true
 description: The front door of the admin section, with what the admin application is, its menu group by group with the page that documents each screen, and where a developer starts before changing it.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: admin back office menu sidebar screens map where is dashboard insights users customers products accounts cash payroll purchases stock orders media blog shipping events store front settings
 source_of_truth:
     - apps/admin/src/app
@@ -169,7 +169,7 @@ The groups are listed in the order of the sidebar. The last column of each table
 | **Redirects**                          | Where old shop addresses lead                                                | [Catalogue setup](./catalogue-setup.md#redirects)                                         |
 | **Search words**                       | Words and spellings that find products in the shop's search                  | [Storefront search](../storefront/search.md)                                              |
 | **Categories**                         | The category tree, with each category's HSN, returns and shipping defaults   | [Catalogue setup](./catalogue-setup.md#categories)                                        |
-| **Tags**                               | Product tags                                                                 | [Catalogue setup](./catalogue-setup.md#limitations)                                       |
+| **Tags**                               | Words staff put on products to group them; never shown on the shop           | [Catalogue setup](./catalogue-setup.md#tags)                                              |
 | **Questions and answers**              | Shoppers' questions on products, answered by staff                           | [Reviews, FAQ, questions and home banners](./storefront-content.md#questions-and-answers) |
 
 ### Accounts
@@ -376,7 +376,7 @@ Hiding an action improves usability but does not secure it. The API authenticate
 
 ## Limitations
 
-- **Taxes**, **Points** and **Refund** in the menu, the Order statuses screen, **Theme Options**, **Settings › General** (apart from its Payment method tab), product **Tags**, the country and state lists and the customer ledger's wallet figures read static JSON files shipped with the admin. Actions on those screens that have no endpoint change nothing on the server. Theme Options and Settings › General say so in a notice at the top, and offer no Save except on the tab that saves.
+- **Taxes**, **Points** and **Refund** in the menu, the Order statuses screen, **Theme Options**, **Settings › General** (apart from its Payment method tab), the country and state lists and the customer ledger's wallet figures read static JSON files shipped with the admin. Actions on those screens that have no endpoint change nothing on the server. Theme Options and Settings › General say so in a notice at the top, and offer no Save except on the tab that saves.
 - The route guards and the menu shape what a person sees; the API enforces every permission again on each request.
 
 ## Where to go next

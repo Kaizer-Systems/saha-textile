@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -85,7 +85,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1343 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1351 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -379,67 +379,74 @@ A restore returns the customer to the previous status. It does not re-attach pro
 
 Products, bundles, taxonomy, add-on templates, redirects, search terms, FAQ and product questions, and the shop's storefront settings.
 
-| Method   | Route                                              | Access                                              | Purpose                                                                            |
-| -------- | -------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `GET`    | `/admin/catalog/addon-templates`                   | `product.index`                                     | List add-on templates                                                              |
-| `POST`   | `/admin/catalog/addon-templates`                   | `product.edit`, `product.price`                     | Save an add-on template option                                                     |
-| `DELETE` | `/admin/catalog/addon-templates/:code`             | `product.edit`                                      | Remove an add-on template option                                                   |
-| `GET`    | `/admin/catalog/product-drafts`                    | `product.index`                                     | My drafts or the team’s, newest save first                                         |
-| `GET`    | `/admin/catalog/product-drafts/:id`                | `product.index`                                     | Read one draft to carry on with it                                                 |
-| `POST`   | `/admin/catalog/product-drafts`                    | `product.index`                                     | Save the product form as a draft, unchecked                                        |
-| `POST`   | `/admin/catalog/product-drafts/:id`                | `product.index`                                     | Save over a draft                                                                  |
-| `DELETE` | `/admin/catalog/product-drafts/:id`                | `product.index`                                     | Discard a draft; the product is untouched                                          |
-| `GET`    | `/admin/catalog/products`                          | `product.index` or `payroll.edit` or `payroll.post` | List products for the admin, every status                                          |
-| `GET`    | `/admin/catalog/products/replacement-targets`      | `product.edit`                                      | Live products and collections a discontinued product may point to                  |
-| `GET`    | `/admin/catalog/products/:idOrSlug`                | `product.index`                                     | Read one product and its variants for the admin form                               |
-| `POST`   | `/admin/catalog/products`                          | `product.create`                                    | Add a product; it starts disabled                                                  |
-| `POST`   | `/admin/catalog/products/bulk/go-live`             | `product.publish`                                   | Go Live for many products, each checked as on the form                             |
-| `POST`   | `/admin/catalog/products/bulk/take-off`            | `product.publish`                                   | Take live products off the shop                                                    |
-| `POST`   | `/admin/catalog/products/bulk/discontinue`         | `product.publish`                                   | Discontinue many products, one redirect for all                                    |
-| `POST`   | `/admin/catalog/products/bulk/duplicate`           | `product.create`                                    | Copy products as products that are not live yet                                    |
-| `POST`   | `/admin/catalog/products/bulk/delete`              | `product.destroy`                                   | Delete products that were never live, stocked or ordered; the rest are refused     |
-| `POST`   | `/admin/catalog/products/:idOrSlug/go-live`        | `product.publish`                                   | Put a product on sale, or list what stops it. The form and the list both call this |
-| `GET`    | `/admin/catalog/products/:idOrSlug/bundle`         | `product.index`                                     | Read a bundle product's groups                                                     |
-| `POST`   | `/admin/catalog/products/:idOrSlug/bundle`         | `product.edit`                                      | Save a bundle product's groups                                                     |
-| `POST`   | `/admin/catalog/products/:idOrSlug/discontinue`    | `product.publish`                                   | Discontinue a product and write its redirect                                       |
-| `POST`   | `/admin/catalog/products/:idOrSlug`                | `product.edit`                                      | Save the product form fields                                                       |
-| `GET`    | `/admin/catalog/redirects`                         | `product.index`                                     | List redirect rows                                                                 |
-| `POST`   | `/admin/catalog/redirects`                         | `product.edit`                                      | Save a redirect, collapsing any chain                                              |
-| `DELETE` | `/admin/catalog/redirects`                         | `product.edit`                                      | Remove one redirect row                                                            |
-| `GET`    | `/admin/search-terms`                              | `search_term.index`                                 | Every search word, any status                                                      |
-| `POST`   | `/admin/search-terms/status`                       | `search_term.edit`                                  | Bulk Go Live or Take off shop                                                      |
-| `GET`    | `/admin/search-terms/:id`                          | `search_term.index`                                 | One search word with its tagged products, for the form                             |
-| `POST`   | `/admin/search-terms`                              | `search_term.create`                                | Add a search word                                                                  |
-| `POST`   | `/admin/search-terms/:id`                          | `search_term.edit`                                  | Save a search word                                                                 |
-| `DELETE` | `/admin/search-terms/:id`                          | `search_term.destroy`                               | Delete a search word                                                               |
-| `GET`    | `/admin/storefront-settings/search`                | `theme_option.index`                                | Which categories show first in search                                              |
-| `PUT`    | `/admin/storefront-settings/search`                | `theme_option.edit`                                 | Save Search; the shop is re-indexed in the background                              |
-| `GET`    | `/admin/storefront-settings/share`                 | `theme_option.index`                                | The share menu's shop-wide choices                                                 |
-| `PUT`    | `/admin/storefront-settings/share`                 | `theme_option.edit`                                 | Save Sharing                                                                       |
-| `GET`    | `/admin/catalog/categories`                        | `category.index` or `product.index`                 | Every category with its address and product count                                  |
-| `POST`   | `/admin/catalog/categories`                        | `category.create`                                   | Add a category                                                                     |
-| `GET`    | `/admin/catalog/categories/:id/hsn-impact`         | `category.edit`                                     | Products that follow the category HSN, and those with their own                    |
-| `POST`   | `/admin/catalog/categories/:id`                    | `category.edit`                                     | Save a category; a move or rename writes its redirects                             |
-| `DELETE` | `/admin/catalog/categories/:id`                    | `category.destroy`                                  | Delete an empty category                                                           |
-| `GET`    | `/admin/catalog/attributes`                        | `attribute.index`                                   | Every attribute and its values                                                     |
-| `POST`   | `/admin/catalog/attributes`                        | `attribute.create` or `attribute.edit`              | Add or save an attribute                                                           |
-| `DELETE` | `/admin/catalog/attributes/:code`                  | `attribute.destroy`                                 | Delete an attribute no product uses                                                |
-| `GET`    | `/admin/catalog/products/:idOrSlug/bundle/builder` | `product.index`                                     | Open a bundle in the builder: its tabs, items, methods and checks                  |
-| `POST`   | `/admin/catalog/products/:idOrSlug/bundle/draft`   | `product.edit`                                      | Work a bundle out without saving: the live preview and checks                      |
-| `PUT`    | `/admin/catalog/products/:idOrSlug/bundle/build`   | `product.edit`                                      | Save a bundle's levels, extras and price rules; its photos follow                  |
-| `PUT`    | `/admin/catalog/products/:idOrSlug/bundle/details` | `product.edit`                                      | Save a bundle's Details, SEO, FAQ's and Status tabs                                |
-| `GET`    | `/admin/catalog/bundle-price-methods`              | `product.index`                                     | Every price method, with how many bundles use it                                   |
-| `GET`    | `/admin/catalog/bundle-price-methods/:id`          | `product.index`                                     | One price method for its builder                                                   |
-| `POST`   | `/admin/catalog/bundle-price-methods`              | `product.edit`, `product.price`                     | Add a price method                                                                 |
-| `PUT`    | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`, `product.price`                     | Save a price method; bundles using it price by the new version                     |
-| `DELETE` | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`, `product.price`                     | Remove a price method no bundle uses                                               |
-| `GET`    | `/admin/catalog/faq`                               | `faq.index`                                         | Every FAQ entry, any status                                                        |
-| `DELETE` | `/admin/catalog/faq/:id`                           | `faq.destroy`                                       | Delete one FAQ entry                                                               |
-| `POST`   | `/admin/catalog/faq`                               | `faq.create` or `faq.edit`                          | Create or update one FAQ entry                                                     |
-| `GET`    | `/admin/catalog/questions`                         | `question_and_answer.index`                         | Product questions, filtered and paged                                              |
-| `POST`   | `/admin/catalog/questions/:id/reject`              | `question_and_answer.edit`                          | Reject a product question                                                          |
-| `DELETE` | `/admin/catalog/questions/:id`                     | `question_and_answer.destroy`                       | Delete a product question                                                          |
-| `POST`   | `/admin/catalog/questions/:id/answer`              | `question_and_answer.edit`                          | Answer a product question and publish it                                           |
+| Method   | Route                                              | Access                                                            | Purpose                                                                                           |
+| -------- | -------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/catalog/addon-templates`                   | `product.index`                                                   | List add-on templates                                                                             |
+| `POST`   | `/admin/catalog/addon-templates`                   | `product.edit`, `product.price`                                   | Save an add-on template option                                                                    |
+| `DELETE` | `/admin/catalog/addon-templates/:code`             | `product.edit`                                                    | Remove an add-on template option                                                                  |
+| `GET`    | `/admin/catalog/product-drafts`                    | `product.index`                                                   | My drafts or the team’s, newest save first                                                        |
+| `GET`    | `/admin/catalog/product-drafts/:id`                | `product.index`                                                   | Read one draft to carry on with it                                                                |
+| `POST`   | `/admin/catalog/product-drafts`                    | `product.index`                                                   | Save the product form as a draft, unchecked                                                       |
+| `POST`   | `/admin/catalog/product-drafts/:id`                | `product.index`                                                   | Save over a draft                                                                                 |
+| `DELETE` | `/admin/catalog/product-drafts/:id`                | `product.index`                                                   | Discard a draft; the product is untouched                                                         |
+| `GET`    | `/admin/catalog/tags`                              | `tag.index`                                                       | Every product tag, its products and what uses it                                                  |
+| `GET`    | `/admin/catalog/tags/options`                      | `tag.index` or `product.index` or `event.index` or `coupon.index` | The name of every product tag                                                                     |
+| `GET`    | `/admin/catalog/tags/:id`                          | `tag.index`                                                       | One product tag for the form                                                                      |
+| `POST`   | `/admin/catalog/tags`                              | `tag.create`                                                      | Add a product tag                                                                                 |
+| `POST`   | `/admin/catalog/tags/:id`                          | `tag.edit`                                                        | Rename a product tag or change its description                                                    |
+| `DELETE` | `/admin/catalog/tags/:id`                          | `tag.destroy`                                                     | Delete a product tag and take it off its products; refused while a sale, launch or coupon uses it |
+| `GET`    | `/admin/catalog/products`                          | `product.index` or `payroll.edit` or `payroll.post`               | List products for the admin, every status                                                         |
+| `GET`    | `/admin/catalog/products/replacement-targets`      | `product.edit`                                                    | Live products and collections a discontinued product may point to                                 |
+| `GET`    | `/admin/catalog/products/:idOrSlug`                | `product.index`                                                   | Read one product and its variants for the admin form                                              |
+| `POST`   | `/admin/catalog/products`                          | `product.create`                                                  | Add a product; it starts disabled                                                                 |
+| `POST`   | `/admin/catalog/products/bulk/go-live`             | `product.publish`                                                 | Go Live for many products, each checked as on the form                                            |
+| `POST`   | `/admin/catalog/products/bulk/take-off`            | `product.publish`                                                 | Take live products off the shop                                                                   |
+| `POST`   | `/admin/catalog/products/bulk/discontinue`         | `product.publish`                                                 | Discontinue many products, one redirect for all                                                   |
+| `POST`   | `/admin/catalog/products/bulk/duplicate`           | `product.create`                                                  | Copy products as products that are not live yet                                                   |
+| `POST`   | `/admin/catalog/products/bulk/delete`              | `product.destroy`                                                 | Delete products that were never live, stocked or ordered; the rest are refused                    |
+| `POST`   | `/admin/catalog/products/bulk/tags`                | `product.edit`                                                    | Put tags on many products and take others off; a dry run names the tags they have                 |
+| `POST`   | `/admin/catalog/products/:idOrSlug/go-live`        | `product.publish`                                                 | Put a product on sale, or list what stops it. The form and the list both call this                |
+| `GET`    | `/admin/catalog/products/:idOrSlug/bundle`         | `product.index`                                                   | Read a bundle product's groups                                                                    |
+| `POST`   | `/admin/catalog/products/:idOrSlug/bundle`         | `product.edit`                                                    | Save a bundle product's groups                                                                    |
+| `POST`   | `/admin/catalog/products/:idOrSlug/discontinue`    | `product.publish`                                                 | Discontinue a product and write its redirect                                                      |
+| `POST`   | `/admin/catalog/products/:idOrSlug`                | `product.edit`                                                    | Save the product form fields                                                                      |
+| `GET`    | `/admin/catalog/redirects`                         | `product.index`                                                   | List redirect rows                                                                                |
+| `POST`   | `/admin/catalog/redirects`                         | `product.edit`                                                    | Save a redirect, collapsing any chain                                                             |
+| `DELETE` | `/admin/catalog/redirects`                         | `product.edit`                                                    | Remove one redirect row                                                                           |
+| `GET`    | `/admin/search-terms`                              | `search_term.index`                                               | Every search word, any status                                                                     |
+| `POST`   | `/admin/search-terms/status`                       | `search_term.edit`                                                | Bulk Go Live or Take off shop                                                                     |
+| `GET`    | `/admin/search-terms/:id`                          | `search_term.index`                                               | One search word with its tagged products, for the form                                            |
+| `POST`   | `/admin/search-terms`                              | `search_term.create`                                              | Add a search word                                                                                 |
+| `POST`   | `/admin/search-terms/:id`                          | `search_term.edit`                                                | Save a search word                                                                                |
+| `DELETE` | `/admin/search-terms/:id`                          | `search_term.destroy`                                             | Delete a search word                                                                              |
+| `GET`    | `/admin/storefront-settings/search`                | `theme_option.index`                                              | Which categories show first in search                                                             |
+| `PUT`    | `/admin/storefront-settings/search`                | `theme_option.edit`                                               | Save Search; the shop is re-indexed in the background                                             |
+| `GET`    | `/admin/storefront-settings/share`                 | `theme_option.index`                                              | The share menu's shop-wide choices                                                                |
+| `PUT`    | `/admin/storefront-settings/share`                 | `theme_option.edit`                                               | Save Sharing                                                                                      |
+| `GET`    | `/admin/catalog/categories`                        | `category.index` or `product.index`                               | Every category with its address and product count                                                 |
+| `POST`   | `/admin/catalog/categories`                        | `category.create`                                                 | Add a category                                                                                    |
+| `GET`    | `/admin/catalog/categories/:id/hsn-impact`         | `category.edit`                                                   | Products that follow the category HSN, and those with their own                                   |
+| `POST`   | `/admin/catalog/categories/:id`                    | `category.edit`                                                   | Save a category; a move or rename writes its redirects                                            |
+| `DELETE` | `/admin/catalog/categories/:id`                    | `category.destroy`                                                | Delete an empty category                                                                          |
+| `GET`    | `/admin/catalog/attributes`                        | `attribute.index`                                                 | Every attribute and its values                                                                    |
+| `POST`   | `/admin/catalog/attributes`                        | `attribute.create` or `attribute.edit`                            | Add or save an attribute                                                                          |
+| `DELETE` | `/admin/catalog/attributes/:code`                  | `attribute.destroy`                                               | Delete an attribute no product uses                                                               |
+| `GET`    | `/admin/catalog/products/:idOrSlug/bundle/builder` | `product.index`                                                   | Open a bundle in the builder: its tabs, items, methods and checks                                 |
+| `POST`   | `/admin/catalog/products/:idOrSlug/bundle/draft`   | `product.edit`                                                    | Work a bundle out without saving: the live preview and checks                                     |
+| `PUT`    | `/admin/catalog/products/:idOrSlug/bundle/build`   | `product.edit`                                                    | Save a bundle's levels, extras and price rules; its photos follow                                 |
+| `PUT`    | `/admin/catalog/products/:idOrSlug/bundle/details` | `product.edit`                                                    | Save a bundle's Details, SEO, FAQ's and Status tabs                                               |
+| `GET`    | `/admin/catalog/bundle-price-methods`              | `product.index`                                                   | Every price method, with how many bundles use it                                                  |
+| `GET`    | `/admin/catalog/bundle-price-methods/:id`          | `product.index`                                                   | One price method for its builder                                                                  |
+| `POST`   | `/admin/catalog/bundle-price-methods`              | `product.edit`, `product.price`                                   | Add a price method                                                                                |
+| `PUT`    | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`, `product.price`                                   | Save a price method; bundles using it price by the new version                                    |
+| `DELETE` | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`, `product.price`                                   | Remove a price method no bundle uses                                                              |
+| `GET`    | `/admin/catalog/faq`                               | `faq.index`                                                       | Every FAQ entry, any status                                                                       |
+| `DELETE` | `/admin/catalog/faq/:id`                           | `faq.destroy`                                                     | Delete one FAQ entry                                                                              |
+| `POST`   | `/admin/catalog/faq`                               | `faq.create` or `faq.edit`                                        | Create or update one FAQ entry                                                                    |
+| `GET`    | `/admin/catalog/questions`                         | `question_and_answer.index`                                       | Product questions, filtered and paged                                                             |
+| `POST`   | `/admin/catalog/questions/:id/reject`              | `question_and_answer.edit`                                        | Reject a product question                                                                         |
+| `DELETE` | `/admin/catalog/questions/:id`                     | `question_and_answer.destroy`                                     | Delete a product question                                                                         |
+| `POST`   | `/admin/catalog/questions/:id/answer`              | `question_and_answer.edit`                                        | Answer a product question and publish it                                                          |
 
 ## Admin media and content routes
 
@@ -625,6 +632,7 @@ The guard on most builder routes asks for `theme_option.index`; a few ask for `t
 | `POST`   | `/admin/events/sale-products`                 | `event.index`, `product.index`                    | Put products on sale from the product list                |
 | `GET`    | `/admin/events`                               | `event.index` or `payroll.edit` or `payroll.post` | Every event, any state                                    |
 | `GET`    | `/admin/events/category-products/:categoryId` | `event.index`                                     | A category’s products and SKU prices                      |
+| `GET`    | `/admin/events/tag-products/:tagId`           | `event.index`                                     | The products with a tag and their SKU prices              |
 | `GET`    | `/admin/events/:id`                           | `event.index`                                     | One event for the form                                    |
 | `GET`    | `/admin/events/:id/review`                    | `event.index`                                     | Items, final prices, what stops Publish, and the reach    |
 | `POST`   | `/admin/events`                               | `event.create`                                    | Add a launch or a sale; it starts as a draft              |

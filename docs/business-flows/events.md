@@ -3,7 +3,7 @@ title: Launch and sale events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events
@@ -20,7 +20,7 @@ source_of_truth:
 
 An event is one of two kinds:
 
-- A **launch** puts draft categories and products live at its start time. It has no end.
+- A **launch** puts draft categories and products live at its start time, also the draft products with a tag. It has no end.
 - A **sale** gives products a sale price from its start time to its end time.
 
 Nothing on the shop changes while an event is a draft. **Publish** arms it: the shop starts counting down, and the customer message starts going out within a minute. From then on the API clock acts at the start and end times without anyone in the admin.
@@ -66,8 +66,8 @@ Events live in the `shopEvents` collection. Each document holds:
 - `linkHref`: a shop path the top bar line, the popup button and the message lead to.
 - `showCountdown`, `showPopup`, `nowLiveDays` (how long a launch keeps its "Now live" line, 0 to 60 days).
 - `popupAssetIds`: up to five media library pictures (`MAX_POPUP_PICTURES`), in slide order, and `popupImageSide` (`right` or `left`). Pictures are optional.
-- `launch`: `categoryIds`, `productIds`, and `heldProductIds` (draft products inside a picked category that stay draft).
-- `sale`: category lines and product lines, each with a rule (below).
+- `launch`: `categoryIds`, `tagIds`, `productIds`, and `heldProductIds` (draft products inside a picked category or tag that stay draft).
+- `sale`: category lines, tag lines and product lines, each with a rule (below).
 - The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`), when the message was asked for and had gone to everyone (`messageQueuedAt`, `messageSentAt`), the `launchReport` and the `saleRecord`.
 - `revision`: goes up by one with every change (see [Changes made at the same time](#changes-made-at-the-same-time)).
 - `previewTokenHash` and its expiry for the admin's preview link. Only the hash is kept.
@@ -84,16 +84,18 @@ A rule is one of three kinds:
 | `amount`  | Whole rupees off      | `normal − value`                                                                   |
 | `fixed`   | A sale price          | `value`, or a per-SKU price from `skuPrices` for a product with several price rows |
 
-A category line applies its rule to every product in the category and the categories under it. Inside a category line, an **exception** either holds a product back (`held`, no sale price) or gives it its own rule (`own`).
+A category line applies its rule to every product in the category and the categories under it. A tag line applies its rule to every product with that [tag](../admin/catalogue-setup.md#tags). Inside a category or tag line, an **exception** either holds a product back (`held`, no sale price) or gives it its own rule (`own`).
 
 `resolveSaleRule` in core-domain picks the rule for a product in this order:
 
 1. A product line for that product.
-2. An `own` exception in any category that holds it.
-3. A `held` exception in any category, which keeps the product out even when another category would discount it.
-4. Every matching category rule. When categories disagree, `salePriceINR` keeps the lowest price.
+2. An `own` exception in any category or tag line that holds it.
+3. A `held` exception in any category or tag line, which keeps the product out even when another line would discount it.
+4. Every matching category and tag rule. When they disagree, `salePriceINR` keeps the lowest price.
 
-**Sets.** A set (a product of type `bundle`) has no price rows of its own. The sale's **Sets (bundles)** switch (`sale.includeSets`, off by default) decides whether the sale reaches sets at all, whatever category they sit in or even when picked. When it is on, the rule a set resolves to applies to its set price, after the set's own price method and rules: `SalePriceBook.setRules` hands the running rules to the set reader, the core quote (`quoteBundle`, `eventSale`) keeps the lowest result, and the shop page, cards, cart and checkout all price the set that way. The Review tab shows a set as one row at its set price. When it is off, sets keep their own price and do not appear in Review.
+A product that gets a category or a tag of a running sale joins the sale, and one that loses it leaves, as soon as the change is saved; every other API copy follows at once, and at the latest within 60 seconds.
+
+**Sets.** A set (a product of type `bundle`) has no price rows of its own. The sale's **Sets (bundles)** switch (`sale.includeSets`, off by default) decides whether the sale reaches sets at all, whatever category they sit in, whatever tag they have or even when picked. When it is on, the rule a set resolves to applies to its set price, after the set's own price method and rules: `SalePriceBook.setRules` hands the running rules to the set reader, the core quote (`quoteBundle`, `eventSale`) keeps the lowest result, and the shop page, cards, cart and checkout all price the set that way. The Review tab shows a set as one row at its set price. When it is off, sets keep their own price and do not appear in Review.
 
 `applySaleRule` refuses a rule that cannot apply to a SKU: a normal price of ₹ 0 or less, a result of ₹ 0 or less, a result at or above the normal price, or more rupees off than the price. Saving refuses rules that can never apply (`saleRuleProblem`). The Review tab warns, without refusing, when a SKU would be more than 60% off (`SALE_WARNING_PERCENT`), which catches a typed 90 meant as 9.
 
@@ -114,10 +116,10 @@ The cart and checkout are priced by the server, so a cart re-prices on its next 
 | `missing_text`                    | A title or message is empty in any active language. An editor holding only an empty paragraph counts as empty |
 | `missing_start`, `start_passed`   | No start time, or the start is not in the future                                                              |
 | `missing_end`, `end_before_start` | A sale without an end, or an end at or before the start                                                       |
-| `no_items`                        | No category or product picked                                                                                 |
+| `no_items`                        | No category, tag or product picked                                                                            |
 | `not_ready`                       | A launch product fails Go Live; the row carries its Go Live gaps                                              |
 | `overlap`                         | A product is in another published sale over the same time; the row names that sale                            |
-| `bad_rule`, `unknown_item`        | A rule that can never apply, or a category or product deleted since it was picked                             |
+| `bad_rule`, `unknown_item`        | A rule that can never apply, or a category, tag or product deleted since it was picked                        |
 | `not_draft`                       | The event is already published                                                                                |
 
 The problems travel as field issues, which the API's error filter passes to the admin form. Publish answers at once; the message is sent after it by the timed job `event-message`.
@@ -128,7 +130,7 @@ The problems travel as field issues, which the API's error filter passes to the 
 
 Each start and end is one conditional write (`scheduled → live`, `live → ended`). When two passes meet at the same moment (two API copies, or the clock and an admin change in another copy), only the one whose write succeeds runs the step.
 
-- **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them, except the held ones, and every product picked alone is checked against Go Live again. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps.
+- **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them or with one of the launch's tags, except the held ones, and every product picked alone is checked against Go Live again. The list is worked out once, at the start: a product that gets the tag later is not put live by it. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps.
 - **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount from paid orders in the sale's window, with totals and the product's English title. The record holds the prices themselves, so it does not depend on the sale's rules.
 
 Every clock step and every admin write leaves an audit record.
@@ -148,6 +150,7 @@ Admin routes are under `/admin/events` and use the `event.index`, `event.create`
 - `GET /admin/events`: every event in any state, with `search`, `type`, `status`, `ids` (up to 50), `missing` and sorting. It also opens for `payroll.edit` or `payroll.post`, because the Sale event condition of a commission rule picks from it.
 - `GET /admin/events/:id/review`: the items, every SKU's final price with the rule it came from, what stops Publish, and the message's reach.
 - `GET /admin/events/category-products/:categoryId`: a category's products and SKU prices, for the launch item list and the sale exceptions window.
+- `GET /admin/events/tag-products/:tagId`: the same for the products with a tag.
 - `POST /admin/events/:id/preview`: a preview link that works for 30 minutes.
 
 Public reads take `?locale=`:
@@ -173,8 +176,8 @@ The admin menu's **Events** group holds **All events** (`/event`), **New launch*
 The form's tabs:
 
 - **General:** name, shop title per language through the shared Language switch, start and end in India time, the link picker, the countdown and popup switches, popup pictures and their side, and **Preview** at computer or phone width.
-- **Items** (launch): categories, products picked alone and held products, each with its Go Live gaps.
-- **Discounts** (sale): category lines with their exceptions window, and product lines.
+- **Items** (launch): categories, tags, products picked alone and held products, each with its Go Live gaps.
+- **Discounts** (sale): category and tag lines with their exceptions window, and product lines.
 - **Message:** the customer message per language in the rich editor, and **Send me a test**.
 - **Review:** what stops Publish, the message's reach, every SKU's final price with the rule it came from and its refused or warned state, and the **Results**: a launch's report or an ended sale's record.
 

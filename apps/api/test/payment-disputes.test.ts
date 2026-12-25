@@ -49,6 +49,8 @@ interface Options {
 	superAdmin?: boolean;
 	insertError?: string;
 	saveError?: string;
+	/** Refunds no gateway has answered, as the Worklist shows them (audit L-09). */
+	refundsWaiting?: unknown[];
 	/** Saving the order fails with this. */
 	orderError?: Error;
 	/** The gateway's own clearing (brief 26 revision 8), once it has a bank. */
@@ -214,6 +216,7 @@ function setup(options: Options = {}) {
 			}),
 			moneyMoved: async (orderId: string) => void moneyWorkedOut.push(orderId),
 		} as never,
+		options.refundsWaiting ? { worklistRows: async () => options.refundsWaiting as never } : null,
 	);
 	/** The History line each step added to the order, as [stage, detail]. */
 	const history = () => orderUpdates.map((o) => [o.history.at(-1)?.to, o.history.at(-1)?.detail]);
@@ -799,6 +802,10 @@ describe('after a lost dispute: what the customer owes', () => {
 		// Neither posting nor a super admin: nothing waits on them.
 		expect(await setup().service.worklistRows({ userId: 'adm_9', permissions: [] } as never)).toEqual([]);
 		expect(await setup().service.worklistRows(undefined)).toEqual([]);
+		// A refund its gateway has not answered is listed with them, after the disputes' own rows (audit L-09).
+		const waiting = { id: 'refund_no_answer:rv_1', kind: 'refund_no_answer' };
+		const unanswered = setup({ refundsWaiting: [waiting] });
+		expect(await unanswered.service.worklistRows(poster)).toEqual([waiting]);
 		// An order no longer found names the row by its number.
 		const gone = setup({ superAdmin: true, noOrder: true });
 		gone.records.set(lost.id, { ...lost, writeOff: asking });

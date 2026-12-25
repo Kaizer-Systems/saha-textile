@@ -1367,7 +1367,7 @@ describe('the order page: actions', () => {
 		] as const) {
 			gateway.raiseEWayBill.mockReturnValueOnce(of({ outcome: 'notConnected', invoice }));
 			await page.eDocument('eWayBill');
-			expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', number);
+			expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', number, null);
 		}
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_edoc_saved');
 	});
@@ -1646,5 +1646,44 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
 		await page.ewbChanged();
 		expect(invalidate).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('an e-invoice or e-way bill the portal refused', () => {
+	const invoice = { id: 'inv_1', number: 'TI/26-27/000041' };
+
+	it('says why in the portal’s own words, and still opens the by-hand pop-up with the reason in it', async () => {
+		data.set(detail());
+		const { page, gateway, instance, notifier } = render({ popups: [new Error('closed')] });
+		const why = 'edoc_problem_refused(2150: Duplicate IRN)';
+		gateway.raiseEInvoice.mockReturnValueOnce(
+			of({ outcome: 'refused', message: '2150: Duplicate IRN', invoice }) as never,
+		);
+		await page.eDocument('eInvoice');
+		expect(notifier.showError.mock.calls).toEqual([[why]]);
+		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eInvoice', 'TI/26-27/000041', why);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		// An order whose tax invoice could not be named (OS-11: the server says which, the page picks none).
+		gateway.raiseEWayBill.mockReturnValueOnce(of({ outcome: 'refused', message: '312: Bad PIN' }) as never);
+		await page.eDocument('eWayBill');
+		expect(instance.start).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'eWayBill',
+			null,
+			'ewb_problem_refused(312: Bad PIN)',
+		);
+		expect(page.busy()).toBeNull();
+	});
+
+	it('names in words what our own check found before anything was sent', async () => {
+		data.set(detail());
+		const { page, gateway, notifier } = render({ popups: [new Error('closed')] });
+		gateway.raiseEInvoice.mockReturnValueOnce(
+			of({ outcome: 'refused', message: 'einvoice_buyer_needs_gstin, doc_date_too_old', invoice }) as never,
+		);
+		await page.eDocument('eInvoice');
+		expect(notifier.showError).toHaveBeenCalledWith(
+			'edoc_not_sent(edoc_check_einvoice_buyer_needs_gstin edoc_check_doc_date_too_old)',
+		);
 	});
 });

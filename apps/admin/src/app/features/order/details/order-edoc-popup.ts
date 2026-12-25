@@ -21,7 +21,7 @@ const indiaDayEnd = (day: string): string => new Date(`${day}T23:59:59+05:30`).t
 
 /**
  * Raise e-invoice / Raise e-way bill, the manual fallback (owner 2026-11-20): until an integration
- * exists the details come from the government portals and are typed here. E-invoice: the 64-character
+ * exists, or when the one there is refused, the details come from the government portals and are typed here. E-invoice: the 64-character
  * IRN, Ack No, Ack date and the signed QR (optional). E-way bill: the 12-digit number, generated on,
  * valid until, transporter, vehicle or transport document and distance.
  */
@@ -56,11 +56,19 @@ export class OrderEDocPopup {
 
 	/** The tax invoice the portal entry is for (D1); null when the order has none yet. */
 	readonly invoiceNumber = signal<string | null>(null);
+	/** Why the connection refused it, in words; null when there is no connection for this GSTIN. */
+	readonly refused = signal<string | null>(null);
 
-	start(order: Order, kind: 'eInvoice' | 'eWayBill', invoiceNumber: string | null = null): void {
+	start(
+		order: Order,
+		kind: 'eInvoice' | 'eWayBill',
+		invoiceNumber: string | null = null,
+		refused: string | null = null,
+	): void {
 		this.order.set(order);
 		this.kind.set(kind);
 		this.invoiceNumber.set(invoiceNumber);
+		this.refused.set(refused);
 	}
 
 	/** The file read from the portal (EI4B), and why it was refused. */

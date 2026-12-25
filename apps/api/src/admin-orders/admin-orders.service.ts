@@ -1718,13 +1718,11 @@ export class AdminOrdersService implements OnModuleInit {
 		const invoice =
 			kind === 'eInvoice' ? await this.eInvoiceTarget(id) : ((await this.invoicesSvc?.currentFor(id)) ?? null);
 		const outcome = await port.raise(order);
-		// Typed by hand next: the answer names the invoice it will be recorded against (the one read just above).
-		if (outcome.kind === 'notConnected')
-			return {
-				outcome: 'notConnected',
-				invoice: invoice?.number ? { id: invoice.id, number: invoice.number } : null,
-			};
-		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message };
+		// Typed by hand next, also after a refusal: the answer names the invoice it will be recorded against (the one
+		// read just above).
+		const named = invoice?.number ? { id: invoice.id, number: invoice.number } : null;
+		if (outcome.kind === 'notConnected') return { outcome: 'notConnected', invoice: named };
+		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message, invoice: named };
 		const at = now.toISOString();
 		const record = { ...outcome.record, by: actor.id ?? 'unknown', at };
 		const next: Order = {

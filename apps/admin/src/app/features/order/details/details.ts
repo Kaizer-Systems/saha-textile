@@ -12,6 +12,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { INVOICE_KEYS, invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { refundToast } from '@core/accounts/refund-result';
+import { edocRefusal } from '@core/edocs/edoc-refusal';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
 import { orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
@@ -1713,7 +1714,10 @@ export class Details {
 			// by-hand popup names the invoice the server will record the details against (OS-11), since its number
 			// is what goes on the portal. The server says which; the page picks none itself.
 			await this.queryClient.invalidateQueries({ queryKey: INVOICE_KEYS.forOrder(order.id) });
-			const invoice = raised.outcome === 'notConnected' ? (raised.invoice ?? null) : null;
+			// A refusal is said, and the by-hand way stays open with the reason in it (owner, 23 Nov 2026: by hand is
+			// always there beside a direct or provider path).
+			const refused = raised.outcome === 'refused' ? edocRefusal(kind, raised.message, this.t) : null;
+			if (refused) this.notifier.showError(refused);
 			// No integration yet: the details are typed in by hand (owner, 2026-11-20).
 			const popup = this.modals.open(OrderEDocPopup, {
 				centered: true,
@@ -1721,7 +1725,7 @@ export class Details {
 				windowClass: 'theme-modal',
 				ariaLabelledBy: 'order_edoc_popup_title',
 			});
-			(popup.componentInstance as OrderEDocPopup).start(order, kind, invoice?.number ?? null);
+			(popup.componentInstance as OrderEDocPopup).start(order, kind, raised.invoice?.number ?? null, refused);
 			if (await popup.result.catch(() => null)) await this.refresh('ord_edoc_saved');
 		});
 	}

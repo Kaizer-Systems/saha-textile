@@ -805,6 +805,19 @@ describe('e-invoice and e-way bill', () => {
 		expect(await service.raise('ord_1', 'eInvoice', actor)).toEqual({
 			outcome: 'refused',
 			message: 'GSTIN inactive',
+			invoice: null,
+		});
+	});
+
+	it('names the tax invoice beside a refusal, for the details typed by hand next (OS-11)', async () => {
+		const { service } = harness({
+			eInvoice: { connected: true, raise: async () => ({ kind: 'refused', message: '2150: Duplicate IRN' }) },
+			invoices: { current: { id: 'inv_1', number: 'TI/26-27/000041' } },
+		});
+		expect(await service.raise('ord_1', 'eInvoice', actor)).toEqual({
+			outcome: 'refused',
+			message: '2150: Duplicate IRN',
+			invoice: { id: 'inv_1', number: 'TI/26-27/000041' },
 		});
 	});
 

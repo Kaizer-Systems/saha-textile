@@ -61,3 +61,25 @@ describe('by-hand e-invoice popup: the portal’s signed file (addendum 2, EI4B)
 		expect(popup.ewbValid()).toBe(false);
 	});
 });
+
+describe('by-hand pop-up after a refusal', () => {
+	const box = (refused?: string) => {
+		TestBed.resetTestingModule();
+		setup(null);
+		const fixture = TestBed.createComponent(OrderEDocPopup);
+		fixture.componentInstance.start({ id: 'ord_1' } as never, 'eInvoice', 'TI/26-27/000041', refused);
+		fixture.detectChanges();
+		return (fixture.nativeElement as HTMLElement).querySelector('.alert-info')?.textContent ?? '';
+	};
+
+	it('says why it was refused and what to do, in place of "no connection"', () => {
+		const refused = box('The e-invoice system refused: 2150: Duplicate IRN');
+		expect(refused).toContain('The e-invoice system refused: 2150: Duplicate IRN');
+		expect(refused).toContain('ord_edoc_refused_next');
+		expect(refused).not.toContain('ord_edoc_not_connected');
+		expect(refused).toContain('inv_portal_document_number');
+		const none = box();
+		expect(none).toContain('ord_edoc_not_connected');
+		expect(none).not.toContain('ord_edoc_refused_next');
+	});
+});

@@ -102,6 +102,16 @@ The two lists (`documents` and `e-way-bills/ending`) cover every location and op
 
 The order page uses its own endpoints: `POST /admin/orders/:id/e-invoice/raise` and `/e-way-bill/raise` go through `EDocsOrderBridge`, and `PUT /admin/orders/:id/e-invoice` and `/e-way-bill` record what was entered by hand.
 
+Raise answers in one of three ways. The last two name the tax invoice that details typed by hand are recorded against:
+
+| `outcome`      | Meaning                                           | The order page                                                |
+| -------------- | ------------------------------------------------- | ------------------------------------------------------------- |
+| `raised`       | The document is made and recorded.                | Shows it.                                                     |
+| `notConnected` | No automatic path answered.                       | Opens the by-hand pop-up.                                     |
+| `refused`      | Our own check or the government's system said no. | Says why, and opens the by-hand pop-up with the reason in it. |
+
+A refusal's `message` is the government's own code and sentence (`2150: Duplicate IRN`), shown as it is. When our own check stopped the invoice before anything was sent, it is the codes of what was found (`hsn_digits, doc_date_too_old`, from `eInvoiceProblems` in core); `edocRefusal` in the admin puts them in words.
+
 The order page's **Connected** label for each document comes from `EDocsOrderBridge`. Each API copy loads it at start (the `edocs-status` start-up task). A change in Settings › E-invoice (paths, keys, a test) loads it again in that copy and raises the change record `edocs-status`, so every other copy loads it again within moments. A copy that missed every signal loads the label again on the first read after 60 seconds (`EDOCS_STATUS_MAX_AGE_MS`). Raise always checks the path itself, so the document is right whatever the label said.
 
 An order that goes from two locations has a tax invoice for each, and each needs its own IRN. An IRN raised or typed by hand is recorded against the order's first issued invoice with no active IRN, so Generate is pressed once for each invoice; when every invoice has one, an IRN entered again replaces the one of the invoice waiting for its parcel. While an issued invoice of a business order that needs e-invoices has no active IRN, the order does not move to Shipped. An e-way bill is recorded against the invoice waiting for its parcel, else the latest.

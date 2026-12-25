@@ -875,7 +875,9 @@ export type EWayBillWrite = z.infer<typeof EWayBillWrite>;
  * Raise e-invoice / Raise e-way bill: the integration's answer, or "not connected" → manual popup. Not connected
  * names the tax invoice the details typed by hand will be recorded against (OS-11: the order's first issued invoice
  * with no IRN yet; for an e-way bill, the invoice waiting for its parcel), so the pop-up shows that number and no
- * screen picks one itself; null when the order has no issued invoice.
+ * screen picks one itself; null when the order has no issued invoice. Refused names it too, since the details can still
+ * be typed by hand; its message is the portal's own (`2150: Duplicate IRN`), or the codes of what our own check found
+ * before anything was sent (`einvoice_buyer_needs_gstin, doc_date_too_old`).
  */
 export const RaiseEDocumentResult = z.discriminatedUnion('outcome', [
 	z.object({
@@ -883,7 +885,11 @@ export const RaiseEDocumentResult = z.discriminatedUnion('outcome', [
 		invoice: z.object({ id: Id, number: z.string() }).nullable().optional(),
 	}),
 	z.object({ outcome: z.literal('raised'), order: Order }),
-	z.object({ outcome: z.literal('refused'), message: z.string() }),
+	z.object({
+		outcome: z.literal('refused'),
+		message: z.string(),
+		invoice: z.object({ id: Id, number: z.string() }).nullable().optional(),
+	}),
 ]);
 export type RaiseEDocumentResult = z.infer<typeof RaiseEDocumentResult>;
 

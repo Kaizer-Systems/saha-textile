@@ -295,6 +295,19 @@ describe('AdminUsersService', () => {
 		});
 	});
 
+	/** From before one role per person: taking one away counts what the other still gives. */
+	it('writes no See for an extra whose module the person’s other role still shows', async () => {
+		const o = office();
+		o.roles.set('r_more', roleOf({ id: 'r_more', permissions: ['order.index'] }));
+		o.give('packer', 'r_more');
+		o.extra('packer', 'order.edit');
+		const after = await o.users.revokeRole('boss', 'packer', 'r_packer', null);
+		expect([after.effectivePermissions, o.actions()]).toEqual([
+			['order.edit', 'order.index'],
+			['admin.user.role.revoke'],
+		]);
+	});
+
 	describe('names and staff IDs (B-22, R3)', () => {
 		it('sets the name once with its audit row, gives a first staff ID, and tells every copy', async () => {
 			const o = office();
@@ -447,6 +460,7 @@ describe('AdminUsersService', () => {
 			o.hire('bare', null);
 			o.extra('bare', 'product.edit');
 			expect(await o.access.holdersOf('product.edit')).toEqual([
+				{ userId: 'boss', administrator: true, roleLabel: 'Administrator' },
 				{ userId: 'keeper', administrator: false, roleLabel: 'Store manager' },
 				{ userId: 'packer', administrator: false, roleLabel: 'Packer' },
 				{ userId: 'bare', administrator: false, roleLabel: null },

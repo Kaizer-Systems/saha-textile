@@ -1,4 +1,10 @@
-import { AdminUserLocations, type AdminInvite, type AuditLog, type Role } from '@saha-textile/contracts';
+import {
+	AdminUserLocations,
+	PERMISSION_CODES,
+	type AdminInvite,
+	type AuditLog,
+	type Role,
+} from '@saha-textile/contracts';
 import { ExtraAlreadyGivenError, InvitePendingError } from '@saha-textile/core-domain';
 import { vi } from 'vitest';
 
@@ -7,6 +13,8 @@ import { PeoplePlacesService } from '../src/access/people-places.service';
 import { StaffIdService } from '../src/access/staff-id.service';
 import { AdminUsersService } from '../src/admin/admin-users.service';
 import { RolesService } from '../src/admin/roles.service';
+import { AdminInviteService } from '../src/auth/admin-invite.service';
+import type { AuthService } from '../src/auth/auth.service';
 
 /**
  * An office kept in memory: its people, roles, extra permissions, places, invitations and audit rows, behind the same
@@ -299,7 +307,15 @@ export function office() {
 	const peoplePlaces = new PeoplePlacesService(locationsRepo as never, audit as never, transactions as never, access);
 
 	for (const role of [
-		roleOf({ id: 'r_admin', key: 'administrator', label: 'Administrator', baseRole: 'admin', isSystem: true }),
+		roleOf({
+			id: 'r_admin',
+			key: 'administrator',
+			label: 'Administrator',
+			baseRole: 'admin',
+			isSystem: true,
+			// As the first release seeds it: everything there is.
+			permissions: [...PERMISSION_CODES],
+		}),
 		roleOf({
 			id: 'r_store',
 			key: 'store-manager',
@@ -368,4 +384,61 @@ export function office() {
 		rolesService,
 		peoplePlaces,
 	};
+}
+
+interface Sent {
+	templateKey: string;
+	destination: string;
+	variables: Record<string, string>;
+}
+
+/** A password the policy allows, as the acceptance page sends it. */
+export const INVITED_PASSWORD = 'CorrectHorse12';
+
+/** The invitation service on an office of its own, with every email it sent. */
+export function invitations() {
+	const o = office();
+	const sent: Sent[] = [];
+	const auth = {
+		normalizeEmail: (email: string) => email.trim().toLowerCase(),
+		hash: (value: string) => `hash(${value})`,
+		findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(`hash(${value})`),
+		hashPassword: vi.fn(async (value: string) => `argon2(${value})`),
+		accountLink: (audience: string, page: string, token: string) =>
+			`https://${audience}.example${page}?token=${token}`,
+	};
+	const notifications = {
+		send: vi.fn(async (message: Sent) => {
+			sent.push(message);
+			return { status: 'sent' as const, providerMessageId: 'p', outboxEntryId: 'o' };
+		}),
+	};
+	const service = new AdminInviteService(
+		auth as unknown as AuthService,
+		o.invitesRepo as never,
+		o.usersRepo as never,
+		o.adminUsersRepo as never,
+		o.audit as never,
+		notifications as never,
+		o.transactions as never,
+		o.rolesRepo as never,
+		o.assignmentsRepo as never,
+		o.extrasRepo as never,
+		o.locationsRepo as never,
+		o.access,
+		o.staffIds,
+	);
+	const ask = (over: object = {}) =>
+		({
+			email: 'new.person@example.test',
+			firstName: 'Test',
+			surname: 'Person',
+			roleId: 'r_packer',
+			...over,
+		}) as never;
+	const create = (over: object = {}, invitedByUserId = 'boss', requestId?: string) =>
+		service.create({ request: ask(over), invitedByUserId, requestId });
+	const accept = (over: object = {}) =>
+		service.accept({ token: sent.at(-1)?.variables.token, password: INVITED_PASSWORD, ...over } as never);
+	return { ...o, service, auth, sent, create, accept };
 }

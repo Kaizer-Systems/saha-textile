@@ -50,7 +50,9 @@ const RUNS = [
 	{ month: '2027-05', status: 'draft', rows: [row('emp_new', 31)] },
 ];
 
-function build(options: { employees?: Employee[]; given?: PayrollAdvance[]; ledgers?: unknown[] } = {}) {
+function build(
+	options: { employees?: Employee[]; given?: PayrollAdvance[]; ledgers?: unknown[]; runs?: unknown[] } = {},
+) {
 	const people = new Map((options.employees ?? [LEAVER, JOINER, RIGHT]).map((e) => [e.id, e]));
 	const given = [...(options.given ?? [])];
 	const employees = {
@@ -86,7 +88,7 @@ function build(options: { employees?: Employee[]; given?: PayrollAdvance[]; ledg
 	const service = new PayrollAdvancesService(
 		employees as never,
 		advances as never,
-		{ list: async () => RUNS } as never,
+		{ list: async () => options.runs ?? RUNS } as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
@@ -290,6 +292,32 @@ describe('settling what someone who has left owes (F-20)', () => {
 			.service.settleOverpayment('emp_on', { ...write, amountINR: 400.02 }, ca, now)
 			.catch((e: unknown) => code(e));
 		expect(over).toBe('payroll_overpayment_over_due');
+	});
+
+	it('is not settled below what an approved payroll is about to take of it: that payroll is posted first', async () => {
+		const run = {
+			month: '2027-04',
+			status: 'approved',
+			rows: [{ employeeId: 'emp_e003', advancePaise: 6_000_00 }],
+		};
+		const { service, ledger, people } = build({ employees: [owing], runs: [run] });
+		const settle = (amountINR: number) =>
+			service.settleOverpayment(
+				'emp_e003',
+				{ how: 'collected', amountINR, on: '2027-04-08', ledgerId: 'led_hdfc', reason: 'Repaid', version: 2 },
+				ca,
+				now,
+			);
+		// ₹36,129 is owed; ₹6,000 of it is in the approved run.
+		await expect(settle(30_130)).rejects.toMatchObject({
+			response: {
+				message: 'employee_advance_in_run',
+				issues: [{ params: { month: '2027-04', askedINR: 6_000 } }],
+			},
+		});
+		expect(ledger.post).not.toHaveBeenCalled();
+		await settle(30_129);
+		expect(people.get('emp_e003')?.advanceDueINR).toBe(6_000);
 	});
 
 	it('counts someone as gone only once their last day is behind them', async () => {

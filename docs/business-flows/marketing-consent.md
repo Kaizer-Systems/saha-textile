@@ -75,6 +75,10 @@ on a history row is a copy kept as issued on purpose: a later change to the word
   differ, and the confirmation takes the newest.
 - **An address that already has an account.** Nothing is written until its owner taps. The signed confirm link names the
   words (place, language, and date or section), and the server finds the text again at the tap.
+- **Offers turned off since.** A confirm link never turns email offers back on once they were turned off after the link
+  was made, or in the same second. It is refused with `newsletter_link_invalid` and nothing is written. This holds for a
+  customer, and for a guest's link when an account was opened with that email since. Offers that were already off before
+  the link was made are the normal case, and the tap turns them on.
 - **Limits.** A row keeps at most 500 characters of plain text; a longer title and line end in "…".
 
 ## Who gets an offer

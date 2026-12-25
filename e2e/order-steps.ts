@@ -39,11 +39,32 @@ export const paidByUpi = (amountINR: number): Json => ({
 	},
 });
 
+/** A cheque for the whole amount, already in the bank, with its number. */
+export const paidByCheque = (amountINR: number): Json => ({
+	method: 'manual',
+	payment: {
+		method: 'bankTransfer',
+		amountINR,
+		reference: 'Cheque 004512',
+		receivedOn: indianToday(),
+		received: true,
+		note: null,
+		proofMediaId: null,
+		collector: null,
+		collectedBy: null,
+	},
+});
+
 /**
- * An order for one piece, placed by staff; its id. Without a payment of its own it is paid in full by UPI, at the total
- * the checkout's quote gives.
+ * An order for one piece, placed by staff; its id. It is paid in full by UPI, at the total the checkout's quote gives,
+ * unless another payment is given: one worked from that total, or one of its own.
  */
-export async function placeOrder(api: AdminApi, order: OrderFor, payment?: Json): Promise<string> {
+export async function placeOrder(
+	api: AdminApi,
+	order: OrderFor,
+	payment: Json | ((totalINR: number) => Json) = paidByUpi,
+): Promise<string> {
+	const paid = (totalINR: number) => (typeof payment === 'function' ? payment(totalINR) : payment);
 	const body = (pay: Json) => ({
 		cart: {
 			buyer: order.buyer,
@@ -58,15 +79,11 @@ export async function placeOrder(api: AdminApi, order: OrderFor, payment?: Json)
 		idempotencyKey: `e2e-order-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
 		delivery: { kind: 'saved', savedAddressId: order.savedAddressId },
 	});
-	const quote = await api.ok<{ totals: { totalINR: number } }>(
-		'POST',
-		'/admin/orders/checkout/quote',
-		body(payment ?? paidByUpi(1)),
-	);
+	const quote = await api.ok<{ totals: { totalINR: number } }>('POST', '/admin/orders/checkout/quote', body(paid(1)));
 	const placed = await api.ok<Json & { order?: { id: string } }>(
 		'POST',
 		'/admin/orders',
-		body(payment ?? paidByUpi(quote.totals.totalINR)),
+		body(paid(quote.totals.totalINR)),
 	);
 	return placed.order?.id ?? (placed.id as string);
 }

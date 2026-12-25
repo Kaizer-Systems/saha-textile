@@ -404,4 +404,63 @@ test.describe('TDS on what suppliers are paid', () => {
 			expect.stringContaining('tds_supplier_abroad'),
 		]);
 	});
+
+	test('rent and repairs of one month, both section 393: each challan pays its own, and the 26Q names it', async ({
+		page,
+	}) => {
+		const landlord = await supplier(api, 'Godown landlord', 'C');
+		const repairer = await supplier(api, 'Loom works', 'C');
+		// 10% of the rent of 60,000 = 6,000, and 2% of the repairs of 40,000 = 800.
+		for (const [payee, amount, section, says] of [
+			[landlord, 60_000, 'rent_building', /10% on ₹60,000\.00: ₹6,000\.00/],
+			[repairer, 40_000, CONTRACTOR, /2% on ₹40,000\.00: ₹800\.00/],
+		] as const) {
+			const { id } = await bill(api, payee, amount);
+			await openPayment(page, `/expense-bills/${id}`, '#eb_pay_open');
+			await deduct(page, section, says);
+			await save(page, '#eb_pay_confirm');
+		}
+
+		// The section's own code tells the rows apart: 1009 is rent of a building, 1024 a contractor's work.
+		await page.goto(`${ADMIN}/accounts/tds`);
+		const rowOf = (line: string) =>
+			page.locator('#tds_payable tbody tr', { hasText: `393 · ${line}` }).filter({ hasText: 'Company payees' });
+		await expect(rowOf('1009')).toContainText('₹6,000.00');
+		const pay = async (line: string, cin: string) => {
+			await rowOf(line).getByRole('button', { name: 'Record the challan' }).click();
+			await expect(page.locator('#tds_challan_amount')).not.toHaveValue('');
+			const amount = await page.locator('#tds_challan_amount').inputValue();
+			await page.locator('#tds_challan_cin').fill(cin);
+			await save(page, '#tds_challan_save');
+			await expect(rowOf(line)).toContainText(cin);
+			return amount;
+		};
+		const [forRent, forRepairs] = [`0510308 ${run} 00031`, `0510308 ${run} 00032`];
+		expect(await pay('1009', forRent)).toBe('6000');
+		// The rent's challan leaves the repairs unpaid; the repairs' own challan pays them.
+		expect([await on26q(api, landlord), await on26q(api, repairer)]).toEqual([
+			[[60_000, 6_000, forRent]],
+			[[40_000, 800, null]],
+		]);
+		await pay('1024', forRepairs);
+		expect([await on26q(api, landlord), await on26q(api, repairer)]).toEqual([
+			[[60_000, 6_000, forRent]],
+			[[40_000, 800, forRepairs]],
+		]);
+		await expect(page.locator('#tds_26q tbody tr', { hasText: `Godown landlord ${run}` })).toContainText(forRent);
+		await expect(page.locator('#tds_26q tbody tr', { hasText: `Loom works ${run}` })).toContainText(forRepairs);
+		await expect.poll(() => wordKeysOn(page), 'keys where the words should be').toEqual([]);
+
+		// The rent's challan undone frees the rent alone.
+		await rowOf('1009').getByRole('button', { name: 'Undo' }).click();
+		await page.locator('#reason_popup_text').fill('The bank gave another number');
+		await page.locator('#reason_popup_confirm').click();
+		await expect(page.locator('.modal-content')).toHaveCount(0);
+		await expect(rowOf('1009').getByRole('button', { name: 'Record the challan' })).toBeVisible();
+		expect([await on26q(api, landlord), await on26q(api, repairer)]).toEqual([
+			[[60_000, 6_000, null]],
+			[[40_000, 800, forRepairs]],
+		]);
+		await trialBalance(api);
+	});
 });

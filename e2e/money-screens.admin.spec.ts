@@ -10,7 +10,7 @@ import {
 	type Json,
 } from './business-setup';
 import { withDatabase } from './database';
-import { moveOrder, packFromNotes, placeOrder } from './order-steps';
+import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
 import { ADMIN, openDropdown } from './support';
 import { wordKeysOn } from './word-keys';
@@ -217,6 +217,21 @@ async function bought(
 		requestKey: `e2e-screens-${letters}-${run}`,
 	});
 	return { entryId: entry.id as string, variantId, billNumber, gstin };
+}
+
+/** What stands on each named ledger today, in rupees: owed to the company above nothing. The whole books come to nought. */
+async function standsOn(api: AdminApi, ...ledgers: string[]): Promise<number[]> {
+	const chart = await api.ok<{ ledgers: { id: string; name: string; systemKey: string | null }[] }>(
+		'GET',
+		'/admin/accounts/chart',
+	);
+	const books = await api.ok<Record<string, number>>('GET', `/admin/accounts/balances?on=${today}`);
+	expect(Object.values(books).reduce((sum, paise) => sum + paise, 0)).toBe(0);
+	return ledgers.map((name) => {
+		const ledger = chart.ledgers.find((one) => one.systemKey === name || one.name === name);
+		expect(ledger, `the ledger ${name}`).toBeDefined();
+		return (books[ledger?.id ?? ''] ?? 0) / 100;
+	});
 }
 
 test.describe('Money screens', () => {
@@ -629,6 +644,106 @@ test.describe('Money screens', () => {
 		await expect(popup.locator('#stl_view_undone')).toContainText('Imported from the wrong file');
 		await expect(popup.locator('#stl_view_undo')).toHaveCount(0);
 		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a cheque that bounces after the invoice is owed again on it, and Post them puts an older one right', async ({
+		page,
+		behind,
+	}) => {
+		await giveHsnAndCost(['prd_1023'], `bounce_${run}`);
+		const orderId = await placeOrder(
+			api,
+			{
+				buyer: { kind: 'person', customerId: 'cus_seed_058' },
+				savedAddressId: 'addr_seed_058',
+				productId: 'prd_1023',
+			},
+			paidByCheque,
+		);
+		await moveOrder(api, orderId, 'processing');
+		await packFromNotes(api, orderId);
+		const { payments } = await api.ok<{ payments: { id: string; amountINR: number }[] }>(
+			'GET',
+			`/admin/orders/${orderId}`,
+		);
+		const cheque = payments[0] as { id: string; amountINR: number };
+		const [advances = 0, customers = 0] = await standsOn(api, 'customer_advances', 'debtors_control');
+
+		await page.goto(`${ADMIN}/order/details/${orderId}`);
+		// The page draws the payment twice, for a phone and for a desktop: the one showing is pressed.
+		await page.getByRole('button', { name: 'Cheque bounced' }).click();
+		await page.locator('#bounced_reason').fill('Not enough money in the account');
+		await page.locator('#bounced_confirm').click();
+		await expect(page.locator('.modal-content')).toHaveCount(0);
+		await expect(page.locator('body')).toContainText('Cheque bounced on');
+		await readsRight(page);
+		// The invoice took the money, so its whole amount is owed on Customers again, and Customer advances is as it was.
+		expect(await standsOn(api, 'customer_advances', 'debtors_control')).toEqual([
+			advances,
+			customers + cheque.amountINR,
+		]);
+
+		// A cheque that bounced before this was put right has only its receipt turned round, and its debt on advances.
+		await withDatabase(async (db) => {
+			const owed = await db.collection('journalVouchers').findOneAndDelete({
+				idempotencyKey: `receipt:${cheque.id}:owed:1`,
+			});
+			await db.collection('journalLines').deleteMany({ voucherId: String(owed?._id) });
+		});
+		expect(await standsOn(api, 'customer_advances', 'debtors_control')).toEqual([
+			advances + cheque.amountINR,
+			customers,
+		]);
+		await page.goto(`${ADMIN}/accounts/periods`);
+		await expect(page.locator('app-catch-up-card')).toContainText(
+			'Payments taken back, still on Customer advances 1',
+		);
+		await readsRight(page);
+		await page.locator('#cu_post').click();
+		await expect(page.locator('app-catch-up-card')).toContainText('Nothing is waiting');
+		await readsRight(page);
+		expect(await standsOn(api, 'customer_advances', 'debtors_control')).toEqual([
+			advances,
+			customers + cheque.amountINR,
+		]);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('an advance given by mistake is undone on its own page, and payroll takes nothing back', async ({
+		page,
+		behind,
+	}) => {
+		const name = `Bela Kundu ${run}`;
+		const employeeId = await employed(api, name, `${today.slice(0, 7)}-01`);
+		await page.goto(`${ADMIN}/payroll/advances`);
+		await page.getByRole('button', { name: 'Give an advance' }).click();
+		await choose(page, page.locator('#adv_emp'), name);
+		await page.locator('#adv_amount').fill('6000');
+		await choose(page, page.locator('#adv_from'), /Gateway bank e2e/);
+		await page.locator('#adv_month').fill('2000');
+		const [bank = 0, owed = 0] = await standsOn(api, 'Gateway bank e2e', 'staff_advance');
+		await page.locator('.modal-content').getByRole('button', { name: 'Give an advance' }).click();
+		await expect(page.locator('tbody tr', { hasText: name })).toContainText('₹6,000');
+		expect(await standsOn(api, 'Gateway bank e2e', 'staff_advance')).toEqual([bank - 6_000, owed + 6_000]);
+
+		// Its entry has no Reverse of its own: it says where the advance is undone, and opens the page.
+		await page.getByRole('link', { name }).click();
+		await page.getByRole('link', { name: /^\s*₹6,000(\.00)? given / }).click();
+		await expect(page.locator('body')).toContainText("Open the person there and use 'Undo' beside the advance.");
+		await expect(page.locator('#voucher_reverse_open')).toHaveCount(0);
+		await readsRight(page);
+
+		await page.goto(`${ADMIN}/payroll/advances/${employeeId}`);
+		await page.locator('[id^="adv_undo_"]').click();
+		await expect(page.locator('.modal-content')).toContainText('Undo the advance of ₹6,000');
+		await giveReason(page, 'Given to the wrong person');
+		await expect(page.locator('[id^="adv_undone_"]')).toContainText('Given to the wrong person');
+		await expect(page.locator('[id^="adv_undo_"]')).toHaveCount(0);
+		await readsRight(page);
+		expect(await standsOn(api, 'Gateway bank e2e', 'staff_advance')).toEqual([bank, owed]);
+		const advance = await api.ok<{ leftPaise: number }>('GET', `/admin/payroll/advances/${employeeId}`);
+		expect(advance.leftPaise).toBe(0);
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 });

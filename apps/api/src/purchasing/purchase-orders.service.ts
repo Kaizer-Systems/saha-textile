@@ -13,6 +13,7 @@ import type {
 import { BOOKS_INR_MAX, BOOKS_PAISE_MAX, shopOnDocument } from '@saha-textile/contracts';
 import {
 	placeAddress,
+	istDay,
 	type DocumentRendererPort,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
@@ -339,7 +340,7 @@ export class PurchaseOrdersService {
 		const today = this.support.today();
 		const days = Math.max(
 			1,
-			Math.round((Date.parse(order.expectedBy) - Date.parse(order.createdAt.slice(0, 10))) / 86_400_000),
+			Math.round((Date.parse(order.expectedBy) - Date.parse(istDay(order.createdAt))) / 86_400_000),
 		);
 		const expected = new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 		return this.create(

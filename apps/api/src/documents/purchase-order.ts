@@ -1,5 +1,5 @@
 import type { PurchaseOrder, Supplier } from '@saha-textile/contracts';
-import { billedUnits, formatQuantity, formatRupees, partyOnPaper, roundMoney } from '@saha-textile/core-domain';
+import { billedUnits, formatQuantity, formatRupees, istDay, partyOnPaper, roundMoney } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
@@ -32,11 +32,11 @@ export function purchaseOrderData(
 		doc: 'purchaseOrder',
 		title: 'Purchase order',
 		number: order.number,
-		date: longDate(order.createdAt.slice(0, 10)),
+		date: longDate(istDay(order.createdAt)),
 		seller,
 		values: {
 			poNo: order.number,
-			date: longDate(order.createdAt.slice(0, 10)),
+			date: longDate(istDay(order.createdAt)),
 			expectedBy: longDate(order.expectedBy),
 			...(order.noteToSupplier ? { noteToSupplier: order.noteToSupplier } : {}),
 		},

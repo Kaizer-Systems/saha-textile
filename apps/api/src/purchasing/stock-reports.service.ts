@@ -8,6 +8,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	AGEING_BANDS,
+	istDay,
 	type PurchaseEntryRepository,
 	REORDER_LOOKBACK_DAYS,
 	type StockItemFacts,
@@ -184,7 +185,7 @@ export class StockReportsService {
 			let valuePaise = 0;
 			let oldest = 0;
 			for (const { layer, units } of parts) {
-				const days = Math.max(0, daysBetween(layer.receivedAt.slice(0, 10), today));
+				const days = Math.max(0, daysBetween(istDay(layer.receivedAt), today));
 				// A day count of 0 or more always falls in a band (the last one has no end).
 				const band = bands[ageingBandOf(days)] as (typeof bands)[number];
 				// Cost × pieces can land on half a paisa: half away from zero (owner's money rule, 19 Dec 2026).

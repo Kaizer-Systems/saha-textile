@@ -1,5 +1,5 @@
 import type { GiftCard, GiftCardEntry } from '@saha-textile/contracts';
-import { formatCode } from '@saha-textile/core-domain';
+import { formatCode, istDay } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 
 import { noticeMoney } from '../admin-orders/order-notices.service';
@@ -195,7 +195,7 @@ export function statementHtml(name: string, entries: readonly GiftCardEntry[], f
 	const rows = entries
 		.map(
 			(entry) =>
-				`<tr><td>${cardDay(entry.at.slice(0, 10))}</td><td>${escapeXml(entryWords(entry))}${entry.until ? ` (until ${cardDay(entry.until)})` : ''}</td><td>${entry.last4}</td><td class="n">${signed(statementAmount(entry))}</td><td class="n">${escapeXml(noticeMoney(entry.balanceINR, 'INR'))}</td></tr>`,
+				`<tr><td>${cardDay(istDay(entry.at))}</td><td>${escapeXml(entryWords(entry))}${entry.until ? ` (until ${cardDay(entry.until)})` : ''}</td><td>${entry.last4}</td><td class="n">${signed(statementAmount(entry))}</td><td class="n">${escapeXml(noticeMoney(entry.balanceINR, 'INR'))}</td></tr>`,
 		)
 		.join('');
 	return `<!doctype html><html><head><meta charset="utf-8"><style>${fontFaces}
@@ -213,7 +213,7 @@ export async function statementWorkbook(name: string, entries: readonly GiftCard
 	sheet.addRow(['Date', 'What happened', 'Card', 'Until', 'Amount (₹)', 'Balance (₹)']);
 	for (const entry of entries)
 		sheet.addRow([
-			entry.at.slice(0, 10),
+			istDay(entry.at),
 			entryWords(entry),
 			entry.last4,
 			entry.until ?? '',

@@ -1,4 +1,5 @@
 import type { CommissionStatement, CommissionStatementRow } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
@@ -57,7 +58,7 @@ function itemOf(row: CommissionStatementLine): string {
 		return row.takesBack?.reason === 'salesmanChanged' ? `Salesman changed on ${bill}` : `Return of ${bill}`;
 	const cut = row.cuts.at(-1);
 	if (!cut) return row.itemTitle;
-	const on = longDate(cut.at.slice(0, 10));
+	const on = longDate(istDay(cut.at));
 	return cut.reason === 'return' ? `${row.itemTitle}, returned ${on}` : `${row.itemTitle}, salesman changed ${on}`;
 }
 

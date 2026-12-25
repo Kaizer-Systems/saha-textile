@@ -1,5 +1,5 @@
 import type { PurchaseEntry, PurchaseReturn, PurchaseReturnPaper, Supplier } from '@saha-textile/contracts';
-import { type PartyOnPaper, formatQuantity, formatRupees, partyOnPaper } from '@saha-textile/core-domain';
+import { istDay, type PartyOnPaper, formatQuantity, formatRupees, partyOnPaper } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
@@ -126,7 +126,7 @@ export function purchaseReturnData(
 ): DocumentData {
 	const challan = kind === 'challan';
 	const number = (challan ? doc.challanNumber : doc.number) ?? '';
-	const date = doc.sentAt ? longDate(doc.sentAt.slice(0, 10)) : '';
+	const date = doc.sentAt ? longDate(istDay(doc.sentAt)) : '';
 	const taxHeading = doc.taxType === 'intra_state' ? 'CGST + SGST' : doc.taxType === 'inter_state' ? 'IGST' : 'GST';
 	const against = entry
 		? `Bill ${entry.billNumber} of ${longDate(entry.billDate)} (our ${doc.purchaseEntryNumber ?? ''})`

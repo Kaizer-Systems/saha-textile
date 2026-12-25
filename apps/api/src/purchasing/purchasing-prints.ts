@@ -9,6 +9,7 @@ import type {
 } from '@saha-textile/contracts';
 import { shopOnDocument } from '@saha-textile/contracts';
 import {
+	istDay,
 	type DocumentAsset,
 	type DocumentRenderRequest,
 	type DocumentRendererPort,
@@ -228,7 +229,7 @@ export class PurchasingPrints {
 			.join('. ');
 		const body = `<div class="top-sec"><div class="details-box"><div class="address-box"><ul>${ours.html}</ul></div><div class="address-box"><ul>${theirBlock(doc.supplierName, partyOnPaper(doc.supplierOnPaper, supplier))}</ul></div></div></div>
 <div class="invoice-table"><table class="table"><thead><tr><th>${escapeHtml(heading)} no.</th><th>Date</th><th>Reason</th><th>Tax</th></tr></thead>
-<tbody>${row([escapeHtml(number ?? ''), escapeHtml(doc.sentAt ? longDate(doc.sentAt.slice(0, 10)) : ''), escapeHtml(reason), escapeHtml(taxHead)])}</tbody></table></div>
+<tbody>${row([escapeHtml(number ?? ''), escapeHtml(doc.sentAt ? longDate(istDay(doc.sentAt)) : ''), escapeHtml(reason), escapeHtml(taxHead)])}</tbody></table></div>
 <div class="invoice-table-2"><table class="table"><thead><tr><th>No.</th><th class="text-start">Item</th><th>Qty</th><th>Rate</th><th>Taxable</th><th>${escapeHtml(taxHead)}</th><th>Total</th></tr></thead><tbody>${lines}</tbody></table></div>
 <div class="price-box"><ul><li>TOTAL</li><li class="theme-color">${escapeHtml(formatRupees(doc.totalINR))}</li></ul></div>
 <p class="text-content mt-3 mb-0">${reference}.${doc.noteToSupplier ? ` ${escapeHtml(doc.noteToSupplier)}` : ''}${kind === 'challan' ? ' Goods returned to the supplier; not a sale.' : ''}</p>`;

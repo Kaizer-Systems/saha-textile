@@ -1,3 +1,5 @@
+import { istDay } from '@saha-textile/core-domain';
+
 import {
 	type DemoOrderPlan,
 	type DemoPlace,
@@ -257,10 +259,10 @@ export class DemoOrdersRun {
 				this.say(`Opening stock on ${BOOKS_FROM}: ${loaded} SKUs (${typed.length - loaded} refused).`);
 		}
 		const loads = rows(await this.ok('GET', '/admin/opening-stock')) as Array<{ number: string; postedAt: string }>;
-		const late = loads.find((load) => load.postedAt.slice(0, 10) > BOOKS_FROM);
+		const late = loads.find((load) => istDay(load.postedAt) > BOOKS_FROM);
 		if (late) {
 			throw new Error(
-				`Opening stock ${late.number} was posted on ${late.postedAt.slice(0, 10)}, after the books begin: build the sandbox without seed:local-opening-stock, so the demo orders load it on ${BOOKS_FROM}.`,
+				`Opening stock ${late.number} was posted on ${istDay(late.postedAt)}, after the books begin: build the sandbox without seed:local-opening-stock, so the demo orders load it on ${BOOKS_FROM}.`,
 			);
 		}
 	}

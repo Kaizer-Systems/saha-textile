@@ -8,7 +8,13 @@ import {
 	type ReturnReason,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
-import { documentQuantityText, documentUnitPrice, gstPlaceName, rupeesInWords } from '@saha-textile/core-domain';
+import {
+	documentQuantityText,
+	documentUnitPrice,
+	gstPlaceName,
+	istDay,
+	rupeesInWords,
+} from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
@@ -242,7 +248,7 @@ export function returnNoteData(
 	seller: { name: string; lines: string[] },
 ): DocumentData {
 	const value = entry.lines.reduce((sum, l) => sum + l.unitPriceINR * l.quantity, 0);
-	const date = longDate(entry.createdAt.slice(0, 10));
+	const date = longDate(istDay(entry.createdAt));
 	return {
 		doc: 'returnNote',
 		title: 'Return note',

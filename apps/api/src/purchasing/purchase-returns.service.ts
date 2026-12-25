@@ -14,6 +14,7 @@ import type {
 	ReturnCreditNoteUse,
 } from '@saha-textile/contracts';
 import {
+	istDay,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
 	roundMoney,
@@ -712,7 +713,7 @@ export class PurchaseReturnsService {
 		if (body.amountINR <= 0) throw refuse('amount_positive', 'The amount must be more than ₹0.', 'amountINR');
 		if (body.date > this.support.today())
 			throw refuse('date_in_future', 'A settlement cannot be dated in the future.', 'date');
-		if (doc.sentAt && body.date < doc.sentAt.slice(0, 10)) {
+		if (doc.sentAt && body.date < istDay(doc.sentAt)) {
 			throw refuse('settled_before_sent', 'A settlement cannot come before the return was sent.', 'date');
 		}
 		const settings = await this.support.settings();

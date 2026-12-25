@@ -18,6 +18,7 @@ import type {
 	StockVariantDetail,
 } from '@saha-textile/contracts';
 import {
+	istDay,
 	type AdjustmentRequestRepository,
 	type LocationUsePort,
 	type PurchaseEntryRepository,
@@ -210,8 +211,8 @@ export class StockService {
 				lowStockLevel: fact.lowStockLevel,
 				status: stockStatus({ free, lowLevel: fact.lowStockLevel, madeToOrder: fact.madeToOrder }),
 				valueAtCostINR: seeCost ? onHandValue(own, fact.onHand).valueINR : null,
-				lastReceivedOn: lastReceived ? lastReceived.slice(0, 10) : null,
-				lastReceivedDays: lastReceived ? Math.max(0, daysBetween(lastReceived.slice(0, 10), today)) : null,
+				lastReceivedOn: lastReceived ? istDay(lastReceived) : null,
+				lastReceivedDays: lastReceived ? Math.max(0, daysBetween(istDay(lastReceived), today)) : null,
 				oldestPieceDays: oldestPieceDays(own, today),
 				beingChecked: off.checking.get(fact.variantId) ?? 0,
 				soldToShip: off.sold.get(fact.variantId) ?? 0,

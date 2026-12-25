@@ -3,7 +3,7 @@ title: Server scaler
 description: The on-server scaler's two halves, its health checks, its scaling decisions, the servers' health watchers and Cloudflare rotation, the files it reads and writes, and how it is installed and tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/server-scaler/src/scaler.ts
     - apps/server-scaler/src/rules.ts
@@ -61,18 +61,20 @@ In `on` mode the decider asks for the scale (`scale <part> <n>`, who `scaler`, w
 
 ## Server health watchers
 
-On a layout of several servers, each scaler also runs a watcher. Every 10 seconds it checks every server that holds a public address, itself included, at that server's edge on the private network: `http://<private address>:8091/ready/<part>` for each public part the server serves (shop, API, admin). That listener answers through the edge's own list of copies, so a server counts as well while its edge can still serve its names.
+On a layout of several servers, each scaler also runs a watcher. Every 10 seconds it checks every server that holds a public address, itself included, at that server's edge on the private network: `http://<private address>:8091/ready/<part>` for each public part the server serves (shop, API, admin). That listener answers through the edge's own list of copies, so a server counts as well while its edge can still serve its names. The watcher waits 2 seconds for each part. A part answers sooner whatever another server does: the API gives a search copy, and the reads behind the search line, 1 second each.
 
 The watchers share what they see through the API's operations address, with the scaler's operations key:
 
-| Route                              | Use                                                                                           |
-| ---------------------------------- | --------------------------------------------------------------------------------------------- |
-| `PUT /ops/watch/<watcher>`         | a watcher's report: its own server's addresses and public parts, and its view of every server |
-| `GET /ops/watch`                   | every report of the last 2 minutes, each server's rotation, and the database's clock          |
-| `POST /ops/watch/<server>/claim`   | one watcher claims a server's change for 2 minutes; another watcher's claim answers 409       |
-| `POST /ops/watch/<server>/rotated` | the claimant records the change it made and gives the claim back                              |
+| Route                              | Use                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `PUT /ops/watch/<watcher>`         | a watcher's report: its own server's addresses and public parts, and its view of every server  |
+| `GET /ops/watch`                   | every server's last report from the last day, each server's rotation, and the database's clock |
+| `POST /ops/watch/<server>/claim`   | one watcher claims a server's change for 2 minutes; another watcher's claim answers 409        |
+| `POST /ops/watch/<server>/rotated` | the claimant records the change it made and gives the claim back                               |
 
 The reports and rotations are in the `serverWatches` collection, and every claim and change is in the audit trail as a system action. A watcher's view counts only while its report is under 30 seconds old on the database's clock.
+
+A server that freezes or dies reports nothing more. Its last report stays readable for a day (`OPS_WATCH_KEPT_MS` in `packages/contracts/src/ops.ts`), because it tells the other watchers where to look: they check a silent server until it is well again or a day has passed. A server removed from the layout is therefore still checked, and listed, for a day. While the operations address does not answer (an election after the database's main copy was lost), each watcher goes on checking the servers it already knows, so its first report afterwards says since when a server has been unwell.
 
 - **Out:** when two watchers have seen a server unwell for 30 seconds, one of them claims its change and asks its own host helper for `rotation <server> out`. One watcher alone changes nothing.
 - **Back in:** when two watchers have seen a server well for a minute, it is put back with `rotation <server> in`.

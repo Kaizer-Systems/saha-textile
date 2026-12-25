@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
 
 import { firstScreen, lowContrast, type ContrastOptions } from './colour-checks';
 import { ADMIN, ADMIN_STATE, API_URL, needsAdminBuild } from './support';
@@ -80,6 +80,19 @@ const PHONE_SCREENS = [
 	'/auth/login',
 ];
 
+/** What each open page has asked for and not been answered yet: its data, and the code of the screen itself. */
+const unanswered = new WeakMap<Page, Set<Request>>();
+
+function countUnanswered(page: Page): void {
+	const asked = new Set<Request>();
+	unanswered.set(page, asked);
+	page.on('request', (request) => {
+		if (['fetch', 'xhr', 'script'].includes(request.resourceType())) asked.add(request);
+	});
+	page.on('requestfinished', (request) => asked.delete(request));
+	page.on('requestfailed', (request) => asked.delete(request));
+}
+
 const STILL =
 	'*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}';
 
@@ -100,7 +113,11 @@ async function open(
 		if (!localStorage.getItem('st_admin_theme')) localStorage.setItem('st_admin_theme', value);
 	}, mode);
 	const page = await context.newPage();
+	countUnanswered(page);
 	await page.goto(`${ADMIN}${path}`, { waitUntil: 'networkidle' });
+	// The network is quiet once before a slow start draws the screen, too: the header's bell comes with the screen, and
+	// both ask for their data as they are drawn.
+	if (options.signedIn !== false) await expect(page.locator('app-header app-notification')).toBeAttached();
 	await page.addStyleTag({ content: STILL });
 	await page.evaluate(() => document.fonts.ready);
 	const revenueChart =
@@ -116,6 +133,9 @@ async function open(
  * state a moment after the network is quiet, and the two modes must be compared in the same state.
  */
 async function settled(page: Page): Promise<void> {
+	// A late answer changes the page whatever its mode: the bell's line for the worklist, for one.
+	const waiting = () => unanswered.get(page)?.size ?? 0;
+	await expect.poll(waiting, 'reads the page still waits for').toBe(0);
 	// A chart draws a moment after its data lands; measuring before that compares a page with a chart to one without.
 	await page
 		.waitForFunction(
@@ -136,7 +156,7 @@ async function settled(page: Page): Promise<void> {
 	for (let tries = 0; tries < 20; tries++) {
 		await page.waitForTimeout(250);
 		const now = await shape();
-		if (now === before) return;
+		if (now === before && !waiting()) return;
 		before = now;
 	}
 }

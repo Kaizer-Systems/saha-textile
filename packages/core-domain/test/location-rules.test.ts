@@ -180,8 +180,15 @@ describe('setting where a person works is a grant (Users and Roles round 3)', ()
 	});
 
 	it('gives only what the giver has, and judges only what is added', () => {
+		/** The person's record as it stood before the change. */
+		const standing = ({ worksAt = [], looksAt = [], everyPlace }: Partial<PlacesWrite>) => ({
+			worksAt: [...worksAt],
+			looksAt: [...looksAt],
+			everyPlace,
+			maySeeAll: false,
+		});
 		const answer = (before: Partial<PlacesWrite> | null, after: Partial<PlacesWrite>) =>
-			placesRefusal(manager, before && { ...places(before), maySeeAll: false }, places(after), known);
+			placesRefusal(manager, before && standing(before), places(after), known);
 		expect(answer(null, { worksAt: ['loc_bar'], looksAt: ['loc_grh'] })).toBeNull();
 		expect(answer(null, { worksAt: ['loc_grh'] })).toBe('places_beyond_own');
 		expect(answer(null, { looksAt: ['loc_shop'] })).toBe('places_beyond_own');

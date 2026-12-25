@@ -1041,7 +1041,10 @@ export const SupplierPayment = z.object({
 	tdsINR: PriceINR.default(0),
 	/** A-70: cash above the day's limit for one person: the exception picked, or paid anyway. */
 	cashOverLimit: CashOverLimit.nullable().optional(),
-	/** The cash ledger it was said to leave from; null or absent: where money lands says. Kept as paid on purpose. */
+	/**
+	 * The bank or the cash ledger it left from; null or absent (cash with no box named, or a payment recorded before the
+	 * books): where money lands says. Kept as paid on purpose.
+	 */
 	paidFromLedgerId: Id.nullable().optional(),
 });
 export type SupplierPayment = z.infer<typeof SupplierPayment>;
@@ -1054,7 +1057,11 @@ export const SupplierPaymentWrite = z.object({
 	proofAssetId: Id.nullable().default(null),
 	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the supplier. */
 	tds: TdsOnPayment.nullable().default(null),
-	/** The cash ledger (a store's cash box, or Cash) a payment in cash left from; other ways use Where money lands. */
+	/**
+	 * Where it left from: the cash ledger (a store's cash box, or Cash) for a payment in cash, the bank or overdraft
+	 * ledger for the other ways. Left out, cash is the ledger playing cash, and a bank the only one the books have:
+	 * with several, the payment is refused until one is named.
+	 */
 	paidFromLedgerId: Id.nullable().optional(),
 	/** A-70: the answer for cash above the day's limit; left out, such a payment is refused with the figures to ask with. */
 	cashOverLimit: CashOverLimitPick.nullable().optional(),
@@ -1178,6 +1185,8 @@ export const PurchaseReturn = z.object({
 			date: IsoDate,
 			amountINR: PriceINR,
 			attachmentAssetId: Id.nullable(),
+			/** A refund: the bank ledger the money arrived in, kept as recorded on purpose; absent on older ones. */
+			receivedInLedgerId: Id.nullable().optional(),
 			by: Id.nullable(),
 			at: IsoDateTime,
 		}),
@@ -1332,6 +1341,8 @@ export const PurchaseReturnSettle = z.object({
 	 * total kept from its first share, or (never used before) this share alone.
 	 */
 	noteTotalINR: EnteredBillINR.nullable().optional(),
+	/** Refund only: the bank ledger the money arrived in; left out, the only one the books have. */
+	receivedInLedgerId: Id.nullable().optional(),
 });
 export type PurchaseReturnSettle = z.infer<typeof PurchaseReturnSettle>;
 

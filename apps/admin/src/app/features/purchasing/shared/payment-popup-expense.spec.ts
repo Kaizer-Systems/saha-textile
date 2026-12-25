@@ -102,14 +102,23 @@ const enter = async (redraw: () => Promise<void>, box: Element | null, value: st
 };
 
 describe('paying an expense bill from the payment pop-up (EB2)', () => {
-	it('reads what it can be paid from, and asks which bank on an expense bill when there are several', async () => {
+	it('asks which bank on a purchase entry and an expense bill alike when there are several', async () => {
 		const entries = setup();
 		entries.popup.start([ENTRY]);
 		await entries.redraw();
 		expect(entries.chart).toHaveBeenCalledTimes(1);
-		expect([entries.popup.isExpenseBill(), entries.popup.choosesFrom()]).toEqual([false, false]);
-		expect(el(entries.fixture, '#payment_paid_from')).toBeNull();
+		expect([entries.popup.isExpenseBill(), entries.popup.choosesFrom()]).toEqual([false, true]);
 		expect(entries.fixture.nativeElement.textContent).toContain('payment_proof');
+		// ₹48,400 can't be saved until the bank is named; it then goes with the payment, for a transfer, UPI or a cheque.
+		expect(entries.popup.canSave()).toBe(false);
+		await enter(entries.redraw, el(entries.fixture, '#payment_paid_from'), 'sbi');
+		await enter(entries.redraw, el(entries.fixture, '#payment_mode'), 'cheque');
+		expect(entries.popup.canSave()).toBe(true);
+		await entries.popup.save();
+		expect(entries.payPurchaseEntry).toHaveBeenCalledWith(
+			'pe_1',
+			expect.objectContaining({ amountINR: 48_400, mode: 'cheque', paidFromLedgerId: 'sbi' }),
+		);
 
 		const { fixture, popup, chart, redraw } = setup();
 		popup.start([ENTRY, EXPENSE], 'eb_1');
@@ -184,13 +193,17 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		expect([close.mock.calls.length, popup.saving()]).toEqual([0, false]);
 	});
 
-	it('pays a purchase entry the old way, with its proof, and shows its refusal as it came, even a known code', async () => {
+	it('pays a purchase entry from the only bank, with its proof, and shows its refusal as it came, even a known code', async () => {
 		const payEntry = vi
 			.fn()
 			.mockReturnValueOnce(throwError(() => refusal('overpayment')))
 			.mockReturnValueOnce(of({ entry: { id: 'pe_1' }, voucher: { number: 'PV/26-27/000013' } }));
-		const { popup, close, payPurchaseEntry } = setup({ payEntry });
+		const { popup, close, payPurchaseEntry, redraw } = setup({
+			payEntry,
+			chart: vi.fn(() => of(chartWith(['hdfc']))),
+		});
 		popup.start([ENTRY, EXPENSE]);
+		await redraw();
 		popup.proof.set({ assetId: 'asset_9', name: 'neft.png' } as never);
 		await popup.save();
 		expect(popup.error()).toBe('overpayment');

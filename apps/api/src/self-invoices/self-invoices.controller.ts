@@ -35,6 +35,7 @@ import { DocumentFormatsService } from '../documents/document-formats.service';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
+import { LedgerService } from '../ledger/ledger.service';
 import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { SelfInvoicesService } from './self-invoices.service';
@@ -242,6 +243,7 @@ export class PaymentVouchersController {
 		private readonly formats: DocumentFormatsService,
 		private readonly editLog: EditLogService,
 		@Inject(TdsService) private readonly tds: Pick<TdsService, 'ofVoucher'>,
+		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'ledgerName'>,
 	) {}
 
 	@WithinReach('see')
@@ -306,7 +308,12 @@ export class PaymentVouchersController {
 		});
 		const pdf = await this.formats.renderActive(
 			'paymentVoucher',
-			paymentVoucherData(voucher, seller, await this.tds.ofVoucher(voucher)),
+			paymentVoucherData(
+				voucher,
+				seller,
+				await this.tds.ofVoucher(voucher),
+				await this.ledger.ledgerName(voucher.paidFromLedgerId),
+			),
 		);
 		await this.selfInvoices.printed('paymentVoucher', id, principal?.userId ?? null);
 		void reply

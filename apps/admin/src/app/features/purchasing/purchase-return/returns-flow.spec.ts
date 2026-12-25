@@ -9,7 +9,9 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ReturnForm } from './return-form';
@@ -68,6 +70,7 @@ function render<T>(
 	gateway: Partial<Record<keyof PurchasingGateway, unknown>>,
 	route: { id?: string; query?: Record<string, string> } = {},
 	modalAnswers: unknown[] = [],
+	banks: string[] = ['hdfc'],
 ) {
 	const router = { navigate: vi.fn(), navigateByUrl: vi.fn() };
 	const toasts = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -93,6 +96,17 @@ function render<T>(
 			{ provide: TranslocoService, useValue: transloco },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NgbActiveModal, useValue: active },
+			{ provide: AuthStore, useValue: { permissions: signal(['purchase_return.settle']) } },
+			{
+				provide: LedgerGateway,
+				useValue: {
+					chart: () =>
+						of({
+							groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
+							ledgers: banks.map((id) => ({ id, name: id, groupId: 'g_bank', active: true })),
+						}),
+				},
+			},
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
@@ -542,7 +556,10 @@ describe('SettlePopup', () => {
 			.fn()
 			.mockReturnValueOnce(of(draft({ status: 'settled' })))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
-		const { page, active } = render(SettlePopup, { settleReturn }, {}, [
+		const returnCreditNote = vi.fn(() =>
+			of({ number: 'CN/9', totalINR: null, usedINR: 0, leftINR: null, returns: [] }),
+		);
+		const { page, active } = render(SettlePopup, { settleReturn, returnCreditNote }, {}, [
 			[{ assetId: 'med_cn', name: 'cn.pdf' }],
 			new Error('closed'),
 		]);
@@ -584,5 +601,33 @@ describe('SettlePopup', () => {
 		page.amount.set('');
 		await page.save();
 		expect(settleReturn).toHaveBeenCalledTimes(2);
+	});
+
+	it('asks which bank a refund arrived in only when there are several, and says a refusal in words', async () => {
+		const settleReturn = vi
+			.fn()
+			.mockReturnValueOnce(throwError(() => ({ error: { message: 'payment_choose_bank_ledger' } })))
+			.mockReturnValueOnce(of(draft({ status: 'settled' })));
+		const one = render(SettlePopup, { settleReturn: vi.fn() });
+		one.page.start(draft());
+		await settle();
+		one.page.how.set('refund');
+		expect([one.page.choosesBank(), one.page.canSave()]).toEqual([false, true]);
+
+		const { page } = render(SettlePopup, { settleReturn }, {}, [], ['hdfc', 'sbi']);
+		page.start(draft());
+		await settle();
+		expect(page.choosesBank()).toBe(false);
+		page.how.set('refund');
+		expect([page.choosesBank(), page.canSave()]).toEqual([true, false]);
+		page.receivedIn.set('sbi');
+		await page.save();
+		expect(page.error()).toContain('books_payment_choose_bank_ledger');
+		await page.save();
+		expect(settleReturn.mock.calls[1]?.[1]).toMatchObject({
+			how: 'refund',
+			amountINR: 1_000,
+			receivedInLedgerId: 'sbi',
+		});
 	});
 });

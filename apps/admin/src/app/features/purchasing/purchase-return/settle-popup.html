@@ -53,6 +53,29 @@
 			/>
 		</div>
 	</div>
+	} @if (choosesBank()) {
+	<div class="row align-items-center g-2 mb-4">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="settle_received_in"
+		>
+			{{ 'govc_received_into' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<div class="col-sm-9">
+			<select
+				class="form-select"
+				id="settle_received_in"
+				[ngModel]="receivedIn()"
+				(ngModelChange)="receivedIn.set($event)"
+			>
+				<option value="">—</option>
+				@for (bank of banks(); track bank.id) {
+				<option [value]="bank.id">{{ bank.name }}</option>
+				}
+			</select>
+		</div>
+	</div>
 	} @if (how() === 'credit_note') {
 	<!-- One credit note can settle several returns: its own date and total, and what of it is already used. -->
 	<div class="row align-items-center g-2 mb-4">

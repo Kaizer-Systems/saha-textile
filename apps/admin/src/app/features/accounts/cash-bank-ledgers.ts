@@ -36,10 +36,26 @@ export function cashLedgers(chart: ChartOfAccounts | undefined): Ledger[] {
 
 /**
  * Who may read the accounts money is paid from, as `GET /admin/accounts/chart` asks: See the books, or a permission
- * whose own pay form lists them (See payroll, Record payments made to suppliers, Give money back).
+ * whose own form lists them (See payroll, Record payments made to suppliers, Settle purchase returns, Give money back).
  */
-const READERS: readonly string[] = ['accounts.index', 'payroll.index', 'purchase.payment', 'refund.action'];
+const READERS: readonly string[] = [
+	'accounts.index',
+	'payroll.index',
+	'purchase.payment',
+	'purchase_return.settle',
+	'refund.action',
+];
 export const mayReadPayingLedgers = (held: readonly string[]): boolean => READERS.some((code) => held.includes(code));
+
+/** The name of each account money is paid from, by its id; empty for a person who may not read them, or when the read fails. */
+export async function payingLedgerNames(
+	gateway: Pick<LedgerGateway, 'chart'>,
+	held: readonly string[],
+): Promise<Readonly<Record<string, string>>> {
+	if (!mayReadPayingLedgers(held)) return {};
+	const chart = await firstValueFrom(gateway.chart()).catch(() => undefined);
+	return Object.fromEntries((chart?.ledgers ?? []).map((ledger) => [ledger.id, ledger.name]));
+}
 
 /** Why a pop-up has no account to pay from: the person may not read them, the read failed, or the books have none. */
 export type NoLedgers = 'not_allowed' | 'failed' | 'none';

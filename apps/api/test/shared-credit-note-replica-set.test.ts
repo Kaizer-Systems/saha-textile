@@ -66,7 +66,10 @@ describe.skipIf(!hasMongoEnv())('one supplier credit note for several purchase r
 					}
 				},
 			} as never,
-			{ purchaseReturnSettled: async (doc: { id: string }) => void posted.push(doc.id) } as never,
+			{
+				purchaseReturnSettled: async (doc: { id: string }) => void posted.push(doc.id),
+				supplierBank: async () => null,
+			} as never,
 			{} as never,
 			{ years: async () => ({ gstYears: [], booksStartMonth: 4 }) } as never,
 		);

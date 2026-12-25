@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
@@ -15,6 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { payingLedgerNames } from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -37,6 +39,7 @@ export class PaymentVoucherPage {
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
+	private readonly ledgers = inject(LedgerGateway);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly busy = signal(false);
@@ -47,6 +50,12 @@ export class PaymentVoucherPage {
 		queryKey: SELF_INVOICE_KEYS.voucher(this.id()),
 		queryFn: () => firstValueFrom(this.gateway.voucher(this.id())),
 		enabled: !!this.id(),
+	}));
+	/** The bank or cash each payment left from, by name. */
+	readonly paidFrom = injectQuery(() => ({
+		queryKey: ['paying-ledger-names'],
+		queryFn: () => payingLedgerNames(this.ledgers, this.auth.permissions()),
+		enabled: !!this.voucher.data()?.paidFromLedgerId,
 	}));
 	readonly log = injectQuery(() => ({
 		queryKey: SELF_INVOICE_KEYS.voucherLog(this.id()),

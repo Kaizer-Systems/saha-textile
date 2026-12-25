@@ -447,6 +447,11 @@ export class LedgerService {
 		return this.books.chart();
 	}
 
+	/** A ledger by name, one switched off since included; null for none, or one the chart does not hold. */
+	async ledgerName(id: string | null | undefined): Promise<string | null> {
+		return id ? ((await this.chart()).ledgers.find((ledger) => ledger.id === id)?.name ?? null) : null;
+	}
+
 	/** The chart as a pay form reads it for a person who does not see the books: the ledgers money is paid from only. */
 	async payingChart(): Promise<ChartOfAccounts> {
 		return payingChart(await this.chart());

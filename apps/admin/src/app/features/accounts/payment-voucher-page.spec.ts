@@ -8,6 +8,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -26,6 +27,7 @@ const voucher = {
 	mode: 'bank_transfer',
 	reference: 'NEFT 7712',
 	reverseChargeTaxINR: 10_800,
+	paidFromLedgerId: 'led_sbi',
 	status: 'paid',
 };
 
@@ -73,6 +75,10 @@ function setup(
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap(id ? { id } : {})) } },
 			{ provide: SelfInvoicesGateway, useValue: gateway },
+			{
+				provide: LedgerGateway,
+				useValue: { chart: () => of({ groups: [], ledgers: [{ id: 'led_sbi', name: 'SBI current' }] }) },
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['purchase.payment']) } },
@@ -91,6 +97,9 @@ describe('a payment voucher’s page', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
 		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
+		await vi.waitFor(() => expect(page.paidFrom.data()).toEqual({ led_sbi: 'SBI current' }));
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('SBI current');
 		expect(page.againstLink(voucher as never)).toEqual(['/accounts/self-invoices', 'si_1']);
 		expect(page.againstLink({ against: { kind: 'purchaseEntry', id: 'pe_31' } } as never)).toEqual([
 			'/purchase-entries',

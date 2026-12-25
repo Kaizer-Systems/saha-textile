@@ -227,7 +227,10 @@
 						@for (payment of payments.data() ?? []; track payment.id) {
 						<tr [class.text-muted]="!!payment.reversedAt">
 							<td>{{ payment.paidOn | shortDate }}</td>
-							<td>{{ 'payment_mode_' + payment.mode | transloco }}</td>
+							<td>
+								{{ 'payment_mode_' + payment.mode | transloco }}@if
+								(paidFrom.data()?.[payment.paidFromLedgerId ?? '']; as name) { · {{ name }} }
+							</td>
 							<td>{{ payment.reference ?? '—' }}</td>
 							<td class="text-end text-nowrap">{{ payment.amountINR | rupees }}</td>
 							<td class="text-nowrap">

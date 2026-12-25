@@ -152,7 +152,11 @@ function setup(o: Options = {}) {
 	const outbox: unknown[] = [];
 	const listed: unknown[] = [];
 	let layerReads = 0;
-	const books = { purchaseReturnSent: vi.fn(async () => null), purchaseReturnSettled: vi.fn(async () => null) };
+	const books = {
+		purchaseReturnSent: vi.fn(async () => null),
+		purchaseReturnSettled: vi.fn(async () => null),
+		supplierBank: vi.fn(async (named?: string | null) => named ?? null),
+	};
 	// Every counter a number is taken from, with its period: the company's PR series for the return's own note, and
 	// the one DC series of the registration it is sent under (DC@<registration>).
 	const counters: string[] = [];
@@ -782,6 +786,23 @@ describe('settling a debit note', () => {
 				),
 			),
 		).toEqual(['books_closed']);
+	});
+
+	it('keeps the bank a refund arrived in, and asks for none on a credit note', async () => {
+		const { service, books } = setup({ returns: [sent()] });
+		const part = await service.settle('pr_1', settle({ receivedInLedgerId: 'led_sbi' }), 'adm_b');
+		expect(part.settlements[0]).toMatchObject({ how: 'refund', receivedInLedgerId: 'led_sbi' });
+		expect(books.purchaseReturnSettled).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ receivedInLedgerId: 'led_sbi' }),
+			{},
+			'adm_b',
+		);
+		books.supplierBank.mockClear();
+		const other = setup({ returns: [sent()] });
+		const written = await other.service.settle('pr_1', settle({ how: 'written_off', reference: null }), null);
+		expect(other.books.supplierBank).not.toHaveBeenCalled();
+		expect(written.settlements[0]).not.toHaveProperty('receivedInLedgerId');
 	});
 
 	it('settles part with a refund into the books, then the rest by credit note', async () => {

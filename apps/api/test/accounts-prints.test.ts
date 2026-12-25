@@ -74,6 +74,7 @@ function setup() {
 		{
 			ofVoucher: vi.fn(async (voucher: { id: string }) => (voucher.id === 'pv_1' ? { code: '393' } : null)),
 		} as never,
+		{ ledgerName: vi.fn(async () => 'SBI current') } as never,
 	);
 	return { prints, formats };
 }

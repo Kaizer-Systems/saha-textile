@@ -74,7 +74,7 @@ import {
 	inrPerUnitOf,
 	istDay,
 	lapsedCreditKey,
-	ledgerClass,
+	bankMoved,
 	registrationOfLocation,
 	rolesOf,
 	roundMoney,
@@ -978,16 +978,9 @@ export class ExpenseBillsService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{ id: string } | { role: 'cash' }> {
 		if (write.mode === 'cash') return this.cash.leaves(write.paidFromLedgerId, principal);
-		const chart = await this.ledger.chart();
-		const banks = chart.ledgers.filter((l) => l.active && ledgerClass(l, chart.groups) === 'bank');
-		if (write.paidFromLedgerId) {
-			if (!banks.some((l) => l.id === write.paidFromLedgerId)) throw refuse('payment_needs_a_bank_ledger');
-			return { id: write.paidFromLedgerId };
-		}
-		const [only, other] = banks;
-		if (!only) throw refuse('payment_needs_a_bank_ledger');
-		if (other) throw refuse('payment_choose_bank_ledger');
-		return { id: only.id };
+		const bank = bankMoved(await this.ledger.chart(), write.paidFromLedgerId);
+		if ('problem' in bank) throw refuse(bank.problem);
+		return bank;
 	}
 
 	/**

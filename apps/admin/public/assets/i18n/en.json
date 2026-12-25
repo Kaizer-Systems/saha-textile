@@ -11599,6 +11599,8 @@
 	"books_cash_payment_over_limit_many": "Not paid. With this payment, {{payee}} would each get more than {{limit}} in cash on {{day}}, the income-tax limit to one person in a day. Pay again and say what the payment is.",
 	"books_cash_exception_not_offered": "That exception doesn't cover this payment. Pay again and choose from the list.",
 	"books_payment_needs_a_cash_ledger": "Choose the cash this was paid from: a cash box, or Cash.",
+	"books_payment_needs_a_bank_ledger": "Choose one of the company’s bank accounts: this one is not a bank.",
+	"books_payment_choose_bank_ledger": "The books have more than one bank account. Choose the one this money moved through.",
 	"books_role_not_mapped": "The books have no ledger for {{role}} yet, so this can't be saved. Add one in Accounts › Ledgers.",
 	"books_role_ambiguous": "More than one ledger in the books plays {{role}}, so this can't be saved. Keep one in Accounts › Ledgers.",
 	"cu_title": "Saved before the books took them",

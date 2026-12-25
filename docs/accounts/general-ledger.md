@@ -151,16 +151,16 @@ Posting rules never name a ledger. They post to a role, and the company's books 
 
 ## Where money lands
 
-A payment on an order or a purchase entry records how the money moved (gateway, UPI, bank transfer, cash), not which bank account. The **Where money lands** card on Accounts › Ledgers sets the ledger for each way of paying, once (`ledgerSettings`, document `moneyLanding`):
+A payment on an order records how the money moved (gateway, UPI, bank transfer, cash). The **Where money lands** card on Accounts › Ledgers sets the ledger for each way of paying, once (`ledgerSettings`, document `moneyLanding`). A payment to a supplier, and a refund from one, names its own bank and uses this card only when it names none:
 
-| Field               | Used for                                          | Offers       | When empty                   |
-| ------------------- | ------------------------------------------------- | ------------ | ---------------------------- |
-| `receivedByGateway` | money received through the payment gateway        | any ledger   | the `gateway_clearing` role  |
-| `receivedByUpi`     | money received by UPI                             | any ledger   | the `upi_card_clearing` role |
-| `receivedByBank`    | money received by bank transfer or cheque         | bank ledgers | refused: no bank account set |
-| `cashOnDelivery`    | cash on delivery, held by the courier             | any ledger   | the `cod_receivable` role    |
-| `paidByBank`        | supplier payments by bank transfer, UPI or cheque | bank ledgers | refused: no bank account set |
-| `paidInCash`        | supplier payments in cash                         | cash ledgers | the `cash` role              |
+| Field               | Used for                                                            | Offers       | When empty                   |
+| ------------------- | ------------------------------------------------------------------- | ------------ | ---------------------------- |
+| `receivedByGateway` | money received through the payment gateway                          | any ledger   | the `gateway_clearing` role  |
+| `receivedByUpi`     | money received by UPI                                               | any ledger   | the `upi_card_clearing` role |
+| `receivedByBank`    | money received by bank transfer or cheque                           | bank ledgers | refused: no bank account set |
+| `cashOnDelivery`    | cash on delivery, held by the courier                               | any ledger   | the `cod_receivable` role    |
+| `paidByBank`        | supplier payments by bank transfer, UPI or cheque that name no bank | bank ledgers | refused: no bank account set |
+| `paidInCash`        | supplier payments in cash                                           | cash ledgers | the `cash` role              |
 
 Saving checks that each chosen ledger is active and of the right kind (`money_landing_wrong_ledger:<field>`), and refuses a save over someone else's newer one (`money_landing_changed`).
 
@@ -168,7 +168,8 @@ The posting rules that read it live in `packages/core-domain/src/ledger/money-po
 
 - `receiptLanding(method, landing)`: the debit side of a received payment. On account and set off move no money and post nothing.
 - `receiptPosting(amount, landed, invoiced)`: the landing ledger against Customer advance, or against Customers once the order has a tax invoice.
-- `supplierPaymentFrom(mode, landing)`: the credit side of a supplier payment.
+- `bankMoved(chart, named)`: the bank a supplier's money leaves from or arrives in. It is the one named, when that is an active bank or overdraft ledger, else the only one the books have. A ledger that is no bank is refused with `payment_needs_a_bank_ledger`; with several banks and none named, the payment is refused with `payment_choose_bank_ledger`. Purchase entries, expense bills, self-invoices, supplier advances and a supplier's refund on a return all ask it.
+- `supplierPaymentFrom(mode, landing)`: the credit side of a supplier payment that names no ledger.
 - `purchaseEntryPosting(totals)`: Stock in hand and input CGST, SGST or IGST against Suppliers, with Rounding off on whichever side the bill's rounding falls. `purchaseReturnPosting` is its opposite, and `reversed(rows)` turns any posting into its reversal.
 
 A bank receipt or payment with no bank account set is refused with `money_lands_not_set:received_by_bank` or `money_lands_not_set:paid_by_bank`.

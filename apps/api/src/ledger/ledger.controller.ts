@@ -44,7 +44,13 @@ export class LedgerController {
 	// of an expense bill and the pop-ups that give a buyer's money back list the banks and the cash they pay from: See
 	// payroll, Record payments made to suppliers or Give money back opens it too, and those people are answered with
 	// the cash, bank and overdraft ledgers only.
-	@RequirePermissions(['accounts.index', 'payroll.index', 'purchase.payment', 'refund.action'])
+	@RequirePermissions([
+		'accounts.index',
+		'payroll.index',
+		'purchase.payment',
+		'purchase_return.settle',
+		'refund.action',
+	])
 	@ApiOperation({ operationId: 'chartOfAccounts', summary: 'Groups and ledgers, made for the kind of business' })
 	chart(@Principal() principal?: AuthenticatedPrincipal) {
 		return seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart();

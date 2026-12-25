@@ -719,6 +719,8 @@ export class PurchaseReturnsService {
 		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);
 		if (closed) throw refuse(closed.code, closed.detail, 'date');
 		const credit = await this.creditNoteOf(doc, body);
+		const receivedInLedgerId =
+			body.how === 'refund' ? await this.books.supplierBank(body.receivedInLedgerId) : null;
 		const now = new Date().toISOString();
 		const settledINR = roundMoney(doc.settledINR + body.amountINR);
 		const done = settlementOpen(doc.totalINR, settledINR) <= 0.005;
@@ -730,6 +732,7 @@ export class PurchaseReturnsService {
 			date: body.date,
 			amountINR: body.amountINR,
 			attachmentAssetId: body.attachmentAssetId,
+			...(receivedInLedgerId ? { receivedInLedgerId } : {}),
 			by: actor,
 			at: now,
 		};

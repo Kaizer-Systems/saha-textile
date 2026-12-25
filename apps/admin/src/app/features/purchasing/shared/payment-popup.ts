@@ -52,10 +52,10 @@ export function parseRupees(text: string): number | null {
  * Record a payment against a posted bill (p11), from the purchase entry or from the supplier
  * page (s03), where a bill picker is shown first. Part payments are fine; the entry reads Part
  * paid until the rest is in. No bank account numbers are asked for or kept. Every payment gets its own payment
- * voucher (accounts brief D4, decision D5). An expense bill is paid the way its own page pays it: no proof file, and
- * "Paid from" when a transfer could come from more than one bank. Cash asks "Paid from" on both kinds when the books
- * hold more than one cash (a store's cash box, or Cash), and above the day's limit for one person it asks which
- * exception applies, or that it is paid anyway (audit A-70).
+ * voucher (accounts brief D4, decision D5). An expense bill is paid the way its own page pays it, with no proof file.
+ * "Paid from" is asked on both kinds whenever the money could have left more than one place: the banks for a transfer,
+ * UPI or a cheque; a store's cash box or Cash for cash. Cash above the day's limit for one person asks which exception
+ * applies, or that it is paid anyway (audit A-70).
  */
 @Component({
 	selector: 'app-payment-popup',
@@ -89,10 +89,8 @@ export class PaymentPopup {
 	readonly today = istDay(new Date());
 
 	readonly isExpenseBill = computed(() => this.bill()?.expenseBillVersion !== undefined);
-	/** Where it can be paid from: the cash ledgers for cash; the banks for an expense bill's other ways. */
-	readonly payFrom = computed(() =>
-		this.mode() === 'cash' ? this.cash() : this.isExpenseBill() ? this.banks() : [],
-	);
+	/** Where it can be paid from: the cash ledgers for cash, the banks for every other way. */
+	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
 	/** "Paid from" shows only when it could come from more than one of them. */
 	readonly choosesFrom = computed(() => this.payFrom().length > 1);
 	/** The ledger picked, when it is one this way of paying can come from. */

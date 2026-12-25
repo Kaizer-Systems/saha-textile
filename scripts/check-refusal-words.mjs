@@ -362,6 +362,8 @@ const BOOKS_NAMED = {
 	cash_payment_over_limit: 'books_cash_payment_over_limit',
 	cash_exception_not_offered: 'books_cash_exception_not_offered',
 	payment_needs_a_cash_ledger: 'books_payment_needs_a_cash_ledger',
+	payment_needs_a_bank_ledger: 'books_payment_needs_a_bank_ledger',
+	payment_choose_bank_ledger: 'books_payment_choose_bank_ledger',
 	cash_box_below_zero: 'cash_problem_cash_box_below_zero',
 };
 

@@ -93,6 +93,8 @@ export function paymentVoucherData(
 	voucher: PaymentVoucher,
 	seller: { name: string; lines: string[] },
 	tds: TdsDeduction | null = null,
+	/** The bank or cash ledger it left from, by name; null when the payment names none. */
+	paidFrom: string | null = null,
 ): DocumentData {
 	const paper = voucher.paper ?? 'paymentVoucher';
 	const issuedOn = istDay(voucher.createdAt);
@@ -109,7 +111,9 @@ export function paymentVoucherData(
 			date: paidOn ? `${longDate(day)} (paid on ${longDate(paidOn)})` : longDate(day),
 			against: voucher.against.number,
 			amount: money(voucher.amountINR),
-			method: PAYMENT_MODE_WORDS[voucher.mode],
+			method: paidFrom
+				? `${PAYMENT_MODE_WORDS[voucher.mode]}, from ${paidFrom}`
+				: PAYMENT_MODE_WORDS[voucher.mode],
 			reference: voucher.reference ?? '',
 			rcmTax:
 				voucher.reverseChargeTaxINR === null

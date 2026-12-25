@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	BankAccountWrite,
 	MoneyLandingWrite,
 	type PaymentVoucher,
 	PaymentVoucherCancel,
@@ -10,12 +11,13 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { BanksService } from '../src/banks/banks.service';
 import { MoneyLandingService } from '../src/ledger/money-landing';
 import { TdsService } from '../src/ledger/tds.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
-import { bootOn, type Books, canRun, gstin, key, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
+import { bootOn, type Books, canRun, gstin, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore, supplierOf } from './accuracy/one-store';
 
@@ -92,7 +94,7 @@ describe.skipIf(!canRun())('a supplier’s payment reversed with its voucher', (
 		await shutDown(app);
 	});
 
-	const pay = async (amountINR: number) =>
+	const pay = async (amountINR: number, more: Record<string, unknown> = {}) =>
 		(
 			await papers().payPurchaseEntry(
 				entryId,
@@ -101,6 +103,7 @@ describe.skipIf(!canRun())('a supplier’s payment reversed with its voucher', (
 					paidOn: '2026-07-05',
 					mode: 'bank_transfer',
 					reference: 'UTR 9',
+					...more,
 				}),
 				owner,
 			)
@@ -164,4 +167,42 @@ describe.skipIf(!canRun())('a supplier’s payment reversed with its voucher', (
 		},
 		60_000,
 	);
+
+	/**
+	 * Two banks, HDFC the one "Where money lands" pays from. ₹4,000 of the bill leaves SBI by UPI: SBI holds 4,000 less,
+	 * HDFC the same as before, the supplier is owed 4,000 less; reversed, all three stand as they did.
+	 */
+	it('leaves the bank it names, not the one set, and comes back to it', async () => {
+		const sbi = await service(app, BanksService).add(
+			BankAccountWrite.parse({
+				kind: 'current',
+				ifsc: 'SBIN0000001',
+				bankName: 'State Bank of India',
+				holder: 'Saha Textile',
+				number: '30200087654321',
+				shortName: 'SBI current account',
+			}),
+			owner,
+		);
+		await books.load();
+		const before = await books.trial(TODAY);
+		expect(await refusal(pay(4_000))).toBe('payment_choose_bank_ledger');
+		expect(await refusal(pay(4_000, { paidFromLedgerId: books.ledgerId('Cash') }))).toBe(
+			'payment_needs_a_bank_ledger',
+		);
+		expect(await books.trial(TODAY)).toEqual(before);
+		const voucher = await pay(4_000, { mode: 'upi', paidFromLedgerId: sbi.ledgerId });
+		expect(voucher.paidFromLedgerId).toBe(sbi.ledgerId);
+		const paid = await books.trial(TODAY);
+		const moved = Object.fromEntries(
+			[...new Set([...Object.keys(before), ...Object.keys(paid)])]
+				.map((name) => [name, (paid[name] ?? 0) - (before[name] ?? 0)] as const)
+				.filter(([, change]) => change !== 0),
+		);
+		// In paise: what is owed to suppliers falls by what left SBI, and nothing else moves.
+		expect(moved).toEqual({ 'SBI current account': -400_000, Suppliers: 400_000 });
+		expect(Object.values(paid).reduce((sum, value) => sum + value, 0)).toBe(0);
+		await onTheEntry(voucher);
+		expect(await books.trial(TODAY)).toEqual(before);
+	}, 60_000);
 });

@@ -1,7 +1,14 @@
-import type { MoneyLanding, PaymentMethod, PaymentMode, PurchaseReturnReason } from '@saha-textile/contracts';
+import type {
+	ChartOfAccounts,
+	MoneyLanding,
+	PaymentMethod,
+	PaymentMode,
+	PurchaseReturnReason,
+} from '@saha-textile/contracts';
 
 import { reversesInputTax, stockAdjustmentPosting } from '../invoicing/stock-adjustment-rules';
 import { RETURN_REASON_AS_LOSS } from '../purchasing/kept-out-rules';
+import { ledgerClass } from './ledger-rules';
 
 /**
  * Receipts and purchases in the books (Postings and Convert brief P1, approved 24 Nov): the debits and credits of a
@@ -78,7 +85,24 @@ export function tdsDeductedPosting(tdsINR: number, tdsReceivableLedgerId: string
 	];
 }
 
-/** Where a payment to a supplier left from: cash, or the bank account set (refused when none is). */
+/** Why no bank can be said for money moved by transfer, UPI or cheque. */
+export type BankProblem = 'payment_needs_a_bank_ledger' | 'payment_choose_bank_ledger';
+
+/**
+ * The bank money left from or arrived in by transfer, UPI or cheque: the one named, when it is an active bank or
+ * overdraft ledger; with none named, the only one the books have. With several and none named it is never guessed.
+ */
+export function bankMoved(
+	chart: Pick<ChartOfAccounts, 'ledgers' | 'groups'>,
+	named: string | null | undefined,
+): { id: string } | { problem: BankProblem } {
+	const banks = chart.ledgers.filter((ledger) => ledger.active && ledgerClass(ledger, chart.groups) === 'bank');
+	const [first, second] = named ? banks.filter((ledger) => ledger.id === named) : banks;
+	if (!first) return { problem: 'payment_needs_a_bank_ledger' };
+	return second ? { problem: 'payment_choose_bank_ledger' } : { id: first.id };
+}
+
+/** Where a payment to a supplier that names no ledger left from: cash, or the bank account set (refused when none is). */
 export function supplierPaymentFrom(mode: PaymentMode, landing: MoneyLanding): LedgerRef {
 	if (mode === 'cash') return either(landing.paidInCash, 'cash');
 	if (!landing.paidByBank) throw new Error('money_lands_not_set:paid_by_bank');

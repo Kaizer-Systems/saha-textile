@@ -6,21 +6,26 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay, settlementOpen } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { booksWords } from '@core/accounts/books-refusal';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { readPayingLedgers } from '@features/accounts/cash-bank-ledgers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { parseRupees } from '../shared/payment-popup';
 
-import type { PurchaseReturn, ReturnCreditNoteUse, SettlementHow } from '@saha-textile/contracts';
+import type { Ledger, PurchaseReturn, ReturnCreditNoteUse, SettlementHow } from '@saha-textile/contracts';
 
 export const SETTLE_HOWS: readonly SettlementHow[] = ['credit_note', 'refund', 'later_bill', 'written_off'];
 
 /**
  * Settle a sent return (r04): their credit note, a refund, taken off a later bill, or written off
  * because they refused. Less than the debit note leaves the rest open on their statement. One credit
- * note can settle several returns: its total is typed once, and each return keeps its own share.
+ * note can settle several returns: its total is typed once, and each return keeps its own share. A refund says which
+ * bank it arrived in when the books have more than one.
  */
 @Component({
 	selector: 'app-settle-popup',
@@ -31,6 +36,8 @@ export class SettlePopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(PurchasingGateway);
+	private readonly ledgers = inject(LedgerGateway);
+	private readonly auth = inject(AuthStore);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly doc = signal<PurchaseReturn | null>(null);
@@ -43,6 +50,8 @@ export class SettlePopup {
 	readonly noteTotal = signal('');
 	readonly noteUse = signal<ReturnCreditNoteUse | null>(null);
 	readonly copy = signal<FmPicked | null>(null);
+	readonly banks = signal<Ledger[]>([]);
+	readonly receivedIn = signal('');
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly hows = SETTLE_HOWS;
@@ -76,12 +85,15 @@ export class SettlePopup {
 	readonly noteLeftText = computed(() => (this.noteTotalValue() === null ? '—' : rupees(this.noteLeft())));
 	/** A credit note or a refund names its reference; the others need none. */
 	readonly needsReference = computed(() => this.how() === 'credit_note');
+	/** "Received in" shows only for a refund that could have arrived in more than one bank. */
+	readonly choosesBank = computed(() => this.how() === 'refund' && this.banks().length > 1);
 	readonly canSave = computed(
 		() =>
 			!this.busy() &&
 			this.amountValue() !== null &&
 			!this.problem() &&
 			!!this.date() &&
+			(!this.choosesBank() || !!this.receivedIn()) &&
 			(!this.needsReference() ||
 				(!!this.reference().trim() && !!this.noteDate() && (this.noteTotalValue() ?? 0) > 0)),
 	);
@@ -90,6 +102,12 @@ export class SettlePopup {
 		this.doc.set(doc);
 		this.amount.set(String(settlementOpen(doc.totalINR, doc.settledINR)));
 		this.noteTotal.set(this.amount());
+		void this.loadBanks();
+	}
+
+	/** The banks a refund can arrive in; without them the API takes the only one, or says to choose. */
+	private async loadBanks(): Promise<void> {
+		this.banks.set((await readPayingLedgers(this.ledgers, this.auth.permissions())).bank);
 	}
 
 	/**
@@ -146,11 +164,15 @@ export class SettlePopup {
 					...(this.how() === 'credit_note'
 						? { noteDate: this.noteDate(), noteTotalINR: this.noteTotalValue() }
 						: {}),
+					...(this.choosesBank() ? { receivedInLedgerId: this.receivedIn() } : {}),
 				}),
 			);
 			this.modal.close(settled);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			this.error.set(
+				booksWords(message, (key, params) => this.transloco.translate(key, params), apiIssueParams(error)),
+			);
 			// Another return may have taken a share of the note meanwhile: what is left is read again.
 			if (this.how() === 'credit_note') await this.readNote();
 		} finally {

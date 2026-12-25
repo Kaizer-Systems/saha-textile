@@ -208,6 +208,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		supplierPaymentReversed: async () => null,
 		purchaseReturnSent: async () => null,
 		purchaseReturnSettled: async () => null,
+		supplierBank: async () => null,
 	} as never;
 	// §1 (7 Dec 2026): purchases land at one warehouse, kept in memory; stock moves record it.
 	const places = purchasePlaces();

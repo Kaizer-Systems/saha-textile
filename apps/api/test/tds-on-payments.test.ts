@@ -133,7 +133,10 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 			save: vi.fn(async (_next: unknown, _version: number, _context?: unknown) => 4),
 		};
 		const payments = { save: vi.fn(async (_payment: unknown, _context?: unknown) => undefined) };
-		const books = { supplierPaid: vi.fn(async (..._args: unknown[]) => undefined) };
+		const books = {
+			supplierPaid: vi.fn(async (..._args: unknown[]) => undefined),
+			supplierBank: vi.fn(async () => null),
+		};
 		const support = {
 			today: () => '2026-11-25',
 			settings: async () => ({ booksClosedUpTo: null, stepRules: { paymentByDifferentPerson: false } }),

@@ -19,6 +19,7 @@ import {
 	advanceMoved,
 	advanceMoves,
 	bankLanding,
+	bankMoved,
 	billTotals,
 	debtLeftByTakeBack,
 	defaultStockLocation,
@@ -419,7 +420,20 @@ export class BooksPostingService {
 		return this.reverse(`purchaseEntry:${entry.id}`, { ...at, key: `purchaseEntry:${entry.id}:void` }, context, by);
 	}
 
-	/** A supplier paid: their account against the cash the payment names, or what "Where money lands" sets. */
+	/**
+	 * The bank a supplier's money leaves from or arrives in: the one named, else the only one the books have. Refused for
+	 * a ledger that is no bank of the company, and when there are several and none is named. Null before the books are set
+	 * up, and while they have no bank and none is named (the posting then says what is missing).
+	 */
+	async supplierBank(named: string | null | undefined): Promise<string | null> {
+		if (!(await this.templates.booksSetUp())) return null;
+		const bank = bankMoved(await this.ledger.chart(), named);
+		if ('id' in bank) return bank.id;
+		if (!named && bank.problem === 'payment_needs_a_bank_ledger') return null;
+		throw new BadRequestException(accountsRefusal(bank.problem));
+	}
+
+	/** A supplier paid: their account against the bank or cash the payment names, or what "Where money lands" sets. */
 	async supplierPaid(
 		payment: SupplierPayment,
 		entry: Pick<PurchaseEntry, 'number' | 'supplierName'>,
@@ -556,8 +570,8 @@ export class BooksPostingService {
 	}
 
 	/**
-	 * A settlement of a debit note. Only a refund moves money (into the bank set); a credit note or a later bill only
-	 * clears what the debit note already took off the supplier, and a write-off waits for the bank chunk (B1).
+	 * A settlement of a debit note. Only a refund moves money (into the bank it names, else the one set); a credit note or
+	 * a later bill only clears what the debit note already took off the supplier, and a write-off waits for the bank chunk (B1).
 	 */
 	async purchaseReturnSettled(
 		doc: Pick<PurchaseReturn, 'id' | 'number' | 'supplierName'> & Partial<Pick<PurchaseReturn, 'locationId'>>,
@@ -567,7 +581,9 @@ export class BooksPostingService {
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		if (settlement.how !== 'refund') return null;
-		const landed = await this.lands(bankLanding);
+		const landed = settlement.receivedInLedgerId
+			? { id: settlement.receivedInLedgerId }
+			: await this.lands(bankLanding);
 		return this.post(
 			supplierRefundPosting(settlement.amountINR, landed),
 			{

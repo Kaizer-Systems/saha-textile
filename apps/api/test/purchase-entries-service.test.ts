@@ -183,6 +183,7 @@ function setupEntries(o: Options = {}) {
 		purchaseEntryVoided: vi.fn(async () => null),
 		supplierPaid: vi.fn(async () => null),
 		supplierPaymentReversed: vi.fn(async () => null),
+		supplierBank: vi.fn(async (named?: string | null) => named ?? null),
 	};
 	const payments = o.payments ?? [];
 	const vouchers = {
@@ -1110,6 +1111,26 @@ describe('paying a bill', () => {
 			);
 			expect(audit[0]?.text).toContain(`by ${words}${mode === 'cash' ? '.' : ', ref R1.'}`);
 		}
+	});
+
+	it('keeps the bank a payment left from, the box for cash, and saves nothing when the bank is refused', async () => {
+		const bank = setupEntries({ entries: [posted()] });
+		await bank.service.recordPayment('pe_1', write({ mode: 'upi', paidFromLedgerId: 'led_sbi' }), 'adm_b');
+		expect(bank.books.supplierBank).toHaveBeenCalledWith('led_sbi');
+		expect(bank.paymentSaves[0]).toMatchObject({ mode: 'upi', paidFromLedgerId: 'led_sbi' });
+		const cash = setupEntries({ entries: [posted()] });
+		await cash.service.recordPayment('pe_1', write({ mode: 'cash' }), 'adm_b');
+		expect(cash.books.supplierBank).not.toHaveBeenCalled();
+		expect(cash.paymentSaves[0]).not.toHaveProperty('paidFromLedgerId');
+		const box = setupEntries({ entries: [posted()] });
+		await box.service.recordPayment('pe_1', write({ mode: 'cash', paidFromLedgerId: 'led_box' }), 'adm_b');
+		expect(box.paymentSaves[0]).toMatchObject({ mode: 'cash', paidFromLedgerId: 'led_box' });
+		const refused = setupEntries({ entries: [posted()] });
+		refused.books.supplierBank.mockRejectedValueOnce(new Error('payment_choose_bank_ledger'));
+		await expect(refused.service.recordPayment('pe_1', write(), 'adm_b')).rejects.toThrow(
+			'payment_choose_bank_ledger',
+		);
+		expect(refused.paymentSaves).toEqual([]);
 	});
 
 	it('cancels the payment’s own voucher with the reversal, in the reversal’s transaction', async () => {

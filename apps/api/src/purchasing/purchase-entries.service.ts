@@ -1155,7 +1155,12 @@ export class PurchaseEntriesService {
 			step: 'payment',
 		});
 		if (person) throw refuse(person.code, person.detail);
-		const from = write.mode === 'cash' ? await this.cash.leaves(write.paidFromLedgerId, how.principal) : null;
+		const cashFrom = write.mode === 'cash' ? await this.cash.leaves(write.paidFromLedgerId, how.principal) : null;
+		const paidFromLedgerId = cashFrom
+			? 'id' in cashFrom
+				? cashFrom.id
+				: null
+			: await this.books.supplierBank(write.paidFromLedgerId);
 		const now = new Date().toISOString();
 		const recorded: SupplierPayment = {
 			id: `pay_${randomUUID()}`,
@@ -1172,12 +1177,12 @@ export class PurchaseEntriesService {
 			reversedBy: null,
 			reverseReason: null,
 			tdsINR,
-			...(from && 'id' in from ? { paidFromLedgerId: from.id } : {}),
+			...(paidFromLedgerId ? { paidFromLedgerId } : {}),
 		};
 		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {
 				// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
-				const cashOverLimit = from
+				const cashOverLimit = cashFrom
 					? await this.cash.answerFor(
 							{
 								day: write.paidOn,

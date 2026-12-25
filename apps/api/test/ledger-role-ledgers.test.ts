@@ -221,3 +221,11 @@ describe('the months a filing locks', () => {
 		]);
 	});
 });
+
+describe('a ledger’s name on a paper', () => {
+	it('is read for a ledger switched off since too, and is nothing for none or one not in the chart', async () => {
+		const { service } = build({ ledgers: [{ id: 'led_sbi', name: 'SBI current', active: false }] });
+		expect(await service.ledgerName('led_sbi')).toBe('SBI current');
+		expect([await service.ledgerName(null), await service.ledgerName('led_gone')]).toEqual([null, null]);
+	});
+});

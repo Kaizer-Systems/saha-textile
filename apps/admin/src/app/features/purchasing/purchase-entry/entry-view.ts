@@ -8,6 +8,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import {
 	PILLS,
@@ -21,6 +22,7 @@ import {
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { payingLedgerNames } from '@features/accounts/cash-bank-ledgers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -69,6 +71,7 @@ export class EntryView {
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
+	private readonly ledgers = inject(LedgerGateway);
 
 	readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
 	readonly tab = signal<EntryTab>('lines');
@@ -88,6 +91,12 @@ export class EntryView {
 		queryKey: [...PURCHASING_KEYS.entries, 'payments', this.id()],
 		queryFn: () => firstValueFrom(this.gateway.payments(this.id())),
 		enabled: !!this.id() && this.tab() === 'payments',
+	}));
+	/** The bank or cash each payment left from, by name. */
+	readonly paidFrom = injectQuery(() => ({
+		queryKey: ['paying-ledger-names'],
+		queryFn: () => payingLedgerNames(this.ledgers, this.auth.permissions()),
+		enabled: (this.payments.data() ?? []).some((payment) => !!payment.paidFromLedgerId),
 	}));
 	/** Each payment's own voucher (accounts brief D4, decision D5). */
 	readonly vouchers = injectQuery(() => ({

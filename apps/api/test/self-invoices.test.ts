@@ -686,6 +686,10 @@ describe('prints and routes', () => {
 			seller,
 		);
 		expect([plain.values['rcmTax'], plain.values['reference'], plain.values['method']]).toEqual(['', '', 'Cheque']);
+		// The bank it left from prints beside the way it was paid.
+		expect(paymentVoucherData(voucher, seller, null, 'SBI current').values['method']).toBe(
+			'Bank transfer, from SBI current',
+		);
 		expect([plain.values['billAmount'], plain.values['tdsDeducted']]).toEqual(['', '']);
 		// Revision 6, C4: with TDS, the bill it settles and the TDS with its section, rate and base.
 		const tds = paymentVoucherData({ ...voucher, amountINR: 41_200, tdsINR: 800 }, seller, {
@@ -743,7 +747,14 @@ describe('prints and routes', () => {
 		const editLog = { entries: async (type: string, id: string) => [type, id] };
 		const routes = new SelfInvoicesController(s.service, formats as never, editLog as never);
 		const ofVoucher = vi.fn(async () => null);
-		const pvs = new PaymentVouchersController(s.service, formats as never, editLog as never, { ofVoucher });
+		const ledgerName = vi.fn(async () => null);
+		const pvs = new PaymentVouchersController(
+			s.service,
+			formats as never,
+			editLog as never,
+			{ ofVoucher },
+			{ ledgerName },
+		);
 		const bills = new PurchasePaymentVouchersController(s.service);
 		expect((await routes.form({ receivedOn: '2026-11-01' }, owner)).placeOfSupply).toBe('19');
 		const made = await routes.create(write() as never, owner);
@@ -839,6 +850,7 @@ describe('prints and routes', () => {
 			formats as never,
 			editLog as never,
 			{ ofVoucher },
+			{ ledgerName },
 		).pdf(voucher.id, reply as never);
 		expect(formats.sellerOf).toHaveBeenLastCalledWith(
 			expect.objectContaining({ doc: 'paymentVoucher', locationId: null }),
@@ -952,7 +964,7 @@ describe('cancelling a payment voucher', () => {
 			owner,
 			NOW,
 		);
-		const pvs = new PaymentVouchersController(s.service, {} as never, {} as never, {} as never);
+		const pvs = new PaymentVouchersController(s.service, {} as never, {} as never, {} as never, {} as never);
 		expect((await pvs.cancel(voucher.id, { reason: 'Typed twice' }, owner)).status).toBe('cancelled');
 	});
 });

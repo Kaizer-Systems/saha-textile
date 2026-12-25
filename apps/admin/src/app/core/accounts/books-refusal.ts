@@ -23,7 +23,8 @@ import {
  *   and by how much (left out for a box still to be counted blind);
  * - `cash_payment_over_limit` → a payment in cash above the day's income-tax limit for one person, or for several paid
  *   with one press, still to be answered (an exception, or paid anyway); `cash_exception_not_offered` → an answer that day's list does not hold;
- * - `payment_needs_a_cash_ledger` → a payment in cash from a ledger that is not cash;
+ * - `payment_needs_a_cash_ledger`, `payment_needs_a_bank_ledger` → a payment from a ledger that is not cash, or not a
+ *   bank; `payment_choose_bank_ledger` → the books have several banks and none was named;
  * - `tds_…`, `income_tax_year_not_installed` → the TDS deducted from a payment, wherever it is paid (a supplier's bill, an
  *   expense bill, a self-invoice): the words of Accounts › TDS payable.
  */
@@ -64,7 +65,7 @@ export function booksRefusalKey(
 				limit: rupees(Number(values['limitINR'] ?? 0)),
 			},
 		};
-	if (message === 'cash_exception_not_offered' || message === 'payment_needs_a_cash_ledger')
+	if (/^(cash_exception_not_offered|payment_needs_a_(cash|bank)_ledger|payment_choose_bank_ledger)$/.test(message))
 		return { key: `books_${message}`, params: {} };
 	const role = /^voucher_problem:role_(not_mapped|ambiguous):(.+)$/.exec(message);
 	if (role) return { key: `books_role_${String(role[1])}`, params: { role: String(role[2]) } };

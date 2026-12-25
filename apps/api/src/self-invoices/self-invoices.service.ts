@@ -33,7 +33,7 @@ import {
 	GST_LAW_SET,
 	entryTestedOn,
 	istDay,
-	ledgerClass,
+	bankMoved,
 	type LocationRepository,
 	oppositePosting,
 	type PaymentVoucherRepository,
@@ -509,17 +509,9 @@ export class SelfInvoicesService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{ id: string } | { role: 'cash' }> {
 		if (write.mode === 'cash') return this.cash.leaves(write.paidFromLedgerId, principal);
-		const chart = await this.ledger.chart();
-		const banks = chart.ledgers.filter((l) => l.active && ledgerClass(l, chart.groups) === 'bank');
-		if (write.paidFromLedgerId) {
-			if (!banks.some((l) => l.id === write.paidFromLedgerId))
-				throw new BadRequestException(accountsRefusal('payment_needs_a_bank_ledger'));
-			return { id: write.paidFromLedgerId };
-		}
-		const [only, other] = banks;
-		if (!only) throw new BadRequestException(accountsRefusal('payment_needs_a_bank_ledger'));
-		if (other) throw new BadRequestException(accountsRefusal('payment_choose_bank_ledger'));
-		return { id: only.id };
+		const bank = bankMoved(await this.ledger.chart(), write.paidFromLedgerId);
+		if ('problem' in bank) throw new BadRequestException(accountsRefusal(bank.problem));
+		return bank;
 	}
 
 	/** D3: pay the supplier; the payment voucher (PV/) is issued with it and both post, all or nothing. */

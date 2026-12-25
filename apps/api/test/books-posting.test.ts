@@ -63,6 +63,7 @@ function setup(
 			return `led_role_${role}`;
 		}),
 		chart: vi.fn(async () => ({
+			groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
 			ledgers: options.advancesLedgers ?? [{ id: 'led_adv', systemKey: 'customer_advances', active: true }],
 		})),
 	};
@@ -235,6 +236,39 @@ describe('purchases in the books', () => {
 				null,
 			),
 		).toBeNull();
+	});
+
+	it('takes the bank a payment or a refund names, else the only one, and never guesses between two', async () => {
+		const bank = (id: string, active = true) => ({ id, groupId: 'g_bank', active });
+		const two = setup({ advancesLedgers: [bank('led_hdfc'), bank('led_sbi'), bank('led_old', false)] });
+		expect(await two.service.supplierBank('led_sbi')).toBe('led_sbi');
+		const why = (problem: string) => ({ response: { message: problem } });
+		await expect(two.service.supplierBank(null)).rejects.toMatchObject(why('payment_choose_bank_ledger'));
+		await expect(two.service.supplierBank('led_old')).rejects.toMatchObject(why('payment_needs_a_bank_ledger'));
+		expect(await setup({ advancesLedgers: [bank('led_hdfc')] }).service.supplierBank(undefined)).toBe('led_hdfc');
+		// No bank in the books: none is kept, and the posting says what is missing. A bank named all the same is refused.
+		expect(await setup().service.supplierBank(null)).toBeNull();
+		await expect(setup().service.supplierBank('led_x')).rejects.toMatchObject(why('payment_needs_a_bank_ledger'));
+		expect(await setup({ notSetUp: true }).service.supplierBank('led_sbi')).toBeNull();
+		// ₹4,000 of a bill from SBI, and ₹210 back into it: SBI moves, HDFC (the bank set) doesn't.
+		const paid = {
+			id: 'pay_s',
+			amountINR: 4_000,
+			mode: 'cheque',
+			paidOn: '2026-11-24',
+			paidFromLedgerId: 'led_sbi',
+		};
+		await two.service.supplierPaid(paid as never, entry, ctx, null);
+		await two.service.purchaseReturnSettled(
+			{ id: 'prt_1', number: 'PR/1', supplierName: 'Bose Textiles' },
+			{ id: 'prs_1', how: 'refund', amountINR: 210, date: '2026-11-28', receivedInLedgerId: 'led_sbi' } as never,
+			ctx,
+			null,
+		);
+		expect(two.posted().map(({ lines }) => lines)).toMatchObject([
+			[{ debitPaise: 400_000 }, { ledger: { id: 'led_sbi' }, creditPaise: 400_000 }],
+			[{ ledger: { id: 'led_sbi' }, debitPaise: 21_000 }, { creditPaise: 21_000 }],
+		]);
 	});
 
 	it('posts a debit note on sending, and only a refund among its settlements', async () => {

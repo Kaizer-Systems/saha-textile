@@ -525,7 +525,11 @@
 										>
 											{{ subRows(row) ? '▾' : '▸' }}
 										</button>
-										} {{ cell(v, t.columns[i]?.type ?? 'text') }}
+										}
+										<span
+											class="d-inline"
+											[innerHTML]="cell(v, t.columns[i]?.type ?? 'text') | wholeNumbers"
+										></span>
 									</td>
 									}
 								</tr>
@@ -536,7 +540,10 @@
 										class="text-nowrap"
 										[class.ins-lvl1]="i === 0"
 									>
-										{{ cell(v, t.columns[i]?.type ?? 'text') }}
+										<span
+											class="d-inline"
+											[innerHTML]="cell(v, t.columns[i]?.type ?? 'text') | wholeNumbers"
+										></span>
 									</td>
 									}
 								</tr>

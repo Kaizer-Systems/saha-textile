@@ -14,6 +14,7 @@ import { openPdf, saveBlob, shortDate } from '@core/purchasing/purchasing-format
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { accountsRange, rangeText } from '../accounts-period';
@@ -171,7 +172,7 @@ const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOStrin
  */
 @Component({
 	selector: 'app-statement-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker],
 	templateUrl: './statement-page.html',
 	styleUrl: './statement-page.scss',
 })

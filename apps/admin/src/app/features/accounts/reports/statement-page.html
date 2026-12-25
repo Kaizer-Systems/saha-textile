@@ -155,9 +155,15 @@
 					@if (showNotes()) {
 					<th class="holds-text text-center">{{ 'stmt_note' | transloco }}</th>
 					}
-					<th class="holds-money text-end">{{ columnHead(s.from, s.to) }}</th>
+					<th
+						class="holds-money text-end"
+						[innerHTML]="columnHead(s.from, s.to) | wholeNumbers"
+					></th>
 					@if (s.compare; as c) {
-					<th class="holds-money text-end">{{ columnHead(c.from, c.to) }}</th>
+					<th
+						class="holds-money text-end"
+						[innerHTML]="columnHead(c.from, c.to) | wholeNumbers"
+					></th>
 					}
 				</tr>
 			</thead>
@@ -260,7 +266,10 @@
 			<thead>
 				<tr>
 					<th class="holds-text text-start">{{ note.number }}. {{ note.title }}</th>
-					<th class="holds-money text-end">{{ columnHead(s.from, s.to) }}</th>
+					<th
+						class="holds-money text-end"
+						[innerHTML]="columnHead(s.from, s.to) | wholeNumbers"
+					></th>
 				</tr>
 			</thead>
 			<tbody>

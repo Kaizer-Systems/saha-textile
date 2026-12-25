@@ -106,7 +106,12 @@
 							<td class="text-nowrap">{{ limitText(e) }}</td>
 							} }
 							<td>{{ appliesTo(e) }}</td>
-							<td class="text-nowrap">{{ day(e.from) }}@if (e.to) { – {{ day(e.to) }} }</td>
+							<td>
+								<span class="d-inline text-nowrap">{{ day(e.from) }}</span>
+								@if (e.to) { –
+								<span class="d-inline text-nowrap">{{ day(e.to) }}</span>
+								}
+							</td>
 							<td>
 								{{ e.source }} @if (e.caReview === 'pending') {
 								<span class="badge bg-light text-dark ms-1">{{ 'at_ca_review' | transloco }}</span>

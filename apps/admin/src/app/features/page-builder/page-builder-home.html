@@ -110,10 +110,18 @@
 						@for (row of when(); track $index) {
 						<tr>
 							<td>
-								@if (row.status === 'live') { {{ 'pb_now_since' | transloco: { when: (row.from | date:
-								'd MMM y' : '+0530') } }} } @else if (row.status === 'waiting' && !row.from) { {{
-								'pb_when_ready' | transloco }} } @else { {{ row.from | date: 'd MMM y, h:mm a' : '+0530'
-								}} }
+								@if (row.status === 'live') {
+								<span
+									class="d-inline"
+									[innerHTML]="'pb_now_since' | transloco: { when: (row.from | date: 'd MMM y' : '+0530') } | wholeNumbers"
+								></span>
+								} @else if (row.status === 'waiting' && !row.from) { {{ 'pb_when_ready' | transloco }} }
+								@else {
+								<span
+									class="d-inline"
+									[innerHTML]="row.from | date: 'd MMM y, h:mm a' : '+0530' | wholeNumbers"
+								></span>
+								}
 							</td>
 							<td>
 								@if (row.back) { {{ 'pb_back_to' | transloco }} }

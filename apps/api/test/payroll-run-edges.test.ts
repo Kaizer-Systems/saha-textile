@@ -41,13 +41,15 @@ const beside = ({ commission = null, statutory = null, salaryTds = null, claims 
 function desk(
 	people: Employee[] = [ASHA, BINA],
 	options: Beside & {
+		/** Whose days the sheets hold, when that isn't the same as who is on record now. */
+		counted?: Employee[];
 		rules?: ReturnType<typeof rulesOf>;
 		roles?: { id: string; groupId: string; name: string; roles: string[] }[];
 	} = {},
 ) {
 	const stores = memoryStores(
 		people,
-		['2026-10', MONTH, '2026-12'].map((month) => sheetOf(month, people)),
+		['2026-10', MONTH, '2026-12'].map((month) => sheetOf(month, options.counted ?? people)),
 	);
 	const books = countedBooks(options.roles);
 	const payroll = payrollDesk({
@@ -102,6 +104,15 @@ describe('Sales commission in a month’s run', () => {
 		const plain = (await desk().upTo('draft')).rows[1] as PayrollRow;
 		expect(plain.commission).toBeUndefined();
 		expect((rows[1] as PayrollRow).netPaise).toBe(plain.netPaise - 400_00);
+	});
+
+	it('is asked for the people on record only: a sheet row left by someone else gets no payslip', async () => {
+		const plans = vi.fn(async (_month: string, _people: Employee[]) => new Map<string, CommissionRunPlan>());
+		const { upTo } = desk([ASHA], { counted: [ASHA, BINA], commission: { plans } });
+		expect((await upTo('draft')).rows.map((r) => r.employeeId)).toEqual(['emp_asha']);
+		expect(plans.mock.calls.map(([month, people]) => [month, people.map((e) => e.id)])).toEqual([
+			[MONTH, ['emp_asha']],
+		]);
 	});
 
 	it('counts for the year’s tax and the bonus only as the month’s rules say', async () => {

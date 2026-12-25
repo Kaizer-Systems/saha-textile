@@ -45,8 +45,6 @@ function setup(
 		/** B10-PROMO screens: the order's promotional gift card money given back. */
 		promoBacks?: unknown[];
 		fail?: string | null;
-		/** The amounts a refusal names with it. */
-		failParams?: object;
 		permissions?: string[];
 		id?: string | null;
 	} = {},
@@ -57,8 +55,7 @@ function setup(
 	const byHandResult = { value: Promise.resolve(voucher({ status: 'refunded' })) as Promise<unknown> };
 	const starts: unknown[][] = [];
 	const ledgers = [{ id: 'led_hdfc', name: 'HDFC' }];
-	const issues = options.failParams && [{ code: options.fail, message: options.fail, params: options.failParams }];
-	const fail = () => throwError(() => ({ error: { error: { message: options.fail, issues } } }));
+	const fail = () => throwError(() => ({ error: { error: { message: options.fail } } }));
 	const gateway = {
 		get: () => of(voucher(options.current)),
 		log: () =>
@@ -84,10 +81,7 @@ function setup(
 	);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [
-			RefundVoucherPage,
-			TranslocoTestingModule.forRoot({ langs: { en: { rf_problem_refund_not_allowed: 'Refunds are off' } } }),
-		],
+		imports: [RefundVoucherPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),

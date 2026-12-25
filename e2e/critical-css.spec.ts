@@ -109,9 +109,11 @@ test.describe('critical CSS on Home', () => {
 	test("the measured fallback takes Public Sans' room, so text keeps its place while the font loads", async ({
 		page,
 	}) => {
-		// Text boxes on Home's first screen: header words and section titles, in page order.
-		const boxes = () =>
-			page.evaluate(() =>
+		// Text boxes on Home's first screen: header words and section titles, in page order. The placeholders of a product
+		// row take more room than its products, so which titles stand on the first screen is settled once those are in.
+		const boxes = async () => {
+			await expect(page.locator('app-skeleton-product-box')).toHaveCount(0);
+			return page.evaluate(() =>
 				[...document.querySelectorAll('header a, header span, header button, h2')]
 					.filter((element) => {
 						const box = element.getBoundingClientRect();
@@ -129,6 +131,7 @@ test.describe('critical CSS on Home', () => {
 						};
 					}),
 			);
+		};
 		let blocked = 0;
 		await page.route('**/assets/fonts/text/public-sans-*', (route) => {
 			blocked++;

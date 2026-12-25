@@ -619,7 +619,8 @@ export class FormCustomer {
 		const ref = this.modalService.open(CustomerAddressPopup, {
 			ariaLabelledBy: 'customer_address_popup_title',
 			centered: true,
-			windowClass: 'theme-modal modal-lg',
+			size: 'lg',
+			windowClass: 'theme-modal',
 		});
 		(ref.componentInstance as CustomerAddressPopup).start({
 			customerId: this.type() === 'create' ? null : this.customerId(),

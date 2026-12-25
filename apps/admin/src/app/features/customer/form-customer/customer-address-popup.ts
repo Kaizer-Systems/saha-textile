@@ -167,7 +167,7 @@ export function toSavedAddress(address: PostalAddressInput, label: string, isDef
 		</div>
 		<div class="modal-footer">
 			<div class="left-part"></div>
-			<div class="right-part">
+			<div class="right-part d-flex gap-2">
 				<button
 					type="button"
 					class="btn btn-outline"

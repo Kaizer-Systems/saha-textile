@@ -5,6 +5,7 @@ import {
 	CompanyProfileWrite,
 	type FixedAsset,
 	FixedAssetWrite,
+	type GstReturnDraft,
 	GstRegistrationWrite,
 	GstReturnFilingWrite,
 	GstReturnPrepare,
@@ -153,6 +154,11 @@ describe.skipIf(!canRun())('fixed assets sold with GST, in the returns', () => {
 	const again = (id: string) => assets().get(id);
 	const prepare = (returnType: 'GSTR-1' | 'GSTR-3B', month: string) =>
 		returns().prepare(GstReturnPrepare.parse({ gstRegistrationId: GST, returnType, month }), owner);
+	/** The draft checked by the accountant and approved: only then can it be marked filed. */
+	const approve = async (draft: GstReturnDraft) => {
+		const checked = await returns().step(draft.id, { to: 'checked', version: draft.version }, owner);
+		return returns().step(draft.id, { to: 'approved', version: checked.version }, owner);
+	};
 	const file = (returnType: 'GSTR-1' | 'GSTR-3B', month: string, filedOn: string) =>
 		service(app, LedgerService).markFiled(
 			GstReturnFilingWrite.parse({ gstRegistrationId: GST, returnType, month, arn: 'AA1911262345678', filedOn }),
@@ -251,6 +257,8 @@ describe.skipIf(!canRun())('fixed assets sold with GST, in the returns', () => {
 				},
 			],
 		});
+		expect(await refusal(file('GSTR-1', '2026-10', '2026-11-05'))).toBe('gst_return_not_approved');
+		expect((await approve(gstr1)).status).toBe('approved');
 		await file('GSTR-1', '2026-10', '2026-11-05');
 		expect(await outward('2026-10')).toEqual(await output('2026-10-31'));
 	});

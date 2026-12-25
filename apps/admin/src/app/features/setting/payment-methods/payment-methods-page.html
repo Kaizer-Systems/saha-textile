@@ -658,7 +658,7 @@
 											[id]="'pm_charge_' + way + '_' + field"
 											[attr.aria-label]="'pm_way_' + way | transloco"
 											[ngModel]="$any(c)[field]"
-											(ngModelChange)="patch({ ownCharges: true }); setCharge(way, $any(field), +$event)"
+											(ngModelChange)="patch({ ownCharges: true }); setCharge(way, $any(field), $event)"
 										/>
 									</td>
 									}

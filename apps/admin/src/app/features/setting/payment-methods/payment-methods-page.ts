@@ -428,9 +428,11 @@ export class PaymentMethodsPage {
 		return this.form()?.charges[way] ?? NO_CHARGE;
 	}
 
-	setCharge(way: PaymentChargeWay, field: keyof GatewayCharge, value: number): void {
+	/** A charge typed in. An emptied box is no charge; an emptied GST box is the law's rate again, never 0%. */
+	setCharge(way: PaymentChargeWay, field: keyof GatewayCharge, typed: number | null): void {
 		const form = this.form();
 		if (!form) return;
+		const value = field === 'gstPercent' ? typed : Number(typed);
 		this.patch({ charges: { ...form.charges, [way]: { ...this.chargeOf(way), [field]: value } } });
 	}
 

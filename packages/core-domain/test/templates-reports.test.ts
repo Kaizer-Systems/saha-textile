@@ -366,7 +366,7 @@ describe('a profit and loss that lists its expense ledgers one by one (owner, 29
 			'2026-11-30',
 			// Version 3 (E9, 19 Dec 2026): the prior-period line (gov-corrections-statements.test.ts).
 			'2026-12-19',
-			// Version 4: every other ledger under Indirect expenses; version 5: sales commission paid through payroll.
+			// Version 4: every expense ledger no other line reads. Version 5: the Sales commission ledger.
 			'2026-12-23',
 			'2026-12-24',
 		]);

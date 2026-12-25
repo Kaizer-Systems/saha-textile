@@ -38,7 +38,7 @@ const row = (rowId: string, lineId: string, more: Partial<StockOutRow> = {}): St
 });
 
 describe('the stock-out note (Order to Invoice brief, approved 22 Dec 2026)', () => {
-	it('lists the lines that go from a place, one still being made too (OS-02)', () => {
+	it('lists the pieces that go from a place, one still being made included (OS-02)', () => {
 		const order = {
 			shipsFromLocationId: 'bar',
 			lines: [

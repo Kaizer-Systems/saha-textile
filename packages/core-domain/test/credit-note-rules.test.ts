@@ -6,6 +6,8 @@ import {
 	creditNoteCancelAllowed,
 	creditNotePosting,
 	creditNoteProblems,
+	creditNoteStands,
+	deliveryBackLine,
 	debitNotePosting,
 	inputTaxHalves,
 	inputTaxReversalPosting,
@@ -22,6 +24,7 @@ import {
 	PIECES_CANCELLED_REASON,
 	priceAdjustmentLines,
 	restockCost,
+	returnTaken,
 	returnWindow,
 } from '../src/invoicing/credit-note-rules';
 
@@ -382,5 +385,56 @@ describe('B10-PROMO: which credit notes give the promotional gift card share bac
 		expect(notePromoBack({ kind: 'lost_in_transit', reason: 'Parcel lost by the courier' })).toBe(true);
 		expect(notePromoBack({ kind: 'price_adjustment', reason: PIECES_CANCELLED_REASON })).toBe(true);
 		expect(notePromoBack({ kind: 'price_adjustment', reason: 'Price agreed lower' })).toBe(false);
+	});
+});
+
+describe('what still stands and what may come back', () => {
+	it('a credit note stands until it is cancelled or a debit note undoes it, a draft included', () => {
+		expect(creditNoteStands({ status: 'draft' })).toBe(true);
+		expect(creditNoteStands({ status: 'issued', debitNoteId: null })).toBe(true);
+		expect(creditNoteStands({ status: 'cancelled' })).toBe(false);
+		expect(creditNoteStands({ status: 'issued', debitNoteId: 'dn_1' })).toBe(false);
+	});
+
+	it('a piece sold as not returnable comes back for a fault, never for a change of mind', () => {
+		expect(returnTaken(true, 'changed_mind')).toBe(true);
+		expect(returnTaken(false, 'changed_mind')).toBe(false);
+		expect(returnTaken(false, 'damaged_on_arrival')).toBe(true);
+	});
+});
+
+describe('the delivery charge given back', () => {
+	const invoice = { lines: [line()], taxableINR: 13_371.43, cgstINR: 334.28, sgstINR: 334.29, igstINR: 0 };
+
+	it('is what the invoice’s totals hold beyond its goods, tax head by tax head', () => {
+		const back = deliveryBackLine({
+			...invoice,
+			shippingINR: 105,
+			taxableINR: 13_471.43,
+			cgstINR: 336.78,
+			sgstINR: 336.79,
+		});
+		expect(back).toMatchObject({ taxableINR: 100, cgstINR: 2.5, sgstINR: 2.5, totalINR: 105, ratePercent: 5 });
+	});
+
+	it('is none when the totals hold nothing beyond the goods, or it was given back before', () => {
+		expect(deliveryBackLine({ ...invoice, shippingINR: 105 })).toBeNull();
+		expect(deliveryBackLine({ ...invoice, shippingINR: 105, taxableINR: 13_471.43 }, 50)).toBeNull();
+	});
+
+	it('has no rate when only tax is left of it', () => {
+		expect(deliveryBackLine({ ...invoice, shippingINR: 5, cgstINR: 336.78, sgstINR: 336.79 })).toMatchObject({
+			ratePercent: 0,
+			taxableINR: 0,
+			totalINR: 5,
+		});
+	});
+});
+
+describe('a price lowered for pieces that never went', () => {
+	it('says how many pieces the note cancels', () => {
+		expect(
+			priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 105, piecesCancelled: 1 }], false),
+		).toMatchObject([{ lineId: 'a', totalINR: 105, piecesCancelled: 1 }]);
 	});
 });

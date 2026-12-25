@@ -33,7 +33,10 @@ const ROWS = [
 	row('pm_pine', 'pm_card', 'Pine Labs', { kind: 'card' }),
 	row('pm_plutus', 'pm_pine', 'Plutus 2', { kind: 'card' }),
 	row('pm_upi', null, 'UPI', { kind: 'upi' }),
-	row('pm_phonepe', 'pm_upi', 'PhonePe', { kind: 'upi', paysInto: [{ bankAccountId: 'bank_1', from: '2026-04-01' }] }),
+	row('pm_phonepe', 'pm_upi', 'PhonePe', {
+		kind: 'upi',
+		paysInto: [{ bankAccountId: 'bank_1', from: '2026-04-01' }],
+	}),
 ] as unknown as Parameters<typeof payoutPayer>[1] & Parameters<typeof gatewayPayers>[0];
 
 describe('the gateway a name means', () => {

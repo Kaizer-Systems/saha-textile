@@ -8,6 +8,7 @@ import {
 	isEmailPictureKey,
 	keptAfterReplace,
 	publicKeys,
+	remakePhotosStoppedAtFirstHome,
 	storedKeys,
 } from '../src/index';
 
@@ -139,5 +140,34 @@ describe('email pictures (media step 3f)', () => {
 		);
 		// Not public, or not processed yet: nothing to show.
 		expect(emailPictureUrl({ ...shown, visibility: 'private' } as MediaAsset, url)).toBe('');
+	});
+});
+
+describe('photos that stopped at their first home', () => {
+	it('are all sent to be made again, a batch after another', async () => {
+		const ids = Array.from({ length: 1_000 }, (_, at) => `med_${String(at).padStart(4, '0')}`);
+		const sent: unknown[] = [];
+		const asked: Array<string | null> = [];
+		const count = await remakePhotosStoppedAtFirstHome({
+			stopped: async (after, limit) => {
+				asked.push(after);
+				return ids.filter((id) => after === null || id > after).slice(0, limit);
+			},
+			queue: { enqueue: async (job: unknown) => void sent.push(job) } as never,
+		});
+		expect(count).toBe(1_000);
+		expect(sent).toHaveLength(1_000);
+		expect(sent[0]).toEqual({ type: 'reprocess', assetId: 'med_0000', reason: 'primary' });
+		expect(asked.length).toBeGreaterThan(1);
+		expect(asked[0]).toBeNull();
+	});
+
+	it('sends nothing when none stopped', async () => {
+		await expect(
+			remakePhotosStoppedAtFirstHome({
+				stopped: async () => [],
+				queue: { enqueue: async () => undefined } as never,
+			}),
+		).resolves.toBe(0);
 	});
 });

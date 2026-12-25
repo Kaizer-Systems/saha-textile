@@ -502,4 +502,18 @@ describe('readinessProbes', () => {
 		outbox.stats.mockRejectedValueOnce(new Error('mongo down'));
 		await expect(index().check()).resolves.toMatchObject({ detail: 'index ready; change queue unreadable' });
 	});
+
+	it('answers without the search change queue when the database takes longer than a second over it', async () => {
+		vi.useFakeTimers();
+		try {
+			// The database's main copy is on a frozen server: the read waits for a new one to be elected.
+			const outbox = { stats: () => new Promise<never>(() => undefined), lastCheck: async () => null };
+			const answer = readinessProbes({ isReachable: async () => true }, search, outbox)[1]!.check();
+			await vi.advanceTimersByTimeAsync(1_000);
+			await expect(answer).resolves.toEqual({ up: true, detail: 'index ready; change queue unreadable' });
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

@@ -245,7 +245,7 @@ The History is a list: when and who, then what happened, then a chip for each me
 
 ## How the page stays right
 
-- **Every save names the revision it read.** A save over an older revision is refused (`stale_revision`, or `order_changed` on the stock-out note, give-back and Assign location steps), and the screen reads the order again before the person can act again.
+- **Every save names the revision it read.** A save over an older revision is refused (`stale_revision`, or `order_changed` on the stock-out note, give-back and Assign location steps), and the screen reads the order again before the person can act again. What was typed or picked stays while the order as read still takes it. When that read fails, the pop-up says that nothing was saved and stays open as it was; it never takes a failed read for "nothing held" or "no longer possible".
 - **A pop-up stays open while its request runs**, and the page reads the order again however the pop-up closes.
 - **Buttons follow permissions and locations.** The page says the order's locations once (`appRecordAt`), and every action is greyed, with the reason on hover, for someone who can only look at them. A cancel needs every one of the order's locations.
 - **A refusal says why**, in the server's own coded reason worded by the admin in English and Bengali.

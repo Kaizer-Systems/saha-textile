@@ -103,6 +103,9 @@ const CHANGED = 'stale_revision';
 /** A greyed step's row takes no pointer (Bootstrap's own utility), so the theme never paints it as the one under it. */
 const GREYED_ROW = 'pe-none';
 
+/** The parcel's courier boxes, by the parcel's own field names. */
+const COURIER_BOXES = ['courierName', 'trackingNumber', 'trackingUrl'] as const;
+
 /** What a dropdown row carries beside its name: the small second line, and whether the step is greyed. */
 interface StepNote {
 	blocked: boolean;
@@ -917,33 +920,64 @@ export class OrderStatusPopup {
 			if (fresh.order.revision !== before) this.moved.set(true);
 			this.detail.set(fresh);
 			const parcel = fresh.shipments.find((row) => row.id === this.parcelId);
-			if (parcel) this.showParcel(parcel);
+			if (parcel) this.showParcelAgain(parcel);
 		}
 		this.reading.set(false);
 		return fresh;
 	}
 
+	/** The parcel's own courier details, as the boxes showed them before anyone typed. */
+	private courier: Record<(typeof COURIER_BOXES)[number], string> = {
+		courierName: '',
+		trackingNumber: '',
+		trackingUrl: '',
+	};
+
 	/** The parcel as read, with its own courier details in the boxes and no step picked. */
 	private showParcel(parcel: Shipment): void {
 		this.parcel.set(parcel);
-		this.courierName.set(parcel.courierName);
-		this.trackingNumber.set(parcel.trackingNumber);
-		this.trackingUrl.set(parcel.trackingUrl ?? '');
+		this.courier = {
+			courierName: parcel.courierName,
+			trackingNumber: parcel.trackingNumber,
+			trackingUrl: parcel.trackingUrl ?? '',
+		};
+		for (const box of COURIER_BOXES) this[box].set(this.courier[box]);
 		this.parcelTo.set(null);
 	}
 
 	/**
-	 * The server refused a step because the order is no longer as this pop-up shows it: the order is read again and its
-	 * steps shown anew. A status that moved on clears the pick; a save by someone else that left the status where it was
-	 * keeps a pick that can still be taken.
+	 * The parcel read again: a box nobody typed in shows what is saved now, one typed in keeps its words, and the step
+	 * picked stays while the parcel still offers it. A parcel no longer on its way takes no correction, so its own
+	 * details stand.
 	 */
-	private async readAgain(clearPick: boolean): Promise<void> {
+	private showParcelAgain(parcel: Shipment): void {
+		const typed = COURIER_BOXES.filter((box) => this[box]() !== this.courier[box]).map(
+			(box) => [box, this[box]()] as const,
+		);
+		const to = this.parcelTo();
+		this.showParcel(parcel);
+		if (!parcelOnWay(parcel)) return;
+		for (const [box, words] of typed) this[box].set(words);
+		if (this.parcelOptions().some((option) => option.allowed && option.to === to)) this.parcelTo.set(to);
+	}
+
+	/**
+	 * The server refused a step because the order is no longer as this pop-up shows it: the order is read again and its
+	 * steps shown anew, and `words` say why. A status that moved on clears the pick; a save by someone else that left the
+	 * status where it was keeps a pick that can still be taken. An order that can't be read again is said so instead, and
+	 * the pop-up stays as it was.
+	 */
+	private async readAgain(clearPick: boolean, words: string): Promise<void> {
 		this.moved.set(true);
-		if (clearPick) this.to.set(null);
-		await this.refresh();
+		if (!(await this.refresh())) {
+			this.error.set(this.t('ord_changed_unread'));
+			return;
+		}
 		// A pick the order no longer offers, or no longer allows, is cleared too.
 		const still = this.chosen();
-		if (!still || !this.choosable(still)) this.to.set(null);
+		if (clearPick || !still || !this.choosable(still)) this.to.set(null);
+		if (clearPick) this.parcelTo.set(null);
+		this.error.set(words);
 	}
 
 	/** W24: without the read, Cancel and refund offers the usual ways back only. */
@@ -1203,14 +1237,13 @@ export class OrderStatusPopup {
 			const { code, params } = orderRefusal(error);
 			// Owner, 23 Dec 2026: the order (or the parcel) moved on since this pop-up read it: said by name, read again.
 			if (MOVED_ON.includes(code)) {
-				this.error.set(this.t(`ord_problem_${code}`, { status: this.t(`ord_status_${params['status']}`) }));
-				await this.readAgain(true);
+				const status = this.t(`ord_status_${params['status']}`);
+				await this.readAgain(true, this.t(`ord_problem_${code}`, { status }));
 				return;
 			}
 			// Someone else saved the order and left its status where it was: read again, the pick kept.
 			if (code === CHANGED) {
-				this.error.set(this.t('ships_from_changed'));
-				await this.readAgain(false);
+				await this.readAgain(false, this.t('ships_from_changed'));
 				return;
 			}
 			// OD11: a parcel refusal in the admin's own words.

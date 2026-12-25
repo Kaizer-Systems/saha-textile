@@ -435,8 +435,11 @@ describe('a payslip with income tax, edited for the first time and again', () =>
 	 * ₹17,25,000: tax 20,000 + 40,000 + 60,000 + 25,000 = ₹1,45,000, ₹1,50,800 with cess. ₹88,300 was deducted from
 	 * April to October, so ₹62,500 over the five months left is ₹12,500. Edit payslip's own test works the same payslip.
 	 */
-	const paid = {
+	const paid: PayrollRow = {
 		employeeId: 'emp_priya',
+		name: 'Priya',
+		locationId: 'loc_kolkata',
+		paidDays: 30,
 		stateCode: '19',
 		grossPaise: 15_000_000,
 		pfWagesPaise: 9_000_000,
@@ -473,7 +476,7 @@ describe('a payslip with income tax, edited for the first time and again', () =>
 				homeLoanInterestPaise: 0,
 			},
 		},
-	} as PayrollRow;
+	};
 	const taxed = {
 		...ctx,
 		e: { ...PRIYA, esiOn: false },

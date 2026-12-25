@@ -418,13 +418,18 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 
 	it('saves the details and the set, says when it could not, and goes live or lists the gaps', async () => {
 		const { page, bundles, products, notifier } = await ready();
+		page.setDetail('tags', ['t2']);
 		await page.save();
-		expect(bundles.details).toHaveBeenCalled();
+		// Only the tags it put on and took off go with the save, never the list; the next save has none of them.
+		expect(bundles.details).toHaveBeenCalledTimes(1);
+		expect(bundles.details.mock.calls[0]?.[1]).toMatchObject({ tagChange: { putOn: ['t2'], takeOff: ['t1'] } });
+		expect(bundles.details.mock.calls[0]?.[1]).not.toHaveProperty('tags');
 		expect(bundles.build).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bundle_saved');
 		expect(page.dirty()).toBe(false);
 		bundles.build.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.save();
+		expect(bundles.details.mock.calls[1]?.[1]).toMatchObject({ tagChange: { putOn: [], takeOff: [] } });
 		expect(notifier.showError).toHaveBeenCalledWith('bundle_not_saved');
 		await page.goLive();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bundle_live');

@@ -21,6 +21,7 @@ import {
 	type MediaAsset,
 	type Product,
 	type ProductMerchandisingWrite,
+	type ProductTagChange,
 	type ProductVariant,
 	mainCategoryId,
 	type SeoRedirect,
@@ -72,7 +73,7 @@ import { randomUUID } from 'node:crypto';
 import { productReadModel, skuView } from './catalog-read-model';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import { priceNotAllowed, type ProductRights, publishNotAllowed } from './product-rights';
-import { applyProductContent, syncVariantRows } from './product-content';
+import { applyProductContent, syncVariantRows, tagsAfter } from './product-content';
 import type { BundleReader } from './bundles/bundle-reader';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import {
@@ -164,16 +165,19 @@ export class CatalogService {
 		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'refuseUnratedSave'> | null = null,
 		/** Staff's tags, and the running sales' prices. Neither is optional where the app wires it. */
 		@Inject(PRODUCT_TAG_REPOSITORY)
-		private readonly tags: Pick<ProductTagRepository, 'hold' | 'idsNamed' | 'setOnProduct'> | null = null,
+		private readonly tags: Pick<ProductTagRepository, 'hold' | 'idsNamed' | 'changeOnProduct'> | null = null,
 		@Inject(SALE_PRICE_BOOK) private readonly sales: Pick<SalePriceBook, 'changed'> | null = null,
 	) {}
 
 	/**
-	 * A product's tags become these, in the caller's transaction. Each is held first, so none can be deleted in the same
+	 * Puts tags on a product and takes others off, in the caller's transaction; the rest of its tags stay as they are,
+	 * also one that was put on after the form was opened. Each new one is held first, so none can be deleted in the same
 	 * moment; one already gone is left out.
 	 */
-	async keepTags(productId: string, tagIds: readonly string[]): Promise<void> {
-		if (this.tags) await this.tags.setOnProduct(productId, await this.tags.hold(tagIds));
+	async changeTags(productId: string, change: ProductTagChange): Promise<void> {
+		if (!this.tags) return;
+		const putOn = await this.tags.hold(change.putOn);
+		await this.tags.changeOnProduct(productId, { putOn, takeOff: change.takeOff });
 	}
 
 	/**
@@ -771,7 +775,7 @@ export class CatalogService {
 			featured: body.featured,
 			showOnShop: body.showOnShop === undefined ? product.showOnShop : body.showOnShop,
 			freeWith: body.freeWith === undefined ? product.freeWith : body.freeWith,
-			tags: body.tags === undefined ? product.tags : [...new Set(body.tags)],
+			tags: tagsAfter(product.tags, body.tagChange),
 			madeToOrder: body.madeToOrder,
 			estimatedDeliveryText: body.estimatedDeliveryText
 				? { ...(product.estimatedDeliveryText ?? {}), en: body.estimatedDeliveryText }
@@ -846,7 +850,7 @@ export class CatalogService {
 				);
 			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
 			await this.products.save(next);
-			if (body.tags !== undefined) await this.keepTags(product.id, body.tags);
+			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);
 			for (const row of synced) await this.variants.save(row);
 			if (renamed) {

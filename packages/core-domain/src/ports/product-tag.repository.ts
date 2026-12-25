@@ -39,9 +39,10 @@ export interface ProductTagRepository {
 	productCounts(ids: readonly string[]): Promise<Map<string, number>>;
 	/** What still chooses its items by each of these tags at `now`; a tag nothing uses is left out. */
 	uses(ids: readonly string[], now: Date): Promise<Map<string, ProductTagUse[]>>;
-	/** A product's tags become exactly these. The only writers of them after a product is made are this and the next two. */
-	setOnProduct(productId: string, tagIds: readonly string[]): Promise<void>;
-	/** Puts tags on a product and takes others off in one write; false when nothing changed. */
+	/**
+	 * Puts tags on a product and takes others off in one write, whatever else it has by then; false when nothing
+	 * changed. After a product is made, this and `remove` are the only writers of its tags.
+	 */
 	changeOnProduct(
 		productId: string,
 		change: { putOn: readonly string[]; takeOff: readonly string[] },

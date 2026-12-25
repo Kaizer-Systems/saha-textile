@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { Product, ProductContentWrite, ProductVariant } from '@saha-textile/contracts';
+import type { Product, ProductContentWrite, ProductTagChange, ProductVariant } from '@saha-textile/contracts';
 import { variantMatrix } from '@saha-textile/core-domain';
 
 /** The language-bound text, categories, options and images, applied to a product. */
@@ -61,3 +61,7 @@ export function syncVariantRows(product: Product, rows: readonly ProductVariant[
 		.map((row) => ({ ...row, status: 'disabled' as const, isBaseVariant: false }));
 	return [...added, ...dropped];
 }
+
+/** A product's tags as a save leaves them; without a change they stay as they are. */
+export const tagsAfter = (tags: readonly string[], change: ProductTagChange | undefined): string[] =>
+	change ? [...new Set([...tags.filter((id) => !change.takeOff.includes(id)), ...change.putOn])] : [...tags];

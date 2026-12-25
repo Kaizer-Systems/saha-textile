@@ -13,11 +13,20 @@ import {
 	disconnectMongo,
 	takeDemoTagsOffProducts,
 } from '@saha-textile/adapters-db-mongo';
-import { CouponWrite, Product, ProductTagWrite, ShopEventCreate } from '@saha-textile/contracts';
+import {
+	BundleDetailsWrite,
+	CouponWrite,
+	Product,
+	ProductMerchandisingWrite,
+	ProductTagWrite,
+	ProductVariant,
+	ShopEventCreate,
+} from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce, type RaceResult } from '../../../scripts/test-support/race.mjs';
-import type { CatalogService } from '../src/catalog/catalog.service';
+import { BundleAdminService } from '../src/catalog/bundles/bundle-admin.service';
+import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductTagsService } from '../src/catalog/product-tags.service';
 import { EventsAdminService } from '../src/events/events-admin.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
@@ -30,6 +39,7 @@ import { CouponsService } from '../src/orders-setup/coupons.service';
  * - a tag is deleted, or named by a sale, a launch, a coupon or a product, never both;
  * - tags for many products pressed twice change each product once;
  * - a whole product saved from an older copy never takes a tag off or puts one back;
+ * - a product form or a set's Details open since before a tag was put on or taken off saves without undoing it;
  * - the shop's list neither filters by a tag nor finds a product by one;
  * - the step that takes the theme's demo tags off leaves staff's own, and may run twice.
  *
@@ -209,6 +219,98 @@ describe.runIf(hasMongoEnv())('tags on products, two copies at once (rs0)', () =
 		await copy().change({ ids: ['p1'], putOn: [puja.id], takeOff: [slow.id], dryRun: false }, 'adm');
 		await products.save({ ...read, featured: true });
 		expect(await products.findById('p1', 'admin')).toMatchObject({ featured: true, tags: [puja.id] });
+	});
+
+	it('saves a form open since before a bulk change without undoing it: the product form and a set’s Details', async () => {
+		const [puja, slow, window, photo] = [
+			await add('Puja 2027'),
+			await add('Slow movers'),
+			await add('Front window'),
+			await add('Shoot again'),
+		];
+		const row = ProductVariant.parse({
+			id: 'v1',
+			productId: 'p1',
+			sku: 'P1',
+			optionSelections: [{ attributeCode: 'size', termCode: 'free' }],
+			optionSelectionHash: 'size:free',
+			priceINR: 1000,
+			status: 'live',
+			stock: { tracked: true, quantity: 1, held: 0 },
+		});
+		const variants = { listForProduct: async () => [row], findBySku: async () => null, save: async () => row };
+		const Catalog = CatalogService as unknown as new (...parts: unknown[]) => CatalogService;
+		const nothing = new Array(18).fill(null);
+		const sales = { changed: vi.fn(async () => undefined) };
+		const catalogOf = () =>
+			new Catalog(products, {}, variants, {}, null, null, transactions, ...nothing, tags, sales);
+		await product('p1', [slow.id, photo.id]);
+		await products.save(
+			Product.parse({
+				...(await products.findById('p1', 'admin')),
+				id: 'set1',
+				type: 'bundle',
+				sku: 'SET1',
+				slug: 'set1',
+				tags: [slow.id, photo.id],
+			}),
+		);
+		// Both forms are open here; then somebody else changes the tags of both products.
+		const bulk = { ids: ['p1', 'set1'], putOn: [puja.id], takeOff: [slow.id], dryRun: false };
+		await copy().change(bulk, 'adm');
+		// The product form saves a price and nothing about tags; then puts one on and takes one off.
+		const form = {
+			sku: 'P1',
+			status: 'live',
+			featured: false,
+			madeToOrder: false,
+			estimatedDeliveryText: null,
+			lowStockThreshold: null,
+			pinnedBadges: [],
+			hiddenBadges: [],
+			addonPriceINR: null,
+			shipping: { weightGrams: null, lengthCm: null, widthCm: null, heightCm: null },
+			hsnCode: null,
+			variants: [
+				{
+					id: 'v1',
+					sku: 'P1',
+					mrpINR: null,
+					sellingINR: 900,
+					quantity: 1,
+					available: true,
+					weightGrams: null,
+					lengthCm: null,
+					widthCm: null,
+					heightCm: null,
+					barcode: null,
+					hsnCode: null,
+				},
+			],
+		};
+		await catalogOf().updateMerchandising('p1', ProductMerchandisingWrite.parse(form));
+		expect(await tagsOf('p1')).toEqual([photo.id, puja.id]);
+		const tagChange = { putOn: [window.id], takeOff: [photo.id] };
+		await catalogOf().updateMerchandising('p1', ProductMerchandisingWrite.parse({ ...form, tagChange }));
+		expect(await tagsOf('p1')).toEqual([puja.id, window.id]);
+		// The set's Details, the same.
+		const details = {
+			title: { en: 'Wedding set' },
+			shortDescription: {},
+			description: {},
+			categoryIds: [],
+			seo: { title: {}, description: {} },
+			faqEnabled: false,
+			featured: false,
+			showOnShop: true,
+			lowStockThreshold: null,
+		};
+		const setsOf = () =>
+			new BundleAdminService(catalogOf(), products, {} as never, {} as never, {} as never, {} as never);
+		await setsOf().saveDetails('set1', BundleDetailsWrite.parse(details), null);
+		expect(await tagsOf('set1')).toEqual([photo.id, puja.id]);
+		await setsOf().saveDetails('set1', BundleDetailsWrite.parse({ ...details, tagChange }), null);
+		expect(await tagsOf('set1')).toEqual([puja.id, window.id]);
 	});
 
 	it('answers staff by tag, and the shop never', async () => {

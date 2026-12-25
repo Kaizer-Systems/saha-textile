@@ -598,7 +598,7 @@ describe('FormProduct.submit', () => {
 			hsnCode: null,
 			soldBy: 'piece',
 			returnable: null,
-			tags: [],
+			tagChange: { putOn: [], takeOff: [] },
 			variants: [
 				{
 					id: 'v1',
@@ -1047,6 +1047,42 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 			'p1',
 			expect.objectContaining({ lowStockThreshold: 9 }),
 		);
+	});
+
+	it('sends the tags it put on and took off, never the list, and lays a draft’s over what others changed', async () => {
+		const sent = (service: { saveCatalogProduct: ReturnType<typeof vi.fn> }) =>
+			(service.saveCatalogProduct.mock.calls[0]?.[1] as { tagChange: unknown }).tagChange;
+		const open = render({ params: { id: 'p1' }, product: detail({ tags: ['a', 'b'] }) });
+		await flush();
+		open.page.selectTagItem(['b', 'c']);
+		const form = open.page.snapshot();
+		open.page.submit();
+		expect(sent(open.service)).toEqual({ putOn: ['c'], takeOff: ['a'] });
+		// The same change kept as a draft; by the time it is opened again somebody took "b" off and put "x" on.
+		const { page, service } = render({
+			params: { id: 'p1' },
+			product: detail({ tags: ['a', 'x'] }),
+			query: { draft: 'pdr_4' },
+			drafts: {
+				get: vi.fn(() =>
+					of({
+						id: 'pdr_4',
+						kind: 'edit',
+						productId: 'p1',
+						form,
+						changes: [{ path: 'raw.tags', from: ['a', 'b'] }],
+						updatedAt: 'u',
+						createdAt: 'c',
+					}),
+				),
+			},
+		});
+		await flush();
+		expect(page.conflicts()).toEqual([]);
+		expect(page.selectedTags).toEqual(['x', 'c']);
+		page.submit();
+		await flush();
+		expect(sent(service)).toEqual({ putOn: ['c'], takeOff: ['a'] });
 	});
 
 	it('names a waiting draft: yours to continue or discard, a colleague’s as a note', async () => {

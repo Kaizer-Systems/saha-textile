@@ -1,6 +1,12 @@
 /** The API's admin catalogue shapes (`AdminProductList`, `AdminProductDetail`, `ProductMerchandisingWrite`). */
 
-import type { FreeWith, ProductContentWrite, ProductVideo, QuickLength } from '@saha-textile/contracts';
+import type {
+	FreeWith,
+	ProductContentWrite,
+	ProductTagChange,
+	ProductVideo,
+	QuickLength,
+} from '@saha-textile/contracts';
 
 export type CatalogBadgeCode = 'sale' | 'featured' | 'bestseller' | 'trending' | 'new' | 'low_stock' | 'back_in_stock';
 
@@ -155,8 +161,8 @@ export interface CatalogProductWrite {
 	/** Show on shop (D5); absent keeps it. Free with this product (P8): null removes them, absent keeps them. */
 	showOnShop?: boolean;
 	freeWith?: FreeWith | null;
-	/** Replaces the product's tags when sent; absent keeps them. */
-	tags?: string[];
+	/** The tags this save puts on and takes off; absent keeps them all. */
+	tagChange?: ProductTagChange;
 	sku: string;
 	status: 'live' | 'disabled';
 	featured: boolean;

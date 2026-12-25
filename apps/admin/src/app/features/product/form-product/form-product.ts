@@ -92,6 +92,7 @@ import { askConfirm } from '@features/purchasing/shared/popups';
 import { metresText } from '@features/purchasing/shared/purchasing-labels';
 import { AdjustPopup } from '@features/stock/adjust-popup';
 import { TagBox } from '@features/tag/tag-box/tag-box';
+import { tagChange, withTagChange } from '@features/tag/tag-change';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
@@ -624,7 +625,7 @@ export class FormProduct implements DraftMarks {
 			shortDescription: written('short_description'),
 			description: written('description'),
 			categoryIds: Array.isArray(raw['categories']) ? raw['categories'].map(String) : [],
-			tags: tagIds(raw['tags']),
+			tagChange: tagChange([], tagIds(raw['tags'])),
 			seo: { title: written('meta_title'), description: written('meta_description') },
 			faqEnabled: this.faq().enabled,
 			faq: this.faq().rows,
@@ -638,7 +639,7 @@ export class FormProduct implements DraftMarks {
 			shortDescription: {},
 			description: {},
 			categoryIds: [],
-			tags: [],
+			tagChange: tagChange([], []),
 			seo: { title: {}, description: {} },
 			faqEnabled: false,
 			faq: [],
@@ -1565,7 +1566,7 @@ export class FormProduct implements DraftMarks {
 			crossSellProductIds: ids(raw['cross_sell_products']),
 			freeWith: freeWithOf(raw),
 			videos: (raw['videos'] as ProductVideo[] | undefined) ?? [],
-			tags: tagIds(raw['tags']),
+			tagChange: tagChange(product.tags ?? [], tagIds(raw['tags'])),
 		};
 		const finished: Observable<unknown> = this.productService.saveCatalogProduct(product.id, body);
 		finished.subscribe({
@@ -1883,6 +1884,8 @@ export class FormProduct implements DraftMarks {
 			changes
 				.filter(
 					(change) =>
+						// Tags never clash: what the draft put on and took off is laid on the tags as they are now.
+						change.path !== 'raw.tags' &&
 						stable(now.get(change.path)) !== stable(change.from) &&
 						stable(now.get(change.path)) !== stable(drafted.get(change.path)),
 				)
@@ -1894,6 +1897,11 @@ export class FormProduct implements DraftMarks {
 				})),
 		);
 		this.restore(mine, new Set(changes.map((change) => change.path)));
+		const tagged = changes.find((change) => change.path === 'raw.tags');
+		if (tagged)
+			this.selectTagItem(
+				withTagChange(product.tags ?? [], tagChange(tagIds(tagged.from), tagIds(drafted.get(tagged.path)))),
+			);
 		this.draft.set({ id: draft.id, kind: 'edit', savedAt: draft.updatedAt, createdAt: draft.createdAt });
 		this.waitingDraft.set(null);
 		this.recomputeChanges();

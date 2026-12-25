@@ -119,9 +119,18 @@ export const AdminVariantWrite = z
 	});
 export type AdminVariantWrite = z.infer<typeof AdminVariantWrite>;
 
-/** The ids of the tags on a product, from the product form or a set's Details: any number of them. */
-export const ProductTagsWrite = z.array(Id);
-export type ProductTagsWrite = z.infer<typeof ProductTagsWrite>;
+/**
+ * What a save changes of a product's tags, by id: the ones put on and the ones taken off, from the product form or a
+ * set's Details. Never the whole list, so a tag someone else put on or took off while the form was open stays as they
+ * left it.
+ */
+export const ProductTagChange = z
+	.object({ putOn: z.array(Id).default([]), takeOff: z.array(Id).default([]) })
+	.refine((change) => !change.putOn.some((id) => change.takeOff.includes(id)), {
+		path: ['takeOff'],
+		message: 'A tag is put on or taken off, not both',
+	});
+export type ProductTagChange = z.infer<typeof ProductTagChange>;
 
 /**
  * The admin product form. Status is only live or disabled here; discontinuing is its own
@@ -164,8 +173,8 @@ export const ProductMerchandisingWrite = z
 		showOnShop: z.boolean().optional(),
 		/** Free with this product (P8). Null removes them; absent keeps them. */
 		freeWith: FreeWith.nullable().optional(),
-		/** The product's tags, by id; one deleted meanwhile is left out. Absent keeps them. */
-		tags: ProductTagsWrite.optional(),
+		/** The tags this save puts on and takes off; one deleted meanwhile is left out. Absent keeps them all. */
+		tagChange: ProductTagChange.optional(),
 	})
 	.superRefine((body, ctx) => {
 		if (body.madeToOrder && body.status !== 'live') {

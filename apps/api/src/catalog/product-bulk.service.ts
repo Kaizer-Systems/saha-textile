@@ -240,7 +240,7 @@ export class ProductBulkService {
 		});
 		await this.catalog.inTransaction(async () => {
 			await this.products.save(copy);
-			await this.catalog.keepTags(id, product.tags);
+			await this.catalog.changeTags(id, { putOn: product.tags, takeOff: [] });
 			for (const variant of variants) await this.variants.save(variant);
 		});
 		await this.catalog.copyExtras(product.id, id);

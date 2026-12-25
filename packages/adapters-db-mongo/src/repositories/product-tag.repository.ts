@@ -198,14 +198,6 @@ export class MongoProductTagRepository implements ProductTagRepository {
 		return found;
 	}
 
-	async setOnProduct(productId: string, tagIds: readonly string[]): Promise<void> {
-		await ProductModel.updateOne(
-			{ _id: productId },
-			{ $set: { tags: [...new Set(tagIds)] } },
-			{ session: sessionFrom(), timestamps: false },
-		).exec();
-	}
-
 	async changeOnProduct(
 		productId: string,
 		change: { putOn: readonly string[]; takeOff: readonly string[] },

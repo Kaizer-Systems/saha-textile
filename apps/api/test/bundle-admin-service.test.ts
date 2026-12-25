@@ -133,7 +133,7 @@ function setup(options: Setup = {}) {
 		syncSearch: vi.fn(async () => undefined),
 		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
-		keepTags: vi.fn(async () => undefined),
+		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		record: vi.fn(async () => undefined),
 	};
@@ -402,7 +402,7 @@ describe('bundle details', () => {
 			shortDescription: both,
 			description: { bn: 'Texte' },
 			categoryIds: ['cat_1'],
-			tags: ['wedding'],
+			tagChange: { putOn: ['wedding'], takeOff: [] },
 			seo: { title: both, description: both },
 			faqEnabled: true,
 			faq: [],

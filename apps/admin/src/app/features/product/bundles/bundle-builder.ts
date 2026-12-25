@@ -14,6 +14,7 @@ import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { TagBox } from '@features/tag/tag-box/tag-box';
+import { tagChange } from '@features/tag/tag-change';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -42,6 +43,8 @@ import type {
 type Tab = 'build' | 'rules' | 'details' | 'photos' | 'seo' | 'faq' | 'status';
 const LANGS = ['en', 'bn'] as const;
 type Lang = (typeof LANGS)[number];
+/** The Details as the tabs hold them: every tag the set has, where a save sends only what changed. */
+type BundleDetails = Omit<BundleDetailsWrite, 'tagChange'> & { tags: string[] };
 
 /**
  * The bundle builder (bundle builder brief, approved 2026-11-22; V1 option 1): every part of a bundle on one page.
@@ -83,7 +86,9 @@ export class BundleBuilder {
 	readonly langs = LANGS;
 	readonly view = signal<BundleBuilderView | null>(null);
 	readonly draft = signal<ProductBundleWrite | null>(null);
-	readonly details = signal<BundleDetailsWrite | null>(null);
+	readonly details = signal<BundleDetails | null>(null);
+	/** The tags the set had when it was read or last saved: a save sends only what changed since. */
+	private savedTags: string[] = [];
 	readonly items = signal<ReadonlyMap<string, BundleBuilderItem>>(new Map());
 	readonly checks = signal<BundleCheckView[]>([]);
 	readonly saving = signal(false);
@@ -185,6 +190,7 @@ export class BundleBuilder {
 			showOnShop: product.showOnShop,
 			lowStockThreshold: product.lowStockThreshold,
 		});
+		this.savedTags = product.tags;
 		this.startCategories.set(product.categoryIds);
 		await this.openPreview();
 	}
@@ -454,7 +460,7 @@ export class BundleBuilder {
 		this.addingTo.set(null);
 	}
 
-	setDetail<K extends keyof BundleDetailsWrite>(key: K, value: BundleDetailsWrite[K]): void {
+	setDetail<K extends keyof BundleDetails>(key: K, value: BundleDetails[K]): void {
 		const current = this.details();
 		if (current) this.details.set({ ...current, [key]: value });
 		this.dirty.set(true);
@@ -521,7 +527,7 @@ export class BundleBuilder {
 		const current = this.details();
 		// The editor writes the text back once on start; an unchanged text keeps the bundle unchanged.
 		if ((current?.[key][this.lang()] ?? '') === text) return;
-		if (current) this.setDetail(key, { ...current[key], [this.lang()]: text } as BundleDetailsWrite[typeof key]);
+		if (current) this.setDetail(key, { ...current[key], [this.lang()]: text } as BundleDetails[typeof key]);
 	}
 
 	setSeo(key: 'title' | 'description', text: string): void {
@@ -535,7 +541,11 @@ export class BundleBuilder {
 		if (!draft || !details) return;
 		this.saving.set(true);
 		try {
-			await firstValueFrom(this.bundles.details(this.productId, details));
+			const { tags, ...written } = details;
+			await firstValueFrom(
+				this.bundles.details(this.productId, { ...written, tagChange: tagChange(this.savedTags, tags) }),
+			);
+			this.savedTags = tags;
 			this.apply(await firstValueFrom(this.bundles.build(this.productId, draft)));
 			this.dirty.set(false);
 			this.notifier.showSuccess(this.transloco.translate('bundle_saved'));

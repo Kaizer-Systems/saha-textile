@@ -42,6 +42,7 @@ import {
 	SHOP_EVENT_REPOSITORY,
 } from '../../infra/tokens';
 import { CatalogService } from '../catalog.service';
+import { tagsAfter } from '../product-content';
 import type { BundleReader, ResolvedBundle, ResolvedItem } from './bundle-reader';
 
 /**
@@ -282,7 +283,7 @@ export class BundleAdminService {
 			shortDescription: body.shortDescription,
 			description: { en: body.description['en'] ?? '', ...body.description },
 			categoryIds: body.categoryIds,
-			tags: body.tags,
+			tags: tagsAfter(product.tags, body.tagChange),
 			seo: { ...(product.seo ?? {}), title: body.seo.title, description: body.seo.description } as Product['seo'],
 			faqEnabled: body.faqEnabled,
 			featured: body.featured,
@@ -291,7 +292,7 @@ export class BundleAdminService {
 		};
 		await this.catalog.inTransaction(async () => {
 			await this.products.save(next);
-			await this.catalog.keepTags(product.id, body.tags);
+			if (body.tagChange) await this.catalog.changeTags(product.id, body.tagChange);
 			// Its low-stock line decides when the set reads as low.
 			await this.catalog.askForSets(product.id);
 		});

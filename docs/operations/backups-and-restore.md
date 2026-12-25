@@ -3,7 +3,7 @@ title: Backups and restore
 description: What each store holds, how it is backed up and how to get it back, with the nightly backup, the copy before a production deploy, the restore procedure and the restore drill.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: backup restore recovery mongodump mongorestore age encrypted spaces bucket daily monthly nightly timer last-backup last-backup-failed redis rdb meilisearch rebuild restore drill disaster recovery whole mark safety copy half-way pause resume db:copy spaces:copy snapshot
 source_of_truth:
     - docker/production/bin/backup.sh
@@ -39,7 +39,7 @@ This page tells an operator what the platform keeps, which of it is backed up, w
 | Media bucket (Spaces)    | Photos, videos, documents, and the geo and map files                     | No scheduled copy. The files live in object storage, off the server | `pnpm spaces:copy` copies one bucket into another    |
 | Settings and secrets     | Every value a deploy needs                                               | Infisical holds them; the operator's password manager holds a copy  | Entered again in Infisical from the password manager |
 | Certificates             | The edge's certificates                                                  | Infisical, folder `/infrastructure`, when they are stored there     | The next deploy installs them                        |
-| Release Console database | Projects, the audit trail, history and settings of the console           | A daily snapshot of its volume, on its own server                   | From a snapshot of the volume                        |
+| Release Console database | Accounts, projects, the audit trail, history and settings of the console | A daily snapshot of its volume, on its own server                   | From a snapshot of the volume                        |
 | A developer machine      | A local database of demo data                                            | Nothing                                                             | Seeded again, or copied with `pnpm db:copy`          |
 
 Search and Redis are derived or short-lived state. The database and the media bucket are the two stores that cannot be rebuilt from anything else.

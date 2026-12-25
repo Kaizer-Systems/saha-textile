@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
-import { codesGivenBy, judge, plainCodes, refusalsThrown, serviceFiles } from './check-refusal-words.mjs';
+import { FOLDERS, codesGivenBy, judge, plainCodes, refusalsThrown, serviceFiles } from './check-refusal-words.mjs';
 
 /**
  * The refusal-words guard: which codes it reads out of a service (a helper's own parameter, a type that lists its
@@ -61,7 +61,8 @@ for (const [file, text] of Object.entries(FILES)) {
 	mkdirSync(dirname(join(root, file)), { recursive: true });
 	writeFileSync(join(root, file), text);
 }
-for (const folder of ['cash', 'gst']) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
+// Every folder the check reads, so a folder added to its list needs no change here.
+for (const folder of FOLDERS) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
 
 const files = serviceFiles(root);
 const thrown = refusalsThrown(files, root);

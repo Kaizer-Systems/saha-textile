@@ -1,12 +1,19 @@
 @if (asking()) {
 <!-- A page for signed-in shoppers, drawn by the server: the theme's loader box (as on the cart page) holds its place
-     until the browser says who is asking. -->
-<div class="custom-box-loader">
-	<div class="box-loader">
-		<app-loader
-			[loaderClass]="'custom-loader-wrapper bg-transparent'"
-			[screen]="'page_change'"
-		/>
+     until the browser says who is asking. It is as wide as the form below: the box pushes its loader down by a share of
+     its own width, so in a box as wide as the page the loader stood under the footer. -->
+<div class="container-fluid-lg w-100">
+	<div class="row">
+		<div class="col-xxl-4 col-xl-5 col-lg-6 col-sm-8 mx-auto">
+			<div class="custom-box-loader">
+				<div class="box-loader">
+					<app-loader
+						[loaderClass]="'custom-loader-wrapper bg-transparent'"
+						[screen]="'page_change'"
+					/>
+				</div>
+			</div>
+		</div>
 	</div>
 </div>
 } @else {

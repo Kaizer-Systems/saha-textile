@@ -13,10 +13,15 @@ const AWAKE = /width: \d+(\.\d+)?px/;
 /** A shopper no other spec signs in as. */
 const SHOPPER = 'manish.sharma.025@example.com';
 
-/** Each slider on the page: on how many lines its slides in view stand, how tall it is, and where they are. */
+/**
+ * Each slider on the page: on how many lines its slides in view stand, how tall it is, and where they are. The theme's
+ * headings and paragraphs ease into their size over 0.3 seconds, so it is read once they have it.
+ */
 const sliders = (page: Page) =>
-	page.locator('app-about-us .owl-carousel').evaluateAll((carousels) =>
-		carousels.map((carousel) => {
+	page.locator('app-about-us .owl-carousel').evaluateAll(async (carousels) => {
+		const easing = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+		await Promise.allSettled(easing.map((animation) => animation.finished));
+		return carousels.map((carousel) => {
 			const box = carousel.getBoundingClientRect();
 			const slides = [...carousel.querySelectorAll('.owl-item')]
 				.map((slide) => slide.getBoundingClientRect())
@@ -26,8 +31,8 @@ const sliders = (page: Page) =>
 				height: Math.round(box.height),
 				slides: slides.map((at) => Math.round(at.left - box.left)),
 			};
-		}),
-	);
+		});
+	});
 
 test('About us draws each slider as the one row it will be', async ({ page, browser, problems }) => {
 	// The page as the server sent it: no script runs.
@@ -114,6 +119,21 @@ test.describe('a page for signed-in shoppers', () => {
 			expect(await formSeen(page), path).toBe(false);
 		}
 		expect(problems.errors).toEqual([]);
+	});
+
+	test('shows the loader in the room the page keeps for it, at every width', async ({ page, browser }) => {
+		const asleep = await browser.newContext({
+			javaScriptEnabled: false,
+			ignoreHTTPSErrors: true,
+			viewport: page.viewportSize(),
+		});
+		const drawn = await asleep.newPage();
+		await drawn.goto('/en/checkout');
+		const kept = (await drawn.locator('app-login .custom-box-loader').boundingBox())!;
+		const loader = (await drawn.locator('app-login app-loader h3').boundingBox())!;
+		await asleep.close();
+		expect(loader.y).toBeGreaterThan(kept.y);
+		expect(loader.y + loader.height).toBeLessThanOrEqual(kept.y + kept.height);
 	});
 
 	test('shows a guest the loader, then the sign-in form alone', async ({ page, problems, request }) => {

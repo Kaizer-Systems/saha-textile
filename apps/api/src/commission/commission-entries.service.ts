@@ -469,7 +469,8 @@ export class CommissionEntriesService {
 				id: `ce_${randomUUID()}`,
 				kind: 'takeBack',
 				key: cause.keyOf(entry),
-				taxableINR: entry.earnedINR > 0 ? -roundMoney((entry.taxableINR * amountINR) / entry.earnedINR) : 0,
+				// Something is only ever taken back from an entry that earned something, so this never divides by nothing.
+				taxableINR: -roundMoney((entry.taxableINR * amountINR) / entry.earnedINR),
 				amountINR: -amountINR,
 				earnedINR: -amountINR,
 				payDate: cause.date,

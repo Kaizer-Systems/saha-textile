@@ -876,6 +876,34 @@ describe('NotificationSettings', () => {
 		expect(gateway.toggleChannel).toHaveBeenCalledWith({ channel: 'sms', category: 'marketing', enabled: true });
 	});
 
+	it('saves a channel’s limit, how often it starts again and what happens at it, only when each changed', async () => {
+		const { page, gateway } = setup();
+		const plan = { channel: 'sms', category: 'marketing' };
+		const channel = { ...plan, planLimit: 500, planPeriod: 'month' } as never;
+		const typed = (value: string) =>
+			({ target: Object.assign(document.createElement('input'), { value }) }) as never;
+		expect(page.periods().map((period) => period.value)).toEqual(['day', 'week', 'month']);
+		page.setPeriod(channel, 'month');
+		page.setPeriod(channel, 'fortnight');
+		page.setLimit(channel, typed('500'));
+		page.setLimit(channel, typed('many'));
+		await settle();
+		expect(gateway.toggleChannel).not.toHaveBeenCalled();
+		page.setPeriod(channel, 'week');
+		page.setLimit(channel, typed(' 750.6 '));
+		page.setLimit(channel, typed(''));
+		page.setTurnsOff(channel, {
+			target: Object.assign(document.createElement('input'), { checked: true }),
+		} as never);
+		await settle();
+		expect(gateway.toggleChannel.mock.calls).toEqual([
+			[{ ...plan, planPeriod: 'week' }],
+			[{ ...plan, planLimit: 750 }],
+			[{ ...plan, planLimit: null }],
+			[{ ...plan, autoDisableAtLimit: true }],
+		]);
+	});
+
 	it('edits a message: its SMS box, its Email box and the WhatsApp field, empty where it has no row', () => {
 		const { page } = setup();
 		page.editMessage(shipped as never);

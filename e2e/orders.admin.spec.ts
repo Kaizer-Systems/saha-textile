@@ -172,10 +172,9 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		// The demo catalogue has no HSN codes and its stock no cost; a tax invoice needs both, so this product gets them
 		// as if set up and bought (test data in this database only).
 		const orderId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
-		const detail = await new AdminApi(page.request).ok<{ order: { lines: { productId: string }[] } }>(
-			'GET',
-			`/admin/orders/${orderId}`,
-		);
+		const detail = await new AdminApi(page.request).ok<{
+			order: { totalINR: number; lines: { productId: string }[] };
+		}>('GET', `/admin/orders/${orderId}`);
 		await giveHsnAndCost(
 			detail.order.lines.map((line) => line.productId),
 			`orders_${run}`,
@@ -200,7 +199,9 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await makeInvoice.click();
 		const invoice = page.locator('.modal-content');
 		await expect(invoice).toContainText(`Make the tax invoice · ${orderNumber}`);
-		await expect(invoice).toContainText(/Invoice total\s*₹4,780/);
+		// The order's own total: which product comes first on Create order depends on the cases beside this one.
+		const total = `₹${detail.order.totalINR.toLocaleString('en-IN')}`;
+		await expect(invoice).toContainText(new RegExp(`Invoice total\\s*${total}`));
 		await expect(invoice).toContainText(/Money left\s*₹0/);
 		await invoice.locator('#mi_go').click();
 		await expect(invoice).toHaveCount(0);

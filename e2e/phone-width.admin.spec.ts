@@ -176,5 +176,7 @@ for (const path of ['/stock', '/stock/held', '/admin-user', '/cash/petty', '/cas
 				.filter((one) => one.getBoundingClientRect().right > edge)
 				.map((one) => one.id || one.className);
 		});
+		// The page may still be asking; an answer that comes as the page closes is nobody's fault.
+		await page.unrouteAll({ behavior: 'ignoreErrors' });
 		expect(past, 'filters past their card').toEqual([]);
 	});

@@ -417,4 +417,25 @@ describe('"Give back" after "changed meanwhile": what the order says when it is 
 			expect([modal.dismiss.mock.calls.length, c.saving(), c.error()]).toEqual([1, false, null]);
 		}
 	});
+
+	it('the order read again keeps the way chosen and the reference typed: no second press by another way', async () => {
+		const { c, typed } = await pressed('order_changed', () => of(detail({}, { revision: 8 })));
+		expect([c.error(), c.detail()?.order.revision]).toEqual(['ships_from_changed', 8]);
+		expect([c.rowChoices(), c.ready()]).toEqual([typed, true]);
+	});
+
+	it('a wallet chosen for a buyer who has no account any more starts on the card’s way again', async () => {
+		const { c, orders } = await pressed('order_changed', () => throwError(() => new Error('down')));
+		c.rowChoices.update((all) => ({
+			p1: {
+				...(all['p1'] as RefundRowChoice),
+				how: 'wallet',
+				askedHow: 'phone',
+				askedWords: 'Asked for the wallet',
+			},
+		}));
+		orders.detail.mockReturnValue(of(detail({}, { revision: 8, buyer: { kind: 'person', name: 'Guest' } })));
+		await c.give();
+		expect(c.rowChoices()['p1']).toMatchObject({ how: 'bank_transfer', reference: '' });
+	});
 });

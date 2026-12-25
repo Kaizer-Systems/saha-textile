@@ -89,15 +89,21 @@ export class OrderGiveBack {
 	/** The way the card's button named; kept so the rows start on it again after the order is read again. */
 	private way: GiveBackWay = 'own';
 
-	/** Every rupee row starts on the way the card's button named (the wallet only for a buyer with an account). */
-	private seed(): void {
-		const way = this.way === 'wallet' && !this.walletAskable() ? 'own' : this.way;
+	/**
+	 * Every rupee row starts on the way the card's button named (the wallet only for a buyer with an account). A row
+	 * already chosen for keeps its way and what was typed in it.
+	 */
+	private seed(chosen: Readonly<Record<string, RefundRowChoice>> = {}): void {
+		const allowed = (how: string): boolean => how !== 'wallet' || this.walletAskable();
 		const choices: Record<string, RefundRowChoice> = {};
-		if (way !== 'own')
-			for (const row of this.table()?.rows ?? [])
-				// Only a rupee row has a way to choose (a gift card's or PayPal's share goes back its own way).
-				if (row.kind === 'rupee')
-					choices[row.paymentId] = { ...ownChoice(row.own as OwnWay), open: true, how: way };
+		for (const row of this.table()?.rows ?? []) {
+			// Only a rupee row has a way to choose (a gift card's or PayPal's share goes back its own way).
+			if (row.kind !== 'rupee') continue;
+			const mine = chosen[row.paymentId];
+			if (mine && allowed(mine.how)) choices[row.paymentId] = mine;
+			else if (this.way !== 'own' && allowed(this.way))
+				choices[row.paymentId] = { ...ownChoice(row.own as OwnWay), open: true, how: this.way };
+		}
 		this.rowChoices.set(choices);
 	}
 
@@ -124,7 +130,8 @@ export class OrderGiveBack {
 		const left = fresh.order.moneyLeft;
 		if (!left || left.settledAt || left.amountINR <= 0 || fresh.order.status === 'cancelled') return 'none';
 		this.detail.set(fresh);
-		this.seed();
+		// What was picked and typed stays: a second press must not send the money back another way than was chosen.
+		this.seed(this.rowChoices());
 		return 'held';
 	}
 

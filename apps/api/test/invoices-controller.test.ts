@@ -145,6 +145,32 @@ describe('invoices controller (D1)', () => {
 		expect(plain.rendered[0]?.copies[0]?.values['ewayBill']).toBeUndefined();
 	});
 
+	it('says an invoice on credit is not paid yet only while its order still has money due', async () => {
+		const printed = async (dueINR: number | null, credit: TaxInvoice['credit']) => {
+			const copies: { values: Record<string, string> }[] = [];
+			const prints = new InvoicePdfService(
+				{
+					sellerOf: async () => ({ name: 'K.R. Marketing', lines: [] }),
+					renderActiveCopies: async (_doc: string, all: typeof copies) => (
+						copies.push(...all),
+						new Uint8Array()
+					),
+				} as never,
+				{ findActive: async () => null } as never,
+				{
+					findById: async () => (dueINR === null ? { id: 'ord_1' } : { id: 'ord_1', balance: { dueINR } }),
+				} as never,
+			);
+			await prints.render({ ...invoice, credit }, ['original']);
+			return copies[0]?.values['payment'];
+		};
+		const credit = { days: 30, dueOn: '2027-01-21' } as TaxInvoice['credit'];
+		expect(await printed(5_000, credit)).toBe('Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027');
+		expect(await printed(0, credit)).toBeUndefined();
+		expect(await printed(null, credit)).toBeUndefined();
+		expect(await printed(5_000, null)).toBeUndefined();
+	});
+
 	it('reads one invoice and its books view from Accounts', async () => {
 		const { service } = setup();
 		const accounts = new AccountsInvoicesController(service as never);

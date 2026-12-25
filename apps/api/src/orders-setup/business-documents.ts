@@ -39,7 +39,7 @@ export class BusinessDocuments {
 				id: first.documentId,
 				locationId: null,
 			});
-			const issued = await this.formats.issuedReceipt(first.documentNumber, first.documentId ?? undefined);
+			const issued = await this.formats.issuedReceipt(first.documentNumber, documentId);
 			const data = businessReceiptData(business, first, seller, issued);
 			return { fileName: `receipt-${number}.pdf`, data: await this.formats.renderActive('receipt', data) };
 		}

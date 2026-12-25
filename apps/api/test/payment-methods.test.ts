@@ -265,6 +265,15 @@ describe('the providers a payout file comes from (F5)', () => {
 		]);
 		expect((await service.providers('cashOnDelivery', NOW)).providers).toEqual([]);
 	});
+
+	it('lists each online gateway, named by the gateway its file is read as', async () => {
+		const { service } = await seeded();
+		const { providers } = await service.providers('gateway', NOW);
+		expect(providers.filter((row) => row.gateway).map((row) => [row.gateway, row.machines])).toEqual([
+			['ccavenue', []],
+			['paypal', []],
+		]);
+	});
 });
 
 describe('where a payment’s money waits', () => {

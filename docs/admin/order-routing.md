@@ -3,7 +3,7 @@ title: Order routing
 description: Settings › Order routing and its three choices, how a courier order's ships-from location is worked out from free stock, the Ships from card and Assign location on the order page, and stock requests made from Create order.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: order routing ships from assign location split two parcels not assigned manager decides default stock location ships online orders free stock after a transfer request stock nearest city district State routeOrder auto auto_no_split manual
 source_of_truth:
     - packages/contracts/src/order-routing.ts
@@ -131,17 +131,17 @@ Choosing or changing where an order goes from needs **Edit orders** (`order.edit
 
 ### Refusals
 
-| Code                          | Status | Meaning                                                                                                                            |
-| ----------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `ships_from_closed`           | 400    | The order has shipped or been cancelled; where it ships from cannot change.                                                        |
-| `ships_from_line_missing`     | 400    | A split names no place for one of the stocked lines.                                                                               |
-| `location_out_of_scope`       | 403    | One of the places, before or after, is not a location the person works at.                                                         |
-| `location_cannot_ship`        | 400    | A place chosen is switched off or holds no stock.                                                                                  |
-| `ships_from_line_invoiced`    | 409    | A line already on a tax invoice, or left out whole on its stock-out note, would move. It stays where it is. `params.sku` names it. |
-| `transfer_not_allowed`        | 403    | "After a transfer" without `transfer.create`.                                                                                      |
-| `after_transfer_not_possible` | 400    | The place already has everything, a missing piece is free nowhere, or the plan has changed since the card was read.                |
-| `order_changed`               | 409    | Someone else saved the order first. The screen reads it again.                                                                     |
-| `routing_changed`             | 409    | Someone else saved the routing settings first.                                                                                     |
+| Code                          | Status | Meaning                                                                                                                                                          |
+| ----------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ships_from_closed`           | 400    | The order has shipped or been cancelled; where it ships from cannot change.                                                                                      |
+| `ships_from_line_missing`     | 400    | A split names no place for one of the stocked lines.                                                                                                             |
+| `location_out_of_scope`       | 403    | One of the places, before or after, is not a location the person works at.                                                                                       |
+| `location_cannot_ship`        | 400    | A place chosen is switched off or holds no stock.                                                                                                                |
+| `ships_from_line_invoiced`    | 409    | A line already on a tax invoice, or left out whole on its stock-out note, would move. It stays where it is. `params.sku` names it.                               |
+| `transfer_not_allowed`        | 403    | "After a transfer" without `transfer.create`.                                                                                                                    |
+| `after_transfer_not_possible` | 400    | The place already has everything, a missing piece is free nowhere, or the plan has changed since the card was read.                                              |
+| `order_changed`               | 409    | Someone else saved the order first. The screen reads it again and starts from what it says; when it can't be read, the pop-up says so and keeps what was picked. |
+| `routing_changed`             | 409    | Someone else saved the routing settings first.                                                                                                                   |
 
 ## Stock on Create order
 

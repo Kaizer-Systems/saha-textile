@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -10,6 +11,7 @@ import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { INSIGHT_TABS } from '@core/insights/insights-constants';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
+import { shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
@@ -116,7 +118,7 @@ export class InsightsSettingsPage {
 	}
 
 	addSeason(): void {
-		const today = new Date().toISOString().slice(0, 10);
+		const today = istDay(new Date());
 		this.change((settings) => ({
 			...settings,
 			seasons: [...settings.seasons, { id: seasonId(Date.now()), name: { en: '' }, from: today, to: today }],
@@ -196,7 +198,7 @@ export class InsightsSettingsPage {
 				this.stale.set(
 					this.transloco.translate('ins_settings_stale', {
 						who: fresh?.updatedBy ?? '—',
-						when: fresh?.updatedAt ? new Date(fresh.updatedAt).toLocaleString() : '—',
+						when: shortDateTime(fresh?.updatedAt),
 					}),
 				);
 			} else {

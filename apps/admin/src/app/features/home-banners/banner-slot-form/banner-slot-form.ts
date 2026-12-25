@@ -6,6 +6,7 @@ import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { type ContentBlock, ContentBlocksGateway, type ContentBlockInput } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
@@ -30,8 +31,8 @@ const WIDE_SLOTS = new Set([
 const localizedGroup = (locales: readonly string[]) =>
 	new FormGroup(Object.fromEntries(locales.map((locale) => [locale, new FormControl('', { nonNullable: true })])));
 
-const toLocal = (iso: string | null) => (iso ? iso.slice(0, 16) : '');
-const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
+/** The schedule boxes hold India time, whatever zone the computer is set to. */
+const toLocal = (iso: string | null) => (iso ? utcToIstInput(iso) : '');
 const clean = (map: Record<string, string>) =>
 	Object.fromEntries(Object.entries(map).filter(([, value]) => value.trim()));
 
@@ -149,8 +150,8 @@ export class BannerSlotForm implements OnInit {
 			link: value.linkHref.trim() ? { href: value.linkHref.trim(), external: value.linkExternal } : null,
 			alt: clean(value.alt),
 			status: value.status,
-			startsAt: toIso(value.startsAt),
-			endsAt: toIso(value.endsAt),
+			startsAt: istInputToUtc(value.startsAt),
+			endsAt: istInputToUtc(value.endsAt),
 		};
 		this.saving.set(true);
 		try {

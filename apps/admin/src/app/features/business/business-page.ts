@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -360,7 +361,7 @@ export class BusinessPage {
 			label: 'biz_reason',
 			day: {
 				label: 'biz_setoff_undo_day',
-				min: row.setOff?.on ?? row.at.slice(0, 10),
+				min: row.setOff?.on ?? istDay(row.at),
 				max: indiaToday(),
 				value: on,
 			},
@@ -403,7 +404,7 @@ export class BusinessPage {
 			: [];
 		const done = await askBounced(this.modals, {
 			what: row.documentNumber ?? this.money(-row.amountINR),
-			receivedOn: row.at.slice(0, 10),
+			receivedOn: istDay(row.at),
 			chargeLedgers: ledgers.map((l) => ({ id: l.id, name: l.name })),
 			act: (write) => firstValueFrom(this.gateway.receiptBounced(id, row.documentId, write)),
 		});

@@ -922,9 +922,12 @@ describe('business page (bz03, bz04, so04)', () => {
 			error: { message: 'ord_action_failed' },
 		});
 		expect(h.askedDay?.min).toBe('2026-11-03');
+		// Set off at 01:30 on the 5th in India, still the 4th in UTC.
+		await c.reverseSetOff(ledgerRow({ at: '2026-11-04T20:00:00.000Z' }));
+		expect(h.askedDay?.min).toBe('2026-11-05');
 		h.reason = null;
 		await c.reverseSetOff(ledgerRow());
-		expect(gateway.reverseSetOff).toHaveBeenCalledTimes(2);
+		expect(gateway.reverseSetOff).toHaveBeenCalledTimes(3);
 		await c.recordSupplierPayment();
 		expect(h.payment).toHaveBeenCalledWith('biz_1', expect.objectContaining({ modals, openings: null }));
 		// Someone who can pay a bill of an earlier year is offered those bills too.
@@ -964,6 +967,9 @@ describe('business page (bz03, bz04, so04)', () => {
 		const ask = asked.start.mock.calls[0]?.[0] as { what: string; act: (write: unknown) => Promise<unknown> };
 		expect(ask).toMatchObject({ what: '₹500', receivedOn: '2026-11-04', chargeLedgers: [] });
 		await ask.act({ returnedOn: '2026-11-09' });
+		// Received at 01:30 on 1 April in India, still 31 March in UTC.
+		await c.receiptBounced(receipt({ at: '2027-03-31T20:00:00.000Z' }));
+		expect(asked.start.mock.calls.at(-1)?.[0]).toMatchObject({ receivedOn: '2027-04-01' });
 		expect(gateway.receiptBounced).toHaveBeenCalledWith('biz_1', 'rc_1', { returnedOn: '2026-11-09' });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bounced_done');
 		await c.receiptEnteredWrongly(receipt({ documentNumber: null }));

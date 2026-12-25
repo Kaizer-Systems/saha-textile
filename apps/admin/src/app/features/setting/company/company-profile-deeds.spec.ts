@@ -295,3 +295,14 @@ describe('the partners’ deed on Settings › Company (YC2)', () => {
 		expect(basis(fixture).map((select) => select.value)).toEqual(['monthly']);
 	});
 });
+
+describe('a new director on Settings › Company', () => {
+	it('is a director since the day in India', async () => {
+		const { page } = await opened(firm({ kind: 'private_limited' } as Partial<CompanyProfile>));
+		// 01:30 on 1 April, still 31 March in UTC.
+		vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+		page.addDirector();
+		vi.useRealTimers();
+		expect(page.form()?.directors.at(-1)?.since).toBe('2027-04-01');
+	});
+});

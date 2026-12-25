@@ -169,9 +169,12 @@ describe('Insights settings', () => {
 	it('adds, changes, names and removes seasons', async () => {
 		const { page } = setup();
 		await filled(page);
+		// 01:30 on 1 April in India, still 31 March in UTC.
+		vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
 		page.addSeason();
+		vi.useRealTimers();
 		const added = page.draft()?.seasons.at(-1);
-		const today = new Date().toISOString().slice(0, 10);
+		const today = '2027-04-01';
 		expect(added).toEqual({
 			id: expect.stringMatching(/^season-[0-9a-z]+$/),
 			name: { en: '' },
@@ -242,7 +245,7 @@ describe('Insights settings', () => {
 	});
 
 	it('refuses a save over a newer change, naming who saved the refetched copy and when', async () => {
-		const when = '2026-11-29T10:00:00.000Z';
+		const when = '2026-11-29T20:00:00.000Z';
 		const { page, gateway, invalidate } = setup({
 			saveSettings: () => throwError(() => new HttpErrorResponse({ status: 409 })),
 		});
@@ -254,7 +257,7 @@ describe('Insights settings', () => {
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: INSIGHT_KEYS.access });
 		expect(gateway.access).toHaveBeenCalledTimes(2);
 		expect(page.stale()).toBe(
-			`ins_settings_stale ${JSON.stringify({ who: 'Rina', when: new Date(when).toLocaleString() })}`,
+			`ins_settings_stale ${JSON.stringify({ who: 'Rina', when: '30 Nov 2026, 1:30 am' })}`,
 		);
 		expect(page.saving()).toBe(false);
 

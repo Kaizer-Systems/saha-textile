@@ -5,6 +5,7 @@ import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom } from 'rxjs';
 
@@ -510,7 +511,8 @@ export class BundleBuilder {
 
 	/** The sale window's dates as the date boxes show them (yyyy-mm-dd). */
 	windowDay(which: 'from' | 'to'): string {
-		return this.draft()?.saleWindow?.[which]?.slice(0, 10) ?? '';
+		const at = this.draft()?.saleWindow?.[which];
+		return at ? istDay(at) : '';
 	}
 
 	setWindow(which: 'from' | 'to', day: string): void {

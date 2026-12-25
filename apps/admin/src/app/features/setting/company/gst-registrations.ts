@@ -9,6 +9,7 @@ import {
 	type GstTaxpayerKind,
 } from '@saha-textile/contracts';
 import { gstStateName, gstinProblem, termsOn, termsProblems, turnoverChecks } from '@saha-textile/core-domain/company';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -37,7 +38,7 @@ interface Draft {
 	lutValidTill: string;
 }
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+const today = (): string => istDay(new Date());
 
 /**
  * Settings › GST registrations (accounts brief J2, G1, G2; owner-approved 2026-11-23). One row per

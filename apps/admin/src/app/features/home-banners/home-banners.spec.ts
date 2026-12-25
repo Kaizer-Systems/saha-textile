@@ -140,7 +140,7 @@ describe('BannerSlotForm', () => {
 			desktop: 'd1',
 			linkHref: '/shop',
 			linkExternal: true,
-			startsAt: '2026-11-01T10:30',
+			startsAt: '2026-11-01T16:00',
 			endsAt: '',
 		});
 		expect(media.get).toHaveBeenCalledTimes(2);

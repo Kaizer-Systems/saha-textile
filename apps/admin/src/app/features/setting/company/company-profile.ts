@@ -9,6 +9,7 @@ import {
 	kindEffects,
 	partnerRemunerationLimitINR,
 } from '@saha-textile/core-domain/company';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -236,7 +237,7 @@ export class CompanyProfileSettings {
 			id: newId('dir'),
 			name: '',
 			din: '',
-			since: new Date().toISOString().slice(0, 10),
+			since: istDay(new Date()),
 			paidAs: 'none',
 		};
 		this.set('directors', [...(this.form()?.directors ?? []), director]);

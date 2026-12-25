@@ -149,6 +149,7 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 		changeStatus: vi.fn(() => of({})),
 		removeOpenLine: vi.fn(() => of({})),
 		markReceived: vi.fn(() => of({})),
+		paymentBounced: vi.fn(() => of({})),
 		cancelRequest: vi.fn(() => of({})),
 		raiseEInvoice: vi.fn(() => of({ outcome: 'raised' })),
 		raiseEWayBill: vi.fn(() => of<RaiseEDocumentResult>({ outcome: 'notConnected', invoice: null })),
@@ -1697,5 +1698,31 @@ describe('an e-invoice or e-way bill the portal refused', () => {
 		expect(notifier.showError).toHaveBeenCalledWith(
 			'edoc_not_sent(edoc_check_einvoice_buyer_needs_gstin edoc_check_doc_date_too_old)',
 		);
+	});
+});
+
+describe('a payment that bounced', () => {
+	it('asks from the day it was received, else the day in India it was recorded, and reads the order again', async () => {
+		const { page, instance, gateway, notifier } = render({ popups: [true, true, new Error('closed')] });
+		const payment = (over: Record<string, unknown> = {}) =>
+			({
+				id: 'pay_1',
+				amountINR: 500,
+				receivedOn: null,
+				recordedAt: '2027-03-31T20:00:00.000Z',
+				...over,
+			}) as never;
+		await page.paymentBounced(payment());
+		expect(instance.start).not.toHaveBeenCalled();
+		data.set(detail());
+		// Recorded at 01:30 on 1 April in India, still 31 March in UTC.
+		await page.paymentBounced(payment());
+		const asked = (instance.start.mock.lastCall as unknown[])[0] as { act: (write: unknown) => Promise<unknown> };
+		expect(asked).toMatchObject({ what: '₹500', receivedOn: '2027-04-01', chargeLedgers: [] });
+		await asked.act({ returnedOn: '2027-04-03' });
+		expect(gateway.paymentBounced).toHaveBeenCalledWith('ord_1', 'pay_1', { returnedOn: '2027-04-03' });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('bounced_done');
+		await page.paymentBounced(payment({ receivedOn: '2027-03-30' }));
+		expect((instance.start.mock.lastCall as unknown[])[0]).toMatchObject({ receivedOn: '2027-03-30' });
 	});
 });

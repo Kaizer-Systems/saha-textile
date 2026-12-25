@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { smsDestination } from '@saha-textile/core-domain/order-rules';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -1591,7 +1592,7 @@ export class Details {
 		if (!order) return;
 		const done = await askBounced(this.modals, {
 			what: rupees(payment.amountINR),
-			receivedOn: payment.receivedOn ?? payment.recordedAt.slice(0, 10),
+			receivedOn: payment.receivedOn ?? istDay(payment.recordedAt),
 			// An order's buyer has no account to carry a bank's charge: none is offered here.
 			chargeLedgers: [],
 			act: (write) => firstValueFrom(this.gateway.paymentBounced(order.id, payment.id, write)),

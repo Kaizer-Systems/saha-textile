@@ -22,11 +22,11 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'xa_col_day' | transloco }}</th>
-					<th>{{ 'xa_col_rule' | transloco }}</th>
-					<th class="text-end">{{ 'xa_col_paid' | transloco }}</th>
-					<th class="text-end">{{ 'xa_col_next' | transloco }}</th>
-					<th class="text-end">{{ 'xa_col_difference' | transloco }}</th>
+					<th class="holds-date">{{ 'xa_col_day' | transloco }}</th>
+					<th class="holds-text">{{ 'xa_col_rule' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'xa_col_paid' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'xa_col_next' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'xa_col_difference' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -48,16 +48,23 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'xa_col_person' | transloco }}</th>
-					<th>{{ 'xa_col_days' | transloco }}</th>
-					<th class="text-end">{{ 'xa_col_heads' | transloco }}</th>
-					<th class="text-end">{{ 'xa_col_with_extra' | transloco }}</th>
+					<th class="holds-person">{{ 'xa_col_person' | transloco }}</th>
+					<th class="holds-count">{{ 'xa_col_days' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'xa_col_heads' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'xa_col_with_extra' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (q of people(); track q.name) {
 				<tr>
-					<td>{{ q.name }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="q.name"
+						>
+							{{ q.name }}
+						</span>
+					</td>
 					<td>{{ days(q) }}</td>
 					<td class="text-end">{{ money(q.headsINR) }}</td>
 					<td class="text-end">{{ money(q.headsINR + q.extraINR) }}</td>

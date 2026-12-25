@@ -200,31 +200,36 @@
 						<table class="all-package theme-table no-footer table-sticky-first table">
 							<thead>
 								<tr>
-									<th>{{ 'payroll_col_employee' | transloco }}</th>
-									<th>{{ 'payroll_col_location' | transloco }}</th>
-									<th>{{ 'payroll_col_state' | transloco }}</th>
-									<th>{{ 'payroll_col_days' | transloco }}</th>
-									<th>{{ 'payroll_col_gross' | transloco }}</th>
+									<th class="holds-person">{{ 'payroll_col_employee' | transloco }}</th>
+									<th class="holds-label">{{ 'payroll_col_location' | transloco }}</th>
+									<th class="holds-label">{{ 'payroll_col_state' | transloco }}</th>
+									<th class="holds-count">{{ 'payroll_col_days' | transloco }}</th>
+									<th class="holds-money">{{ 'payroll_col_gross' | transloco }}</th>
 									@if (commission().any) {
 									<!-- Salesman and commission brief: the month's Sales commission, a part of the gross. -->
-									<th [title]="'payroll_col_commission_help' | transloco">
+									<th
+										class="holds-money"
+										[title]="'payroll_col_commission_help' | transloco"
+									>
 										{{ 'payroll_col_commission' | transloco }}
 									</th>
 									}
-									<th>PF</th>
-									<th>ESI</th>
-									<th>PT</th>
+									<th class="holds-money">PF</th>
+									<th class="holds-money">ESI</th>
+									<th class="holds-money">PT</th>
 									<!-- ST2 draws the welfare fund beside professional tax, so a row adds up to its net. -->
-									<th>LWF</th>
-									<th>TDS</th>
+									<th class="holds-money">LWF</th>
+									<th class="holds-money">TDS</th>
 									@if (commission().deducted) {
 									<!-- A take-back no commission covered is a deduction, so a row still adds up to its net. -->
-									<th>{{ 'payroll_deduct_commission_taken_back' | transloco }}</th>
+									<th class="holds-money">
+										{{ 'payroll_deduct_commission_taken_back' | transloco }}
+									</th>
 									}
-									<th>{{ 'payroll_col_advance' | transloco }}</th>
-									<th>{{ 'payroll_col_net' | transloco }}</th>
-									<th>{{ 'pe_col_checks' | transloco }}</th>
-									<th></th>
+									<th class="holds-money">{{ 'payroll_col_advance' | transloco }}</th>
+									<th class="holds-money">{{ 'payroll_col_net' | transloco }}</th>
+									<th class="holds-text">{{ 'pe_col_checks' | transloco }}</th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>
@@ -232,6 +237,7 @@
 								<tr>
 									<td class="text-start text-nowrap">
 										<a
+											class="name-lines"
 											[routerLink]="['/payroll/runs', month(), 'payslips', row.employeeId]"
 											[title]="'payroll_payslip' | transloco"
 										>
@@ -246,7 +252,14 @@
 										</small>
 										}
 									</td>
-									<td class="text-nowrap">{{ locationName(row.locationId) }}</td>
+									<td class="text-nowrap">
+										<span
+											class="name-lines"
+											[title]="locationName(row.locationId)"
+										>
+											{{ locationName(row.locationId) }}
+										</span>
+									</td>
 									<td class="text-nowrap">{{ row.stateCode ? stateName(row.stateCode) : '—' }}</td>
 									<td class="text-end">{{ row.paidDays }}</td>
 									<td class="text-end text-nowrap">{{ money(row.grossPaise) }}</td>

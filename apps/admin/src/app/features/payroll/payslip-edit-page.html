@@ -33,13 +33,13 @@
 		<div class="col-xxl-8">
 			<h6>{{ 'pe_earnings' | transloco }}</h6>
 			<div class="table-responsive datatable-wrapper border-table mb-2">
-				<table class="all-package theme-table no-footer table-fit table">
+				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'pe_col_line' | transloco }}</th>
-							<th class="text-end">{{ 'pe_col_rules' | transloco }}</th>
-							<th class="text-end">{{ 'pe_col_this' | transloco }}</th>
-							<th>{{ 'rev_why' | transloco }}</th>
+							<th class="holds-text">{{ 'pe_col_line' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'pe_col_rules' | transloco }}</th>
+							<th class="holds-entry text-end">{{ 'pe_col_this' | transloco }}</th>
+							<th class="holds-choice">{{ 'rev_why' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -211,7 +211,7 @@
 			</div>
 			<h6>{{ 'pe_deductions' | transloco }}</h6>
 			<div class="table-responsive datatable-wrapper border-table mb-2">
-				<table class="all-package theme-table no-footer table-fit table">
+				<table class="all-package theme-table no-footer table">
 					<tbody>
 						@for (d of deductionKeys; track d) {
 						<tr>
@@ -374,7 +374,7 @@
 			<h6>{{ 'pe_live' | transloco }}</h6>
 			@if (l && r) {
 			<div class="table-responsive mb-3">
-				<table class="all-package theme-table no-footer table-fit table">
+				<table class="all-package theme-table no-footer table">
 					<tbody>
 						<tr>
 							<td>{{ 'rev_gross' | transloco }}</td>

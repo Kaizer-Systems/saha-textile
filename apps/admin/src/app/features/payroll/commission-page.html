@@ -35,13 +35,13 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_employee' | transloco }}</th>
-					<th>{{ 'scm_col_shop' | transloco }}</th>
-					<th>{{ 'scm_col_earned_year' | transloco }}</th>
-					<th>{{ 'scm_standing_onHold' | transloco }}</th>
-					<th>{{ 'scm_due_in' | transloco: { month: monthOnly(v.month) } }}</th>
-					<th>{{ 'scm_standing_paid' | transloco }}</th>
-					<th>{{ 'scm_standing_takenBack' | transloco }}</th>
+					<th class="holds-person">{{ 'payroll_col_employee' | transloco }}</th>
+					<th class="holds-name">{{ 'scm_col_shop' | transloco }}</th>
+					<th class="holds-money">{{ 'scm_col_earned_year' | transloco }}</th>
+					<th class="holds-money">{{ 'scm_standing_onHold' | transloco }}</th>
+					<th class="holds-money">{{ 'scm_due_in' | transloco: { month: monthOnly(v.month) } }}</th>
+					<th class="holds-money">{{ 'scm_standing_paid' | transloco }}</th>
+					<th class="holds-money">{{ 'scm_standing_takenBack' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -49,14 +49,22 @@
 				<tr [attr.data-employee-id]="r.employeeId">
 					<td>
 						<a
-							class="text-nowrap"
+							class="name-lines"
 							[routerLink]="['/payroll/commission', r.employeeId]"
 							[queryParams]="{ month: v.month }"
+							[title]="r.name"
 						>
 							{{ r.name }}
 						</a>
 					</td>
-					<td>{{ r.locationName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="r.locationName"
+						>
+							{{ r.locationName }}
+						</span>
+					</td>
 					<td class="text-nowrap">{{ money(r.earnedThisYearINR) }}</td>
 					<td class="text-nowrap">{{ money(r.onHoldINR) }}</td>
 					<td class="text-nowrap">{{ money(r.dueINR) }}</td>
@@ -202,15 +210,15 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'scm_col_sale' | transloco }}</th>
-					<th>{{ 'scm_col_bill' | transloco }}</th>
-					<th>{{ 'scm_col_item' | transloco }}</th>
-					<th>{{ 'scm_col_taxable' | transloco }}</th>
-					<th>{{ 'scm_col_rule' | transloco }}</th>
-					<th>{{ 'amount' | transloco }}</th>
-					<th>{{ 'scm_col_pay_date' | transloco }}</th>
-					<th>{{ 'payroll' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
+					<th class="holds-date">{{ 'scm_col_sale' | transloco }}</th>
+					<th class="holds-number">{{ 'scm_col_bill' | transloco }}</th>
+					<th class="holds-name">{{ 'scm_col_item' | transloco }}</th>
+					<th class="holds-money">{{ 'scm_col_taxable' | transloco }}</th>
+					<th class="holds-text">{{ 'scm_col_rule' | transloco }}</th>
+					<th class="holds-money">{{ 'amount' | transloco }}</th>
+					<th class="holds-date">{{ 'scm_col_pay_date' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -223,7 +231,14 @@
 							[ngTemplateOutletContext]="{ row }"
 						/>
 					</td>
-					<td>{{ item(row) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="item(row)"
+						>
+							{{ item(row) }}
+						</span>
+					</td>
 					<td class="text-nowrap">{{ money(row.taxableINR) }}</td>
 					<td>{{ rule(row) }}</td>
 					<td class="text-nowrap">

@@ -103,10 +103,10 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_month' | transloco }}</th>
-					<th>{{ 'payroll_col_recovered' | transloco }}</th>
-					<th>{{ 'payroll_col_left' | transloco }}</th>
-					<th>{{ 'payroll_col_how' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_month' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_recovered' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_left' | transloco }}</th>
+					<th class="holds-label">{{ 'payroll_col_how' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -165,19 +165,25 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_employee' | transloco }}</th>
-					<th>{{ 'payroll_col_month' | transloco }}</th>
-					<th>{{ 'payroll_col_days_paid' | transloco }}</th>
-					<th>{{ 'payroll_col_net_paid' | transloco }}</th>
-					<th>{{ 'payroll_col_recorded' | transloco }}</th>
-					<th>{{ 'payroll_col_status' | transloco }}</th>
+					<th class="holds-person">{{ 'payroll_col_employee' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_month' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_days_paid' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_net_paid' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_recorded' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (o of overpayments.data() ?? []; track o.month + o.employeeId) {
 				<tr>
 					<td>
-						<a [routerLink]="['/payroll/advances', o.employeeId]">{{ o.name }}</a>
+						<a
+							class="name-lines"
+							[routerLink]="['/payroll/advances', o.employeeId]"
+							[title]="o.name"
+						>
+							{{ o.name }}
+						</a>
 						@if (o.hasLeft) {
 						<small class="d-block text-muted">{{ 'payroll_paid_over_has_left' | transloco }}</small>
 						}
@@ -240,17 +246,25 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_employee' | transloco }}</th>
-					<th>{{ 'payroll_col_given' | transloco }}</th>
-					<th>{{ 'payroll_col_left' | transloco }}</th>
-					<th>{{ 'payroll_advance_month' | transloco }}</th>
-					<th>{{ 'payroll_col_status' | transloco }}</th>
+					<th class="holds-person">{{ 'payroll_col_employee' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_given' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_left' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_advance_month' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (a of list.data() ?? []; track a.employeeId) {
 				<tr>
-					<td><a [routerLink]="['/payroll/advances', a.employeeId]">{{ a.name }}</a></td>
+					<td>
+						<a
+							class="name-lines"
+							[routerLink]="['/payroll/advances', a.employeeId]"
+							[title]="a.name"
+						>
+							{{ a.name }}
+						</a>
+					</td>
 					<td class="text-nowrap">{{ money(given(a)) }}</td>
 					<td class="text-nowrap">{{ money(a.leftPaise) }}</td>
 					<td class="text-nowrap">{{ money(a.perMonthPaise) }}</td>

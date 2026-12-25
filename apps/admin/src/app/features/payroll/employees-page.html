@@ -17,27 +17,40 @@
 	</div>
 	<!-- Payfix (REQUEST-24): columns sized to what they hold, the code under the name, the actions in one row. -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table-fit table">
+		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_name' | transloco }}</th>
-					<th>{{ 'statement_location' | transloco }}</th>
-					<th>{{ 'payroll_col_joined' | transloco }}</th>
-					<th>PAN</th>
-					<th>UAN</th>
-					<th class="text-end">{{ 'payroll_col_monthly' | transloco }}</th>
-					<th></th>
+					<th class="holds-name">{{ 'payroll_col_name' | transloco }}</th>
+					<th class="holds-name">{{ 'statement_location' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_joined' | transloco }}</th>
+					<th class="holds-number">PAN</th>
+					<th class="holds-number">UAN</th>
+					<th class="holds-money text-end">{{ 'payroll_col_monthly' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (e of employees.data() ?? []; track e.id) {
 				<tr [class.text-muted]="!!e.leftOn">
 					<td class="text-nowrap">
-						{{ e.name }} @if (e.code) {
+						<span
+							class="name-lines"
+							[title]="e.name"
+						>
+							{{ e.name }}
+						</span>
+						@if (e.code) {
 						<small class="d-block text-muted">{{ e.code }}</small>
 						}
 					</td>
-					<td class="text-nowrap">{{ locationName(e.locationId) }}</td>
+					<td class="text-nowrap">
+						<span
+							class="name-lines"
+							[title]="locationName(e.locationId)"
+						>
+							{{ locationName(e.locationId) }}
+						</span>
+					</td>
 					<td class="text-nowrap">{{ day(e.joinedOn) }}</td>
 					<td>{{ e.pan || '—' }}</td>
 					<td>{{ e.uan || '—' }}</td>
@@ -123,11 +136,11 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_scheme' | transloco }}</th>
-					<th>{{ 'payroll_col_starts_at' | transloco }}</th>
-					<th>{{ 'payroll_col_you_have' | transloco }}</th>
-					<th>{{ 'payroll_col_status' | transloco }}</th>
-					<th>{{ 'payroll_col_next_step' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_scheme' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_starts_at' | transloco }}</th>
+					<th class="holds-label">{{ 'payroll_col_you_have' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_next_step' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -602,9 +615,14 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_opening_balance' | transloco }}</th>
+							<th class="holds-money">{{ 'payroll_opening_balance' | transloco }}</th>
 							@for (r of openingRows(); track r.key) {
-							<th [title]="r.name">{{ r.key }}</th>
+							<th
+								class="holds-entry"
+								[title]="r.name"
+							>
+								{{ r.key }}
+							</th>
 							}
 						</tr>
 					</thead>
@@ -948,11 +966,11 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_decl_what' | transloco }}</th>
-							<th>{{ 'payroll_decl_amount' | transloco }}</th>
-							<th>{{ 'payroll_decl_senior' | transloco }}</th>
-							<th>{{ 'payroll_decl_proof' | transloco }}</th>
-							<th>{{ 'payroll_decl_counts' | transloco }}</th>
+							<th class="holds-choice">{{ 'payroll_decl_what' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_decl_amount' | transloco }}</th>
+							<th class="holds-text">{{ 'payroll_decl_senior' | transloco }}</th>
+							<th class="holds-pick">{{ 'payroll_decl_proof' | transloco }}</th>
+							<th class="holds-text">{{ 'payroll_decl_counts' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1155,12 +1173,12 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>
+							<th class="holds-text">
 								{{ 'payroll_tax_compare_title' | transloco: { age: ('payroll_age_' + t.ageBand |
 								transloco) } }}
 							</th>
-							<th class="text-end">{{ 'payroll_regime_old' | transloco }}</th>
-							<th class="text-end">{{ 'payroll_regime_new' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'payroll_regime_old' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'payroll_regime_new' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1221,10 +1239,10 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'emp_letter' | transloco }}</th>
-							<th>{{ 'emp_letter_issued' | transloco }}</th>
-							<th>{{ 'emp_letter_format' | transloco }}</th>
-							<th></th>
+							<th class="holds-text">{{ 'emp_letter' | transloco }}</th>
+							<th class="holds-date">{{ 'emp_letter_issued' | transloco }}</th>
+							<th class="holds-label">{{ 'emp_letter_format' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1283,9 +1301,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'emp_form16_year' | transloco }}</th>
-							<th>{{ 'docf_field_taxRegime' | transloco }}</th>
-							<th></th>
+							<th class="holds-label">{{ 'emp_form16_year' | transloco }}</th>
+							<th class="holds-label">{{ 'docf_field_taxRegime' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>

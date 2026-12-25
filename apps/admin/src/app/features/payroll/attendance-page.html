@@ -307,10 +307,10 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 		>
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_name' | transloco }}</th>
+					<th class="holds-name">{{ 'payroll_col_name' | transloco }}</th>
 					@for (d of days(); track d) {
 					<th
-						class="px-1 text-center"
+						class="holds-count px-1 text-center"
 						[class.text-danger]="d === today()"
 					>
 						{{ dayNumber(d) }}
@@ -323,7 +323,13 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 				@for (p of g?.people ?? []; track p.employeeId) {
 				<tr>
 					<td class="text-nowrap">
-						{{ p.name }} @if (p.code) {
+						<span
+							class="name-lines"
+							[title]="p.name"
+						>
+							{{ p.name }}
+						</span>
+						@if (p.code) {
 						<small class="d-block text-muted">{{ p.code }}</small>
 						}
 					</td>
@@ -404,18 +410,25 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_name' | transloco }}</th>
-					<th class="text-end">{{ 'att_paid_days' | transloco }}</th>
-					<th class="text-end">{{ 'att_leave_by_type' | transloco }}</th>
-					<th class="text-end">{{ 'att_without_pay' | transloco }}</th>
-					<th class="text-end">{{ 'att_late_marks' | transloco }}</th>
-					<th class="text-end">{{ 'att_unmarked' | transloco }}</th>
+					<th class="holds-name">{{ 'payroll_col_name' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'att_paid_days' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'att_leave_by_type' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'att_without_pay' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'att_late_marks' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'att_unmarked' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (p of g?.people ?? []; track p.employeeId) {
 				<tr>
-					<td>{{ p.name }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="p.name"
+						>
+							{{ p.name }}
+						</span>
+					</td>
 					<td
 						class="text-end"
 						[id]="'att_paid_' + p.employeeId"
@@ -975,17 +988,22 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 				>
 					<thead>
 						<tr>
-							<th>{{ 'att_bio_person' | transloco }}</th>
-							<th class="text-end">{{ 'att_bio_days' | transloco }}</th>
-							<th class="text-end">{{ 'att_bio_late' | transloco }}</th>
-							<th>{{ 'att_bio_problems' | transloco }}</th>
+							<th class="holds-person">{{ 'att_bio_person' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'att_bio_days' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'att_bio_late' | transloco }}</th>
+							<th class="holds-text">{{ 'att_bio_problems' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (row of p.people; track row.employeeId) {
 						<tr>
 							<td>
-								{{ row.name }}
+								<span
+									class="name-lines"
+									[title]="row.name"
+								>
+									{{ row.name }}
+								</span>
 								<small class="text-muted">(ID {{ row.machineId }})</small>
 							</td>
 							<td class="text-end">{{ row.days }}</td>
@@ -1000,7 +1018,14 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 						</tr>
 						} @for (u of p.unknown; track u.machineId) {
 						<tr>
-							<td class="text-danger">ID {{ u.machineId }}</td>
+							<td class="text-danger">
+								<span
+									class="name-lines"
+									[title]="'ID ' + u.machineId"
+								>
+									ID {{ u.machineId }}
+								</span>
+							</td>
 							<td class="text-end">{{ u.days }}</td>
 							<td></td>
 							<td class="text-danger">{{ 'att_bio_unknown' | transloco }}</td>

@@ -94,16 +94,23 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'scm_col_shop' | transloco }}</th>
-						<th>{{ 'scm_col_commission' | transloco }}</th>
-						<th>{{ 'scm_col_rule_set' | transloco }}</th>
-						<th>{{ 'scm_col_since' | transloco }}</th>
+						<th class="holds-name">{{ 'scm_col_shop' | transloco }}</th>
+						<th class="holds-text">{{ 'scm_col_commission' | transloco }}</th>
+						<th class="holds-text">{{ 'scm_col_rule_set' | transloco }}</th>
+						<th class="holds-date">{{ 'scm_col_since' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (shop of shops(); track shop.locationId) {
 					<tr [attr.data-location-id]="shop.locationId">
-						<td><b>{{ shop.name }}</b></td>
+						<td>
+							<b
+								class="name-lines"
+								[title]="shop.name"
+							>
+								{{ shop.name }}
+							</b>
+						</td>
 						<td>
 							<ng-container
 								[ngTemplateOutlet]="shopSwitch"
@@ -190,11 +197,11 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'ship_applies_to' | transloco }}</th>
-						<th>{{ 'scm_col_rule_set' | transloco }}</th>
-						<th>{{ 'scm_col_since' | transloco }}</th>
+						<th class="holds-text">{{ 'ship_applies_to' | transloco }}</th>
+						<th class="holds-text">{{ 'scm_col_rule_set' | transloco }}</th>
+						<th class="holds-date">{{ 'scm_col_since' | transloco }}</th>
 						@if (canChange()) {
-						<th>{{ 'actions' | transloco }}</th>
+						<th class="holds-actions">{{ 'actions' | transloco }}</th>
 						}
 					</tr>
 				</thead>

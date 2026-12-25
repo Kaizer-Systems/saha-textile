@@ -21,13 +21,13 @@
 	</div>
 	<!-- Payfix (REQUEST-24): columns sized to what they hold, so the values read in two or three lines. -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table-fit table">
+		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_rule' | transloco }}</th>
-					<th>{{ 'payroll_col_in_force' | transloco }}</th>
-					<th>{{ 'payroll_col_values' | transloco }}</th>
-					<th>{{ 'payroll_col_applies' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_rule' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_in_force' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_values' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_applies' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -50,8 +50,8 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_in_force' | transloco }}</th>
-					<th>{{ 'payroll_note' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_in_force' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_note' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -502,11 +502,11 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_leave_col_name' | transloco }}</th>
-							<th>{{ 'payroll_leave_col_key' | transloco }}</th>
-							<th>{{ 'payroll_leave_col_paid' | transloco }}</th>
-							<th>{{ 'payroll_leave_col_active' | transloco }}</th>
-							<th></th>
+							<th class="holds-choice">{{ 'payroll_leave_col_name' | transloco }}</th>
+							<th class="holds-choice">{{ 'payroll_leave_col_key' | transloco }}</th>
+							<th class="holds-choice">{{ 'payroll_leave_col_paid' | transloco }}</th>
+							<th class="holds-pick">{{ 'payroll_leave_col_active' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -999,10 +999,10 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'date' | transloco }}</th>
-							<th>{{ 'payroll_holiday_name' | transloco }}</th>
-							<th>{{ 'location' | transloco }}</th>
-							<th></th>
+							<th class="holds-choice">{{ 'date' | transloco }}</th>
+							<th class="holds-choice">{{ 'payroll_holiday_name' | transloco }}</th>
+							<th class="holds-name">{{ 'location' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1095,11 +1095,11 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_wages_from' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_wages_from' | transloco }}</th>
 							@for (l of skillLevels; track l) {
-							<th>{{ 'payroll_skill_' + l | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_skill_' + l | transloco }}</th>
 							}
-							<th></th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1171,10 +1171,10 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'pn_set' | transloco }}</th>
-							<th>{{ 'pn_default' | transloco }}</th>
-							<th>{{ 'pn_rules' | transloco }}</th>
-							<th></th>
+							<th class="holds-choice">{{ 'pn_set' | transloco }}</th>
+							<th class="holds-entry">{{ 'pn_default' | transloco }}</th>
+							<th class="holds-count">{{ 'pn_rules' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1719,11 +1719,11 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_f_pt_up_to' | transloco }}</th>
-							<th>{{ 'payroll_f_pt_tax' | transloco }}</th>
-							<th>{{ 'payroll_pt_other_month' | transloco }}</th>
-							<th>{{ 'payroll_pt_other_tax' | transloco }}</th>
-							<th></th>
+							<th class="holds-entry">{{ 'payroll_f_pt_up_to' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_f_pt_tax' | transloco }}</th>
+							<th class="holds-choice">{{ 'payroll_pt_other_month' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_pt_other_tax' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1903,13 +1903,13 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'location' | transloco }}</th>
-							<th>{{ 'payroll_shift_start' | transloco }}</th>
-							<th>{{ 'payroll_shift_end' | transloco }}</th>
-							<th>{{ 'payroll_shift_full_day' | transloco }}</th>
-							<th>{{ 'payroll_shift_grace' | transloco }}</th>
-							<th>{{ 'payroll_shift_weekly_off' | transloco }}</th>
-							<th></th>
+							<th class="holds-name">{{ 'location' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_shift_start' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_shift_end' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_shift_full_day' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_shift_grace' | transloco }}</th>
+							<th class="holds-actions">{{ 'payroll_shift_weekly_off' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -2280,9 +2280,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_tax_f_up_to' | transloco }}</th>
-							<th>{{ 'payroll_tax_f_rate' | transloco }}</th>
-							<th></th>
+							<th class="holds-entry">{{ 'payroll_tax_f_up_to' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_tax_f_rate' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -2340,9 +2340,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_tax_f_over' | transloco }}</th>
-							<th>{{ 'payroll_tax_f_rate' | transloco }}</th>
-							<th></th>
+							<th class="holds-entry">{{ 'payroll_tax_f_over' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_tax_f_rate' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>

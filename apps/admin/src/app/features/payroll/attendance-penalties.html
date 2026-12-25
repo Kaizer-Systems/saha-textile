@@ -3,18 +3,25 @@
 	<table class="all-package theme-table no-footer table">
 		<thead>
 			<tr>
-				<th>{{ 'pnc_person' | transloco }}</th>
-				<th>{{ 'pnc_rule' | transloco }}</th>
-				<th>{{ 'pnc_days_counted' | transloco }}</th>
-				<th>{{ 'pnc_penalty' | transloco }}</th>
-				<th>{{ 'pnc_correction' | transloco }}</th>
-				<th></th>
+				<th class="holds-person">{{ 'pnc_person' | transloco }}</th>
+				<th class="holds-text">{{ 'pnc_rule' | transloco }}</th>
+				<th class="holds-text">{{ 'pnc_days_counted' | transloco }}</th>
+				<th class="holds-text">{{ 'pnc_penalty' | transloco }}</th>
+				<th class="holds-label">{{ 'pnc_correction' | transloco }}</th>
+				<th class="holds-actions"></th>
 			</tr>
 		</thead>
 		<tbody>
 			@for (line of lines(); track $index) {
 			<tr>
-				<td class="text-nowrap">{{ line.person.name }}</td>
+				<td class="text-nowrap">
+					<span
+						class="name-lines"
+						[title]="line.person.name"
+					>
+						{{ line.person.name }}
+					</span>
+				</td>
 				@if (line.fired; as f) {
 				<td>{{ f.ruleName }}</td>
 				<td>{{ counted(f) }} · {{ day(f.on) }}</td>

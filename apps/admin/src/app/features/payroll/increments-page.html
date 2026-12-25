@@ -254,18 +254,18 @@
 		class="table-responsive datatable-wrapper border-table"
 		[class.opacity-50]="!current()"
 	>
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer table-sm table">
 			<thead>
 				<tr>
-					<th></th>
-					<th>{{ 'payroll_col_name' | transloco }}</th>
-					<th>{{ 'inc_rating' | transloco }}</th>
-					<th class="text-end">{{ 'inc_ctc_now' | transloco }}</th>
-					<th class="text-end">%</th>
-					<th class="text-end">{{ 'inc_ctc_new' | transloco }}</th>
-					<th class="text-end">{{ 'inc_change_month' | transloco }}</th>
-					<th>{{ 'inc_checks' | transloco }}</th>
-					<th></th>
+					<th class="holds-pick"></th>
+					<th class="holds-name">{{ 'payroll_col_name' | transloco }}</th>
+					<th class="holds-choice">{{ 'inc_rating' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'inc_ctc_now' | transloco }}</th>
+					<th class="holds-count text-end">%</th>
+					<th class="holds-money text-end">{{ 'inc_ctc_new' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'inc_change_month' | transloco }}</th>
+					<th class="holds-text">{{ 'inc_checks' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -282,7 +282,14 @@
 							(change)="toggle(e.id)"
 						/>
 					</td>
-					<td>{{ e.name }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="e.name"
+						>
+							{{ e.name }}
+						</span>
+					</td>
 					<td>
 						@if (kind() === 'rating') {
 						<select

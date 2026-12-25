@@ -42,8 +42,11 @@ export interface SetOffBy {
 	at: string;
 }
 
-/** One bill of a business still to be paid, as a set-off sees it. */
-export type OpenBill = SetOffChoices['bills'][number] & { locationId: string | null };
+/**
+ * One bill of a business still to be paid, as a set-off sees it. `beforeGstINR`: the whole paper before GST, its credit
+ * notes taken off, paid or not.
+ */
+export type OpenBill = SetOffChoices['bills'][number] & { locationId: string | null; beforeGstINR: number };
 
 /** What we owe a business, bill by bill, on the day a set-off is dated. */
 export interface SupplierSide {
@@ -142,6 +145,7 @@ export class SetOffBills {
 			dueOn: entry.dueOn,
 			leftINR,
 			leftBeforeGstINR: beforeGst(leftINR, entry.totals),
+			beforeGstINR: beforeGst(roundMoney(leftINR + entry.paidINR), entry.totals),
 			locationId: entry.locationId,
 		};
 	}
@@ -157,6 +161,7 @@ export class SetOffBills {
 			dueOn: bill.dueOn ?? bill.billDate,
 			leftINR,
 			leftBeforeGstINR: beforeGst(leftINR, bill),
+			beforeGstINR: beforeGst(roundMoney(leftINR + bill.paidINR), bill),
 			locationId: bill.locationId,
 		};
 	}
@@ -174,6 +179,7 @@ export class SetOffBills {
 			dueOn: date,
 			leftINR,
 			leftBeforeGstINR: leftINR,
+			beforeGstINR: invoice.taxableINR,
 			locationId: invoice.locationId,
 		};
 	}

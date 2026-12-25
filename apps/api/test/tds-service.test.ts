@@ -344,6 +344,46 @@ describe('whether a payment takes TDS (B2)', () => {
 		expect(await service.quote({ ...ask, paperId: 'eb_3' })).not.toHaveProperty('workedOnPaperINR');
 	});
 
+	it('shares a set-off’s TDS over the bills it settled, beside a bill’s own payments, and drops an undone one’s', async () => {
+		// Each bill here is ₹33,040 for ₹28,000 before GST.
+		const settled = (documentId: string, tdsINR: number, bills: [string, number][]) => ({
+			id: `row_${documentId}`,
+			kind: 'setOff',
+			documentId,
+			setOff: {
+				on: '2026-11-02',
+				tdsINR,
+				bills: bills.map(([id, amountINR]) => ({ kind: 'expenseBill', id, amountINR })),
+			},
+		});
+		const { service, store } = build({
+			paid: { sup_landlord: [{ ...voucher('2026-11-01', 5_000, 100, 'paid', 'eb_1'), id: 'pv_1' }] },
+			setOffs: [
+				settled('so_1', 700, [
+					['eb_1', 16_520],
+					['eb_2', 24_780],
+				]),
+				settled('so_undone', 560, [['eb_1', 33_040]]),
+				{ id: 'row_back', kind: 'reversal', reversalOf: 'row_so_undone' },
+				// With no TDS, or with one no longer on record: nothing was worked on.
+				settled('so_plain', 0, [['eb_3', 33_040]]),
+				settled('so_lost', 560, [['eb_3', 33_040]]),
+			],
+			deductions: [],
+		});
+		store.forSource.mockImplementation((async (type: string, id: string) =>
+			id === 'so_lost'
+				? null
+				: deduction(`tds_${id}`, '2026-11-02', {
+						baseINR: type === 'businessSetOff' ? 35_000 : 5_000,
+					})) as never);
+		// 35,000 over 14,000 and 21,000 before GST; eb_1 had 5,000 more on its own payment.
+		expect([...(await service.workedOn('sup_landlord'))]).toEqual([
+			['eb_1', 19_000],
+			['eb_2', 21_000],
+		]);
+	});
+
 	it('counts this year’s and this month’s paid vouchers, TDS included, and crosses the month’s limit', async () => {
 		const quote = await build().service.quote({
 			key: 'rent_building',

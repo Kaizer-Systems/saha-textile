@@ -303,7 +303,15 @@ const ROW = {
 	by: 'usr_1',
 };
 
-function service(over: { rows?: unknown[]; reversal?: unknown; bills?: unknown[]; orders?: unknown[] } = {}) {
+function service(
+	over: {
+		rows?: unknown[];
+		reversal?: unknown;
+		bills?: unknown[];
+		orders?: unknown[];
+		worked?: ReadonlyMap<string, number>;
+	} = {},
+) {
 	const parts = {
 		businesses: {
 			get: vi.fn(async () => ({
@@ -334,7 +342,11 @@ function service(over: { rows?: unknown[]; reversal?: unknown; bills?: unknown[]
 			undoHold: vi.fn(async () => null),
 			undoByKeys: vi.fn(async () => over.reversal ?? null),
 		},
-		tds: { prepare: vi.fn(async () => null), reverse: vi.fn(async () => undefined) },
+		tds: {
+			prepare: vi.fn(async () => null),
+			reverse: vi.fn(async () => undefined),
+			workedOn: vi.fn(async (_id: string) => over.worked ?? new Map<string, number>()),
+		},
 		templates: { booksSetUp: vi.fn(async () => true) },
 		accounts: {
 			append: vi.fn(async (row: unknown) => row),
@@ -375,6 +387,43 @@ const WRITE = {
 const NOBODY = { id: null } as never;
 
 describe('recording and undoing a set-off', () => {
+	it('offers TDS on what of a bill no earlier payment had TDS worked on, never below nothing', async () => {
+		const bill = (id: string, leftINR: number, leftBeforeGstINR: number) => ({
+			kind: 'expenseBill',
+			id,
+			leftINR,
+			leftBeforeGstINR,
+			beforeGstINR: 100_000,
+			locationId: 'loc_1',
+		});
+		const { made, tds } = service({
+			bills: [
+				// ₹1,18,000 each: untouched; ₹42,000 paid with TDS on the whole; ₹47,200 paid with TDS on its own share.
+				bill('eb_new', 118_000, 100_000),
+				bill('eb_whole', 76_000, 64_406.78),
+				bill('eb_share', 70_800, 60_000),
+				// Lowered by a credit note after TDS was worked on the whole of it.
+				{ ...bill('eb_lowered', 23_600, 20_000), beforeGstINR: 80_000 },
+			],
+			worked: new Map([
+				['eb_whole', 100_000],
+				['eb_share', 40_000],
+				['eb_lowered', 100_000],
+			]),
+		});
+		const { bills: offered } = await made.choices('biz_1', '2026-11-20', NOW);
+		expect(offered.map(({ id, leftBeforeGstINR }) => [id, leftBeforeGstINR])).toEqual([
+			['eb_new', 100_000],
+			['eb_whole', 0],
+			['eb_share', 60_000],
+			['eb_lowered', 0],
+		]);
+		// The shop's own place and the whole paper stay on the server.
+		expect(offered[0]).not.toHaveProperty('beforeGstINR');
+		expect(offered[0]).not.toHaveProperty('locationId');
+		expect(tds.workedOn).toHaveBeenCalledWith('biz_1');
+	});
+
 	it('is today’s when no day is sent, at the bill’s location or the company’s own, by the system when nobody is named', async () => {
 		const bill = {
 			kind: 'selfInvoice',
@@ -385,6 +434,7 @@ describe('recording and undoing a set-off', () => {
 			dueOn: '2026-11-01',
 			leftINR: 100,
 			leftBeforeGstINR: 100,
+			beforeGstINR: 100,
 			locationId: null,
 		};
 		const order = {

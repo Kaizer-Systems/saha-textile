@@ -96,7 +96,7 @@ export class BusinessSetOffService {
 		private readonly numbers: DocumentNumbersService,
 		@Inject(LedgerService)
 		private readonly books: Pick<LedgerService, 'post' | 'undoHold' | 'undoByKeys'>,
-		@Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'>,
+		@Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse' | 'workedOn'>,
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'booksSetUp'>,
 		@Inject(LEDGER_REPOSITORY)
 		private readonly accounts: Pick<LedgerRepository, 'append' | 'balance' | 'forDocument' | 'findReversalOf'>,
@@ -132,9 +132,17 @@ export class BusinessSetOffService {
 		await this.businesses.get(id);
 		const day = on ?? istDay(now);
 		const { supplier, customer, owesUsINR, weOweINR, mostINR } = await this.sidesOf(id, day);
+		// What earlier payments of a bill had TDS worked on already is never offered again.
+		const worked = await this.tds.workedOn(id);
 		return {
 			on: day,
-			bills: supplier.bills.map(({ locationId: _place, ...bill }) => bill),
+			bills: supplier.bills.map(({ locationId: _place, beforeGstINR, ...bill }) => ({
+				...bill,
+				leftBeforeGstINR: Math.max(
+					0,
+					Math.min(bill.leftBeforeGstINR, roundMoney(beforeGstINR - (worked.get(bill.id) ?? 0))),
+				),
+			})),
 			orders: customer.orders,
 			leftOut: [...supplier.leftOut, ...customer.leftOut],
 			owesUsINR,

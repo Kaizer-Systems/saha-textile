@@ -448,7 +448,7 @@ export const SetOffChoices = z.object({
 			date: IsoDate,
 			dueOn: IsoDate,
 			leftINR: z.number().positive(),
-			/** The part of `leftINR` before GST: what TDS is worked on. */
+			/** The part of `leftINR` before GST that had no TDS worked on it yet: what TDS is worked on. */
 			leftBeforeGstINR: z.number().nonnegative(),
 		}),
 	),

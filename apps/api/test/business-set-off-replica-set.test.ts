@@ -16,6 +16,7 @@ import { SetOffBills } from '../src/business-set-off/set-off-bills';
 import { SetOffOrders } from '../src/business-set-off/set-off-orders';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { TdsService } from '../src/ledger/tds.service';
 import { bootOn, canRun, key, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { ACTOR, TwoAccounts } from './accuracy/two-accounts';
 
@@ -286,7 +287,15 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(await shop.due('tds')).toBe(40_000);
 		expect((await shop.trial(TODAY))['tds_payable']).toBe(-rs(tdsINR));
 		await agree();
+		// Half of the bill had its TDS: neither the bill's payment nor the next set-off offers it on that half again.
+		const offered = async () => [
+			(await service(app, TdsService).quote({ ...tds, supplierId: biz, day: TODAY, paperId: bill.id }))
+				.workedOnPaperINR,
+			(await shop.setOffs.choices(biz, TODAY)).bills[0]?.leftBeforeGstINR,
+		];
+		expect(await offered()).toEqual([50_000, 50_000]);
 		await shop.undo(biz, row);
+		expect(await offered()).toEqual([undefined, 100_000]);
 		expect((await shop.trial(TODAY))['tds_payable']).toBeUndefined();
 		expect(
 			(await new MongoTdsRepository().deductions('2026-11-01', TODAY)).find((d) => d.id === deduction?.id),

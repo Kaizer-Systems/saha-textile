@@ -40,7 +40,7 @@ describe('a self-invoice paid with TDS (B2)', () => {
 			get: async () => INVOICE,
 			save: vi.fn(async (next: unknown, _version: number, _context?: unknown) => next),
 		};
-		const vouchers = { insert: vi.fn(async () => undefined) };
+		const vouchers = { insert: vi.fn(async () => undefined), forDocument: vi.fn(async () => []) };
 		const ledger = {
 			chart: async () => ({
 				groups: [{ id: 'g_bank', parentId: null, systemKey: 'bank_accounts' }],
@@ -55,12 +55,18 @@ describe('a self-invoice paid with TDS (B2)', () => {
 			unused,
 			unused,
 			unused,
-			unused,
+			{ list: async () => [] } as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
-			{ issue: async () => 'PV/26-27/000020' } as never,
+			{
+				issueMoney: async () => ({
+					number: 'PV/26-27/000020',
+					paper: 'paymentVoucher',
+					gstRegistrationId: 'reg_wb',
+				}),
+			} as never,
 			ledger as never,
 			unused,
-			unused,
+			{ ruleSetEntries: async () => [] } as never,
 			{ append: vi.fn(async () => undefined) } as never,
 			unused,
 			{ list: async () => [] } as never,

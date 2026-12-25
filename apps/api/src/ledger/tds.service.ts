@@ -352,12 +352,27 @@ export class TdsService {
 		return so;
 	}
 
-	/** What TDS was worked on already with a paper's payments that stand: its deductions, never the payments' own amounts. */
-	private async workedOnPaper(supplierId: string, paperId: string): Promise<number> {
-		let worked = 0;
+	/**
+	 * What TDS was worked on already, by the paper it was for: the deductions of the payments and set-offs that stand,
+	 * never the amounts paid. A set-off deducts once for all the bills it settled, so each bill has its share, by what
+	 * was settled of it before GST.
+	 */
+	async workedOn(supplierId: string): Promise<ReadonlyMap<string, number>> {
+		const worked = new Map<string, number>();
+		const add = (paperId: string, baseINR: number) =>
+			worked.set(paperId, roundMoney((worked.get(paperId) ?? 0) + baseINR));
 		for (const voucher of await this.vouchers.forSupplier(supplierId)) {
-			if (voucher.against.id !== paperId || voucher.status !== 'paid') continue;
-			worked = roundMoney(worked + ((await this.ofVoucher(voucher))?.baseINR ?? 0));
+			const kept = voucher.status === 'paid' ? await this.ofVoucher(voucher) : null;
+			if (kept) add(voucher.against.id, kept.baseINR);
+		}
+		for (const { documentId, setOff } of standingSetOffRows((await this.accounts?.setOffsOf([supplierId])) ?? [])) {
+			const kept = setOff?.tdsINR ? await this.store.forSource('businessSetOff', documentId) : null;
+			if (!setOff || !kept) continue;
+			const settled: { id: string; value: number }[] = [];
+			for (const bill of setOff.bills)
+				settled.push({ id: bill.id, value: await this.paidBeforeGst(bill.amountINR, bill) });
+			const all = settled.reduce((sum, { value }) => sum + value, 0);
+			for (const { id, value } of settled) add(id, roundMoney((kept.baseINR * value) / all));
 		}
 		return worked;
 	}
@@ -423,7 +438,7 @@ export class TdsService {
 			duty: { liable: boolean; basis: string };
 		};
 		const needsTan = tdsNeedsTan(section.entry);
-		const workedOnPaperINR = query.paperId ? await this.workedOnPaper(query.supplierId, query.paperId) : 0;
+		const workedOnPaperINR = query.paperId ? (await this.workedOn(query.supplierId)).get(query.paperId) : 0;
 		const earlier = earlierUntaxed(worked.choice, worked.quote, {
 			baseINR: query.baseINR,
 			paidThisYearINR: worked.paid.year,

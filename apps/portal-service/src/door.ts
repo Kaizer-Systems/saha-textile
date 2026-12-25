@@ -14,7 +14,7 @@ import type { Settings } from './settings.js';
  * (the Mac's own portal server asks the same), so no page and no file is sent without a yes, and the sign-in page
  * (apps/developer-portal/sign-in) talks to the rest:
  *
- *   GET  /__portal/check    204 yes · 401 sign in first · 403 an owner or CA outside their page
+ *   GET  /__portal/check    204 yes · 401 sign in first; every login opens the whole portal
  *   GET  /__portal/who      what this browser's session is, for the sign-in page and every open portal page
  *   POST /__portal/find     { id }       an email or a login ID → whose picture and PIN come next
  *   POST /__portal/enter    { id, pin }  the PIN → a session cookie
@@ -23,15 +23,6 @@ import type { Settings } from './settings.js';
  *   POST /__portal/machine               the release check: ten minutes, for the service token it came through Access with
  */
 
-/** The one page an owner or a CA may open. */
-export const GUEST_PAGE = '/engineering-live-context/questions-for-our-ca';
-/** What that page is made of: the portal's own scripts, styles, fonts and pictures, and the answers behind it. */
-const GUEST_FILES = /^\/(?:assets|img|live)\/|^\/(?:favicon\.ico|manifest\.webmanifest)$/;
-/**
- * An address the server in front would read as another one: it decodes `%2e%2e%2f` and follows `..` before it looks
- * for the file, while the address asked about here is still as it was typed. No file of the page's own has either.
- */
-const DISGUISED = /%|\.\./;
 /**
  * What a page asks by itself without anyone touching it (the Mac's live reload, new answers from another person): never
  * counts as use here. An answer someone sends does, in server.ts.
@@ -41,9 +32,6 @@ const QUIET = /^\/(?:__portal|live)\//;
 /** Ten unknown IDs a minute from one address, then it waits. */
 export const UNKNOWN_LIMIT = 10;
 const UNKNOWN_MS = 60_000;
-
-/** Tells a page's own script that an owner or a CA is signed in (nothing trusts it: it only hides the menu). */
-export const VIEW_COOKIE = 'st_portal_view';
 
 export interface DoorDeps {
 	settings: Settings;
@@ -140,13 +128,10 @@ export class Door {
 		throw UNKNOWN;
 	}
 
-	private cookies(token: string, guest: boolean): string[] {
+	private setCookie(res: ServerResponse, token: string): void {
 		const secure = this.deps.access === null ? '' : '; Secure';
-		const gone = '; Max-Age=0';
-		return [
-			`${this.cookie}=${token}; Path=/; HttpOnly; SameSite=Lax${secure}${token === '' ? gone : ''}`,
-			`${VIEW_COOKIE}=${guest ? 'guest' : ''}; Path=/; SameSite=Lax${secure}${guest ? '' : gone}`,
-		];
+		const gone = token === '' ? '; Max-Age=0' : '';
+		res.setHeader('set-cookie', `${this.cookie}=${token}; Path=/; HttpOnly; SameSite=Lax${secure}${gone}`);
 	}
 
 	/** The question Nginx (or the Mac's portal server) asks about one request, with its address in X-Portal-Uri. */
@@ -154,13 +139,7 @@ export class Door {
 		const session = this.session(req);
 		if (session.kind === 'none' || session.kind === 'locked')
 			throw new Refusal(401, 'signed_out', 'Sign in to the portal first.');
-		if (session.kind === 'open') {
-			const path = `${headerOf(req, 'x-portal-uri')}`.split('?', 1).join('');
-			const theirs = GUEST_FILES.test(path) || QUIET.test(path) || path.replace(/\/$/, '') === GUEST_PAGE;
-			if (session.login.role !== 'developer' && (!theirs || DISGUISED.test(path)))
-				throw new Refusal(403, 'not_yours', 'Your login opens the questions page only.');
-			if (!QUIET.test(path)) this.used(req);
-		}
+		if (session.kind === 'open' && !QUIET.test(`${headerOf(req, 'x-portal-uri')}`)) this.used(req);
 		res.writeHead(204);
 		res.end();
 	}
@@ -194,7 +173,7 @@ export class Door {
 		if (result.kind === 'wrong') throw new Refusal(401, 'wrong_pin', 'Wrong PIN.', { left: result.left });
 		if (result.kind === 'locked')
 			throw new Refusal(423, 'locked', 'Too many wrong tries.', { until: result.until });
-		res.setHeader('set-cookie', this.cookies(result.token, login.role !== 'developer'));
+		this.setCookie(res, result.token);
 		sendJson(res, 200, { ok: true });
 	}
 
@@ -209,7 +188,7 @@ export class Door {
 		await this.body(req, emptyBody);
 		const token = this.token(req);
 		if (token !== null) this.deps.logins.end(token);
-		res.setHeader('set-cookie', this.cookies('', false));
+		this.setCookie(res, '');
 		sendJson(res, 200, { ok: true });
 	}
 
@@ -220,7 +199,7 @@ export class Door {
 		const { linkCheck } = this.deps.settings;
 		if (visitor === null || linkCheck === null || visitor.service !== linkCheck)
 			throw new Refusal(403, 'not_a_check', 'This address is for the release check only.');
-		res.setHeader('set-cookie', this.cookies(this.deps.logins.enterMachine(this.now()), false));
+		this.setCookie(res, this.deps.logins.enterMachine(this.now()));
 		sendJson(res, 200, { ok: true });
 	}
 

@@ -38,7 +38,6 @@ test('the question is asked for the whole server, and only the sign-in’s own a
 		'^~ /__portal/login/',
 		'= /__portal/session.js',
 		'@sign_in',
-		'@questions_page',
 		'@closed',
 		'@program_down',
 		'= /__portal/health',
@@ -58,12 +57,11 @@ test('every settings file is in the image, and the sandbox never gets the person
 const docker = (...args) => spawnSync('docker', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 const asked = process.env.PORTAL_NGINX_CHECK === '1' && docker('info').status === 0;
 
-/** Answers `check` by the cookie `as` (developer, guest), and everything else with what it was sent. */
+/** Answers `check` by the cookie `as` (any login), and everything else with what it was sent. */
 const PROGRAM = `require('node:http').createServer((req, res) => {
 	const as = /(?:^|; )as=(\\w+)/.exec(req.headers.cookie ?? '')?.[1];
 	if (req.url === '/__portal/check') {
-		const guest = as === 'guest' && !/^\\/assets\\/|questions-for-our-ca$/.test(req.headers['x-portal-uri']);
-		res.writeHead(as === undefined ? 401 : guest ? 403 : 204).end();
+		res.writeHead(as === undefined ? 401 : 204).end();
 	} else {
 		res.writeHead(200, { 'content-type': 'application/json' });
 		res.end(JSON.stringify({ url: req.url, method: req.method, host: req.headers.host, cookie: req.headers.cookie }));
@@ -180,7 +178,7 @@ test(
 			assert.equal((await ask('/deep/page', older)).status, 303);
 			assert.equal((await ask('/', { method: 'POST' })).status, 405);
 
-			// A developer: everything, as before.
+			// Someone signed in: everything, as before.
 			const dev = { as: 'developer', page: true };
 			assert.equal((await ask('/', dev)).text, 'HOME');
 			assert.equal((await ask('/deep/page', dev)).text, 'DEEP');
@@ -189,14 +187,6 @@ test(
 			assert.deepEqual([missing.status, missing.text], [404, 'NOT FOUND PAGE']);
 			assert.equal((await ask('/.env', dev)).status, 404);
 			assert.match(String((await ask('/assets/js/main.js', { as: 'developer' })).cache), /immutable/);
-
-			// An owner or a CA: their page and its files.
-			const guest = { as: 'guest', page: true };
-			assert.equal((await ask('/engineering-live-context/questions-for-our-ca', guest)).text, 'QUESTIONS');
-			assert.equal((await ask('/assets/js/main.js', { as: 'guest' })).text, 'SCRIPT');
-			const elsewhere = await ask('/deep/page', guest);
-			assert.deepEqual([elsewhere.status, elsewhere.to], [303, '/engineering-live-context/questions-for-our-ca']);
-			assert.equal((await ask('/portal-build.json', { as: 'guest' })).status, 403);
 
 			// The sign-in's own files need no session; the question itself can't be asked from outside.
 			assert.equal((await ask('/__portal/login?next=/x', { page: true })).text, 'SIGN IN');

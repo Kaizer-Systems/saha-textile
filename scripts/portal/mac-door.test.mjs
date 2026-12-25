@@ -88,8 +88,7 @@ test('a person signs in through the Mac’s portal, and the real program answers
 		const cookie = entered.headers.getSetCookie()[0].split(';', 1)[0];
 		assert.equal(await statusOf('/docs?a=1', cookie), 204);
 		const ca = (await enter('ca')).headers.getSetCookie()[0].split(';', 1)[0];
-		assert.equal(await statusOf('/docs', ca), 403);
-		assert.equal(await statusOf('/engineering-live-context/questions-for-our-ca', ca), 204);
+		assert.equal(await statusOf('/docs', ca), 204);
 	} finally {
 		await close(portal);
 		await running.stop();

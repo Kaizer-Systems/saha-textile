@@ -36,7 +36,7 @@ function passable(headers) {
 	return Object.fromEntries(Object.entries(headers).filter(([name]) => !name.startsWith('cf-')));
 }
 
-/** Asks the program about one request: 204 yes, 401 sign in, 403 not theirs, anything else (0: no answer) closed. */
+/** Asks the program about one request: 204 yes, 401 sign in, anything else (0: no answer) closed. */
 export function askDoor(program, request) {
 	return new Promise((done) => {
 		const { cookie, host = program.host } = request.headers;

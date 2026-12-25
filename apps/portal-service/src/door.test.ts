@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { LOGINS, PIN, accessTeam, sampleQuestions, tempFolder } from '../test/kit.js';
 import { ACCESS_HEADER, AccessCheck } from './access.js';
-import { Door, GUEST_PAGE, UNKNOWN_LIMIT } from './door.js';
+import { Door, UNKNOWN_LIMIT } from './door.js';
 import { EventHub } from './events.js';
 import { IDLE_MS, LOCK_MS, LoginsStore, MACHINE_MS } from './logins-store.js';
 import { createHandler } from './server.js';
@@ -145,7 +145,6 @@ describe('signing in', () => {
 		expect(entered.status).toBe(200);
 		expect(entered.headers['set-cookie']).toEqual([
 			expect.stringMatching(/^__Host-st_portal_session=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Secure$/),
-			'st_portal_view=; Path=/; SameSite=Lax; Secure; Max-Age=0',
 		]);
 		expect(await person.check('/anything/at/all.js')).toBe(204);
 		expect(await person.who()).toEqual({
@@ -240,31 +239,13 @@ describe('behind Cloudflare Access', () => {
 	});
 });
 
-describe('what an owner or a CA may open', () => {
-	it('is the questions page and what it is made of; every other address answers 403', async () => {
+describe('what a login opens', () => {
+	it.each(['dev', 'owner@example.test', 'ca@example.test'])('is the whole portal: %s', async (id) => {
 		const { browser } = await portal();
-		const owner = browser('owner@example.test');
-		const entered = await owner.enter('owner@example.test');
-		expect(entered.headers['set-cookie']?.[1]).toBe('st_portal_view=guest; Path=/; SameSite=Lax; Secure');
-		for (const uri of [
-			GUEST_PAGE,
-			`${GUEST_PAGE}/`,
-			`${GUEST_PAGE}?q=1`,
-			'/assets/js/main.js',
-			'/img/logo.svg',
-			'/favicon.ico',
-		])
-			expect(await owner.check(uri)).toBe(204);
-		for (const uri of [
-			'/',
-			'/storybook/',
-			'/engineering-live-context/',
-			'/guides/index.json',
-			'/portal-build.json',
-		])
-			expect(await owner.check(uri)).toBe(403);
-		for (const uri of ['/assets/../storybook/index.html', '/img/%2e%2e%2ftypedoc/index.html'])
-			expect(await owner.check(uri)).toBe(403);
+		const person = browser();
+		await person.enter(id);
+		for (const uri of ['/', '/storybook/', '/engineering-live-context/questions-for-our-ca', '/assets/js/main.js'])
+			expect(await person.check(uri)).toBe(204);
 	});
 });
 
@@ -306,10 +287,9 @@ describe('the lock button', () => {
 		const locked = await person.send('/__portal/lock', {}, {});
 		expect(locked.headers['set-cookie']).toEqual([
 			'__Host-st_portal_session=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0',
-			'st_portal_view=; Path=/; SameSite=Lax; Secure; Max-Age=0',
 		]);
 		person.jar.set('__Host-st_portal_session', token);
-		expect(await person.check(GUEST_PAGE)).toBe(401);
+		expect(await person.check('/')).toBe(401);
 		expect((await browser().send('/__portal/lock', {}, {})).status).toBe(200);
 	});
 });

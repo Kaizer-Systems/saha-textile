@@ -132,7 +132,7 @@ The sign-in has two steps in one card:
 
 A session lasts 12 hours at most, and locks after 15 minutes without use. `session.js`, the first script of every page (Storybook, TypeDoc, the API reference and the catalogue included), reports scrolling, typing and clicking at most once a minute, and turns an idle page to the second step. The PIN then opens the page that was left, with the short opening. The lock button ends the session and returns to the first step. A new tab opens without asking while the session is open.
 
-People are added with `pnpm portal:logins`; there is no profile or accounts page. A login's role decides what it opens: a developer the whole portal, the owner and the CA only the [live CA questionnaire](/tooling/live-ca-questionnaire), without the menu, the search and links to other pages.
+People are added with `pnpm portal:logins`; there is no profile or accounts page. Every login opens the whole portal. A login's role (developer, owner or CA) names the person in the [live CA questionnaire](/tooling/live-ca-questionnaire), and only a developer can download or import its answers.
 
 The form is a native HTML form. The animation receives only the field, the input operation and the current length. It never receives characters of the PIN.
 

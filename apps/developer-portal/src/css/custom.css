@@ -1483,31 +1483,6 @@ body {
 	content: '';
 }
 
-/* The owner and the CA (session.js sets the view from their session): the questions page without the portal's menu,
-   its search and its other pages. The server refuses those pages; this only leaves out what would not open. */
-[data-portal-view='guest']
-	:is(
-		.navbar__toggle,
-		.navbar__item,
-		.theme-doc-sidebar-container,
-		.theme-doc-breadcrumbs,
-		.theme-doc-footer,
-		.pagination-nav,
-		.footer
-	) {
-	display: none;
-}
-
-[data-portal-view='guest'] .navbar__brand {
-	pointer-events: none;
-}
-
-[data-portal-view='guest'] .markdown a[href^='/']:not([href^='/live/']) {
-	color: inherit;
-	cursor: text;
-	text-decoration: none;
-}
-
 .navbar-sidebar {
 	background: color-mix(in srgb, var(--portal-canvas) 94%, transparent);
 	-webkit-backdrop-filter: blur(16px);

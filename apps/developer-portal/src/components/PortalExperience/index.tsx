@@ -62,13 +62,8 @@ export function PortalExperience(): React.ReactNode {
 				aria-hidden="true"
 			/>
 			<ScrollBeam />
-			{/* The owner and the CA see one page only, so there is nothing to search or to fly to. */}
-			{document.documentElement.dataset.portalView !== 'guest' && (
-				<>
-					<CommandPalette />
-					<FirstFlightHUD />
-				</>
-			)}
+			<CommandPalette />
+			<FirstFlightHUD />
 		</>
 	);
 }

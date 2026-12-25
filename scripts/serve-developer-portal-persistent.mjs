@@ -29,7 +29,6 @@ const debounceMilliseconds = 450;
 // forwards anywhere else. It is started here unless PORTAL_ANSWERS_URL names one that runs elsewhere on this Mac.
 const program = new URL(process.env.PORTAL_ANSWERS_URL ?? 'http://127.0.0.1:8090');
 assertLoopbackHost(program.hostname);
-const questionsPage = '/engineering-live-context/questions-for-our-ca';
 
 assertLoopbackHost(host);
 const portalOrigin = formatPortalOrigin(host, port);
@@ -347,9 +346,6 @@ async function mayPass(request, response) {
 		// Exactly the address asked for, after `next=`: the sign-in page takes all of it.
 		if (page) sendText(response, 303, 'Sign in first.', { Location: `/__portal/login?next=${request.url}` });
 		else sendText(response, 401, 'Sign in to the portal first.');
-	} else if (verdict === 403) {
-		if (page) sendText(response, 303, 'The questions page.', { Location: questionsPage });
-		else sendText(response, 403, 'Your login opens the questions page only.');
 	} else {
 		void keeper.ensure();
 		response.setHeader('Retry-After', '5');

@@ -9,12 +9,6 @@
 	.desktopLock {
 		display: none;
 	}
-
-	/* Without the menu (the owner and the CA), its two controls stand in the bar itself. */
-	:global([data-portal-view='guest']) .colorModeToggle,
-	:global([data-portal-view='guest']) .desktopLock {
-		display: block;
-	}
 }
 
 :global(.navbar__items--right) > :last-child {

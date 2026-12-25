@@ -3862,7 +3862,7 @@ the history with usernames and timestamps".
   program is now a permanent part of the portal and is named for it: `apps/portal-service` (it was `apps/portal-answers`). When
   it is down, the portal is closed. It runs as one copy on purpose (one writer to a file), as recorded for the questionnaire on
   2026-12-23. Its settings (`PORTAL_ANSWERS_…`), its data folder and `pnpm portal:answers` keep their names.
-- **The owner and the CA** open the questionnaire only (until now they could read the whole portal), and only with the login of
-  the email Cloudflare let in.
+- **The owner and the CA** open the whole portal, as the developer does, and only with the login of the email Cloudflare let in.
+  The brief had limited them to the questionnaire; asked again the same evening, the developer chose "Both see everything".
 - **The Mac** uses the same sign-in. The pair in `apps/developer-portal/.env.local` is no longer read.
 - Words: `.claude/portal-signin-brief/REQUEST.md`.

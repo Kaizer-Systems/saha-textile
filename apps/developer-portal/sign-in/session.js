@@ -11,9 +11,7 @@
  *    at most once a minute (POST /__portal/alive);
  *  - after 15 minutes without any of that here it asks whether another tab was
  *    in use (GET /__portal/who), and otherwise goes to the PIN, which brings
- *    back this page;
- *  - the owner and the CA see one page only: their links to the others stay
- *    shut, and custom.css hides the menu and the search ([data-portal-view]).
+ *    back this page.
  * ========================================================================== */
 
 (() => {
@@ -21,8 +19,6 @@
 
 	const idleMilliseconds = 15 * 60_000;
 	const beatMilliseconds = 60_000;
-	const guest = /(?:^|;\s*)st_portal_view=guest(?:;|$)/.test(document.cookie);
-	if (guest) document.documentElement.dataset.portalView = 'guest';
 
 	let idleTimer = 0;
 	let leaving = false;
@@ -86,22 +82,5 @@
 		document.addEventListener('visibilitychange', () => {
 			if (!document.hidden) void look();
 		});
-	}
-
-	if (guest) {
-		const page = window.location.pathname;
-		window.addEventListener(
-			'click',
-			(event) => {
-				const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
-				if (!link) return;
-				const url = new URL(link.href, window.location.href);
-				if (url.origin !== window.location.origin || url.pathname === page) return;
-				if (url.pathname.startsWith('/live/')) return;
-				event.preventDefault();
-				event.stopImmediatePropagation();
-			},
-			{ capture: true },
-		);
 	}
 })();

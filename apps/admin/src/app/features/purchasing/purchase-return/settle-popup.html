@@ -163,10 +163,17 @@
 					inputmode="decimal"
 					[class.is-invalid]="!!problem()"
 					[ngModel]="amount()"
-					(ngModelChange)="amount.set($event)"
+					(ngModelChange)="setAmount($event)"
 				/>
 			</div>
-			@if (problem(); as key) {
+			@if (cameDown(); as down) {
+			<p
+				class="help-text"
+				id="settle_came_down"
+			>
+				{{ 'amount_came_down' | transloco: down }}
+			</p>
+			} @else if (problem(); as key) {
 			<div class="invalid-feedback d-block">
 				{{ key | transloco: { open: (open() | rupees), left: noteLeftText() } }}
 			</div>

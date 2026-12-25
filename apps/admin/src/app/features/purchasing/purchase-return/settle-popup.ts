@@ -45,6 +45,8 @@ export class SettlePopup {
 	readonly reference = signal('');
 	readonly date = signal(istDay(new Date()));
 	readonly amount = signal('');
+	/** After a refusal less was left than was typed: what was typed, and what the amount came down to. */
+	readonly cameDown = signal<{ typed: string; left: string } | null>(null);
 	/** The credit note's own date and the total printed on it; what of it other returns already settle. */
 	readonly noteDate = signal(istDay(new Date()));
 	readonly noteTotal = signal('');
@@ -112,26 +114,62 @@ export class SettlePopup {
 		this.banks.set((await readPayingLedgers(this.ledgers, this.auth.permissions())).bank);
 	}
 
+	setAmount(text: string): void {
+		this.amount.set(text);
+		this.cameDown.set(null);
+	}
+
 	/**
 	 * The credit note's number and date are typed: what it already settles is read, so a note used for another return
 	 * shows its total and what is left, and this return's share starts at no more than that.
 	 */
 	async readNote(): Promise<void> {
-		const doc = this.doc();
-		const number = this.reference().trim();
-		const date = this.noteDate();
-		if (!doc || !number || !date) return;
-		const use = await firstValueFrom(this.gateway.returnCreditNote(doc.id, { number, date })).catch(() => null);
-		// Typed on since: the answer is for another note.
-		if (number !== this.reference().trim() || date !== this.noteDate()) return;
-		this.noteUse.set(use);
-		// The server counts every share again when this one is saved, so the person may go on.
-		this.noteUnread.set(!use);
+		const use = await this.readUse();
 		if (!use || (use.totalINR === null && !use.usedINR)) return;
 		// Used before its total was kept: it covers those shares and this one, until the total on it is typed.
 		const total = use.totalINR ?? Math.round((use.usedINR + this.open()) * 100) / 100;
 		this.noteTotal.set(String(total));
-		this.amount.set(String(Math.min(this.open(), Math.round((total - use.usedINR) * 100) / 100)));
+		this.setAmount(String(Math.min(this.open(), Math.round((total - use.usedINR) * 100) / 100)));
+	}
+
+	/** What the note already settles, kept for the page; null when it could not be read or another note is typed by now. */
+	private async readUse(): Promise<ReturnCreditNoteUse | null> {
+		const doc = this.doc();
+		const number = this.reference().trim();
+		const date = this.noteDate();
+		if (!doc || !number || !date) return null;
+		const use = await firstValueFrom(this.gateway.returnCreditNote(doc.id, { number, date })).catch(() => null);
+		// Typed on since: the answer is for another note.
+		if (number !== this.reference().trim() || date !== this.noteDate()) return null;
+		this.noteUse.set(use);
+		// The server counts every share again when this one is saved, so the person may go on.
+		this.noteUnread.set(!use);
+		return use;
+	}
+
+	/**
+	 * After a refusal someone else may have settled part of this return, or of the note: both are read again. What was
+	 * typed stays, so a second press never settles more than was asked for; only an amount above what is left now comes
+	 * down to that, and the pop-up says so. A total the server keeps for the note takes the place of the one typed.
+	 */
+	private async readAgain(doc: PurchaseReturn): Promise<void> {
+		try {
+			this.doc.set(await firstValueFrom(this.gateway.returnDoc(doc.id)));
+		} catch {
+			// Not read: what is known stays, and the server still refuses more than is left.
+		}
+		let most = this.open();
+		if (this.how() === 'credit_note') {
+			const use = await this.readUse();
+			if (use && use.totalINR !== null) {
+				this.noteTotal.set(String(use.totalINR));
+				most = Math.min(most, this.noteLeft());
+			}
+		}
+		const typed = this.amountValue();
+		if (typed === null || typed <= most + 0.005) return;
+		this.amount.set(String(most));
+		this.cameDown.set({ typed: rupees(typed), left: rupees(most) });
 	}
 
 	async pickCopy(): Promise<void> {
@@ -157,6 +195,7 @@ export class SettlePopup {
 		if (!doc || amount === null || !this.canSave()) return;
 		this.busy.set(true);
 		this.error.set(null);
+		this.cameDown.set(null);
 		try {
 			const settled = await firstValueFrom(
 				this.gateway.settleReturn(doc.id, {
@@ -177,8 +216,7 @@ export class SettlePopup {
 			this.error.set(
 				booksWords(message, (key, params) => this.transloco.translate(key, params), apiIssueParams(error)),
 			);
-			// Another return may have taken a share of the note meanwhile: what is left is read again.
-			if (this.how() === 'credit_note') await this.readNote();
+			await this.readAgain(doc);
 		} finally {
 			this.busy.set(false);
 		}

@@ -4009,6 +4009,7 @@
 	"settle_reference_refund": "Refund reference (UTR or cheque no.)",
 	"settle_reference_later_bill": "The later bill's number",
 	"settle_amount_help": "Less than the open {{open}}? The gap stays open on their statement.",
+	"amount_came_down": "The amount came down from {{typed}} to {{left}}: that is all that is left now.",
 	"settle_more_than_open": "More than is open ({{open}}).",
 	"settle_note_date": "Credit note date",
 	"settle_note_total": "Credit note total",

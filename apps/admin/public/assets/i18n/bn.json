@@ -4009,6 +4009,7 @@
 	"settle_reference_refund": "টাকা ফেরতের রেফারেন্স (UTR বা চেক নং)",
 	"settle_reference_later_bill": "পরের বিলের নম্বর",
 	"settle_amount_help": "বাকি {{open}}-এর চেয়ে কম হলে? বাকিটা ওদের স্টেটমেন্টে খোলা থাকবে।",
+	"amount_came_down": "অঙ্কটা {{typed}} থেকে কমে {{left}} হয়েছে: এখন এটুকুই বাকি।",
 	"settle_more_than_open": "যা বাকি ({{open}}), তার চেয়ে বেশি।",
 	"settle_note_date": "ক্রেডিট নোটের তারিখ",
 	"settle_note_total": "ক্রেডিট নোটের মোট টাকা",

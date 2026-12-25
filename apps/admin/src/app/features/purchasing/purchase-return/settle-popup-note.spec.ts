@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -49,7 +49,7 @@ async function settling(gateway: Record<string, unknown>) {
 		find('#settle_note_total').closest('.col-sm-9')?.querySelector('.help-text')?.textContent?.trim();
 	fixture.componentInstance.start({ id: 'pr_1', number: 'PR/1', totalINR: 1_000, settledINR: 0 } as PurchaseReturn);
 	fixture.detectChanges();
-	return { page: fixture.componentInstance, find, type, said };
+	return { page: fixture.componentInstance, find, type, said, show: () => fixture.detectChanges() };
 }
 
 describe('the credit note of a return being settled', () => {
@@ -90,5 +90,129 @@ describe('the credit note of a return being settled', () => {
 		await page.save();
 		await type('#settle_amount', '1000');
 		expect([find('.alert')?.textContent?.trim(), said()]).toEqual([refused, 'settle_note_unchecked']);
+	});
+});
+
+describe('a settlement that was refused: what was typed stays', () => {
+	const share = (over: object) => ({
+		number: 'CN/9',
+		totalINR: null,
+		usedINR: 0,
+		leftINR: null,
+		returns: [],
+		...over,
+	});
+	const doc = (settledINR: number) => ({ id: 'pr_1', number: 'PR/1', totalINR: 1_000, settledINR });
+	const shut = throwError(() => ({ error: { message: 'voucher_problem:period_locked' } }));
+	const sent = (settleReturn: ReturnType<typeof vi.fn>) =>
+		settleReturn.mock.calls.map(([, body]) => {
+			const { amountINR, noteTotalINR } = body as { amountINR: number; noteTotalINR?: number };
+			return [amountINR, noteTotalINR];
+		});
+
+	it('₹300 typed of ₹600 possible stays ₹300, so the second press settles ₹300', async () => {
+		const settleReturn = vi
+			.fn()
+			.mockReturnValueOnce(shut)
+			.mockReturnValueOnce(of(doc(300)));
+		const used = share({
+			totalINR: 1_500,
+			usedINR: 900,
+			leftINR: 600,
+			returns: [{ number: 'PR/0', amountINR: 900 }],
+		});
+		const { page, find, type, show } = await settling({
+			settleReturn,
+			returnCreditNote: () => of(used),
+			returnDoc: () => of(doc(0)),
+		});
+		await type('#settle_reference', 'CN/9');
+		expect(page.amount()).toBe('600');
+		await type('#settle_amount', '300');
+		await page.save();
+		expect(page.amount()).toBe('300');
+		show();
+		expect([find('.alert')?.textContent?.trim(), page.amount(), page.noteTotal(), page.cameDown()]).toEqual([
+			'accounts_problem_period_locked',
+			'300',
+			'1500',
+			null,
+		]);
+		await page.save();
+		expect(sent(settleReturn)).toEqual([
+			[300, 1_500],
+			[300, 1_500],
+		]);
+	});
+
+	it('comes down to what is left of the note now, says so, and shows the total the server keeps for it', async () => {
+		const settleReturn = vi.fn().mockReturnValue(shut);
+		const returnCreditNote = vi
+			.fn()
+			.mockReturnValueOnce(of(share({})))
+			.mockReturnValueOnce(of(share({ totalINR: 1_200, usedINR: 1_000, leftINR: 200 })));
+		const { page, find, type, show } = await settling({
+			settleReturn,
+			returnCreditNote,
+			returnDoc: () => of(doc(0)),
+		});
+		await type('#settle_reference', 'CN/9');
+		await type('#settle_note_total', '1500');
+		await type('#settle_amount', '300');
+		await page.save();
+		show();
+		expect([page.amount(), page.noteTotal()]).toEqual(['200', '1200']);
+		expect(page.cameDown()).toEqual({ typed: '₹300', left: '₹200' });
+		expect(find('#settle_came_down').textContent?.trim()).toBe('amount_came_down');
+		// Typed again, it is the person's own figure.
+		await type('#settle_amount', '150');
+		expect(find('#settle_came_down')).toBeNull();
+	});
+
+	it('a note whose total nobody kept leaves the total typed, and the amount with it', async () => {
+		const settleReturn = vi.fn().mockReturnValue(shut);
+		const returnCreditNote = vi.fn(() => of(share({ usedINR: 900 })));
+		const { page, type } = await settling({ settleReturn, returnCreditNote, returnDoc: () => of(doc(0)) });
+		await type('#settle_reference', 'CN/9');
+		await type('#settle_note_total', '1300');
+		await type('#settle_amount', '250');
+		await page.save();
+		expect([page.amount(), page.noteTotal(), page.cameDown()]).toEqual(['250', '1300', null]);
+	});
+
+	it('comes down to what is left of the return, settled in part or in full by someone else meanwhile', async () => {
+		for (const [settled, left, canSave] of [
+			[900, '100', true],
+			[1_000, '0', false],
+		] as const) {
+			TestBed.resetTestingModule();
+			const { page, type } = await settling({
+				settleReturn: vi.fn().mockReturnValue(shut),
+				returnDoc: () => of(doc(settled)),
+			});
+			page.how.set('later_bill');
+			await type('#settle_amount', '300');
+			await page.save();
+			expect([page.amount(), page.canSave()]).toEqual([left, canSave]);
+			expect(page.cameDown()?.typed).toBe('₹300');
+		}
+	});
+
+	it('nothing typed in the amount: nothing is filled in', async () => {
+		let answer = () => undefined as void;
+		const settleReturn = vi.fn(
+			() =>
+				new Observable((seen) => {
+					answer = () => seen.error({ error: { message: 'voucher_problem:period_locked' } });
+				}),
+		);
+		const { page, type } = await settling({ settleReturn, returnDoc: () => of(doc(900)) });
+		page.how.set('later_bill');
+		const saving = page.save();
+		// Emptied while the answer was on its way.
+		await type('#settle_amount', '');
+		answer();
+		await saving;
+		expect([page.amount(), page.cameDown()]).toEqual(['', null]);
 	});
 });

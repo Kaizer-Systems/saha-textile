@@ -11,7 +11,7 @@ import { SupplierModel } from '../src/models/purchasing.model';
 import { RefundVoucherModel } from '../src/models/returns.model';
 
 import { hasMongoEnv } from './mongo-test-env';
-import { allStored, type Doc, everything, ownDatabase, put, stored } from './own-database';
+import { allStored, type Doc, everything, meanwhile, ownDatabase, put, stored } from './own-database';
 
 /**
  * Release steps 0045, 0063 and 0117: what a business's account says of its orders. Every amount below is worked out by
@@ -145,6 +145,36 @@ describe.skipIf(!hasMongoEnv())('a business’s account and its orders (integrat
 				['led_inv_i2', 'invoice', 200, '2026-12-01', 'Order ST-o2'],
 			]);
 			expect(await chargeOnAccountOrdersFromInvoices(now)).toBe(none);
+		});
+
+		it('keeps the hold of pieces no invoice decided yet, and writes no row another copy wrote first', async () => {
+			// ₹1,000 held for two pieces; one is invoiced for ₹400: ₹600 stays held for the other.
+			await order('o1', { lines: [line('a'), line('b')] });
+			await hold('o1', 1_000);
+			await invoice('i1', 'o1', 400);
+			expect(await chargeOnAccountOrdersFromInvoices(now)).toBe(
+				'charged 1 on-account order from its tax invoices (2 account rows added)',
+			);
+			expect(await written()).toEqual([
+				['led_hold_i1', 'orderHoldRelease', -400, null, 'Tax invoice TI/i1'],
+				['led_inv_i1', 'invoice', 400, '2026-12-01', 'Order ST-o1'],
+			]);
+			// The other piece is left out: the release of the ₹600 comes from two copies, and the other one is first.
+			await OrderModel.collection.updateOne(
+				{ _id: 'o1' } as never,
+				{ $set: { 'lines.1.leftOut': [{ quantity: 1 }] } } as never,
+			);
+			const rest = {
+				kind: 'orderHoldRelease',
+				amountINR: -600,
+				documentType: 'order',
+				documentId: 'o1',
+				note: 'Pieces left out',
+				by: 'system',
+			};
+			meanwhile(LedgerEntryModel, 'updateOne', { before: () => row('led_hold_rest_o1', rest) });
+			expect(await chargeOnAccountOrdersFromInvoices(now)).toBe(none);
+			expect(await owed()).toBe(400);
 		});
 
 		it('two runners at once write each row once', async () => {

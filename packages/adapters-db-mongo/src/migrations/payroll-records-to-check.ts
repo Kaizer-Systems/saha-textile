@@ -70,13 +70,12 @@ export async function listPenaltyMonthsOnNamedShifts(): Promise<string> {
 		.lean<AggregateDoc[]>()
 		.exec();
 	if (!months.length) return 'no penalty month is locked for anyone on a named shift of their location';
-	const byPerson = new Map<string, string[]>();
-	for (const record of months) {
-		const id = String(record.employeeId);
-		byPerson.set(id, [...(byPerson.get(id) ?? []), String(record.month)]);
-	}
-	const list = [...byPerson]
-		.map(([id, each]) => `${people.get(id) ?? id} (${each.join(', ')})`)
+	const lockedOf = (id: string) =>
+		months.filter((record) => String(record.employeeId) === id).map((record) => String(record.month));
+	const list = [...people]
+		.map(([id, name]) => ({ name, each: lockedOf(id) }))
+		.filter(({ each }) => each.length > 0)
+		.map(({ name, each }) => `${name} (${each.join(', ')})`)
 		.sort()
 		.join('; ');
 	return `FOR A PERSON: these locked months measured early outs and short hours against the store shift of the payroll rules, not the location's named shift the person works; where the two differ, look at the month on Payroll › Attendance › Penalties and correct it there: ${list}. Nothing was changed`;

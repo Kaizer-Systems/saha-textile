@@ -321,8 +321,9 @@ async function keep(line: IssuedNumber, fill: IssuedNumbersFill): Promise<void> 
 		return;
 	}
 	const there = await IssuedNumberModel.findById(id).lean().exec();
-	if (sameHolder(there?.holder ?? null, line.holder)) fill.alreadyThere += 1;
-	else twice([there?.holder ?? null, line.holder]);
+	const held = there?.holder ?? null;
+	if (sameHolder(held, line.holder)) fill.alreadyThere += 1;
+	else twice([held, line.holder]);
 }
 
 /** Reads every store and fills the register; the full answer, for a caller that wants the list of repeats. */

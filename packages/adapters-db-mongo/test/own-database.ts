@@ -79,16 +79,17 @@ interface Running {
 
 /**
  * Another person, or another copy of the same step, acts just before (or after) the next query a model runs with one
- * of its methods: the moment two of them meet, on the real database.
+ * of its methods, or every such query: the moment two of them meet, on the real database.
  */
 export function meanwhile(
 	model: unknown,
 	method: string,
-	act: { before?: () => Promise<unknown>; after?: () => Promise<unknown> },
+	act: { before?: () => Promise<unknown>; after?: () => Promise<unknown>; everyTime?: true },
 ): void {
 	const target = model as Record<string, (...args: unknown[]) => Running>;
 	const run = target[method]!.bind(model);
-	vi.spyOn(target, method).mockImplementationOnce((...args: unknown[]) => {
+	const spy = vi.spyOn(target, method);
+	const queryBesideAnother = (...args: unknown[]) => {
 		const query = run(...args);
 		const exec = query.exec.bind(query);
 		query.exec = async () => {
@@ -98,7 +99,9 @@ export function meanwhile(
 			return answer;
 		};
 		return query;
-	});
+	};
+	if (act.everyTime) spy.mockImplementation(queryBesideAnother);
+	else spy.mockImplementationOnce(queryBesideAnother);
 }
 
 /** The server refuses the next query a model runs with one of its methods, with this error code. */

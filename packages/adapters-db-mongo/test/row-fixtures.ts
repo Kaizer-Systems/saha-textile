@@ -47,6 +47,76 @@ export const paymentRow = (id: string, orderId: string, amountINR: number, over:
 	...over,
 });
 
+/** One piece at ₹1,000 on an order in rupees. */
+export const orderLineRow = (lineId: string, over: Doc = {}): Doc => ({
+	lineId,
+	productId: `prd_${lineId}`,
+	variationId: null,
+	title: { en: `Saree ${lineId}` },
+	sku: `SKU-${lineId}`,
+	quantity: 1,
+	unitPriceINR: 1_000,
+	unitPricePaid: 1_000,
+	lineTotalINR: 1_000,
+	lineTotalPaid: 1_000,
+	...over,
+});
+
+/** An order of one such piece. */
+export const orderRow = (id: string, over: Doc = {}): Doc => ({
+	_id: id,
+	orderNumber: `ST-${id}`,
+	currency: 'INR',
+	lines: [orderLineRow('a')],
+	subtotalINR: 1_000,
+	subtotalPaid: 1_000,
+	totalINR: 1_000,
+	totalPaid: 1_000,
+	status: 'placed',
+	revision: 1,
+	createdAt: new Date(AT),
+	updatedAt: new Date(AT),
+	...over,
+});
+
+export const disputeRow = (id: string, orderId: string, over: Doc = {}): Doc => ({
+	_id: id,
+	orderId,
+	orderNumber: `ST-${orderId}`,
+	paymentId: `pay_${orderId}`,
+	gateway: 'ccavenue',
+	caseId: `CASE-${id}`,
+	kind: 'chargeback',
+	source: 'staff',
+	status: 'open',
+	openedOn: '2026-12-10',
+	currency: 'INR',
+	amount: 1_000,
+	locationId: 'loc',
+	createdAt: AT,
+	updatedAt: AT,
+	...over,
+});
+
+/** A parcel on its way, with the lines in it. */
+export const parcelRow = (id: string, orderId: string, lineIds: string[], over: Doc = {}): Doc => ({
+	_id: id,
+	orderId,
+	number: `ST-${orderId}/${id}`,
+	lineIds,
+	mode: 'manual',
+	courierName: 'Delhivery',
+	trackingNumber: `TR-${id}`,
+	trackingKey: `TR-${id}`,
+	shippedOn: '2026-12-10',
+	deliveredOn: null,
+	status: 'shipped',
+	events: [],
+	createdBy: null,
+	createdAt: AT,
+	...over,
+});
+
 const party = { name: 'Asha', gstin: null, address: '1 Park Street', stateCode: '19' };
 
 export const invoiceLineRow = (lineId: string, over: Doc = {}): Doc => ({
@@ -119,6 +189,7 @@ export const creditNoteRow = (id: string, orderId: string, over: Doc = {}): Doc 
 	roundOffINR: 0,
 	totalINR: 1_050,
 	deadline: '2027-11-30',
+	version: 0,
 	createdAt: AT,
 	issuedAt: AT,
 	...over,

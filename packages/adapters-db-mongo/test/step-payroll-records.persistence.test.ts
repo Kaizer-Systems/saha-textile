@@ -244,8 +244,13 @@ describe.skipIf(!hasMongoEnv())('payroll records from before (integration, rs0)'
 					groupRow('cash', { roles: ['cash_in_hand'] }),
 					groupRow('boxes', { parentId: 'cash' }),
 					groupRow('banks', { parentId: 'gone' }),
+					groupRow('top'),
 				],
-				[ledgerRow('box', { groupId: 'boxes' }), ledgerRow('bank', { groupId: 'banks' })],
+				[
+					ledgerRow('box', { groupId: 'boxes' }),
+					ledgerRow('bank', { groupId: 'banks' }),
+					ledgerRow('nowhere', { groupId: 'top' }),
+				],
 			);
 			const second = {
 				paymentId: 'form_key_0001',
@@ -428,6 +433,13 @@ describe.skipIf(!hasMongoEnv())('payroll records from before (integration, rs0)'
 			const before = await everything();
 			expect(await moveStuckRecurringEntriesOn(now())).toBe(right);
 			expect(await everything()).toEqual(before);
+		});
+
+		it('says one entry in the singular', async () => {
+			await entry('done', { lastMadeOn: '2026-12-05', nextOn: '2026-12-05' });
+			expect(await moveStuckRecurringEntriesOn(now())).toMatch(
+				/^1 recurring entry moved on: Rent done: next on 2027-01-05\. FOR A PERSON: /,
+			);
 		});
 	});
 });

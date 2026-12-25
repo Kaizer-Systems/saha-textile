@@ -167,6 +167,8 @@ describe.skipIf(!hasMongoEnv())('step 0039: the register of issued numbers (inte
 				fromLocationId: 'loc_wbk',
 				sentAt: at,
 			},
+			// Between two places of one registration: a challan's number alone, and no branch invoice.
+			{ _id: 'tr3', number: 'TR/26-27/000003', branchInvoice: null, fromLocationId: 'loc_wbk', sentAt: at },
 		);
 		await row(
 			'PurchaseReturn',
@@ -219,7 +221,7 @@ describe.skipIf(!hasMongoEnv())('step 0039: the register of issued numbers (inte
 		);
 
 		// Four are not a series number: t3, t4, t5 and t6.
-		expect(await fillIssuedNumbers()).toEqual({ written: 22, alreadyThere: 0, notSeriesNumbers: 4, twice: [] });
+		expect(await fillIssuedNumbers()).toEqual({ written: 23, alreadyThere: 0, notSeriesNumbers: 4, twice: [] });
 		const year = '2026-27';
 		const midnight = (day: string) => `${day}T00:00:00.000Z`;
 		expect(await register()).toEqual({
@@ -234,6 +236,7 @@ describe.skipIf(!hasMongoEnv())('step 0039: the register of issued numbers (inte
 			'TI/26-27/000009': ['taxInvoice', 'reg_mh', year, 9, 'transfer tr1', null, at],
 			'TR/26-27/000002': ['stockTransfer', 'company', year, 2, 'transfer tr2', null, at],
 			'TI/26-27/000010': ['taxInvoice', 'company', year, 10, 'transfer tr2', null, at],
+			'TR/26-27/000003': ['stockTransfer', 'company', year, 3, 'transfer tr3', null, at],
 			'DN/26-27/000001': ['debitNote', 'reg_wb', year, 1, 'purchaseReturn pr1', null, at],
 			'DC/26-27/000002': ['deliveryChallan', 'reg_wb', year, 2, 'purchaseReturn pr1', null, at],
 			'DC/26-27/000003': ['deliveryChallan', 'reg_mh', year, 3, 'purchaseReturn pr2', null, at],

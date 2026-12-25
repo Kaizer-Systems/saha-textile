@@ -360,8 +360,11 @@ describe.skipIf(!hasMongoEnv())('number series and their formats (integration, r
 			expect(await refundVouchersPerEvent()).toContain(
 				'1 refund voucher given an event key; 1 payment given a refund cap',
 			);
-			vi.spyOn(RefundVoucherModel.collection, 'dropIndex').mockRejectedValueOnce(refusal);
+			const drop = vi.spyOn(RefundVoucherModel.collection, 'dropIndex').mockRejectedValueOnce(refusal);
 			await expect(refundVouchersPerEvent()).rejects.toThrow('not authorized');
+			// A connection that is lost says no code.
+			drop.mockRejectedValueOnce(new Error('connection closed'));
+			await expect(refundVouchersPerEvent()).rejects.toThrow('connection closed');
 		});
 	});
 
@@ -506,6 +509,8 @@ describe.skipIf(!hasMongoEnv())('number series and their formats (integration, r
 			await RefundVoucherModel.collection.createIndex({ number: 1 }, { unique: true });
 			spy.mockRejectedValueOnce(refusal);
 			await expect(countVouchersPerRegistration()).rejects.toThrow('not authorized');
+			spy.mockRejectedValueOnce(new Error('connection closed'));
+			await expect(countVouchersPerRegistration()).rejects.toThrow('connection closed');
 		});
 	});
 });

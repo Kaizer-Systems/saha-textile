@@ -10,10 +10,21 @@ import { CompanyProfileModel, FeatureSwitchesModel, GstRegistrationModel } from 
 import { FixedAssetModel, OrderModel, ProductModel } from '../src/models/index';
 import { LedgerModel, TaxInvoiceModel } from '../src/models/ledger.model';
 import { PaymentModel } from '../src/models/orders-build.model';
+import { RefundVoucherModel } from '../src/models/returns.model';
 
 import { hasMongoEnv } from './mongo-test-env';
 import { allStored, type Doc, everything, ownDatabase, put, stored } from './own-database';
-import { AT, chart, groupRow, journal, ledgerRow, paymentRow, registrationRow, taxInvoiceRow } from './row-fixtures';
+import {
+	AT,
+	chart,
+	groupRow,
+	journal,
+	ledgerRow,
+	paymentRow,
+	refundVoucherRow,
+	registrationRow,
+	taxInvoiceRow,
+} from './row-fixtures';
 
 /**
  * Release steps 0059 (features of a new database), 0071 (categories on counter bill lines), 0088 (fixed asset ledgers,
@@ -153,6 +164,35 @@ describe.skipIf(!hasMongoEnv())('the books from before (integration, rs0)', () =
 					idempotencyKey: 'taxInvoice:i5',
 					createdAt: day(6),
 				},
+			);
+
+			// And one that gave ₹30 of its ₹80 back before the receipt was taken back: a refund uses nothing by mistake.
+			await put(PaymentModel, paymentRow('p7', 'o7', 80, { state: 'void' }));
+			await receipt(
+				'p7',
+				1,
+				[
+					['bank', 8_000, 0],
+					['adv', 0, 8_000],
+				],
+				{ reversedById: 'jv_p7_undo' },
+			);
+			await put(RefundVoucherModel, refundVoucherRow('r7', 'o7', 30, { paymentId: 'p7' }));
+			await journal(
+				'jv_r7',
+				[
+					['adv', 3_000, 0],
+					['bank', 0, 3_000],
+				],
+				{ idempotencyKey: 'refundVoucher:r7', createdAt: day(2) },
+			);
+			await journal(
+				'jv_p7_undo',
+				[
+					['adv', 8_000, 0],
+					['bank', 0, 8_000],
+				],
+				{ createdAt: day(3) },
 			);
 
 			const before = await everything();

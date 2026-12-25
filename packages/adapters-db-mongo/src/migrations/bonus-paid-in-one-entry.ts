@@ -10,6 +10,7 @@ import {
 	rolesOf,
 	type BonusRules,
 } from '@saha-textile/core-domain';
+import type { ClientSession } from 'mongoose';
 
 import { EmployeeModel } from '../models/bank.model';
 import { JournalVoucherModel } from '../models/ledger.model';
@@ -104,7 +105,8 @@ function paidInCash(entry: JournalVoucher, chart: ChartOfAccounts): boolean {
  */
 async function keep(entry: JournalVoucher, parts: readonly BonusPart[], paid: Omit<BonusPaid, keyof BonusPart>) {
 	return new MongoTransactionManager().withTransaction(async (context) => {
-		const session = sessionFrom(context) ?? null;
+		// withTransaction always hands over its session.
+		const session = sessionFrom(context) as ClientSession;
 		if (!(await JournalVoucherModel.exists({ _id: entry.id, reversedById: null }).session(session).exec()))
 			return false;
 		let written = 0;

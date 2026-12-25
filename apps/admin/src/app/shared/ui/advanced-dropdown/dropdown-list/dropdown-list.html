@@ -6,7 +6,7 @@
 		[class.selected]="selectedPillIds().includes(data().id)"
 		(click)="selected.emit(data())"
 	>
-		{{ selectedPillIds().includes(data().id) ? 'Selected' : 'Select' }}
+		{{ (selectedPillIds().includes(data().id) ? 'dropdown_row_selected' : 'select') | transloco }}
 	</a>
 	@if (hasChildren()) {
 	<a

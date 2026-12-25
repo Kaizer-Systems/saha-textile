@@ -1088,6 +1088,7 @@
 	"upload_new": "Upload New",
 	"add_media": "Add Media",
 	"select": "Select",
+	"dropdown_row_selected": "Selected",
 	"search_your_files": "Search your files",
 	"delete": "Delete",
 	"drop_files_here": "Drop Files Here.",

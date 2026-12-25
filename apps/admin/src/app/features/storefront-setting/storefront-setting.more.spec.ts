@@ -13,7 +13,6 @@ import { YouTubeGateway } from '@core/media/content-blocks.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { SearchTermService } from '@data-access/services/search-term.service';
-
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import { StorefrontSetting } from './storefront-setting';

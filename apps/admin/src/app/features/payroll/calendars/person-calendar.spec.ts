@@ -231,7 +231,7 @@ async function calendar(options: Options = {}) {
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbOffcanvas, useValue: offcanvas },
 			{ provide: NgbModal, useValue: modals },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['accounts.index']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['payroll.index']) } },
 		],
 	});
 	if (options.bare) TestBed.overrideComponent(PersonCalendar, { set: { template: '' } });

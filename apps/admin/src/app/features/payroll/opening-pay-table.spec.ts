@@ -104,6 +104,19 @@ describe('pay from before the books start (GL-1)', () => {
 		expect(el('#emp_op_gross_2026-04 small')?.textContent).toContain('payroll_opening_pay_over');
 	});
 
+	it('has no month to copy or fill until the person and the months are known, and keeps a figure typed before any pay', () => {
+		const unread = mount(null, { joinedOn: '2026-05-10' });
+		expect([unread.table.months(), unread.table.copyFrom()]).toEqual([[], null]);
+		unread.table.copyFirst();
+		expect(unread.value()).toBeUndefined();
+		unread.table.setNote('Old payroll');
+		expect(unread.value()).toEqual([]);
+		expect(mount(SETUP, { joinedOn: '' }).table.months()).toEqual([]);
+		const { table } = mount(SETUP, { joinedOn: '2026-05-10' });
+		table.setFigure('2026-05', 'ptINR', 'x');
+		expect([table.figure('2026-05', 'ptINR'), table.figure('2026-05', 'paidDays')]).toEqual([0, 22]);
+	});
+
 	it('shows nothing when the books start with the year, and sends to Company while no day is set', () => {
 		expect(mount({ ...SETUP, months: [] }, { joinedOn: '2025-01-01' }).el('*')).toBeNull();
 		expect(mount(null, { joinedOn: '2025-01-01' }).el('*')).toBeNull();

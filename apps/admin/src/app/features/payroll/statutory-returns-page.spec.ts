@@ -54,7 +54,7 @@ interface Opened {
 	view: EmbeddedViewRef<unknown>;
 }
 
-function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.index', 'accounts.post']) {
+function mount(gateway: Record<string, unknown> = {}, permissions = ['payroll.index', 'payroll.post']) {
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.stat-test-modal').forEach((node) => node.remove());
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -138,7 +138,8 @@ describe('the statutory returns page (S7)', () => {
 		expect(due[0]?.textContent).toContain('₹3,840.00');
 		expect(due[1]?.textContent).toContain('October 2026 – December 2026');
 		expect(due[1]?.textContent).toContain('payroll_statutory_status_later');
-		expect(due[0]?.querySelectorAll('button')).toHaveLength(2);
+		// Its file, Record payment and Mark as filed; one not due yet has its file only.
+		expect(due[0]?.querySelectorAll('button')).toHaveLength(3);
 		expect(due[1]?.querySelectorAll('button')).toHaveLength(1);
 		tabs(fixture)[1]?.click();
 		await settle(fixture);
@@ -206,7 +207,7 @@ describe('the statutory returns page (S7)', () => {
 	});
 
 	it('offers Mark filed only to someone who may post, and says when there is nothing', async () => {
-		const reader = await returns({}, ['accounts.index']);
+		const reader = await returns({}, ['payroll.index']);
 		expect(rows(reader.fixture)[0]?.querySelectorAll('button')).toHaveLength(1);
 		const empty = await returns({ statutory: vi.fn(() => of([])) });
 		expect(empty.fixture.nativeElement.querySelector('tbody td[colspan]')).not.toBeNull();

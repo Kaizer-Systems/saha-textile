@@ -45,7 +45,7 @@ const preview = (shortfallINR: number) => ({
 	shortfallINR,
 });
 
-function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.index', 'accounts.edit']) {
+function mount(gateway: Record<string, unknown> = {}, permissions = ['payroll.index', 'payroll.edit']) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -208,7 +208,7 @@ describe('the salary structures page (S4)', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.busy()).toBe(false);
-		const reader = await structures({}, ['accounts.index']);
+		const reader = await structures({}, ['payroll.index']);
 		expect(el(reader.fixture, '#sst_save')).toBeNull();
 	});
 

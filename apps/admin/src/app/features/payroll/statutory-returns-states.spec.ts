@@ -72,7 +72,7 @@ async function opened() {
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.post']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.post']) } },
 			{
 				provide: NgbModal,
 				useValue: {

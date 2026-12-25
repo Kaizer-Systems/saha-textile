@@ -541,7 +541,7 @@ test.describe('The whole business, end to end', () => {
 			const id = 'order' in raw ? raw.order.id : raw.id;
 			const preview = await api.ok<{ problem?: string | null; problems?: string[] }>(
 				'GET',
-				`/admin/orders/${id}/requests/preview?amountINR=1000&currency=INR`,
+				`/admin/orders/${id}/requests/preview?amountINR=1000`,
 			);
 			expect(JSON.stringify(preview)).toMatch(/gateway|not_set|notSet|noGateway/i);
 		} else {

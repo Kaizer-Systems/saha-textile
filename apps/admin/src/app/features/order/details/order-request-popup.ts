@@ -5,9 +5,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { money } from '@core/orders/order-format';
+import { currencySymbol, money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { RupeesPipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -23,8 +23,9 @@ export function rupeesPerUnit(rateFromINR: number | null | undefined): number | 
 
 /**
  * Request online payment (brief oo07, pl01, pl05; concerns K1, K2, K10): the gateway sends its own
- * request for no more than is due; ₹ goes to the INR gateway and any other currency to PayPal, priced
- * at today's rate with the markup. "Request again" (pl05) shows the old request beside the new one.
+ * request for no more than is due, always in the order's own currency and at the rate the order keeps
+ * (owner, 25 Dec 2026): ₹ goes to the INR gateway and any other currency to PayPal. "Request again"
+ * (pl05) shows the old request beside the new one.
  * Every check is the server's (the preview route); this popup only shows its answer.
  */
 @Component({
@@ -40,7 +41,8 @@ export class OrderRequestPopup {
 	readonly order = signal<Order | null>(null);
 	readonly previous = signal<PaymentRequest | null>(null);
 	readonly heldPieces = signal(0);
-	readonly currency = signal('INR');
+	/** The order's own currency; a request is never in another one. */
+	readonly currency = computed(() => this.order()?.currency ?? 'INR');
 	readonly amount = signal('');
 	readonly validDays = signal(7);
 	readonly preview = signal<PaymentRequestPreview | null>(null);
@@ -72,21 +74,18 @@ export class OrderRequestPopup {
 	});
 	readonly newRate = computed(() => rupeesPerUnit(this.preview()?.rateFromINR));
 	readonly oldRate = computed(() => rupeesPerUnit(this.previous()?.rateFromINR));
-	readonly symbol = computed(
-		() => this.preview()?.currencies.find((row) => row.code === this.currency())?.symbol ?? this.currency(),
-	);
+	readonly symbol = computed(() => currencySymbol(this.currency()));
+	/** The day the order took its rate, which its price is still told at. */
+	readonly pricedOn = computed(() => {
+		const order = this.order();
+		return shortDate(order?.currencyRecord?.pricedAt ?? order?.createdAt);
+	});
 
 	async start(order: Order, previous: PaymentRequest | null, heldPieces: number): Promise<void> {
 		this.order.set(order);
 		this.previous.set(previous);
 		this.heldPieces.set(heldPieces);
-		this.currency.set(previous?.currency ?? order.currency ?? 'INR');
 		await this.ask(true);
-	}
-
-	changeCurrency(code: string): void {
-		this.currency.set(code);
-		void this.ask(false);
 	}
 
 	changeAmount(text: string): void {
@@ -115,7 +114,6 @@ export class OrderRequestPopup {
 			const created = await firstValueFrom(
 				this.gateway.requestPayment(order.id, {
 					amountINR: value,
-					currency: this.currency(),
 					validDays: this.validDays(),
 					revision: order.revision,
 				}),
@@ -138,7 +136,6 @@ export class OrderRequestPopup {
 		try {
 			const preview = await firstValueFrom(
 				this.gateway.previewRequest(order.id, {
-					currency: this.currency(),
 					...(!first && value !== null && value > 0 ? { amountINR: value } : {}),
 				}),
 			);
@@ -147,7 +144,6 @@ export class OrderRequestPopup {
 			if (first) {
 				this.amount.set(String(preview.dueINR));
 				this.validDays.set(preview.validDays);
-				if (!preview.currencies.some((row) => row.code === this.currency())) this.changeCurrency('INR');
 			}
 			this.error.set(null);
 		} catch (error) {

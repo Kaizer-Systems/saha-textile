@@ -371,7 +371,7 @@ export class OrdersGateway {
 		);
 	}
 
-	previewRequest(id: string, query: { currency: string; amountINR?: number }): Observable<PaymentRequestPreview> {
+	previewRequest(id: string, query: { amountINR?: number }): Observable<PaymentRequestPreview> {
 		return this.http.get<PaymentRequestPreview>(this.api(`/${this.id(id)}/requests/preview`), {
 			params: queryParams(query),
 		});

@@ -74,7 +74,6 @@ function copy(sent: NotificationMessage[]) {
 	const service = new PaymentRequestsService(
 		{ get: async () => order, settle: async () => order, tell: async () => undefined } as never,
 		{} as never,
-		{} as never,
 		requests,
 		{} as never,
 		{ get: async () => OrderSettings.parse({}) } as never,

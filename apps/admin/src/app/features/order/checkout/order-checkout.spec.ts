@@ -135,7 +135,6 @@ describe('admin checkout (ck01–ck08, ad07)', () => {
 		expect(gateway.create).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: page.key }));
 		expect(gateway.requestPayment).toHaveBeenCalledWith('ord_9', {
 			amountINR: 6_900,
-			currency: 'INR',
 			revision: 2,
 		});
 		expect(draft.count()).toBe(0);

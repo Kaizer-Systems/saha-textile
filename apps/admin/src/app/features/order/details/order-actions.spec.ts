@@ -74,10 +74,6 @@ const preview = (over: Partial<PaymentRequestPreview> = {}): PaymentRequestPrevi
 	gatewaySms: true,
 	validDays: 7,
 	foreignLinkHours: 24,
-	currencies: [
-		{ code: 'INR', symbol: '₹', gateway: 'ccavenue', ready: true },
-		{ code: 'USD', symbol: 'US$', gateway: 'paypal', ready: true },
-	],
 	problem: null,
 	...over,
 });
@@ -113,14 +109,13 @@ describe('Request online payment (oo07, pl05, K2)', () => {
 		const modal = setup(gateway);
 		const popup = create(OrderRequestPopup);
 		await popup.start(order(), null, 24);
-		expect(gateway.previewRequest).toHaveBeenCalledWith('ord_1', { currency: 'INR' });
+		expect(gateway.previewRequest).toHaveBeenCalledWith('ord_1', {});
 		expect(popup.amount()).toBe('27700');
 		expect(popup.validDays()).toBe(7);
 		expect(popup.canSend()).toBe(true);
 		await popup.send();
 		expect(gateway.requestPayment).toHaveBeenCalledWith('ord_1', {
 			amountINR: 27_700,
-			currency: 'INR',
 			validDays: 7,
 			revision: 3,
 		});
@@ -129,33 +124,49 @@ describe('Request online payment (oo07, pl05, K2)', () => {
 
 	it('keeps Send off while the server names a problem, and warns a customer billed in India off a foreign currency', async () => {
 		const gateway = {
-			previewRequest: vi.fn((_id: string, query: { currency: string }) =>
-				of(
-					query.currency === 'USD'
-						? preview({ currency: 'USD', gateway: 'paypal', amount: 312.5, rateFromINR: 1 / 94.1 })
-						: preview({ problem: 'more_than_due' }),
-				),
+			previewRequest: vi.fn(() =>
+				of(preview({ currency: 'USD', gateway: 'paypal', amount: 312.5, problem: 'more_than_due' })),
 			),
 		};
 		setup(gateway);
 		const popup = create(OrderRequestPopup);
 		const billedInIndia = order({
+			currency: 'USD',
+			currencyRecord: { code: 'USD', pricedAt: '2026-12-01T06:00:00.000Z' } as never,
 			addresses: { ...order().addresses, billing: { ...order().addresses?.billing, countryCode: 'IN' } },
 		});
 		await popup.start(billedInIndia, null, 2);
 		expect(popup.canSend()).toBe(false);
-		popup.changeCurrency('USD');
-		await vi.waitFor(() => expect(popup.preview()?.currency).toBe('USD'));
 		expect(popup.warnIndia()).toBe(true);
-		expect(popup.newRate()).toBe(94.1);
+		// Rupees go to our own gateway: nothing to warn about.
+		popup.order.set({ ...billedInIndia, currency: 'INR' });
+		expect(popup.warnIndia()).toBe(false);
 	});
 
-	it('shows the old request’s rate beside today’s when asking again', async () => {
+	it('is in the order’s own currency, told at the price of the day the order took its rate', async () => {
+		setup({ previewRequest: vi.fn(() => of(preview({ currency: 'GBP', amount: 115.85 }))) });
+		const popup = create(OrderRequestPopup);
+		await popup.start(
+			order({ currency: 'GBP', currencyRecord: { pricedAt: '2026-12-01T06:00:00.000Z' } as never }),
+			null,
+			2,
+		);
+		expect([popup.currency(), popup.symbol(), popup.pricedOn()]).toEqual(['GBP', '£', '1 Dec 2026']);
+		// Orders from before the rate was kept fall back to the day they were placed.
+		popup.order.set(order({ currencyRecord: undefined, createdAt: '2026-11-20T06:00:00.000Z' }));
+		expect([popup.symbol(), popup.pricedOn()]).toEqual(['₹', '20 Nov 2026']);
+	});
+
+	it('shows the old request’s rate beside the new one’s when asking again', async () => {
 		setup({ previewRequest: vi.fn(() => of(preview({ currency: 'USD', rateFromINR: 1 / 94.1 }))) });
 		const popup = create(OrderRequestPopup);
-		await popup.start(order(), { currency: 'USD', rateFromINR: 1 / 93.55, amount: 338.23 } as never, 4);
+		await popup.start(
+			order({ currency: 'USD' }),
+			{ currency: 'USD', rateFromINR: 1 / 93.55, amount: 338.23 } as never,
+			4,
+		);
 		expect(popup.currency()).toBe('USD');
-		expect(popup.oldRate()).toBe(93.55);
+		expect([popup.oldRate(), popup.newRate()]).toEqual([93.55, 94.1]);
 		expect(rupeesPerUnit(null)).toBeNull();
 	});
 });

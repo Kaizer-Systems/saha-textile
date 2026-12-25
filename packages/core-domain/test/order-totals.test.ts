@@ -6,6 +6,7 @@ import {
 	foreignAmountFromINR,
 	inCurrencyPaid,
 	inOrderCurrency,
+	orderRate,
 	orderChildMoney,
 	orderTotals,
 	roundMoney,
@@ -70,6 +71,7 @@ describe('inOrderCurrency: an order’s amounts at the rate it keeps', () => {
 
 	it('refuses an order in another currency that kept no rate, rather than write rupees as pounds', () => {
 		expect(() => inOrderCurrency({ currency: 'GBP' })).toThrow(/GBP/);
+		expect(() => orderRate({ currency: 'GBP' })).toThrow(/GBP/);
 	});
 });
 

@@ -141,14 +141,6 @@ describe.skipIf(!hasMongoEnv())('a payment link and its order (replica set)', ()
 				childNumber: async (_kind: string, number: string, n: number) => `${number}/Q${n}`,
 				issue: async () => `RC/26-27/${Math.random().toString(36).slice(2)}`,
 			} as never,
-			{
-				convert: async (amountINR: number) => ({
-					currency: 'INR',
-					amount: amountINR,
-					rateFromINR: 1,
-					markupPercent: 0,
-				}),
-			} as never,
 			requests,
 			paid,
 			{ get: async () => OrderSettings.parse({}) } as never,
@@ -170,8 +162,7 @@ describe.skipIf(!hasMongoEnv())('a payment link and its order (replica set)', ()
 		return { steps, asking, round, bank };
 	};
 
-	const send = (one = copy(), revision = 0) =>
-		one.asking.create(ORDER, { amountINR: DUE, currency: 'INR', revision }, STAFF, NOW);
+	const send = (one = copy(), revision = 0) => one.asking.create(ORDER, { amountINR: DUE, revision }, STAFF, NOW);
 	const stored = async () => (await orders.findById(ORDER)) as Order;
 	const rows = () => requests.listByOrder(ORDER);
 	const refusal = async (work: Promise<unknown>) => {

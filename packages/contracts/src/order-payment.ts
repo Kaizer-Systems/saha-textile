@@ -475,11 +475,12 @@ export const PaymentRequest = z.object({
 });
 export type PaymentRequest = z.infer<typeof PaymentRequest>;
 
-/** Request online payment: never more than is due (oo07). */
+/**
+ * Request online payment: never more than is due (oo07). It is always in the order's own currency, at the rate the
+ * order keeps (owner, 25 Dec 2026), so no currency is asked for: the order's picks the gateway.
+ */
 export const PaymentRequestWrite = z.object({
 	amountINR: EnteredINR.positive(),
-	/** The currency picks the gateway: ₹ → the INR gateway, any other → PayPal. */
-	currency: z.string().length(3),
 	/** Rupee requests only; a £ or $ request lasts the store's `foreignLinkHours`, whatever is sent here. */
 	validDays: z.number().int().min(1).max(30).optional(),
 	revision: z.number().int().nonnegative(),
@@ -488,7 +489,6 @@ export type PaymentRequestWrite = z.infer<typeof PaymentRequestWrite>;
 
 /** Ask the server what a request would be before it is sent (oo07, pl05). */
 export const PaymentRequestPreviewQuery = z.object({
-	currency: z.string().length(3).default('INR'),
 	/** Defaults to the amount due now. */
 	amountINR: z.coerce.number().positive().optional(),
 });
@@ -503,7 +503,6 @@ export const PaymentRequestPreviewProblem = z.enum([
 	'whole_rupees',
 	'gateway_not_configured',
 	'no_contact',
-	'currency_unknown',
 	/**
 	 * The gateway can deliver its own request to nobody here (owner, 24 Dec 2026: a safeguard only where the gateway
 	 * truly needs it): PayPal sends its invoice by email only; CCAvenue sends by email, or by SMS to an Indian mobile only.
@@ -515,15 +514,16 @@ export const PaymentRequestPreviewProblem = z.enum([
 ]);
 export type PaymentRequestPreviewProblem = z.infer<typeof PaymentRequestPreviewProblem>;
 
-/** The request as it would go out now: gateway, today's rate with the markup, and who the gateway sends it to. */
+/** The request as it would go out now: gateway, the order's own rate and mark-up, and who the gateway sends it to. */
 export const PaymentRequestPreview = z.object({
 	dueINR: z.number().nonnegative(),
 	amountINR: z.number().nonnegative(),
+	/** The order's own currency. It picks the gateway: ₹ → the INR gateway, any other → PayPal. */
 	currency: z.string().length(3),
 	gateway: PaymentGateway,
-	/** In the request's currency at today's rate (with the PayPal markup for a foreign currency). */
+	/** In the order's currency at the rate and mark-up the order keeps, never the rate of the day. */
 	amount: z.number().nonnegative(),
-	rateFromINR: z.number().positive().nullable(),
+	rateFromINR: z.number().positive(),
 	markupPercent: z.number().nonnegative(),
 	sendTo: z.object({ email: z.string().nullable(), mobile: z.string().nullable() }),
 	/** Whether our own SMS can go to the billing mobile: any country (owner, 24 Dec 2026, replacing pr01's India only). */
@@ -533,16 +533,6 @@ export const PaymentRequestPreview = z.object({
 	validDays: z.number().int().min(1).max(30),
 	/** £ and $ requests: the hours their one price holds (shown, not asked). */
 	foreignLinkHours: z.number().int().min(1).max(72).default(24),
-	/** The currencies a request can be in: ₹ through the INR gateway, the rest through PayPal. */
-	currencies: z.array(
-		z.object({
-			code: z.string().length(3),
-			symbol: z.string(),
-			gateway: PaymentGateway,
-			/** False while that gateway isn't set up on this server. */
-			ready: z.boolean(),
-		}),
-	),
 	problem: PaymentRequestPreviewProblem.nullable(),
 });
 export type PaymentRequestPreview = z.infer<typeof PaymentRequestPreview>;

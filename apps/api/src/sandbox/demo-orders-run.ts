@@ -641,7 +641,6 @@ export class DemoOrdersRun {
 				const { order } = await this.detail(plan.n);
 				await this.ok('POST', `/admin/orders/${id}/requests`, {
 					amountINR: order.totalINR,
-					currency: order.currency,
 					validDays: 7,
 					revision: order.revision,
 				});

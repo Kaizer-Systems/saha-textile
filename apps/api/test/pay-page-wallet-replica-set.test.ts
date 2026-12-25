@@ -120,14 +120,6 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		const asking = new PaymentRequestsService(
 			steps,
 			{ childNumber: async (_kind: string, number: string, n: number) => `${number}/Q${n}` } as never,
-			{
-				convert: async (amountINR: number) => ({
-					currency: 'INR',
-					amount: amountINR,
-					rateFromINR: 1,
-					markupPercent: 0,
-				}),
-			} as never,
 			requests,
 			paid,
 			{ get: async () => OrderSettings.parse({}) } as never,
@@ -147,7 +139,7 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 	};
 	/** Staff's link for all that is due, and the token its address carries. */
 	const link = async () => {
-		const made = await copy().asking.create(ORDER, { amountINR: DUE, currency: 'INR', revision: 0 }, STAFF, NOW);
+		const made = await copy().asking.create(ORDER, { amountINR: DUE, revision: 0 }, STAFF, NOW);
 		return { id: made.id, token: (made.ourUrl as string).split('/pay/')[1] as string };
 	};
 	const has = (rupees: number) =>
@@ -343,7 +335,7 @@ describe.skipIf(!hasMongoEnv())('a payment link paid with the wallet (replica se
 		await has(2_000);
 		const { id } = await link();
 		const open = (await requests.findById(id)) as PaymentRequest;
-		await copy().asking.ask(ORDER, { amountINR: 3_000, currency: 'INR' }, STAFF, NOW, open);
+		await copy().asking.ask(ORDER, { amountINR: 3_000 }, STAFF, NOW, open);
 		await copy().round.sweep(LATER);
 		expect(await statuses()).toEqual(['active', 'cancelled']);
 		expect(gateway.stopped).toEqual(['cc_2']);

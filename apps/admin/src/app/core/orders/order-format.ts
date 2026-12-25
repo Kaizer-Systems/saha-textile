@@ -42,6 +42,14 @@ export const PAYMENT_STATUS_PILL: Readonly<Record<OrderPaymentStatus, string>> =
 
 export type Translate = (key: string, params?: Record<string, unknown>) => string;
 
+/** A currency's own sign as the amounts beside it wear it: "£", "$"; its code when it has none. */
+export function currencySymbol(currency: string): string {
+	return new Intl.NumberFormat('en-IN', { style: 'currency', currency })
+		.formatToParts(0)
+		.flatMap((part) => (part.type === 'currency' ? part.value : []))
+		.join('');
+}
+
 /** An amount in any currency, in the page's number style (₹ uses the shop's own rupee format). */
 export function money(amount: number, currency: string, locale = 'en-IN'): string {
 	if (currency === 'INR') return rupees(amount);

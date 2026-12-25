@@ -276,7 +276,7 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 		expect(calls[5]).toEqual(['stop', 'cc_1']);
 		expect(calls[0]?.slice(1)).toEqual([
 			'ord_1',
-			{ amountINR: 50, currency: 'INR' },
+			{ amountINR: 50 },
 			{ id: null, name: 'System' },
 			NOW,
 			// The open link, so the rest keeps its rate (£/$ links brief Q2 A).

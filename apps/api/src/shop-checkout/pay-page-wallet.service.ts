@@ -158,13 +158,7 @@ export class PayPageWalletService {
 		const restINR = round2(request.amountINR - wallet.takesINR);
 		const rest =
 			restINR > 0
-				? await this.paymentRequests.ask(
-						order.id,
-						{ amountINR: restINR, currency: request.currency },
-						PAY_PAGE,
-						now,
-						request,
-					)
+				? await this.paymentRequests.ask(order.id, { amountINR: restINR }, PAY_PAGE, now, request)
 				: null;
 		let done: Awaited<ReturnType<PayPageWalletService['spend']>>;
 		try {

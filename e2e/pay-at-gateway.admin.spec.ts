@@ -577,7 +577,7 @@ test('a PayPal dispute holds the order it is about, until staff let the order go
 	const { gatewayRequestId } = await api.ok<{ gatewayRequestId: string }>(
 		'POST',
 		`/admin/orders/${orderId}/requests`,
-		{ amountINR: order.balance.dueINR, currency: 'USD', validDays: 7, revision: order.revision },
+		{ amountINR: order.balance.dueINR, validDays: 7, revision: order.revision },
 	);
 	await page.goto(`${ADMIN}/order/details/${orderId}`);
 	const request = page.locator('div.rounded.border', { hasText: 'Payment request' });

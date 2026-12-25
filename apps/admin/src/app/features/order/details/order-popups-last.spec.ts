@@ -252,7 +252,6 @@ describe('Request payment: the last cases', () => {
 	const preview = (over: Record<string, unknown> = {}) => ({
 		dueINR: 1200,
 		validDays: 5,
-		currencies: [{ code: 'INR', symbol: '₹' }],
 		problem: null,
 		rateFromINR: null,
 		...over,
@@ -271,23 +270,29 @@ describe('Request payment: the last cases', () => {
 		expect([c.billedInIndia(), c.buyerName()]).toEqual([false, '']);
 		// £/$ links (owner, 1 Dec): another currency's link lasts the store's hours, shown, not asked.
 		expect(c.foreignHours()).toBeNull();
-		c.currency.set('USD');
+		c.order.set(order({ currency: 'USD' }));
 		expect(c.foreignHours()).toBeNull();
 		c.preview.set(preview({ foreignLinkHours: 24 }) as never);
 		expect(c.foreignHours()).toBe(24);
-		expect(c.symbol()).toBe('USD');
+		expect(c.symbol()).toBe('$');
+		// An order read without its dates has no day to name.
+		expect(c.pricedOn()).toBe('—');
 		expect(c.money(10, 'INR')).toContain('10');
 		expect(make(OrderRequestPopup, {}, { lang: 'bn' }).c.money(10, 'INR')).toContain('10');
 	});
 
-	it('asks again after typing stops, keeps only the newest answer, and falls back to rupees when the currency is gone', async () => {
+	it('asks again after typing stops, and keeps only the newest answer', async () => {
 		vi.useFakeTimers();
-		const previewRequest = vi.fn(() => of(preview({ currencies: [{ code: 'INR', symbol: '₹' }] })));
+		const previewRequest = vi.fn(() => of(preview()));
 		const { c } = make(OrderRequestPopup, { previewRequest });
-		c.changeCurrency('USD');
+		const again = async (amount: string) => {
+			c.changeAmount(amount);
+			await vi.advanceTimersByTimeAsync(350);
+		};
+		// Typed before the order is there: nothing to ask about.
+		await again('90');
 		expect(previewRequest).not.toHaveBeenCalled();
 		await c.start(order({ currency: 'USD' }), null, 0);
-		expect(c.currency()).toBe('INR');
 		const asked = previewRequest.mock.calls.length;
 		c.changeAmount('100');
 		c.changeAmount('150');
@@ -296,8 +301,8 @@ describe('Request payment: the last cases', () => {
 		const slow = new Subject<unknown>();
 		const failing = new Subject<unknown>();
 		previewRequest.mockReturnValueOnce(slow as never).mockReturnValueOnce(failing as never);
-		c.changeCurrency('INR');
-		c.changeCurrency('INR');
+		await again('160');
+		await again('170');
 		slow.next(preview({ dueINR: 1 }));
 		slow.complete();
 		await flush();
@@ -308,8 +313,8 @@ describe('Request payment: the last cases', () => {
 		expect(c.loading()).toBe(false);
 		const stale = new Subject<unknown>();
 		previewRequest.mockReturnValueOnce(stale as never);
-		c.changeCurrency('INR');
-		c.changeCurrency('INR');
+		await again('180');
+		await again('');
 		stale.error(refused);
 		await flush();
 		expect(c.loading()).toBe(false);

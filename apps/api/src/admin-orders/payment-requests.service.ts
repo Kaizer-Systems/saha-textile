@@ -42,6 +42,7 @@ import {
 	nextRequestAsk,
 	type NotificationPort,
 	type NotificationResult,
+	orderRate,
 	requestExpiry,
 	requestExpiryHours,
 	type OrderPaymentRepository,
@@ -63,7 +64,6 @@ import {
 import { codedRefusal } from '../common/coded-refusal';
 import { APP_CONFIG } from '../config/app-config';
 import type { AppConfig } from '../config/app-config';
-import { CurrencyService } from '../currency/currency.service';
 import type { PaymentRequestPorts } from '../infra/payment-gateway-factory';
 import {
 	NOTIFICATION_PORT,
@@ -85,6 +85,8 @@ import { paymentLinkRows } from './payment-link-email';
 
 export { hashPayToken };
 const minor = (amount: number): number => Math.round(amount * 100);
+/** The gateway a currency's payments go through: ₹ → the INR gateway, any other → PayPal. */
+const gatewayOf = (currency: string): PaymentRequest['gateway'] => (currency === 'INR' ? 'ccavenue' : 'paypal');
 /** How the link's gateway takes the money, in the shop checkout's own words, for the email's "Pay with …". */
 const PAYS_BY: Readonly<Record<PaymentRequest['gateway'], string>> = {
 	ccavenue: 'card, UPI or net banking',
@@ -144,10 +146,12 @@ interface LateRefunds {
 /**
  * Payment requests (brief pl01–pl05, pr01–pr03, oo07; owner messages 16 and 18): the gateway sends
  * its own request (CCAvenue Quick Invoice by email and SMS, PayPal Invoicing by email) for no more
- * than is due; ₹ goes to the INR gateway and any other currency to PayPal, each request priced at
- * that day's rate with the markup (K10). Beside it, our forwarding link sahatextile.com/pay/<token>
- * (K1) always points at the order's current request. Check payment status asks the gateway and
- * records each captured payment once; a new request replaces and cancels the old one.
+ * than is due. A request is always in the order's own currency, at the rate and mark-up the order keeps
+ * (owner, 25 Dec 2026, replacing K10's rate of the day): an amount told to a customer never moves with the
+ * exchange rate. The currency picks the gateway: ₹ goes to the INR gateway and any other to PayPal. Beside it,
+ * our forwarding link sahatextile.com/pay/<token> (K1) always points at the order's current request. Check
+ * payment status asks the gateway and records each captured payment once; a new request replaces and cancels
+ * the old one.
  *
  * Our link is never stored. Its token is worked out from the request's id with a server key (`PayLinks`), the
  * database holds only the token's hash, and every answer to staff here carries the link built again (`ourUrl`).
@@ -182,7 +186,6 @@ export class PaymentRequestsService {
 	constructor(
 		private readonly orders: AdminOrdersService,
 		private readonly numbers: DocumentNumbersService,
-		private readonly currency: CurrencyService,
 		@Inject(PAYMENT_REQUEST_REPOSITORY) private readonly requests: PaymentRequestRepository,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: OrderPaymentRepository,
 		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly settings: OrderSettingsRepository,
@@ -214,34 +217,23 @@ export class PaymentRequestsService {
 	}
 
 	/**
-	 * What a request would be if sent now (oo07, pl05): the gateway the currency picks, today's rate
-	 * with the markup, who the gateway sends it to, and why it can't go, the same checks `create` makes.
+	 * What a request would be if sent now (oo07, pl05): the gateway the order's currency picks, the amount at the order's
+	 * own rate, who the gateway sends it to, and why it can't go, the same checks `create` makes.
 	 */
 	async preview(orderId: string, query: PaymentRequestPreviewQuery): Promise<PaymentRequestPreview> {
 		const order = await this.orders.get(orderId);
 		const settings = await this.settings.get();
-		const enabled = await this.currency.listEnabled();
-		const currencies = enabled
-			.map((row) => ({
-				code: row.code,
-				symbol: row.symbol,
-				gateway: row.code === 'INR' ? ('ccavenue' as const) : ('paypal' as const),
-			}))
-			.map((row) => ({ ...row, ready: this.ports.has(row.gateway) }))
-			.sort((a, b) => (a.code === 'INR' ? -1 : b.code === 'INR' ? 1 : a.code.localeCompare(b.code)));
-		const code = query.currency.toUpperCase();
-		const gateway = code === 'INR' ? 'ccavenue' : 'paypal';
+		const gateway = gatewayOf(order.currency);
+		const rate = orderRate(order);
 		const dueINR = order.balance?.dueINR ?? 0;
 		const amountINR = query.amountINR ?? dueINR;
 		const contact = this.contactOf(order);
 		const mobile = contact.mobile ? `+${contact.mobile.countryCallingCode} ${contact.mobile.number}` : null;
-		const known = enabled.some((row) => row.code === code);
 		const port = this.ports.get(gateway);
 		const reach = port?.requestReach(contact) ?? null;
 		let problem: PaymentRequestPreviewProblem | null = null;
 		if (!settings.adminPaymentMethods.paymentLink) problem = 'method_off';
 		else if (!order.balance || dueINR <= 0) problem = 'nothing_due';
-		else if (!known) problem = 'currency_unknown';
 		else if (!reach) problem = 'gateway_not_configured';
 		else if ((await this.requests.listByOrder(orderId)).some((row) => row.status === 'making'))
 			problem = 'being_made';
@@ -252,22 +244,19 @@ export class PaymentRequestsService {
 			const refusal = checkRequestAmount(order.balance, amountINR);
 			if (refusal) problem = refusal === 'wholeRupees' ? 'whole_rupees' : 'more_than_due';
 		}
-		const conversion = known && amountINR > 0 ? await this.currency.convert(amountINR, code) : null;
 		return {
 			dueINR,
 			amountINR,
-			currency: code,
+			currency: order.currency,
 			gateway,
-			amount: conversion?.amount ?? 0,
-			rateFromINR: conversion?.rateFromINR ?? null,
-			markupPercent: conversion?.markupPercent ?? 0,
+			amount: foreignAmountFromINR(amountINR, rate.rateFromINR, rate.markupPercent),
+			...rate,
 			sendTo: { email: contact.email, mobile },
 			// Our own SMS carries our own link (sahatextile.com/pay/…) to a mobile in any country (owner, 24 Dec 2026).
 			smsReachable: smsDestination(mobile) !== null,
 			gatewaySms: reach?.sms ?? false,
 			validDays: settings.paymentLinkDays,
 			foreignLinkHours: settings.foreignLinkHours,
-			currencies,
 			problem,
 		};
 	}
@@ -304,6 +293,8 @@ export class PaymentRequestsService {
 	 * also when its answer never came or this API stopped: the round then looks it up (`settleMaking`). The caller turns it
 	 * into the order's request with `keep` in its own transaction, or stops it with `stopAtGateway`. A £ or $ request is
 	 * one price for the store's `foreignLinkHours` (owner, 1 Dec), whatever `validDays` says; a rupee one lasts its days.
+	 * It is in the order's own currency at the rate the order keeps, copied onto the request as issued on purpose: the
+	 * amount asked never changes afterwards.
 	 * `from`: the link a wallet part-pay leaves a rest of (Q2 A): the rest keeps that link's price, with its own hours,
 	 * and is marked as its rest (`restOf`), so only the wallet's payment puts it in the link's place.
 	 * `revision`: the order as staff saw it, for a request they press for.
@@ -342,7 +333,8 @@ export class PaymentRequestsService {
 						),
 			);
 		}
-		const gateway = input.currency.toUpperCase() === 'INR' ? 'ccavenue' : 'paypal';
+		const { currency, rateFromINR, markupPercent } = from ?? { currency: order.currency, ...orderRate(order) };
+		const gateway = gatewayOf(currency);
 		const port = this.ports.get(gateway);
 		if (!port) {
 			throw new ConflictException(
@@ -361,15 +353,7 @@ export class PaymentRequestsService {
 			const code = UNREACHED[reach.needs];
 			throw new ConflictException(codedRefusal(code, UNREACHED_WORDS[code], 'currency'));
 		}
-		const conversion =
-			from && gateway === 'paypal' && from.currency === input.currency.toUpperCase()
-				? {
-						currency: from.currency,
-						rateFromINR: from.rateFromINR,
-						markupPercent: from.markupPercent,
-						amount: foreignAmountFromINR(input.amountINR, from.rateFromINR, from.markupPercent),
-					}
-				: await this.currency.convert(input.amountINR, input.currency);
+		const amount = foreignAmountFromINR(input.amountINR, rateFromINR, markupPercent);
 		const hours = gateway === 'paypal' ? settings.foreignLinkHours : null;
 		const validDays = hours ? Math.ceil(hours / 24) : (input.validDays ?? settings.paymentLinkDays);
 		const expiresAt = hours ? requestExpiryHours(now, hours) : requestExpiry(now, validDays);
@@ -390,11 +374,11 @@ export class PaymentRequestsService {
 				orderId,
 				number,
 				gateway,
-				currency: conversion.currency,
-				amount: conversion.amount,
+				currency,
+				amount,
 				amountINR: input.amountINR,
-				rateFromINR: conversion.rateFromINR,
-				markupPercent: conversion.markupPercent,
+				rateFromINR,
+				markupPercent,
 				gatewayRequestId: null,
 				gatewayUrl: null,
 				// Only the hash of the link's token is kept; the token is worked out from the id whenever it is needed.
@@ -424,14 +408,14 @@ export class PaymentRequestsService {
 			created = await port.createPaymentRequest({
 				reference: request.number,
 				orderNumber: order.orderNumber,
-				currency: conversion.currency,
-				amountMinor: minor(conversion.amount),
+				currency,
+				amountMinor: minor(amount),
 				customer: { name: contact.name, email: contact.email, mobile: contact.mobile },
 				validDays,
 				...(hours ? { validUntil: expiresAt, note: foreignLinkNote(order.orderNumber, hours, expiresAt) } : {}),
 				emailSubject: `Pay for your Saha Textile order ${order.orderNumber}`,
 				smsText: null,
-				items: [{ name: `Order ${order.orderNumber}`, quantity: 1, unitAmountMinor: minor(conversion.amount) }],
+				items: [{ name: `Order ${order.orderNumber}`, quantity: 1, unitAmountMinor: minor(amount) }],
 			});
 		} catch (error) {
 			// Refused: the gateway made nothing. No answer, or one that can't be read, says nothing: it stays being made.

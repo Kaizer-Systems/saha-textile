@@ -794,7 +794,6 @@ export class OrderCheckout {
 					await firstValueFrom(
 						this.gateway.requestPayment(order.id, {
 							amountINR: due,
-							currency: order.currency,
 							revision: order.revision,
 						}),
 					);

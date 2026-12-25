@@ -86,7 +86,6 @@ describe('the payment request expiry sweep (pl05, ol03)', () => {
 		const links = new PaymentRequestsService(
 			orders,
 			{} as never,
-			{} as never,
 			requests as never,
 			{} as never,
 			{} as never,

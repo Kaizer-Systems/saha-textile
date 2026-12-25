@@ -8,6 +8,7 @@ import {
 	attentionWhy,
 	countryName,
 	couponWhy,
+	currencySymbol,
 	money,
 	paymentLine,
 	shippingReason,
@@ -48,6 +49,7 @@ afterEach(() => sessionStorage.clear());
 describe('order helpers: the last cases', () => {
 	it('words money in a currency the browser does not know, and a country code it cannot read', () => {
 		expect(money(12.5, 'XYZ1')).toBe('XYZ1 12.50');
+		expect(['INR', 'GBP', 'USD', 'AED'].map(currencySymbol)).toEqual(['₹', '£', '$', 'AED']);
 		expect(countryName(null, 'en')).toBe('—');
 		expect(countryName('gb', 'en')).toBe('United Kingdom');
 		expect(countryName('not a code', 'en')).toBe('not a code');

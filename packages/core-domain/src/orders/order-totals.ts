@@ -6,19 +6,31 @@ import { foreignAmountFromINR } from '../shipping/gateway-route';
 /** The rupee is the shop's own currency: an order in it is priced at 1, with no mark-up. */
 const HOME = { rateFromINR: 1, markupPercent: 0 };
 
+/** What an order's rupee amounts are worked out with in its own currency: its rate and the mark-up on it. */
+export type OrderRate = Pick<NonNullable<Order['currencyRecord']>, 'rateFromINR' | 'markupPercent'>;
+
+/**
+ * The rate and mark-up an order was priced at and keeps, whatever the rate of the day is since.
+ *
+ * An order in another currency that kept no rate is refused: its amounts would otherwise be saved in rupees under that
+ * currency's name. Create order and the shop's checkout keep the rate on every order they place.
+ */
+export function orderRate(order: Pick<Order, 'currency' | 'currencyRecord'>): OrderRate {
+	const record = order.currencyRecord ?? (order.currency === 'INR' ? HOME : null);
+	if (!record) throw new Error(`An order in ${order.currency} has no rate of its own to work its amounts out at`);
+	return { rateFromINR: record.rateFromINR, markupPercent: record.markupPercent };
+}
+
 /**
  * A rupee amount in the order's own currency, at the rate and mark-up the order was priced at and keeps
  * (`currencyRecord`), never the rate of the day (owner, 25 Dec 2026: "whatever pound/foreign currency amount was
  * committed to them at that point based on exchange rates calculation remains locked"). It is the one conversion of
  * every foreign price (`foreignAmountFromINR`); a rupee order's own rate is 1, so its amounts come back as they are.
- *
- * An order in another currency that kept no rate is refused: its amounts would otherwise be saved in rupees under that
- * currency's name. Create order and the shop's checkout keep the rate on every order they place.
+ * An order that kept no rate is refused (`orderRate`).
  */
 export function inOrderCurrency(order: Pick<Order, 'currency' | 'currencyRecord'>): (amountINR: number) => number {
-	const record = order.currencyRecord ?? (order.currency === 'INR' ? HOME : null);
-	if (!record) throw new Error(`An order in ${order.currency} has no rate of its own to work its amounts out at`);
-	return (amountINR) => foreignAmountFromINR(amountINR, record.rateFromINR, record.markupPercent);
+	const { rateFromINR, markupPercent } = orderRate(order);
+	return (amountINR) => foreignAmountFromINR(amountINR, rateFromINR, markupPercent);
 }
 
 /**

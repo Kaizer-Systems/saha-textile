@@ -80,6 +80,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { RuleUseRegistry } from '../accounts-templates/rule-use-registry';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { isBank } from '../cash/cash-books';
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -243,8 +244,7 @@ export class TdsService {
 					.filter((limit) => keys.includes(limit.key) && limit.limitINR !== null)
 					.map((limit) => ({ code: limit.code, limitINR: limit.limitINR as number }))
 			: [];
-		const financialYear =
-			profile && keys.length ? precedingFinancialYear(day, profile.financialYearStartMonth) : null;
+		const financialYear = keys.length ? precedingFinancialYear(day, yearStartMonthOf(profile)) : null;
 		const record = profile && financialYear ? turnoverOf(profile, financialYear) : null;
 		return {
 			required: duty.liable,

@@ -424,11 +424,14 @@ describe('whether a payment takes TDS (B2)', () => {
 				(await service.prepare({ key: 'rent_tested', baseINR: 60_000 }, 'sup_landlord', '2026-11-20'))
 					.amountINR,
 			).toBe(6_000);
-			// The year not confirmed: no turnover to name; no profile: no year either.
+			// The year not confirmed: no turnover to name. Settings › Company never saved: the year is named all the same.
 			const noYear = build({ duty: { rent_tested: under }, limits, profile: { ...profile, yearTurnovers: [] } });
 			expect((await noYear.service.quote(query)).duty?.turnover).toBeNull();
 			const noProfile = build({ duty: { rent_tested: under }, limits, profile: null });
-			expect((await noProfile.service.quote(query)).duty).toMatchObject({ financialYear: null, turnover: null });
+			expect((await noProfile.service.quote(query)).duty).toMatchObject({
+				financialYear: '2025-26',
+				turnover: null,
+			});
 		} finally {
 			ENTRIES.pop();
 		}
@@ -751,13 +754,16 @@ describe('TDS payable and its challans (B3)', () => {
 			deductions: [ib('tds_ib'), ib('tds_gone', { key: 'rent_building', reversed: true })],
 		});
 		expect((await byPan.service.challan(write, owner, new Date('2026-12-05T06:00:00.000Z'))).code).toBe('194-IB');
-		// One deduction of the challan's section under a TAN-based rule, or none at all: the TAN is needed.
-		for (const deductions of [[ib('tds_ib'), ib('tds_tan', { key: 'rent_building' })], []])
+		// One deduction of the challan's section under a TAN-based rule: the TAN is needed. With none, nothing is owed.
+		for (const [deductions, refusal] of [
+			[[ib('tds_ib'), ib('tds_tan', { key: 'rent_building' })], 'tds_tan_missing'],
+			[[], 'tds_challan_over_due'],
+		] as const)
 			expect(
-				await build({ profile: null, deductions })
+				await build({ profile: null, deductions: [...deductions] })
 					.service.challan(write, owner, new Date('2026-12-05T06:00:00.000Z'))
 					.catch((e: unknown) => code(e)),
-			).toBe('tds_tan_missing');
+			).toBe(refusal);
 	});
 
 	it('names the month of the first TDS under a TAN, salary TDS among it, never one paid by PAN (V-06)', async () => {

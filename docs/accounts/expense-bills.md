@@ -118,7 +118,7 @@ ours to pay under reverse charge, always IGST:
   (`exchangeINR`) and Form 15CA's acknowledgement or the 15CB certificate, or that neither was needed (`remittance`).
   Every payment to a supplier abroad records one of the three (`remittanceAnswered`); with none it is refused
   (`expense_bill_remittance_needed`). TDS under s.195 is not deducted: a payment in the bill's currency that carries
-  TDS is refused (`expense_bill_tds_abroad_waits`).
+  TDS is refused (`expense_bill_tds_abroad_waits`), and so is one in rupees (`tds_supplier_abroad`).
 
 ## Paying
 
@@ -253,7 +253,7 @@ company and need every location.
 
 ## Limitations
 
-- TDS under section 195 isn't deducted on a bill from abroad (`expense_bill_tds_abroad_waits`).
+- TDS under section 195 isn't deducted on a bill from abroad (`expense_bill_tds_abroad_waits`, `tds_supplier_abroad`).
 - TDS on an advance paid to a supplier (section 194C) isn't deducted.
 - A bill whose rate changed between the supply and the bill is entered at the rate in force on the bill's date.
 - A credit note on a bill under reverse charge, from abroad or not, is refused (`expense_bill_note_reverse_charge`), because its self-invoice would change too.

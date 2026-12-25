@@ -71,16 +71,39 @@ Money paid to a supplier before their bill (an advance) carries no TDS.
 Ticking the box shows two fields:
 
 - **Section**: the sections in force on the payment's day for the company, each shown as code, name and rate.
-- **Worked on (before GST)**: filled with the bill's value before GST, and editable.
+- **Worked on (before GST)**: filled with what is left to pay of the bill, before GST and less the supplier's credit notes, and editable.
 
 The pop-up then asks the API what the payment's TDS is and shows one of two lines:
 
 - "TDS at 2% on ₹40,000.00: ₹800.00", with a second line when the payment crosses the section's yearly or monthly limit, and "No PAN on the supplier" with the rate used when the higher rate applies.
 - "Under the section's limits (paid ₹… so far this year): no TDS on this payment." Nothing is deducted.
 
-While the box is ticked, the payment cannot be saved until the API has answered. With no section or no amount, the pop-up says "Pick the TDS section and its amount, or untick Deduct TDS." When the API cannot be reached, it says that the TDS could not be worked out. Unticking the box always frees the payment, which then carries no TDS.
+While the box is ticked, the payment cannot be saved until the API has answered. With no section or no amount, the pop-up says "Pick the TDS section and its amount, or untick Deduct TDS." When the API cannot be reached, it says that the TDS could not be worked out; when the API refuses, it says why (`tds_problem_…`). Unticking the box always frees the payment, which then carries no TDS.
 
 The TDS is worked out again when **Paid on**, the bill or the payee changes. A section that is not in force on the new day is cleared, and the pop-up asks for one again.
+
+### What the amount to pay says
+
+The pop-up's amount starts at all that is owed. With a TDS that applies, it becomes what is owed less the TDS. An amount a person typed stays as typed while it fits beside the TDS; one that would settle more than is owed is brought down to what fits. Unticking the box offers all that is owed again, unless an amount was typed.
+
+### A bill paid in parts
+
+TDS is worked once on each rupee of a bill. The pop-up sends the paper it is paying (`paperId`), and the quote says how much of it earlier payments that stand already had TDS worked on (`workedOnPaperINR`). The block then offers no more than the rest:
+
+| Payment of a bill of ₹1,00,000 and 18% GST, to a contractor company | Offered to work on | TDS at 2% |
+| ------------------------------------------------------------------- | ------------------ | --------- |
+| First part, ₹40,000                                                 | ₹1,00,000          | ₹2,000    |
+| Second part                                                         | ₹0                 | none      |
+
+The first part offers the whole of what is left, so the bill's TDS is taken with it. An accountant who spreads the TDS over the parts types each part's own share instead; the next part then offers what is left. When nothing is left, the box asks for an amount or to be unticked, and the payment is recorded without it.
+
+A cancelled payment gives back what its TDS was worked on. An amount typed for one bill is not carried to another one picked in the same pop-up.
+
+### Which suppliers
+
+The sections in `RS-TDS` are for payees in India. A supplier recorded as abroad is refused (`tds_supplier_abroad`), in whatever currency the bill is, and so is a payment sent with TDS for one. Section 195 is not part of the app ([Expense bills](./expense-bills.md)).
+
+### What counts towards a limit
 
 What was paid so far is counted before GST, as the TDS is: each earlier payment counts its share of its bill before GST. A bill settled by a [set-off with the business](../admin/businesses-and-zones.md#set-off) counts on the set-off's day, as if it had been paid then. It is counted for the person, not the record: payments under every supplier record with the payee's PAN are added up. When a payment crosses the yearly limit and earlier payments of the year carried no TDS, the block also says how much they came to and what the TDS on the whole would be. It takes nothing by itself; the accountant can type that amount.
 
@@ -142,7 +165,7 @@ The amount typed in the pop-up is what leaves the bank. The bill is settled by t
 | The bank or cash paid from |                   | amount |
 | TDS payable                |                   | TDS    |
 
-The deduction is saved in the payment's own transaction with the section's key, code and name, the base, the rate, the amount, the payee's name and PAN, the document that paid (`source`), and the rule entry it was worked out under (`rule`: the rule set's version and the entry's place in it). The entry reference is kept as issued: a later version of `RS-TDS` never changes it, and it is what a newer version is weighed against before it is installed ([Tax rule sets](./tax-rule-sets.md#what-a-newer-version-would-change)). One document has at most one deduction: `tdsDeductions` has a unique index on the source's type and id, so a payment sent twice keeps one. Reversing or cancelling the payment marks its deduction reversed in the same transaction, and a reversed deduction leaves TDS payable, the 26Q working and the challan matching.
+The deduction is saved in the payment's own transaction with the section's key, code and name, the base, what the rate was applied to when that is not the base (`taxedINR`: the part above the year's limit, or the rent of the year), the rate, the amount, the payee's name and PAN, the document that paid (`source`), and the rule entry it was worked out under (`rule`: the rule set's version and the entry's place in it). The entry reference is kept as issued: a later version of `RS-TDS` never changes it, and it is what a newer version is weighed against before it is installed ([Tax rule sets](./tax-rule-sets.md#what-a-newer-version-would-change)). One document has at most one deduction: `tdsDeductions` has a unique index on the source's type and id, so a payment sent twice keeps one. Reversing or cancelling the payment marks its deduction reversed in the same transaction, and a reversed deduction leaves TDS payable, the 26Q working and the challan matching.
 
 A payment voucher's print shows its deduction ([Self-invoices](./self-invoices.md#tds-on-the-vouchers-print)).
 
@@ -246,7 +269,7 @@ TDS may be deducted while the company has no TAN. The quote says so with `tanMis
 
 ## The 26Q working
 
-The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section, base, rate, tax, the payment's number and the challan that paid it (its CIN and day; "Not paid by a challan yet" while none covers it). **Quarter** offers the return periods of this income-tax year and the one before, and opens on the one today falls in. **Export** saves the table as `26Q-<quarter>.csv`.
+The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section, what the rate was applied to, rate, tax, the payment's number and the challan that paid it (its CIN and day; "Not paid by a challan yet" while none covers it). **Quarter** offers the return periods of this income-tax year and the one before, and opens on the one today falls in. **Export** saves the table as `26Q-<quarter>.csv`.
 
 `2026-Q3` means the third return period of the income-tax year that starts in 2026. Neither the year nor the periods are written in code or in the browser: the year is the `income_tax_year_start` entry of `RS-YEARS`, and `tdsReturnPeriods` reads the months each `TDS-RETURN` entry of `RS-TDS-DUE` closes on and cuts the year's months into periods. `GET /admin/accounts/tds/quarters` gives the page the periods to offer, each with its name, its first and last day and whether today falls in it. A quarter the rules do not give is refused (`tds_quarter_unknown`).
 
@@ -393,6 +416,10 @@ A newer version of `RS-TDS` is weighed against the deductions that stand before 
 
 ## Limitations
 
+- TDS is deducted when a payment is recorded, not when a bill is posted, and an advance carries none.
+- A payment that crosses a limit can be saved with the box unticked. Neither the pop-up nor a list says that TDS was due on it.
+- TDS payable gives every section the month's general due day. The sections paid by the deductor's PAN (194-IA, 194-IB, 194M) have 30 days from the end of the month, and their deductions belong to their own challan-cum-statement, not to the 26Q; the page lists them with the rest.
+- From 1 April 2026 every section's code is 393, so TDS payable has one row a month for all of them.
 - The interest on a late challan is typed from the challan. The app shows the rates and works no interest out.
 - A challan's amount is never above what its month and section owe, so tax paid in excess by mistake is entered by hand as a journal.
 - The entries that raise the rate for a payee who filed no returns, and the entry that collects tax on a sale of goods, are data only: no payment or sale reads them.

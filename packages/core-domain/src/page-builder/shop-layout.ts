@@ -59,9 +59,12 @@ export function shopSections(sections: readonly PageSection[], context: ShopLayo
 			description: 'description' in section ? word(section.description, context.locale) : null,
 			subtitle: 'subtitle' in section ? word(section.subtitle, context.locale) : null,
 			source: section.type === 'product_row' ? section.source : null,
+			// A row by tag names none: tags are for staff only, and this answer is public.
 			sourceIds:
 				section.type === 'product_row'
-					? section.sourceIds
+					? section.source === 'tag'
+						? []
+						: section.sourceIds
 					: section.type === 'blog_posts'
 						? section.postIds
 						: [],

@@ -30,6 +30,8 @@ export interface CouponLine {
 	productId: string;
 	/** The product's categories with their parents. */
 	categoryIds: readonly string[];
+	/** The product's tags when the order is priced. */
+	tagIds: readonly string[];
 	/** Line total in rupees after the sale price, before coupons (pieces and stitching). */
 	amountINR: number;
 	onSale: boolean;
@@ -134,6 +136,7 @@ export function couponLineReason(coupon: CouponDefinition, line: CouponLine): Co
 	if (scope.kind === 'products' && !scope.productIds.includes(line.productId)) return 'notInScope';
 	if (scope.kind === 'categories' && !line.categoryIds.some((id) => scope.categoryIds.includes(id)))
 		return 'notInScope';
+	if (scope.kind === 'tags' && !line.tagIds.some((id) => scope.tagIds.includes(id))) return 'notInScope';
 	if (line.onSale && !coupon.includeSaleItems) return 'onSale';
 	if (line.zonePriced && !coupon.usableOnZonePrices) return 'zoneLineNotAllowed';
 	return 'applied';

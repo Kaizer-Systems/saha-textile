@@ -2,6 +2,7 @@ import { type LaunchReport, ShopEvent } from '@saha-textile/contracts';
 import type { Paginated, ShopEventFilter, ShopEventRepository } from '@saha-textile/core-domain';
 
 import { ShopEventModel, type ShopEventDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null | undefined): Date | null => (value ? new Date(value) : null);
@@ -102,7 +103,9 @@ export class MongoShopEventRepository implements ShopEventRepository {
 	}
 
 	async create(event: ShopEvent): Promise<ShopEvent> {
-		const doc = await ShopEventModel.create({ ...toDoc(event), _id: event.id });
+		// Joins the caller's transaction: an event that names tags is written with the tags held.
+		const doc = new ShopEventModel({ ...toDoc(event), _id: event.id });
+		await doc.save({ session: sessionFrom() });
 		return toEvent(doc.toObject<ShopEventDoc>());
 	}
 
@@ -125,7 +128,7 @@ export class MongoShopEventRepository implements ShopEventRepository {
 				// The single picture of before 2026-11-10 lives in the list once the list is saved.
 				...(patch.popupAssetIds ? { $unset: { popupAssetId: '' } } : {}),
 			},
-			{ new: true },
+			{ new: true, session: sessionFrom() },
 		)
 			.lean<ShopEventDoc>()
 			.exec();

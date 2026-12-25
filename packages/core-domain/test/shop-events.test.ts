@@ -7,8 +7,10 @@ import {
 	nextBoundary,
 	publicShopEvent,
 	resolveSaleRule,
+	type SaleGroups,
 	saleRuleProblem,
 	salePriceINR,
+	type SaleRuleSource,
 	saleRunsAt,
 	saleTargets,
 	saleWarning,
@@ -33,6 +35,7 @@ const sale = (partial: Partial<ShopEvent> = {}): ShopEvent => ({
 	endsAt: '2027-09-27T18:29:00.000Z',
 	sale: {
 		categories: [{ categoryId: 'cat_saree', rule: rule('percent', 20), exceptions: [] }],
+		tags: [],
 		products: [],
 		includeSets: false,
 	},
@@ -43,7 +46,7 @@ const sale = (partial: Partial<ShopEvent> = {}): ShopEvent => ({
 	imageVersions: {},
 	popupImageSide: 'right',
 	nowLiveDays: 3,
-	launch: { categoryIds: [], productIds: [], heldProductIds: [] },
+	launch: { categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] },
 	status: 'draft',
 	publishedAt: null,
 	startedAt: null,
@@ -97,10 +100,14 @@ describe('resolveSaleRule', () => {
 			},
 			{ categoryId: 'cat_silk', rule: rule('percent', 30), exceptions: [] },
 		],
+		tags: [],
 		products: [{ productId: 'p_single', rule: rule('fixed', 999) }],
 		includeSets: false,
 	};
-	const inBoth = (id: string) => id === 'cat_saree' || id === 'cat_silk';
+	const inBoth: SaleGroups = {
+		inCategory: (id) => id === 'cat_saree' || id === 'cat_silk',
+		hasTag: () => false,
+	};
 
 	it('puts a product rule first', () => {
 		expect(resolveSaleRule(setup, 'p_single', inBoth)?.source).toBe('product');
@@ -123,7 +130,104 @@ describe('resolveSaleRule', () => {
 	});
 
 	it('leaves a product outside the sale alone', () => {
-		expect(resolveSaleRule(setup, 'p_other', () => false)).toBeNull();
+		expect(resolveSaleRule(setup, 'p_other', { inCategory: () => false, hasTag: () => false })).toBeNull();
+	});
+});
+
+/**
+ * The sale price a product gets, for every way a tag, a category, an exception and the product's own rule can meet
+ * (owner, 2026-12-25: a tag counts as a category does). Every line's normal price is ₹ 1,000.
+ */
+describe('a sale by tag beside category, exception and product rules', () => {
+	type Way = 'none' | 'rule' | 'own' | 'held';
+	const line = (way: Way, value: number, own: number) => ({
+		rule: rule('percent', value),
+		exceptions:
+			way === 'own'
+				? [{ productId: 'p', mode: 'own' as const, rule: rule('percent', own) }]
+				: way === 'held'
+					? [{ productId: 'p', mode: 'held' as const, rule: null }]
+					: [],
+	});
+	const price = (row: { category: Way; tag: Way; product: boolean; categoryOff?: number; tagOff?: number }) => {
+		const setup: SaleSetup = {
+			categories: [{ categoryId: 'cat', ...line(row.category, row.categoryOff ?? 20, 5) }],
+			tags: [{ tagId: 'ptag', ...line(row.tag, row.tagOff ?? 30, 8) }],
+			products: row.product ? [{ productId: 'p', rule: rule('percent', 1) }] : [],
+			includeSets: false,
+		};
+		const found = resolveSaleRule(setup, 'p', {
+			inCategory: () => row.category !== 'none',
+			hasTag: () => row.tag !== 'none',
+		});
+		return found && [found.source, salePriceINR(found.candidates, 1_000, 'A')];
+	};
+
+	it.each<[Way, Way, SaleRuleSource | null, number | null]>([
+		// category, tag, where the rule came from, the price (null: the shop price stays)
+		['none', 'none', null, null],
+		['rule', 'none', 'category', 800],
+		['own', 'none', 'exception', 950],
+		['held', 'none', 'held', null],
+		['none', 'rule', 'tag', 700],
+		['none', 'own', 'exception', 920],
+		['none', 'held', 'held', null],
+		// Both reach it: the lower price wins, whichever gives it.
+		['rule', 'rule', 'category', 700],
+		// An own rule in either line goes before both group rules and before a hold.
+		['own', 'rule', 'exception', 950],
+		['rule', 'own', 'exception', 920],
+		['own', 'own', 'exception', 920],
+		['own', 'held', 'exception', 950],
+		['held', 'own', 'exception', 920],
+		// Held in either line keeps it out of the other.
+		['held', 'rule', 'held', null],
+		['rule', 'held', 'held', null],
+		['held', 'held', 'held', null],
+	])('category %s, tag %s: %s, ₹ %s', (category, tag, source, saleINR) => {
+		expect(price({ category, tag, product: false })).toEqual(source && [source, saleINR]);
+		// The product's own rule goes before everything.
+		expect(price({ category, tag, product: true })).toEqual(['product', 990]);
+	});
+
+	it('takes the lower price from the category as well as from the tag', () => {
+		expect(price({ category: 'rule', tag: 'rule', product: false, categoryOff: 40, tagOff: 30 })?.[1]).toBe(600);
+		expect(price({ category: 'rule', tag: 'rule', product: false, categoryOff: 10, tagOff: 30 })?.[1]).toBe(700);
+	});
+
+	it('names the tag a rule came from, and never two at once', () => {
+		const setup: SaleSetup = {
+			categories: [{ categoryId: 'cat', rule: rule('percent', 20), exceptions: [] }],
+			tags: [
+				{ tagId: 'ptag_a', rule: rule('amount', 300), exceptions: [] },
+				{ tagId: 'ptag_b', rule: rule('fixed', 650), exceptions: [] },
+			],
+			products: [],
+			includeSets: false,
+		};
+		const found = resolveSaleRule(setup, 'p', { inCategory: () => true, hasTag: () => true });
+		expect(found?.candidates.map(({ categoryId, tagId }) => [categoryId, tagId])).toEqual([
+			['cat', null],
+			[null, 'ptag_a'],
+			[null, 'ptag_b'],
+		]);
+		expect(salePriceINR(found?.candidates ?? [], 1_000, 'A')).toBe(650);
+	});
+
+	it('refuses an impossible rule or exception in a tag line on Save', () => {
+		const bad = (value: number, own: number) =>
+			shopEventSaveProblems('sale', {
+				...sale(),
+				sale: {
+					categories: [],
+					tags: [{ tagId: 'ptag', ...line('own', value, own) }],
+					products: [],
+					includeSets: false,
+				},
+			}).map((row) => [row.code, row.target]);
+		expect(bad(0, 10)).toEqual([['bad_rule', 'ptag']]);
+		expect(bad(10, 0)).toEqual([['bad_rule', 'p']]);
+		expect(bad(10, 10)).toEqual([]);
 	});
 });
 
@@ -160,7 +264,7 @@ describe('publish checks', () => {
 				title: { en: 'Puja Sale' },
 				startsAt: '2027-08-01T00:00:00.000Z',
 				endsAt: null,
-				sale: { categories: [], products: [], includeSets: false },
+				sale: { categories: [], tags: [], products: [], includeSets: false },
 			}),
 			['en', 'bn'],
 			now,
@@ -253,6 +357,7 @@ describe('event rule edges', () => {
 						],
 					},
 				],
+				tags: [],
 				products: [
 					{ productId: 'p_bad', rule: rule('fixed', 0) },
 					{ productId: 'p_good', rule: rule('fixed', 900) },
@@ -269,7 +374,11 @@ describe('event rule edges', () => {
 		expect(shopEventSaveProblems('launch', body as never)).toEqual([]);
 		const badCategory = {
 			...sale(),
-			sale: { categories: [{ categoryId: 'cat_x', rule: rule('percent', 120), exceptions: [] }], products: [] },
+			sale: {
+				categories: [{ categoryId: 'cat_x', rule: rule('percent', 120), exceptions: [] }],
+				tags: [],
+				products: [],
+			},
 		};
 		expect(shopEventSaveProblems('sale', badCategory as never).map((row) => row.target)).toEqual(['cat_x']);
 	});
@@ -282,10 +391,15 @@ describe('event rule edges', () => {
 		expect(codes(sale({ startsAt: null, endsAt: '2027-09-10T00:00:00.000Z' }))).toEqual(['missing_start']);
 		const launch = sale({ type: 'launch', endsAt: null });
 		expect(codes(launch)).toEqual(['no_items']);
-		expect(codes({ ...launch, launch: { categoryIds: ['cat_new'], productIds: [], heldProductIds: [] } })).toEqual(
-			[],
-		);
-		expect(codes({ ...launch, launch: { categoryIds: [], productIds: ['p1'], heldProductIds: [] } })).toEqual([]);
+		expect(
+			codes({ ...launch, launch: { categoryIds: ['cat_new'], tagIds: [], productIds: [], heldProductIds: [] } }),
+		).toEqual([]);
+		expect(
+			codes({ ...launch, launch: { categoryIds: [], tagIds: ['ptag_1'], productIds: [], heldProductIds: [] } }),
+		).toEqual([]);
+		expect(
+			codes({ ...launch, launch: { categoryIds: [], tagIds: [], productIds: ['p1'], heldProductIds: [] } }),
+		).toEqual([]);
 		expect(codes(sale({ message: {} }))).toEqual(['missing_text', 'missing_text']);
 	});
 
@@ -348,17 +462,18 @@ describe('sale pricing edges', () => {
 
 	it('keeps the first of two equal prices, and lists what a sale names', () => {
 		const candidates = [
-			{ rule: rule('amount', 100), source: 'category' as const, categoryId: 'a' },
-			{ rule: rule('fixed', 900), source: 'category' as const, categoryId: 'b' },
+			{ rule: rule('amount', 100), source: 'category' as const, categoryId: 'a', tagId: null },
+			{ rule: rule('fixed', 900), source: 'category' as const, categoryId: 'b', tagId: null },
 		];
 		expect(salePriceINR(candidates, 1_000, 'S')).toBe(900);
 		expect(
 			saleTargets({
 				categories: [{ categoryId: 'cat_saree', rule: rule('percent', 20), exceptions: [] }],
+				tags: [{ tagId: 'ptag_slow', rule: rule('percent', 5), exceptions: [] }],
 				products: [{ productId: 'p1', rule: rule('percent', 10) }],
 				includeSets: false,
-			} as SaleSetup),
-		).toEqual({ productIds: ['p1'], categoryIds: ['cat_saree'] });
+			}),
+		).toEqual({ productIds: ['p1'], categoryIds: ['cat_saree'], tagIds: ['ptag_slow'] });
 		expect(
 			windowsOverlap(
 				{ startsAt: '2027-01-01T00:00:00Z', endsAt: null },

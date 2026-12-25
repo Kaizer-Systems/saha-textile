@@ -9,59 +9,71 @@ export { applySaleRule };
 export const SALE_WARNING_PERCENT = 60;
 
 /** Where a product's sale rule came from. `held` means no sale price at all. */
-export type SaleRuleSource = 'product' | 'exception' | 'category' | 'held';
+export type SaleRuleSource = 'product' | 'exception' | 'category' | 'tag' | 'held';
 
 export interface SaleCandidate {
 	rule: SaleRule;
 	source: Exclude<SaleRuleSource, 'held'>;
+	/** The category or the tag whose line it came from; both null for a product's own rule. */
 	categoryId: string | null;
+	tagId: string | null;
 }
 
 export interface SaleResolution {
 	source: SaleRuleSource;
-	/** Empty when held back or not in the sale. Several only when categories disagree. */
+	/** Empty when held back or not in the sale. Several only when categories or tags disagree. */
 	candidates: SaleCandidate[];
+}
+
+/** The categories and the tags one product has, as a sale asks about them. */
+export interface SaleGroups {
+	/** Whether the product sits in this category, its child categories included. */
+	inCategory: (categoryId: string) => boolean;
+	hasTag: (tagId: string) => boolean;
 }
 
 /**
  * The rule a product follows in a sale, or null when the sale doesn't touch it.
  *
- * A product's own rule wins. Then any own rule set inside a category. Then a hold-back in any
- * category, which keeps the product out even if another category would discount it. Then the
- * category rules; when two categories disagree the lower price wins, which only the price can
- * tell, so every candidate is kept and `salePriceINR` picks.
- *
- * `inCategory` says whether the product sits in a category, its child categories included.
+ * A product's own rule wins. Then any own rule set as an exception in a category's or a tag's line.
+ * Then a hold-back in any of those lines, which keeps the product out even if another line would
+ * discount it. Then the category and tag rules, which count the same; when two of them reach the
+ * product the lower price wins, which only the price can tell, so every candidate is kept and
+ * `salePriceINR` picks.
  */
-export function resolveSaleRule(
-	setup: SaleSetup,
-	productId: string,
-	inCategory: (categoryId: string) => boolean,
-): SaleResolution | null {
+export function resolveSaleRule(setup: SaleSetup, productId: string, groups: SaleGroups): SaleResolution | null {
 	const own = setup.products.find((line) => line.productId === productId);
-	if (own) return { source: 'product', candidates: [{ rule: own.rule, source: 'product', categoryId: null }] };
-	const lines = setup.categories.filter((line) => inCategory(line.categoryId));
-	if (!lines.length) return null;
-	const exceptions = lines.flatMap((line) =>
-		line.exceptions
-			.filter((row) => row.productId === productId)
-			.map((row) => ({ row, categoryId: line.categoryId })),
-	);
-	const ownRules = exceptions.filter(({ row }) => row.mode === 'own' && row.rule);
-	if (ownRules.length) {
+	if (own)
 		return {
-			source: 'exception',
-			candidates: ownRules.map(({ row, categoryId }) => ({
-				rule: row.rule as SaleRule,
-				source: 'exception',
-				categoryId,
-			})),
+			source: 'product',
+			candidates: [{ rule: own.rule, source: 'product', categoryId: null, tagId: null }],
 		};
-	}
+	const lines = [
+		...setup.categories
+			.filter((line) => groups.inCategory(line.categoryId))
+			.map((line) => ({ line, source: 'category' as const, categoryId: line.categoryId, tagId: null })),
+		...setup.tags
+			.filter((line) => groups.hasTag(line.tagId))
+			.map((line) => ({ line, source: 'tag' as const, categoryId: null, tagId: line.tagId })),
+	];
+	const [first] = lines;
+	if (!first) return null;
+	const exceptions = lines.flatMap(({ line, categoryId, tagId }) =>
+		line.exceptions.filter((row) => row.productId === productId).map((row) => ({ row, categoryId, tagId })),
+	);
+	const ownRules = exceptions.flatMap(({ row, categoryId, tagId }) =>
+		row.mode === 'own' && row.rule ? [{ rule: row.rule, source: 'exception' as const, categoryId, tagId }] : [],
+	);
+	if (ownRules.length) return { source: 'exception', candidates: ownRules };
 	if (exceptions.some(({ row }) => row.mode === 'held')) return { source: 'held', candidates: [] };
 	return {
-		source: 'category',
-		candidates: lines.map((line) => ({ rule: line.rule, source: 'category', categoryId: line.categoryId })),
+		source: first.source,
+		candidates: lines.map(({ line, source, categoryId, tagId }) => ({
+			rule: line.rule,
+			source,
+			categoryId,
+			tagId,
+		})),
 	};
 }
 
@@ -93,11 +105,12 @@ export function saleWarning(normalINR: number, saleINR: number | null): boolean 
 	return ((normalINR - saleINR) / normalINR) * 100 > SALE_WARNING_PERCENT;
 }
 
-/** Every product a sale names outright, and every category. Used for the overlap check. */
-export function saleTargets(setup: SaleSetup): { productIds: string[]; categoryIds: string[] } {
+/** Every product a sale names outright, every category, and every tag. Used for the overlap check. */
+export function saleTargets(setup: SaleSetup): { productIds: string[]; categoryIds: string[]; tagIds: string[] } {
 	return {
 		productIds: setup.products.map((line) => line.productId),
 		categoryIds: setup.categories.map((line) => line.categoryId),
+		tagIds: setup.tags.map((line) => line.tagId),
 	};
 }
 

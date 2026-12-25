@@ -91,6 +91,7 @@ import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
 import { fillSearchWordNameKeys } from '../migrations/search-word-name-keys';
+import { takeDemoTagsOffProducts } from '../migrations/demo-tags-off-products';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
 import { preparePeopleForUsersAndRoles, prepareRolesForUsersAndRoles } from '../migrations/users-and-roles';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
@@ -777,5 +778,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payroll (24 Dec 2026): a year’s bonus was paid in one entry for everyone, with nothing kept on the people paid. It is paid in parts now, and what is left to pay, the year’s income tax, the salary TDS return and Form 16 read each person’s own payments, so such a year read as not paid and could be paid again in full. This step gives each person their part of every such entry that stands, worked out from the entry and the year’s payroll runs. An entry that was reversed counts nothing. Where the runs do not give the entry’s own amounts any more, or the entry was edited, the year is named for the accountant and stays refused. The next payroll of the year the bonus was paid in counts it in the year’s income tax. No entry, run or month changes. Safe to run twice: a year already kept is left alone',
 		half: 'expand',
 		up: () => keepBonusesPaidInOneEntry(),
+	},
+	{
+		id: '0129-demo-tags-off-products',
+		description:
+			'Product tags (25 Dec 2026): the demo catalogue kept the theme’s own tag names on products, with no tag behind them. Tags are staff’s own names now, made on Products › Tags, and a product holds their ids. This step takes the old names off every product, so no filter, sale, launch or coupon meets one. Tags made by staff stay. Safe to run twice: a product without an old name is left alone',
+		half: 'expand',
+		up: () => takeDemoTagsOffProducts(),
 	},
 ];

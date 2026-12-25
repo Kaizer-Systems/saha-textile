@@ -119,6 +119,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'productQuestions.userId': customers,
 	'productRelations.targetId': { dependsOn: 'targetType' },
 	'products.crossSellIds': { to: ['products'] },
+	'products.tags': { to: ['productTags'] },
 	'products.upsellIds': { to: ['products'] },
 	'productVariants.media.primaryVersionId': { outside: 'a version inside the media asset' },
 	'promotions.targetIds': { dependsOn: 'scope' },

@@ -801,8 +801,24 @@ const ctx: CouponContext = {
 	deliveryINR: 200,
 };
 const lines: CouponLine[] = [
-	{ lineId: 'l1', productId: 'p1', categoryIds: ['cat_silk'], amountINR: 10_000, onSale: false, zonePriced: false },
-	{ lineId: 'l2', productId: 'p2', categoryIds: ['cat_cotton'], amountINR: 5_000, onSale: true, zonePriced: false },
+	{
+		lineId: 'l1',
+		productId: 'p1',
+		categoryIds: ['cat_silk'],
+		tagIds: ['ptag_puja', 'ptag_slow'],
+		amountINR: 10_000,
+		onSale: false,
+		zonePriced: false,
+	},
+	{
+		lineId: 'l2',
+		productId: 'p2',
+		categoryIds: ['cat_cotton'],
+		tagIds: ['ptag_puja'],
+		amountINR: 5_000,
+		onSale: true,
+		zonePriced: false,
+	},
 ];
 const contexts = (...ids: string[]) => new Map(ids.map((id) => [id, ctx]));
 
@@ -831,11 +847,43 @@ describe('coupon engine (OD4 + stacking)', () => {
 		expect(all.applied[0]?.amountINR).toBe(1_500);
 	});
 
+	/**
+	 * 10% off by tag, on l1 (₹ 10,000, tagged Puja and Slow movers) and l2 (₹ 5,000, tagged Puja, on sale), and what
+	 * each other limit of the coupon does to it. A tag counts as a category does (owner, 2026-12-25).
+	 */
+	it.each<[string, string[], Partial<CouponDefinition>, number, Record<string, string>]>([
+		['a tag on one line', ['ptag_slow'], {}, 1_000, { l2: 'notInScope' }],
+		['a tag on both, one of them on sale', ['ptag_puja'], {}, 1_000, { l2: 'onSale' }],
+		['a tag on both, sale pieces included', ['ptag_puja'], { includeSaleItems: true }, 1_500, {}],
+		['two tags, a line with both counted once', ['ptag_puja', 'ptag_slow'], { includeSaleItems: true }, 1_500, {}],
+		[
+			'a tag nothing here has',
+			['ptag_other'],
+			{ includeSaleItems: true },
+			0,
+			{ l1: 'notInScope', l2: 'notInScope' },
+		],
+		[
+			'a tagged product left out by itself',
+			['ptag_puja'],
+			{ includeSaleItems: true, excludedProductIds: ['p1'] },
+			500,
+			{ l1: 'excluded' },
+		],
+	])('counts %s', (_name, tagIds, rest, amountINR, left) => {
+		const run = applyCoupons([coupon({ scope: { kind: 'tags', tagIds }, ...rest })], lines, contexts('c1'));
+		expect(run.applied[0]?.amountINR ?? 0).toBe(amountINR);
+		if (!amountINR) return expect(run.refused.map((row) => row.refusal)).toEqual(['nothingEligible']);
+		const reasons = (run.applied[0]?.lines ?? []).filter((row) => row.reason !== 'applied');
+		expect(Object.fromEntries(reasons.map((row) => [row.lineId, row.reason]))).toEqual(left);
+	});
+
 	it('takes sets like any product, and leaves every set out when its switch is off, whatever the scope', () => {
 		const set: CouponLine = {
 			lineId: 'l3',
 			productId: 'set1',
 			categoryIds: ['cat_silk'],
+			tagIds: [],
 			amountINR: 20_000,
 			onSale: false,
 			zonePriced: false,

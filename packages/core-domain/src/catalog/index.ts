@@ -15,6 +15,7 @@ export * from './cart-line';
 export * from './search-analytics';
 export * from './review-author';
 export * from './search-terms';
+export * from './product-tags';
 export * from './ist-time';
 export * from './search-sync';
 export * from './bundle-stock-sync';

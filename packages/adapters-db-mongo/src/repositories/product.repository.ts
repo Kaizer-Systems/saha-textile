@@ -70,6 +70,7 @@ export class MongoProductRepository implements ProductRepository {
 
 	async list(filter: ProductFilter): Promise<Paginated<Product>> {
 		const query: Record<string, unknown> = { ...shopClause(filter.audience, filter.status) };
+		const admin = filter.audience === 'admin';
 		if (filter.type) query.type = filter.type;
 		if (filter.shop === 'hidden') query.showOnShop = false;
 		if (filter.shop === 'shown') query.showOnShop = { $ne: false };
@@ -78,11 +79,17 @@ export class MongoProductRepository implements ProductRepository {
 		if (filter.featured) query.featured = true;
 		if (filter.onSale) query.onSale = true;
 		if (filter.insight) query.insightBadges = filter.insight;
-		if (filter.tag) query.tags = filter.tag;
+		// Tags are for staff only: a public list neither filters by them nor finds a product by one.
+		if (filter.tagIds && admin) query.tags = { $in: [...filter.tagIds] };
 		if (filter.ids) query._id = { $in: [...filter.ids] };
 		if (filter.search) {
 			const rx = new RegExp(escapeRegex(filter.search), 'i');
-			query.$or = [{ slug: rx }, { sku: rx }, { 'title.en': rx }, { tags: rx }];
+			query.$or = [
+				{ slug: rx },
+				{ sku: rx },
+				{ 'title.en': rx },
+				...(admin && filter.searchTagIds?.length ? [{ tags: { $in: [...filter.searchTagIds] } }] : []),
+			];
 		}
 
 		const page = filter.page && filter.page > 0 ? filter.page : 1;
@@ -103,10 +110,11 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async save(product: Product): Promise<Product> {
-		const { id, ...rest } = product;
+		const { id, tags, ...rest } = product;
 		const doc = await ProductModel.findByIdAndUpdate(
 			id,
-			{ $set: rest },
+			// A product already there keeps the tags it has: they change through the tag repository alone.
+			{ $set: rest, $setOnInsert: { tags } },
 			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session: sessionFrom() },
 		)
 			.lean<ProductDoc>()

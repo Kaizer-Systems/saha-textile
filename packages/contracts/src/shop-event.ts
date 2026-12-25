@@ -42,7 +42,7 @@ export const SaleRule = z.object({
 });
 export type SaleRule = z.infer<typeof SaleRule>;
 
-/** One product inside a category that does not follow the category rule. */
+/** One product inside a category, or with a tag, that does not follow that line's rule. */
 export const SaleException = z.object({
 	productId: Id,
 	/** `held`: no sale price at all. `own`: the product's own rule. */
@@ -58,6 +58,17 @@ export const SaleCategoryLine = z.object({
 });
 export type SaleCategoryLine = z.infer<typeof SaleCategoryLine>;
 
+/**
+ * Every product with one tag, also one that gets it while the sale runs. A tag counts as a category does: the same
+ * kind of rule, the same exceptions, and the lower price where the two meet.
+ */
+export const SaleTagLine = z.object({
+	tagId: Id,
+	rule: SaleRule,
+	exceptions: z.array(SaleException).max(500).default([]),
+});
+export type SaleTagLine = z.infer<typeof SaleTagLine>;
+
 export const SaleProductLine = z.object({
 	productId: Id,
 	rule: SaleRule,
@@ -66,6 +77,7 @@ export type SaleProductLine = z.infer<typeof SaleProductLine>;
 
 export const SaleSetup = z.object({
 	categories: z.array(SaleCategoryLine).max(100).default([]),
+	tags: z.array(SaleTagLine).max(100).default([]),
 	products: z.array(SaleProductLine).max(1_000).default([]),
 	/**
 	 * Sets (bundles) the sale reaches get its rule on their set price; off (the default) leaves every set at
@@ -78,9 +90,11 @@ export type SaleSetup = z.infer<typeof SaleSetup>;
 export const LaunchSetup = z.object({
 	/** Draft categories that go live at the start. Their draft products come with them. */
 	categoryIds: z.array(Id).max(100).default([]),
-	/** Single draft products outside those categories. */
+	/** Draft products with one of these tags go live at the start; one tagged after it does not. */
+	tagIds: z.array(Id).max(100).default([]),
+	/** Single draft products outside those categories and tags. */
 	productIds: z.array(Id).max(1_000).default([]),
-	/** Draft products inside a picked category that stay draft. */
+	/** Draft products inside a picked category, or with a picked tag, that stay draft. */
 	heldProductIds: z.array(Id).max(1_000).default([]),
 });
 export type LaunchSetup = z.infer<typeof LaunchSetup>;
@@ -149,8 +163,8 @@ export const ShopEvent = z.object({
 	popupImageSide: PopupImageSide.default('right'),
 	/** A launch keeps a "Now live" line in the top bar this many days after its start. */
 	nowLiveDays: z.number().int().min(0).max(60).default(3),
-	launch: LaunchSetup.default({ categoryIds: [], productIds: [], heldProductIds: [] }),
-	sale: SaleSetup.default({ categories: [], products: [], includeSets: false }),
+	launch: LaunchSetup.default({ categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] }),
+	sale: SaleSetup.default({ categories: [], tags: [], products: [], includeSets: false }),
 	status: ShopEventStatus.default('draft'),
 	publishedAt: IsoDateTime.nullable().default(null),
 	startedAt: IsoDateTime.nullable().default(null),
@@ -196,8 +210,8 @@ export const ShopEventWrite = z.object({
 	imageVersions: z.record(z.string(), z.string()).default({}),
 	popupImageSide: PopupImageSide.default('right'),
 	nowLiveDays: z.number().int().min(0).max(60).default(3),
-	launch: LaunchSetup.default({ categoryIds: [], productIds: [], heldProductIds: [] }),
-	sale: SaleSetup.default({ categories: [], products: [], includeSets: false }),
+	launch: LaunchSetup.default({ categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] }),
+	sale: SaleSetup.default({ categories: [], tags: [], products: [], includeSets: false }),
 });
 export type ShopEventWrite = z.infer<typeof ShopEventWrite>;
 
@@ -251,7 +265,7 @@ export const ShopEventProblem = z.object({
 		'overlap',
 		'unknown_item',
 	]),
-	/** The field or item the problem belongs to: `title:bn`, a product id, a category id. */
+	/** The field or item the problem belongs to: `title:bn`, a product id, a category id, a tag id. */
 	target: z.string().default(''),
 	locale: z.string().nullable().default(null),
 	/** Go Live gaps for `not_ready`; the clashing sale's name for `overlap`. */
@@ -273,8 +287,9 @@ export const ShopEventItemRow = z.object({
 	sku: z.string(),
 	title: z.string(),
 	status: z.string(),
-	/** Where the item came from: a picked category, or picked on its own. */
+	/** Where the item came from: a picked category, a picked tag, or picked on its own (both null). */
 	categoryId: Id.nullable(),
+	tagId: Id.nullable(),
 	held: z.boolean(),
 	/** Launch: Go Live gaps; empty means ready. */
 	gaps: z.array(GoLiveGap).default([]),
@@ -288,10 +303,11 @@ export const ShopEventPriceRow = z.object({
 	sku: z.string(),
 	normalINR: Rupees,
 	saleINR: Rupees.nullable(),
-	/** `product`, `exception`, `category`, or `held`. */
-	source: z.enum(['product', 'exception', 'category', 'held']),
-	/** The category the rule came from, when it came from one. */
+	/** `product`, `exception`, `category`, `tag`, or `held`. */
+	source: z.enum(['product', 'exception', 'category', 'tag', 'held']),
+	/** The category or the tag the rule came from, when it came from one. */
 	categoryId: Id.nullable(),
+	tagId: Id.nullable(),
 	/** More than 60% off: probably a typing slip. */
 	warning: z.boolean(),
 	/** The rule cannot apply to this price: ₹ 0 or less, above normal, or more off than the price. */
@@ -307,20 +323,23 @@ export const ShopEventReview = z.object({
 });
 export type ShopEventReview = z.infer<typeof ShopEventReview>;
 
+const ShopEventGroupProducts = z.array(
+	z.object({
+		productId: Id,
+		sku: z.string(),
+		title: z.string(),
+		status: z.string(),
+		skus: z.array(z.object({ sku: z.string(), normalINR: Rupees })),
+	}),
+);
+
 /** The products in one category, for the launch item list and the sale exceptions modal. */
-export const ShopEventCategoryProducts = z.object({
-	categoryId: Id,
-	products: z.array(
-		z.object({
-			productId: Id,
-			sku: z.string(),
-			title: z.string(),
-			status: z.string(),
-			skus: z.array(z.object({ sku: z.string(), normalINR: Rupees })),
-		}),
-	),
-});
+export const ShopEventCategoryProducts = z.object({ categoryId: Id, products: ShopEventGroupProducts });
 export type ShopEventCategoryProducts = z.infer<typeof ShopEventCategoryProducts>;
+
+/** The products with one tag, and how many: the sale's tag rule and its exceptions modal. */
+export const ShopEventTagProducts = z.object({ tagId: Id, products: ShopEventGroupProducts });
+export type ShopEventTagProducts = z.infer<typeof ShopEventTagProducts>;
 
 // ── Public read ────────────────────────────────────────────────────────────────
 

@@ -63,6 +63,7 @@ const line = (lineId: string, productId: string, amountINR: number): CouponLine 
 	lineId,
 	productId,
 	categoryIds: [],
+	tagIds: [],
 	amountINR,
 	onSale: false,
 	zonePriced: false,

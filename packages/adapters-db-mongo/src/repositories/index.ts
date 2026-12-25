@@ -46,6 +46,7 @@ export * from './mailbox.repository';
 export * from './search-analytics.repository';
 export * from './wishlist.repository';
 export * from './search-term.repository';
+export * from './product-tag.repository';
 export * from './shop-event.repository';
 export * from './search-outbox.repository';
 export * from './cluster.repository';

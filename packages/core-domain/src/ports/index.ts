@@ -52,6 +52,7 @@ export * from './search-analytics.repository';
 export * from './mailbox.port';
 export * from './wishlist.repository';
 export * from './search-term.repository';
+export * from './product-tag.repository';
 export * from './shop-event.repository';
 export * from './search-outbox.repository';
 export * from './communication-switch.repository';

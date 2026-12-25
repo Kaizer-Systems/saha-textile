@@ -141,6 +141,7 @@ export const Product = z.object({
 	/** The card and search summary, in each language. */
 	shortDescription: LocalizedText.default({}),
 	categoryIds: z.array(Id).default([]),
+	/** The ids of its tags (`productTags`). For staff only: no public answer carries them. */
 	tags: z.array(z.string()).default([]),
 	/** Canonical base price in INR. */
 	basePriceINR: PriceINR,

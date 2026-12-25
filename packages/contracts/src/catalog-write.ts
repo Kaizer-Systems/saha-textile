@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { AttributeDefinition } from './attribute';
-import { ListIds, LocaleCode, Slug } from './common';
+import { Id, ListIds, LocaleCode, Slug } from './common';
 import { FreeWith } from './free-with';
 import { BundleStockSummary } from './product-bundle';
 import { ProductShippingDefaults, ProductStatus, ProductType, QuickLength } from './product';
@@ -119,8 +119,8 @@ export const AdminVariantWrite = z
 	});
 export type AdminVariantWrite = z.infer<typeof AdminVariantWrite>;
 
-/** The tags the product form may store on a product (the bundle builder's Details keep a set's tags to the same limits). */
-export const ProductTagsWrite = z.array(z.string().trim().min(1).max(60)).max(40);
+/** The ids of the tags on a product, from the product form or a set's Details: any number of them. */
+export const ProductTagsWrite = z.array(Id);
 export type ProductTagsWrite = z.infer<typeof ProductTagsWrite>;
 
 /**
@@ -164,7 +164,7 @@ export const ProductMerchandisingWrite = z
 		showOnShop: z.boolean().optional(),
 		/** Free with this product (P8). Null removes them; absent keeps them. */
 		freeWith: FreeWith.nullable().optional(),
-		/** The product's tags, as the Tags list of the form names them. Absent keeps them. */
+		/** The product's tags, by id; one deleted meanwhile is left out. Absent keeps them. */
 		tags: ProductTagsWrite.optional(),
 	})
 	.superRefine((body, ctx) => {
@@ -204,6 +204,8 @@ export const AdminProductListQuery = z.object({
 	type: ProductType.optional(),
 	/** "shown" or "hidden" from the shop (Show on shop, D5). */
 	shop: z.enum(['shown', 'hidden']).optional(),
+	/** Only products with this tag, by its id. */
+	tag: Id.optional(),
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -285,7 +287,7 @@ export const AdminProductDetail = z.object({
 	featured: z.boolean(),
 	showOnShop: z.boolean().default(true),
 	freeWith: FreeWith.nullable().default(null),
-	/** The product's tags, as stored. */
+	/** The ids of the product's tags. */
 	tags: z.array(z.string()).default([]),
 	madeToOrder: z.boolean(),
 	estimatedDeliveryText: z.string().nullable(),

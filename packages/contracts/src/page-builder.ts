@@ -947,7 +947,7 @@ export const ResolvedPageSection = z.object({
 	description: z.string().nullable(),
 	subtitle: z.string().nullable(),
 	source: ProductRowSource.nullable(),
-	/** Category, tag or product ids for product rows; post ids for blog posts. */
+	/** Category or product ids for product rows; post ids for blog posts. A row by tag names none: tags are for staff only. */
 	sourceIds: z.array(Id),
 	cards: z.number().int().nullable(),
 	leaveOutSoldOut: z.boolean().nullable(),

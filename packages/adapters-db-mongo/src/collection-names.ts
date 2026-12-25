@@ -380,6 +380,8 @@ export const COLLECTION_NAMES = {
 	// --- Search and analytics ------------------------------------------------
 	/** The admin's search words — catalog plan §7.16. */
 	SearchTerm: 'searchDictionary',
+	/** Staff's tags on products, never shown to a shopper (owner, 25 Dec 2026). */
+	ProductTag: 'productTags',
 	/** Search totals per normalised words and language — catalog plan §7.18. */
 	SearchQueryAggregate: 'searchQueryAggregates',
 	/** Daily figures per grain and key — catalog plan §7.38. */

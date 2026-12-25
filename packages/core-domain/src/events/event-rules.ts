@@ -29,9 +29,13 @@ const filled = (value: string | undefined): boolean => !!value && value.trim().l
 export function shopEventSaveProblems(type: ShopEvent['type'], body: ShopEventWrite): ShopEventProblem[] {
 	const problems: ShopEventProblem[] = [];
 	if (type === 'sale') {
-		for (const line of body.sale.categories) {
+		const groups = [
+			...body.sale.categories.map((line) => ({ line, target: line.categoryId })),
+			...body.sale.tags.map((line) => ({ line, target: line.tagId })),
+		];
+		for (const { line, target } of groups) {
 			const bad = saleRuleProblem(line.rule);
-			if (bad) problems.push(problem('bad_rule', line.categoryId, { detail: bad }));
+			if (bad) problems.push(problem('bad_rule', target, { detail: bad }));
 			for (const row of line.exceptions) {
 				const own = row.mode === 'own' && row.rule ? saleRuleProblem(row.rule) : null;
 				if (own) problems.push(problem('bad_rule', row.productId, { detail: own }));
@@ -69,9 +73,11 @@ export function shopEventPublishProblems(event: ShopEvent, locales: readonly str
 		else if (event.startsAt && Date.parse(event.endsAt) <= Date.parse(event.startsAt)) {
 			problems.push(problem('end_before_start', 'endsAt'));
 		}
-		if (!event.sale.categories.length && !event.sale.products.length) problems.push(problem('no_items'));
-	} else if (!event.launch.categoryIds.length && !event.launch.productIds.length) {
-		problems.push(problem('no_items'));
+		const { categories, tags, products } = event.sale;
+		if (!categories.length && !tags.length && !products.length) problems.push(problem('no_items'));
+	} else {
+		const { categoryIds, tagIds, productIds } = event.launch;
+		if (!categoryIds.length && !tagIds.length && !productIds.length) problems.push(problem('no_items'));
 	}
 	return problems;
 }

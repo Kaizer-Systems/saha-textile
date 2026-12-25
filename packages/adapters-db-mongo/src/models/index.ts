@@ -72,6 +72,7 @@ export * from './mailbox.model';
 export * from './search-analytics.model';
 export * from './wishlist-item.model';
 export * from './search-dictionary.model';
+export * from './product-tag.model';
 export * from './shop-event.model';
 export * from './communication-switch.model';
 export * from './language.model';

@@ -12,10 +12,13 @@ export interface ProductFilter extends PageQuery {
 	 */
 	audience?: CatalogAudience;
 	categoryId?: string;
-	tag?: string;
+	/** Admin lists: only products with one of these tags. A public list never reads tags. */
+	tagIds?: readonly string[];
 	/** Narrowing only: a public caller can never widen beyond the storefront-visible set. */
 	status?: ProductStatus;
 	search?: string;
+	/** Admin lists: the tags the search text names; a product with one of them is found by it too. */
+	searchTagIds?: readonly string[];
 	featured?: boolean;
 	onSale?: boolean;
 	insight?: 'bestseller' | 'trending';
@@ -43,6 +46,10 @@ export interface ProductRepository {
 	findById(id: string, audience?: CatalogAudience): Promise<Product | null>;
 	findBySlug(slug: string, audience?: CatalogAudience): Promise<Product | null>;
 	list(filter: ProductFilter): Promise<Paginated<Product>>;
+	/**
+	 * Writes the whole product, except the tags of one that is there already: those change only through
+	 * `ProductTagRepository`, so a copy read before somebody tagged it never takes the tag off again.
+	 */
 	save(product: Product): Promise<Product>;
 	/**
 	 * The categories a product is filed under as stored now, read inside the running transaction: what a save in that

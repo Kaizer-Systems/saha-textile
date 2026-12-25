@@ -208,6 +208,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	savedBlocks: 'One page section saved by name so it can be reused.',
 	savedReplies: 'One saved reply that staff can insert into an inbox message.',
 	searchChecks: 'One check comparing the search index with the database, listing missing and extra entries.',
+	productTags: 'Staff tags for grouping products, never shown on the shop; products hold their ids.',
 	searchDictionary: 'Search dictionary: synonyms and spellings the shop search understands.',
 	searchOutbox: 'One pending change waiting to be sent to the search index, with its retry count.',
 	searchQueryAggregates: 'Search words and how often they were used or found nothing; totals only.',

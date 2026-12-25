@@ -3,7 +3,7 @@ title: Take an order for a customer
 description: Place an order on a customer's behalf in Create order, choose how it is paid, send a payment request, and record money that arrives by UPI, card, bank transfer or cash.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: create order phone order whatsapp order admin order checkout payment link payment request upi utr bank transfer card cash on delivery on account credit keep the order open add pieces close the order record payment mark received coupon wallet
 source_of_truth:
     - apps/admin/src/app/features/order/create-order
@@ -159,7 +159,7 @@ For money sent from abroad by bank, the pop-up's **From abroad** tab asks for th
 
 An open order suits a buyer who chooses pieces over several days. Its page shows "Open order since …", the pieces held, and a **Balance** card with **Goods so far**, what is paid and **Due now**.
 
-- **Add pieces** opens Create order for this order. Add to the cart and press **Add to order …**. The pieces are held from the moment they are added.
+- **Add pieces** opens Create order for this order. Add to the cart and press **Add to order …**. The pieces are held from the moment they are added. On an order in pounds or another currency, each piece is priced at the rate the order was opened at, whatever the rate is that day.
 - The remove button on a line (**Remove these pieces**) takes those pieces off the order and frees them.
 - **Record payment** and **Request online payment** work at any time. An online request can only be for the amount due.
 - **Close the order** stops adding pieces. The pop-up works out the shipping for one parcel and shows **Order total**, **Paid so far** and **Due to close**. Under **Then**, choose to request the amount online, to close and take the shipping by hand later, or, for a business, to put the amount on its account. Press **Close the order**.

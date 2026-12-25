@@ -3,7 +3,7 @@ title: Admin ordering, zones and payments
 description: The overview of orders in the admin, covering what an order is and the path it takes from Create order or the shop's Pay to a delivered parcel, with the pages that own each part, the customer messages, the order settings and how a shop order is paid.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: admin orders overview create order order page fulfilment routing zones payments payment request customer messages order settings open orders paying at the shop checkout quote order_confirmed order_shipped
 source_of_truth:
     - packages/contracts/src/order.ts

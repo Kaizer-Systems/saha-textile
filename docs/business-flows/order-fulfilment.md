@@ -3,7 +3,7 @@ title: Order fulfilment
 description: The path of a paid order to a delivered parcel, covering where it goes from, kept stock, the stock-out note and its check, the tax invoice made from the note, pieces left out and the money held for them, parcels and split shipments, delivery challans, the supplementary invoice for an extra delivery charge, whole rupees, cancelling, and the refusals each step can give.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: fulfilment stock-out note check pieces good can't go left out swap spare make the tax invoice packed parcel split shipment delivery challan supplementary invoice debit note extra delivery round off whole rupees held money cancel and refund credit note not sent order_status_changed parcel_status_changed stale tab waiting to ship kept stock reserved
 source_of_truth:
     - packages/contracts/src/stock-out-notes.ts

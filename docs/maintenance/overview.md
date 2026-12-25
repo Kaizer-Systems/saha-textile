@@ -3,7 +3,7 @@ title: Maintenance overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - package.json
     - apps/api/package.json

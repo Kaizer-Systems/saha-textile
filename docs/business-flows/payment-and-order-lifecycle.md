@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -83,7 +83,7 @@ Every purchased line freezes enough information to stay correct after product ed
 - Chosen variation attributes.
 - Named add-ons and captured measurements.
 - Image reference.
-- Unit and line totals in INR and the paid currency.
+- Unit and line totals in INR and the paid currency, at the exchange rate and mark-up the order keeps (`currencyRecord`). A piece added to an open order later uses that kept rate too, never the rate of the day.
 - Resolved promotion and tax lines.
 - Whether it can be returned, by the product's own answer or its main category's that day.
 - Product status at purchase.

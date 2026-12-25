@@ -4,7 +4,7 @@ wide: true
 description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed piece by piece.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/product-bundle.ts
     - packages/contracts/src/bundle-admin.ts
@@ -43,7 +43,7 @@ Any product, set or not, can carry free items: **Products › Edit › Setup ›
 
 ## Shares
 
-A set's price is split over its pieces in proportion to their Price in this set (`splitShares`); the shares add up to the set price. Each piece is sold, taxed and refunded at its share. A coupon on a set is spread over its paying pieces.
+A set's price is split over its pieces in proportion to their Price in this set (`splitShares`); the shares add up to the set price. Each piece is sold, taxed and refunded at its share. On an order in another currency the shares are converted one by one, and the cent or two this leaves over goes on the dearest piece, so they add up to the set's converted price (`childrenPaid`). A coupon on a set is spread over its paying pieces.
 
 ## Orders as a tree
 

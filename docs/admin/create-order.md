@@ -3,7 +3,7 @@ title: Create order
 description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money and the payment cards, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: create order admin order cart product cards zone price variant set bundle metre checkout delivery address billing address Indian invoice address coupon wallet held money payment link UPI card bank transfer cash on delivery on account keep the order open place order idempotency credit limit override cart_problems method_off checkout_amount_changed
 source_of_truth:
     - packages/contracts/src/order-admin.ts
@@ -11,6 +11,7 @@ source_of_truth:
     - packages/contracts/src/order-settings.ts
     - packages/core-domain/src/orders/payment-policies.ts
     - packages/core-domain/src/orders/whole-rupees.ts
+    - packages/core-domain/src/orders/order-totals.ts
     - packages/core-domain/src/orders/coupon-engine.ts
     - apps/api/src/admin-orders/admin-orders.controller.ts
     - apps/api/src/admin-orders/admin-cart.service.ts
@@ -166,9 +167,15 @@ An open order lets a buyer collect pieces over weeks and take them in one shipme
 
 - **Start**: the **Keep the order open** card at the checkout. It shows only while open orders are on in the order settings and to staff with `order.open`.
 - **Add pieces**: from the order page, **Add pieces** opens Create order for that order ("Adding pieces to open order ST-…"); **Add to order ST-…** adds the cart's lines, priced in rupees and kept at once (`POST /admin/orders/:id/open/lines`).
-- **Remove a line**: ✕ on a line says what the goods and the amount due become before the pieces go back on sale (`POST /admin/orders/:id/open/remove-line`).
+- **Remove a line**: ✕ on a line says what the goods and the amount due become before the pieces go back on sale (`POST /admin/orders/:id/open/remove-line`). What hangs beneath the line goes with it: a set's pieces, their free items and its extras, or a product's free items. The page has no ✕ on a set or on a made-to-order line; the route removes them.
 - **Payments** come in at any time, by hand or by a payment request.
 - **Close the order** shows the server's preview first (`GET /admin/orders/:id/open/close-preview`): the goods, one parcel's shipping, the order total, what is paid and what is due. Staff then choose to request the rest online, to record it by hand later, or, for a business within its credit, to put it on the business's account (`POST /admin/orders/:id/open/close`, `then`: `requestOnline`, `recordLater` or `toAccount`). The account then holds the whole order and is lowered by what was paid while it was open, so the business owes only the rest.
+
+**Its currency.** An open order keeps the currency, the rate and the mark-up it was opened at (`currencyRecord`). Its balance, payments and amount due stay in rupees. Every piece added, and the delivery at closing, is priced in rupees and worked out in the order's currency at that kept rate (core `inOrderCurrency`), never at the rate of the day, so a buyer told a price in pounds keeps it for as long as the order is open.
+
+**Its totals.** Each change writes the order's own totals again from its lines and its balance, in the same transaction (core `orderTotals`): `subtotalINR` and `subtotalPaid` are the goods before coupons and delivery; `totalINR` and `totalPaid` are the goods less coupons plus delivery, with the round off. What a wallet or held money pays is a payment and never comes off the total. An order collected over weeks and closed reads the same as one placed at once with the same pieces. Once it is closed its totals stay as asked for, like any other order's.
+
+**Its delivery at closing** is charged for the pieces of one parcel. A set counts by its pieces, as at Create order; its own line is no piece.
 
 An open order's refusals: `nothing_to_close` (no pieces), `no_addresses`, `cannot_ship`, `not_a_business` and `credit_refused` for "on account", `line_missing`, and the cart's `cart_problems` and `zone_price_below_cost`.
 

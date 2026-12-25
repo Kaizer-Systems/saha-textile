@@ -4,7 +4,7 @@ wide: true
 description: How the shop shows sets on cards, in the cart and in orders, how a shopper's own orders read on phones and laptops, and how the quick view reuses the product page.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/catalog-read.ts
     - packages/contracts/src/shop-orders.ts
@@ -58,7 +58,7 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 
 - a row of facts: when placed, how many items, the pieces in the parcel, free items;
 - on phones and tablets, each item as a card (`OrderLines`): picture, name, choices as chips, unit price × quantity and line total; a set's pieces (numbered on their pictures), their free items and its extras hang beneath on a rail; on phones a child's price sits under its name; on laptops the table with the same tree;
-- the summary with free items at ₹0, the coupon, shipping, the total, and "You saved ₹X on this order" (sets against their pieces bought separately, free items' printed prices and the coupon). An order in rupees whose total was rounded to the rupee shows a **Round off** row after Shipping (`roundOff` on the read, the order money rule's figure); without paise there is no row, and an order paid in another currency never has one;
+- the summary with free items at ₹0, the coupon, shipping, the total, and "You saved ₹X on this order" (sets against their pieces bought separately, free items' printed prices and the coupon). An order in rupees whose total was rounded to the rupee shows a **Round off** row after Shipping (`roundOff` on the read, the order money rule's figure); without paise there is no row, and an order paid in another currency never has one. An order that used no coupon shows no coupon row, even when its amounts, each converted on its own, come to a cent more than its converted total;
 - delivery with icons and a phone number to tap;
 - for an order bought as a business, its name and its GSTIN or foreign tax ID (**Business**, **Tax ID**).
 

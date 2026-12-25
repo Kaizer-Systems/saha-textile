@@ -3,7 +3,7 @@ title: Orders list and order page
 description: Orders › All orders with its tiles, filters and search, and the order page card by card, covering items, the status pop-up, payments typed by hand, payment requests and the pay link, shipments, documents, the summary, held money, the buyer and the invoice address, with the routes, permissions and refusals behind them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: orders list all orders needs attention awaiting payment to pack part shipped part delivered order page update status record payment request online payment payment link pay page check payment status cancel request invoice address history summary held money left over buyer card comment order.index order.payment order.send
 source_of_truth:
     - packages/contracts/src/order-admin.ts
@@ -59,7 +59,7 @@ source_of_truth:
 | **Needs attention** | Order, Date, Buyer, Why it needs you, Status                  |
 | **Open orders**     | Order, Open since, Buyer, Pieces, Goods so far, Paid, Balance |
 
-Under the payment chip a second line says how the order is paid: the live request ("Link sent · PayPal · until 27 Nov"), the last payment ("UPI · ref 432198765012"), "Due on delivery · Cash on delivery" or "On account · Due 20 Dec". An order in several parcels, or with pieces waiting for one, shows "1 of 2 parcels shipped · 2 of 21 items". A row waiting for its invoice address is red.
+Under the payment chip a second line says how the order is paid: the live request ("Link sent · PayPal · until 27 Nov"), the last payment ("UPI · ref 432198765012"), "Due on delivery · Cash on delivery" or "On account · Due 20 Dec". An open order's **Total** and **Goods so far** follow its pieces, in the currency it was opened in for the total and in rupees for the goods ([Open orders](./create-order.md#open-orders)). An order in several parcels, or with pieces waiting for one, shows "1 of 2 parcels shipped · 2 of 21 items". A row waiting for its invoice address is red.
 
 ### Why an order needs attention
 

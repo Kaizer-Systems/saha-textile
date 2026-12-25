@@ -291,6 +291,10 @@ export const BonusPaid = z.object({
 });
 export type BonusPaid = z.infer<typeof BonusPaid>;
 
+/** The personal numbers kept sealed under the payroll key. */
+export const SealedNumber = z.enum(['aadhaar', 'bankAccount']);
+export type SealedNumber = z.infer<typeof SealedNumber>;
+
 export const Employee = EmployeeWrite.extend({
 	ptState: z.string().regex(/^\d{2}$/),
 	/** Brief 26 WL2: leave types whose opening carried forward above the cap was accepted on the worklist. */
@@ -304,6 +308,11 @@ export const Employee = EmployeeWrite.extend({
 	bonusPaid: z.array(BonusPaid).max(200).optional(),
 	/** SR2: the dated salaries before the one in `structure` (oldest first); none before revisions began. */
 	salaryHistory: z.array(SalaryVersion).max(200).optional(),
+	/**
+	 * Numbers stored but sealed with another key than this server's: they read back empty and are not lost. Said by the
+	 * repository with each read, never stored.
+	 */
+	unreadable: z.array(SealedNumber).optional(),
 	id: Id,
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,

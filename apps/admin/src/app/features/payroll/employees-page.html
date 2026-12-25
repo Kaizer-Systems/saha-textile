@@ -358,6 +358,14 @@
 						[ngModel]="f.aadhaar"
 						(ngModelChange)="patch({ aadhaar: $event })"
 					/>
+					@if (editing()?.unreadable?.includes('aadhaar')) {
+					<small
+						class="text-danger"
+						id="emp_aadhaar_unreadable"
+					>
+						{{ 'payroll_pii_unreadable' | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-3">
 					<label
@@ -419,6 +427,14 @@
 						[ngModel]="f.bankAccount"
 						(ngModelChange)="patch({ bankAccount: $event })"
 					/>
+					@if (editing()?.unreadable?.includes('bankAccount')) {
+					<small
+						class="text-danger"
+						id="emp_bank_unreadable"
+					>
+						{{ 'payroll_pii_unreadable' | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-3">
 					<label

@@ -13,6 +13,7 @@ import {
 	IncrementPlan,
 	SalaryTemplate,
 } from '@saha-textile/contracts';
+import type { SealedNumber } from '@saha-textile/contracts';
 import type {
 	AttendanceDayRepository,
 	AttendanceRepository,
@@ -82,7 +83,7 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 	}
 
 	private toDoc(employee: Employee) {
-		const { id, aadhaar, bankAccount, ...rest } = employee;
+		const { id, aadhaar, bankAccount, unreadable: _said, ...rest } = employee;
 		if ((aadhaar || bankAccount) && !this.key) throw new Error('payroll_pii_key_missing');
 		const key = this.key as Buffer;
 		return {
@@ -99,7 +100,8 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 			bankSealed?: Sealed | null;
 		};
 		const read = (sealed: Sealed | null | undefined) => (sealed && this.key ? (open(this.key, sealed) ?? '') : '');
-		return Employee.parse({ ...rest, id: _id, aadhaar: read(aadhaarSealed), bankAccount: read(bankSealed) });
+		const personal = { aadhaar: read(aadhaarSealed), bankAccount: read(bankSealed) };
+		return Employee.parse({ ...rest, id: _id, ...personal, ...this.unreadable({ aadhaarSealed, bankSealed }) });
 	}
 
 	async list(): Promise<Employee[]> {
@@ -127,9 +129,20 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 		await EmployeeModel.create(this.toDoc(employee)).catch(MongoEmployeeRepository.loginTaken);
 	}
 
-	/** A stored number this key does not open: there is no key, or it was sealed with another. It read back empty. */
-	private shut(sealed: Sealed | null | undefined): boolean {
-		return !!sealed && (!this.key || open(this.key, sealed) === null);
+	/**
+	 * Which stored numbers this key does not open (there is no key, or they were sealed with another), as the employee
+	 * says it: they read back empty. Nothing when each one opens.
+	 */
+	private unreadable(stored: {
+		aadhaarSealed?: Sealed | null | undefined;
+		bankSealed?: Sealed | null | undefined;
+	}): Pick<Employee, 'unreadable'> {
+		const shut = (sealed: Sealed | null | undefined) => !!sealed && (!this.key || open(this.key, sealed) === null);
+		const numbers: SealedNumber[] = [
+			...(shut(stored.aadhaarSealed) ? (['aadhaar'] as const) : []),
+			...(shut(stored.bankSealed) ? (['bankAccount'] as const) : []),
+		];
+		return numbers.length ? { unreadable: numbers } : {};
 	}
 
 	/**
@@ -147,13 +160,17 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 			.session(session)
 			.lean<{ aadhaarSealed?: Sealed | null; bankSealed?: Sealed | null }>()
 			.exec();
+		const kept = this.unreadable({
+			aadhaarSealed: aadhaarSealed ? null : stored?.aadhaarSealed,
+			bankSealed: bankSealed ? null : stored?.bankSealed,
+		});
 		const result = await EmployeeModel.updateOne(
 			{ _id, version: expectedVersion },
 			{
 				$set: {
 					...rest,
-					...(!aadhaarSealed && this.shut(stored?.aadhaarSealed) ? {} : { aadhaarSealed }),
-					...(!bankSealed && this.shut(stored?.bankSealed) ? {} : { bankSealed }),
+					...(kept.unreadable?.includes('aadhaar') ? {} : { aadhaarSealed }),
+					...(kept.unreadable?.includes('bankAccount') ? {} : { bankSealed }),
 					version: expectedVersion + 1,
 				},
 			},
@@ -162,7 +179,8 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 			.exec()
 			.catch(MongoEmployeeRepository.loginTaken);
 		if (!result.matchedCount) throw new Error('employee_changed');
-		return { ...employee, version: expectedVersion + 1 };
+		const { unreadable: _said, ...saved } = employee;
+		return { ...saved, ...kept, version: expectedVersion + 1 };
 	}
 }
 

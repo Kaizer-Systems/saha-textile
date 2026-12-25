@@ -295,6 +295,23 @@ describe('adding and changing an employee', () => {
 		expect(page.form().structure.basic).toBe(10_000);
 	});
 
+	it('says under its box that a number this server can’t read is stored, and nothing for one it reads', async () => {
+		for (const [unreadable, shown] of [
+			[undefined, [false, false]],
+			[['aadhaar'], [true, false]],
+			[['bankAccount'], [false, true]],
+		] as const) {
+			const people = [{ ...(EMPLOYEES[0] as object), aadhaar: '', bankAccount: '', unreadable }];
+			const { fixture, opened, page } = await employees({ employees: vi.fn(() => of(people)) });
+			(all(fixture, 'button[title="edit"]')[0] as HTMLButtonElement).click();
+			opened[0]?.view.detectChanges();
+			const said = [modal('#emp_aadhaar_unreadable'), modal('#emp_bank_unreadable')];
+			expect(said.map((one) => !!one)).toEqual(shown);
+			for (const one of said) if (one) expect(one.textContent?.trim()).toBe('payroll_pii_unreadable');
+			expect(page.form()).not.toHaveProperty('unreadable');
+		}
+	});
+
 	it('opens an employee with their details and saves the change with its version', async () => {
 		const { fixture, page, opened, calls } = await employees();
 		(all(fixture, 'button[title="edit"]')[0] as HTMLButtonElement).click();

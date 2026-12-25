@@ -14430,6 +14430,7 @@
 	"payroll_advance_due": "Advance still owed (₹)",
 	"payroll_advance_month": "Recovered each month (₹)",
 	"payroll_pii_note": "Aadhaar and bank numbers are stored sealed and shown in full only to people who can lock the books; each full view is logged.",
+	"payroll_pii_unreadable": "Stored, not lost: this server's key can't read it. It shows again with the right key, and saving leaves it as it is.",
 	"payroll_employee_saved": "Employee saved",
 	"payroll_attendance_is_locked": "Locked for the payroll run · {{days}} days this month",
 	"payroll_attendance_open": "Enter paid days and leave, then lock it for the payroll run · {{days}} days this month",

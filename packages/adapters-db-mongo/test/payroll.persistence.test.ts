@@ -93,9 +93,13 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 		});
 
 		it('reads sealed numbers as empty without the key, or with a key that doesn’t open them', async () => {
-			expect(await plain.get('emp_dbtest_meera')).toMatchObject({ aadhaar: '', bankAccount: '' });
+			const said = { aadhaar: '', bankAccount: '', unreadable: ['aadhaar', 'bankAccount'] };
+			expect(await plain.get('emp_dbtest_meera')).toMatchObject(said);
 			const other = new MongoEmployeeRepository(new Uint8Array(randomBytes(32)));
-			expect(await other.get('emp_dbtest_meera')).toMatchObject({ aadhaar: '', bankAccount: '', name: 'Meera' });
+			expect(await other.get('emp_dbtest_meera')).toMatchObject({ ...said, name: 'Meera' });
+			// Nothing is said of a person with no number stored, nor by the key that opens them.
+			expect(await plain.get('emp_dbtest_arun')).not.toHaveProperty('unreadable');
+			expect(await sealed.get('emp_dbtest_meera')).not.toHaveProperty('unreadable');
 		});
 
 		it('lists employees by name, and saves over the version read, in a transaction or not', async () => {
@@ -156,10 +160,13 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 			it('is judged number by number: one that opens is cleared, one that does not is kept', async () => {
 				await sealed.insert(employee('mixed', 'Mitali', { aadhaar: numbers.aadhaar }));
 				// The bank account is typed under another key: this one opens it, not the Aadhaar.
-				await change(other, 'mixed', { bankAccount: '555' });
+				const typed = await change(other, 'mixed', { bankAccount: '555' });
+				expect([typed.bankAccount, typed.unreadable]).toEqual(['555', ['aadhaar']]);
+				expect((await at('mixed')).unreadable).toEqual(['bankAccount']);
 				expect(await at('mixed')).toMatchObject({ aadhaar: numbers.aadhaar, bankAccount: '' });
 				await change(other, 'mixed', { bankAccount: '' });
 				const raw = (await EmployeeModel.findById('emp_dbtest_mixed').lean().exec()) as Record<string, unknown>;
+				expect(raw).not.toHaveProperty('unreadable');
 				expect(raw['bankSealed']).toBeNull();
 				expect(await at('mixed')).toMatchObject({ aadhaar: numbers.aadhaar, bankAccount: '' });
 			});

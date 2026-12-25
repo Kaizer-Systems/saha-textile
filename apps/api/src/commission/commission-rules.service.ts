@@ -46,6 +46,7 @@ import {
 	evaluateCommission,
 	istDay,
 	payrollMonthOf,
+	roundMoney,
 	validateCommissionRuleSet,
 	type AdminUserRepository,
 	type AuditLogRepository,
@@ -595,25 +596,29 @@ export class CommissionRulesService {
 		);
 		if (unpriced >= 0)
 			throw issue(`lines.${unpriced}`, 'That product can’t be priced here', 'commission_try_line_unpriced');
-		const soldBy = new Map(priced.lines.map((line) => [line.lineId, line.soldBy] as const));
+		const byMetre = new Set<string>();
 		const sold: OrderLine[] = [];
 		for (const line of counterLines(priced.lines, new Date().toISOString(), null)) {
 			if (line.role === 'bundle') continue;
 			const product = await this.products.findById(line.productId, 'admin');
 			const categoryIds = product?.categoryIds ?? [];
+			if (product?.soldBy === 'metre') byMetre.add(line.productId);
 			sold.push({ ...line, categoryIds, mainCategoryId: mainCategoryId(categoryIds) });
 		}
 		const lines: SoldLine[] = [];
 		for (const line of sold) {
 			// One line at a time: the preview adds up the lines it is given, and a line's taxable value is its own.
 			const preview = await this.invoices.counterPreview([line], input.locationId, input.saleDate);
+			// As the bill's tax invoice holds the line: its own product says whether it is sold by the metre (a set's cloth
+			// too), and its price is the total over the quantity, which for fabric is counted in tenths of a metre.
 			lines.push({
 				lineId: line.lineId as string,
 				title: line.title['en'] ?? line.sku,
 				quantity: line.quantity,
-				unit: soldBy.get(line.parentLineId ?? (line.lineId as string)) === 'metre' ? 'MTR' : 'PCS',
-				unitPriceINR: line.unitPriceINR,
+				unit: byMetre.has(line.productId) ? 'MTR' : 'PCS',
+				unitPriceINR: roundMoney(line.lineTotalINR / line.quantity),
 				taxableINR: preview.totals.taxableINR,
+				totalINR: line.lineTotalINR,
 			});
 		}
 		const month = `${input.saleDate.slice(0, 7)}-01`;

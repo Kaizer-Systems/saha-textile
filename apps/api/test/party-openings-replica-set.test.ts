@@ -569,6 +569,19 @@ describe.skipIf(!canRun())('opening balances of customers and suppliers', { time
 			expect(await due()).toEqual([6_000, 4_000]);
 			expect((await agree())[biz]).toEqual({ owesUs: 10_000, weOwe: 0 });
 		});
+
+		it('is not taken back in the other way later on', async () => {
+			for (const [first, then, said] of [
+				[wrongly, bounced, 'receipt_already_reversed'],
+				[bounced, wrongly, 'receipt_already_bounced'],
+			] as const) {
+				const { biz, receiptId, due } = await paidAhead(said.slice(16, 20));
+				await first(biz, receiptId);
+				expect(await refusal(then(biz, receiptId))).toBe(said);
+				expect(await due()).toEqual([6_000, 4_000]);
+				expect((await agree())[biz]).toEqual({ owesUs: 10_000, weOwe: 0 });
+			}
+		});
 	});
 
 	it('enters each once: a double press, two copies at once, the same number, a bill entered elsewhere', async () => {

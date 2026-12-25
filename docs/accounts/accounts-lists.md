@@ -47,6 +47,7 @@ Every list is one table on the shared admin table, read from the posted document
 
 - **Period**: Today, Last 7 days, Last 30 days, This month, Last month, This quarter, Last quarter, This financial year, Last financial year (the company's books year, from Settings › Company › **Financial year starts** as `/auth/admin/me` sends it with the session; the admin keeps no month of its own), Last 12 months, or a custom range. Days are Indian days.
 - **Chips** with a count each, for the period.
+- **Order**: newest day first. Papers of one day stand by their number, the last one first, with drafts, which have no number, above them.
 - **Search** on the server, in each tab's own fields: number, party, order number, reference or narration.
 - **Totals** for the period under the table.
 - **Picks bar**: tick rows, then **Print** (one PDF of at most 50 picked documents, each from a new page, in the order picked, on its own document's format and with its own location's details as issued; on the Debit notes tab an extra charge prints as a supplementary invoice) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.

@@ -559,15 +559,16 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		const page = await reader.list('receipts', nov(), today);
 		expect(page.counts).toEqual({ all: 7, against_orders: 3, on_account: 3, refunded: 2 });
 		expect(page.items.map((row) => row.number)).toEqual([
-			'RC/26-27/000014',
+			// Two of one day: the later number first, whatever their ids are.
 			'RC/26-27/000015',
+			'RC/26-27/000014',
 			'RC/26-27/000013',
 			'RC/26-27/000012',
 			'RC/26-27/000011',
 			'JV/26-27/000020',
 			'RC/26-27/000016',
 		]);
-		const [meera, lost, priya, nila, gone, hand] = page.items;
+		const [lost, meera, priya, nila, gone, hand] = page.items;
 		expect(meera).toMatchObject({
 			party: 'Meera Sharma',
 			against: 'ST-2611-514203',
@@ -796,7 +797,7 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 			journals: 6,
 			stockAdjustments: 3,
 		});
-		expect(day.items.map((row) => row.id)).toEqual(['jv_c', 'pay_1', 'le_2', 'cn_1', 'sa_1']);
+		expect(day.items.map((row) => row.id)).toEqual(['jv_c', 'le_2', 'pay_1', 'cn_1', 'sa_1']);
 		expect(day.items[4]).toMatchObject({ tab: 'stockAdjustments', stock: -2 });
 		const sa = await reader.dayBook(nov({ chip: 'journals', search: 'SA/26-27/0004' }));
 		expect(sa.items.map((row) => row.id)).toEqual(['jv_itc']);

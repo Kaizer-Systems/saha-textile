@@ -68,6 +68,8 @@ interface Source {
 	search: string[];
 	/** The India day it is dated, as YYYY-MM-DD. */
 	date: unknown;
+	/** Where the document keeps the number it is known by; `number` when left out. */
+	numbered?: 'receiptNumber' | 'documentNumber';
 	row: (doc: Doc, lookups: Lookups) => Omit<AccountsListRow, 'id' | 'tab'>;
 }
 
@@ -83,6 +85,8 @@ const instants = (field: string, from: string, to: string): Filter => ({
 const istDayOf = (instant: unknown) => ({
 	$dateToString: { date: { $toDate: instant }, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' },
 });
+/** Sorts after every number, so a paper without one stands on top of its day. */
+const NO_NUMBER_YET = '\uffff';
 const ITC = /input tax|s\.17\(5\)\(h\)/i;
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
@@ -185,6 +189,7 @@ const SOURCES: readonly Source[] = [
 		chips: { all: {}, against_orders: {}, refunded: { state: { $in: ['refunded', 'partRefunded'] } } },
 		search: ['receiptNumber', 'reference'],
 		date: '$receivedOn',
+		numbered: 'receiptNumber',
 		row: (doc, { orders }) => {
 			const order = orders.get(String(doc['orderId']));
 			const state = String(doc['state']);
@@ -220,6 +225,7 @@ const SOURCES: readonly Source[] = [
 		chips: { all: {}, on_account: {} },
 		search: ['documentNumber', 'note'],
 		date: istDayOf('$at'),
+		numbered: 'documentNumber',
 		row: (doc, { businesses, settled }) => {
 			const orders = settled.get(String(doc['documentNumber'])) ?? [];
 			const amount = Math.abs(Number(doc['amountINR']));
@@ -316,6 +322,7 @@ const SOURCES: readonly Source[] = [
 		chips: { all: {}, set_offs: { kind: 'setOff' }, reversals: { kind: 'reversal' } },
 		search: ['documentNumber', 'note'],
 		date: istDayOf('$at'),
+		numbered: 'documentNumber',
 		row: (doc, { businesses }) => ({
 			...blank,
 			number: text(doc['documentNumber']),
@@ -701,7 +708,11 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		return { $or: source.search.map((path) => ({ [path]: pattern })) };
 	}
 
-	/** One page across every source, newest first, then each document read and made a row. */
+	/**
+	 * One page across every source, newest first, then each document read and made a row. Papers of one day stand by
+	 * their number, the last one first, under those that have none yet (drafts); the id settles only what is left, so
+	 * no row is on two pages.
+	 */
 	private async page(
 		parts: readonly { source: Source; filter: Filter }[],
 		query: AccountsListQuery,
@@ -712,7 +723,14 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		const stage = (part: { source: Source; filter: Filter }, index: number) => [
 			...this.before(part.source, query),
 			{ $match: part.filter },
-			{ $project: { d: part.source.date, s: { $literal: index }, doc: '$$ROOT' } },
+			{
+				$project: {
+					d: part.source.date,
+					n: { $ifNull: ['$' + (part.source.numbered ?? 'number'), NO_NUMBER_YET] },
+					s: { $literal: index },
+					doc: '$$ROOT',
+				},
+			},
 		];
 		const found = await first.source.model.collection
 			.aggregate<{ s: number; doc: Doc }>([
@@ -720,7 +738,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				...rest.map((part, index) => ({
 					$unionWith: { coll: part.source.collection, pipeline: stage(part, index + 1) },
 				})),
-				{ $sort: { d: -1, _id: -1 } },
+				{ $sort: { d: -1, n: -1, _id: -1 } },
 				{ $skip: (query.page - 1) * query.pageSize },
 				{ $limit: query.pageSize },
 			])

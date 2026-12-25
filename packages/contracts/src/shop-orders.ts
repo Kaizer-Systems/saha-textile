@@ -76,6 +76,8 @@ export const ShopOrderSummary = z.object({
 	 * for the same pieces again (owner, 2026-12-24); null for every other order.
 	 */
 	replacedByOrder: z.string().nullable().default(null),
+	/** That newer order was made by our staff, who switched this one to rupees (owner, 2026-12-25). */
+	remadeInRupees: z.boolean().default(false),
 });
 export type ShopOrderSummary = z.infer<typeof ShopOrderSummary>;
 

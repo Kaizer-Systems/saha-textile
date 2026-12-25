@@ -87,7 +87,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1362 routes in 56 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1363 routes in 56 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -930,6 +930,7 @@ invoices and order documents.
 | `POST` | `/admin/orders/:id/parcels/:shipmentId/back-on-way`     | `order.ship`                                     | Set a parcel marked delivered, come back or lost by mistake back to on the way, with the reason               |
 | `POST` | `/admin/orders/:id/payments/:paymentId/bounced`         | `order.payment`                                  | Cheque bounced: a payment typed in by hand that came and failed is turned round on the return day             |
 | `POST` | `/admin/orders/:id/payments/:paymentId/entered-wrongly` | `order.payment`                                  | Receipt entered wrongly: a payment typed in by hand that never happened is taken back                         |
+| `POST` | `/admin/orders/:id/switch-to-rupees`                    | `order.cancel`, `order.create`                   | Cancel an unpaid order in another currency and make it again in rupees; answers with the new order            |
 | `GET`  | `/admin/orders/:id/delivery-challans/:challanId`        | `order.index`                                    | A parcel’s delivery challan: its share of the tax invoice it is part of, parcel n of N (PDF)                  |
 | `GET`  | `/admin/orders/:id/payments/:paymentId/receipt`         | `order.index`                                    | The receipt voucher (RC) of money received against an order (PDF)                                             |
 | `GET`  | `/admin/orders/:id/packing-slip`                        | `order.index`                                    | Print pack list: every piece flat with a tick box and where it came from, no prices (PDF)                     |

@@ -30,3 +30,4 @@ export * from './checkout-seen';
 export * from './kept-pieces';
 export * from './replaced-order';
 export * from './money-on';
+export * from './rupee-order';

@@ -12,7 +12,12 @@
 	</button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (previous(); as old) {
+	@if (remade(); as made) {
+	<div class="alert alert-info d-flex align-items-start mb-3 gap-2">
+		<i class="ri-information-line mt-1"></i>
+		<div>{{ 'ord_rupees_made' | transloco: { from: made.from, order: made.order.orderNumber } }}</div>
+	</div>
+	} @if (previous(); as old) {
 	<p class="mb-3">
 		{{ 'ord_request_again_intro' | transloco: { gateway: ('ord_gateway_' + old.gateway | transloco), status:
 		('ord_request_' + old.status | transloco) } }}
@@ -162,7 +167,20 @@
 		role="alert"
 	>
 		<i class="ri-error-warning-line mt-1"></i>
-		<div>{{ 'ord_request_india_foreign' | transloco }}</div>
+		<div>
+			{{ 'ord_request_india_foreign' | transloco }} @if (canSwitch()) {
+			<ng-container *hasPermission="['order.cancel', 'order.create']">
+				<a
+					class="fw-bold"
+					id="req_switch_rupees"
+					href="javascript:void(0)"
+					(click)="switchToRupees()"
+				>
+					{{ 'ord_request_switch_to_rupees' | transloco }}
+				</a>
+			</ng-container>
+			}
+		</div>
 	</div>
 	} @if (preview()?.problem; as problem) {
 	<div

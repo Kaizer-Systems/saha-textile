@@ -22,11 +22,19 @@ describe('the newer order that took an unpaid one’s place', () => {
 		expect(replacedByNewerOrder(order({ reason: 'notPaid', replacedBy: 'ST-2' }))).toEqual({
 			orderNumber: 'ST-2',
 			coupon: null,
+			inRupees: false,
 		});
 		expect(replacedByNewerOrder(order({ reason: 'notPaid', replacedBy: 'ST-2', coupon: 'PUJA500' }))).toEqual({
 			orderNumber: 'ST-2',
 			coupon: 'PUJA500',
+			inRupees: false,
 		});
+	});
+
+	it('is known as made by staff when they switched the order to rupees (owner, 25 Dec 2026)', () => {
+		expect(
+			replacedByNewerOrder(order({ reason: 'paymentNotReceived', replacedBy: 'ST-2', inRupees: true })),
+		).toMatchObject({ orderNumber: 'ST-2', inRupees: true });
 	});
 
 	it('is none for an order cancelled for another reason, or not at all', () => {

@@ -360,7 +360,7 @@ describe.skipIf(!hasMongoEnv())('the piece a shopper’s own unpaid order keeps 
 		const [earlier, newer] = [await stored(first.orderId), await stored(second.orderId)];
 		expect(newer.addresses?.delivery.city).toBe('Howrah');
 		// Each order's history names the other, and the shopper reads it was replaced, not that they failed to pay.
-		expect(replacedByNewerOrder(earlier)).toEqual({ orderNumber: second.orderNumber, coupon: null });
+		expect(replacedByNewerOrder(earlier)).toMatchObject({ orderNumber: second.orderNumber, coupon: null });
 		expect(newer.history[0]).toMatchObject({ kind: 'created', detail: { replaces: first.orderNumber } });
 		expect(shopOrderView(earlier)).toMatchObject({
 			status: 'cancelled',

@@ -382,6 +382,7 @@ describe.skipIf(!hasMongoEnv())('the balances on a shopper’s own unpaid order 
 		expect(replacedByNewerOrder(await stored(first.orderId))).toEqual({
 			orderNumber: second.orderNumber,
 			coupon: null,
+			inRupees: false,
 		});
 		// The wallet's statement: spent on the first, given back by its refund voucher, spent on the second.
 		const entries = await WalletEntryModel.find({}).sort({ at: 1 }).lean<Array<Record<string, unknown>>>().exec();

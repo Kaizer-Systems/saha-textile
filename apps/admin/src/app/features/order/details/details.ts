@@ -584,12 +584,15 @@ export class Details {
 				parts.push(t('ord_hist_cancel_not_paid', { hours: num('hours') }));
 			}
 			// Unpaid, and the shopper paid again from a changed checkout: their newer order has its pieces, and its coupon.
-			if (str('replacedBy'))
+			// Or staff switched it to rupees.
+			if (str('replacedBy')) {
+				const byShopper = str('coupon') ? 'ord_hist_cancel_replaced' : 'ord_hist_cancel_replaced_by';
 				parts.push(
-					t(str('coupon') ? 'ord_hist_cancel_replaced' : 'ord_hist_cancel_replaced_by', {
+					t(detail['inRupees'] === true ? 'ord_hist_cancel_in_rupees' : byShopper, {
 						order: str('replacedBy'),
 					}),
 				);
+			}
 			const sold = str('soldOutLines');
 			if (sold) parts.push(t('ord_hist_sold_before_payment', { items: this.lineTitles(sold) }));
 			text = parts.join(' · ');
@@ -1311,8 +1314,14 @@ export class Details {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_request_popup_title',
 		});
-		await (popup.componentInstance as OrderRequestPopup).start(order, previous, this.heldPieces());
-		if (await popup.result.catch(() => null)) await this.refresh('ord_request_sent_toast');
+		const instance = popup.componentInstance as OrderRequestPopup;
+		await instance.start(order, previous, this.heldPieces());
+		const sent = await popup.result.catch(() => null);
+		// "Switch to ₹" there made this order again in rupees: its page opens, however the popup was closed.
+		const remade = instance.remade();
+		if (remade) await this.router.navigate(['/order/details', remade.order.id]);
+		if (sent) await this.refresh('ord_request_sent_toast');
+		else if (remade) await this.refresh('ord_rupees_made_toast');
 	}
 
 	/** The latest request, when it ended unpaid and nothing newer is waiting (pl05). */

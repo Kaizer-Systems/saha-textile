@@ -454,7 +454,7 @@ export interface OrderReader {
 }
 
 /** A step outside the locations the person works at is refused with the one place reason. */
-const refuseOutside = (actor: Actor, locations: readonly (string | null)[]): void => {
+export const refuseOutside = (actor: Actor, locations: readonly (string | null)[]): void => {
 	const act = actor.act;
 	if (!act || act.every) return;
 	if (locations.some((id) => (id ? !placeIn(act, id) : !act.ids.length)))
@@ -1277,8 +1277,14 @@ export class AdminOrdersService implements OnModuleInit {
 		/**
 		 * OS-04: Cancel and refund on an order whose tax invoice stands makes the credit note for every invoiced piece
 		 * in `within` (the goods back in stock), so the cancel may go ahead; the menu's own step never passes this.
+		 * `madeAgain`: the order is made again in rupees (`RupeeOrderService`). It runs inside the cancel's transaction,
+		 * once this order's pieces are free, and answers what this order's history says of the new one. The customer is
+		 * told nothing of the cancel: their order goes on under its new number.
 		 */
-		how: { withCreditNote?: boolean } = {},
+		how: {
+			withCreditNote?: boolean;
+			madeAgain?: (order: Order, context: TransactionContext) => Promise<{ replacedBy: string; inRupees: true }>;
+		} = {},
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		// A page left open after the order moved on asks nothing of the order as it is now (owner, 23 Dec 2026): the
@@ -1321,7 +1327,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (picked) this.refuseParcel(order, parcelsBefore, picked);
 		const at = now.toISOString();
 		// What the customer is told on reaching this status: the same list the menu's row shows for it.
-		const tells = [...STATUS_MESSAGES[input.to]];
+		const tells = how.madeAgain ? [] : [...STATUS_MESSAGES[input.to]];
 		// od06: "Customer told · Email · SMS": the messages that have somewhere to go (Settings ›
 		// Communications can still hold one back when it is sent). OD11 Q4: the first parcel of a split sends email only.
 		const before = shipmentProgress(order.lines, parcelsBefore);
@@ -1331,6 +1337,7 @@ export class AdminOrdersService implements OnModuleInit {
 		const told = this.notices?.plan(order, tells, splitting) ?? [];
 		// The parcel that left with this step, if any (set inside the transaction).
 		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
+		let again: { replacedBy: string; inRupees: true } | undefined;
 		const saved = await this.transactions.withTransaction(async (context) => {
 			// The same check on the order read inside the step's own transaction: of two copies sending one step at
 			// once, the one that loses the save is run again by the database and is refused here by name.
@@ -1370,6 +1377,7 @@ export class AdminOrdersService implements OnModuleInit {
 				// OS-09 (copy check 5 before it): the business account stops holding credit for the order in this same
 				// transaction, with a row that lets go of what is still held (entries are never edited).
 				await this.accountHold?.letGo(order, 'order_cancelled', actor.id, at, context);
+				again = await how.madeAgain?.(order, context);
 			}
 			if (input.shipped) {
 				leaving.parcel = await this.shipParcel(
@@ -1431,6 +1439,7 @@ export class AdminOrdersService implements OnModuleInit {
 						messages: told,
 						detail: {
 							...(input.cancel ? { reason: input.cancel.reason } : {}),
+							...again,
 							...(input.shipped
 								? { courier: input.shipped.courierName, tracking: input.shipped.trackingNumber }
 								: {}),
@@ -1474,6 +1483,7 @@ export class AdminOrdersService implements OnModuleInit {
 				reason: cancel.reason,
 				note: cancel.note ?? '',
 				totalINR: order.totalINR,
+				...again,
 			});
 		return this.detail(id, now);
 	}

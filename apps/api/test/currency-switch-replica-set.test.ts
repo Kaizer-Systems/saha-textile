@@ -275,7 +275,7 @@ describe.skipIf(!hasMongoEnv())('a shopper changes the currency after Pay (repli
 		const order = await stored(orderId);
 		expect(order).toMatchObject({ status: 'cancelled', holdUntil: null });
 		expect(order.lines.every((line) => !line.held)).toBe(true);
-		expect(replacedByNewerOrder(order)).toEqual({ orderNumber: to.orderNumber, coupon: CODE });
+		expect(replacedByNewerOrder(order)).toEqual({ orderNumber: to.orderNumber, coupon: CODE, inRupees: false });
 	};
 	const card = (id: string, kind: GiftCard['kind'], leftINR: number): GiftCard => ({
 		id,
@@ -492,6 +492,7 @@ describe.skipIf(!hasMongoEnv())('a shopper changes the currency after Pay (repli
 		expect(replacedByNewerOrder(await stored(first.orderId))).toEqual({
 			orderNumber: second.orderNumber,
 			coupon: null,
+			inRupees: false,
 		});
 	});
 

@@ -1348,6 +1348,7 @@
 	"my_order_tree_note": "Pieces of a set and free items are listed under what they came with.",
 	"my_order_cancel_not_paid": "Cancelled because it wasn’t paid. Nothing was taken from your card or bank.",
 	"my_order_replaced": "You changed your checkout and ordered again as #{{order}}. That order took this one’s place.",
+	"my_order_remade_rupees": "We made this order again in ₹ as #{{order}}. That order took this one’s place.",
 	"my_order_list_replaced": "Replaced by #{{order}}",
 	"my_order_cancel_sold_out": "Sorry, {{items}} sold before your payment arrived, so the order was cancelled. We’re refunding your payment in full.",
 	"my_order_cancel_sold_out_any": "Sorry, a piece sold before your payment arrived, so the order was cancelled. We’re refunding your payment in full.",

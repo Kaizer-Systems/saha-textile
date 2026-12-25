@@ -54,6 +54,8 @@ import { PaymentRequestSweep } from './payment-request-sweep';
 import { CreditReminderRound } from './credit-reminder-round';
 import { CreditRemindersService } from './credit-reminders.service';
 import { PaymentRequestsService } from './payment-requests.service';
+import { RupeeOrderController } from './rupee-order.controller';
+import { RupeeOrderService } from './rupee-order.service';
 
 /** The admin ordering system (orders and checkout brief, approved 2026-11-20). */
 @Module({
@@ -91,6 +93,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		BusinessReceiptUndoController,
 		// A parcel marked delivered, come back or lost by mistake goes back to "on the way".
 		ParcelEndStatesController,
+		// "Switch to ₹" on an unpaid order in another currency.
+		RupeeOrderController,
 	],
 	providers: [
 		AdminCartService,
@@ -106,6 +110,7 @@ import { PaymentRequestsService } from './payment-requests.service';
 		ParcelChallansService,
 		// How a parcel ends without reaching the buyer (come back, lost), and the order's status worked out from it.
 		ParcelEndStatesService,
+		RupeeOrderService,
 		PaymentRequestsService,
 		PaymentRequestSweep,
 		// Order to Invoice brief, picture 18: payment reminders for a tax invoice on credit, and their timed round.

@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GeoGateway } from '@core/geo/geo.gateway';
@@ -26,6 +26,14 @@ vi.mock('@core/geo/geo.gateway', async (original) => ({
 			],
 		}),
 	}),
+}));
+
+const confirm = vi.hoisted(() => ({ yes: true, asked: [] as unknown[] }));
+vi.mock('@features/purchasing/shared/popups', () => ({
+	askConfirm: async (_modals: unknown, ask: unknown) => {
+		confirm.asked.push(ask);
+		return confirm.yes;
+	},
 }));
 
 const order = (over: Record<string, unknown> = {}): Order =>
@@ -168,6 +176,84 @@ describe('Request online payment (oo07, pl05, K2)', () => {
 		expect(popup.currency()).toBe('USD');
 		expect([popup.oldRate(), popup.newRate()]).toEqual([93.55, 94.1]);
 		expect(rupeesPerUnit(null)).toBeNull();
+	});
+});
+
+describe('Switch to ₹ on the request popup (owner, 25 Dec 2026)', () => {
+	const inPounds = (over: Record<string, unknown> = {}) =>
+		order({
+			currency: 'GBP',
+			status: 'awaiting_payment',
+			totalINR: 19_700,
+			balance: { totalINR: 19_700 },
+			addresses: { ...order().addresses, billing: { ...order().addresses?.billing, countryCode: 'IN' } },
+			...over,
+		});
+	const inRupees = order({ id: 'ord_2', orderNumber: 'ST-2612-000002', status: 'awaiting_payment', revision: 0 });
+	const refusedWith = (issue: Record<string, unknown>) => () =>
+		throwError(() => ({ error: { error: { issues: [issue] } } }));
+	const started = async (switchToRupees: unknown, first = inPounds()) => {
+		confirm.yes = true;
+		confirm.asked = [];
+		const gateway = {
+			previewRequest: vi.fn(() => of(preview())),
+			switchToRupees: vi.fn(switchToRupees as () => unknown),
+		};
+		setup(gateway);
+		const popup = create(OrderRequestPopup);
+		await popup.start(first, null, 2);
+		return { popup, gateway };
+	};
+
+	it('asks first, then goes on with the rupee order made in its place', async () => {
+		const { popup, gateway } = await started(() => of({ order: inRupees }));
+		expect([popup.warnIndia(), popup.canSwitch()]).toEqual([true, true]);
+		await popup.switchToRupees();
+		expect(confirm.asked).toEqual([
+			expect.objectContaining({
+				title: 'ord_rupees_title',
+				params: { order: 'ST-2611-482190', total: '₹19,700' },
+			}),
+		]);
+		expect(gateway.switchToRupees).toHaveBeenCalledWith('ord_1', { revision: 3 });
+		expect(popup.remade()).toEqual({ from: 'ST-2611-482190', order: inRupees });
+		expect([popup.order()?.id, popup.currency(), popup.warnIndia()]).toEqual(['ord_2', 'INR', false]);
+		expect(gateway.previewRequest).toHaveBeenLastCalledWith('ord_2', {});
+		expect(popup.busy()).toBe(false);
+	});
+
+	it('changes nothing when the answer is no, before it starts, or while it is at it', async () => {
+		const { popup, gateway } = await started(() => of({ order: inRupees }), inPounds({ balance: undefined }));
+		confirm.yes = false;
+		await popup.switchToRupees();
+		// An order read without its balance is asked about at its total.
+		expect(confirm.asked).toEqual([
+			expect.objectContaining({ params: expect.objectContaining({ total: '₹19,700' }) }),
+		]);
+		popup.busy.set(true);
+		await popup.switchToRupees();
+		popup.busy.set(false);
+		popup.order.set(null);
+		await popup.switchToRupees();
+		expect(popup.canSwitch()).toBe(false);
+		expect(gateway.switchToRupees).not.toHaveBeenCalled();
+		expect(popup.remade()).toBeNull();
+	});
+
+	it.each([
+		[{ code: 'order_has_money', message: 'Money has come in' }, 'ord_rupees_problem_order_has_money'],
+		[{ code: 'location_out_of_scope', message: 'Not your location' }, 'Not your location'],
+	])('says why it was refused: %o', async (issue, words) => {
+		const { popup } = await started(refusedWith(issue));
+		await popup.switchToRupees();
+		expect(popup.error()).toBe(words);
+		expect([popup.order()?.id, popup.remade(), popup.busy()]).toEqual(['ord_1', null, false]);
+	});
+
+	it('says so when no answer came', async () => {
+		const { popup } = await started(() => throwError(() => new Error('offline')));
+		await popup.switchToRupees();
+		expect(popup.error()).toBe('ord_action_failed');
 	});
 });
 

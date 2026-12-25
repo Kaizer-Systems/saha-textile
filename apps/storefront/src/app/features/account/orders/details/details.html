@@ -81,10 +81,13 @@
 				</span>
 				}
 			</div>
-			<!-- Why the shop cancelled it itself: a newer order took its place (owner, 24 Dec 2026), it was not paid in time, or
+			<!-- Why it was cancelled: a newer order took its place, the shopper's own (owner, 24 Dec 2026) or one our staff made
+				 in rupees (owner, 25 Dec 2026), it was not paid in time, or
 				 it was paid after a piece had sold (owner, 27 Nov 2026). -->
 			@if (o.replacedByOrder; as newer) {
-			<p class="st-order-note">{{ 'my_order_replaced' | transloco: { order: newer } }}</p>
+			<p class="st-order-note">
+				{{ (o.remadeInRupees ? 'my_order_remade_rupees' : 'my_order_replaced') | transloco: { order: newer } }}
+			</p>
 			} @if (o.cancelReason === 'notPaid') {
 			<p class="st-order-note">{{ 'my_order_cancel_not_paid' | transloco }}</p>
 			} @if (o.cancelReason === 'soldOutBeforePayment') {

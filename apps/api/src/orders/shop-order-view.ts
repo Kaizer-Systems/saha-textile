@@ -103,6 +103,7 @@ export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = 
 	const split = shipments.length > 1 || (shipments.length > 0 && !progress.allShipped);
 	const first = order.lines.find((row) => !row.parentLineId);
 	const count = (role: string) => order.lines.filter((row) => row.role === role).length;
+	const newer = replacedByNewerOrder(order);
 	return {
 		orderNumber: order.orderNumber,
 		placedAt: order.createdAt ?? null,
@@ -118,7 +119,8 @@ export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = 
 		thumbs: thumbs(order),
 		statusAt: order.statusTimeline.findLast((event) => event.status === order.status)?.at ?? null,
 		split: split ? { shipped: progress.shippedItems, total: progress.orderItems } : null,
-		replacedByOrder: replacedByNewerOrder(order)?.orderNumber ?? null,
+		replacedByOrder: newer?.orderNumber ?? null,
+		remadeInRupees: newer?.inRupees ?? false,
 	};
 }
 

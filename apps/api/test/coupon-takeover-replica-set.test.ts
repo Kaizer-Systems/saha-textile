@@ -255,7 +255,11 @@ describe.skipIf(!hasMongoEnv())('a coupon follows the shopper’s new order (rep
 			const earlier = await stored(first.orderId);
 			expect(earlier).toMatchObject({ status: 'cancelled', holdUntil: null });
 			expect(earlier.lines.every((line) => !line.held)).toBe(true);
-			expect(replacedByNewerOrder(earlier)).toEqual({ orderNumber: second.orderNumber, coupon: CODE });
+			expect(replacedByNewerOrder(earlier)).toEqual({
+				orderNumber: second.orderNumber,
+				coupon: CODE,
+				inRupees: false,
+			});
 			expect(cancelledAsUnpaid(earlier)).toBe(false);
 			expect((await stored(second.orderId)).addresses?.delivery.city).toBe('Howrah');
 

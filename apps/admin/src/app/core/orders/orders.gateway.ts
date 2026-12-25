@@ -62,6 +62,7 @@ import type {
 	PaypalRefundWrite,
 	RaiseEDocumentResult,
 	SavedAddressRow,
+	RupeeOrderWrite,
 	StatusChangeWrite,
 	WalletView,
 	ReceiptBounced,
@@ -170,6 +171,15 @@ export class OrdersGateway {
 
 	changeStatus(id: string, body: StatusChangeWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/status`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** "Switch to ₹" (owner, 25 Dec 2026): the unpaid order is cancelled and made again in rupees; answers the new one. */
+	switchToRupees(id: string, body: RupeeOrderWrite): Observable<AdminOrderDetail> {
+		return this.http.post<AdminOrderDetail>(
+			this.api(`/${this.id(id)}/switch-to-rupees`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** OD11: another parcel for pieces still at the shop. */

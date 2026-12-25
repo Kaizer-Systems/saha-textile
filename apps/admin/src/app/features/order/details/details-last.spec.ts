@@ -126,6 +126,8 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 		answer: vi.fn((): unknown => null),
 		// Owner, 23 Dec 2026: whether the pop-up found the order changed (the page then reads it again on close).
 		moved: vi.fn(() => false),
+		// "Switch to ₹" on the request popup: the rupee order made there (none by default).
+		remade: vi.fn((): unknown => null),
 	};
 	const modals = {
 		open: vi.fn(() => {
@@ -551,6 +553,10 @@ describe('the order page: words', () => {
 		expect(entry('status', { reason: 'notPaid', replacedBy: 'ST/26-27/0002', coupon: 'PUJA500' }).text).toBe(
 			'ord_hist_cancel_replaced(ST/26-27/0002)',
 		);
+		// Staff switched it to rupees.
+		expect(
+			entry('status', { reason: 'paymentNotReceived', replacedBy: 'ST/26-27/0002', inRupees: true }).text,
+		).toBe('ord_hist_cancel_in_rupees(ST/26-27/0002)');
 		expect(entry('created', { channel: 'shop', replaces: 'ST/26-27/0001' }).text).toBe(
 			'ord_history_created · ord_hist_replaces(ST/26-27/0001)',
 		);
@@ -1190,6 +1196,21 @@ describe('the order page: actions', () => {
 			'ord_invoice_address_saved',
 			'ord_comment_saved',
 		]);
+	});
+
+	it('opens the rupee order "Switch to ₹" made, whether or not its payment request was sent', async () => {
+		data.set(detail({ currency: 'GBP' }));
+		for (const [answer, words] of [
+			[{ id: 'req_2' }, 'ord_request_sent_toast'],
+			[new Error('closed'), 'ord_rupees_made_toast'],
+		] as const) {
+			const { page, notifier, instance } = render({ popups: [answer] });
+			const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+			instance.remade.mockReturnValue({ from: 'ST-1', order: { id: 'ord_2' } });
+			await page.requestPayment();
+			expect(navigate).toHaveBeenCalledWith(['/order/details', 'ord_2']);
+			expect(notifier.showSuccess.mock.calls).toEqual([[words]]);
+		}
 	});
 
 	it('ticks a piece, prints the pack list and a receipt, marks packed, and says why one failed', async () => {

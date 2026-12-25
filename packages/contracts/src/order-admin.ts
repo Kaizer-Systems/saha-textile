@@ -702,6 +702,13 @@ export const StatusChangeWrite = z.object({
 });
 export type StatusChangeWrite = z.infer<typeof StatusChangeWrite>;
 
+/**
+ * "Switch to ₹" on an order in another currency (owner, 25 Dec 2026): it is cancelled and made again in rupees with the
+ * same pieces. `revision`: the order as staff saw it.
+ */
+export const RupeeOrderWrite = z.object({ revision: z.number().int().nonnegative() });
+export type RupeeOrderWrite = z.infer<typeof RupeeOrderWrite>;
+
 /** OD11: one more parcel for pieces still at the shop, once the order has shipped. */
 export const ParcelWrite = z.object({
 	shipped: ShippedWrite.refine((shipped) => !!shipped.lineIds?.length || !!shipped.pieces?.length, {

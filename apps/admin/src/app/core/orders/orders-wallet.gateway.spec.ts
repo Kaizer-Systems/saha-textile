@@ -97,3 +97,18 @@ describe('the held money read', () => {
 		expect(moneyHeld).toHaveBeenCalledWith({ kind: 'customer', id: 'cus_1' });
 	});
 });
+
+/** Owner, 25 Dec 2026: "Switch to ₹" on an unpaid order. */
+describe('switching an order to rupees', () => {
+	it('asks for the order by its id, with the revision the screen showed', () => {
+		const post = vi.fn(() => of({}));
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [OrdersGateway, { provide: HttpClient, useValue: { post } }] });
+		TestBed.inject(OrdersGateway).switchToRupees('ord 1', { revision: 4 }).subscribe();
+		expect(post).toHaveBeenCalledWith(
+			`${runtimeConfig.apiUrl}/admin/orders/ord%201/switch-to-rupees`,
+			{ revision: 4 },
+			expect.anything(),
+		);
+	});
+});

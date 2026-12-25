@@ -1,11 +1,12 @@
 import type { SearchTerm } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { fillSearchWordNameKeys } from '../src/migrations/search-word-name-keys';
 import { SearchTermModel } from '../src/models/index';
 import { MongoSearchTermRepository } from '../src/repositories/search-term.repository';
 import { hasMongoEnv, runPrefix } from './mongo-test-env';
+import { meanwhile } from './own-database';
 
 /**
  * Search words against the replica set: the list search over names and spellings in any
@@ -151,6 +152,19 @@ describe.runIf(hasMongoEnv())('search word persistence (rs0)', () => {
 		expect(await keys()).toEqual([undefined, `${prefix.toLowerCase()}rakhi`]);
 		await fillSearchWordNameKeys();
 		expect(await keys()).toEqual([undefined, `${prefix.toLowerCase()}rakhi`]);
+		// Its key was written by a save in the same moment: counted neither as filled here nor as sharing a name.
+		await SearchTermModel.collection.insertOne(raw('beside', `${prefix}Pujo`, '2026-12-03') as never);
+		meanwhile(SearchTermModel, 'exists', {
+			everyTime: true,
+			after: () =>
+				SearchTermModel.collection.updateOne({ _id: id('beside') as never }, {
+					$set: { nameKey: `${prefix.toLowerCase()}pujo` },
+				} as never),
+		});
+		const said = await fillSearchWordNameKeys();
+		vi.restoreAllMocks();
+		expect(said).toMatch(/^gave 0 search words its name key/);
+		expect(said).not.toContain(id('beside'));
 		// A word from before, saved on version 0, takes its key with the save.
 		expect(await repo.save(word('older', { name: { en: `${prefix}Rakhi gifts` } }), 0)).toMatchObject({
 			saved: true,

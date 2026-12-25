@@ -398,9 +398,10 @@ describe.skipIf(!hasMongoEnv())('purchase lines, transferred pieces, receipts an
 			const done = await stored(JournalVoucherModel, 'done');
 
 			const said = await stampLinesWithTheirRegistration();
-			expect(said).toMatch(/^stamped 4 voucher lines in /);
+			// August's voucher has a line at each of two locations: one voucher all the same.
+			expect(said).toMatch(/^stamped 4 voucher lines in 3 vouchers with /);
 			expect(said).toMatch(
-				/; 1 lines stay unstamped at locations that fall under no registration; lines now locked by a return already filed, by month, for the accountant to review: 2026-07 \(1\), 2026-08 \(2\)$/,
+				/; 1 line stays unstamped at locations that fall under no registration; lines now locked by a return already filed, by month, for the accountant to review: 2026-07 \(1\), 2026-08 \(2\)$/,
 			);
 			const stamps = Object.fromEntries(
 				(await allStored(JournalLineModel)).map((line) => [line['_id'], line['gstRegistrationId']]),
@@ -424,7 +425,7 @@ describe.skipIf(!hasMongoEnv())('purchase lines, transferred pieces, receipts an
 
 			const before = await everything();
 			expect(await stampLinesWithTheirRegistration()).toBe(
-				`stamped 0 voucher lines in 0 vouchers with the GST registration their location falls under; 1 lines stay unstamped at locations that fall under no registration; ${ALL_FILED}`,
+				`stamped 0 voucher lines in 0 vouchers with the GST registration their location falls under; 1 line stays unstamped at locations that fall under no registration; ${ALL_FILED}`,
 			);
 			expect(await everything()).toEqual(before);
 		});

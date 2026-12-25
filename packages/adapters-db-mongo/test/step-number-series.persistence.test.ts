@@ -345,8 +345,8 @@ describe.skipIf(!hasMongoEnv())('number series and their formats (integration, r
 				'legacy:v7',
 			]);
 			const before = await everything();
-			expect(await refundVouchersPerEvent()).toContain(
-				'0 refund vouchers given an event key; 0 payments given a refund cap',
+			expect(await refundVouchersPerEvent()).toBe(
+				'no old index to drop; 0 refund vouchers given an event key; 0 payments given a refund cap',
 			);
 			expect(await everything()).toEqual(before);
 			// A payment may have a second event now, and never the same one twice.
@@ -359,6 +359,10 @@ describe.skipIf(!hasMongoEnv())('number series and their formats (integration, r
 			await voucher('v1', 'p1', 1);
 			expect(await refundVouchersPerEvent()).toContain(
 				'1 refund voucher given an event key; 1 payment given a refund cap',
+			);
+			await RefundVoucherModel.collection.createIndex(
+				{ paymentId: 1 },
+				{ name: REFUND_VOUCHER_OLD_PAYMENT_INDEX },
 			);
 			const drop = vi.spyOn(RefundVoucherModel.collection, 'dropIndex').mockRejectedValueOnce(refusal);
 			await expect(refundVouchersPerEvent()).rejects.toThrow('not authorized');

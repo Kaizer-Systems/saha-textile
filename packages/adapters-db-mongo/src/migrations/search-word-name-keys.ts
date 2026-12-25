@@ -23,22 +23,25 @@ export async function fillSearchWordNameKeys(): Promise<string> {
 		if (!nameKey) continue;
 		// Asked as well as left to the index, which a first release may build after this step.
 		const taken = await SearchTermModel.exists({ nameKey, _id: { $ne: doc._id } }).exec();
-		const written = taken ? false : await writeKey(doc._id, nameKey);
-		if (written) filled += 1;
-		else shared.push(`${nameKey} (${doc._id})`);
+		const written = taken ? 'name_taken' : await writeKey(doc._id, nameKey);
+		if (written === 'written') filled += 1;
+		else if (written === 'name_taken') shared.push(`${nameKey} (${doc._id})`);
 	}
 	return shared.length
 		? `gave ${words(filled)} its name key; ${words(shared.length)} share a name with an older one, for a person to merge or rename: ${shared.join(', ')}`
 		: `gave ${words(filled)} its name key`;
 }
 
-/** False when another word took the name in the same moment. */
-async function writeKey(id: string, nameKey: string): Promise<boolean> {
+/** What came of one word: its key written here, already there from a save in the same moment, or the name another's. */
+async function writeKey(id: string, nameKey: string): Promise<'written' | 'has_key' | 'name_taken'> {
 	try {
-		await SearchTermModel.collection.updateOne({ _id: id as never, nameKey: null }, { $set: { nameKey } });
-		return true;
+		const result = await SearchTermModel.collection.updateOne(
+			{ _id: id as never, nameKey: null },
+			{ $set: { nameKey } },
+		);
+		return result.modifiedCount ? 'written' : 'has_key';
 	} catch (error) {
 		if ((error as { code?: number }).code !== 11000) throw error;
-		return false;
+		return 'name_taken';
 	}
 }

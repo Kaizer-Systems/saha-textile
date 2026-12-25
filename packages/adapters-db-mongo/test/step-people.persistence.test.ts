@@ -278,7 +278,9 @@ describe.skipIf(!hasMongoEnv())('users and roles', () => {
 			const taken = vi
 				.spyOn(MongoStaffIdReservationRepository.prototype, 'signInNameTaken')
 				.mockResolvedValue(true);
-			expect(await giveStaffIdsToAccounts()).toMatch(/^0 accounts given a staff ID; .*usr_1$/);
+			expect(await giveStaffIdsToAccounts()).toBe(
+				'0 accounts given a staff ID; no free staff ID found in 20 tries, to be given one by saving their names on Edit user: usr_1',
+			);
 			expect(taken).toHaveBeenCalledTimes(20);
 			taken.mockRestore();
 			expect((await stored(AdminUserModel, 'usr_1'))?.['staffId']).toBeNull();

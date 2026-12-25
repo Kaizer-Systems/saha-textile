@@ -238,6 +238,7 @@ export async function giveStaffIdsToAccounts(): Promise<string> {
 		.lean<Pick<AdminUserDoc, '_id' | 'firstName' | 'surname'>[]>()
 		.exec();
 	const waiting: string[] = [];
+	const noneFree: string[] = [];
 	let given = 0;
 	for (const person of people) {
 		const letters =
@@ -264,7 +265,7 @@ export async function giveStaffIdsToAccounts(): Promise<string> {
 				staffId = candidate;
 		}
 		if (!staffId) {
-			waiting.push(person._id);
+			noneFree.push(person._id);
 			continue;
 		}
 		const result = await AdminUserModel.updateOne(
@@ -276,6 +277,11 @@ export async function giveStaffIdsToAccounts(): Promise<string> {
 	return [
 		`${plural(given, 'account')} given a staff ID`,
 		...(waiting.length ? [`waiting for a first name and surname on Edit user: ${waiting.join(', ')}`] : []),
+		...(noneFree.length
+			? [
+					`no free staff ID found in ${STAFF_ID_TRIES} tries, to be given one by saving their names on Edit user: ${noneFree.join(', ')}`,
+				]
+			: []),
 	].join('; ');
 }
 

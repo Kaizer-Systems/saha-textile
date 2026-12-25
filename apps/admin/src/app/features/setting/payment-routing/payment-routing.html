@@ -250,7 +250,7 @@
 												[attr.aria-label]="'pay_way_' + way | transloco"
 												[disabled]="!canEdit()"
 												[ngModel]="$any(c)[field]"
-												(ngModelChange)="setCharge($any(id), way, $any(field), +$event)"
+												(ngModelChange)="setCharge($any(id), way, $any(field), $event)"
 											/>
 										</td>
 										}

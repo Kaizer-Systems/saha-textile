@@ -156,9 +156,11 @@ export class PaymentRouting {
 		}) as GatewayCharge;
 	}
 
-	setCharge(id: 'ccavenue' | 'razorpay', way: GatewayWayOfPaying, field: keyof GatewayCharge, value: number) {
+	/** A charge typed in. An emptied box is no charge; an emptied GST box is the law's rate again, never 0% (`chargeOf`). */
+	setCharge(id: 'ccavenue' | 'razorpay', way: GatewayWayOfPaying, field: keyof GatewayCharge, typed: number | null) {
 		const draft = this.draft();
 		if (!draft) return;
+		const value = field === 'gstPercent' ? typed : Number(typed);
 		const charges = { ...draft.expectedCharges[id], [way]: { ...draft.expectedCharges[id][way], [field]: value } };
 		this.patch({ expectedCharges: { ...draft.expectedCharges, [id]: charges } });
 	}

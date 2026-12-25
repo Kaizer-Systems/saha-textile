@@ -185,6 +185,10 @@ describe('Settings › Payment method: each gateway’s bank and charges (brief 
 		page.setCharge('ccavenue', 'card', 'percent', 1.75);
 		expect(page.draft()?.expectedCharges.ccavenue.card).toEqual({ percent: 1.75, flatINR: 0, gstPercent: 18 });
 		expect(page.changed()).toBe(true);
+		// An emptied box is no charge; an emptied GST box is the law's rate again, never 0%.
+		page.setCharge('ccavenue', 'card', 'percent', null);
+		page.setCharge('ccavenue', 'card', 'gstPercent', null);
+		expect(page.draft()?.expectedCharges.ccavenue.card).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
 	});
 
 	it('opens on the gateway a worklist row names, CCAvenue otherwise, and still changes tab', async () => {

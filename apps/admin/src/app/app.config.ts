@@ -33,6 +33,7 @@ import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 import { HttpMediaLibraryGateway } from '@core/media-library/http-media-library.gateway';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
 import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profiles.gateway';
@@ -97,6 +98,12 @@ export const appConfig: ApplicationConfig = {
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: LoaderInterceptor,
+			multi: true,
+		},
+		// Last, so nearest the API: a refused download's reason is read before anyone above looks for it.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: RefusalBodyInterceptor,
 			multi: true,
 		},
 		// Transloco — the locked i18n lib (ngx-translate fully removed). Loads

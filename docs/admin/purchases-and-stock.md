@@ -298,6 +298,10 @@ A supplier may send one credit note for several purchase returns. Settling a ret
 - **One note.** A note is known by its supplier, its number however typed, and the GST year of its own date. It is one
   record in `supplierReturnNotes` (its key in `once-per.ts`), written in the settlement's own transaction. When two
   returns take a share at the same moment, the one that lost reads the note again.
+- **After a refusal** (a locked month, someone else's change) **Settle** reads the return and the note again and keeps the
+  amount as it was typed. When less is left than was typed, the amount comes down to what is left and the pop-up says so.
+- **A note that can't be read.** When the check whether the note is used already fails, the pop-up says that it could not
+  be checked, and the server still refuses a share beyond the note's total.
 - **The pop-up** shows how much of the note is used, on which returns, and what is left.
 - **Copied value.** The note's used amount is the sum of the shares kept on its returns, written with each share. Shares
   settled before totals were kept are counted.

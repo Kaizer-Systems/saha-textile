@@ -207,6 +207,8 @@ The two ledgers come with **CH-COMMON v12**. Books set up from an earlier chart 
 
 **A design's art** goes in two steps: `POST /admin/gift-card-designs/designs/:id/art/upload` gives a private upload address, and `POST …/art` checks the file and makes it the design's new art. The checks are: a real PNG or JPG, at most 10 MB, at least 2048 wide, and the card's shape (2048 × 1292, 1.585 : 1) within 1%. A larger picture is scaled down to exactly 2048 × 1292. The original is kept privately and the master at full quality. Sizes are made at once: 1024, 512 and 256 wide in AVIF and WebP, and a 1600-wide JPEG for emails. Each save is a new version. A card keeps the version it was bought with. **Add designs in bulk** files pictures named like `saha-textile-gift-card-01-durga-puja-2.png` under the occasion whose English name matches (`durga-puja`), in that order. Apostrophes and anything in brackets are left out of the match: `mothers-day` is "Mother's Day", `holi` is "Holi (Dol)".
 
+**A refused step.** Each gift card page, and the admin's error notice, says in the reader's language why a step was refused: a card already blocked or refunded, a refund to the buyer whose days are over or whose payments can't carry it, a last day that has passed, a picture that is no PNG or JPG, too large or not the card's shape. The words are `gc_refusal_<code>`, read by `giftCardRefusal` (`apps/admin/src/app/core/gift-cards/gift-card-refusal.ts`); a refusal of the books (a locked month) keeps the books' words.
+
 ## The data
 
 | Collection                             | One document                                                                                                                                |

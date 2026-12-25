@@ -492,7 +492,10 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 		const undos = { checks: vi.fn(async () => 'checks'), undo: vi.fn(async () => 'undo') };
 		const c = new PurchaseReturnUndoController(undos as never);
 		expect(await c.checks('pr_1', { on: TODAY })).toBe('checks');
-		expect(undos.checks).toHaveBeenCalledWith('pr_1', TODAY);
+		// A-22: whether the person may post into a month closed for staff goes with it.
+		expect(undos.checks).toHaveBeenLastCalledWith('pr_1', TODAY, false);
+		await c.checks('pr_1', { on: TODAY }, { userId: 'adm_ca', permissions: ['accounts.lock'] } as never);
+		expect(undos.checks).toHaveBeenLastCalledWith('pr_1', TODAY, true);
 		expect(await c.undo('pr_1', write(), undefined)).toBe('undo');
 		const perm = (m: keyof PurchaseReturnUndoController) =>
 			new Reflector().get(PERMISSIONS_KEY, PurchaseReturnUndoController.prototype[m]);

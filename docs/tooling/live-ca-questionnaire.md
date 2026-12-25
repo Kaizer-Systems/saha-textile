@@ -13,6 +13,7 @@ source_of_truth:
     - scripts/ca-questionnaire/live-links.json
     - scripts/serve-developer-portal-persistent.mjs
     - docs/engineering-live-context/questions-for-our-ca.mdx
+    - scripts/portal/mac-door.mjs
     - docker/developer-portal/answers.Dockerfile
     - docker/developer-portal/compose.yaml
     - docker/developer-portal/nginx/portal.conf
@@ -43,7 +44,7 @@ The questions are never typed twice. The plugin reads the round pages in `docs/e
 
 ## Answers
 
-- **One shared answer per question.** Anyone of the three can change it. Each save records who and when, and nothing is deleted: the card's History lists every save, newest first.
+- **One shared answer per question.** Anyone of the three can change it. Each save records the login ID, the role and the time, and nothing is deleted: the card's History lists every save, newest first.
 - **Answered** means a saved answer with an option ticked, a note, or a table cell filled in. Final, Provisional (with a date) and Out of scope (with who should answer) are optional and shown on the card's badge.
 - **Unsaved changes** give the card an orange border and "Not saved yet". The card stays where it is, even with Unanswered on, until it is saved. Leaving the page with unsaved changes asks first.
 - **Two people at once.** Each save carries the version it started from. If someone saved the same question meanwhile, the save is refused and the card offers their answer, or saving this one over it.
@@ -54,15 +55,17 @@ The questions are never typed twice. The plugin reads the round pages in `docs/e
 
 ## Signing in
 
-The page is part of the private portal. The answers program trusts only the signed-in person that Cloudflare Access names: it checks the Access token on every request (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`), and maps the email to the developer, the owner or the CA with `PORTAL_ANSWERS_PEOPLE`. An email not on that list, or a service token, which names no person, is refused. Emails are never shown on the page or sent to it: the page sees only "the developer", "the owner" or "the CA".
+The page is part of the private portal, and everyone signs in to the portal twice: on Cloudflare's page, then with their own login ID and six-digit PIN (see [Sign-in](/frontend/portal-experience-layer#sign-in)). The program takes the person's name for an answer from that login, so the history names who and when. It also checks the Access token on every request (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`).
 
-- **The developer** signs in to the portal as for any other page: the developers' Access group, with a Cloudflare passkey.
-- **The owner and the CA** sign in with the code Cloudflare emails them, not a passkey, through their own Access group, `saha-textile-ca-questionnaire`, and its policy in `docker/developer-portal/cloudflare/access.json` (`pnpm portal:access` prints the steps). That policy is marked temporary: delete it, the group and their two entries in `PORTAL_ANSWERS_PEOPLE` once the questionnaire is answered.
+- **The developer** passes Cloudflare with a passkey, as for any other page, and may use any login.
+- **The owner and the CA** pass it with the code Cloudflare emails them, through their own Access group, `saha-textile-ca-questionnaire`, and its policy in `docker/developer-portal/cloudflare/access.json` (`pnpm portal:access` prints the steps). Only the login with that same email opens for them, and it opens this page alone: any other address brings them back here, and the menu, the search and links to other pages are left out.
+- **Everyone signed in sees the login IDs** beside answers, comments and history. A login ID can be an email address, so choose it with that in mind.
+- **When the questionnaire is answered,** delete the policy and the group, and run `pnpm portal:logins remove` for the two logins.
 - **The release gate** checks it on every portal release: without access, `/live/` gets Cloudflare's sign-in; with the link checker's service token it reaches the portal and the program refuses it.
 
 ## Storage
 
-The answers program keeps answers, history and comments in one SQLite file (`answers.db`, Node's built-in SQLite) in its data folder, the same way the Release Console keeps `console.db`. It runs as one copy on purpose. When the questionnaire is finished, stop the program, keep its file and a Word download, and remove the owner's and the CA's access; the rest of the portal is plain files and needs nothing from it.
+The answers program keeps answers, history and comments in one SQLite file (`answers.db`, Node's built-in SQLite) in its data folder, the same way the Release Console keeps `console.db`. It runs as one copy on purpose. When the questionnaire is finished, keep the file and a Word download, and remove the owner's and the CA's access. The program itself stays: it also keeps the portal's logins, in a file of their own (`logins.db`), and checks every request to the portal.
 
 ## Running it on the Mac
 
@@ -70,17 +73,17 @@ The answers program keeps answers, history and comments in one SQLite file (`ans
 pnpm portal:answers
 ```
 
-This writes the questions file into the data folder (`~/Library/Application Support/Portal Answers/`, or `PORTAL_ANSWERS_DATA_DIR`) and starts the program on `127.0.0.1:8090`, allowing requests from this computer as the developer. Answers the owner gave on a filled copy of the form are loaded once, from a file kept outside the repository:
+This writes the questions file into the data folder (`~/Library/Application Support/Portal Answers/`, or `PORTAL_ANSWERS_DATA_DIR`) and starts the program on `127.0.0.1:8090`. `pnpm portal:persistent` starts it by itself. On the Docusaurus dev server, which has no sign-in, requests from this computer count as the developer. Answers the owner gave on a filled copy of the form are loaded once, from a file kept outside the repository:
 
 ```bash
 pnpm portal:answers seed <answers.json>
 ```
 
-`pnpm portal:persistent` serves the built portal on `127.0.0.1:3457` and passes `/live/` to the program (`PORTAL_ANSWERS_URL` names another loopback address). To work on the page with the Docusaurus dev server on another port, start the program with `PORTAL_ANSWERS_DEV_ORIGIN` set to that server's origin and the dev server with `PORTAL_ANSWERS_BASE=http://127.0.0.1:8090/live`.
+`pnpm portal:persistent` serves the built portal on `127.0.0.1:3457`, behind the portal's sign-in, and passes `/live/` to the program (`PORTAL_ANSWERS_URL` names another loopback address). To work on the page with the Docusaurus dev server on another port, start the program with `PORTAL_ANSWERS_DEV_ORIGIN` set to that server's origin and the dev server with `PORTAL_ANSWERS_BASE=http://127.0.0.1:8090/live`.
 
 ## On the tools server
 
-The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_ANSWERS_PEOPLE`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. The portal serves its pages while the program is down; the page then says the answers can't be reached, within a second, since Nginx waits at most a second for Docker's DNS (`resolver_timeout 1s`; its own default is 30).
+The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_LOGINS`, `PORTAL_LINK_CHECK_CLIENT_ID`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. While the program is down the whole portal is closed, and says so within a second, since Nginx waits at most a second for Docker's DNS (`resolver_timeout 1s`; its own default is 30).
 
 To move the answers from the Mac to the server once it runs there:
 
@@ -88,11 +91,11 @@ To move the answers from the Mac to the server once it runs there:
 pnpm portal:answers send https://docs.sahatextile.com
 ```
 
-This reads the Mac's answers file and sends it, with your own Access sign-in (`cloudflared access curl`), to the server's program, which takes it only while it holds no answers. Stop answering on the Mac after that: the server's copy is the one.
+This reads the Mac's answers file and sends it, with your own Access sign-in (`cloudflared access curl`), to the server's program. It takes the file only from the email of a developer's login, and only while it holds no answers. Stop answering on the Mac after that: the server's copy is the one.
 
 On the Mac, `pnpm portal:serve -- up --tunnel` runs the same compose file, with the program on the Mac's own answers folder. Stop `pnpm portal:answers` first: one program per answers file.
 
 ## Limitations
 
-- The program keeps its data on the tools server's volume, so it runs as one copy. That is deliberate for a questionnaire that ends; it is not a pattern for the shop's services.
+- The program keeps its data on the tools server's volume, so it runs as one copy. That is deliberate for a portal a few people read; it is not a pattern for the shop's services. A release that changes the program closes the portal while it restarts; sessions survive that.
 - `pnpm portal:persistent` builds only when the portal's checker passes. Without that build, the page runs on the Docusaurus dev server: the launch entries `portal-answers` and `dev-portal-caq`.

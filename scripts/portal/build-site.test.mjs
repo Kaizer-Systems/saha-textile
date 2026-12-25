@@ -92,6 +92,7 @@ test('composes the site: children mounted, manifest and probe list written', asy
 		write(work, CHILD_OUTPUT);
 		const ran = [];
 		const heard = [];
+		const signedIn = [];
 		const site = await buildPortalSite({
 			work,
 			root: '/repo',
@@ -100,10 +101,20 @@ test('composes the site: children mounted, manifest and probe list written', asy
 			buildSequence: 4,
 			buildId: 'abc123',
 			now: () => new Date('2026-12-06T10:00:00Z'),
+			signIn: async (folder, root) => {
+				signedIn.push([folder, root, existsSync(join(folder, 'typedoc/index.html'))]);
+				return { pages: 6, without: ['bare.html'] };
+			},
 		});
 		assert.equal(site, join(work, 'site'));
 		assert.equal(ran.length, 11);
-		assert.deepEqual(heard.slice(-2), ['building Docusaurus', 'composite verification passed']);
+		assert.deepEqual(heard.slice(-4), [
+			'building Docusaurus',
+			'the sign-in is in place; 6 pages lock after 15 minutes without use',
+			'without a head, so without the idle lock: bare.html',
+			'composite verification passed',
+		]);
+		assert.deepEqual(signedIn, [[site, '/repo', true]], 'after every child is mounted');
 		for (const file of [
 			'storybook/index.html',
 			'typedoc/index.html',
@@ -135,6 +146,7 @@ test('the defaults: build 1, id local, the clock and a silent log', async () => 
 		assert.equal(manifest.buildId, 'local');
 		assert.match(manifest.builtAt, /^\d{4}-\d{2}-\d{2}T/);
 		assert.equal(manifest.children.scalar.route, '/api/reference/');
+		assert.ok(existsSync(join(work, 'site/__portal/login/index.html')), 'the sign-in is part of every build');
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
@@ -180,31 +192,26 @@ function childThat(end) {
 	return child;
 }
 
-test('runs a step in the repository, without the portal sign-in names, and says how it failed', async () => {
+test('runs a step in the repository, and says how it failed', async () => {
 	const seen = [];
 	const heard = [];
-	process.env.DEVELOPER_PORTAL_LOCAL_PASSWORD = 'not-for-children';
-	try {
-		await spawnStep(
-			'node',
-			['a.js'],
-			{ env: { EXTRA: '1' } },
-			{
-				root: '/repo',
-				log: (message) => heard.push(message),
-				start: (command, args, options) => {
-					seen.push({ command, args, options });
-					return childThat((child) => child.emit('exit', 0, null));
-				},
+	await spawnStep(
+		'node',
+		['a.js'],
+		{ env: { EXTRA: '1' } },
+		{
+			root: '/repo',
+			log: (message) => heard.push(message),
+			start: (command, args, options) => {
+				seen.push({ command, args, options });
+				return childThat((child) => child.emit('exit', 0, null));
 			},
-		);
-	} finally {
-		delete process.env.DEVELOPER_PORTAL_LOCAL_PASSWORD;
-	}
+		},
+	);
 	assert.equal(seen[0].options.cwd, '/repo');
 	assert.equal(seen[0].options.stdio, 'inherit');
 	assert.equal(seen[0].options.env.EXTRA, '1');
-	assert.equal(seen[0].options.env.DEVELOPER_PORTAL_LOCAL_PASSWORD, undefined);
+	assert.equal(seen[0].options.env.PATH, process.env.PATH);
 	assert.deepEqual(heard, ['run: node a.js']);
 
 	const own = (end) => ({ start: () => childThat(end) });

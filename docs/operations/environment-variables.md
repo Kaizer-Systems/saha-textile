@@ -485,20 +485,20 @@ The console's keys live in the `tools` project. On a Mac `pnpm console:env` writ
 
 ### Folder `/tools`
 
-| Name                                                                                                                      | Purpose                                                                             | Needed |
-| ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------ |
-| `CONSOLE_ORIGIN`                                                                                                          | The console's public address                                                        | Yes    |
-| `CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD`                                                                               | The Cloudflare Access team and application every request must carry a sign-in for   | Yes    |
-| `CONSOLE_ACCESS_AGENT_AUD`, `CONSOLE_ACCESS_READER_ID`                                                                    | The agents' Access application, and the service token that may make read-only reads | No     |
-| `CONSOLE_TUNNEL_TOKEN`                                                                                                    | The token of the console's tunnel                                                   | Yes    |
-| `CONSOLE_INFISICAL_CLIENT_ID`, `CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV` | An Infisical identity of the console's own. All four or none                        | No     |
-| `CONSOLE_INFISICAL_SITE`, `CONSOLE_INFISICAL_PATH`                                                                        | Where that identity reads                                                           | No     |
-| `CONSOLE_MEMORY`, `CONSOLE_HEAP_MB`                                                                                       | The console container's memory ceiling and heap                                     | No     |
-| `CONSOLE_PUSH_PUBLIC_KEY`, `CONSOLE_PUSH_PRIVATE_KEY`, `CONSOLE_PUSH_SUBJECT`                                             | The key pair push alerts are sent with                                              | No     |
-| `PORTAL_TUNNEL_TOKEN`                                                                                                     | The token of the developer portal's tunnel                                          | No     |
-| `PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`                                                                                 | The portal's Access team and application                                            | No     |
-| `PORTAL_LINK_CHECK_CLIENT_ID`, `PORTAL_LINK_CHECK_CLIENT_SECRET`, `PORTAL_ORIGIN_ADDRESS`                                 | The service token and server address the portal's release gate tests with           | No     |
-| `PORTAL_ANSWERS_PEOPLE`                                                                                                   | Who may answer the live questionnaire, as `email=role` pairs                        | No     |
+| Name                                                                                                                      | Purpose                                                                                                                   | Needed |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `CONSOLE_ORIGIN`                                                                                                          | The console's public address                                                                                              | Yes    |
+| `CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD`                                                                               | The Cloudflare Access team and application every request must carry a sign-in for                                         | Yes    |
+| `CONSOLE_ACCESS_AGENT_AUD`, `CONSOLE_ACCESS_READER_ID`                                                                    | The agents' Access application, and the service token that may make read-only reads                                       | No     |
+| `CONSOLE_TUNNEL_TOKEN`                                                                                                    | The token of the console's tunnel                                                                                         | Yes    |
+| `CONSOLE_INFISICAL_CLIENT_ID`, `CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV` | An Infisical identity of the console's own. All four or none                                                              | No     |
+| `CONSOLE_INFISICAL_SITE`, `CONSOLE_INFISICAL_PATH`                                                                        | Where that identity reads                                                                                                 | No     |
+| `CONSOLE_MEMORY`, `CONSOLE_HEAP_MB`                                                                                       | The console container's memory ceiling and heap                                                                           | No     |
+| `CONSOLE_PUSH_PUBLIC_KEY`, `CONSOLE_PUSH_PRIVATE_KEY`, `CONSOLE_PUSH_SUBJECT`                                             | The key pair push alerts are sent with                                                                                    | No     |
+| `PORTAL_TUNNEL_TOKEN`                                                                                                     | The token of the developer portal's tunnel                                                                                | No     |
+| `PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`                                                                                 | The portal's Access team and application                                                                                  | No     |
+| `PORTAL_LINK_CHECK_CLIENT_ID`, `PORTAL_LINK_CHECK_CLIENT_SECRET`, `PORTAL_ORIGIN_ADDRESS`                                 | The service token and server address the portal's release gate tests with                                                 | No     |
+| `PORTAL_LOGINS`                                                                                                           | The portal's logins: names, emails, login IDs, roles and PIN hashes in one encoded value, written by `pnpm portal:logins` | No     |
 
 "No" means optional to the console. The developer portal's release needs the `PORTAL_*` names.
 
@@ -517,14 +517,14 @@ The console's keys live in the `tools` project. On a Mac `pnpm console:env` writ
 
 ## Developer portal
 
-| Name                                                                 | Read by                  | Purpose                                                         |
-| -------------------------------------------------------------------- | ------------------------ | --------------------------------------------------------------- |
-| `DEVELOPER_PORTAL_LOCAL_USERNAME`, `DEVELOPER_PORTAL_LOCAL_PASSWORD` | `pnpm portal:persistent` | The local sign-in. The portal does not start without both       |
-| `PORTAL_PORT`                                                        | `pnpm portal:persistent` | The port the persistent portal serves on                        |
-| `PORTAL_ANSWERS_URL`                                                 | `pnpm portal:persistent` | Where the answers program runs. Default `http://127.0.0.1:8090` |
-| `PORTAL_ANSWERS_DATA_DIR`, `PORTAL_ANSWERS_QUESTIONS`                | The answers program      | Its data folder and its questions file                          |
-| `PORTAL_ANSWERS_HOST`, `PORTAL_ANSWERS_PORT`                         | The answers program      | Where it listens. Default `127.0.0.1`, `8090`                   |
-| `PORTAL_ANSWERS_ALLOW_LOCAL`                                         | The answers program      | `1` treats a request from the same machine as the developer     |
+| Name                                                  | Read by                  | Purpose                                                                                                  |
+| ----------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `PORTAL_PORT`                                         | `pnpm portal:persistent` | The port the persistent portal serves on                                                                 |
+| `PORTAL_ANSWERS_URL`                                  | `pnpm portal:persistent` | Where the portal's own program runs. Default `http://127.0.0.1:8090`, started when nothing answers there |
+| `PORTAL_ANSWERS_DATA_DIR`, `PORTAL_ANSWERS_QUESTIONS` | The answers program      | Its data folder and its questions file                                                                   |
+| `PORTAL_ANSWERS_HOST`, `PORTAL_ANSWERS_PORT`          | The answers program      | Where it listens. Default `127.0.0.1`, `8090`                                                            |
+| `PORTAL_LOGINS`, `PORTAL_LINK_CHECK_CLIENT_ID`        | The answers program      | On a server: the logins, and the service token the release gate signs in with                            |
+| `PORTAL_ANSWERS_ALLOW_LOCAL`                          | The answers program      | `1` treats a request from the same machine as the developer                                              |
 
 ## Developer tools and test runs
 

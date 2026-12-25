@@ -113,7 +113,7 @@ Runs in the `tools` environment. Queue: one for the whole workflow.
 | `action` | `start`, `stop`     | `start` runs this commit's image on the tools server, building it when the registry has none. `stop` stops it; its data stays on its volume |
 | `part`   | `console`, `portal` | The Release Console, or the developer portal with its release gate                                                                          |
 
-With `part: portal` the job also ships the live questionnaire's answers program and then runs `pnpm portal:gate`. A failed check stops the portal.
+With `part: portal` the job also ships the portal's own program (its sign-in and the live questionnaire's answers) and then runs `pnpm portal:gate`. A failed check stops the portal.
 
 ## Scale, Traffic and Rotation
 

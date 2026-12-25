@@ -21,8 +21,11 @@ source_of_truth:
     - apps/developer-portal/src/components/PortalLockButton
     - apps/developer-portal/src/components/PortalSession
     - apps/developer-portal/src/theme/Navbar
-    - apps/developer-portal/local-auth
-    - scripts/developer-portal-local-auth.mjs
+    - apps/developer-portal/sign-in
+    - apps/portal-answers/src/door.ts
+    - scripts/portal/mac-door.mjs
+    - scripts/portal/sign-in-files.mjs
+    - docker/developer-portal/nginx/portal.conf
     - scripts/serve-developer-portal-persistent.mjs
     - apps/developer-portal/src/components/GateConsole
     - apps/developer-portal/src/components/ArchitectureReactor
@@ -78,12 +81,13 @@ Every file carries a `NEXT-GEN-UI` banner comment. To list the whole layer, run 
 | `src/components/PortalExperience/styles.module.css`                | Styles for the background, scanlines, progress bar and palette.                    |
 | `src/components/PortalArrival`                                     | Transition after sign-in, and its replay.                                          |
 | `src/components/PortalLockButton`                                  | Lock button beside the colour-mode control.                                        |
-| `src/components/PortalSession`                                     | Shared local lock request and safe return-route handling.                          |
+| `src/components/PortalSession`                                     | The lock request and safe return-route handling.                                   |
 | `src/theme/Navbar`                                                 | Desktop/mobile placement immediately after the colour-mode switcher.               |
-| `local-auth/{index.html,identity-loom.css,identity-loom.js}`       | Standalone sign-in page, animation and sound.                                      |
+| `sign-in/{index.html,identity-loom.css,identity-loom.js}`          | The sign-in page, its animation and sound.                                         |
 | `static/img/saha-textile-seal.png`, `saha-textile-seal-180.png`    | The Saha Textile seal (navbar, sign-in, arrival) and the tab icon.                 |
-| `../../scripts/developer-portal-local-auth.mjs`                    | Loopback checks, credential comparison and session handling.                       |
-| `../../scripts/serve-developer-portal-persistent.mjs`              | Sign-in gate, routes, protected file serving and the `/live/` pass-through.        |
+| `sign-in/{closed.html,session.js}`                                 | The page shown while the sign-in program is down; the idle lock of every page.     |
+| `../../scripts/serve-developer-portal-persistent.mjs`              | The Mac's portal: builds, reloads, and asks the program about each request.        |
+| `../../scripts/portal/sign-in-files.mjs`                           | The sign-in's files, their addresses, and the build step that adds them.           |
 | `src/components/ArchitectureReactor/{index.tsx,styles.module.css}` | The architecture diagram.                                                          |
 | `src/css/custom.css` (NEXT-GEN-UI block)                           | Global panel, highlight and scroll-reveal styles.                                  |
 | `plugins/portal-search`                                            | Build-time plugin that indexes page front matter for ⌘K.                           |
@@ -117,19 +121,28 @@ The ⌘K palette has no hand-maintained page list. The `portal-search` plugin re
 
 Instruments use a parallel path: manifest and data files, then the `portal-data` compiler, then typed adapters in `src/data`. See [Interactive instruments](./interactive-instruments#how-the-data-is-maintained). Wide pages opt in with `wide: true`.
 
-## Local sign-in
+## Sign-in
 
-The portal's sign-in cannot be a normal Docusaurus route, because serving Docusaurus JavaScript would expose private page data before authentication. The `portal:persistent` server therefore exposes only the standalone sign-in page and its assets until a session exists. Every Docusaurus and generated route stays behind the session.
+The portal's sign-in cannot be a normal Docusaurus route, because serving Docusaurus JavaScript would expose page data before authentication. Its page and files are static, under `/__portal/login`, and are the only ones that answer without a session. The program in `apps/portal-answers` answers for every other request: Nginx asks it on a server (`auth_request`), and `pnpm portal:persistent` asks it on a Mac. A page without a session goes to the sign-in and comes back after it; any other file is refused. When the program does not answer, everything answers 503 with `closed.html`, which tries again every five seconds.
 
-The form is a native HTML form and works with password managers. The animation receives only the field, the input operation and the current length. It never receives password characters. The server compares digests in constant time, issues a random session token held only in memory, and removes the credentials before starting any build process.
+The sign-in has two steps in one card:
+
+1. **Email or login ID.** Capital letters and spaces do not matter. The last ID used in this browser is filled in.
+2. **Picture and six-digit PIN.** The picture is a 5 by 5 pattern drawn from the login ID. The sixth digit signs in. Five wrong PINs lock that login for 15 minutes.
+
+A session lasts 12 hours at most, and locks after 15 minutes without use. `session.js`, the first script of every page (Storybook, TypeDoc, the API reference and the catalogue included), reports scrolling, typing and clicking at most once a minute, and turns an idle page to the second step. The PIN then opens the page that was left, with the short opening. The lock button ends the session and returns to the first step. A new tab opens without asking while the session is open.
+
+People are added with `pnpm portal:logins`; there is no profile or accounts page. A login's role decides what it opens: a developer the whole portal, the owner and the CA only the [live CA questionnaire](/tooling/live-ca-questionnaire), without the menu, the search and links to other pages.
+
+The form is a native HTML form. The animation receives only the field, the input operation and the current length. It never receives characters of the PIN.
 
 Each key changes only its own masked cell: a typed cell weaves in (170 ms) and a deleted one folds away (150 ms), and the field draws its caret right after the last cell. A short glint under the field marks where the character landed. Every key sends one thread out of the card's edge at that field's height; the thread and its head share one clock measured along the curve, and deleting pulls the newest thread back into the field.
 
-A rejected attempt clears only the password, folding its cells away right to left, and shows one generic error. A successful sign-in plays a four-second transition in five steps (at 0, 640, 1,600, 2,560 and 3,520 ms), shortened under reduced motion, and then opens the requested page. It ends on the portal's dark canvas. A head script in `docusaurus.config.ts` covers the next page from its first paint (`data-portal-arrival`, lifted after 3 s at the latest), and `PortalArrival` then opens it through a soft-edged iris. Sound is synthesized locally after the first interaction, and a mute control stays visible.
+A wrong PIN folds its cells away right to left, and the line under them says how many tries are left. A successful sign-in plays a four-second transition in five steps (at 0, 640, 1,600, 2,560 and 3,520 ms), shortened under reduced motion, and then opens the requested page. It ends on the portal's dark canvas. A head script in `docusaurus.config.ts` covers the next page from its first paint (`data-portal-arrival`, lifted after 3 s at the latest), and `PortalArrival` then opens it through a soft-edged iris. Sound is synthesized locally after the first interaction, and a mute control stays visible.
 
 The Saha Textile seal (`static/img/saha-textile-seal.png`, with a 180 px copy for the tab icon) sits in a white disc in the navbar, the sign-in card, the reactor core and the arrival.
 
-The command palette offers replay and lock actions, and the header has a lock button. The mechanism works on loopback only.
+The command palette offers replay and lock actions, and the header has a lock button.
 
 ## Tool gateways
 

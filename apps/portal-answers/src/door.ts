@@ -12,7 +12,7 @@ import type { Settings } from './settings.js';
  * The portal's own sign-in, all under /__portal/ (accepted brief "Portal sign-in", developer, 25 Dec 2026). Cloudflare
  * Access stays in front of the host; this is the door behind it. Nginx asks `GET /__portal/check` about every request
  * (the Mac's own portal server asks the same), so no page and no file is sent without a yes, and the sign-in page
- * (apps/developer-portal/local-auth) talks to the rest:
+ * (apps/developer-portal/sign-in) talks to the rest:
  *
  *   GET  /__portal/check    204 yes · 401 sign in first · 403 an owner or CA outside their page
  *   GET  /__portal/who      what this browser's session is, for the sign-in page and every open portal page
@@ -32,8 +32,11 @@ const GUEST_FILES = /^\/(?:assets|img|live)\/|^\/(?:favicon\.ico|manifest\.webma
  * for the file, while the address asked about here is still as it was typed. No file of the page's own has either.
  */
 const DISGUISED = /%|\.\./;
-/** Everything the portal asks of itself without anyone touching it (the Mac's live reload): never counts as use. */
-const QUIET = /^\/__portal\//;
+/**
+ * What a page asks by itself without anyone touching it (the Mac's live reload, new answers from another person): never
+ * counts as use here. An answer someone sends does, in server.ts.
+ */
+const QUIET = /^\/(?:__portal|live)\//;
 
 /** Ten unknown IDs a minute from one address, then it waits. */
 export const UNKNOWN_LIMIT = 10;

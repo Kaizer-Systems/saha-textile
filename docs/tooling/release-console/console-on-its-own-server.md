@@ -164,7 +164,7 @@ The move watch's automatic put back and **Stop and put back** are brakes. They a
 
 - **`start` with `console`** finds this commit's console image in GHCR (or builds and pushes it), reads `/tools` and `/release-console` of `saha-textile-tools` as the tools deploy identity, and ships `server.compose.yaml` and the settings over the server's own SSH tunnel. `docker/release-console/bin/receive-console.sh` is the deploy user's only command: it checks and installs the files, pulls, starts and waits until healthy. It refuses to start when the volume is not mounted.
 - **`stop`** stops the console and its connector. The data stays on the volume.
-- **`start` with `portal`** deploys the developer portal (`docs.sahatextile.com`) and the answers program of the [live CA questionnaire](../live-ca-questionnaire.md) to the tools server instead, waits up to 90 seconds for its tunnel, then runs the release check (`pnpm portal:gate`). The portal is stopped again unless the check recorded a pass, also when the run is cancelled or the ship step failed after starting it.
+- **`start` with `portal`** deploys the developer portal (`docs.sahatextile.com`) and its own program (its sign-in and the answers of the [live CA questionnaire](../live-ca-questionnaire.md)) to the tools server instead, waits up to 90 seconds for its tunnel, then runs the release check (`pnpm portal:gate`). The portal is stopped again unless the check recorded a pass, also when the run is cancelled or the ship step failed after starting it.
 
 To change a key of the console on its server, save it in Infisical, then run Deploy tools with `start`.
 

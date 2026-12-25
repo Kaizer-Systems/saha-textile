@@ -69,13 +69,13 @@ This page is for anyone whose local environment, installed app, session or porta
 
 ## Portal
 
-| Symptom                                         | Likely cause                                                | Fix                                                                                                                                                            |
-| ----------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "was verified … before newer sources"           | A declared source changed                                   | Review the page, then update `last_verified`                                                                                                                   |
-| "Schema Nebula must expose"                     | A model was added or removed                                | Update `docs/_data/instruments/schema-nebula.json` and the compiler counts                                                                                     |
-| Storybook port error                            | The shell is sandboxed and may not listen on local ports    | Run it from an unrestricted terminal                                                                                                                           |
-| "last_verified must equal"                      | An instrument page's date differs from its data             | Set one date on the six instrument pages, `docs/_data/portal-manifest.json`, the files in `docs/_data/instruments/` and the snapshot in `project-progress.mdx` |
-| The live questionnaire cannot reach its answers | The answers program is not running, so `/live/` answers 502 | Run `pnpm portal:answers`                                                                                                                                      |
+| Symptom                                         | Likely cause                                             | Fix                                                                                                                                                                |
+| ----------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| "was verified … before newer sources"           | A declared source changed                                | Review the page, then update `last_verified`                                                                                                                       |
+| "Schema Nebula must expose"                     | A model was added or removed                             | Update `docs/_data/instruments/schema-nebula.json` and the compiler counts                                                                                         |
+| Storybook port error                            | The shell is sandboxed and may not listen on local ports | Run it from an unrestricted terminal                                                                                                                               |
+| "last_verified must equal"                      | An instrument page's date differs from its data          | Set one date on the six instrument pages, `docs/_data/portal-manifest.json`, the files in `docs/_data/instruments/` and the snapshot in `project-progress.mdx`     |
+| The developer portal says "Closed for a moment" | The program that checks sign-ins is not answering        | On a Mac, `pnpm portal:persistent` starts it again within seconds; read its terminal if it does not. On the server, run **Deploy tools** with `start` and `portal` |
 
 ## Where to go next
 

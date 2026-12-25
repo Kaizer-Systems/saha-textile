@@ -623,6 +623,7 @@ Roles live in the `mediaRoles` collection: seeded roles are undeletable and unre
 - The origin must be protected from direct bypass, using an approved Cloudflare Tunnel or authenticated-origin/JWT design. Machine access uses scoped service tokens.
 - Release verification must prove unauthorized users cannot fetch either the portal shell or a known static asset and cannot reach the origin directly.
 - Local persistent serving binds to `127.0.0.1` by default.
+- **Amended 2026-12-25:** the portal has logins of its own, on its server and on a Mac alike; see that day's entry "The developer portal's own sign-in". The username and password pair, the loopback-only session and the "no accounts" rule below are replaced by it. The separate database stays the rule.
 - **Local Identity Loom gate (`2026-08-20`, locked):** `portal:persistent` is hard loopback-only and opens through one username/password pair read from gitignored `apps/developer-portal/.env.local`. Authentication and opaque session state live only in the native portal server process; there is no `devPortalUsers` collection, Saha Textile API module, shared business-auth code, registration, recovery, role model, or remote hosting seam. The session cookie is browser-session-only and a server restart invalidates every session. All portal HTML, assets, search data, reload events, generated child tools, OpenAPI and catalogue output sit behind this local gate.
 - Identity Loom shares the portable portal tokens/fonts and uses native inputs plus Canvas 2D/Web Audio. Its idle state is a full-viewport fibre-optic warp field. Username insertion launches blue shuttles that leave persistent computational threads; password insertion creates green length-only encrypted cells; deletion recoils the newest matching threads; and paste, replacement, autofill or IME completion runs a rapid punch-card ingestion burst. Password decoration is driven by field identity, input operation and length only, never credential characters.
 - Rejection misaligns the loom, sends an amber fault wave across the field, clears only the password and announces the generic `Identity not recognized` message. Success is an unskippable five-second sequence—identity lock, warp tension, Jacquard compile, architecture fold, then route breach—followed by an aperture reveal of the originally requested route. Sound is on by default after the first real interaction, uses separately mixed interface, mechanical, fault and ceremony buses, and keeps an always-visible persistent mute choice; reduced-motion receives a short non-cinematic handoff.
@@ -3621,8 +3622,8 @@ conflict are rewritten in fuller words and asked again.
   to the portal with Cloudflare's emailed one-time code, without an enrolled device, through their own Access group
   (saha-textile-ca-questionnaire) and policy. The developers' WARP policy stays as it is. The checker
   (scripts/portal/access-config.mjs) allows an emailed-code policy only for a named group with a note saying when it
-  goes. The policy, its group, and the two people's entries in PORTAL_ANSWERS_PEOPLE are deleted once the
-  questionnaire is answered. The portal's pages are rendered from the public repository, so the CA reaching them shows
+  goes. The policy, its group, and the two people's logins (PORTAL_LOGINS since 2026-12-25; PORTAL_ANSWERS_PEOPLE
+  before) are deleted once the questionnaire is answered. The portal's pages are rendered from the public repository, so the CA reaching them shows
   nothing that is not already public; only the answers program decides who may answer, by role.
 - **One copy on purpose:** the answers file lives on the tools server under the Release Console's DigitalOcean volume
   (portal-answers/), outside the layout part. It moves from the Mac with `pnpm portal:answers send`.
@@ -3842,3 +3843,25 @@ four"), with one addition during the build.
   (`scripts/portal/access-config.mjs`) now asks for it. WARP had never been switched on: no enrolment rule, no enrolled
   device and no sign-in on the account (read 25 Dec 2026). The narrow exception of 23 Dec stays: the owner and the CA use the
   emailed code until the questionnaire is answered. The servers' own SSH over WARP is a separate matter and is unchanged.
+
+## Developer decision (2026-12-25) — the developer portal's own sign-in, on its server and on the Mac
+
+The brief https://claude.ai/artifact/EvqbWuNAgSDNWM7DHFyXkG was accepted ("accepted. seed it with …"), with one change: the
+owner and the CA get a login and a PIN too, "so that history section of CA answers and any similar future documents can record
+the history with usernames and timestamps".
+
+- **Two sign-ins, one after the other.** Cloudflare Access stays in front of the whole host (`DEC-PORTAL-PRIVATE-ACCESS`); the
+  portal's own sign-in comes behind it and covers every page and file. Six digits are enough only because strangers never
+  reach them, and a wrong login ID is told plainly for the same reason.
+- **The sign-in** is the Identity Loom in two steps: email or login ID, then a default picture and a six-digit PIN. 12 hours at
+  most; after 15 minutes without use it locks at the picture and the PIN; five wrong PINs lock that login for 15 minutes.
+- **Seeded logins, no profile:** "there's no profile section. authenticated users and their login info would be seeded in its
+  db". `pnpm portal:logins` makes them on the Mac; the list reaches the server through Infisical (`PORTAL_LOGINS`) when the
+  portal is started. No web address can change a login.
+- **Where they live:** the answers program (`apps/portal-answers`), in a SQLite file of their own beside the answers. That
+  program is now a permanent part of the portal: when it is down, the portal is closed. It runs as one copy on purpose (one
+  writer to a file), as recorded for the questionnaire on 2026-12-23.
+- **The owner and the CA** open the questionnaire only (until now they could read the whole portal), and only with the login of
+  the email Cloudflare let in.
+- **The Mac** uses the same sign-in. The pair in `apps/developer-portal/.env.local` is no longer read.
+- Words: `.claude/portal-signin-brief/REQUEST.md`.

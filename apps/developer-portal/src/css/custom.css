@@ -1164,10 +1164,8 @@ pre code {
 	/* NEXT-GEN-UI note: the color-mode toggle lives in `.navbar__items--right`
 	   and now sits in its conventional place at the right end of the navbar.
 	   A legacy rule used to float it as a fixed circular button (bottom/left),
-	   but the glass `.navbar` below has `backdrop-filter`, which makes the navbar
-	   the containing block for any position:fixed descendant — so that float
-	   collapsed *inside* the bar. Keep the toggle in normal flow; do NOT give
-	   descendants of `.navbar` position:fixed. */
+	   which collapsed *inside* the bar while the glass filter sat on `.navbar`
+	   itself. Keep the toggle in normal flow. */
 	/* NEXT-GEN-UI · Full-height command rail (desktop sidebar)
 	   ------------------------------------------------------------------
 	   The doc sidebar used to be a sticky element INSIDE the <aside>, so its
@@ -1469,10 +1467,45 @@ body {
 	background: transparent;
 }
 
+/* The glass is a layer of its own: a filter on the bar itself would make the bar the box its fixed menu
+   (.navbar-sidebar, inside it) is measured against, and the menu would open as a 47 px strip. */
 .navbar {
+	background: transparent;
+}
+
+.navbar::before {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
 	background: color-mix(in srgb, var(--portal-canvas) 72%, transparent);
 	-webkit-backdrop-filter: blur(14px) saturate(1.4);
 	backdrop-filter: blur(14px) saturate(1.4);
+	content: '';
+}
+
+/* The owner and the CA (session.js sets the view from their session): the questions page without the portal's menu,
+   its search and its other pages. The server refuses those pages; this only leaves out what would not open. */
+[data-portal-view='guest']
+	:is(
+		.navbar__toggle,
+		.navbar__item,
+		.theme-doc-sidebar-container,
+		.theme-doc-breadcrumbs,
+		.theme-doc-footer,
+		.pagination-nav,
+		.footer
+	) {
+	display: none;
+}
+
+[data-portal-view='guest'] .navbar__brand {
+	pointer-events: none;
+}
+
+[data-portal-view='guest'] .markdown a[href^='/']:not([href^='/live/']) {
+	color: inherit;
+	cursor: text;
+	text-decoration: none;
 }
 
 .navbar-sidebar {

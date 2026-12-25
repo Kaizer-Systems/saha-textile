@@ -1,12 +1,13 @@
 /* ============================================================================
- * NEXT-GEN-UI · Identity Loom local authentication instrument
+ * NEXT-GEN-UI · Identity Loom, the developer portal's sign-in
  * ----------------------------------------------------------------------------
- * WHAT: the standalone, pre-Docusaurus visual shell for local portal access.
+ * WHAT: the standalone, pre-Docusaurus visual shell in front of the portal, on the Mac and on its server: an email
+ *       or a login ID first, then that login's picture and its 6-digit PIN.
  * WHY: the protected portal bundles cannot render the login without exposing
  *      their documentation payload first, so this deliberately tiny surface
  *      shares only the portable theme contract, fonts and brand mark.
  * HOW: native form controls sit above a Canvas 2D warp field; state attributes
- *      coordinate focus, denial and the five-second launch ceremony.
+ *      coordinate the two steps, denial and the four-second launch ceremony.
  * TUNING: field geometry, glow strength and launch beats live in this file.
  * ========================================================================== */
 
@@ -589,7 +590,7 @@ button {
 	gap: 9px;
 	margin-top: -7px;
 	color: var(--portal-dark-warning);
-	font: 500 10px/1.4 var(--portal-font-mono);
+	font: 500 11px/1.4 var(--portal-font-mono);
 	letter-spacing: 0.04em;
 	opacity: 0;
 	transition: opacity 160ms ease;
@@ -604,6 +605,160 @@ button {
 
 .loom-error[data-visible='true'] {
 	opacity: 1;
+}
+
+/* A quiet line in the same place: what the step says before anything is wrong. */
+.loom-error[data-visible='true'][data-kind='note'] {
+	color: var(--portal-dark-muted);
+}
+
+/* ---- Step two: the login's picture and name, and its six PIN cells ---- */
+
+#identity-loom-form [hidden],
+.loom-notice[hidden],
+#identity-loom-form[hidden] {
+	display: none;
+}
+
+.id-person {
+	display: grid;
+	justify-items: center;
+	gap: 14px;
+	text-align: center;
+}
+
+.id-picture {
+	display: block;
+	width: 96px;
+	height: 96px;
+	overflow: hidden;
+	border-radius: 50%;
+	line-height: 0;
+	box-shadow:
+		0 0 0 1px rgba(var(--loom-blue-rgb), 0.72),
+		0 0 0 7px rgba(var(--loom-blue-rgb), 0.08),
+		0 0 34px rgba(var(--loom-blue-rgb), 0.3);
+}
+
+.id-picture svg {
+	width: 100%;
+	height: 100%;
+}
+
+.id-name {
+	display: grid;
+	gap: 7px;
+	justify-items: center;
+	max-width: 100%;
+	min-width: 0;
+}
+
+.id-name strong {
+	font-size: 17px;
+	font-weight: 620;
+	line-height: 1.2;
+}
+
+.id-name span {
+	color: var(--portal-dark-muted);
+	font: 500 11px/1.3 var(--portal-font-mono);
+	letter-spacing: 0.04em;
+	overflow-wrap: anywhere;
+}
+
+.loom-link {
+	padding: 4px 2px;
+	border: 0;
+	background: transparent;
+	color: var(--portal-dark-accent);
+	cursor: pointer;
+	font: inherit;
+	letter-spacing: inherit;
+}
+
+.loom-link:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.pin-cells {
+	right: 42px;
+	left: 42px;
+	justify-content: center;
+	gap: 14px;
+}
+
+.pin-cells i {
+	width: 26px;
+	height: 32px;
+	flex-basis: 26px;
+}
+
+.pin-cells i.empty {
+	border-color: rgba(179, 199, 219, 0.26);
+	background: none;
+	box-shadow: none;
+}
+
+.pin-cells i.next {
+	border-color: var(--portal-dark-accent);
+	box-shadow: 0 0 12px rgba(var(--loom-blue-rgb), 0.34);
+}
+
+/* The next empty cell is the caret. */
+.field-shell:focus-within .pin-cells::after {
+	display: none;
+}
+
+.loom-field-control[data-off] .field-shell {
+	opacity: 0.42;
+}
+
+/* The shape a field and its button travel as while they become the picture and the PIN. */
+.loom-ghost {
+	position: absolute;
+	z-index: 9;
+	border: 1px solid rgb(var(--loom-blue-rgb));
+	border-radius: var(--portal-radius-lg);
+	background: rgba(7, 10, 14, 0.6);
+	box-shadow: 0 0 26px rgba(var(--loom-blue-rgb), 0.33);
+	pointer-events: none;
+}
+
+.loom-ghost[data-ghost='button'] {
+	border-color: rgb(var(--loom-green-rgb));
+	box-shadow: 0 0 26px rgba(var(--loom-green-rgb), 0.33);
+}
+
+.loom-notice {
+	display: grid;
+	gap: 12px;
+	justify-items: center;
+	padding-block: 6px 4px;
+	text-align: center;
+}
+
+.loom-notice strong {
+	font-size: 19px;
+	font-weight: 620;
+	line-height: 1.3;
+}
+
+.loom-notice p {
+	max-width: 46ch;
+	margin: 0;
+	color: var(--portal-dark-muted);
+	font-size: 14.5px;
+	line-height: 1.6;
+}
+
+.loom-notice code {
+	padding: 9px 13px;
+	border: 1px solid rgba(var(--loom-blue-rgb), 0.3);
+	border-radius: var(--portal-radius-lg);
+	background: rgba(7, 10, 14, 0.7);
+	color: var(--portal-dark-ink);
+	font: 500 13px/1.3 var(--portal-font-mono);
 }
 
 .authenticate-button {
@@ -820,6 +975,11 @@ body[data-state='verifying'] .button-scan {
 	opacity: 1;
 	pointer-events: auto;
 	animation: launchCanvas 4s linear both;
+}
+
+/* The short opening after an idle lock: only the last beat, the breach. */
+.launch-sequence[data-active='true'][data-short='true'] {
+	animation-delay: -3520ms;
 }
 
 /* ========================================================================
@@ -1305,6 +1465,38 @@ body[data-state='denied'] .loom-instrument {
 	animation: accessDenied 680ms cubic-bezier(0.3, 0.8, 0.3, 1);
 }
 
+/* A login that waits, or a portal that is closed: the loom's own amber, quietly. */
+body[data-state='shut'] .loom-instrument {
+	border-color: rgba(var(--loom-amber-rgb), 0.6);
+	box-shadow:
+		0 42px 120px rgba(0, 0, 0, 0.62),
+		0 0 58px rgba(var(--loom-amber-rgb), 0.12);
+}
+
+body[data-state='shut'] .id-picture {
+	filter: saturate(0.5) brightness(0.7);
+	box-shadow:
+		0 0 0 1px rgba(var(--loom-amber-rgb), 0.6),
+		0 0 0 7px rgba(var(--loom-amber-rgb), 0.07);
+}
+
+body[data-state='shut'] .local-node {
+	color: var(--portal-dark-warning);
+}
+
+body[data-state='shut'] .status-light {
+	background: var(--portal-dark-warning);
+	box-shadow: 0 0 10px var(--portal-dark-warning);
+	animation: none;
+}
+
+/* Until the portal has said which step comes first, the card is not there: it never jumps from one to the other. */
+body[data-state='asking'] .loom-instrument,
+body[data-state='asking'] .loom-telemetry {
+	opacity: 0;
+	pointer-events: none;
+}
+
 body[data-state='launching'] .loom-instrument {
 	animation: instrumentDeconstruct 400ms cubic-bezier(0.16, 0.82, 0.18, 1) both;
 }
@@ -1719,6 +1911,21 @@ body[data-state='launching'] .loom-spectrum {
 
 	.instrument-heading p {
 		font-size: 8px;
+	}
+
+	.instrument-heading h1 {
+		white-space: nowrap;
+	}
+
+	.id-picture {
+		width: 88px;
+		height: 88px;
+	}
+
+	.pin-cells {
+		right: 14px;
+		left: 36px;
+		gap: 10px;
 	}
 
 	.instrument-footer {

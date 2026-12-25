@@ -28,8 +28,8 @@ source_of_truth:
     - apps/api/src/seed-local-catalog-photos.ts
     - apps/api/src/worker.ts
     - apps/api/.env.example
-    - apps/developer-portal/.env.example
-    - scripts/developer-portal-local-auth.mjs
+    - apps/portal-answers/logins.mjs
+    - scripts/portal/mac-door.mjs
     - scripts/serve-developer-portal-persistent.mjs
     - scripts/portal/build-site.mjs
     - apps/portal-answers/mac.mjs
@@ -287,24 +287,23 @@ It leaves a slot that already holds a banner alone, and it has the same safety c
 
 ## Developer portal commands
 
-Create the gitignored local credential file before starting the complete portal; the example has
-no default values and startup fails closed when either entry is absent:
+Add your login once. The command asks for the name, email, login ID, role and a six-digit PIN, which it does not show:
 
 ```bash
-cp apps/developer-portal/.env.example apps/developer-portal/.env.local
+pnpm portal:logins add
 ```
 
-Set `DEVELOPER_PORTAL_LOCAL_USERNAME` and `DEVELOPER_PORTAL_LOCAL_PASSWORD` in that file, then run:
+Then run the portal:
 
 ```bash
 pnpm portal:persistent
 ```
 
-The persistent server accepts loopback connections only. Its sign-in screen protects Docusaurus, every generated child site, assets, the OpenAPI and catalogue output, and reload events with an in-memory session. Credentials are removed from child build environments. Locking the portal, closing the browser session or restarting the server requires a new sign-in. This sign-in is independent of the Saha Textile API and MongoDB.
+The persistent server accepts loopback connections only. Its sign-in protects Docusaurus, every generated child site, assets, the OpenAPI and catalogue output, and reload events. The program in `apps/portal-answers` checks each request; the server starts it on `127.0.0.1:8090` when it is not running yet. A session ends after 12 hours, when the browser closes or with the lock button, and locks after 15 minutes without use. This sign-in is independent of the Saha Textile API and MongoDB. See [Sign-in](/frontend/portal-experience-layer#sign-in).
 
 Each rebuild runs the same composite build as the portal image (`scripts/portal/build-site.mjs`): the content validator, then Docusaurus with Storybook, TypeDoc, the Scalar API reference and the database catalogue mounted under it.
 
-The persistent server passes requests under `/live/` to the answers program of the live CA questionnaire, which `pnpm portal:answers` starts on `127.0.0.1:8090` (`PORTAL_ANSWERS_URL` names another loopback address). Without the program those requests answer 502 and the rest of the portal works. See [Live CA questionnaire](/tooling/live-ca-questionnaire#running-it-on-the-mac).
+The same program answers the live CA questionnaire under `/live/`. `PORTAL_ANSWERS_URL` names another loopback address for it; the server then starts none. While the program does not answer, the portal shows a closed page and tries again. See [Live CA questionnaire](/tooling/live-ca-questionnaire#running-it-on-the-mac).
 
 `pnpm portal:serve` runs the portal's release image on this machine at `http://127.0.0.1:8081` instead. See [Developer portal](/deployment/overview#developer-portal).
 

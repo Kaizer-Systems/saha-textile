@@ -261,16 +261,17 @@ See [Release Console](../tooling/release-console.md).
 
 ## Developer portal
 
-| Command                                                 | What it does                                                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm portal:persistent`                                | Builds the whole portal and serves it on this machine behind the local sign-in, rebuilding on a change |
-| `pnpm --filter @saha-textile/developer-portal validate` | Checks every page's front matter, sources, links, wording and freshness                                |
-| `pnpm docs:routes`                                      | Rewrites the API route inventory page from the controllers                                             |
-| `pnpm portal:serve`                                     | Runs the portal's release image on this machine. `-- build`, `-- up --tunnel`, `-- down`, `-- status`  |
-| `pnpm portal:access`                                    | Checks the portal's access settings file and prints the steps to apply it                              |
-| `pnpm portal:gate`                                      | Runs the portal's release gate: the access and origin checks a portal release must pass                |
-| `pnpm portal:answers`                                   | Runs the live questionnaire's answers program on this machine                                          |
-| `pnpm --filter @saha-textile/api sandbox:snapshot`      | Saves the API sandbox's demo copy. `sandbox:restore` puts it back                                      |
+| Command                                                 | What it does                                                                                          |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `pnpm portal:persistent`                                | Builds the whole portal and serves it on this machine behind its sign-in, rebuilding on a change      |
+| `pnpm --filter @saha-textile/developer-portal validate` | Checks every page's front matter, sources, links, wording and freshness                               |
+| `pnpm docs:routes`                                      | Rewrites the API route inventory page from the controllers                                            |
+| `pnpm portal:serve`                                     | Runs the portal's release image on this machine. `-- build`, `-- up --tunnel`, `-- down`, `-- status` |
+| `pnpm portal:access`                                    | Checks the portal's access settings file and prints the steps to apply it                             |
+| `pnpm portal:gate`                                      | Runs the portal's release gate: the access and origin checks a portal release must pass               |
+| `pnpm portal:answers`                                   | Runs the portal's own program on this machine: its sign-in and the live questionnaire's answers       |
+| `pnpm portal:logins`                                    | Lists the portal's logins. `add`, `pin <id>` and `remove <id>` change them here and in Infisical      |
+| `pnpm --filter @saha-textile/api sandbox:snapshot`      | Saves the API sandbox's demo copy. `sandbox:restore` puts it back                                     |
 
 See [Generated surfaces and runtime](../tooling/generated-surfaces-and-runtime.md) and [API sandbox](../api/sandbox.md).
 

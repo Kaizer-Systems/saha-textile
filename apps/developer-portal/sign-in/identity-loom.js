@@ -1,11 +1,15 @@
 /* ============================================================================
  * NEXT-GEN-UI · Identity Loom computational textile engine
  * ----------------------------------------------------------------------------
- * WHAT: persistent fibre weaving, operation-specific input responses, the
- *       five-phase launch ceremony and locally synthesized interface audio.
+ * WHAT: the portal's sign-in in two steps (an email or a login ID, then that
+ *       login's picture and its 6-digit PIN), persistent fibre weaving,
+ *       operation-specific input responses, the five-phase launch ceremony and
+ *       locally synthesized interface audio.
+ * TALKS TO: the portal's own program under /__portal/ (apps/portal-answers,
+ *       src/door.ts): who, find and enter. It decides; this page only shows.
  * SECURITY: canvas/decorative state receives field identity, operation and
- *           length only. Credential characters stay inside the native inputs
- *           and the same-origin authentication request.
+ *           length only. The PIN stays inside its native input and the
+ *           same-origin request; only the login ID is remembered here.
  * PERFORMANCE: DPR and scene density are capped; hidden tabs stop rendering.
  * ========================================================================== */
 
@@ -13,11 +17,20 @@
 	'use strict';
 
 	const form = document.querySelector('#identity-loom-form');
-	const usernameInput = document.querySelector('#developer-portal-username');
-	const passwordInput = document.querySelector('#developer-portal-password');
+	const loginInput = document.querySelector('#developer-portal-login');
+	const pinInput = document.querySelector('#developer-portal-pin');
 	const submitButton = form?.querySelector('button[type="submit"]');
-	const errorRegion = document.querySelector('#identity-loom-error');
+	const errorRegion = document.querySelector('#identity-loom-line');
 	const errorOutput = errorRegion?.querySelector('output');
+	const instrument = document.querySelector('.loom-instrument');
+	const loginControl = form?.querySelector('[data-field="login"]');
+	const pinControl = form?.querySelector('[data-field="pin"]');
+	const pinCells = [...(pinControl?.querySelectorAll('.pin-cells i') ?? [])];
+	const personBlock = form?.querySelector('.id-person');
+	const personPicture = personBlock?.querySelector('.id-picture');
+	const personName = personBlock?.querySelector('.id-name strong');
+	const personLogin = personBlock?.querySelector('[data-person-login]');
+	const notYouButton = personBlock?.querySelector('.loom-link');
 	const soundButton = document.querySelector('#identity-loom-sound');
 	const launchSequence = document.querySelector('#identity-loom-launch');
 	const launchIndex = launchSequence?.querySelector('[data-launch-index]');
@@ -30,11 +43,15 @@
 	const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 	const mutedStorageKey = 'saha_textile_developer_portal_sound_muted';
 	const arrivalStorageKey = 'saha_textile_developer_portal_arrival';
+	const lastLoginStorageKey = 'saha_textile_developer_portal_last_login';
 	const fullLaunchDuration = 4_000;
 	const reducedLaunchDuration = 180;
+	/** The short opening, after an idle lock, is the ceremony's last beat only. */
+	const shortLaunchStartsAt = 3_520;
+	const pinLength = 6;
 	const maximumWovenThreads = 120;
 
-	if (!form || !usernameInput || !passwordInput || !submitButton || !canvas || !context) {
+	if (!form || !loginInput || !pinInput || !submitButton || !canvas || !context) {
 		return;
 	}
 
@@ -83,19 +100,19 @@
 
 	const fieldState = new Map([
 		[
-			'username',
+			'login',
 			{
-				input: usernameInput,
-				length: usernameInput.value.length,
+				input: loginInput,
+				length: 0,
 				inputType: '',
 				composing: false,
 			},
 		],
 		[
-			'password',
+			'pin',
 			{
-				input: passwordInput,
-				length: passwordInput.value.length,
+				input: pinInput,
+				length: 0,
 				inputType: '',
 				composing: false,
 			},
@@ -121,6 +138,14 @@
 	let compressor;
 	let audioBuses;
 	let soundMuted = window.localStorage.getItem(mutedStorageKey) === 'true';
+	/** Grows whenever the card changes its size, so each thread finds its way out from under it again. */
+	let layoutVersion = 0;
+	/** Whose picture and PIN are on the card: { id, name }, or null on step one. */
+	let person = null;
+	/** Locked after 15 minutes without use: the PIN opens with the short ceremony. */
+	let afterIdle = false;
+	let busy = false;
+	let reopenTimer = 0;
 
 	function clamp(value, minimum = 0, maximum = 1) {
 		return Math.min(maximum, Math.max(minimum, value));
@@ -147,14 +172,16 @@
 		canvas.width = Math.floor(width * deviceScale);
 		canvas.height = Math.floor(height * deviceScale);
 		context.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
+		layoutVersion += 1;
 	}
 
 	function fieldAnchor(field) {
-		const input = fieldState.get(field)?.input;
-		const bounds = input?.getBoundingClientRect();
+		// Threads woven on step one now leave from the field that took its place.
+		const own = fieldState.get(field)?.input;
+		const bounds = (own?.offsetParent ? own : pinInput).getBoundingClientRect();
 		return {
-			x: bounds ? bounds.left + bounds.width * 0.58 : width / 2,
-			y: bounds ? bounds.top + bounds.height / 2 : height / 2,
+			x: bounds.left + bounds.width * 0.58,
+			y: bounds.top + bounds.height / 2,
 		};
 	}
 
@@ -216,7 +243,7 @@
 	}
 
 	function instrumentRect() {
-		const bounds = document.querySelector('.loom-instrument')?.getBoundingClientRect();
+		const bounds = instrument?.getBoundingClientRect();
 		return bounds ?? { left: width / 2, right: width / 2, top: height / 2, bottom: height / 2 };
 	}
 
@@ -241,7 +268,7 @@
 	}
 
 	function threadHalves(thread) {
-		if (thread.cache && thread.cache.width === width && thread.cache.height === height) return thread.cache.halves;
+		if (thread.cache?.version === layoutVersion) return thread.cache.halves;
 		const geometry = threadGeometry(thread);
 		const card = instrumentRect();
 		const left = [];
@@ -252,7 +279,7 @@
 			right.push(quadraticPoint(geometry.mid, geometry.controlEnd, geometry.end, progress));
 		}
 		const halves = [measureHalf(left, card), measureHalf(right, card)];
-		thread.cache = { width, height, halves };
+		thread.cache = { version: layoutVersion, halves };
 		return halves;
 	}
 
@@ -293,7 +320,7 @@
 			wovenThreads.push({
 				id: nextThreadId,
 				field,
-				laneSeed: hashUnit(nextThreadId * 1.913 + (field === 'password' ? 19 : 3)),
+				laneSeed: hashUnit(nextThreadId * 1.913 + (field === 'pin' ? 19 : 3)),
 				bornAt: silent ? now - weaveDuration : now + index * (operation === 'burst' ? 24 : 0),
 				retractStartedAt: 0,
 				sparked: silent,
@@ -440,8 +467,8 @@
 			const retractAge = thread.retractStartedAt ? timestamp - thread.retractStartedAt : -1;
 			const retract = retractAge > 0 ? easeInCubic(retractAge / retractDuration) : 0;
 			const visible = weave * (1 - retract);
-			const color = thread.field === 'password' ? '34, 185, 130' : '62, 166, 255';
-			const opacity = thread.field === 'password' ? 0.62 : 0.72;
+			const color = thread.field === 'pin' ? '34, 185, 130' : '62, 166, 255';
+			const opacity = thread.field === 'pin' ? 0.62 : 0.72;
 			const moving = (age < weaveDuration || retractAge > 0) && visible > 0;
 
 			for (const half of threadHalves(thread)) {
@@ -455,7 +482,7 @@
 				context.stroke();
 				strokeHalf(half, half.hidden, head);
 				context.strokeStyle = `rgba(${color}, ${opacity})`;
-				context.lineWidth = thread.field === 'password' ? 1.15 : 1.35;
+				context.lineWidth = thread.field === 'pin' ? 1.15 : 1.35;
 				context.shadowBlur = 5;
 				context.stroke();
 				context.restore();
@@ -742,7 +769,7 @@
 			return;
 		}
 
-		const base = field === 'password' ? 294 : 372;
+		const base = field === 'pin' ? 294 : 372;
 		tone({
 			frequency: base + (length % 8) * 24,
 			frequencyEnd: base * 1.08 + (length % 8) * 24,
@@ -836,21 +863,15 @@
 		if (state) state.textContent = soundMuted ? 'Off' : 'On';
 	}
 
-	function updateEncryptedCells(length) {
-		const container = document.querySelector('.encrypted-cells');
-		if (!container) return;
-		const target = Math.min(length, 26);
-		const live = [...container.children].filter((cell) => cell.dataset.cell !== 'out');
-		for (let index = live.length; index < target; index += 1) {
-			const cell = document.createElement('i');
-			cell.dataset.cell = 'in';
-			container.append(cell);
-		}
-		for (let index = live.length - 1; index >= target; index -= 1) {
-			const cell = live[index];
-			cell.dataset.cell = 'out';
-			cell.style.animationDelay = `${(live.length - 1 - index) * 18}ms`;
-			cell.addEventListener('animationend', () => cell.remove(), { once: true });
+	/** Six cells, one for each digit; the next one to fill is lit. A digit just typed weaves in. */
+	function updatePinCells(length) {
+		for (const [index, cell] of pinCells.entries()) {
+			const filled = index < length;
+			if (filled && cell.classList.contains('empty')) cell.dataset.cell = 'in';
+			else if (!filled) delete cell.dataset.cell;
+			cell.style.animationDelay = '';
+			cell.classList.toggle('empty', !filled);
+			cell.classList.toggle('next', index === length && !pinInput.disabled);
 		}
 	}
 
@@ -861,10 +882,12 @@
 		const before = input.value.slice(0, input.selectionStart ?? input.value.length);
 		const spacing = Number.parseFloat(style.letterSpacing) || 0;
 		let advance = 0;
-		if (input.type === 'password') {
-			// Masked characters advance one cell each (letter-spacing makes the advance 20px).
-			advance = before.length * 20;
-		} else if (measureContext) {
+		if (input === pinInput) {
+			// The digits stand in their own cells: the pulse runs under the one just typed.
+			const cell = pinCells[Math.max(0, before.length - 1)];
+			return cell.offsetLeft + cell.offsetWidth / 2 + (cell.offsetParent?.offsetLeft ?? 0);
+		}
+		if (measureContext) {
 			measureContext.font = style.font;
 			advance = measureContext.measureText(before).width + spacing * before.length;
 		}
@@ -874,7 +897,7 @@
 	function updateFieldCount(field, length) {
 		const output = document.querySelector(`[data-field-count="${field}"]`);
 		if (output) output.textContent = String(Math.min(length, 99)).padStart(2, '0');
-		if (field === 'password') updateEncryptedCells(length);
+		if (field === 'pin') updatePinCells(length);
 	}
 
 	function pulseField(field, operation) {
@@ -889,6 +912,7 @@
 	function handleFieldInput(field) {
 		const state = fieldState.get(field);
 		if (!state || state.composing) return;
+		if (field === 'pin') state.input.value = state.input.value.replace(/\D/g, '').slice(0, pinLength);
 		const nextLength = state.input.value.length;
 		const delta = nextLength - state.length;
 		if (delta === 0 && !state.inputType.includes('Replacement')) {
@@ -913,104 +937,442 @@
 		else addWovenThreads(field, amount, operation);
 		playInputSound(field, operation, nextLength, amount);
 		if (reduceMotion.matches) renderStatic();
+		if (field === 'login') clearLine();
+		else if (nextLength === pinLength) void enter();
+		else if (nextLength > 0) showLine(pinNote, 'note');
 	}
 
-	function showError(message) {
+	const pinNote = 'Five wrong PINs lock this login for 15 minutes.';
+	const idleNote = 'Locked after 15 minutes without use. Your PIN opens the page you were on.';
+
+	/** The one line under the field: what is wrong (amber), or a quiet note. */
+	function showLine(message, kind = '') {
 		if (!errorRegion || !errorOutput) return;
-		errorOutput.textContent = message;
-		errorRegion.setAttribute('data-visible', 'true');
+		if (errorOutput.textContent !== message) errorOutput.textContent = message;
+		errorRegion.dataset.visible = 'true';
+		if (kind) errorRegion.dataset.kind = kind;
+		else delete errorRegion.dataset.kind;
 	}
 
-	function clearError() {
+	function clearLine() {
 		if (!errorRegion || !errorOutput) return;
 		errorOutput.textContent = '';
-		errorRegion.removeAttribute('data-visible');
+		delete errorRegion.dataset.visible;
+		delete errorRegion.dataset.kind;
 	}
 
-	function setBusy(busy) {
-		usernameInput.readOnly = busy;
-		passwordInput.readOnly = busy;
-		submitButton.disabled = busy;
+	function setBusy(next) {
+		busy = next;
+		loginInput.readOnly = next;
+		pinInput.readOnly = next;
+		submitButton.disabled = next;
 		const label = submitButton.querySelector('.button-label');
-		if (label) label.textContent = busy ? 'Resolving identity' : 'Authenticate';
+		if (label) label.textContent = next ? 'Resolving identity' : 'Continue';
 	}
 
-	async function authenticate(event) {
-		event.preventDefault();
-		clearError();
+	/** Empties a field as if its text had been deleted: the threads draw back. */
+	function emptyField(field) {
+		const state = fieldState.get(field);
+		if (!state) return;
+		if (state.length > 0) retractWovenThreads(field, state.length);
+		state.input.value = '';
+		state.length = 0;
+	}
 
-		if (!form.reportValidity()) return;
-		setBusy(true);
-		document.body.setAttribute('data-state', 'verifying');
-		tone({ frequency: 420, frequencyEnd: 610, duration: 0.2, type: 'triangle', gain: 0.058 });
-
+	/**
+	 * Asks the portal's program. `null` when nothing answered it: the program is down, or Cloudflare's own sign-in ran
+	 * out and wants the person back (a redirect that a script may not follow).
+	 */
+	async function ask(path, body) {
 		try {
-			const formData = new FormData(form);
-			const body = new URLSearchParams();
-			for (const [key, value] of formData.entries()) {
-				if (typeof value === 'string') body.set(key, value);
-			}
-			const response = await fetch(form.action, {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-					'X-Portal-Request': 'identity-loom',
-				},
-				body,
+			const response = await fetch(`/__portal/${path}`, {
+				method: body ? 'POST' : 'GET',
+				headers: body ? { 'Content-Type': 'application/json', 'X-Portal-Request': 'identity-loom' } : {},
+				body: body ? JSON.stringify(body) : undefined,
+				cache: 'no-store',
 			});
-			const payload = await response.json().catch(() => ({ ok: false }));
-
-			if (!response.ok || payload.ok !== true) {
-				throw Object.assign(new Error('Identity not recognized'), { denied: response.status === 401 });
-			}
-
-			const destination = typeof payload.next === 'string' ? payload.next : '/';
-			document.body.setAttribute('data-state', 'launching');
-			launchSequence?.setAttribute('data-active', 'true');
-			launchSequence?.setAttribute('aria-hidden', 'false');
-			if (launchDestination) launchDestination.textContent = destination;
-			window.sessionStorage.setItem(arrivalStorageKey, 'granted');
-
-			if (reduceMotion.matches) {
-				launchStartedAt = 0;
-				launchSequence?.setAttribute('data-phase', 'breach');
-				tone({ frequency: 392, frequencyEnd: 587.33, duration: 0.16, gain: 0.06, bus: 'ceremony' });
-				renderStatic();
-			} else {
-				launchStartedAt = performance.now();
-				activeLaunchPhase = '';
-				playLaunchSound();
-				startRendering();
-			}
-
-			const launchDuration = reduceMotion.matches ? reducedLaunchDuration : fullLaunchDuration;
-			window.setTimeout(() => window.location.replace(destination), launchDuration);
-		} catch (error) {
-			const denied = error && typeof error === 'object' && error.denied === true;
-			document.body.setAttribute('data-state', 'denied');
-			denialStartedAt = performance.now();
-			retractWovenThreads('password', Math.max(1, fieldState.get('password')?.length ?? 1));
-			passwordInput.value = '';
-			const passwordState = fieldState.get('password');
-			if (passwordState) passwordState.length = 0;
-			updateFieldCount('password', 0);
-			showError(denied ? 'Identity not recognized' : 'Local identity gate unavailable');
-			playDeniedSound();
-			setBusy(false);
-			if (reduceMotion.matches) renderStatic();
-			window.setTimeout(
-				() => {
-					document.body.removeAttribute('data-state');
-					denialStartedAt = 0;
-					passwordInput.focus();
-				},
-				reduceMotion.matches ? 1 : 720,
-			);
+			const payload = await response.json();
+			if (response.status >= 500 || payload.error === 'signed_out' || payload.error === 'sign_in_invalid')
+				return null;
+			return { ok: response.ok, ...payload };
+		} catch {
+			return null;
 		}
 	}
 
+	/** Where the person was going: everything after `next=` as it stands, and the hash the address itself carries. */
+	function destination() {
+		const { search, hash, origin } = window.location;
+		const at = search.search(/[?&]next=/);
+		const asked = at < 0 ? '/' : search.slice(at + 6);
+		try {
+			const url = new URL(asked, origin);
+			// Only ever a page of this portal, and never this one again.
+			if (asked.startsWith('/') && url.origin === origin && !url.pathname.startsWith('/__portal/'))
+				return `${url.pathname}${url.search}${hash}`;
+		} catch {
+			// Not an address at all.
+		}
+		return '/';
+	}
+
+	const svgNamespace = 'http://www.w3.org/2000/svg';
+	const pictureInks = ['#3ea6ff', '#22b982', '#cfe6fb'];
+
+	function svgElement(name, attributes) {
+		const element = document.createElementNS(svgNamespace, name);
+		for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+		return element;
+	}
+
+	/**
+	 * A login's picture: a 5 x 5 pattern made from its ID, the left half mirrored. The Release Console's rule for a
+	 * default picture (apps/release-console/src/app/shared/picture.ts), in the portal's colours.
+	 */
+	function drawPicture(login) {
+		let first = 0xdeadbeef;
+		let second = 0x41c6ce57;
+		for (const character of `portal-${login}`) {
+			const code = character.charCodeAt(0);
+			first = Math.imul(first ^ code, 2_654_435_761);
+			second = Math.imul(second ^ code, 1_597_334_677);
+		}
+		first = Math.imul(first ^ (first >>> 16), 2_246_822_507) ^ Math.imul(second ^ (second >>> 13), 3_266_489_909);
+		second = Math.imul(second ^ (second >>> 16), 2_246_822_507) ^ Math.imul(first ^ (first >>> 13), 3_266_489_909);
+
+		const svg = svgElement('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+		svg.append(svgElement('rect', { width: 100, height: 100, fill: '#0e141b' }));
+		const ink = pictureInks[(second >>> 0) % pictureInks.length];
+		const cells = svgElement('g', { fill: ink, 'shape-rendering': 'crispEdges' });
+		for (let column = 0; column < 3; column += 1) {
+			for (let row = 0; row < 5; row += 1) {
+				if (((first >>> (column * 5 + row)) & 1) === 0) continue;
+				for (const x of column === 2 ? [2] : [column, 4 - column]) {
+					cells.append(svgElement('rect', { x: 20 + x * 12, y: 20 + row * 12, width: 12.3, height: 12.3 }));
+				}
+			}
+		}
+		svg.append(cells);
+		return svg;
+	}
+
+	/** Shows step one or step two; nothing moves here. */
+	function showStep(next) {
+		person = next;
+		loginControl.hidden = next !== null;
+		submitButton.hidden = next !== null;
+		personBlock.hidden = next === null;
+		pinControl.hidden = next === null;
+		if (next !== null) {
+			personPicture.replaceChildren(drawPicture(next.id));
+			personPicture.setAttribute('aria-label', `${next.name}'s picture`);
+			personName.textContent = next.name;
+			personLogin.textContent = next.id;
+		}
+		layoutVersion += 1;
+	}
+
+	/** Step one, with the last login ID this browser used. */
+	function askForLogin(typed) {
+		window.clearTimeout(reopenTimer);
+		delete document.body.dataset.state;
+		emptyField('pin');
+		updateFieldCount('pin', 0);
+		showStep(null);
+		clearLine();
+		loginInput.value = typed;
+		const state = fieldState.get('login');
+		if (state && state.length !== typed.length) {
+			if (state.length > 0) retractWovenThreads('login', state.length);
+			state.length = typed.length;
+			if (typed.length > 0) addWovenThreads('login', typed.length, 'insert', true);
+		}
+		updateFieldCount('login', typed.length);
+		loginInput.focus({ preventScroll: true });
+		if (reduceMotion.matches) renderStatic();
+	}
+
+	/** A login that waits after five wrong PINs opens again by itself at `until`. */
+	function waitUntil(until) {
+		const time = new Date(until).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true });
+		document.body.dataset.state = 'shut';
+		pinInput.disabled = true;
+		pinControl.dataset.off = '';
+		updateFieldCount('pin', 0);
+		showLine(`Too many wrong tries. This login opens again at ${time}.`);
+		window.clearTimeout(reopenTimer);
+		reopenTimer = window.setTimeout(readyForPin, Math.max(0, until - Date.now()) + 1_000);
+	}
+
+	function readyForPin(note = afterIdle ? idleNote : pinNote) {
+		delete document.body.dataset.state;
+		pinInput.disabled = false;
+		delete pinControl.dataset.off;
+		updateFieldCount('pin', 0);
+		showLine(note, 'note');
+		pinInput.focus({ preventScroll: true });
+	}
+
+	/** Puts step two on the card for `next`, waiting or ready. */
+	function settlePin(next) {
+		pinInput.disabled = false;
+		if (next.until) waitUntil(next.until);
+		else readyForPin();
+		if (reduceMotion.matches) renderStatic();
+	}
+
+	const travel = (element, frames, duration, options = {}) =>
+		element
+			.animate(frames, { duration, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both', ...options })
+			.finished.catch(() => undefined);
+
+	/** The field becomes the round picture and the button becomes the PIN field, while the card grows around them. */
+	async function turnToPin(next) {
+		if (reduceMotion.matches) {
+			showStep(next);
+			settlePin(next);
+			return;
+		}
+		const shellOf = (control) => control.querySelector('.field-shell');
+		const from = {
+			card: instrument.getBoundingClientRect(),
+			field: shellOf(loginControl).getBoundingClientRect(),
+			button: submitButton.getBoundingClientRect(),
+		};
+		const leaving = [loginControl.querySelector('.field-header'), ...submitButton.children];
+		const faded = leaving.map((element) =>
+			element.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130, fill: 'forwards' }),
+		);
+		await Promise.all(faded.map((animation) => animation.finished));
+		showStep(next);
+		for (const animation of faded) animation.cancel();
+		settlePin(next);
+
+		const card = instrument.getBoundingClientRect();
+		const shell = shellOf(pinControl);
+		// The card stands in the middle of the page, so it grows both ways; its content is already where it will stay.
+		const shift = from.card.top - card.top;
+		const place = (box, down = 0) => ({
+			left: `${box.left - card.left - instrument.clientLeft}px`,
+			top: `${box.top - card.top - instrument.clientTop - down}px`,
+			width: `${box.width}px`,
+			height: `${box.height}px`,
+		});
+		const ghost = (kind) => {
+			const element = document.createElement('span');
+			element.className = 'loom-ghost';
+			element.dataset.ghost = kind;
+			instrument.append(element);
+			return element;
+		};
+		const fieldGhost = ghost('field');
+		const buttonGhost = ghost('button');
+		const rising = [
+			personBlock.querySelector('.id-name'),
+			pinControl.querySelector('.field-header'),
+			errorRegion,
+		].filter(Boolean);
+		const held = [personPicture, shell, ...rising].map((element) =>
+			element.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: 'forwards' }),
+		);
+		const round = { borderRadius: '50%' };
+		const square = { borderRadius: '6px' };
+		await Promise.all([
+			travel(instrument, [{ height: `${from.card.height}px` }, { height: `${card.height}px` }], 420, {
+				fill: 'none',
+			}),
+			travel(
+				fieldGhost,
+				[
+					{ ...place(from.field, shift), ...square },
+					{ ...place(personPicture.getBoundingClientRect()), ...round },
+				],
+				460,
+			),
+			travel(
+				buttonGhost,
+				[
+					{ ...place(from.button, shift), ...square },
+					{ ...place(shell.getBoundingClientRect()), ...square, borderColor: '#3ea6ff' },
+				],
+				460,
+			),
+		]);
+		for (const animation of held) animation.cancel();
+		for (const element of [fieldGhost, buttonGhost]) {
+			void travel(element, [{ opacity: 1 }, { opacity: 0 }], 200).then(() => element.remove());
+		}
+		for (const element of [personPicture, shell]) {
+			void travel(element, [{ opacity: 0 }, { opacity: 1 }], 200, { fill: 'none' });
+		}
+		for (const [index, element] of rising.entries()) {
+			void travel(
+				element,
+				[
+					{ opacity: 0, transform: 'translateY(8px)' },
+					{ opacity: 1, transform: 'none' },
+				],
+				240,
+				{
+					delay: index * 60,
+					fill: 'backwards',
+				},
+			);
+		}
+		for (const [index, cell] of pinCells.entries()) {
+			void travel(
+				cell,
+				[
+					{ opacity: 0, transform: 'scaleY(.2)' },
+					{ opacity: 1, transform: 'none' },
+				],
+				200,
+				{
+					delay: 80 + index * 34,
+					fill: 'backwards',
+				},
+			);
+		}
+		layoutVersion += 1;
+	}
+
+	/** The program does not answer: a plain card, and the page itself is asked for again in five seconds. */
+	function showClosed() {
+		showNotice('closed');
+		document.body.dataset.state = 'shut';
+		window.setTimeout(() => window.location.reload(), 5_000);
+	}
+
+	function showNotice(name) {
+		form.hidden = true;
+		const notice = document.querySelector(`[data-notice="${name}"]`);
+		if (notice) notice.hidden = false;
+		delete document.body.dataset.state;
+	}
+
+	/** Step one: whose login is this? */
+	async function find() {
+		const typed = loginInput.value.trim();
+		if (typed.length === 0) {
+			showLine('Type your email or login ID.');
+			loginInput.focus();
+			return;
+		}
+		setBusy(true);
+		document.body.dataset.state = 'verifying';
+		tone({ frequency: 420, frequencyEnd: 610, duration: 0.2, type: 'triangle', gain: 0.058 });
+		const found = await ask('find', { id: typed });
+		setBusy(false);
+		delete document.body.dataset.state;
+		if (!found) return showClosed();
+		if (!found.ok) {
+			showLine(found.message);
+			deny();
+			loginInput.focus();
+			return;
+		}
+		clearLine();
+		window.localStorage.setItem(lastLoginStorageKey, found.id);
+		afterIdle = false;
+		await turnToPin(found);
+	}
+
+	/** The amber wave of a refusal. */
+	function deny() {
+		document.body.dataset.state = 'denied';
+		denialStartedAt = performance.now();
+		playDeniedSound();
+		if (reduceMotion.matches) renderStatic();
+		window.setTimeout(
+			() => {
+				if (document.body.dataset.state === 'denied') delete document.body.dataset.state;
+				denialStartedAt = 0;
+			},
+			reduceMotion.matches ? 1 : 720,
+		);
+	}
+
+	/** Step two: the sixth digit asks by itself. */
+	async function enter() {
+		if (busy || person === null) return;
+		setBusy(true);
+		const answer = await ask('enter', { id: person.id, pin: pinInput.value });
+		if (!answer) return showClosed();
+		if (answer.ok) {
+			window.localStorage.setItem(lastLoginStorageKey, person.id);
+			return open();
+		}
+		setBusy(false);
+		emptyField('pin');
+		for (const [index, cell] of pinCells.entries()) {
+			cell.style.animationDelay = `${(pinLength - 1 - index) * 24}ms`;
+			cell.dataset.cell = 'out';
+		}
+		deny();
+		if (answer.error === 'wrong_pin') {
+			showLine(`Wrong PIN. ${answer.left} ${answer.left === 1 ? 'try' : 'tries'} left.`);
+			pinInput.focus({ preventScroll: true });
+			window.setTimeout(
+				() => {
+					if (pinInput.value.length === 0) updateFieldCount('pin', 0);
+				},
+				reduceMotion.matches ? 1 : 300,
+			);
+			return;
+		}
+		if (answer.error === 'locked') return waitUntil(answer.until);
+		askForLogin(person.id);
+		showLine(answer.message);
+	}
+
+	/** Signed in: the loom opens onto the page the person was going to. */
+	function open() {
+		const target = destination();
+		document.body.dataset.state = 'launching';
+		launchSequence?.setAttribute('data-active', 'true');
+		launchSequence?.setAttribute('aria-hidden', 'false');
+		if (launchDestination) launchDestination.textContent = target;
+		window.sessionStorage.setItem(arrivalStorageKey, 'granted');
+
+		let remaining = fullLaunchDuration;
+		if (reduceMotion.matches) {
+			remaining = reducedLaunchDuration;
+			launchStartedAt = 0;
+			launchSequence?.setAttribute('data-phase', 'breach');
+			tone({ frequency: 392, frequencyEnd: 587.33, duration: 0.16, gain: 0.06, bus: 'ceremony' });
+			renderStatic();
+		} else {
+			launchStartedAt = performance.now();
+			activeLaunchPhase = '';
+			if (afterIdle) {
+				remaining = fullLaunchDuration - shortLaunchStartsAt;
+				launchStartedAt -= shortLaunchStartsAt;
+				if (launchSequence) launchSequence.dataset.short = 'true';
+				tone({ frequency: 392, frequencyEnd: 587.33, duration: 0.3, gain: 0.06, bus: 'ceremony' });
+			} else {
+				playLaunchSound();
+			}
+			startRendering();
+		}
+		window.setTimeout(() => window.location.replace(target), remaining);
+	}
+
+	/** What this browser's session is decides the first card. */
+	async function begin() {
+		const who = await ask('who');
+		if (!who || !who.ok) return showClosed();
+		if (who.state === 'open') return window.location.replace(destination());
+		if (who.state === 'locked') {
+			afterIdle = true;
+			const next = { ...who.login, until: who.until };
+			showStep(next);
+			return settlePin(next);
+		}
+		if (who.nobody) return showNotice('nobody');
+		return askForLogin(window.localStorage.getItem(lastLoginStorageKey) ?? '');
+	}
+
 	for (const [field, state] of fieldState) {
-		if (state.length > 0) addWovenThreads(field, state.length, 'insert', true);
 		state.input.addEventListener('beforeinput', (event) => {
 			state.inputType = event.inputType || '';
 		});
@@ -1023,11 +1385,14 @@
 			state.inputType = 'insertCompositionText';
 			handleFieldInput(field);
 		});
-		state.input.addEventListener('focus', clearError);
 		updateFieldCount(field, state.length);
 	}
 
-	form.addEventListener('submit', authenticate);
+	form.addEventListener('submit', (event) => {
+		event.preventDefault();
+		if (!busy && person === null) void find();
+	});
+	notYouButton?.addEventListener('click', () => askForLogin(''));
 	soundButton?.addEventListener('click', () => {
 		soundMuted = !soundMuted;
 		window.localStorage.setItem(mutedStorageKey, String(soundMuted));
@@ -1071,14 +1436,18 @@
 	});
 	reduceMotion.addEventListener('change', startRendering);
 
-	const query = new URLSearchParams(window.location.search);
-	if (query.get('error') === '1') showError('Identity not recognized');
+	const { hostname } = window.location;
+	const onThisComputer = ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+	document.querySelector('[data-node-host]').textContent = hostname;
+	if (onThisComputer) {
+		document.querySelector('[data-node-name]').textContent = 'Local node';
+		document.querySelector('[data-node-telemetry]').textContent = 'PORTAL.NODE / LOOPBACK';
+	}
 	updateSoundControl();
 	resizeCanvas();
 	startRendering();
-	usernameInput.focus({ preventScroll: true });
+	void begin();
 
-	window.setTimeout(() => {
-		for (const field of fieldState.keys()) handleFieldInput(field);
-	}, 240);
+	// A password manager may fill the field without saying so.
+	window.setTimeout(() => handleFieldInput('login'), 240);
 })();

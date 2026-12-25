@@ -275,6 +275,7 @@ describe('fifteen minutes without use', () => {
 		await person.enter('dev');
 		clock.now += IDLE_MS - 1000;
 		expect(await person.check('/__portal/events')).toBe(204);
+		expect(await person.check('/live/state')).toBe(204);
 		clock.now += 1000;
 		expect(await person.check('/')).toBe(401);
 		expect(await person.who()).toMatchObject({ state: 'locked', login: { id: 'dev' }, idleLeft: 0 });

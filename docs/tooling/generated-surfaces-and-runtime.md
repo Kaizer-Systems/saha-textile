@@ -102,18 +102,11 @@ Install the workspace packages once:
 corepack pnpm install
 ```
 
-The complete portal requires local credentials. Copy the empty example into the gitignored file and choose values:
+The complete portal has its own sign-in. Add your login once; the command asks for a six-digit PIN and keeps only its hash:
 
 ```bash
-cp apps/developer-portal/.env.example apps/developer-portal/.env.local
+pnpm portal:logins add
 ```
-
-```text
-DEVELOPER_PORTAL_LOCAL_USERNAME=...
-DEVELOPER_PORTAL_LOCAL_PASSWORD=...
-```
-
-These values belong only to the portal server. It removes them from every child build environment, and they must never enter a generated asset.
 
 Run only Docusaurus:
 
@@ -173,8 +166,8 @@ Test Request needs the API running at the server named in the document, and it f
 
 `portal:persistent`, the portal image (`docker/developer-portal/Dockerfile`) and the pull request job **Developer portal** (`.github/workflows/ci.yml`) run the same composite build, `scripts/portal/build-site.mjs`, so the hosted portal is what this server shows. `portal:persistent`:
 
-1. Refuses to start without both local credentials, and refuses non-loopback addresses.
-2. Keeps credentials in the server process and creates an in-memory session.
+1. Refuses non-loopback addresses.
+2. Starts the program that checks sign-ins (`apps/portal-answers`), unless it already runs.
 3. Validates portal sources.
 4. Prepares the shared TypeDoc theme, runs the Storybook coverage gate and prepares the Storybook styles.
 5. Builds Storybook and TypeDoc.
@@ -183,19 +176,19 @@ Test Request needs the API running at the server named in the document, and it f
 8. Generates the MongoDB catalogue without database access, linking its routes to the OpenAPI document from step 6.
 9. Builds Docusaurus.
 10. Checks that every surface produced an entry page.
-11. Copies generated output into one tree, with the build manifest (`portal-build.json`) and the release gate's probe list (`portal-probes.json`).
+11. Copies generated output into one tree, with the build manifest (`portal-build.json`) and the release gate's probe list (`portal-probes.json`), and adds the sign-in's files and the idle lock (`scripts/portal/sign-in-files.mjs`).
 12. Promotes the complete build atomically.
 13. Serves only the sign-in screen and its assets before authentication.
-14. Protects everything else behind one local session.
+14. Asks the program about every other request.
 15. Sends signed-in tabs a reload event and watches sources for the next change.
 
 While a new build runs, the server keeps serving the last good build. A failed build is logged and does not replace it. Before the first successful build, the server shows a 503 page that distinguishes a build in progress from a failed build.
 
-Requests under `/live/` go to the live questionnaire's answers program on this machine (`pnpm portal:answers`, `http://127.0.0.1:8090` unless `PORTAL_ANSWERS_URL` names another loopback address), behind the same session; while it is not running they answer 502. See [Live CA questionnaire](/tooling/live-ca-questionnaire).
+Requests under `/live/` go to the same program, which keeps the live questionnaire's answers (`http://127.0.0.1:8090` unless `PORTAL_ANSWERS_URL` names another loopback address). While it does not answer, every address answers 503 with a closed page that tries again. See [Live CA questionnaire](/tooling/live-ca-questionnaire).
 
 `pnpm portal:serve` runs the release image itself on this machine at `http://127.0.0.1:8081`, without live rebuilds; see `docker/developer-portal/README.md`.
 
-A successful sign-in creates a random in-memory session and sets the session-only `st_developer_portal_session` cookie as `HttpOnly` and `SameSite=Strict`. Wrong credentials return one generic refusal. Restarting the server ends every session. Same-origin checks and a small body limit protect the sign-in and sign-out requests.
+A successful sign-in sets the session-only cookie `st_portal_session` as `HttpOnly` and `SameSite=Lax`; its value is random, and the program keeps only a hash of it in `logins.db`. A session lasts 12 hours at most, locks after 15 minutes without use and survives a restart of either program. Same-origin checks and a small body limit protect the sign-in and lock requests. See [Sign-in](/frontend/portal-experience-layer#sign-in).
 
 ## Limitations
 

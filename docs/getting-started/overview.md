@@ -52,7 +52,7 @@ Every page states its [status](/governance/status-model), the date it was last c
 
 ## Access
 
-The complete portal runs on a local server that accepts loopback connections only and requires a local username and password. See [Developer portal commands](/getting-started/local-development#developer-portal-commands). These credentials belong to the portal server and are unrelated to storefront or admin accounts. The local server passes requests under `/live/` to the answers program of the [live CA questionnaire](/tooling/live-ca-questionnaire), when that program runs on the same machine.
+The complete portal runs on a local server that accepts loopback connections only and requires a login ID and a six-digit PIN. See [Developer portal commands](/getting-started/local-development#developer-portal-commands). These logins belong to the portal and are unrelated to storefront or admin accounts. The program that checks them also keeps the answers of the [live CA questionnaire](/tooling/live-ca-questionnaire).
 
 The portal can also run from its own image, on a server or on a developer's Mac, where it is reached only through a Cloudflare tunnel with Cloudflare Access over the whole host. See [Developer portal](/deployment/overview#developer-portal) in the deployment overview.
 

@@ -36,7 +36,10 @@
 			defer
 		></script>
 	</head>
-	<body class="portalThemeCanvas">
+	<body
+		class="portalThemeCanvas"
+		data-state="asking"
+	>
 		<canvas
 			id="identity-loom-field"
 			class="loom-field"
@@ -114,7 +117,7 @@
 						<span></span>
 					</div>
 					<div>
-						<p>Local authentication instrument</p>
+						<p>Developer portal sign-in</p>
 						<h1 id="identity-loom-title">Identity Loom</h1>
 					</div>
 					<div
@@ -127,24 +130,16 @@
 
 				<form
 					id="identity-loom-form"
-					action="/__portal/auth/login"
-					method="post"
 					novalidate
 				>
-					<input
-						type="hidden"
-						name="next"
-						value="__PORTAL_RETURN_PATH__"
-					/>
-
 					<label
 						class="loom-field-control"
-						data-field="username"
+						data-field="login"
 					>
 						<span class="field-header">
-							<span>Username</span>
+							<span>Email or login ID</span>
 							<output
-								data-field-count="username"
+								data-field-count="login"
 								aria-hidden="true"
 							>
 								00
@@ -158,14 +153,13 @@
 								01
 							</span>
 							<input
-								id="developer-portal-username"
-								name="username"
+								id="developer-portal-login"
 								type="text"
 								autocomplete="username"
 								autocapitalize="none"
 								spellcheck="false"
-								required
-								aria-describedby="identity-loom-error"
+								enterkeyhint="go"
+								aria-describedby="identity-loom-line"
 							/>
 							<span
 								class="field-weave"
@@ -178,14 +172,38 @@
 						</span>
 					</label>
 
+					<div
+						class="id-person"
+						hidden
+					>
+						<span
+							class="id-picture"
+							role="img"
+						></span>
+						<span class="id-name">
+							<strong></strong>
+							<span>
+								<span data-person-login></span>
+								·
+								<button
+									type="button"
+									class="loom-link"
+								>
+									Not you?
+								</button>
+							</span>
+						</span>
+					</div>
+
 					<label
 						class="loom-field-control"
-						data-field="password"
+						data-field="pin"
+						hidden
 					>
 						<span class="field-header">
-							<span>Password</span>
+							<span>6-digit PIN</span>
 							<output
-								data-field-count="password"
+								data-field-count="pin"
 								aria-hidden="true"
 							>
 								00
@@ -199,17 +217,24 @@
 								02
 							</span>
 							<input
-								id="developer-portal-password"
-								name="password"
+								id="developer-portal-pin"
 								type="password"
-								autocomplete="current-password"
-								required
-								aria-describedby="identity-loom-error"
+								inputmode="numeric"
+								maxlength="12"
+								autocomplete="off"
+								aria-describedby="identity-loom-line"
 							/>
 							<span
-								class="encrypted-cells"
+								class="encrypted-cells pin-cells"
 								aria-hidden="true"
-							></span>
+							>
+								<i class="empty"></i>
+								<i class="empty"></i>
+								<i class="empty"></i>
+								<i class="empty"></i>
+								<i class="empty"></i>
+								<i class="empty"></i>
+							</span>
 							<span
 								class="field-weave"
 								aria-hidden="true"
@@ -222,7 +247,7 @@
 					</label>
 
 					<div
-						id="identity-loom-error"
+						id="identity-loom-line"
 						class="loom-error"
 						role="alert"
 						aria-live="assertive"
@@ -239,7 +264,7 @@
 							class="button-scan"
 							aria-hidden="true"
 						></span>
-						<span class="button-label">Authenticate</span>
+						<span class="button-label">Continue</span>
 						<span
 							class="button-arrow"
 							aria-hidden="true"
@@ -249,14 +274,36 @@
 					</button>
 				</form>
 
+				<div
+					class="loom-notice"
+					data-notice="nobody"
+					hidden
+				>
+					<strong>No one can sign in here yet</strong>
+					<p>Add the first login from your Mac, then start the portal again.</p>
+					<code>pnpm portal:logins add</code>
+				</div>
+
+				<div
+					class="loom-notice"
+					data-notice="closed"
+					hidden
+				>
+					<strong>Closed for a moment</strong>
+					<p>
+						The program that checks sign-ins is not answering, so nothing opens. This page tries again every
+						5 seconds.
+					</p>
+				</div>
+
 				<footer class="instrument-footer">
 					<div class="local-node">
 						<span
 							class="status-light"
 							aria-hidden="true"
 						></span>
-						<span>Local node</span>
-						<code>127.0.0.1</code>
+						<span data-node-name>Portal server</span>
+						<code data-node-host></code>
 					</div>
 					<button
 						id="identity-loom-sound"
@@ -282,9 +329,9 @@
 				class="loom-telemetry"
 				aria-hidden="true"
 			>
-				<span>PORTAL.NODE / LOOPBACK</span>
-				<span>SESSION.MODE / VOLATILE</span>
-				<span>DATA.PERSISTENCE / NONE</span>
+				<span data-node-telemetry>PORTAL.NODE / SERVER</span>
+				<span>SESSION.LENGTH / 12 H</span>
+				<span>IDLE.LOCK / 15 MIN</span>
 			</aside>
 		</main>
 
@@ -431,7 +478,7 @@
 
 		<noscript>
 			<div class="no-script-note">
-				Animation requires JavaScript. The native credential form remains available.
+				Signing in needs JavaScript. Turn it on for this address and open the page again.
 			</div>
 		</noscript>
 	</body>

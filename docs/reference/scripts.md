@@ -69,16 +69,15 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 
 ## Local services and serving
 
-| File                                                                       | What it does                                                                       | Run by                                                                                |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `scripts/mongo-up.sh`, `mongo-status.sh`, `mongo-down.sh`, `mongo-wipe.sh` | The local MongoDB replica set                                                      | `pnpm mongo:up`, `mongo:status`, `mongo:down`, `mongo:wipe`                           |
-| `scripts/redis-up.sh`                                                      | The local Redis                                                                    | `pnpm redis:up`                                                                       |
-| `scripts/setup-local-https.sh`                                             | Local certificates from an authority only this machine trusts                      | `pnpm setup:local-https`                                                              |
-| `scripts/stack.sh`                                                         | The full local stack: `certs`, `env`, `up`, `down`, `logs`, `status`               | `pnpm stack:*`                                                                        |
-| `scripts/serve-built-frontend.mjs`                                         | Builds one app for production, serves it and rebuilds on a change                  | `pnpm start:storefront`, `pnpm start:admin`                                           |
-| `scripts/serve-developer-portal-persistent.mjs`                            | Builds and serves the whole portal behind the local sign-in                        | `pnpm portal:persistent`                                                              |
-| `scripts/developer-portal-local-auth.mjs`                                  | The local sign-in's rules: loopback only, credentials from the portal's local file | Imported by the persistent portal                                                     |
-| `scripts/validate-developer-portal.mjs`                                    | Checks every portal page's front matter, sources, links, wording and freshness     | `pnpm --filter @saha-textile/developer-portal validate`, and before each portal build |
+| File                                                                       | What it does                                                                   | Run by                                                                                |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `scripts/mongo-up.sh`, `mongo-status.sh`, `mongo-down.sh`, `mongo-wipe.sh` | The local MongoDB replica set                                                  | `pnpm mongo:up`, `mongo:status`, `mongo:down`, `mongo:wipe`                           |
+| `scripts/redis-up.sh`                                                      | The local Redis                                                                | `pnpm redis:up`                                                                       |
+| `scripts/setup-local-https.sh`                                             | Local certificates from an authority only this machine trusts                  | `pnpm setup:local-https`                                                              |
+| `scripts/stack.sh`                                                         | The full local stack: `certs`, `env`, `up`, `down`, `logs`, `status`           | `pnpm stack:*`                                                                        |
+| `scripts/serve-built-frontend.mjs`                                         | Builds one app for production, serves it and rebuilds on a change              | `pnpm start:storefront`, `pnpm start:admin`                                           |
+| `scripts/serve-developer-portal-persistent.mjs`                            | Builds and serves the whole portal behind its sign-in                          | `pnpm portal:persistent`                                                              |
+| `scripts/validate-developer-portal.mjs`                                    | Checks every portal page's front matter, sources, links, wording and freshness | `pnpm --filter @saha-textile/developer-portal validate`, and before each portal build |
 
 ## `scripts/secrets`
 
@@ -176,6 +175,8 @@ The Release Console's commands and the code its Mac helper runs. [Release Consol
 | File                                                    | What it does                                                                                                       | Run by                                         |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
 | `portal/build-site.mjs`                                 | The portal's one composite build: Docusaurus with Storybook, TypeDoc, the API reference and the database catalogue | The persistent portal, the portal image and CI |
+| `portal/sign-in-files.mjs`                              | The sign-in's files, their addresses, and the build step that adds them and the idle lock to the site              | The portal's build and the persistent portal   |
+| `portal/mac-door.mjs`                                   | Asks the portal's own program about each request on a Mac, and starts it                                           | The persistent portal                          |
 | `portal/serve.mjs`                                      | Runs the portal's release image on a Mac                                                                           | `pnpm portal:serve`                            |
 | `portal/access-config.mjs`                              | Checks the portal's access settings file against its baseline                                                      | `pnpm portal:access`                           |
 | `portal/access-gate.mjs`, `site-probes.mjs`             | The portal's release gate and the list of addresses it probes                                                      | `pnpm portal:gate`                             |

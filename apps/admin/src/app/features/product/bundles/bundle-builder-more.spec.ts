@@ -26,15 +26,6 @@ vi.mock('@data-access/queries/category.queries', async () => {
 		},
 	};
 });
-vi.mock('@data-access/queries/tag.queries', async () => {
-	const { signal: make } = await import('@angular/core');
-	return {
-		injectTagsQuery: (params: () => unknown) => {
-			params();
-			return { data: make({ data: [{ id: 't1' }] }) };
-		},
-	};
-});
 
 const t = (key: string, params?: Record<string, unknown>) =>
 	params && Object.keys(params).length ? `${key}(${Object.values(params).join('|')})` : key;
@@ -175,14 +166,13 @@ describe('the bundle builder: opening (A05, A08)', () => {
 		await settle();
 		expect(page.draft()?.levels).toHaveLength(1);
 		expect(page.details()?.categoryIds).toEqual(['c1']);
-		expect(page.startTags()).toEqual(['t1']);
+		expect(page.details()?.tags).toEqual(['t1']);
 		expect(page.previewUrl()).toBe(`${runtimeConfig.siteUrl.replace(/\/$/, '')}/en/__preview/bundle?code=c%201`);
 		expect(page.method()?.id).toBe('bpm_fixed');
 		expect(page.anySale()).toBe(true);
 		expect(page.errors()).toHaveLength(1);
 		expect(page.photos()).toEqual([{ key: null }]);
 		expect(page.categories()).toEqual([]);
-		expect(page.tags()).toEqual([{ id: 't1' }]);
 		expect(page.ruleWords()).toEqual([]);
 		fixture.destroy();
 	});
@@ -373,15 +363,13 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 		page.setCategories('c1');
 		page.setCategories(['c1']);
 		page.setCategories(['c2', 3]);
-		page.setTags(null);
-		page.setTags(['t1']);
-		page.setTags(['t2']);
+		page.setDetail('tags', ['t2']);
 		await settle();
 		expect(page.details()?.categoryIds).toEqual(['c2', '3']);
 		expect(page.details()?.tags).toEqual(['t2']);
 		page.details.set(null);
 		page.setCategories(['c9']);
-		page.setTags(['t9']);
+		page.setDetail('tags', ['t9']);
 		await settle();
 		expect(page.details()).toBeNull();
 	});

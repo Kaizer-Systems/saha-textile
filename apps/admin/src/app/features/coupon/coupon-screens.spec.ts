@@ -24,6 +24,10 @@ const h = vi.hoisted(() => ({
 	listQuery: null as null | (() => unknown),
 	welcome: null as unknown,
 }));
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
+}));
 vi.mock('@data-access/queries/category.queries', async () => {
 	const { signal: make } = await import('@angular/core');
 	return {

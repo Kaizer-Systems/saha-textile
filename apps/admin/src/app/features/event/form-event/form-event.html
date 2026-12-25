@@ -335,6 +335,20 @@
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
 									[gridClass]="'col-sm-9'"
+									[label]="'tags'"
+									[for]="'launch_tags'"
+									[required]="false"
+								>
+									<app-tag-box
+										[boxId]="'launch_tags'"
+										[chosen]="launchTagIds()"
+										(changed)="launchTagIds.set($event)"
+									/>
+									<p class="help-text">{{ 'event_launch_tags_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
 									[label]="'products'"
 									[for]="'launch_products'"
 									[required]="false"
@@ -371,8 +385,10 @@
 											<tr>
 												<td class="text-start">{{ item.title }} · {{ item.sku }}</td>
 												<td>
-													{{ item.categoryId ? categoryName(item.categoryId) :
-													('event_picked_alone' | transloco) }}
+													@if (item.tagId) { {{ tagName(item.tagId) }}
+													<small class="text-muted d-block">{{ 'tag' | transloco }}</small>
+													} @else { {{ item.categoryId ? categoryName(item.categoryId) :
+													('event_picked_alone' | transloco) }} }
 												</td>
 												<td>
 													@if (item.gaps.length) {
@@ -390,7 +406,7 @@
 													}
 												</td>
 												<td>
-													@if (item.categoryId) {
+													@if (item.categoryId || item.tagId) {
 													<div class="form-check form-switch ps-0">
 														<label class="switch">
 															<input
@@ -443,6 +459,20 @@
 											(selectedItem)="pickSaleCategories($event)"
 										/>
 									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'tags'"
+									[for]="'sale_tags'"
+									[required]="false"
+								>
+									<app-tag-box
+										[boxId]="'sale_tags'"
+										[chosen]="saleTagIds()"
+										(changed)="pickSaleTags($event)"
+									/>
+									<p class="help-text">{{ 'event_sale_tags_help' | transloco }}</p>
 								</app-form-fields>
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
@@ -503,17 +533,22 @@
 											</tr>
 										</thead>
 										<tbody>
-											@for (line of saleCategories(); track line.categoryId) {
+											@for (line of saleGroups(); track groupId(line)) {
 											<tr>
 												<td class="text-start text-wrap">
-													{{ categoryName(line.categoryId) }}
+													{{ groupName(line) }} @if (isTag(line)) {
+													<small class="text-muted d-block">
+														{{ 'tag' | transloco }}@if (tagCounts()[groupId(line)]; as
+														count) {, {{ 'tag_products' | plural: count }}}
+													</small>
+													}
 												</td>
 												<td>
 													<select
 														class="form-select"
 														[value]="line.rule.kind"
 														[disabled]="readOnly()"
-														(change)="setCategoryRule(line.categoryId, { kind: ruleKind($any($event.target).value) })"
+														(change)="setGroupRule(line, { kind: ruleKind($any($event.target).value) })"
 													>
 														<option value="percent">
 															{{ 'event_rule_percent' | transloco }}
@@ -537,7 +572,7 @@
 															min="0"
 															[value]="line.rule.value"
 															[readonly]="readOnly()"
-															(change)="setCategoryRule(line.categoryId, { value: +$any($event.target).value })"
+															(change)="setGroupRule(line, { value: +$any($event.target).value })"
 														/>
 													</div>
 												</td>
@@ -558,7 +593,7 @@
 														[title]="'delete' | transloco"
 														href="javascript:void(0)"
 														[attr.aria-label]="'delete' | transloco"
-														(click)="removeCategoryLine(line.categoryId)"
+														(click)="removeGroupLine(line)"
 													>
 														<i class="ri-delete-bin-line"></i>
 													</a>
@@ -644,7 +679,7 @@
 													}
 												</td>
 											</tr>
-											} @if (!saleCategories().length && !saleProducts().length) {
+											} @if (!saleGroups().length && !saleProducts().length) {
 											<tr>
 												<td colspan="5">{{ 'event_no_discounts' | transloco }}</td>
 											</tr>
@@ -752,7 +787,8 @@
 												</td>
 												<td>
 													{{ 'event_source_' + row.source | transloco }} @if (row.categoryId)
-													{ · {{ categoryName(row.categoryId) }} }
+													{ · {{ categoryName(row.categoryId) }} } @if (row.tagId) { · {{
+													tagName(row.tagId) }} }
 												</td>
 											</tr>
 											}
@@ -923,7 +959,7 @@
 >
 	<div class="modal-header">
 		<h3 class="fw-semibold mb-1">
-			{{ 'event_exceptions' | transloco }} · {{ categoryName(exceptionsFor()?.line?.categoryId ?? '') }}
+			{{ 'event_exceptions' | transloco }} @if (exceptionsFor(); as state) { · {{ groupName(state.line) }} }
 		</h3>
 		<app-button
 			[title]="'close' | transloco"
@@ -936,7 +972,7 @@
 		</app-button>
 	</div>
 	<div class="modal-body">
-		@if (exceptionsFor(); as state) {
+		@if (exceptionsFor(); as state) { @let lineRule = isTag(state.line) ? 'event_tag_rule' : 'event_category_rule';
 		<div class="table-responsive">
 			<table class="all-package theme-table no-footer table">
 				<thead>
@@ -973,7 +1009,7 @@
 								[value]="row?.mode === 'own' ? (row?.rule?.kind ?? 'percent') : 'category'"
 								(change)="pickExceptionRule(product.productId, $any($event.target).value)"
 							>
-								<option value="category">{{ 'event_category_rule' | transloco }}</option>
+								<option value="category">{{ lineRule | transloco }}</option>
 								<option value="percent">{{ 'event_rule_percent' | transloco }}</option>
 								<option value="amount">{{ 'event_rule_amount' | transloco }}</option>
 								<option value="fixed">{{ 'event_rule_fixed' | transloco }}</option>
@@ -1004,7 +1040,7 @@
 									(change)="setExceptionRule(product.productId, { value: +$any($event.target).value })"
 								/>
 							</div>
-							} } @else { {{ 'event_category_rule' | transloco }} }
+							} } @else { {{ lineRule | transloco }} }
 						</td>
 						}
 					</tr>

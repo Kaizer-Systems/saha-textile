@@ -83,6 +83,8 @@ export interface ITableColumn {
 	width?: number;
 	/** In a `fit` table: this column's heading may break onto a second line ("Sold, to ship") to keep it narrow. */
 	wrapTitle?: boolean;
+	/** The cell is a link that emits this action with the row, instead of opening the row ("6 products" on a tag). */
+	action?: string;
 	/** A `switch` column: the row field holding a translation key shown as a pill beside it. */
 	labelField?: string;
 	/** A `switch` column: the row field holding that pill's `status-*` class. */

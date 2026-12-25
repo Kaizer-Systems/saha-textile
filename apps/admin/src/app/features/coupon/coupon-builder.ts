@@ -18,8 +18,10 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
+import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { TagBox } from '@features/tag/tag-box/tag-box';
 import { isoToLocalInput, localInputToIso } from '@features/zone/zone-editor';
 
 import type { Coupon, CouponFields, CouponTryResult, CouponWrite, OfferChannel } from '@saha-textile/contracts';
@@ -117,7 +119,9 @@ export function couponWords(
 				? t(scope.includeSubcategories ? 'cpn_words_categories_subs' : 'cpn_words_categories', {
 						list: scope.categoryIds.map(nameOf).join(', '),
 					})
-				: t('cpn_words_products', { count: scope.productIds.length });
+				: scope.kind === 'tags'
+					? t('cpn_words_tags', { list: scope.tagIds.map(nameOf).join(', ') })
+					: t('cpn_words_products', { count: scope.productIds.length });
 	lines.push(
 		`${where}${coupon.includeSaleItems ? '' : t('cpn_words_not_sale')}${coupon.includeSets ? '' : t('cpn_words_not_sets')}`,
 	);
@@ -166,7 +170,7 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 
 /**
  * The coupon builder (brief cp02–cp05, OD4): the theme's vertical-tab form made real. General,
- * Discount (% off, ₹ off or free delivery, a cap), Items (whole order, categories or products,
+ * Discount (% off, ₹ off or free delivery, a cap), Items (whole order, categories, tags or products,
  * products left out, sale pieces off by default, a minimum order), Who can use it (everyone, first
  * order, chosen customers or businesses; shop and/or admin), Dates and limits, Combining (with the
  * "Usable on zone prices" switch). "Check it" reads it back in plain words and tries it on a real
@@ -175,7 +179,7 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 @Component({
 	selector: 'app-coupon-builder',
 	templateUrl: './coupon-builder.html',
-	imports: [NgbNavModule, RouterModule, Select2, TranslocoModule],
+	imports: [NgbNavModule, RouterModule, Select2, TagBox, TranslocoModule],
 })
 export class CouponBuilder {
 	private readonly route = inject(ActivatedRoute);
@@ -204,6 +208,8 @@ export class CouponBuilder {
 	readonly categoryOptions = computed<Select2Data>(() =>
 		this.categories().map((row) => ({ value: row.id, label: row.label })),
 	);
+	/** The tags' names as they are now, for the plain words. */
+	private readonly tagsQuery = injectProductTagOptionsQuery();
 	private readonly names = signal<Map<string, string>>(new Map());
 	readonly productOptions = signal<Select2Data>([]);
 	readonly buyerOptions = signal<Select2Data>([]);
@@ -230,6 +236,7 @@ export class CouponBuilder {
 		const t = (key: string, params?: Record<string, string | number>) => this.transloco.translate(key, params);
 		const names = new Map([
 			...this.categories().map((row) => [row.id, row.label.replace(/^(— )+/, '')] as const),
+			...(this.tagsQuery.data() ?? []).map((tag) => [tag.id, tag.name] as const),
 			...this.names(),
 		]);
 		const others = (this.switchedOn.data()?.items ?? []).filter((row) => row.id !== this.id() && !row.expired);
@@ -324,6 +331,7 @@ export class CouponBuilder {
 		if (kind === 'wholeOrder') this.patch({ scope: { kind } });
 		else if (kind === 'categories')
 			this.patch({ scope: { kind, categoryIds: [] as unknown as [string], includeSubcategories: true } });
+		else if (kind === 'tags') this.patch({ scope: { kind, tagIds: [] as unknown as [string] } });
 		else this.patch({ scope: { kind, productIds: [] as unknown as [string] } });
 	}
 
@@ -335,6 +343,15 @@ export class CouponBuilder {
 		const scope = this.draft().scope;
 		if (scope.kind === 'categories') this.patch({ scope: { ...scope, categoryIds: this.ids(event) as [string] } });
 		if (scope.kind === 'products') this.patch({ scope: { ...scope, productIds: this.ids(event) as [string] } });
+	}
+
+	setScopeTags(ids: string[]): void {
+		this.patch({ scope: { kind: 'tags', tagIds: ids as [string] } });
+	}
+
+	scopeTags(): string[] {
+		const scope = this.draft().scope;
+		return scope.kind === 'tags' ? scope.tagIds : [];
 	}
 
 	scopeIds(): string[] {

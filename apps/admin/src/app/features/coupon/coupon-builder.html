@@ -204,8 +204,8 @@
 											<ng-template ngbNavContent>
 												<label class="form-label">{{ 'cpn_which_items' | transloco }}</label>
 												<div class="d-flex mb-2 flex-wrap gap-2">
-													@for (kind of ['wholeOrder', 'categories', 'products']; track kind)
-													{
+													@for (kind of ['wholeOrder', 'categories', 'tags', 'products'];
+													track kind) {
 													<button
 														type="button"
 														class="btn btn-sm"
@@ -242,6 +242,13 @@
 														{{ 'cpn_include_subs' | transloco }}
 													</label>
 												</div>
+												} @else if (d.scope.kind === 'tags') {
+												<app-tag-box
+													class="d-block mb-3"
+													[boxId]="'cpn_tags'"
+													[chosen]="scopeTags()"
+													(changed)="setScopeTags($event)"
+												/>
 												} @else if (d.scope.kind === 'products') {
 												<select2
 													class="custom-select mb-3"

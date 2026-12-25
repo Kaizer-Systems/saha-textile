@@ -1083,12 +1083,13 @@
 									[for]="'tags'"
 									[required]="false"
 								>
-									<app-advanced-dropdown
-										[position]="'bottom'"
-										[selectedOption]="selectedTags"
-										[options]="tagsQuery.data()?.data?.length ? tagsQuery.data()?.data : []"
-										(selectedItem)="selectTagItem($event)"
+									<app-tag-box
+										[boxId]="'tags'"
+										[adds]="true"
+										[chosen]="selectedTags"
+										(changed)="selectTagItem($event)"
 									/>
+									<p class="help-text">{{ 'tag_staff_only' | transloco }}</p>
 								</app-form-fields>
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
@@ -1905,25 +1906,6 @@
 											<span class="switch-state"></span>
 										</label>
 										<p class="help-text">{{ 'featured_help' | transloco }}</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'social_share'"
-									[for]="'social_share'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="social_share"
-												formControlName="social_share"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">{{ 'not_saved_social_share' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								@if (goLiveGaps().length) {

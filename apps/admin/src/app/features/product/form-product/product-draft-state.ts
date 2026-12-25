@@ -52,7 +52,6 @@ const CONTROL_TAB: Readonly<Record<string, string>> = {
 	saree_length_m: 'inventory',
 	sku: 'inventory',
 	slug: 'seo',
-	social_share: 'status',
 	status: 'status',
 	tags: 'setup',
 	tax_id: 'shipping',

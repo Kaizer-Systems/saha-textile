@@ -1,0 +1,41 @@
+<app-page-wrapper [title]="id() ? 'edit_tag' : 'create_tag'">
+	<form
+		class="theme-form theme-form-2 mega-form"
+		[formGroup]="form"
+		(ngSubmit)="submit()"
+	>
+		<app-form-fields
+			[label]="'name'"
+			[for]="'name'"
+			[required]="true"
+		>
+			<input
+				class="form-control"
+				id="name"
+				type="text"
+				maxlength="60"
+				placeholder="{{ 'enter_tag_name' | transloco }}"
+				formControlName="name"
+			/>
+			<p class="help-text">{{ 'tag_staff_only' | transloco }} @if (follows(); as sentence) { {{ sentence }} }</p>
+			@if (form.controls.name.touched && form.controls.name.invalid) {
+			<div class="invalid-feedback">{{ 'tag_name_is_required' | transloco }}</div>
+			}
+		</app-form-fields>
+		<app-form-fields
+			[label]="'description'"
+			[for]="'description'"
+			[required]="false"
+		>
+			<textarea
+				class="form-control"
+				id="description"
+				maxlength="500"
+				placeholder="{{ 'enter_description' | transloco }}"
+				formControlName="description"
+				rows="3"
+			></textarea>
+		</app-form-fields>
+		<app-button [id]="'tag_btn'">{{ (id() ? 'update_tag' : 'save_tag') | transloco }}</app-button>
+	</form>
+</app-page-wrapper>

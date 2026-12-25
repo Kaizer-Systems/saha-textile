@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -41,11 +41,12 @@ const refetch = vi.fn();
 vi.mock('@data-access/queries/product.queries', () => ({
 	injectCatalogProductsQuery: (p: () => unknown) => (p(), { data: empty, refetch }),
 }));
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
+}));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: empty }),
-}));
-vi.mock('@data-access/queries/tag.queries', () => ({
-	injectTagsQuery: (p: () => unknown) => (p(), { data: empty }),
 }));
 vi.mock('@data-access/queries/tax.queries', () => ({
 	injectTaxesQuery: (p: () => unknown) => (p(), { data: empty }),
@@ -1486,6 +1487,7 @@ describe('Product list Go Live', () => {
 		const toasts = { showSuccess: vi.fn(), showError: vi.fn() };
 		const page = mount(Product, [
 			{ provide: Router, useValue: {} },
+			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 			{ provide: ProductService, useValue: service },
 			{ provide: NotificationService, useValue: toasts },
 			{

@@ -66,6 +66,10 @@ vi.mock('@data-access/queries/admin-users.queries', () => ({ injectAdminUsersQue
 vi.mock('@data-access/queries/blog.queries', () => ({ injectBlogsQuery: (p: () => unknown) => query(p) }));
 vi.mock('@data-access/queries/faq.queries', () => ({ injectFaqsQuery: (p: () => unknown) => query(p) }));
 vi.mock('@data-access/queries/product.queries', () => ({ injectCatalogProductsQuery: (p: () => unknown) => query(p) }));
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
+}));
 vi.mock('@data-access/queries/review.queries', () => ({
 	injectModerationReviewsQuery: (p: () => unknown) => query(p),
 }));
@@ -270,29 +274,21 @@ describe('Tag list', () => {
 	};
 	const blogTag = { id: 'btag_1', slug: 'silk', name: { en: 'Silk' }, description: {}, status: 'draft' };
 
-	it('fills the table and opens the right edit screen', () => {
-		const { fixture, page, router } = tagSetup();
+	it('fills the table and opens the edit screen', () => {
+		const { page, router } = tagSetup();
 		expect(page.tableConfig().total).toBe(0);
 		data.set({ data: [{ id: 1 }], total: 1 });
 		TestBed.tick();
 		expect(page.tableConfig().total).toBe(1);
 		page.onTableChange({ page: 1 });
 		page.onActionClicked({ actionToPerform: 'edit', data: { id: 1 } } as never);
-		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/tag/edit/1');
-		fixture.componentRef.setInput('tagType', 'post');
-		page.onActionClicked({ actionToPerform: 'edit', data: { id: 1 } } as never);
 		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/blog/tag/edit/1');
-		fixture.componentRef.setInput('tagType', null);
-		TestBed.tick();
-		expect(lastParams?.()).toEqual({ page: 1, type: undefined });
-		for (const actionToPerform of ['status', 'delete', 'deleteAll', 'other']) {
-			page.onActionClicked({ actionToPerform, data: {} } as never);
-		}
+		page.onActionClicked({ actionToPerform: 'other', data: {} } as never);
+		expect(router.navigateByUrl).toHaveBeenCalledTimes(1);
 	});
 
 	it('switches, deletes and bulk-deletes blog tags through the blog API', () => {
-		const { fixture, page, blogs } = tagSetup();
-		fixture.componentRef.setInput('tagType', 'post');
+		const { page, blogs } = tagSetup();
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 1, blog: blogTag } } as never);
 		expect(blogs.saveTerm).toHaveBeenCalledWith('tags', 'btag_1', {
 			name: { en: 'Silk' },
@@ -312,8 +308,7 @@ describe('Tag list', () => {
 			status: 400,
 			error: { error: { issues: [{ path: ['name', 'bn'], code: 'go_live_blocked', message: 'x' }] } },
 		});
-		const { fixture, page, toasts } = tagSetup(() => throwError(() => refusal) as never);
-		fixture.componentRef.setInput('tagType', 'post');
+		const { page, toasts } = tagSetup(() => throwError(() => refusal) as never);
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 1, blog: blogTag } } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('blog_go_live_blocked বাংলা: blog_gap_name');
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 0 } } as never);
@@ -429,6 +424,7 @@ describe('Blog list', () => {
 });
 
 const productDeps = () => [
+	{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 	{ provide: ProductService, useValue: { goLive: vi.fn() } },
 	{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 	{

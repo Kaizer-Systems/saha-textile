@@ -81,7 +81,6 @@ import { Params } from '@data-access/interfaces/core.interface';
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
-import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { injectTaxesQuery } from '@data-access/queries/tax.queries';
 import { AddonTemplateRow, AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
@@ -92,6 +91,7 @@ import { ProductService } from '@data-access/services/product.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { metresText } from '@features/purchasing/shared/purchasing-labels';
 import { AdjustPopup } from '@features/stock/adjust-popup';
+import { TagBox } from '@features/tag/tag-box/tag-box';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
@@ -251,6 +251,7 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		ProductImages,
 		YouTubeVideosField,
 		AdvancedDropdown,
+		TagBox,
 		NgbNavOutlet,
 		TranslocoModule,
 		AsyncPipe,
@@ -485,7 +486,6 @@ export class FormProduct implements DraftMarks {
 	});
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	category$: Observable<ICategoryModel | undefined> = toObservable(this.categoriesQuery.data);
-	readonly tagsQuery = injectTagsQuery(() => ({ type: 'product', status: 1 }));
 	private readonly taxesQuery = injectTaxesQuery(() => ({ status: 1 }));
 	readonly taxes = computed(
 		() => this.taxesQuery.data()?.data.map((tax) => ({ label: tax.name, value: tax.id })) ?? [],
@@ -507,7 +507,8 @@ export class FormProduct implements DraftMarks {
 		const sarees = sareeCategoryIds(this.categoriesQuery.data()?.data ?? []);
 		return this.chosenCategories().some((id) => sarees.has(String(id)));
 	});
-	public selectedTags: (string | number)[] = [];
+	/** The product's tags, for staff only: their ids. */
+	public selectedTags: string[] = [];
 	public collectionProduct: Select2Data;
 	public product: IProduct;
 	private destroy$ = new Subject<void>();
@@ -623,7 +624,7 @@ export class FormProduct implements DraftMarks {
 			shortDescription: written('short_description'),
 			description: written('description'),
 			categoryIds: Array.isArray(raw['categories']) ? raw['categories'].map(String) : [],
-			tags: this.tagsToKeep(raw['tags']),
+			tags: tagIds(raw['tags']),
 			seo: { title: written('meta_title'), description: written('meta_description') },
 			faqEnabled: this.faq().enabled,
 			faq: this.faq().rows,
@@ -702,7 +703,6 @@ export class FormProduct implements DraftMarks {
 			meta_title: new FormControl(),
 			meta_description: new FormControl(),
 			product_meta_image_id: new FormControl(),
-			social_share: new FormControl(1),
 			is_free_shipping: new FormControl(0),
 			tax_id: new FormControl(''),
 			estimated_delivery_text: new FormControl(),
@@ -1218,21 +1218,9 @@ export class FormProduct implements DraftMarks {
 		}
 	}
 
-	selectTagItem(data: (string | number)[]) {
-		if (Array.isArray(data)) {
-			this.form.controls['tags'].setValue(this.tagsToKeep(data));
-		}
-	}
-
-	/**
-	 * The tags a save stores: those ticked in the Tags list, then any stored tag the list does not hold. The list
-	 * can show and untick only its own entries, so a stored tag it does not know stays on the product.
-	 */
-	private tagsToKeep(picked: unknown): string[] {
-		const listed = new Set((this.tagsQuery.data()?.data ?? []).map((tag) => String(tag.id)));
-		const chosen = Array.isArray(picked) ? picked.map(String) : [];
-		const unlisted = (this.catalogProduct?.tags ?? []).filter((tag) => !listed.has(tag));
-		return [...new Set([...chosen, ...unlisted])];
+	selectTagItem(ids: string[]) {
+		this.selectedTags = ids;
+		this.form.controls['tags'].setValue(ids);
 	}
 
 	/** "Meta image": the link-preview picture and the version chosen, kept for the save (owner, 17 Nov). */
@@ -1577,7 +1565,7 @@ export class FormProduct implements DraftMarks {
 			crossSellProductIds: ids(raw['cross_sell_products']),
 			freeWith: freeWithOf(raw),
 			videos: (raw['videos'] as ProductVideo[] | undefined) ?? [],
-			tags: this.tagsToKeep(raw['tags']),
+			tags: tagIds(raw['tags']),
 		};
 		const finished: Observable<unknown> = this.productService.saveCatalogProduct(product.id, body);
 		finished.subscribe({
@@ -1660,8 +1648,7 @@ export class FormProduct implements DraftMarks {
 			this.selectedCategories = ids;
 			this.chosenCategories.set(ids);
 		}
-		if (wanted('raw.tags'))
-			this.selectedTags = Array.isArray(raw['tags']) ? (raw['tags'] as (string | number)[]) : [];
+		if (wanted('raw.tags')) this.selectedTags = tagIds(raw['tags']);
 		const text = Object.fromEntries(LANGUAGE_FIELDS.map((field) => [field, this.fields.text(field)]));
 		for (const [field, byLocale] of Object.entries(snapshot.text ?? {})) {
 			for (const [locale, value] of Object.entries(byLocale ?? {})) {
@@ -2051,6 +2038,9 @@ interface FreeItemInfo {
 	sku: string;
 	variants: { id: string; label: string }[];
 }
+
+/** The tags the form holds; a saved draft may hold none. */
+const tagIds = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 
 /** Free with this product (P8) from the Setup tab's fields; none chosen removes them. */
 function freeWithOf(raw: Record<string, unknown>): CatalogProductWrite['freeWith'] {

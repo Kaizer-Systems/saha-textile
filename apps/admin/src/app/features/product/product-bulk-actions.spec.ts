@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -14,6 +14,10 @@ import { ProductService } from '@data-access/services/product.service';
 
 import { Product } from './product';
 
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
+}));
 vi.mock('@data-access/queries/product.queries', () => ({
 	injectCatalogProductsQuery: (p: () => unknown) => (p(), { data: signal(undefined), refetch: vi.fn() }),
 }));
@@ -54,6 +58,7 @@ const make = (popupAnswer: unknown = undefined) => {
 				},
 			},
 			{ provide: Router, useValue: router },
+			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 			{ provide: ProductService, useValue: service },
 			{ provide: NotificationService, useValue: toasts },
 			{ provide: NgbModal, useValue: modals },

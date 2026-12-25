@@ -29,9 +29,6 @@ vi.mock('@data-access/queries/product.queries', () => ({
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: categories }),
 }));
-vi.mock('@data-access/queries/tag.queries', () => ({
-	injectTagsQuery: (p: () => unknown) => (p(), { data: signal(undefined) }),
-}));
 vi.mock('@data-access/queries/tax.queries', () => ({
 	injectTaxesQuery: (p: () => unknown) => (p(), { data: taxes }),
 }));
@@ -406,11 +403,10 @@ describe('FormProduct pickers', () => {
 	it('stores categories and tags, ignoring anything else', () => {
 		const { page } = render();
 		page.selectCategoryItem([1] as never);
-		page.selectTagItem([2] as never);
-		expect(page.form.value).toMatchObject({ categories: [1], tags: ['2'] });
+		page.selectTagItem(['ptag_2']);
+		expect(page.form.value).toMatchObject({ categories: [1], tags: ['ptag_2'] });
 		page.selectCategoryItem('x' as never);
-		page.selectTagItem('x' as never);
-		expect(page.form.value).toMatchObject({ categories: [1], tags: ['2'] });
+		expect(page.form.value).toMatchObject({ categories: [1], tags: ['ptag_2'] });
 	});
 
 	it('stores single images, clears them, and ignores lists', () => {

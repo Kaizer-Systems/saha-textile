@@ -16,6 +16,7 @@ import type {
 	ShopEventPublishResult,
 	ShopEventReview,
 	ShopEventStatus,
+	ShopEventTagProducts,
 	ShopEventType,
 	ShopEventUpdate,
 	ShopEventWrite,
@@ -125,5 +126,9 @@ export class ShopEventService {
 		return this.http.get<ShopEventCategoryProducts>(
 			this.base(`/category-products/${encodeURIComponent(categoryId)}`),
 		);
+	}
+
+	tagProducts(tagId: string): Observable<ShopEventTagProducts> {
+		return this.http.get<ShopEventTagProducts>(this.base(`/tag-products/${encodeURIComponent(tagId)}`));
 	}
 }

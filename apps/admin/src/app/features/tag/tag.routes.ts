@@ -2,23 +2,22 @@ import { Routes } from '@angular/router';
 
 import { asks } from '@core/guards/permission.guard';
 
-import { CreateTag } from './create-tag/create-tag';
-import { EditTag } from './edit-tag/edit-tag';
-import { Tag } from './tag';
+import { ProductTagForm } from './product-tag-form/product-tag-form';
+import { ProductTags } from './product-tags/product-tags';
 
 export default [
 	{
 		path: '',
-		component: Tag,
+		component: ProductTags,
 	},
 	{
 		path: 'create',
 		data: asks('tag.create'),
-		component: CreateTag,
+		component: ProductTagForm,
 	},
 	{
 		path: 'edit/:id',
 		data: asks('tag.edit'),
-		component: EditTag,
+		component: ProductTagForm,
 	},
 ] as Routes;

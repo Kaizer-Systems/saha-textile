@@ -15,7 +15,7 @@ export function injectProductsQuery(params: () => Params) {
 }
 
 export function injectCatalogProductsQuery(
-	query: () => { search?: string; page?: number; pageSize?: number; missing?: string | null },
+	query: () => { search?: string; page?: number; pageSize?: number; missing?: string | null; tag?: string },
 ) {
 	const productService = inject(ProductService);
 	return injectQuery(() => ({

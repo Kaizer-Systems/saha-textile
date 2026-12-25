@@ -26,6 +26,7 @@ const slugFrom = (name: string): string =>
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '');
 
+/** Add or change one blog tag. */
 @Component({
 	selector: 'app-form-tag',
 	templateUrl: './form-tag.html',
@@ -43,7 +44,6 @@ export class FormTag {
 	private page = inject<Document>(DOCUMENT);
 
 	readonly type = input<string>(undefined);
-	readonly tagType = input<string | null>('product');
 
 	public form: FormGroup;
 	public tag: ITag | null;
@@ -53,17 +53,13 @@ export class FormTag {
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
 
 	private readonly tagId = signal<number | string | undefined>(undefined);
-	readonly tagQuery = injectTagQuery(
-		() => this.tagId(),
-		() => this.tagType(),
-	);
+	readonly tagQuery = injectTagQuery(() => this.tagId());
 
 	constructor() {
 		this.form = this.formBuilder.group({
 			name: new FormControl('', [Validators.required]),
 			description: new FormControl(),
 			slug: new FormControl('', [Validators.pattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)]),
-			type: new FormControl(this.tagType(), []),
 			status: new FormControl(true),
 		});
 		this.fields = new LocalizedFields(this.form, LANGUAGE_FIELDS, ['description']);
@@ -86,19 +82,11 @@ export class FormTag {
 		});
 	}
 
-	ngOnChanges() {
-		this.form.controls['type'].setValue(this.tagType());
-	}
-
 	ngOnInit() {
 		this.route.params.subscribe((params) => {
-			if (params['id']) this.tagId.set(this.isBlog() ? String(params['id']) : Number(params['id']));
+			if (params['id']) this.tagId.set(String(params['id']));
 		});
 		this.refreshMissing();
-	}
-
-	isBlog(): boolean {
-		return this.tagType() === 'post';
 	}
 
 	switchLanguage(locale: string) {
@@ -117,11 +105,6 @@ export class FormTag {
 
 	submit() {
 		this.form.markAllAsTouched();
-		if (!this.isBlog()) {
-			// The theme's product tags have no backend yet.
-			if (this.form.valid) void this.router.navigateByUrl('/tag');
-			return;
-		}
 		const name = this.fields.text('name');
 		if (!name['en']?.trim()) {
 			this.switchLanguage('en');

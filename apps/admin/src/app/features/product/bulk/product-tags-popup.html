@@ -1,0 +1,84 @@
+<div class="modal-header">
+	<h2 id="product_tags_title">{{ 'tags_for_products' | plural: ids().length }}</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="d-flex mb-3 flex-wrap gap-2">
+		@for (state of states(); track state.label) {
+		<div [class]="state.pill">
+			<span>{{ state.count }} {{ state.label | transloco }}</span>
+		</div>
+		}
+	</div>
+	<p>{{ 'tag_bulk_body' | transloco }}</p>
+	<div class="row align-items-center g-2 mb-3">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="product_tags_put_on"
+		>
+			{{ 'tag_put_on' | transloco }}
+		</label>
+		<div class="col-sm-9">
+			<app-tag-box
+				[boxId]="'product_tags_put_on'"
+				[adds]="true"
+				[chosen]="putOn()"
+				(changed)="choosePutOn($event)"
+			/>
+		</div>
+	</div>
+	<div class="row align-items-center g-2">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="product_tags_take_off"
+		>
+			{{ 'tag_take_off' | transloco }}
+		</label>
+		<div class="col-sm-9">
+			<app-tag-box
+				[boxId]="'product_tags_take_off'"
+				[only]="toTakeOff()"
+				[chosen]="takeOff()"
+				(changed)="takeOff.set($event)"
+			/>
+			<p class="help-text">{{ 'tag_take_off_help' | transloco }}</p>
+		</div>
+	</div>
+	@if (failed()) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ 'bulk_failed' | transloco }}</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<div class="left-part"></div>
+	<div class="right-part d-flex gap-2">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="product_tags_confirm"
+			[disabled]="!canConfirm()"
+			(click)="confirm()"
+		>
+			{{ 'tag_update_products' | plural: ids().length }}
+		</button>
+	</div>
+</div>

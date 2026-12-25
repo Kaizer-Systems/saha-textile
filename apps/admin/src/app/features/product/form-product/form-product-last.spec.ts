@@ -31,9 +31,6 @@ vi.mock('@data-access/queries/product.queries', () => ({
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: categories }),
 }));
-vi.mock('@data-access/queries/tag.queries', () => ({
-	injectTagsQuery: (p: () => unknown) => (p(), { data: signal(undefined) }),
-}));
 vi.mock('@data-access/queries/tax.queries', () => ({
 	injectTaxesQuery: (p: () => unknown) => (p(), { data: taxes }),
 }));
@@ -616,14 +613,14 @@ describe('FormProduct: drafts', () => {
 		restore(
 			{
 				v: 1,
-				raw: { variations: [{ id: 'v1', price: 60, sku: 'X' }], tags: [1] },
+				raw: { variations: [{ id: 'v1', price: 60, sku: 'X' }], tags: ['t1'] },
 				state: { tiles: { m1: 'u' }, imageSizes: { m1: [750, 1000] } },
 			},
 			new Set(['raw.variations.v1.sku', 'raw.tags']),
 		);
 		expect(page.variationControl.at(0).value.price).toBe(70);
 		expect(page.variationControl.at(0).value.sku).toBe('X');
-		expect(page.selectedTags).toEqual([1]);
+		expect(page.selectedTags).toEqual(['t1']);
 	});
 
 	it('counts what stops Save for a draft: no English name, and a metre problem', async () => {

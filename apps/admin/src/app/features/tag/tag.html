@@ -7,16 +7,14 @@
 		*hasPermission="'tag.create'"
 	>
 		<a
-			[routerLink]="[tagType() === 'post' ? '/blog/tag/create' :'/tag/create']"
+			[routerLink]="['/blog/tag/create']"
 			class="align-items-center btn btn-theme d-flex"
 		>
 			<i class="ri-add-line"></i>
 			{{ 'add_tag' | transloco }}
 		</a>
 	</div>
-	@if (tagType() === 'post') {
 	<app-missing-language-notice [code]="missing.code()" />
-	}
 	<app-table
 		[tableConfig]="tableConfig()"
 		[hasCheckbox]="true"

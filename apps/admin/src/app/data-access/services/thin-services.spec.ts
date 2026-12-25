@@ -60,7 +60,6 @@ describe('read services', () => {
 		['products', () => TestBed.inject(ProductService).getProducts({ a: 1 }), '/product.json'],
 		['refunds', () => TestBed.inject(RefundService).getRefunds({ a: 1 }), '/refund.json'],
 		['reviews', () => TestBed.inject(ReviewService).getReviews({ a: 1 }), '/review.json'],
-		['tags', () => TestBed.inject(TagService).getTags({ a: 1 }), '/tag.json'],
 		['taxes', () => TestBed.inject(TaxService).getTaxes({ a: 1 }), '/tax.json'],
 	])('%s passes its parameters', (_name, call, path) => {
 		call();
@@ -91,11 +90,11 @@ describe('read services', () => {
 			total: 1,
 			data: [{ id: 'b1', name: 'Guides', type: 'post', status: true }],
 		});
-		const tags = await firstValueFrom(TestBed.inject(TagService).getTags({ type: 'post' }));
+		const tags = await firstValueFrom(TestBed.inject(TagService).getTags());
 		expect(lastUrl(http.get)).toContain('/admin/blog/tags');
 		expect(tags).toMatchObject({ total: 1, data: [{ id: 'b1', name: 'Guides', type: 'post', status: '1' }] });
 		http.get.mockReturnValue(of([{ ...term, name: {}, description: {}, status: 'draft' }]));
-		const bare = await firstValueFrom(TestBed.inject(TagService).getTags({ type: 'post' }));
+		const bare = await firstValueFrom(TestBed.inject(TagService).getTags());
 		expect(bare.data[0]).toMatchObject({ name: 'guides', description: '', status: '0' });
 	});
 

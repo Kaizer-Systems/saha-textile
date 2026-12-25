@@ -512,7 +512,7 @@ describe('FormTag', () => {
 
 	it('fills a blog tag in every language', () => {
 		const blog = { id: 'btag_1', slug: 'silk', name: { en: 'Silk', bn: 'রেশম' }, description: {}, status: 'live' };
-		const { page } = render(FormTag, tagProviders().providers, { type: 'edit', tagType: 'post' }, { id: 'btag_1' });
+		const { page } = render(FormTag, tagProviders().providers, { type: 'edit' }, { id: 'btag_1' });
 		q.tag.set({ name: 'Silk', slug: 'silk', status: '0', blog });
 		TestBed.tick();
 		expect(page.form.value.status).toBe(false);
@@ -525,21 +525,11 @@ describe('FormTag', () => {
 		expect(page.fields.locale()).toBe('en');
 	});
 
-	it('keeps theme tags on their list', () => {
-		const { page, router } = render(FormTag, tagProviders().providers);
-		page.submit();
-		expect(router.navigateByUrl).not.toHaveBeenCalled();
-		page.form.patchValue({ name: 'New' });
-		page.submit();
-		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/tag');
-	});
-
 	it('saves a blog tag through the blog API and goes back to the blog tags', () => {
 		const setup = tagProviders();
-		const { fixture, page, router } = render(FormTag, setup.providers);
-		fixture.componentRef.setInput('tagType', 'post');
-		page.ngOnChanges();
-		expect(page.form.value.type).toBe('post');
+		const { page, router } = render(FormTag, setup.providers);
+		page.submit();
+		expect(router.navigateByUrl).not.toHaveBeenCalled();
 		page.form.patchValue({ name: 'Wedding Wear' });
 		page.submit();
 		expect(setup.blogs.saveTerm).toHaveBeenCalledWith('tags', null, {
@@ -557,7 +547,7 @@ describe('FormTag', () => {
 			error: { error: { issues: [{ path: ['name', 'bn'], code: 'go_live_blocked', message: 'x' }] } },
 		});
 		const setup = tagProviders(() => throwError(() => refusal) as never);
-		const { page } = render(FormTag, setup.providers, { tagType: 'post' });
+		const { page } = render(FormTag, setup.providers);
 		page.form.patchValue({ name: 'Silk' });
 		page.submit();
 		expect(setup.toasts.showError).toHaveBeenCalledWith('blog_go_live_blocked বাংলা: blog_gap_name');
@@ -568,7 +558,7 @@ describe('FormTag', () => {
 		page.submit();
 		expect(setup.blogs.saveTerm).toHaveBeenCalledTimes(1);
 		const failing = tagProviders(() => throwError(() => new Error('x')) as never);
-		const other = render(FormTag, failing.providers, { tagType: 'post' });
+		const other = render(FormTag, failing.providers);
 		other.page.form.patchValue({ name: 'Silk' });
 		other.page.submit();
 		expect(failing.toasts.showError).toHaveBeenCalledWith('blog_rejected');

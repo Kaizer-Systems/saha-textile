@@ -9,7 +9,7 @@ import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
-import { Subject, catchError, debounceTime, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
+import { type Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
 
 import { goLiveLabels } from '@core/catalog/go-live-report';
 import { runtimeConfig } from '@core/config/runtime-config';
@@ -21,9 +21,11 @@ import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { ITableClickedAction } from '@data-access/interfaces/table.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
+import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
+import { TagBox } from '@features/tag/tag-box/tag-box';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { LanguageNamePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
@@ -41,15 +43,22 @@ import type {
 	SaleException,
 	SaleProductLine,
 	SaleRule,
+	SaleTagLine,
 	ShopEvent,
 	ShopEventCategoryProducts,
 	ShopEventProblem,
 	ShopEventReview,
+	ShopEventTagProducts,
 	ShopEventType,
 	ShopEventWrite,
 } from '@saha-textile/contracts';
 
 const LANGUAGE_FIELDS = ['title', 'message'];
+
+/** A sale line that reaches many products: a category's, or a tag's. Both hold one rule and its exceptions. */
+type SaleGroupLine = SaleCategoryLine | SaleTagLine;
+
+const isTagLine = (line: SaleGroupLine): line is SaleTagLine => 'tagId' in line;
 
 /** A new rule starts at 10% off: a value that can never be refused. */
 const NEW_RULE = (): SaleRule => ({ kind: 'percent', value: 10, skuPrices: {} });
@@ -123,6 +132,7 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		Button,
 		ConfirmationModal,
 		HasPermissionDirective,
+		TagBox,
 		TranslocoModule,
 	],
 })
@@ -149,6 +159,11 @@ export class FormEvent {
 		() => new Map(flatten(this.categoryOptions()).map((row) => [String(row.id), row.name])),
 	);
 
+	private readonly tagsQuery = injectProductTagOptionsQuery();
+	private readonly tagNames = computed(() => new Map((this.tagsQuery.data() ?? []).map((tag) => [tag.id, tag.name])));
+	/** How many products each tag of the sale has, once read ("Tag, 6 products"). */
+	readonly tagCounts = signal<Readonly<Record<string, number>>>({});
+
 	readonly exceptionsModal = viewChild.required<TemplateRef<unknown>>('exceptionsModal');
 	readonly confirm = viewChild.required(ConfirmationModal);
 
@@ -166,10 +181,14 @@ export class FormEvent {
 
 	// Launch picks.
 	readonly launchCategoryIds = signal<string[]>([]);
+	readonly launchTagIds = signal<string[]>([]);
 	readonly launchProductIds = signal<string[]>([]);
 	readonly heldProductIds = signal<string[]>([]);
 	// Sale lines.
 	readonly saleCategories = signal<SaleCategoryLine[]>([]);
+	readonly saleTags = signal<SaleTagLine[]>([]);
+	/** The lines that reach many products, categories first: each is one row with its rule and exceptions. */
+	readonly saleGroups = computed<SaleGroupLine[]>(() => [...this.saleCategories(), ...this.saleTags()]);
 	readonly saleProducts = signal<SaleProductLine[]>([]);
 	/** The sets switch: off (the default) leaves every set at its own price. */
 	readonly saleIncludeSets = signal(false);
@@ -201,8 +220,11 @@ export class FormEvent {
 	private readonly search$ = new Subject<string>();
 	private readonly destroy$ = new Subject<void>();
 
-	/** The category whose exceptions the modal is editing, with its products. */
-	readonly exceptionsFor = signal<{ line: SaleCategoryLine; products: ShopEventCategoryProducts } | null>(null);
+	/** The category or the tag whose exceptions the modal is editing, with its products. */
+	readonly exceptionsFor = signal<{
+		line: SaleGroupLine;
+		products: ShopEventCategoryProducts | ShopEventTagProducts;
+	} | null>(null);
 
 	readonly form = new FormGroup({
 		name: new FormControl('', { nonNullable: true }),
@@ -293,9 +315,12 @@ export class FormEvent {
 			);
 		}
 		this.launchCategoryIds.set(event.launch.categoryIds);
+		this.launchTagIds.set(event.launch.tagIds);
 		this.launchProductIds.set(event.launch.productIds);
 		this.heldProductIds.set(event.launch.heldProductIds);
 		this.saleCategories.set(event.sale.categories);
+		this.saleTags.set(event.sale.tags);
+		for (const line of event.sale.tags) this.countTag(line.tagId);
 		this.saleProducts.set(event.sale.products);
 		this.saleIncludeSets.set(event.sale.includeSets ?? false);
 		// Fetched together from the library so the pictures keep their slide order, as on the
@@ -337,6 +362,31 @@ export class FormEvent {
 
 	categoryName(id: string): string {
 		return this.categoryNames().get(id) ?? id;
+	}
+
+	/** A tag's name as it is now; one deleted since an ended event says so. */
+	tagName(id: string): string {
+		if (!this.tagsQuery.data()) return '';
+		return this.tagNames().get(id) ?? this.transloco.translate('tag_deleted');
+	}
+
+	/** A sale row's heading, and what its key is: one category or one tag. */
+	groupId(line: SaleGroupLine): string {
+		return isTagLine(line) ? line.tagId : line.categoryId;
+	}
+
+	groupName(line: SaleGroupLine): string {
+		return isTagLine(line) ? this.tagName(line.tagId) : this.categoryName(line.categoryId);
+	}
+
+	isTag(line: SaleGroupLine): boolean {
+		return isTagLine(line);
+	}
+
+	private countTag(tagId: string) {
+		this.events
+			.tagProducts(tagId)
+			.subscribe(({ products }) => this.tagCounts.update((all) => ({ ...all, [tagId]: products.length })));
 	}
 
 	productName(id: string): string {
@@ -433,6 +483,18 @@ export class FormEvent {
 		this.saleCategories.set([...kept, ...added]);
 	}
 
+	/** As for categories: a tag added starts at 10% off, one taken off the box drops its row. */
+	pickSaleTags(ids: string[]) {
+		const kept = this.saleTags().filter((line) => ids.includes(line.tagId));
+		const added = ids
+			.filter((id) => !kept.some((line) => line.tagId === id))
+			.map((tagId) => ({ tagId, rule: NEW_RULE(), exceptions: [] }));
+		this.saleTags.set([...kept, ...added]);
+		for (const line of added) this.countTag(line.tagId);
+	}
+
+	readonly saleTagIds = computed(() => this.saleTags().map((line) => line.tagId));
+
 	/**
 	 * Kept as computed values: the category dropdown re-runs its selection whenever it is handed
 	 * a new array, so a method returning a fresh one each check looped change detection (NG0103).
@@ -461,6 +523,17 @@ export class FormEvent {
 			lines.map((line) =>
 				line.categoryId === categoryId ? { ...line, rule: { ...line.rule, ...patch } } : line,
 			),
+		);
+	}
+
+	/** A category's or a tag's row changed its rule. */
+	setGroupRule(line: SaleGroupLine, patch: Partial<SaleRule>) {
+		if (!isTagLine(line)) {
+			this.setCategoryRule(line.categoryId, patch);
+			return;
+		}
+		this.saleTags.update((lines) =>
+			lines.map((row) => (row.tagId === line.tagId ? { ...row, rule: { ...row.rule, ...patch } } : row)),
 		);
 	}
 
@@ -496,18 +569,26 @@ export class FormEvent {
 		this.saleCategories.update((lines) => lines.filter((line) => line.categoryId !== categoryId));
 	}
 
+	removeGroupLine(line: SaleGroupLine) {
+		if (isTagLine(line)) this.saleTags.update((lines) => lines.filter((row) => row.tagId !== line.tagId));
+		else this.removeCategoryLine(line.categoryId);
+	}
+
 	removeProductLine(productId: string) {
 		this.saleProducts.update((lines) => lines.filter((line) => line.productId !== productId));
 	}
 
-	exceptionCount(line: SaleCategoryLine): number {
+	exceptionCount(line: SaleGroupLine): number {
 		return line.exceptions.length;
 	}
 
 	// ── Exceptions modal ──────────────────────────────────────────────────────
 
-	openExceptions(line: SaleCategoryLine) {
-		this.events.categoryProducts(line.categoryId).subscribe((products) => {
+	openExceptions(line: SaleGroupLine) {
+		const read: Observable<ShopEventCategoryProducts | ShopEventTagProducts> = isTagLine(line)
+			? this.events.tagProducts(line.tagId)
+			: this.events.categoryProducts(line.categoryId);
+		read.subscribe((products) => {
 			this.exceptionsFor.set({ line: structuredClone(line), products });
 			this.modal
 				.open(this.exceptionsModal(), { centered: true, size: 'lg', windowClass: 'theme-modal' })
@@ -532,7 +613,7 @@ export class FormEvent {
 		this.setException(productId, inSale ? null : { productId, mode: 'held', rule: null });
 	}
 
-	/** "Category rule" or "Own rule". */
+	/** The line's own rule ("Category rule", "Tag rule"), or one of the product's own. */
 	setExceptionMode(productId: string, mode: string) {
 		const current = this.exception(productId);
 		if (mode === 'own') {
@@ -569,11 +650,14 @@ export class FormEvent {
 	}
 
 	saveExceptions() {
-		const state = this.exceptionsFor();
-		if (!state) return;
-		this.saleCategories.update((lines) =>
-			lines.map((line) => (line.categoryId === state.line.categoryId ? state.line : line)),
-		);
+		const edited = this.exceptionsFor()?.line;
+		if (!edited) return;
+		if (isTagLine(edited))
+			this.saleTags.update((lines) => lines.map((line) => (line.tagId === edited.tagId ? edited : line)));
+		else
+			this.saleCategories.update((lines) =>
+				lines.map((line) => (line.categoryId === edited.categoryId ? edited : line)),
+			);
 	}
 
 	// ── Save and Publish ──────────────────────────────────────────────────────
@@ -601,11 +685,13 @@ export class FormEvent {
 			nowLiveDays: Number(raw.now_live_days) || 0,
 			launch: {
 				categoryIds: this.launchCategoryIds(),
+				tagIds: this.launchTagIds(),
 				productIds: this.launchProductIds(),
 				heldProductIds: this.heldProductIds(),
 			},
 			sale: {
 				categories: this.saleCategories(),
+				tags: this.saleTags(),
 				products: this.saleProducts(),
 				includeSets: this.saleIncludeSets(),
 			},
@@ -679,7 +765,11 @@ export class FormEvent {
 			case 'bad_rule':
 			case 'unknown_item':
 				return t(`event_problem_${problem.code}`, {
-					item: this.categoryNames().get(problem.target) ?? this.productName(problem.target),
+					item:
+						this.categoryNames().get(problem.target) ??
+						(problem.target.startsWith('ptag_')
+							? this.tagName(problem.target)
+							: this.productName(problem.target)),
 				});
 			default:
 				return t(`event_problem_${problem.code}`);

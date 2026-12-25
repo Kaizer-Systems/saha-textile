@@ -10,10 +10,10 @@ import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { TagBox } from '@features/tag/tag-box/tag-box';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -63,6 +63,7 @@ type Lang = (typeof LANGS)[number];
 		NgxEditorModule,
 		ProductFaq,
 		RouterModule,
+		TagBox,
 		TranslocoModule,
 	],
 })
@@ -95,17 +96,14 @@ export class BundleBuilder {
 	readonly photos = signal<BundleBuilderView['photos']>([]);
 	/** The styled photo's tile for the picker, once chosen in this visit. */
 	readonly styledTile = signal<PickedAttachment | null>(null);
-	/** Categories and tags, from the same lists as the product form (A05 Details). */
+	/** Categories, from the same list as the product form (A05 Details); the tags box reads its own. */
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	readonly categories = computed(() => this.categoriesQuery.data()?.data ?? []);
-	readonly tagsQuery = injectTagsQuery(() => ({ type: 'product', status: 1 }));
-	readonly tags = computed(() => this.tagsQuery.data()?.data ?? []);
 	/**
-	 * The dropdowns' starting selection, set once on load: they announce their selection again whenever this input
-	 * changes, so it must not follow the details (the product form does the same).
+	 * The category dropdown's starting selection, set once on load: it announces its selection again whenever this
+	 * input changes, so it must not follow the details (the product form does the same).
 	 */
 	readonly startCategories = signal<string[]>([]);
-	readonly startTags = signal<string[]>([]);
 	private page: CatalogPageBundle | null = null;
 	private frameReady = false;
 	private draftTimer: ReturnType<typeof setTimeout> | null = null;
@@ -188,7 +186,6 @@ export class BundleBuilder {
 			lowStockThreshold: product.lowStockThreshold,
 		});
 		this.startCategories.set(product.categoryIds);
-		this.startTags.set(product.tags);
 		await this.openPreview();
 	}
 
@@ -477,7 +474,7 @@ export class BundleBuilder {
 	}
 
 	/**
-	 * The dropdowns announce their selection item by item (and again on start), always in the same list; it is read a
+	 * The dropdown announces its selection item by item (and again on start), always in the same list; it is read a
 	 * moment later, once complete, and only a real change marks the bundle changed.
 	 */
 	setCategories(ids: unknown): void {
@@ -485,14 +482,6 @@ export class BundleBuilder {
 		queueMicrotask(() => {
 			const next = ids.map(String);
 			if (next.join('|') !== (this.details()?.categoryIds ?? []).join('|')) this.setDetail('categoryIds', next);
-		});
-	}
-
-	setTags(ids: unknown): void {
-		if (!Array.isArray(ids)) return;
-		queueMicrotask(() => {
-			const next = ids.map(String);
-			if (next.join('|') !== (this.details()?.tags ?? []).join('|')) this.setDetail('tags', next);
 		});
 	}
 

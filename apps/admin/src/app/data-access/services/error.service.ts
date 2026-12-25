@@ -16,7 +16,7 @@ import { placeRefusalKey } from '@shared/util/place-refusal';
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
  * rules (a price changed without Change prices; a product put live, taken off the shop or hidden without its
  * permission) and its checks that a live product can still be sold and invoiced (no selling price; a code with no GST rate,
- * or none). The place guard's refusals are found by `placeRefusalKey`.
+ * or none), and a product tag that has a name already taken, was changed by someone else first, or is gone. The place guard's refusals are found by `placeRefusalKey`.
  */
 const CODED_WORDS: Readonly<Record<string, string>> = {
 	product_price_not_allowed: 'prod_problem_product_price_not_allowed',
@@ -26,6 +26,10 @@ const CODED_WORDS: Readonly<Record<string, string>> = {
 	product_no_price: 'prod_problem_product_no_price',
 	addon_template_in_use: 'prod_problem_addon_template_in_use',
 	addon_template_missing: 'prod_problem_addon_template_missing',
+	product_tag_not_found: 'prod_problem_product_tag_not_found',
+	product_tag_name_taken: 'prod_problem_product_tag_name_taken',
+	product_tag_changed: 'prod_problem_product_tag_changed',
+	product_tag_missing: 'prod_problem_product_tag_missing',
 };
 
 /** The word key of a refusal that has the same words on every screen; null for any other failure. */

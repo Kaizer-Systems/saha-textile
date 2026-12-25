@@ -544,9 +544,17 @@
 							class="rating-sec"
 							[rate]="columnData[columnHead?.dataField]"
 						/>
+						} @else { @if (columnHead?.action) {
+						<a
+							class="theme-color"
+							href="javascript:void(0)"
+							(click)="onActionClicked(columnHead.action, columnData); $event.stopPropagation()"
+						>
+							{{ columnData[columnHead?.dataField.toString()] }}
+						</a>
 						} @else {
 						<div [innerHtml]="columnData[columnHead?.dataField.toString()]"></div>
-						} } } } } }
+						} } } } } } }
 					</td>
 					} @if (tableConfig?.rowActions?.length) {
 					<td>

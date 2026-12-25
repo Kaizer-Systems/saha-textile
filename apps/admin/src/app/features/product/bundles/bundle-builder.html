@@ -445,12 +445,13 @@ left and the shop's own set block on the right. -->
 						[for]="'bundle_tags'"
 						[required]="false"
 					>
-						<app-advanced-dropdown
-							[position]="'bottom'"
-							[selectedOption]="startTags()"
-							[options]="tags()"
-							(selectedItem)="setTags($event)"
+						<app-tag-box
+							[boxId]="'bundle_tags'"
+							[adds]="true"
+							[chosen]="details()?.tags ?? []"
+							(changed)="setDetail('tags', $event)"
 						/>
+						<p class="help-text">{{ 'tag_staff_only' | transloco }}</p>
 					</app-form-fields>
 					<!-- A sale window (suggestion S9): the set sells only between these days; empty means always. -->
 					<div class="row g-3 mb-3">

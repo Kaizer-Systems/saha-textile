@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-24",
+	"lastVerified": "2026-12-25",
 	"sourceOfTruth": [
 		"docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx",
 		"docs/engineering-live-context/owner-decisions-log.mdx",
@@ -65,7 +65,7 @@
 			"blocksCollections": [],
 			"blocksFeatures": [],
 			"seamsOk": "Resolved: sizes and caps are set.",
-			"resolvedNote": "3:4 product/category photos; card 200/400/700/960, gallery 600/900/1200/1600, zoom 2000w, thumb 150/300, swatches square; an upload is at most 100 MB, 8192 px on its long edge and 50 megapixels, with a 1600 px short-edge minimum for product and category photos (owner log § Media, 2026-11-02, and photos at full quality, 2026-12-02)."
+			"resolvedNote": "3:4 product/category photos; card 200/400/600/700/960, gallery 600/900/1200/1600, zoom 2000w, thumb 150/300, swatches square; an upload is at most 100 MB, 8192 px on its long edge and 50 megapixels, with a 1600 px short-edge minimum for product and category photos (owner log § Media, 2026-11-02, and photos at full quality, 2026-12-02)."
 		}
 	]
 }

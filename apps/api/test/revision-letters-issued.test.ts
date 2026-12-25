@@ -187,13 +187,13 @@ describe('the letters a person was given (N12)', () => {
 		expect(status(error)).toBe(404);
 	});
 
-	it('are listed at GET letters for those who see the accounts', () => {
+	it('are listed at GET letters for those who see payroll', () => {
 		const revisions = { letters: vi.fn(() => 'letters') };
 		const controller = new SalaryRevisionsController(revisions as never);
 		expect(controller.letters('emp_priya')).toBe('letters');
 		expect(revisions.letters).toHaveBeenCalledWith('emp_priya');
 		expect(new Reflector().get(PERMISSIONS_KEY, SalaryRevisionsController.prototype.letters)).toEqual([
-			'accounts.index',
+			'payroll.index',
 		]);
 		expect(Reflect.getMetadata('path', SalaryRevisionsController.prototype.letters)).toBe('letters');
 	});

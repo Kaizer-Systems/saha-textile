@@ -178,6 +178,7 @@ describe('the payroll module', () => {
 			GstModule,
 			AccountsTemplatesModule,
 			MoneyHeldModule,
+			// The worklist's live products whose HSN gives no GST rate.
 			CatalogModule,
 			DateRulesModule,
 		]);

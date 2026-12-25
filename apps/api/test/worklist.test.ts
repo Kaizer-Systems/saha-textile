@@ -121,7 +121,8 @@ function build() {
 }
 const everyone = {
 	userId: 'adm_owner',
-	permissions: ['attendance.approve', 'accounts.edit', 'stock.approve'],
+	// Payslips, salaries and opening leave wait on whoever prepares pay (Users and Roles round 2).
+	permissions: ['attendance.approve', 'payroll.edit', 'stock.approve'],
 } as never;
 
 describe('the worklist (WL1, WL2)', () => {

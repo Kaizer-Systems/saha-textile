@@ -148,6 +148,20 @@ async function save(page: Page, button: string): Promise<void> {
 	await expect(page.locator('.modal-content')).toHaveCount(0);
 }
 
+/** What runs past its own cell in the page's tables: the cells' first words. */
+const pastTheirCells = (page: Page) =>
+	page.locator('#tds_payable td, #tds_payable th, #tds_26q td, #tds_26q th').evaluateAll((cells) =>
+		cells
+			.filter((cell) => {
+				const held = document.createRange();
+				held.selectNodeContents(cell);
+				const text = held.getBoundingClientRect();
+				const box = cell.getBoundingClientRect();
+				return text.width > 0 && (text.right > box.right + 1 || text.left < box.left - 1);
+			})
+			.map((cell) => (cell.textContent ?? '').trim().slice(0, 30)),
+	);
+
 test.describe('TDS on what suppliers are paid', () => {
 	let api: AdminApi;
 	test.beforeEach(async ({ page }) => {
@@ -305,6 +319,12 @@ test.describe('TDS on what suppliers are paid', () => {
 		await page.locator('#tds_challan_save').click();
 		await expect(page.locator('.modal-content')).toHaveCount(0);
 		expect(await on26q(api, payee)).toEqual([[40_000, 800, `0510308 ${run} 00021`]]);
+		// Each column is as wide as what it holds: no PAN, number or button runs into the next one, at any width.
+		for (const width of [1440, 820, 390]) {
+			await page.setViewportSize({ width, height: 1000 });
+			await expect(page.locator('#tds_26q')).toContainText(`0510308 ${run} 00021`);
+			expect(await pastTheirCells(page), `past their cells at ${width}`).toEqual([]);
+		}
 		await trialBalance(api);
 	});
 

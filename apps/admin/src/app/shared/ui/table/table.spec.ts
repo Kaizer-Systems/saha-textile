@@ -82,6 +82,32 @@ describe('Table start', () => {
 		expect([numbered.cardName, numbered.cardColumns]).toEqual(['', [no, name, used]]);
 		const bare = render().table;
 		expect([bare.cardName, bare.cardColumns]).toEqual(['', []]);
+		bare.tableConfig = undefined as never;
+		expect([bare.cardName, bare.cardColumns, bare.cardPicture, bare.sortColumns]).toEqual(['', [], undefined, []]);
+	});
+
+	it('puts a card’s picture beside its name, leaves its number out, and offers the headings that sort', () => {
+		const no = { title: 'No.', dataField: 'no', type: 'no', holds: 'count' };
+		const image = { title: 'image', dataField: 'thumb', type: 'image', holds: 'picture' };
+		const name = { title: 'name', dataField: 'name', holds: 'name', sortable: true };
+		const price = { title: 'price', dataField: 'price', holds: 'money' };
+		const { table } = render([], config({ columns: [no, image, name, price] }));
+		expect([table.cardPicture, table.cardName, table.cardColumns]).toEqual([image, 'name', [price]]);
+		expect(table.sortColumns).toEqual([name]);
+	});
+
+	it('holds a plain name to two lines with the whole of it on hover, and leaves every other cell as it is', () => {
+		const { table } = render();
+		const row = { id: 1, name: 'Silk &amp; Cotton', buyer: 'Meera', chip: '<span>Silk</span>', price: 5 };
+		const holding = (dataField: string, holds: string) => table.nameOf(row, { dataField, holds } as never);
+		expect([
+			holding('name', 'name'),
+			holding('buyer', 'person'),
+			holding('missing', 'name'),
+			holding('chip', 'name'),
+			holding('price', 'money'),
+			table.nameOf(row, undefined),
+		]).toEqual(['Silk & Cotton', 'Meera', '', null, null, null]);
 	});
 
 	it('hides the actions from someone holding none of them', () => {
@@ -152,7 +178,7 @@ describe('Table changes', () => {
 		[undefined, 'desc'],
 	])('flips a %s sort', (current, next) => {
 		const { table } = render();
-		const column = { sort_direction: current, dataField: 'name' };
+		const column = { sort_direction: current, dataField: 'name', holds: 'name' as const };
 		table.onChangeTable(column, 'sort');
 		expect(column.sort_direction).toBe(next);
 		expect(table.tableData['field']).toBe('name');
@@ -163,7 +189,7 @@ describe('Table changes', () => {
 
 	it('ignores a column that cannot sort', () => {
 		const { table } = render();
-		const column = { sortable: false };
+		const column = { sortable: false, holds: 'name' as const };
 		table.onChangeTable(column, 'sort');
 		expect(table.tableData['field']).toBe('');
 		table.onChangeTable(null, 'sort');

@@ -65,12 +65,12 @@ export class SearchTermList {
 	/** A signal, so the table redraws when an answer arrives after it was first drawn. */
 	readonly tableConfig = signal<ITableConfig<ISearchTermRow>>({
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'name', dataField: 'name' },
-			{ title: 'spellings', dataField: 'spellings' },
-			{ title: 'finds', dataField: 'finds' },
-			{ title: 'status', dataField: 'status', type: 'switch' },
-			{ title: 'updated_at', dataField: 'updated_at', type: 'date', date_format: 'dd MMM yyyy' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'name', dataField: 'name', holds: 'name' },
+			{ title: 'spellings', dataField: 'spellings', holds: 'text' },
+			{ title: 'finds', dataField: 'finds', holds: 'count' },
+			{ title: 'status', dataField: 'status', holds: 'pill', type: 'switch' },
+			{ title: 'updated_at', dataField: 'updated_at', holds: 'date', type: 'date', date_format: 'dd MMM yyyy' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'search_term.edit' },

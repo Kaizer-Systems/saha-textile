@@ -101,6 +101,23 @@ export const PILLS = {
 	request: { pending: 'awaiting_for_approval', approved: 'completed', applied: 'completed', rejected: 'cancelled' },
 } as const;
 
+/** The words of an escaped piece of a cell, as a person reads them. */
+export function plainText(escaped: string): string {
+	return escaped
+		.replace(/&lt;/g, '<')
+		.replace(/&gt;/g, '>')
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;/g, "'")
+		.replace(/&amp;/g, '&');
+}
+
+/** A name in a table's cell: two lines at most, and the whole of it on hover (`name-lines`, _table.scss). */
+export function nameLines(name: unknown): string {
+	const words = escapeHtml(name);
+	if (!words) return '';
+	return `<span class="name-lines" title="${words}">${words}</span>`;
+}
+
 /** An item cell: picture, name, SKU and options (the brief's line tables). Escaped throughout. */
 export function itemCell(input: {
 	imageUrl: string | null;
@@ -116,7 +133,7 @@ export function itemCell(input: {
 	const options = input.optionsLabel ? ` · ${escapeHtml(input.optionsLabel)}` : '';
 	const notes = typeof input.note === 'string' ? [input.note] : (input.note ?? []);
 	const note = notes.map((line) => `<div class="small text-muted">${escapeHtml(line)}</div>`).join('');
-	return `<div class="d-flex align-items-center gap-2 text-start">${image}<div><h6 class="mb-0">${escapeHtml(input.title)}</h6><small class="text-muted">${escapeHtml(input.sku)}${options}</small>${note}</div></div>`;
+	return `<div class="d-flex align-items-center gap-2 text-start">${image}<div><h6 class="mb-0">${nameLines(input.title)}</h6><small class="text-muted">${escapeHtml(input.sku)}${options}</small>${note}</div></div>`;
 }
 
 /** A spreadsheet-friendly file (UTF-8 with BOM so Excel reads ₹ and Bengali right), saved by the browser. */

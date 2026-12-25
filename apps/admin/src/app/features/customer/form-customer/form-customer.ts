@@ -179,10 +179,10 @@ export class FormCustomer {
 		const data = this.ordersQuery.data();
 		return {
 			columns: [
-				{ title: 'ord_col_order', dataField: 'number' },
-				{ title: 'ord_col_date', dataField: 'date' },
-				{ title: 'ord_col_status', dataField: 'status' },
-				{ title: 'ord_col_total', dataField: 'total', align: 'end' },
+				{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
+				{ title: 'ord_col_date', dataField: 'date', holds: 'date' },
+				{ title: 'ord_col_status', dataField: 'status', holds: 'pill' },
+				{ title: 'ord_col_total', dataField: 'total', holds: 'money', align: 'end' },
 			],
 			data: (data?.items ?? []).map((order) => this.orderRow(order)),
 			total: data?.meta.total ?? 0,

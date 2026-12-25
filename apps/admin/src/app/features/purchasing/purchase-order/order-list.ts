@@ -94,14 +94,14 @@ export class OrderList {
 
 	readonly tableConfig = signal<ITableConfig<OrderTableRow>>({
 		columns: [
-			{ title: 'order_no', dataField: 'number', width: 170 },
-			{ title: 'supplier', dataField: 'supplier', width: 220 },
-			{ title: 'ordered_on', dataField: 'orderedOn' },
-			{ title: 'expected_by', dataField: 'expectedBy', width: 190 },
-			{ title: 'ordered', dataField: 'ordered', align: 'end' },
-			{ title: 'received', dataField: 'received', align: 'end' },
-			{ title: 'value_estimate', dataField: 'value', align: 'end' },
-			{ title: 'status', dataField: 'state', width: 150 },
+			{ title: 'order_no', dataField: 'number', holds: 'number' },
+			{ title: 'supplier', dataField: 'supplier', holds: 'name' },
+			{ title: 'ordered_on', dataField: 'orderedOn', holds: 'date' },
+			{ title: 'expected_by', dataField: 'expectedBy', holds: 'date' },
+			{ title: 'ordered', dataField: 'ordered', holds: 'count', align: 'end' },
+			{ title: 'received', dataField: 'received', holds: 'count', align: 'end' },
+			{ title: 'value_estimate', dataField: 'value', holds: 'money', align: 'end' },
+			{ title: 'status', dataField: 'state', holds: 'pill' },
 		],
 		rowActions: [
 			{

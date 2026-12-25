@@ -22,17 +22,18 @@ export class OrderStatus {
 
 	public tableConfig: ITableConfig = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'name', dataField: 'name' },
-			{ title: 'sequence', dataField: 'sequence', sortable: true, sort_direction: 'asc' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'name', dataField: 'name', holds: 'name' },
+			{ title: 'sequence', dataField: 'sequence', holds: 'count', sortable: true, sort_direction: 'asc' },
 			{
 				title: 'created_at',
 				dataField: 'created_at',
+				holds: 'date',
 				type: 'date',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'status', dataField: 'status', type: 'switch' },
+			{ title: 'status', dataField: 'status', holds: 'pill', type: 'switch' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line' },

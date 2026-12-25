@@ -112,9 +112,9 @@ export class AddonTemplate {
 
 	readonly tableConfig = signal<ITableConfig<AddonTemplateTableRow>>({
 		columns: [
-			{ title: 'name', dataField: 'name', sortable: true },
-			{ title: 'code', dataField: 'code', sortable: true },
-			{ title: 'price', dataField: 'priceINR' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true },
+			{ title: 'code', dataField: 'code', holds: 'number', sortable: true },
+			{ title: 'price', dataField: 'priceINR', holds: 'money' },
 		],
 		rowActions: [
 			// Saving a template asks the server for both (it carries a price); removing one asks Edit products alone.

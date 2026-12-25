@@ -7,7 +7,7 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { apiIssueParams, apiIssues, escapeHtml } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues, escapeHtml, nameLines } from '@core/purchasing/purchasing-format';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { PRODUCT_TAGS_KEY, injectProductTagListQuery } from '@data-access/queries/product-tag.queries';
@@ -87,13 +87,14 @@ export class ProductTags {
 
 	readonly tableConfig = signal<ITableConfig<ProductTagTableRow>>({
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
-			{ title: 'products', dataField: 'productsText', action: 'products', width: 130 },
-			{ title: 'tag_used_in', dataField: 'usedIn' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'products', dataField: 'productsText', holds: 'count', action: 'products' },
+			{ title: 'tag_used_in', dataField: 'usedIn', holds: 'text' },
 			{
 				title: 'created_at',
 				dataField: 'createdAt',
+				holds: 'date',
 				type: 'date',
 				date_format: 'd MMM yyyy',
 				sortable: true,
@@ -116,8 +117,6 @@ export class ProductTags {
 		],
 		pickView: (row) => ({ title: row.title, detail: row.productsText }),
 		bulkDelete: false,
-		fit: true,
-		cards: true,
 		data: [],
 		total: 0,
 	});
@@ -140,7 +139,7 @@ export class ProductTags {
 		);
 		return {
 			id: tag.id,
-			name: `${escapeHtml(tag.name)}${
+			name: `${nameLines(tag.name)}${
 				tag.description ? `<small class="text-muted d-block">${escapeHtml(tag.description)}</small>` : ''
 			}`,
 			title: tag.name,

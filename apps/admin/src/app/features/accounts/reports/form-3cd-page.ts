@@ -71,16 +71,14 @@ export class Form3cdPage {
 		const items = this.report.data()?.items ?? [];
 		return {
 			// Columns sized to what they hold; below desktop width each item is a small card.
-			fit: true,
 			compact: true,
-			cards: true,
 			columns: [
-				{ title: 'item', dataField: 'title' },
+				{ title: 'item', dataField: 'title', holds: 'name' },
 				...QUANTITIES.map((field) => ({
 					title: `c35_${field}`,
 					dataField: field,
+					holds: 'count' as const,
 					align: 'end' as const,
-					wrapTitle: true,
 				})),
 			],
 			data: items.map((item) => ({

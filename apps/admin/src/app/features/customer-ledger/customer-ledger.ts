@@ -85,11 +85,11 @@ export class CustomerLedger {
 
 	public tableConfig: ITableConfig = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'order_number', dataField: 'orderNumber' },
-			{ title: 'amount', dataField: 'totalAmount', type: 'price' },
-			{ title: 'status', dataField: 'status' },
-			{ title: 'created_at', dataField: 'createdAt', type: 'date' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'order_number', dataField: 'orderNumber', holds: 'number' },
+			{ title: 'amount', dataField: 'totalAmount', holds: 'money', type: 'price' },
+			{ title: 'status', dataField: 'status', holds: 'pill' },
+			{ title: 'created_at', dataField: 'createdAt', holds: 'date', type: 'date' },
 		],
 		data: [],
 		total: 0,

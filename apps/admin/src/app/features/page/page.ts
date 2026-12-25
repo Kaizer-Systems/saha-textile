@@ -48,10 +48,10 @@ export class Page {
 			}));
 		return {
 			columns: [
-				{ title: 'No.', dataField: 'no', type: 'no' },
-				{ title: 'title', dataField: 'title' },
-				{ title: 'page_address', dataField: 'address' },
-				{ title: 'updated_at', dataField: 'updated_at', type: 'date' },
+				{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+				{ title: 'title', dataField: 'title', holds: 'name' },
+				{ title: 'page_address', dataField: 'address', holds: 'text' },
+				{ title: 'updated_at', dataField: 'updated_at', holds: 'date', type: 'date' },
 			],
 			rowActions: [{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'page.edit' }],
 			data: rows,

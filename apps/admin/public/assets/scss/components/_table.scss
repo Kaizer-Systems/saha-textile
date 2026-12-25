@@ -102,9 +102,123 @@
 	}
 }
 
+// Tables: every column is as wide as what it holds, between a least and a most (owner, 23 Dec 2026). Each heading names
+// what its column holds with one `holds-*` class, and the cells below follow it: a figure, a date, a document number, a
+// pill or a button never breaks, a name and a sentence wrap at their words, and a heading wraps between its words.
+//
+//   kind      what it holds                                   least   most          on one line
+//   pick      a tick box                                       44     its content   yes
+//   picture   a photo or a logo by itself                      64     its content   yes
+//   actions   a row's icons or buttons                         60     its content   yes
+//   count     pieces, days, a percentage                       44     its content   yes
+//   entry     a box for a figure, a time or a day             112     180
+//   date      a day, a month                                   72     its content   yes
+//   moment    a day with its time                             112     200           the time may go under its day
+//   money     rupees                                           64     its content   yes
+//   number    a document number, SKU, GSTIN, PAN, phone        72     its content   yes
+//   pill      a status or a switch, words may stand under it   72     260           each pill
+//   label     a few fixed words (a method, a kind, a State)    64     200
+//   name      a product, a business, an account, a thing      150     360
+//   person    a customer, an employee, who did something      110     260
+//   text      a sentence: a reason, a note, a list            100     320
+//   choice    a dropdown or a box for words                   160     340
+$column-least: (
+	pick: 44px,
+	picture: 64px,
+	actions: 60px,
+	count: 44px,
+	entry: 112px,
+	date: 72px,
+	moment: 112px,
+	money: 64px,
+	number: 72px,
+	pill: 72px,
+	label: 64px,
+	name: 150px,
+	person: 110px,
+	text: 100px,
+	choice: 160px,
+);
+$column-most: (
+	entry: 180px,
+	moment: 200px,
+	pill: 260px,
+	label: 200px,
+	name: 360px,
+	person: 260px,
+	text: 320px,
+	choice: 340px,
+);
+// The widest table (a payroll run) has sixteen columns.
+$column-places: 20;
+
+// A name in its cell or on its card: two lines at most, the rest behind an ellipsis, and the whole of it on hover (its title).
+table .name-lines,
+#table_cards .name-lines {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
 .theme-table {
-	table-layout: fixed;
+	table-layout: auto;
 	border: none;
+
+	// A word stays whole: the page's own rule may break one that is a hair wider than its column.
+	> thead > tr > th,
+	> tbody > tr > :is(th, td),
+	> tfoot > tr > :is(th, td) {
+		overflow-wrap: normal;
+		word-break: normal;
+	}
+
+	> thead > tr > th {
+		@each $kind, $least in $column-least {
+			&.holds-#{$kind} {
+				min-width: $least;
+			}
+		}
+	}
+
+	@for $place from 1 through $column-places {
+		// A row with a cell across several columns (a group's heading, a total) is not in step with the headings.
+		&:has(
+				> thead
+					> tr
+					> th:nth-child(#{$place}):is(
+						.holds-pick,
+						.holds-picture,
+						.holds-actions,
+						.holds-count,
+						.holds-date,
+						.holds-money,
+						.holds-number
+					)
+			)
+			> tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place}) {
+			white-space: nowrap;
+		}
+
+		&:has(> thead > tr > th:nth-child(#{$place}).holds-pill)
+			> tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place})
+			:is([class*='status-'], .badge, .btn) {
+			white-space: nowrap;
+		}
+
+		@each $kind, $most in $column-most {
+			&:has(> thead > tr > th:nth-child(#{$place}).holds-#{$kind})
+				> tbody
+				> tr:not(:has(> [colspan]))
+				> :nth-child(#{$place}) {
+				max-width: $most;
+			}
+		}
+	}
 
 	thead {
 		tr {
@@ -166,7 +280,6 @@
 			th,
 			td {
 				&:first-child {
-					max-width: none !important;
 					border-top-left-radius: 9px;
 					border-bottom-left-radius: 9px;
 
@@ -393,30 +506,54 @@ th {
 	}
 }
 
-// Payfix (owner, REQUEST-24): a theme table that sizes each column to what it holds, with its headers on one line,
-// and scrolls sideways inside its .table-responsive wrapper instead of squeezing the columns until words break and
-// row actions stack (the theme table's fixed layout shares the width out equally). `table-fit` asks for it on any
-// theme table; a pinned-first-column table always needs it, or the pinned names are squeezed under the day columns.
-.theme-table.table-fit,
-.theme-table.table-sticky-first {
-	table-layout: auto;
+// A month of day columns beside a pinned name: the day numbers stay on one line, and the table scrolls sideways inside
+// its .table-responsive wrapper.
+.theme-table.table-sticky-first > thead > tr > th {
+	white-space: nowrap;
+}
 
-	// The list tables' 170px column minimum (.all-package) would make a month of day columns five screens wide.
-	> thead > tr > th {
-		white-space: nowrap;
-		min-width: 0;
-		width: auto;
+// Narrower gaps between the columns, so that a table of many short columns fits a desktop screen without scrolling
+// sideways: a table of nine columns or more, and one that asks for it with Bootstrap's compact class (`table-sm`).
+.theme-table.table-sm,
+.theme-table:has(> thead > tr > th:nth-child(9)) {
+	> thead > tr > th,
+	> tbody > tr > td {
+		padding-left: 9px !important;
+		padding-right: 9px !important;
+		letter-spacing: 0;
+	}
+}
+
+// Ten columns or more (a purchase register), a set's products beside their live preview and a credit note's lines beside
+// its totals: closer still.
+.theme-table:has(> thead > tr > th:nth-child(10)),
+app-bundle-builder .theme-table.table,
+app-credit-note-page .theme-table.table-sm {
+	> thead > tr > th,
+	> tbody > tr > td {
+		padding-left: 5px !important;
+		padding-right: 5px !important;
+		letter-spacing: 0;
+	}
+}
+
+:is(app-bundle-builder, app-credit-note-page) .theme-table > thead > tr > th {
+	&.holds-name {
+		min-width: 130px;
 	}
 
-	// A fitted table that is also Bootstrap's compact table (`table-sm`): narrower gaps between its columns, so a
-	// list of many short number columns (the stock list) fits a desktop screen without scrolling sideways.
-	&.table-sm {
-		> thead > tr > th,
-		> tbody > tr > td {
-			padding-left: 9px !important;
-			padding-right: 9px !important;
-			letter-spacing: 0;
-		}
+	&.holds-actions {
+		min-width: 44px;
+	}
+}
+
+// Eleven columns or more (the day book, a payroll run): the words are a size smaller too, as on the home page.
+.theme-table:has(> thead > tr > th:nth-child(11)) {
+	> thead > tr > th,
+	> tbody > tr > td {
+		padding-left: 4px !important;
+		padding-right: 4px !important;
+		font-size: 13px;
 	}
 }
 
@@ -588,17 +725,12 @@ table {
 				font-size: calc(14px + (16 - 14) * ((100vw - 320px) / (1920 - 320)));
 				background-color: #f9f9f6;
 				text-align: center;
-				min-width: 170px;
 				padding: 15px !important;
 				user-select: none;
 				position: relative;
 
 				&:last-child {
 					text-align: center;
-				}
-
-				@media (max-width: 1400px) {
-					width: 150px;
 				}
 			}
 		}
@@ -674,10 +806,6 @@ table {
 						font-weight: 700;
 						position: relative;
 					}
-				}
-
-				&:first-child {
-					max-width: 160px;
 				}
 
 				&:last-child {

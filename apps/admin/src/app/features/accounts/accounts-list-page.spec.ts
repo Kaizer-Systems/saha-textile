@@ -62,6 +62,7 @@ describe('the list columns', () => {
 		expect(listCell(row({ party: null }), 'party', t)).toContain('—');
 		expect(listCell(row(), 'method', t)).toBe('ord_method_upi');
 		expect(listCell(row({ detail: 'on_account' }), 'method', t)).toBe('ord_method_onAccount');
+		expect(listCell(row({ detail: 'reversal' }), 'method', t)).toBe('al_jv_reversal');
 		expect(listCell(row({ detail: 'receipt' }), 'method', t)).toBe('al_by_hand');
 		expect(listCell(row({ detail: 'bank_transfer' }), 'mode', t)).toBe('payment_mode_bank_transfer');
 		expect(listCell(row({ detail: 'payment' }), 'mode', t)).toBe('al_by_hand');

@@ -95,16 +95,21 @@ export function piecesWords(
 							<table class="all-package theme-table no-footer mb-0 table">
 								<thead>
 									<tr>
-										<th class="text-start">{{ 'counter_item' | transloco }}</th>
-										<th class="tr-num">{{ 'tr_review_free_there' | transloco }}</th>
-										<th class="tr-num">{{ 'tr_review_asking' | transloco }}</th>
+										<th class="holds-name text-start">{{ 'counter_item' | transloco }}</th>
+										<th class="tr-num holds-count">{{ 'tr_review_free_there' | transloco }}</th>
+										<th class="tr-num holds-count">{{ 'tr_review_asking' | transloco }}</th>
 									</tr>
 								</thead>
 								<tbody>
 									@for (line of store.lines; track line.variantId) {
 										<tr>
 											<td class="text-start">
-												{{ line.title }}
+												<span
+													class="name-lines"
+													[title]="line.title"
+												>
+													{{ line.title }}
+												</span>
 												<small class="d-block text-muted">{{ line.sku }}</small>
 											</td>
 											<td class="tr-num">{{ text(line.free, line.soldBy) }}</td>

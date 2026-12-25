@@ -217,6 +217,7 @@ export class AccountsListPage {
 			columns: columns.map((column) => ({
 				title: column.title,
 				dataField: column.field,
+				holds: column.holds,
 				...(column.align ? { align: column.align } : {}),
 			})),
 			rowActions: [

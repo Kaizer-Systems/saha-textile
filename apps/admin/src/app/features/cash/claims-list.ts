@@ -108,13 +108,13 @@ export class CashClaimsListPage {
 		const page = this.list.data();
 		return {
 			columns: [
-				{ title: 'cash_number', dataField: 'number' },
-				{ title: 'cash_spent_on', dataField: 'spentOn' },
-				{ title: 'cash_staff_member', dataField: 'staffText' },
-				{ title: 'cash_expense_head', dataField: 'headText' },
-				{ title: 'amount', dataField: 'amountText', align: 'end' },
-				{ title: 'cash_pay_back', dataField: 'payBackText' },
-				{ title: 'status', dataField: 'statusHtml' },
+				{ title: 'cash_number', dataField: 'number', holds: 'number' },
+				{ title: 'cash_spent_on', dataField: 'spentOn', holds: 'date' },
+				{ title: 'cash_staff_member', dataField: 'staffText', holds: 'name' },
+				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label' },
+				{ title: 'amount', dataField: 'amountText', holds: 'money', align: 'end' },
+				{ title: 'cash_pay_back', dataField: 'payBackText', holds: 'label' },
+				{ title: 'status', dataField: 'statusHtml', holds: 'pill' },
 			],
 			rowActions: [{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'cash.index' }],
 			data: (page?.items ?? []).map((row) => ({

@@ -54,21 +54,22 @@ export class Review {
 
 	private readonly baseConfig: ITableConfig = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{
 				title: 'image',
 				dataField: 'product_review_image',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'consumer_name', dataField: 'consumer_name' },
-			{ title: 'product_name', dataField: 'product_name' },
-			{ title: 'review', dataField: 'review' },
-			{ title: 'rating', dataField: 'rating', type: 'rating' },
-			{ title: 'status', dataField: 'status' },
-			{ title: 'photos', dataField: 'photo_count' },
-			{ title: 'created_at', dataField: 'created_at', type: 'date' },
+			{ title: 'consumer_name', dataField: 'consumer_name', holds: 'person' },
+			{ title: 'product_name', dataField: 'product_name', holds: 'name' },
+			{ title: 'review', dataField: 'review', holds: 'text' },
+			{ title: 'rating', dataField: 'rating', holds: 'pill', type: 'rating' },
+			{ title: 'status', dataField: 'status', holds: 'pill' },
+			{ title: 'photos', dataField: 'photo_count', holds: 'count' },
+			{ title: 'created_at', dataField: 'created_at', holds: 'date', type: 'date' },
 		],
 		rowActions: [
 			{ label: 'photos', actionToPerform: 'photos', icon: 'ri-image-line', permission: 'review.index' },

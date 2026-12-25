@@ -212,10 +212,10 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 					<table class="all-package theme-table no-footer table">
 						<thead>
 							<tr>
-								<th>{{ 'ord_col_order' | transloco }}</th>
-								<th>{{ 'biz_col_due' | transloco }}</th>
-								<th class="text-end">{{ 'biz_col_open' | transloco }}</th>
-								<th class="text-end">{{ 'biz_col_this_receipt' | transloco }}</th>
+								<th class="holds-number">{{ 'ord_col_order' | transloco }}</th>
+								<th class="holds-date">{{ 'biz_col_due' | transloco }}</th>
+								<th class="holds-money text-end">{{ 'biz_col_open' | transloco }}</th>
+								<th class="holds-entry text-end">{{ 'biz_col_this_receipt' | transloco }}</th>
 							</tr>
 						</thead>
 						<tbody>

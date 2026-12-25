@@ -110,7 +110,7 @@ describe('Product list: the last cases', () => {
 		const { page } = make();
 		TestBed.tick();
 		const [row] = page.tableConfig().data;
-		expect(row?.name).toContain('Silk &#38; Cotton');
+		expect(row?.name).toContain('>Silk &amp; Cotton</span>');
 		expect(row?.shop).toContain('hidden_from_shop');
 		const pickView = page.tableConfig().pickView as (row: unknown) => { image: string | null; detail: string };
 		expect(

@@ -11,6 +11,8 @@ import {
 	escapeHtml,
 	fromUnits,
 	itemCell,
+	nameLines,
+	plainText,
 	openPdf,
 	quantity,
 	shortDate,
@@ -51,6 +53,12 @@ describe('purchasing words and numbers', () => {
 	});
 
 	it('draws an item with its picture and note, or its first letter, or a dot for no name', () => {
+		expect(nameLines('Kantha "Silk" & <Cotton>')).toBe(
+			'<span class="name-lines" title="Kantha &quot;Silk&quot; &amp; &lt;Cotton&gt;">Kantha &quot;Silk&quot; &amp; &lt;Cotton&gt;</span>',
+		);
+		expect([nameLines(null), nameLines('')]).toEqual(['', '']);
+		const words = `Meera's "Silk" & <Cotton> &lt;`;
+		expect(plainText(escapeHtml(words))).toBe(words);
 		const pictured = itemCell({ imageUrl: 'https://cdn.test/a.jpg', title: 'Silk', sku: 'ST-1', note: 'Damaged' });
 		expect(pictured).toContain('<img src="https://cdn.test/a.jpg"');
 		expect(pictured).toContain('Damaged');

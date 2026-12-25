@@ -81,15 +81,15 @@ export class CashPettyListPage {
 		const page = this.list.data();
 		return {
 			columns: [
-				{ title: 'cash_number', dataField: 'number' },
-				{ title: 'date', dataField: 'date' },
-				{ title: 'cash_box', dataField: 'boxText' },
-				{ title: 'cash_expense_head', dataField: 'headText' },
-				{ title: 'cash_paid_to', dataField: 'paidToText' },
-				{ title: 'cash_what_for', dataField: 'whatForText' },
-				{ title: 'amount', dataField: 'amountText', align: 'end' },
-				{ title: 'cash_gst', dataField: 'gstText', align: 'end' },
-				{ title: 'cash_by', dataField: 'byText' },
+				{ title: 'cash_number', dataField: 'number', holds: 'number' },
+				{ title: 'date', dataField: 'date', holds: 'date' },
+				{ title: 'cash_box', dataField: 'boxText', holds: 'name' },
+				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label' },
+				{ title: 'cash_paid_to', dataField: 'paidToText', holds: 'name' },
+				{ title: 'cash_what_for', dataField: 'whatForText', holds: 'text' },
+				{ title: 'amount', dataField: 'amountText', holds: 'money', align: 'end' },
+				{ title: 'cash_gst', dataField: 'gstText', holds: 'money', align: 'end' },
+				{ title: 'cash_by', dataField: 'byText', holds: 'person' },
 			],
 			data: (page?.items ?? []).map((row) => {
 				const gst = row.gst ? row.gst.cgstPaise + row.gst.sgstPaise + row.gst.igstPaise : null;

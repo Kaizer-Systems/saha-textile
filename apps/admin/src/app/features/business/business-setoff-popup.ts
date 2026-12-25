@@ -312,10 +312,10 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'biz_col_document' | transloco }}</th>
-									<th>{{ 'biz_col_due' | transloco }}</th>
-									<th class="text-end">{{ 'biz_col_open' | transloco }}</th>
-									<th class="text-end">{{ 'biz_col_this_setoff' | transloco }}</th>
+									<th class="holds-text">{{ 'biz_col_document' | transloco }}</th>
+									<th class="holds-date">{{ 'biz_col_due' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'biz_col_open' | transloco }}</th>
+									<th class="holds-entry text-end">{{ 'biz_col_this_setoff' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>

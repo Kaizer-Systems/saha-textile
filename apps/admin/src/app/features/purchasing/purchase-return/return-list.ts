@@ -72,14 +72,15 @@ export class ReturnList {
 	];
 
 	readonly tableConfig = signal<ITableConfig<ReturnTableRow>>({
+		compact: true,
 		columns: [
-			{ title: 'purchase_return_note', dataField: 'number', width: 190 },
-			{ title: 'supplier', dataField: 'supplier', width: 200 },
-			{ title: 'from_entry', dataField: 'entry', width: 160 },
-			{ title: 'pr_why', dataField: 'why' },
-			{ title: 'pieces', dataField: 'pieces', align: 'end' },
-			{ title: 'value', dataField: 'value', align: 'end' },
-			{ title: 'status', dataField: 'status', width: 230 },
+			{ title: 'purchase_return_note', dataField: 'number', holds: 'number' },
+			{ title: 'supplier', dataField: 'supplier', holds: 'name' },
+			{ title: 'from_entry', dataField: 'entry', holds: 'number' },
+			{ title: 'pr_why', dataField: 'why', holds: 'text' },
+			{ title: 'pieces', dataField: 'pieces', holds: 'count', align: 'end' },
+			{ title: 'value', dataField: 'value', holds: 'money', align: 'end' },
+			{ title: 'status', dataField: 'status', holds: 'pill' },
 		],
 		rowActions: [
 			{ label: 'view_return', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'purchase_return.index' },

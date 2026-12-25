@@ -74,12 +74,12 @@ export class Redirect {
 	private readonly found = signal<RedirectRow[]>([]);
 	readonly tableConfig = computed<ITableConfig<ShownRedirect>>(() => ({
 		columns: [
-			{ title: 'path', dataField: 'sourcePath', sortable: true },
-			{ title: 'status', dataField: 'statusCode' },
-			{ title: 'target', dataField: 'targetPath' },
-			{ title: 'reason', dataField: 'reasonText' },
-			{ title: 'entity', dataField: 'entityText' },
-			{ title: 'updated', dataField: 'updatedAt', type: 'date' },
+			{ title: 'path', dataField: 'sourcePath', holds: 'text', sortable: true },
+			{ title: 'status', dataField: 'statusCode', holds: 'pill' },
+			{ title: 'target', dataField: 'targetPath', holds: 'text' },
+			{ title: 'reason', dataField: 'reasonText', holds: 'text' },
+			{ title: 'entity', dataField: 'entityText', holds: 'label' },
+			{ title: 'updated', dataField: 'updatedAt', holds: 'date', type: 'date' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.edit' },

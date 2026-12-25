@@ -67,12 +67,12 @@ export class QuestionsAnswers {
 
 	private readonly baseConfig: ITableConfig<QuestionTableRow> = {
 		columns: [
-			{ title: 'question', dataField: 'question' },
-			{ title: 'product_name', dataField: 'product_name' },
-			{ title: 'asked_by', dataField: 'asked_by' },
-			{ title: 'answer', dataField: 'answer' },
-			{ title: 'status', dataField: 'status' },
-			{ title: 'created_at', dataField: 'created_at', type: 'date' },
+			{ title: 'question', dataField: 'question', holds: 'text' },
+			{ title: 'product_name', dataField: 'product_name', holds: 'name' },
+			{ title: 'asked_by', dataField: 'asked_by', holds: 'person' },
+			{ title: 'answer', dataField: 'answer', holds: 'text' },
+			{ title: 'status', dataField: 'status', holds: 'pill' },
+			{ title: 'created_at', dataField: 'created_at', holds: 'date', type: 'date' },
 		],
 		rowActions: [
 			{

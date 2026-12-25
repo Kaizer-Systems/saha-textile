@@ -88,7 +88,10 @@ describe('a location’s days, hours and shifts (N4)', () => {
 		]);
 		// Payfix (REQUEST-24): both tables size their columns to what they hold, the shift headers short, on one line.
 		const tables = [...(fixture.nativeElement as HTMLElement).querySelectorAll('table')];
-		expect(tables.map((t) => t.classList.contains('table-fit'))).toEqual([true, true]);
+		expect(tables.map((t) => [...t.querySelectorAll('th')].every((th) => /\bholds-/.test(th.className)))).toEqual([
+			true,
+			true,
+		]);
 		expect([...(tables[1]?.querySelectorAll('th') ?? [])].map((th) => th.textContent?.trim())).toEqual([
 			'location_shift',
 			'location_from',

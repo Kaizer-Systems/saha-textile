@@ -300,12 +300,12 @@ export class Dashboard {
 	 */
 	readonly orderTableConfig = signal<ITableConfig<IBaseRow & { order_number: string }>>({
 		columns: [
-			{ title: 'number', dataField: 'order_id' },
-			{ title: 'date', dataField: 'created_at', type: 'date', date_format: 'dd MMM yyyy' },
-			{ title: 'name', dataField: 'consumer_name' },
-			{ title: 'amount', dataField: 'total', type: 'price' },
+			{ title: 'number', dataField: 'order_id', holds: 'number' },
+			{ title: 'date', dataField: 'created_at', holds: 'date', type: 'date', date_format: 'd MMM' },
+			{ title: 'name', dataField: 'consumer_name', holds: 'person' },
+			{ title: 'amount', dataField: 'total', holds: 'money', type: 'price' },
 			// da-scroll: the column shows the order's status (it was headed "Payment").
-			{ title: 'status', dataField: 'order_payment_status' },
+			{ title: 'status', dataField: 'order_payment_status', holds: 'pill' },
 		],
 		rowActions: [{ label: 'view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'order.edit' }],
 		data: [],
@@ -317,13 +317,14 @@ export class Dashboard {
 			{
 				title: 'image',
 				dataField: 'product_thumbnail',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'name', dataField: 'name' },
-			{ title: 'quantity', dataField: 'quantity' },
-			{ title: 'stock', dataField: 'stock' },
+			{ title: 'name', dataField: 'name', holds: 'name' },
+			{ title: 'quantity', dataField: 'quantity', holds: 'count' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill' },
 		],
 		rowActions: [
 			{

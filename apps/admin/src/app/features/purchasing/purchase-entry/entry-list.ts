@@ -101,14 +101,14 @@ export class EntryList {
 
 	readonly tableConfig = signal<ITableConfig<EntryTableRow>>({
 		columns: [
-			{ title: 'entry_no', dataField: 'number', width: 170 },
-			{ title: 'supplier', dataField: 'supplier', width: 220 },
-			{ title: 'their_bill_no', dataField: 'billNumber' },
-			{ title: 'bill_date', dataField: 'billDate' },
-			{ title: 'pieces', dataField: 'pieces', align: 'end' },
-			{ title: 'bill_total', dataField: 'total', align: 'end' },
-			{ title: 'stock', dataField: 'stock', width: 140 },
-			{ title: 'payment', dataField: 'payment', width: 120 },
+			{ title: 'entry_no', dataField: 'number', holds: 'number' },
+			{ title: 'supplier', dataField: 'supplier', holds: 'name' },
+			{ title: 'their_bill_no', dataField: 'billNumber', holds: 'number' },
+			{ title: 'bill_date', dataField: 'billDate', holds: 'date' },
+			{ title: 'pieces', dataField: 'pieces', holds: 'count', align: 'end' },
+			{ title: 'bill_total', dataField: 'total', holds: 'money', align: 'end' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill' },
+			{ title: 'payment', dataField: 'payment', holds: 'pill' },
 		],
 		rowActions: [
 			{

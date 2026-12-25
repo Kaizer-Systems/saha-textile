@@ -175,8 +175,8 @@ describe('Settings › Countries we don’t offer: the page', () => {
 		);
 		const cells = [...root.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map(text));
 		expect(cells).toEqual([
-			['CuraçaoCW · +599', 'CW', '+599', 'Not on MSG91’s SMS list', ''],
-			['San MarinoSM · +378', 'SM', '+378', '', ''],
+			['Curaçao CW · +599', 'CW', '+599', 'Not on MSG91’s SMS list', ''],
+			['San Marino SM · +378', 'SM', '+378', '', ''],
 		]);
 		expect(
 			[...root.querySelectorAll('#country_edit_SM, #country_remove_SM')].map((a) => a.getAttribute('title')),

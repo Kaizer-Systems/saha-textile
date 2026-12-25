@@ -9,6 +9,7 @@ import { Observable } from 'rxjs';
 
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITransactionsData } from '@data-access/interfaces/point.interface';
+import { ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectAdminCustomersQuery } from '@data-access/queries/admin-customers.queries';
 import { PointService } from '@data-access/services/point.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -69,15 +70,15 @@ export class Point {
 
 	public tableConfig = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'points', dataField: 'amount' },
-			{ title: 'type', dataField: 'type_status' },
-			{ title: 'remark', dataField: 'detail' },
-			{ title: 'created_at', dataField: 'created_at', type: 'date' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'points', dataField: 'amount', holds: 'count' },
+			{ title: 'type', dataField: 'type_status', holds: 'pill' },
+			{ title: 'remark', dataField: 'detail', holds: 'text' },
+			{ title: 'created_at', dataField: 'created_at', holds: 'date', type: 'date' },
 		],
 		data: [] as ITransactionsData[],
 		total: 0,
-	};
+	} satisfies ITableConfig<ITransactionsData>;
 
 	constructor() {
 		const platformID = inject(PLATFORM_ID);

@@ -1,4 +1,4 @@
-import { escapeHtml, pill, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { escapeHtml, nameLines, pill, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 
 import type {
 	AdminCheckoutQuote,
@@ -202,7 +202,7 @@ export function toOrderTableRow(row: OrderListRow, t: Translate, locale: string,
 		// oo01: "Admin · open" under the number of an open order.
 		number: `<b>${escapeHtml(row.orderNumber)}</b><div class="small text-muted">${escapeHtml(t(`ord_channel_${row.channel}`))}${row.open ? ` · ${escapeHtml(t('ord_channel_open'))}` : ''}</div>`,
 		date: escapeHtml(shortDateTime(row.createdAt)),
-		buyer: `${escapeHtml(row.buyerName)}${businessChip}`,
+		buyer: `${nameLines(row.buyerName)}${businessChip}`,
 		deliversTo: escapeHtml(countryName(row.deliveryCountry, locale)),
 		total: foreign
 			? `${escapeHtml(money(row.total, row.currency, locale))}<div class="small text-muted">${escapeHtml(rupees(row.totalINR))}</div>`

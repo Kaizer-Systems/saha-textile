@@ -11,6 +11,7 @@ import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { rememberProductQueue } from '@core/catalog/product-queue';
 import { productStatusView } from '@core/catalog/product-status';
 import { injectMissingLanguage } from '@core/i18n/missing-language';
+import { nameLines } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { CatalogProductStatus } from '@data-access/interfaces/catalog-product.interface';
 import { Params } from '@data-access/interfaces/core.interface';
@@ -102,34 +103,37 @@ export class Product {
 
 	readonly tableConfig = signal<ITableConfig<ProductTableRow>>({
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{
 				title: 'image',
 				dataField: 'product_thumbnail',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
-			{ title: 'sku', dataField: 'sku', sortable: true, sort_direction: 'desc' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'sku', dataField: 'sku', holds: 'number', sortable: true, sort_direction: 'desc' },
 			{
 				title: 'price',
 				dataField: 'sale_price',
+				holds: 'money',
 				type: 'price',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'stock', dataField: 'stock' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill' },
 			// Approve and Store came from the marketplace template; removed on the owner's say-so (Q3 = B).
 			{
 				title: 'status',
 				dataField: 'status_switch',
+				holds: 'pill',
 				type: 'switch',
 				labelField: 'status_label',
 				labelClassField: 'status_class',
 				lockField: 'status_locked',
 			},
-			{ title: 'show_on_shop', dataField: 'shop' },
+			{ title: 'show_on_shop', dataField: 'shop', holds: 'pill' },
 		],
 		// Go live, Take off the shop and Discontinue ask Put products live or take them off since 23 Dec 2026 (they asked
 		// Edit products), on a row and for the ticked rows alike.
@@ -239,7 +243,7 @@ export class Product {
 				return {
 					id: row.id,
 					slug: row.slug,
-					name: `${escapeHtml(row.title)}${drafted.has(row.id) ? `<br>${chip}` : ''}`,
+					name: `${nameLines(row.title)}${drafted.has(row.id) ? chip : ''}`,
 					title: row.title,
 					sku: row.sku,
 					sale_price: row.sellingFromINR,

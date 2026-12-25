@@ -232,21 +232,26 @@ export class StockList {
 			const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 			this.tableConfig.set({
 				// Columns sized to what they hold; below desktop width each row is a small card, so nothing scrolls sideways.
-				fit: true,
 				compact: true,
-				cards: true,
 				columns: [
-					{ title: 'item', dataField: 'item' },
-					{ title: 'on_hand', dataField: 'onHand', align: 'end' },
-					{ title: 'held', dataField: 'held', align: 'end' },
-					{ title: 'in_orders', dataField: 'inOrders', align: 'end', wrapTitle: true },
-					{ title: 'free_to_sell', dataField: 'free', align: 'end', wrapTitle: true },
-					{ title: 'sold_to_ship', dataField: 'sold', align: 'end', wrapTitle: true },
-					{ title: 'status', dataField: 'status' },
+					{ title: 'item', dataField: 'item', holds: 'name' },
+					{ title: 'on_hand', dataField: 'onHand', holds: 'count', align: 'end' },
+					{ title: 'held', dataField: 'held', holds: 'count', align: 'end' },
+					{ title: 'in_orders', dataField: 'inOrders', holds: 'count', align: 'end' },
+					{ title: 'free_to_sell', dataField: 'free', holds: 'count', align: 'end' },
+					{ title: 'sold_to_ship', dataField: 'sold', holds: 'count', align: 'end' },
+					{ title: 'status', dataField: 'status', holds: 'pill' },
 					...(cost
-						? [{ title: 'value_at_cost', dataField: 'value', align: 'end' as const, wrapTitle: true }]
+						? [
+								{
+									title: 'value_at_cost',
+									dataField: 'value',
+									holds: 'money' as const,
+									align: 'end' as const,
+								},
+							]
 						: []),
-					{ title: 'last_received', dataField: 'lastReceived', wrapTitle: true },
+					{ title: 'last_received', dataField: 'lastReceived', holds: 'date' },
 				],
 				rowActions: [
 					{

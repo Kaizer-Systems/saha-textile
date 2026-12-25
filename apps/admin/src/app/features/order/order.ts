@@ -17,33 +17,33 @@ import type { OrderChannel, OrderListFilter, OrderListQuery, OrderPaymentStatus 
 
 /** Split shipments v5 § 7.2 (approved 29 Nov): widths matched to what each column holds; Buyer takes the rest. */
 const LIST_COLUMNS: ITableColumn[] = [
-	{ title: 'ord_col_order', dataField: 'number', width: 150 },
-	{ title: 'ord_col_date', dataField: 'date', width: 120 },
-	{ title: 'ord_col_buyer', dataField: 'buyer' },
-	{ title: 'ord_col_delivers_to', dataField: 'deliversTo', width: 90 },
-	{ title: 'ord_col_total', dataField: 'total', align: 'end', width: 100 },
-	{ title: 'ord_col_payment', dataField: 'payment', width: 170 },
-	{ title: 'ord_col_status', dataField: 'status', width: 200 },
+	{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
+	{ title: 'ord_col_date', dataField: 'date', holds: 'moment' },
+	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person' },
+	{ title: 'ord_col_delivers_to', dataField: 'deliversTo', holds: 'label' },
+	{ title: 'ord_col_total', dataField: 'total', holds: 'money', align: 'end' },
+	{ title: 'ord_col_payment', dataField: 'payment', holds: 'pill' },
+	{ title: 'ord_col_status', dataField: 'status', holds: 'pill' },
 ];
 
 /** Needs attention (ol03): the reason each order waits on staff replaces where it goes and the money. */
 const ATTENTION_COLUMNS: ITableColumn[] = [
-	{ title: 'ord_col_order', dataField: 'number', width: 170 },
-	{ title: 'ord_col_date', dataField: 'date', width: 120 },
-	{ title: 'ord_col_buyer', dataField: 'buyer' },
-	{ title: 'ord_col_why', dataField: 'why', width: 330 },
-	{ title: 'ord_col_status', dataField: 'status', width: 190 },
+	{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
+	{ title: 'ord_col_date', dataField: 'date', holds: 'moment' },
+	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person' },
+	{ title: 'ord_col_why', dataField: 'why', holds: 'text' },
+	{ title: 'ord_col_status', dataField: 'status', holds: 'pill' },
 ];
 
 /** Open orders show how long pieces have been held and where the money stands (oo01). */
 const OPEN_COLUMNS: ITableColumn[] = [
-	{ title: 'ord_col_order', dataField: 'number', width: 170 },
-	{ title: 'ord_col_open_since', dataField: 'openSince', width: 150 },
-	{ title: 'ord_col_buyer', dataField: 'buyer' },
-	{ title: 'ord_col_pieces', dataField: 'pieces', align: 'end', width: 80 },
-	{ title: 'ord_col_goods_so_far', dataField: 'goods', align: 'end', width: 140 },
-	{ title: 'ord_col_paid', dataField: 'paid', align: 'end', width: 120 },
-	{ title: 'ord_col_balance', dataField: 'balance', width: 180 },
+	{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
+	{ title: 'ord_col_open_since', dataField: 'openSince', holds: 'moment' },
+	{ title: 'ord_col_buyer', dataField: 'buyer', holds: 'person' },
+	{ title: 'ord_col_pieces', dataField: 'pieces', holds: 'count', align: 'end' },
+	{ title: 'ord_col_goods_so_far', dataField: 'goods', holds: 'money', align: 'end' },
+	{ title: 'ord_col_paid', dataField: 'paid', holds: 'money', align: 'end' },
+	{ title: 'ord_col_balance', dataField: 'balance', holds: 'money' },
 ];
 
 /** The narrowing an address can carry: the order date range, one product, one State, one kind of saree. */
@@ -169,7 +169,6 @@ export class Order {
 		rowActions: [
 			{ label: 'ord_view_order', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'order.index' },
 		],
-		actionsWidth: 96,
 		data: [],
 		total: 0,
 	});

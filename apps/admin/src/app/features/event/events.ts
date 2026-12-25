@@ -48,12 +48,12 @@ export class Events {
 
 	readonly tableConfig = signal<ITableConfig<IShopEventRow>>({
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'name', dataField: 'name', sortable: true },
-			{ title: 'type', dataField: 'type_label' },
-			{ title: 'status', dataField: 'status_pill' },
-			{ title: 'starts_at_ist', dataField: 'starts_at', sortable: true, sort_direction: 'desc' },
-			{ title: 'ends_at_ist', dataField: 'ends_at', sortable: true },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true },
+			{ title: 'type', dataField: 'type_label', holds: 'label' },
+			{ title: 'status', dataField: 'status_pill', holds: 'pill' },
+			{ title: 'starts_at_ist', dataField: 'starts_at', holds: 'date', sortable: true, sort_direction: 'desc' },
+			{ title: 'ends_at_ist', dataField: 'ends_at', holds: 'date', sortable: true },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'event.edit' },

@@ -8,7 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_CHIPS, BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { escapeHtml, shortDate } from '@core/purchasing/purchasing-format';
+import { escapeHtml, nameLines, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -65,13 +65,13 @@ export class BanksListPage {
 		);
 		return {
 			columns: [
-				{ title: 'bank_account', dataField: 'accountHtml' },
-				{ title: 'bank_kind', dataField: 'kindText' },
-				{ title: 'bank_number', dataField: 'numberShown' },
+				{ title: 'bank_account', dataField: 'accountHtml', holds: 'name' },
+				{ title: 'bank_kind', dataField: 'kindText', holds: 'label' },
+				{ title: 'bank_number', dataField: 'numberShown', holds: 'number' },
 				// Brief 26 B6: the locations it is used at, or that it is linked to none.
-				{ title: 'bank_used_at', dataField: 'usedAtHtml' },
-				{ title: 'bank_in_books', dataField: 'balanceText', align: 'end' },
-				{ title: 'bank_last_statement', dataField: 'statementText' },
+				{ title: 'bank_used_at', dataField: 'usedAtHtml', holds: 'text' },
+				{ title: 'bank_in_books', dataField: 'balanceText', holds: 'money', align: 'end' },
+				{ title: 'bank_last_statement', dataField: 'statementText', holds: 'date' },
 			],
 			rowActions: [
 				{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'accounts.index' },
@@ -85,7 +85,7 @@ export class BanksListPage {
 			data: items.map((row) => ({
 				...row,
 				row,
-				accountHtml: `${escapeHtml(row.shortName)}<small class="d-block text-muted">${escapeHtml(
+				accountHtml: `${nameLines(row.shortName)}<small class="d-block text-muted">${escapeHtml(
 					row.lands.map((key) => t(`bank_lands_${key}`)).join(', ') || row.bankName,
 				)}</small>`,
 				kindText: t(`bank_kind_${row.kind}`),

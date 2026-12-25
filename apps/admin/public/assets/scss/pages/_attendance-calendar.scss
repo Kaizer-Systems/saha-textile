@@ -32,6 +32,15 @@
 	font-size: 11px;
 	white-space: nowrap;
 }
+// A tablet's days are narrow: "Not marked" stays inside its day.
+@media (max-width: 991.98px) {
+	.cal-month td {
+		padding: 4px 2px;
+	}
+	.cal-month td .badge {
+		letter-spacing: 0;
+	}
+}
 .cal-num {
 	font-weight: 700;
 	font-size: 13px;

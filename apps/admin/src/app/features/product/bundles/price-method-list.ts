@@ -39,18 +39,23 @@ import type { BundlePriceMethodRow } from '@saha-textile/contracts';
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'name' | transloco }}</th>
-							<th>{{ 'bundle_method_numbers' | transloco }}</th>
-							<th>{{ 'bundle_method_used_by' | transloco }}</th>
-							<th>{{ 'status' | transloco }}</th>
-							<th></th>
+							<th class="holds-name">{{ 'name' | transloco }}</th>
+							<th class="holds-text">{{ 'bundle_method_numbers' | transloco }}</th>
+							<th class="holds-text">{{ 'bundle_method_used_by' | transloco }}</th>
+							<th class="holds-pill">{{ 'status' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (row of rows(); track row.id) {
 							<tr>
 								<td>
-									{{ row.name[lang] || row.name['en'] }}
+									<span
+										class="name-lines"
+										[title]="row.name[lang] || row.name['en']"
+									>
+										{{ row.name[lang] || row.name['en'] }}
+									</span>
 									<small class="help-text d-block">{{ row.help[lang] || row.help['en'] }}</small>
 								</td>
 								<td>

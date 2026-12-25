@@ -72,12 +72,12 @@ export class TransfersListPage {
 		const page = this.list.data();
 		return {
 			columns: [
-				{ title: 'tr_number', dataField: 'number' },
-				{ title: 'tr_from_to', dataField: 'routeText' },
-				{ title: 'tr_pieces', dataField: 'pieces', align: 'end' },
-				{ title: 'tr_value_at_cost', dataField: 'valueText', align: 'end' },
-				{ title: 'tr_document', dataField: 'documentText' },
-				{ title: 'status', dataField: 'statusHtml' },
+				{ title: 'tr_number', dataField: 'number', holds: 'number' },
+				{ title: 'tr_from_to', dataField: 'routeText', holds: 'text' },
+				{ title: 'tr_pieces', dataField: 'pieces', holds: 'count', align: 'end' },
+				{ title: 'tr_value_at_cost', dataField: 'valueText', holds: 'money', align: 'end' },
+				{ title: 'tr_document', dataField: 'documentText', holds: 'number' },
+				{ title: 'status', dataField: 'statusHtml', holds: 'pill' },
 			],
 			rowActions: [
 				{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'transfer.index' },

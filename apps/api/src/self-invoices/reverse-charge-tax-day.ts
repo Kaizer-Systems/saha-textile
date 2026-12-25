@@ -5,6 +5,8 @@ import {
 	type ExpenseBillRepository,
 	GST_RETURNS_SET,
 	type GstReturnRepository,
+	isOpeningAdvancePaid,
+	type PartyOpeningRepository,
 	type PaymentVoucherRepository,
 	reverseChargeTaxDay,
 	type SelfInvoiceRepository,
@@ -16,6 +18,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import {
 	EXPENSE_BILL_REPOSITORY,
 	GST_RETURN_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
 } from '../infra/tokens';
@@ -31,7 +34,8 @@ export interface TaxDaySources {
 export interface BillTaxDaySources extends TaxDaySources {
 	invoices: Pick<SelfInvoiceRepository, 'get' | 'save'>;
 	vouchers: Pick<PaymentVoucherRepository, 'forDocument' | 'forSupplier'>;
-	bills: Partial<Pick<ExpenseBillRepository, 'list'>>;
+	bills: Pick<ExpenseBillRepository, 'list'>;
+	openings: Pick<PartyOpeningRepository, 'forBusiness'>;
 }
 
 /** The months whose return holding reverse-charge tax (GSTR-3B, or CMP-08) is filed for a registration. */
@@ -97,17 +101,21 @@ export async function followBillPayments(
 	if (change.paidOn) paidOn.push(change.paidOn);
 	// A set-off between the supplier's two accounts pays the bill on its own day, until it is undone.
 	paidOn.push(...standingSetOffs(bill.businessSetOffs).map(({ on }) => on));
-	if (bill.setOffs?.length && from.bills.list) {
+	if (bill.setOffs?.length) {
 		const advances = (await from.vouchers.forSupplier(bill.supplierId)).filter(
 			(voucher) => voucher.against.kind === 'supplierAdvance' && voucher.status === 'paid',
 		);
+		// Money that stood when the books started is used first, and its own day lies in the earlier books' returns: it
+		// gives this bill no day here.
+		const before = (await from.openings.forBusiness(bill.supplierId)).filter(isOpeningAdvancePaid);
+		const earlier = new Set(before.map((opening) => opening.date));
 		const others = (await from.bills.list({ supplierId: bill.supplierId, status: 'posted' })).filter(
 			(other) => other.id !== bill.id,
 		);
 		const setOffs = [...others, bill].flatMap(({ id, setOffs: rows }) =>
 			(rows ?? []).map(({ date, amountINR }) => ({ billId: id, date, amountINR })),
 		);
-		paidOn.push(...advanceDaysOf(bill.id, advances, setOffs));
+		paidOn.push(...advanceDaysOf(bill.id, [...before, ...advances], setOffs).filter((day) => !earlier.has(day)));
 	}
 	const current = invoice.taxOn ?? invoice.date;
 	const taxOn = await taxDayOf(from, { ...invoice, date: invoice.date, taxOn: current }, paidOn);
@@ -130,8 +138,9 @@ export class BillTaxDay {
 		@Inject(EXPENSE_BILL_REPOSITORY) bills: Pick<ExpenseBillRepository, 'list'>,
 		@Inject(GST_RETURN_REPOSITORY) filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(AccountsTemplatesService) templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		@Inject(PARTY_OPENING_REPOSITORY) openings: Pick<PartyOpeningRepository, 'forBusiness'>,
 	) {
-		this.from = { invoices, vouchers, bills, filings, templates };
+		this.from = { invoices, vouchers, bills, filings, templates, openings };
 	}
 
 	follow(

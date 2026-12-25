@@ -2,6 +2,7 @@ import type {
 	BusinessSetOffShare,
 	ExpenseBill,
 	LedgerEntry,
+	PartyOpening,
 	PaymentVoucher,
 	PurchaseEntry,
 	PurchaseReturn,
@@ -10,7 +11,8 @@ import type {
 	SupplierStatementRow,
 } from '@saha-textile/contracts';
 
-import { billLeft, voucherSettledINR } from '../ledger/expense-bills';
+import { advanceHeld, billLeft, voucherSettledINR } from '../ledger/expense-bills';
+import { openingDueOn, openingLeft } from '../ledger/party-openings';
 import { istDay } from './fiscal-year';
 import { fromPaise, toPaise } from './money';
 
@@ -39,9 +41,41 @@ export function selfInvoiceLeft(invoice: Pick<SelfInvoice, 'taxableINR' | 'paidI
 	return fromPaise(toPaise(invoice.taxableINR) - toPaise(invoice.paidINR));
 }
 
+/** A supplier's bill that was unpaid when the books started, and stands. */
+export const isOpeningBillOwed = (opening: Pick<PartyOpening, 'side' | 'kind' | 'status'>): boolean =>
+	opening.side === 'payable' && opening.kind === 'bill' && opening.status === 'standing';
+
+/** Money of ours a supplier held when the books started, and that stands. */
+export const isOpeningAdvancePaid = (opening: Pick<PartyOpening, 'side' | 'kind' | 'status'>): boolean =>
+	opening.side === 'payable' && opening.kind === 'advance' && opening.status === 'standing';
+
+/**
+ * What a supplier still holds of ours, on no bill yet: the advances paid (payment vouchers not cancelled) and the ones
+ * that stood when the books started, less what was set against their expense bills, purchase entries and opening bills.
+ */
+export function supplierAdvanceHeld(books: {
+	vouchers: readonly Pick<PaymentVoucher, 'against' | 'status' | 'amountINR'>[];
+	expenseBills: readonly Pick<ExpenseBill, 'setOffs'>[];
+	entries: readonly Pick<PurchaseEntry, 'businessSetOffs'>[];
+	openings: readonly PartyOpening[];
+}): number {
+	return advanceHeld(
+		[
+			...books.vouchers.filter((voucher) => voucher.against.kind === 'supplierAdvance'),
+			...books.openings.filter(isOpeningAdvancePaid).map(({ amountINR }) => ({ amountINR })),
+		],
+		[
+			...books.expenseBills.flatMap((bill) => bill.setOffs ?? []),
+			...[...books.entries, ...books.openings]
+				.flatMap((paper) => paper.businessSetOffs ?? [])
+				.filter((share) => share.from === 'advance' && !share.undone),
+		],
+	);
+}
+
 /** One paper a supplier is owed on, whatever its kind. */
 export interface PayablePaper {
-	kind: 'purchaseEntry' | 'expenseBill' | 'selfInvoice';
+	kind: 'purchaseEntry' | 'expenseBill' | 'selfInvoice' | 'openingBill';
 	id: string;
 	number: string | null;
 	supplierId: string;
@@ -58,13 +92,15 @@ export interface PayablePaper {
 
 /**
  * Every paper that stands in the Suppliers ledger with what is left on it: posted purchase entries, posted expense
- * bills and issued self-invoices. A self-invoice made for a bill is that bill's tax document: the bill is what is owed.
+ * bills, issued self-invoices and the bills still unpaid when the books started. A self-invoice made for a bill is that
+ * bill's tax document: the bill is what is owed.
  * Every screen that says what a supplier is owed reads this list, so all of them say one figure.
  */
 export function payablePapers(books: {
 	entries: readonly PurchaseEntry[];
 	expenseBills: readonly ExpenseBill[];
 	selfInvoices: readonly SelfInvoice[];
+	openings: readonly PartyOpening[];
 }): PayablePaper[] {
 	return [
 		...books.entries
@@ -114,6 +150,19 @@ export function payablePapers(books: {
 				totalINR: invoice.taxableINR,
 				leftINR: selfInvoiceLeft(invoice),
 			})),
+		...books.openings.filter(isOpeningBillOwed).map((opening) => ({
+			kind: 'openingBill' as const,
+			id: opening.id,
+			number: opening.number,
+			supplierId: opening.businessId,
+			supplierName: opening.partyName,
+			billNumber: opening.number,
+			billDate: opening.date,
+			dueOn: openingDueOn(opening),
+			locationId: opening.locationId,
+			totalINR: opening.amountINR,
+			leftINR: openingLeft(opening),
+		})),
 	];
 }
 
@@ -159,16 +208,18 @@ export function paymentsTotal(payments: readonly SupplierPayment[]): number {
  * the payment vouchers that paid them, sit on the same statement (accounts brief D). A payment's row is what it settled,
  * the TDS kept back included, so the last balance is what is owed. A set-off against what the same business owes us is
  * one row on each paper it settled, on its day; its undo is another, on the day it was undone. One recorded before
- * set-offs settled bills is a row of the business's own account (`accountRows`).
+ * set-offs settled bills is a row of the business's own account (`accountRows`). A bill still unpaid when the books
+ * started (`openings`) is a row on its own day, for what was unpaid then.
  */
 export function supplierStatement(input: {
 	entries: readonly PurchaseEntry[];
 	payments: readonly SupplierPayment[];
 	returns: readonly PurchaseReturn[];
 	selfInvoices?: readonly SelfInvoice[];
-	/** Every payment voucher of the supplier's: those for self-invoices and those for expense bills. */
+	/** Every payment voucher of the supplier's: those for self-invoices, expense bills and opening bills. */
 	selfInvoicePayments?: readonly PaymentVoucher[];
 	expenseBills?: readonly ExpenseBill[];
+	openings?: readonly PartyOpening[];
 	/** The supplier side of the business's account: set-offs recorded before they settled bills, and their undoing. */
 	accountRows?: readonly LedgerEntry[];
 }): SupplierStatementRow[] {
@@ -179,11 +230,12 @@ export function supplierStatement(input: {
 	const pushSetOffs = (shares: readonly BusinessSetOffShare[] | undefined, paper: string) => {
 		for (const share of shares ?? []) {
 			const row = { documentId: share.setOffId, documentNumber: share.number };
+			const advance = share.from === 'advance';
 			push({
 				...row,
 				date: share.date,
-				kind: 'business_set_off',
-				details: `Set-off, settles ${paper}`,
+				kind: advance ? 'advance_set_off' : 'business_set_off',
+				details: advance ? `From the advance, settles ${paper}` : `Set-off, settles ${paper}`,
 				order: 3,
 				billPaise: 0,
 				creditPaise: toPaise(share.amountINR),
@@ -193,7 +245,7 @@ export function supplierStatement(input: {
 					...row,
 					documentNumber: share.undone.number ?? share.number,
 					date: share.undone.on,
-					kind: 'business_set_off_undone',
+					kind: advance ? 'advance_set_off_undone' : 'business_set_off_undone',
 					details: `Set-off undone: ${share.undone.reason}`,
 					order: 4,
 					billPaise: toPaise(share.amountINR),
@@ -399,12 +451,28 @@ export function supplierStatement(input: {
 				creditPaise: toPaise(bill.totalINR),
 			});
 	}
-	for (const voucher of (input.selfInvoicePayments ?? []).filter((pv) => pv.against.kind === 'expenseBill')) {
+	for (const opening of (input.openings ?? []).filter(isOpeningBillOwed)) {
+		push({
+			date: opening.date,
+			kind: 'opening_bill',
+			documentId: opening.id,
+			documentNumber: opening.number,
+			details: opening.note ?? '',
+			order: 0,
+			billPaise: toPaise(opening.amountINR),
+			creditPaise: 0,
+		});
+		pushSetOffs(opening.businessSetOffs, opening.number);
+	}
+	const paysABill = { expenseBill: 'expense_bill_payment', openingBill: 'opening_bill_payment' } as const;
+	for (const voucher of input.selfInvoicePayments ?? []) {
+		const kind = paysABill[voucher.against.kind as keyof typeof paysABill];
+		if (!kind) continue;
 		const row = { documentId: voucher.id, documentNumber: voucher.number };
 		push({
 			...row,
 			date: voucher.date,
-			kind: 'expense_bill_payment',
+			kind,
 			details: voucher.against.number,
 			order: 3,
 			billPaise: 0,
@@ -414,7 +482,7 @@ export function supplierStatement(input: {
 			push({
 				...row,
 				date: istDay(voucher.cancelledAt),
-				kind: 'expense_bill_payment_cancelled',
+				kind: `${kind}_cancelled`,
 				details: voucher.cancelReason ?? '',
 				order: 4,
 				billPaise: toPaise(voucherSettledINR(voucher)),

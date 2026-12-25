@@ -303,6 +303,21 @@ export const SupplierPrepayments = z.object({
 		z.object({ voucherId: Id, number: z.string(), date: IsoDate, amountINR: z.number(), status: z.string() }),
 	),
 	setOffs: z.array(z.object({ billId: Id, billNumber: z.string(), date: IsoDate, amountINR: z.number() })),
+	/** Of what was paid ahead, the part that stood when the books started. */
+	openingINR: z.number().default(0),
+	/** What was set against purchase entries and opening bills, each with its own undo. */
+	uses: z
+		.array(
+			z.object({
+				useId: Id,
+				kind: z.enum(['purchaseEntry', 'openingBill']),
+				id: Id,
+				number: z.string(),
+				date: IsoDate,
+				amountINR: z.number(),
+			}),
+		)
+		.default([]),
 	prepaidLedgerId: Id.nullable(),
 	/** Put into Prepaid expenses by this supplier's bills, less what was used. */
 	prepaidINR: z.number(),

@@ -258,6 +258,7 @@ describe('who reads a set-off as a payment', () => {
 			expenseBills: [bill],
 			selfInvoices: [invoice],
 			vouchers: [],
+			openings: [],
 			accountRows: [],
 		};
 		const owed = (day: string) => supplierRowsAsAt(books, day).map((row) => row.amountPaise);

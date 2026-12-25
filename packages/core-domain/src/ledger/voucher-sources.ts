@@ -64,6 +64,9 @@ const ownPosting = (
  * - expenseBill: cancel (expense-bills/expense-bills.ts cancel)
  * - advanceSetOff: Undo this set-off, on the bill; prepaidUse: Undo this use, on the supplier's page
  *   (expense-bills/supplier-prepayments.ts undoSetOff, undoUse)
+ * - advanceUse: Undo, on the supplier's page (party-openings/advance-uses.service.ts undo)
+ * - partyOpening: Undo, on the supplier's or the business's page (party-openings/party-openings.service.ts undo); refused
+ *   once something was settled on it, and once the first year of the books is closed
  * - businessSetOff: Undo this set-off, on the business's page (business-set-off/business-set-off.service.ts undo)
  * - expenseBillCreditNote: Undo this credit note (expense-bills/expense-bills.ts undoCreditNote); refused once its
  *   month's GST return is filed
@@ -135,8 +138,10 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	expenseBill: document('purchases'),
 	expenseBillCreditNote: document('purchases'),
 	advanceSetOff: document('purchases'),
+	advanceUse: document('purchases'),
 	prepaidUse: document('purchases'),
 	businessSetOff: document('journal'),
+	partyOpening: document('journal'),
 	feeInvoice: document('purchases'),
 	selfInvoice: document('purchases'),
 	paymentVoucher: document('purchases'),

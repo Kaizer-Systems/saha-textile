@@ -28,6 +28,7 @@ import { PaymentDisputesService } from '../src/disputes/payment-disputes.service
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 
 import { cashChart } from './cash-memory';
+import { NO_OPENINGS } from './no-openings';
 
 /**
  * The limit on cash from one person where staff take it on an order, where a business pays into its account and where a
@@ -183,9 +184,10 @@ function copy() {
 	const receipts = new BusinessReceiptsService(
 		businesses,
 		adminOrders,
-		orders,
 		tx,
 		{ businessReceipt: async () => undefined } as never,
+		{ papers: (id: string) => orders.listOpenOnAccount(id) } as never,
+		NO_OPENINGS,
 		null,
 		null,
 		null,

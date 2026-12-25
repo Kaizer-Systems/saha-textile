@@ -1,5 +1,6 @@
 import type {
 	ExpenseBill,
+	PartyOpening,
 	PaymentVoucher,
 	PurchaseEntry,
 	PurchaseReturn,
@@ -118,6 +119,7 @@ describe('what a supplier was owed as at a day, every document the Suppliers led
 		expenseBills: [],
 		selfInvoices: [],
 		vouchers: [],
+		openings: [],
 		accountRows: [],
 		...over,
 	});
@@ -253,6 +255,44 @@ describe('what a supplier was owed as at a day, every document the Suppliers led
 			{ dueOn: '2026-03-15', amountPaise: 100_000 },
 			{ dueOn: '2026-03-15', amountPaise: 40_000 },
 		]);
+	});
+
+	it('holds a bill from before the books from the day before they start, less its vouchers and set-offs of the day', () => {
+		const opening = {
+			id: 'open_1',
+			side: 'payable',
+			kind: 'bill',
+			status: 'standing',
+			date: '2026-02-10',
+			dueOn: '2026-02-25',
+			bookedOn: '2026-03-31',
+			amountINR: 472,
+			businessSetOffs: [{ date: '2026-04-20', amountINR: 100 }],
+		} as unknown as PartyOpening;
+		const held = books({
+			openings: [
+				opening,
+				{ ...opening, id: 'open_2', dueOn: null, amountINR: 30, businessSetOffs: undefined },
+				{ ...opening, id: 'open_3', status: 'undone' },
+				{ ...opening, id: 'open_4', kind: 'advance' },
+				{ ...opening, id: 'open_5', side: 'receivable' },
+			] as PartyOpening[],
+			vouchers: [
+				{
+					against: { kind: 'openingBill', id: 'open_1' },
+					date: '2026-04-10',
+					amountINR: 200,
+					tdsINR: 0,
+					status: 'paid',
+				},
+			] as unknown as PaymentVoucher[],
+		});
+		expect(supplierRowsAsAt(held, '2026-03-30')).toEqual([]);
+		expect(supplierRowsAsAt(held, '2026-04-10')).toEqual([
+			{ dueOn: '2026-02-25', amountPaise: 27_200 },
+			{ dueOn: '2026-02-10', amountPaise: 3_000 },
+		]);
+		expect(supplierRowsAsAt(held, '2026-04-20')[0]).toEqual({ dueOn: '2026-02-25', amountPaise: 17_200 });
 	});
 
 	it('takes the business account’s set-offs and their reversals by their day, and they settle the oldest dues first', () => {

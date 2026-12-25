@@ -1634,5 +1634,6 @@ export class SupplierPrepaymentsController {
 	],
 	controllers: [ExpenseBillsController, SupplierPrepaymentsController, FeeInvoicesController],
 	providers: [BillTaxDay, ExpenseBillsService, SupplierPrepaymentsService, FeeInvoicesService],
+	exports: [SupplierPrepaymentsService],
 })
 export class ExpenseBillsModule {}

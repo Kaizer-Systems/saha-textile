@@ -262,7 +262,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	Customer: ['addresses', 'consent', 'contacts', 'measurementProfiles', 'savedSizes'],
 	DocumentFormat: ['blocks'],
 	FaqEntry: ['answer', 'question'],
-	LedgerEntry: ['agreement', 'setOff'],
+	LedgerEntry: ['agreement', 'setOff', 'used'],
 	MediaAsset: [
 		'cutFrom',
 		'derivatives',
@@ -289,6 +289,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 		'shipping',
 		'statusTimeline',
 	],
+	PartyOpening: ['broughtIn'],
 	PaymentRequest: ['attempts'],
 	Product: [
 		'addons',

@@ -16,6 +16,7 @@ import {
 } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
+import { PARTY_OPENING_KEY } from './models/party-openings.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
 import { SUPPLIER_BILL_KEY, SUPPLIER_RETURN_NOTE_KEY } from './models/purchasing.model';
@@ -240,6 +241,12 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		collection: COLLECTION_NAMES.SelfInvoice,
 		key: REGISTRATION_NUMBER_KEY,
 		partialFilterExpression: HAS_NUMBER,
+	},
+	{
+		rule: 'one opening bill or advance per party, side and number, while it stands',
+		collection: COLLECTION_NAMES.PartyOpening,
+		key: PARTY_OPENING_KEY.key,
+		partialFilterExpression: PARTY_OPENING_KEY.partialFilterExpression,
 	},
 	{
 		rule: 'one PayPal refund per PayPal transaction',

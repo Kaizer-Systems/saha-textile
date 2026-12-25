@@ -86,7 +86,7 @@ export const SetOffSetting = z.discriminatedUnion('mode', [
 export type SetOffSetting = z.infer<typeof SetOffSetting>;
 
 /** The papers of ours to pay that a set-off can settle. */
-export const SetOffBillKind = z.enum(['purchaseEntry', 'expenseBill', 'selfInvoice']);
+export const SetOffBillKind = z.enum(['purchaseEntry', 'expenseBill', 'selfInvoice', 'openingBill']);
 export type SetOffBillKind = z.infer<typeof SetOffBillKind>;
 
 /** What a business that sells to us carries for the purchases module (the supplier form's own fields). */
@@ -262,8 +262,16 @@ export const LedgerEntryKind = z.enum([
 	 * Always a negative amount on the order's own document.
 	 */
 	'orderHoldRelease',
+	/**
+	 * Money lying on the customer's account put on their orders and opening bills (`used` says which). It moves
+	 * nothing on the account, so its amount is always nought.
+	 */
+	'accountMoneyUsed',
 ]);
 export type LedgerEntryKind = z.infer<typeof LedgerEntryKind>;
+
+/** A set-off's or account money's part of one opening bill of a customer. */
+const OpeningShare = z.object({ id: Id, number: z.string(), amountINR: z.number().positive() });
 
 /**
  * One entry in a business's account. On the receivable side a positive amount is owed to us; on the
@@ -305,6 +313,18 @@ export const LedgerEntry = z.object({
 			orders: z.array(
 				z.object({ orderId: Id, orderNumber: z.string(), paymentId: Id, amountINR: z.number().positive() }),
 			),
+			/** The customer's opening bills it settled. */
+			openings: z.array(OpeningShare).default([]),
+		})
+		.optional(),
+	/** Account money put on orders and opening bills: its own record, kept as issued on purpose. */
+	used: z
+		.object({
+			on: IsoDate,
+			orders: z.array(
+				z.object({ orderId: Id, orderNumber: z.string(), paymentId: Id, amountINR: z.number().positive() }),
+			),
+			openings: z.array(OpeningShare),
 		})
 		.optional(),
 	at: IsoDateTime,
@@ -378,6 +398,8 @@ export const BusinessOpenOrder = z.object({
 	placedAt: IsoDateTime,
 	dueOn: IsoDate.nullable(),
 	dueINR: PriceINR,
+	/** Not an order: a bill still unpaid when the books started, under its own id and number. */
+	opening: z.literal(true).optional(),
 });
 export type BusinessOpenOrder = z.infer<typeof BusinessOpenOrder>;
 
@@ -461,6 +483,8 @@ export const SetOffChoices = z.object({
 			date: IsoDate,
 			dueOn: IsoDate.nullable(),
 			leftINR: z.number().positive(),
+			/** Not an order: a bill still unpaid when the books started, under its own id and number. */
+			opening: z.literal(true).optional(),
 		}),
 	),
 	/** Papers still unpaid that can't be set off, and why. */

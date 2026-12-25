@@ -136,6 +136,7 @@ const ADMINS: Record<string, unknown> = {
 
 function build(
 	options: {
+		openings?: unknown[];
 		pages?: { items: unknown[]; total: number }[];
 		noSuperRole?: boolean;
 		businessPages?: unknown[];
@@ -221,6 +222,7 @@ function build(
 		expenseBills as never,
 		selfInvoices as never,
 		{ forSupplier: async (id: string) => options.vouchers?.[id] ?? [] } as never,
+		{ standingPayables: async () => options.openings ?? [] } as never,
 	);
 	return { service, businesses, accounts, audit, admins, roles, entries, selfInvoices, expenseBills };
 }

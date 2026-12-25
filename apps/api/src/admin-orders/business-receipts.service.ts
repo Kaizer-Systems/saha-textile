@@ -11,7 +11,6 @@ import {
 	allocateReceipt,
 	cashInShare,
 	checkReceiptSplit,
-	type AdminOrderRepository,
 	roundMoney,
 	type TdsRepository,
 	type TransactionManagerPort,
@@ -19,10 +18,12 @@ import {
 
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
-import { ADMIN_ORDER_REPOSITORY, TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { BusinessesService } from '../orders-setup/businesses.service';
+import { OpeningBills } from '../party-openings/opening-bills';
+import { AccountMoneyService } from '../party-openings/account-money.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { OrderNoticesService } from './order-notices.service';
 
@@ -36,9 +37,11 @@ export class BusinessReceiptsService {
 	constructor(
 		private readonly businesses: BusinessesService,
 		private readonly orders: AdminOrdersService,
-		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orderRepo: AdminOrderRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly books: BooksPostingService,
+		/** The papers a receipt settles, opening bills among them. */
+		private readonly account: AccountMoneyService,
+		private readonly openings: OpeningBills,
 		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
 		/** Brief 26 revision 9 (F4): the method and instrument picked on the receipt. */
 		@Optional()
@@ -53,20 +56,14 @@ export class BusinessReceiptsService {
 		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
 	) {}
 
-	/** The business's orders on account that still owe money, oldest first (the "Settles" table). */
+	/** What the business still owes, oldest first: its opening bills and orders on account (the "Settles" table). */
 	async openOrders(businessId: string): Promise<BusinessOpenOrder[]> {
 		await this.businesses.get(businessId);
-		return (await this.orderRepo.listOpenOnAccount(businessId)).map((row) => ({
-			orderId: row.orderId,
-			orderNumber: row.orderNumber,
-			placedAt: row.placedAt,
-			dueOn: row.dueOn,
-			dueINR: row.dueINR,
-		}));
+		return this.account.papers(businessId);
 	}
 
 	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
-		const open = await this.orderRepo.listOpenOnAccount(businessId);
+		const open = await this.account.papers(businessId);
 		// Revision 10, H7: TDS the customer deducted settles their orders with the amount received.
 		const settles = roundMoney(input.amountINR + (input.tdsDeducted?.amountINR ?? 0));
 		const allocations = input.allocations.length ? input.allocations : allocateReceipt(open, settles).allocations;
@@ -98,6 +95,16 @@ export class BusinessReceiptsService {
 				codedRefusal('receipt_card_needs_machine', 'Choose the card machine it was taken on', 'method'),
 			);
 		const business = await this.businesses.get(businessId);
+		// Each paper's part that was cash: the TDS they deducted settles it too, and is no cash.
+		const cashOf = (shareINR: number): number =>
+			input.method === 'cash'
+				? cashInShare(
+						Math.round(shareINR * 100),
+						Math.round(input.amountINR * 100),
+						Math.round((input.tdsDeducted?.amountINR ?? 0) * 100),
+					) / 100
+				: 0;
+		const openingBills = new Map(open.filter((row) => row.opening).map((row) => [row.orderId, row]));
 		const entry = await this.transactions.withTransaction(async (context) => {
 			// A-65: cash over the limit for one person is refused before anything of the receipt is written.
 			if (input.method === 'cash')
@@ -114,13 +121,7 @@ export class BusinessReceiptsService {
 						cashINR: input.amountINR,
 						orders: allocations.map((share) => ({
 							orderId: share.orderId,
-							// The TDS they deducted settles the order too, and is no cash.
-							cashINR:
-								cashInShare(
-									Math.round(share.amountINR * 100),
-									Math.round(input.amountINR * 100),
-									Math.round((input.tdsDeducted?.amountINR ?? 0) * 100),
-								) / 100,
+							cashINR: cashOf(share.amountINR),
 						})),
 					},
 					context,
@@ -153,6 +154,22 @@ export class BusinessReceiptsService {
 					context,
 				);
 			for (const share of allocations) {
+				if (openingBills.has(share.orderId)) {
+					const cashINR = cashOf(share.amountINR);
+					await this.openings.settle(
+						share.orderId,
+						{
+							setOffId: entry.documentId,
+							number: entry.documentNumber as string,
+							date: input.receivedOn,
+							amountINR: share.amountINR,
+							...(cashINR ? { cashINR } : {}),
+						},
+						new Date().toISOString(),
+						context,
+					);
+					continue;
+				}
 				await this.orders.settleFromReceipt(
 					share.orderId,
 					{

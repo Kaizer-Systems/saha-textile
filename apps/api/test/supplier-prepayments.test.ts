@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ExpenseBillsController, SupplierPrepaymentsController } from '../src/expense-bills/expense-bills';
 import { prepaidPut, SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
 import { payingCash } from './cash-memory';
+import { paidAheadOf } from './no-openings';
 
 /** Brief 26 revision 10, H3: paying a supplier before their bill, chosen per supplier (R10-D3). */
 
@@ -119,6 +120,7 @@ function setup(
 			suppliers as never,
 			bills as never,
 			vouchers as never,
+			paidAheadOf(vouchers, bills),
 			locations as never,
 			ledger as never,
 			numbers as never,
@@ -162,6 +164,8 @@ describe('the supplier page’s money paid before their bills', () => {
 			prepaidLedgerId: 'led_prepaid',
 			prepaidINR: 0,
 			used: [],
+			openingINR: 0,
+			uses: [],
 		});
 		const prepaid = setup({
 			bills: [

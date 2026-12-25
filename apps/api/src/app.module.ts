@@ -57,6 +57,7 @@ import { FxModule } from './fx/fx.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { AdminOrdersModule } from './admin-orders/admin-orders.module';
 import { BusinessSetOffModule } from './business-set-off/business-set-off.module';
+import { PartyOpeningsModule } from './party-openings/party-openings.module';
 import { ShopCheckoutModule } from './shop-checkout/shop-checkout.module';
 import { GeoModule } from './geo/geo.module';
 import { OrdersSetupModule } from './orders-setup/orders-setup.module';
@@ -107,6 +108,7 @@ export class AppModule {
 				AddressesModule,
 				AdminOrdersModule,
 				BusinessSetOffModule,
+				PartyOpeningsModule,
 				ShopCheckoutModule,
 				PromotionsModule,
 				CartLinesModule,

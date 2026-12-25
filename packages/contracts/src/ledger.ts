@@ -111,6 +111,8 @@ export const VOUCHER_SOURCE_TYPES = [
 	'expenseBill',
 	'expenseBillCreditNote',
 	'advanceSetOff',
+	/** An advance set against a purchase entry or an opening bill; the supplier it is of. */
+	'advanceUse',
 	'prepaidUse',
 	'feeInvoice',
 	'selfInvoice',
@@ -120,6 +122,8 @@ export const VOUCHER_SOURCE_TYPES = [
 	'debitNoteInputTax',
 	/** What a business owes us set off against what we owe it. */
 	'businessSetOff',
+	/** What a customer or a supplier owed, or had paid ahead, when the books started; the business it is of. */
+	'partyOpening',
 	// Stock
 	'stockAdjustment',
 	'stockTransfer',

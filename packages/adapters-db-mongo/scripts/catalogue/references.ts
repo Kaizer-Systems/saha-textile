@@ -109,6 +109,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'notificationTemplates.emailTemplateId': { outside: 'an MSG91 email template' },
 	'orders.userId': customers,
 	'otpChallenges.userId': customers,
+	'partyOpenings.businessId': { to: ['suppliers'] },
 	'passwordCredentials.subjectId': anyone,
 	'passwordResetTokens.userId': customers,
 	// The picture of a manual payment's proof (the media owner registry counts it as a use of that photo).

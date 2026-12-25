@@ -215,6 +215,8 @@ describe('paying an expense bill (brief 25 EB2)', () => {
 			'expenseBill',
 			// Revision 10, H3: money paid before the bill.
 			'supplierAdvance',
+			// A bill still unpaid when the books started.
+			'openingBill',
 		]);
 	});
 
@@ -236,14 +238,12 @@ describe('paying an expense bill (brief 25 EB2)', () => {
 			'expense_bill_payment_cancelled',
 		])
 			expect(SupplierStatementRow.parse({ ...row, kind }).kind).toBe(kind);
-		expect(SupplierStatementRow.shape.kind.options).toEqual(
-			expect.arrayContaining([
-				'expense_bill',
-				'expense_bill_cancelled',
-				'expense_bill_payment',
-				'expense_bill_payment_cancelled',
-			]),
-		);
+		expect(SupplierStatementRow.shape.kind.options.filter((kind) => kind.startsWith('expense_bill'))).toEqual([
+			'expense_bill',
+			'expense_bill_cancelled',
+			'expense_bill_payment',
+			'expense_bill_payment_cancelled',
+		]);
 		refused(SupplierStatementRow.safeParse({ ...row, kind: 'expense_bill_refund' }).success);
 	});
 });

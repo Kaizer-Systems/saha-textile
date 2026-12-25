@@ -14,6 +14,7 @@ import { StockReportsService } from '../src/purchasing/stock-reports.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { inputTaxDocuments } from './input-tax-documents';
+import { NO_OPENINGS } from './no-openings';
 
 /**
  * Posted expense bills in the rest of the books (brief 25 EB2): what each supplier is owed and their statement, the
@@ -110,8 +111,10 @@ describe('what a supplier is owed, with expense bills (EB2)', () => {
 				store(bills) as never,
 				{ openPayables: async () => [], forSupplier: async () => [] } as never,
 				noAccount,
+				NO_OPENINGS,
 			),
 			noAccount,
+			NO_OPENINGS,
 		);
 		return { service, repo };
 	}
@@ -192,6 +195,7 @@ describe('the unpaid bills report, with expense bills (EB2)', () => {
 				]) as never,
 				{ openPayables: async () => [] } as never,
 				noAccount,
+				NO_OPENINGS,
 			),
 		);
 		const report = await service.unpaidBills();

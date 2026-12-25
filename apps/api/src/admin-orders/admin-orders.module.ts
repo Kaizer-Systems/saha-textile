@@ -32,6 +32,7 @@ import {
 	AdminOrdersController,
 } from './admin-orders.controller';
 import { AdminOrdersService } from './admin-orders.service';
+import { AccountMoneyService } from '../party-openings/account-money.service';
 import { ParcelEndStatesController } from './parcel-end-states.controller';
 import { ParcelEndStatesService } from './parcel-end-states.service';
 import { BusinessAddressesService } from './business-addresses.service';
@@ -100,6 +101,7 @@ import { RupeeOrderService } from './rupee-order.service';
 		AdminCartService,
 		AdminOrdersService,
 		BusinessReceiptsService,
+		AccountMoneyService,
 		ReceiptUndoService,
 		BusinessAddressesService,
 		AdminOrderCreateService,
@@ -131,6 +133,7 @@ import { RupeeOrderService } from './rupee-order.service';
 		{ provide: EWAYBILL_PORT, inject: [EDocsOrderBridge], useFactory: eWayBillPortFrom },
 	],
 	exports: [
+		AccountMoneyService,
 		AdminCartService,
 		AdminOrdersService,
 		OrderStock,

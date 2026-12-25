@@ -207,6 +207,7 @@ describe('what a supplier is owed, one sum', () => {
 			{ id: 'si3', status: 'draft', date: null, taxableINR: 700, paidINR: 0 },
 			{ id: 'si4', status: 'issued', date: '2026-11-22', taxableINR: 5, paidINR: 5, supplierBillNumber: 'R/9' },
 		] as never,
+		openings: [],
 	};
 
 	it('counts each kind of paper once, at what is left on it, one overpaid as a minus', () => {

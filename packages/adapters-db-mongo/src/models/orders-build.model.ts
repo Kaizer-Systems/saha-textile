@@ -174,6 +174,8 @@ const LedgerEntrySchema = new Schema<OrdersBuildDoc>(
 		agreement: { type: Schema.Types.Mixed },
 		/** A set-off entered in the books: its own record. Declared so the one recorded before that can be asked for. */
 		setOff: { type: Schema.Types.Mixed },
+		/** Account money put on orders and opening bills: its own record. */
+		used: { type: Schema.Types.Mixed },
 		/** The row this one turns round; declared so "was this row reversed" asks about that row alone. */
 		reversalOf: { type: String },
 	},

@@ -258,7 +258,7 @@ const SOURCES: readonly Source[] = [
 			all: {},
 			// Paid against a self-invoice, or against an expense bill on which we pay the GST.
 			reverse_charge: { reverseChargeTaxINR: { $ne: null } },
-			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill'] } },
+			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill', 'openingBill'] } },
 			cancelled: { status: 'cancelled' },
 		},
 		made: { status: 'paid' },

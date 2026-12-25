@@ -2,23 +2,28 @@ import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import type {
 	BusinessSetOffShare,
 	ExpenseBill,
+	PartyOpening,
 	PurchaseEntry,
 	SelfInvoice,
 	SetOffBillKind,
 	SetOffChoices,
 } from '@saha-textile/contracts';
 import {
-	advanceHeld,
 	beforeGst,
 	billLeft,
 	entryOutstanding,
+	isOpeningBillOwed,
 	entryPaymentStatus,
+	openingDueOn,
+	openingLeft,
 	roundMoney,
 	selfInvoiceLeft,
 	standingSetOffs,
+	supplierAdvanceHeld,
 	supplierOwedINR,
 	type ExpenseBillRepository,
 	type GstReturnRepository,
+	type PartyOpeningRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type SelfInvoiceRepository,
@@ -31,11 +36,13 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import {
 	EXPENSE_BILL_REPOSITORY,
 	GST_RETURN_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
 } from '../infra/tokens';
 import { codedRefusal } from '../common/coded-refusal';
+import { OpeningBills } from '../party-openings/opening-bills';
 import { BillTaxDay, taxDayOf } from '../self-invoices/reverse-charge-tax-day';
 
 /** Whoever settles or undoes, and when. */
@@ -64,8 +71,8 @@ export interface SupplierSide {
 const later = (a: string, b: string): string => (a > b ? a : b);
 
 /**
- * The supplier side of a set-off: the purchase entries, expense bills and self-invoices a business is still owed on, and
- * the set-off kept on each as one more payment. Every read here joins the caller's transaction (the store's reads do),
+ * The supplier side of a set-off: the purchase entries, expense bills, self-invoices and opening bills a business is
+ * still owed on, and the set-off kept on each as one more payment. Every read here joins the caller's transaction (the store's reads do),
  * and every paper is saved against the version read in it, so a payment, an edit or a cancel at the same moment never
  * settles a paper twice: one of the two starts again and reads what the other left.
  */
@@ -83,6 +90,8 @@ export class SetOffBills {
 		@Inject(BillTaxDay) private readonly taxDays: Pick<BillTaxDay, 'follow'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		@Inject(PARTY_OPENING_REPOSITORY) private readonly openings: Pick<PartyOpeningRepository, 'forBusiness'>,
+		@Inject(OpeningBills) private readonly openingBills: Pick<OpeningBills, 'settle' | 'unsettle'>,
 	) {}
 
 	/**
@@ -92,15 +101,15 @@ export class SetOffBills {
 	 */
 	async open(businessId: string, on: string): Promise<SupplierSide> {
 		// One read after the other: they join the caller's transaction, which takes one operation at a time.
-		const entries = (await this.entries.forSupplier(businessId)).filter((entry) => entry.status === 'posted');
+		const allEntries = await this.entries.forSupplier(businessId);
+		const entries = allEntries.filter((entry) => entry.status === 'posted');
 		const expenses = await this.expenses.list({ supplierId: businessId, status: 'posted' });
 		// A self-invoice made for a bill is that bill's tax document: the bill is what the supplier is owed.
 		const invoices = (await this.selfInvoices.forSupplier(businessId)).filter(
 			(invoice) => invoice.status === 'issued' && !invoice.expenseBillId,
 		);
-		const advances = (await this.vouchers.forSupplier(businessId)).filter(
-			(voucher) => voucher.against.kind === 'supplierAdvance',
-		);
+		const vouchers = await this.vouchers.forSupplier(businessId);
+		const openings = await this.openings.forBusiness(businessId);
 		const papers = [
 			...entries.map((entry) => ({ paper: this.ofEntry(entry), foreign: false })),
 			...expenses.map((bill) => ({
@@ -108,6 +117,9 @@ export class SetOffBills {
 				foreign: !!bill.currency && bill.currency !== 'INR',
 			})),
 			...invoices.map((invoice) => ({ paper: this.ofSelfInvoice(invoice), foreign: false })),
+			...openings
+				.filter(isOpeningBillOwed)
+				.map((opening) => ({ paper: this.ofOpening(opening), foreign: false })),
 		].sort(
 			// Bills of one day in the order they were entered, as their numbers run.
 			(a, b) => a.paper.date.localeCompare(b.paper.date) || a.paper.number.localeCompare(b.paper.number),
@@ -127,10 +139,7 @@ export class SetOffBills {
 					: [],
 			),
 			netINR: supplierOwedINR(papers.map(({ paper }) => paper)),
-			advanceINR: advanceHeld(
-				advances,
-				expenses.flatMap((bill) => bill.setOffs ?? []),
-			),
+			advanceINR: supplierAdvanceHeld({ vouchers, expenseBills: expenses, entries: allEntries, openings }),
 		};
 	}
 
@@ -186,6 +195,22 @@ export class SetOffBills {
 		};
 	}
 
+	/** A bill from before the books: its TDS was due when it was entered there, so none is worked on it here. */
+	private ofOpening(opening: PartyOpening): OpenBill {
+		return {
+			kind: 'openingBill',
+			id: opening.id,
+			number: opening.number,
+			billNumber: opening.number,
+			date: opening.date,
+			dueOn: openingDueOn(opening),
+			leftINR: openingLeft(opening),
+			leftBeforeGstINR: 0,
+			beforeGstINR: 0,
+			locationId: opening.locationId,
+		};
+	}
+
 	/** Keeps a set-off on one paper: its row, what is paid on it, and the day its reverse-charge tax counts on. */
 	async settle(
 		kind: SetOffBillKind,
@@ -194,7 +219,8 @@ export class SetOffBills {
 		who: SetOffBy,
 		context: TransactionContext,
 	): Promise<void> {
-		await this.change(kind, id, who, context, (paper) => withSetOff(paper, share));
+		if (kind === 'openingBill') await this.openingBills.settle(id, share, who.at, context);
+		else await this.change(kind, id, who, context, (paper) => withSetOff(paper, share));
 	}
 
 	/** Takes it off again, the row marked undone; a paper that holds none of it any more is refused, never skipped. */
@@ -206,6 +232,10 @@ export class SetOffBills {
 		who: SetOffBy,
 		context: TransactionContext,
 	): Promise<void> {
+		if (kind === 'openingBill') {
+			await this.openingBills.unsettle(id, setOffId, undone, who.at, context);
+			return;
+		}
 		await this.change(kind, id, who, context, (paper) => {
 			const next = withoutSetOff(paper, setOffId, undone);
 			if (!next)
@@ -217,7 +247,7 @@ export class SetOffBills {
 	}
 
 	private async change(
-		kind: SetOffBillKind,
+		kind: Exclude<SetOffBillKind, 'openingBill'>,
 		id: string,
 		who: SetOffBy,
 		context: TransactionContext,

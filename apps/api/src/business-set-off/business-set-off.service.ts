@@ -189,7 +189,10 @@ export class BusinessSetOffService {
 			) &&
 			same(
 				input.orders.map((order) => `${order.orderId}=${order.amountINR}`),
-				(kept?.orders ?? []).map((order) => `${order.orderId}=${order.amountINR}`),
+				[
+					...(kept?.orders ?? []).map((order) => `${order.orderId}=${order.amountINR}`),
+					...(kept?.openings ?? []).map((opening) => `${opening.id}=${opening.amountINR}`),
+				],
 			);
 		if (!again)
 			throw refuse('already_recorded', 'This set-off was already recorded with other figures', 'amountINR', {
@@ -318,10 +321,29 @@ export class BusinessSetOffService {
 				);
 			await tds?.keep({ type: 'businessSetOff', id: documentId, number }, actor.id, context);
 			const orders = [];
-			for (const { orderId, orderNumber, amountINR } of settled.orders)
-				orders.push(
-					await this.orders.settle({ orderId, orderNumber }, amountINR, { number, on }, actor, context, now),
-				);
+			const openings = [];
+			for (const { orderId, orderNumber, amountINR, opening } of settled.orders)
+				if (opening)
+					openings.push(
+						await this.orders.settleOpening(
+							{ id: orderId, number: orderNumber },
+							amountINR,
+							{ id: documentId, number, on },
+							context,
+							now,
+						),
+					);
+				else
+					orders.push(
+						await this.orders.settle(
+							{ orderId, orderNumber },
+							amountINR,
+							{ number, on },
+							actor,
+							context,
+							now,
+						),
+					);
 			// The account's own row, and the set-off's record. Its papers' numbers are copied values, kept as issued on
 			// purpose: a posted paper's number never changes. A second row under this id is refused by the database.
 			const row = await this.accounts.append(
@@ -354,6 +376,7 @@ export class BusinessSetOffService {
 							amountINR,
 						})),
 						orders,
+						openings,
 					},
 					at: entryMoment(on, now),
 					by: actor.id ?? 'system',
@@ -480,6 +503,8 @@ export class BusinessSetOffService {
 		if (setOff.tdsINR > 0) await this.tds.reverse('businessSetOff', row.documentId, context);
 		for (const order of setOff.orders)
 			await this.orders.undo(order, { ...undo, voucherId: reversal.id }, actor, context, now);
+		for (const opening of setOff.openings)
+			await this.orders.undoOpening(opening.id, row.documentId, undone, context);
 		return { id: reversal.id, number: reversal.number };
 	}
 

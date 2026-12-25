@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
 	type ExpenseBillRepository,
 	type LedgerRepository,
+	type PartyOpeningRepository,
 	type PurchaseEntryRepository,
 	type SelfInvoiceRepository,
 	type PayablePaper,
@@ -12,6 +13,7 @@ import {
 import {
 	EXPENSE_BILL_REPOSITORY,
 	LEDGER_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
 } from '../infra/tokens';
@@ -32,8 +34,8 @@ export interface OwedToSuppliers {
 /**
  * What suppliers are owed, one sum for every screen that says it: the suppliers list and page, the business list and
  * page, the tiles of Purchase entries, the unpaid bills report and a set-off. It is the balance of the supplier's
- * ledger: posted purchase entries, posted expense bills and issued self-invoices, each less what settled it (core
- * `payablePapers`), with the set-offs that only the business's account holds.
+ * ledger: posted purchase entries, posted expense bills, issued self-invoices and the bills still unpaid when the books
+ * started, each less what settled it (core `payablePapers`), with the set-offs that only the business's account holds.
  */
 @Injectable()
 export class SupplierDues {
@@ -44,6 +46,8 @@ export class SupplierDues {
 		@Inject(SELF_INVOICE_REPOSITORY)
 		private readonly selfInvoices: Pick<SelfInvoiceRepository, 'openPayables' | 'forSupplier'>,
 		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'balance' | 'balances'>,
+		@Inject(PARTY_OPENING_REPOSITORY)
+		private readonly openingBills: Pick<PartyOpeningRepository, 'forBusiness' | 'standingPayables'>,
 	) {}
 
 	/** One supplier's papers and what they are owed. One read after the other, so it may join a transaction. */
@@ -51,7 +55,8 @@ export class SupplierDues {
 		const entries = await this.entries.forSupplier(supplierId);
 		const expenseBills = await this.expenseBills.list({ supplierId, status: 'posted' });
 		const selfInvoices = await this.selfInvoices.forSupplier(supplierId);
-		const papers = payablePapers({ entries, expenseBills, selfInvoices });
+		const openings = await this.openingBills.forBusiness(supplierId);
+		const papers = payablePapers({ entries, expenseBills, selfInvoices, openings });
 		const accountINR = await this.accounts.balance(supplierId, 'payable');
 		return { papers, accountINR, owedINR: supplierOwedINR(papers, accountINR) };
 	}
@@ -62,13 +67,14 @@ export class SupplierDues {
 	 * set-offs have no location and belong to the whole company, so they count only when it is null.
 	 */
 	async open(reach: readonly string[] | null = null): Promise<OwedToSuppliers> {
-		const [entries, expenseBills, selfInvoices, accounts] = await Promise.all([
+		const [entries, expenseBills, selfInvoices, accounts, openings] = await Promise.all([
 			this.entries.openPayables(),
 			this.expenseBills.list({ status: 'posted' }),
 			this.selfInvoices.openPayables(),
 			reach ? new Map<string, number>() : this.accounts.balances('payable'),
+			this.openingBills.standingPayables(),
 		]);
-		const papers = payablePapers({ entries, expenseBills, selfInvoices }).filter(
+		const papers = payablePapers({ entries, expenseBills, selfInvoices, openings }).filter(
 			(paper) => paper.leftINR !== 0 && (!reach || !paper.locationId || reach.includes(paper.locationId)),
 		);
 		const theirs = new Map<string, PayablePaper[]>([...accounts.keys()].map((id) => [id, []]));

@@ -36,6 +36,7 @@ const NAMES: Record<BillKeyHolder['kind'], string> = {
 	pettyExpense: 'petty cash expense',
 	expenseClaim: 'expense claim',
 	supplierNote: "supplier's note",
+	partyOpening: 'opening bill',
 };
 const named = (holder: BillKeyHolder): string =>
 	`${NAMES[holder.kind]} ${holder.number ?? `draft ${holder.id}`}${holder.paperNumber ? ` (bill ${holder.paperNumber})` : ''}`;

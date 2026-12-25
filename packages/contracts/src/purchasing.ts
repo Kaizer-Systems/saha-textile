@@ -266,8 +266,13 @@ export const SupplierStatementRow = z.object({
 		'expense_bill_cancelled',
 		'expense_bill_payment',
 		'expense_bill_payment_cancelled',
-		/** An expense bill set against money its supplier was paid ahead. */
+		/** A bill still unpaid when the books started, and the payment vouchers that paid it. */
+		'opening_bill',
+		'opening_bill_payment',
+		'opening_bill_payment_cancelled',
+		/** A bill set against money its supplier was paid ahead; and its undo on a purchase entry or an opening bill. */
 		'advance_set_off',
+		'advance_set_off_undone',
 		/** A set-off against what the same business owes us, on one paper; and its undo. */
 		'business_set_off',
 		'business_set_off_undone',
@@ -661,6 +666,10 @@ export const BusinessSetOffShare = z.object({
 	number: z.string(),
 	date: IsoDate,
 	amountINR: z.number().positive(),
+	/** Settled from money paid to the supplier ahead, not against what they owe us. */
+	from: z.literal('advance').optional(),
+	/** On a customer's opening bill settled by a receipt: how much of it was cash (the limit on cash from one person). */
+	cashINR: z.number().positive().optional(),
 	/** The set-off was undone: the day, why, who, and the number of the entry that turned it round. */
 	undone: z
 		.object({ on: IsoDate, reason: z.string(), at: IsoDateTime, by: Id.nullable(), number: z.string().nullable() })

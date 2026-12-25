@@ -12,6 +12,7 @@ import {
 import { SelfInvoicesModule } from '../src/self-invoices/self-invoices.module';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { payingCash } from './cash-memory';
+import { NO_OPENINGS, paidAheadOf } from './no-openings';
 
 /** Reverse charge: self-invoices and payment vouchers (accounts brief D2–D4, decision D5). */
 
@@ -228,8 +229,14 @@ function setup(
 			{
 				get: async () => null,
 				save: async () => undefined,
-				...(options.bills ? { list: async () => options.bills } : {}),
+				list: async () => options.bills ?? [],
 			} as never,
+			paidAheadOf(
+				{ forSupplier: async () => (options.supplierVouchers ? [...vouchers.values()] : []) },
+				{ list: async () => options.bills ?? [] },
+			),
+			NO_OPENINGS,
+			NO_OPENINGS,
 		),
 	);
 	return { service, invoices, vouchers, log, post, reverseByKey, purchases, raced, ledger };

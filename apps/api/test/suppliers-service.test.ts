@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { refuse } from '../src/purchasing/purchasing-support';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
+import { NO_OPENINGS } from './no-openings';
 
 /** Suppliers (s01–s03), with self-invoices on the statement (accounts brief D). Fakes for every store. */
 
@@ -220,8 +221,15 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		selfInvoices as never,
 		vouchers as never,
 		{ list: async () => [] } as never,
-		new SupplierDues(entries as never, { list: async () => [] }, selfInvoices as never, accounts as never),
+		new SupplierDues(
+			entries as never,
+			{ list: async () => [] },
+			selfInvoices as never,
+			accounts as never,
+			NO_OPENINGS,
+		),
 		accounts as never,
+		NO_OPENINGS,
 	);
 	return { service, repo, saved, records, support, itemCodes };
 }

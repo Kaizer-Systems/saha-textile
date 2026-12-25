@@ -219,8 +219,11 @@ export const SelfInvoicePayWrite = z.object({
 export type SelfInvoicePayWrite = z.infer<typeof SelfInvoicePayWrite>;
 
 export const PaymentVoucherAgainst = z.object({
-	/** Revision 10, H3: `supplierAdvance` is money paid before their bill, held until a bill is set against it. */
-	kind: z.enum(['selfInvoice', 'purchaseEntry', 'expenseBill', 'supplierAdvance']),
+	/**
+	 * Revision 10, H3: `supplierAdvance` is money paid before their bill, held until a bill is set against it.
+	 * `openingBill` is a bill still unpaid when the books started.
+	 */
+	kind: z.enum(['selfInvoice', 'purchaseEntry', 'expenseBill', 'supplierAdvance', 'openingBill']),
 	id: Id,
 	number: z.string(),
 	/** What it paid for, as A6's Against column shows it ("shop rent"). */

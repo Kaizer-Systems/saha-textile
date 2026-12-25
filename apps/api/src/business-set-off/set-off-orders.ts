@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import type { LedgerEntry, SetOffChoices } from '@saha-textile/contracts';
+import type { BusinessSetOffShare, SetOffChoices } from '@saha-textile/contracts';
 import {
 	invoiceDues,
-	paymentUndoRefusal,
+	openingLeft,
 	roundMoney,
 	type AdminOrderRepository,
 	type OrderPaymentRepository,
@@ -13,8 +13,10 @@ import {
 } from '@saha-textile/core-domain';
 
 import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
+import { type OrderShare, shareHeld, takeShareBack } from '../admin-orders/order-shares';
 import { codedRefusal } from '../common/coded-refusal';
 import { ADMIN_ORDER_REPOSITORY, ORDER_PAYMENT_REPOSITORY, TAX_INVOICE_REPOSITORY } from '../infra/tokens';
+import { OpeningBills } from '../party-openings/opening-bills';
 
 /** What a business owes us, order by order, on the day a set-off is dated. */
 export interface CustomerSide {
@@ -24,12 +26,10 @@ export interface CustomerSide {
 	notInvoicedINR: number;
 }
 
-/** A set-off's part of one order, as the set-off keeps it. */
-export type OrderShare = NonNullable<LedgerEntry['setOff']>['orders'][number];
-
 /**
  * The customer side of a set-off: the orders on account whose tax invoices are unpaid (an order not invoiced yet has put
- * nothing in Sundry debtors), and the set-off kept on each as a payment of its own. The order's one settling rule works
+ * nothing in Sundry debtors) and its bills still unpaid when the books started, and the set-off kept on each: on an order
+ * as a payment of its own. The order's one settling rule works
  * its balance out again, so its page, the invoice's due, the reminders and Due now all follow.
  */
 @Injectable()
@@ -42,14 +42,25 @@ export class SetOffOrders {
 		private readonly payments: Pick<OrderPaymentRepository, 'findById' | 'voidPayment'>,
 		@Inject(AdminOrdersService)
 		private readonly orders: Pick<AdminOrdersService, 'get' | 'moneyOf' | 'settleFromReceipt' | 'settle'>,
+		@Inject(OpeningBills) private readonly openings: Pick<OpeningBills, 'unpaid' | 'settle' | 'unsettle'>,
 	) {}
 
 	/**
-	 * What the business owes us on tax invoices dated by `on`, the oldest invoice first. An order in another currency is
+	 * What the business owes us on its opening bills and on tax invoices dated by `on`, the oldest first. An order in another currency is
 	 * left out: it is owed in that currency, and a set-off settles rupees.
 	 */
 	async unpaid(businessId: string, on: string): Promise<CustomerSide> {
 		const side: CustomerSide = { orders: [], leftOut: [], notInvoicedINR: 0 };
+		for (const opening of await this.openings.unpaid(businessId, 'receivable'))
+			side.orders.push({
+				orderId: opening.id,
+				orderNumber: opening.number,
+				invoiceNumbers: [opening.number],
+				date: opening.date,
+				dueOn: opening.dueOn,
+				leftINR: openingLeft(opening),
+				opening: true,
+			});
 		let notInvoiced = 0;
 		// One order after the other: these reads join the caller's transaction, which takes one operation at a time.
 		for (const row of await this.open.listOpenOnAccount(businessId)) {
@@ -120,22 +131,39 @@ export class SetOffOrders {
 		return { ...order, paymentId, amountINR };
 	}
 
-	/**
-	 * Why the set-off's payments can't be taken back, or null: one a refund has reached has gone out again (or stayed on
-	 * the business's account through a return), and would leave that refund with no payment under it.
-	 */
+	/** Keeps the set-off's part of one of the customer's opening bills. */
+	async settleOpening(
+		opening: { id: string; number: string },
+		amountINR: number,
+		setOff: { id: string; number: string; on: string },
+		context: TransactionContext,
+		now: Date,
+	): Promise<{ id: string; number: string; amountINR: number }> {
+		const share = { setOffId: setOff.id, number: setOff.number, date: setOff.on, amountINR };
+		await this.openings.settle(opening.id, share, now.toISOString(), context);
+		return { ...opening, amountINR };
+	}
+
+	/** Takes it off the opening bill again. */
+	async undoOpening(
+		id: string,
+		setOffId: string,
+		undone: NonNullable<BusinessSetOffShare['undone']>,
+		context: TransactionContext,
+	): Promise<void> {
+		await this.openings.unsettle(id, setOffId, undone, undone.at, context);
+	}
+
+	/** Why the set-off's payments can't be taken back, or null: a refund has reached one of them. */
 	async undoRefusal(shares: readonly OrderShare[]): Promise<ConflictException | null> {
-		for (const share of shares) {
-			const payment = await this.payments.findById(share.paymentId);
-			const why = payment ? paymentUndoRefusal(payment, 'setOff') : 'payment_not_received';
-			if (why)
-				return new ConflictException(
-					codedRefusal(`setoff_${why}`, 'A payment of this set-off can’t be taken back', 'documentId', {
-						order: share.orderNumber,
+		const held = await shareHeld({ payments: this.payments }, shares);
+		return held
+			? new ConflictException(
+					codedRefusal(`setoff_${held.why}`, 'A payment of this set-off can’t be taken back', 'documentId', {
+						order: held.orderNumber,
 					}),
-				);
-		}
-		return null;
+				)
+			: null;
 	}
 
 	/** Takes the payment back by one guarded write and works the order's money out again: its invoice is due as before. */
@@ -146,21 +174,12 @@ export class SetOffOrders {
 		context: TransactionContext,
 		now: Date,
 	): Promise<void> {
-		const at = now.toISOString();
-		const voided = { why: 'entered_wrongly' as const, ...undone, at, by: actor.id };
-		if (!(await this.payments.voidPayment(share.paymentId, voided, context)))
+		const from = { payments: this.payments, orders: this.orders, invoices: this.invoices };
+		if (!(await takeShareBack(from, share, undone, actor, context, now)))
 			throw new ConflictException(
 				codedRefusal('setoff_payment_changed', 'An order this set-off settled has changed', 'documentId', {
 					order: share.orderNumber,
 				}),
 			);
-		const order = await this.orders.get(share.orderId);
-		await this.orders.settle(order, order.revision, actor, at, context, {
-			kind: 'payment',
-			comment: undone.reason,
-			detail: { undone: voided.why, method: 'setOff', amountINR: -share.amountINR, on: undone.on },
-		});
-		// What an invoice on credit still owes is worked out from the order's money, never stored: it is read again.
-		await this.invoices.reopenCredit(share.orderId, context);
 	}
 }

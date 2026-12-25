@@ -25,7 +25,6 @@ import {
 	type ExpenseBill,
 } from '@saha-textile/contracts';
 import {
-	advanceHeld,
 	addDays,
 	type CompanyRepository,
 	type ExpenseBillRepository,
@@ -36,6 +35,7 @@ import {
 	bankMoved,
 	type LocationRepository,
 	oppositePosting,
+	type PartyOpeningRepository,
 	type PaymentVoucherRepository,
 	paymentVoucherCancelProblems,
 	type PeriodLockRepository,
@@ -66,6 +66,8 @@ import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { OpeningBills } from '../party-openings/opening-bills';
+import { SupplierAdvances } from '../purchasing/supplier-advances';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import {
@@ -73,6 +75,7 @@ import {
 	EXPENSE_BILL_REPOSITORY,
 	GST_RETURN_REPOSITORY,
 	LOCATION_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
@@ -124,8 +127,10 @@ export class SelfInvoicesService {
 		private readonly purchases: PurchaseEntriesService,
 		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: Pick<PeriodLockRepository, 'list'>,
 		@Inject(EXPENSE_BILL_REPOSITORY)
-		private readonly expenseBills: Pick<ExpenseBillRepository, 'get' | 'save'> &
-			Partial<Pick<ExpenseBillRepository, 'list'>>,
+		private readonly expenseBills: Pick<ExpenseBillRepository, 'get' | 'save' | 'list'>,
+		@Inject(SupplierAdvances) private readonly paidAhead: Pick<SupplierAdvances, 'of'>,
+		@Inject(OpeningBills) private readonly openingBills: Pick<OpeningBills, 'unpay'>,
+		@Inject(PARTY_OPENING_REPOSITORY) private readonly openings: Pick<PartyOpeningRepository, 'forBusiness'>,
 		/** Brief 26 B2: TDS deducted with a payment. */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
 		/**
@@ -863,6 +868,10 @@ export class SelfInvoicesService {
 						// B2: its TDS leaves with it.
 						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
 						if (voucher.against.kind === 'supplierAdvance') return next;
+						if (voucher.against.kind === 'openingBill') {
+							await this.openingBills.unpay(voucher, at, context);
+							return next;
+						}
 						if (!invoice) {
 							await this.unpayExpenseBill(voucher, at, actor, context);
 							return next;
@@ -907,15 +916,8 @@ export class SelfInvoicesService {
 	/** H3: an advance can be cancelled only while nothing of it was set against a bill. */
 	private async advanceUsed(voucher: PaymentVoucher): Promise<string[]> {
 		if (voucher.against.kind !== 'supplierAdvance') return [];
-		const [paid, bills] = await Promise.all([
-			this.vouchers.forSupplier(voucher.supplierId),
-			this.expenseBills.list?.({ supplierId: voucher.supplierId, status: 'posted' }) ?? [],
-		]);
-		const held = advanceHeld(
-			paid.filter((v) => v.against.kind === 'supplierAdvance'),
-			bills.flatMap((bill) => bill.setOffs ?? []),
-		);
-		return held + 0.005 < voucher.amountINR ? ['payment_voucher_advance_used'] : [];
+		const { heldINR } = await this.paidAhead.of(voucher.supplierId);
+		return heldINR < voucher.amountINR ? ['payment_voucher_advance_used'] : [];
 	}
 
 	/** Brief 25 EB: an expense bill's payment voucher cancelled, so the bill is owed all it settled again. */
@@ -952,6 +954,7 @@ export class SelfInvoicesService {
 				invoices: this.invoices,
 				vouchers: this.vouchers,
 				bills: this.expenseBills,
+				openings: this.openings,
 			},
 			saved,
 			{ without: voucher.id },

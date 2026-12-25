@@ -72,6 +72,7 @@ export * from './location.repository';
 export * from './ledger.repository';
 export * from './returns.repository';
 export * from './self-invoices.repository';
+export * from './party-openings.repository';
 export * from './gov-corrections.repository';
 export * from './cash.repository';
 export * from './transfer.repository';

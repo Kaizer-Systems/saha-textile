@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { StockReportsService } from '../src/purchasing/stock-reports.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { NO_OPENINGS } from './no-openings';
 
 const withCost = { userId: 'adm_1', permissions: ['stock.cost'] } as never;
 const noCost = { userId: 'adm_2', permissions: [] } as never;
@@ -65,6 +66,7 @@ function build(
 				{ list: async () => [] },
 				{ openPayables: async () => over.selfInvoices ?? [] } as never,
 				{ balances: async () => new Map() } as never,
+				NO_OPENINGS,
 			),
 		),
 		stock,

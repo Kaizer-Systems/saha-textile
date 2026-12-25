@@ -71,6 +71,9 @@ describe('a self-invoice paid with TDS (B2)', () => {
 			unused,
 			{ list: async () => [] } as never,
 			unused,
+			unused,
+			unused,
+			unused,
 			...(withTds ? [withTds.tds as never] : []),
 		);
 		return { service, invoices, ledger };

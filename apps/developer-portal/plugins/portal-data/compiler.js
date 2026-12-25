@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 234;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 218;
+const SCHEMA_NEBULA_NODE_COUNT = 235;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 219;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -157,6 +157,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['templateInstalls', 'ledger.model.ts'],
 	['yearCloses', 'bank.model.ts'],
 	['booksImports', 'bank.model.ts'],
+	['partyOpenings', 'party-openings.model.ts'],
 	['reportDefinitions', 'bank.model.ts'],
 	['fixedAssets', 'bank.model.ts'],
 	['recurringEntries', 'bank.model.ts'],

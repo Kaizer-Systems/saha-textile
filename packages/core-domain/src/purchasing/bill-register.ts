@@ -7,7 +7,7 @@ import { normalizeBillNumber } from './purchase-rules';
 /**
  * The register of supplier papers already in the books ("bill seen before"), one for every kind of document that books
  * a supplier's paper: a purchase entry, an expense bill, a provider's fee invoice, a GST bill paid from petty cash, a
- * supplier's note, a staff claim's bill photo. CGST rule 46(b) makes a supplier's number unique within a financial year, so the same supplier,
+ * supplier's note, a staff claim's bill photo, a bill still unpaid when the books started. CGST rule 46(b) makes a supplier's number unique within a financial year, so the same supplier,
  * number and year is the same paper again, whichever screen it is typed on. The database holds each key once
  * (`once-per.ts`), written in the same transaction as the document that claims it and freed in the same transaction
  * as its cancel, void, undo or delete.
@@ -24,7 +24,8 @@ export type BillKeyHolderKind =
 	| 'feeInvoice'
 	| 'pettyExpense'
 	| 'expenseClaim'
-	| 'supplierNote';
+	| 'supplierNote'
+	| 'partyOpening';
 
 /** The document holding a key: enough to name it in a refusal and link to it. */
 export interface BillKeyHolder {

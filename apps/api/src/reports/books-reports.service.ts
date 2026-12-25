@@ -7,6 +7,7 @@ import type {
 	AuditReportRow,
 	ExpenseBill,
 	LedgerEntry,
+	PartyOpening,
 	OutstandingAgeing,
 	OutstandingAgeingQuery,
 	PurchaseEntry,
@@ -26,6 +27,7 @@ import {
 	type BusinessRepository,
 	type ExpenseBillRepository,
 	type LedgerRepository,
+	type PartyOpeningRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
@@ -41,6 +43,7 @@ import {
 	BUSINESS_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	LEDGER_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -73,7 +76,7 @@ const istEnd = (day: string) => new Date(Date.parse(`${day}T23:59:59.999+05:30`)
  * any day up to today. A business customer owes what its own account says, the oldest due first (so the report,
  * the business page and the statement show one balance); a supplier is owed what each document the Suppliers ledger
  * carried at the end of that day still owed (core `supplierRowsAsAt`: purchase entries, expense bills, self-invoices,
- * the business account's set-offs), so the creditors schedule as at 31 March adds up to that ledger. The audit report
+ * bills still unpaid when the books started, the business account's set-offs), so the creditors schedule as at 31 March adds up to that ledger. The audit report
  * lists every change across the books in a period, by kind, with who made it.
  */
 @Injectable()
@@ -93,6 +96,8 @@ export class BooksReportsService {
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'list'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
+		@Inject(PARTY_OPENING_REPOSITORY)
+		private readonly openings: Pick<PartyOpeningRepository, 'standingPayables'>,
 	) {}
 
 	/** U5: each party's dues by age on `asAt` (today when left out, never after today), largest first. */
@@ -156,32 +161,41 @@ export class BooksReportsService {
 	}
 
 	/**
-	 * V-12 (review P5): every supplier with a purchase entry, an expense bill or a self-invoice in the books, aged on
+	 * V-12 (review P5): every supplier with a purchase entry, an expense bill, a self-invoice or an opening bill, aged on
 	 * what each document still owed at the end of `asAt`; a bill paid beyond what it owed and a set-off settle the oldest
 	 * dues first.
 	 */
 	private async supplierDues(asAt: string): Promise<AgeingParty[]> {
-		const [posted, voided, bills, invoices] = await Promise.all([
+		const [posted, voided, bills, invoices, openingBills] = await Promise.all([
 			this.entries.postedBetween(BOOKS_BEGIN, BOOKS_END),
 			this.voidedEntries(asAt),
 			this.expenseBills.list({ to: asAt }),
 			this.issuedSelfInvoices(asAt),
+			this.openings.standingPayables(),
 		]);
 		type Held = {
 			name: string;
 			entries: PurchaseEntry[];
 			expenseBills: ExpenseBill[];
 			selfInvoices: SelfInvoice[];
+			openings: PartyOpening[];
 		};
 		const bySupplier = new Map<string, Held>();
 		const held = (supplierId: string, name: string): Held => {
-			const found = bySupplier.get(supplierId) ?? { name, entries: [], expenseBills: [], selfInvoices: [] };
+			const found = bySupplier.get(supplierId) ?? {
+				name,
+				entries: [],
+				expenseBills: [],
+				selfInvoices: [],
+				openings: [],
+			};
 			bySupplier.set(supplierId, found);
 			return found;
 		};
 		for (const e of [...posted, ...voided]) held(e.supplierId, e.supplierName).entries.push(e);
 		for (const b of bills) held(b.supplierId, b.supplierName).expenseBills.push(b);
 		for (const i of invoices) held(i.supplierId, i.supplierName).selfInvoices.push(i);
+		for (const o of openingBills) held(o.businessId, o.partyName).openings.push(o);
 		const parties: AgeingParty[] = [];
 		for (const [supplierId, documents] of bySupplier) {
 			const [payments, returns, vouchers, accountRows] = await Promise.all([

@@ -18,6 +18,7 @@ import {
 	type ExpenseBillRepository,
 	type CompanyRepository,
 	type LedgerRepository,
+	type PartyOpeningRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
@@ -41,6 +42,7 @@ import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	LEDGER_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -81,6 +83,7 @@ export class SuppliersService {
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
 		@Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'of' | 'open'>,
 		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'list'>,
+		@Inject(PARTY_OPENING_REPOSITORY) private readonly openings: Pick<PartyOpeningRepository, 'forBusiness'>,
 		/** The month the company's books year starts in (Settings › Company); without it, that setting's default. */
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
@@ -129,16 +132,18 @@ export class SuppliersService {
 	/** The supplier page (s03): tiles and the statement, with self-invoices for their reverse-charge supplies. */
 	async summary(id: string): Promise<SupplierSummary> {
 		const supplier = await this.get(id);
-		const [entries, payments, returns, allSelfInvoices, vouchers, expenseBills, owed, account] = await Promise.all([
-			this.entries.forSupplier(id),
-			this.payments.forSupplier(id),
-			this.returns.forSupplier(id),
-			this.selfInvoices.forSupplier(id),
-			this.vouchers.forSupplier(id),
-			this.expenseBills.list({ supplierId: id }),
-			this.dues.of(id),
-			this.accounts.list(id, 'payable', { page: 1, pageSize: Number.MAX_SAFE_INTEGER }),
-		]);
+		const [entries, payments, returns, allSelfInvoices, vouchers, expenseBills, owed, account, openings] =
+			await Promise.all([
+				this.entries.forSupplier(id),
+				this.payments.forSupplier(id),
+				this.returns.forSupplier(id),
+				this.selfInvoices.forSupplier(id),
+				this.vouchers.forSupplier(id),
+				this.expenseBills.list({ supplierId: id }),
+				this.dues.of(id),
+				this.accounts.list(id, 'payable', { page: 1, pageSize: Number.MAX_SAFE_INTEGER }),
+				this.openings.forBusiness(id),
+			]);
 		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only; the bill is what the supplier is owed.
 		const selfInvoices = allSelfInvoices.filter((invoice) => !invoice.expenseBillId);
 		const today = this.support.today();
@@ -176,6 +181,7 @@ export class SuppliersService {
 				selfInvoicePayments: vouchers,
 				expenseBills,
 				accountRows: account.rows,
+				openings,
 			}),
 		};
 	}

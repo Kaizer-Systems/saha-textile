@@ -3,6 +3,7 @@ import { ExpenseBill, PaymentVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
+import { NO_OPENINGS, paidAheadOf } from './no-openings';
 
 /**
  * Cancelling an expense bill's payment voucher (brief 25 EB2): the payment is reversed as any voucher's is, and the
@@ -113,6 +114,9 @@ function build(
 		unused,
 		{ list: async () => [] } as never,
 		expenseBills as never,
+		paidAheadOf(vouchers, expenseBills),
+		NO_OPENINGS,
+		NO_OPENINGS,
 		...(options.tds ? [tds as never] : []),
 	);
 	return { service, invoices, vouchers, expenseBills, ledger, log, tds };

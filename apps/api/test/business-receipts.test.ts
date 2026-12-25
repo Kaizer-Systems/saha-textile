@@ -19,8 +19,11 @@ const open = [
 	},
 ];
 
-function harness(options: { noNotices?: boolean; methods?: unknown; tds?: unknown; noNumber?: boolean } = {}) {
+function harness(
+	options: { noNotices?: boolean; methods?: unknown; tds?: unknown; noNumber?: boolean; open?: unknown[] } = {},
+) {
 	const posted: unknown[][] = [];
+	const openings: unknown[][] = [];
 	const settled: Array<{ orderId: string; amountINR: number; receiptNumber: string | null }> = [];
 	const receipts: Array<{ numbers: string[]; balance: number }> = [];
 	const svc = new BusinessReceiptsService(
@@ -37,9 +40,10 @@ function harness(options: { noNotices?: boolean; methods?: unknown; tds?: unknow
 			settleFromReceipt: async (orderId: string, share: { amountINR: number; receiptNumber: string | null }) =>
 				void settled.push({ orderId, amountINR: share.amountINR, receiptNumber: share.receiptNumber }),
 		} as never,
-		{ listOpenOnAccount: async () => open } as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{ businessReceipt: async (...args: unknown[]) => void posted.push(args) } as never,
+		{ papers: async () => options.open ?? open } as never,
+		{ settle: async (...args: unknown[]) => void openings.push(args) } as never,
 		options.noNotices
 			? null
 			: ({
@@ -54,7 +58,7 @@ function harness(options: { noNotices?: boolean; methods?: unknown; tds?: unknow
 		(options.methods ?? null) as never,
 		(options.tds ?? null) as never,
 	);
-	return { svc, settled, receipts, posted };
+	return { svc, settled, receipts, posted, openings };
 }
 
 const receipt = (over: Record<string, unknown> = {}) => ({
@@ -119,6 +123,7 @@ describe('receipts on a business account (bz06)', () => {
 				expect.objectContaining({ method: 'bankTransfer', amountINR: 35_000 }),
 				{},
 				'adm_1',
+				{ mayPostWhenClosed: undefined, bookOn: undefined },
 			],
 		]);
 	});

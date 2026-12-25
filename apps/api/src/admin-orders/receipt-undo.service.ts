@@ -34,6 +34,8 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { BusinessesService } from '../orders-setup/businesses.service';
+import { OpeningBills } from '../party-openings/opening-bills';
+import { AccountMoneyService } from '../party-openings/account-money.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 
 const refuse = (code: string, params?: Record<string, string | number>) =>
@@ -47,6 +49,13 @@ const paise = (inr: number): number => Math.round(inr * 100);
 const metTheFirst = (error: unknown): boolean =>
 	(error as { code?: number } | null)?.code === 11000 ||
 	/duplicate|receipt_changed|already_reversed/i.test((error as Error | null)?.message ?? '');
+
+/** What a business receipt settled: its payments on orders, its part of each opening bill, and what TDS keeps settled. */
+interface ReceiptSettled {
+	orders: OrderPayment[];
+	openings: Awaited<ReturnType<OpeningBills['settledBy']>>;
+	kept: { orderId: string; amountINR: number }[];
+}
 
 /** The key of the entry a business receipt posted, and of the entry an order payment posted (books-posting). */
 const receiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
@@ -90,6 +99,8 @@ export class ReceiptUndoService {
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(BooksPostingService) private readonly posting: Pick<BooksPostingService, 'owedAgain'>,
+		@Inject(OpeningBills) private readonly openings: Pick<OpeningBills, 'settledBy' | 'settle' | 'unsettle'>,
+		@Inject(AccountMoneyService) private readonly accountMoney: Pick<AccountMoneyService, 'usedOf'>,
 	) {}
 
 	/** The day a bounce's entries are dated: the return day, or the first open day the person accepted. */
@@ -193,6 +204,43 @@ export class ReceiptUndoService {
 	}
 
 	/**
+	 * What the receipt settled: orders, and the customer's opening bills, which are the older. Refused while money it
+	 * left on the account was put on an order since: that order would then be paid with nothing.
+	 */
+	private async settledBy(receipt: LedgerEntry, totalINR: number, tdsStaysINR: number): Promise<ReceiptSettled> {
+		const orders = await this.sharesOf(receipt.documentNumber);
+		const openings = await this.openings.settledBy(receipt.businessId, receipt.documentId);
+		const all = [...openings.map(({ id, share }) => ({ orderId: id, amountINR: share.amountINR })), ...orders];
+		const kept = tdsKeptShares(all, tdsStaysINR);
+		const sum = (list: readonly { amountINR: number }[]) => list.reduce((each, row) => each + row.amountINR, 0);
+		const leftINR = await this.accountMoney.usedOf(
+			receipt.businessId,
+			roundMoney(totalINR - tdsStaysINR + sum(kept) - sum(all)),
+		);
+		if (leftINR !== null) throw refuse('receipt_left_over_used', { leftINR });
+		return { orders, openings, kept };
+	}
+
+	/** The receipt's part of each opening bill taken off again; the TDS that stands after a bounce goes on settling it. */
+	private async takeOffOpenings(
+		receipt: LedgerEntry,
+		{ openings, kept }: ReceiptSettled,
+		voided: NonNullable<OrderPayment['voided']>,
+		reversal: { number: string | null } | null,
+		context: TransactionContext,
+	): Promise<void> {
+		const { on, reason, at, by } = voided;
+		for (const { id, share } of openings) {
+			const undone = { on, reason, at, by, number: reversal?.number ?? null };
+			await this.openings.unsettle(id, receipt.documentId, undone, at, context);
+			const stays = kept.find((row) => row.orderId === id);
+			if (!stays) continue;
+			const { cashINR: _cash, ...rest } = share;
+			await this.openings.settle(id, { ...rest, amountINR: stays.amountINR }, at, context);
+		}
+	}
+
+	/**
 	 * A row on the customer's account for a receipt taken back. Its id is made from the receipt and what the row is,
 	 * so the same row can be written once only (an `_id` is unique by nature): a second run, or another API copy at
 	 * the same moment, meets a duplicate and its whole transaction is undone.
@@ -242,7 +290,7 @@ export class ReceiptUndoService {
 		const keys = [key, `${key}:tds`];
 		const hold = await this.books.undoHold(keys, on, today);
 		if (hold) throw refuse(hold);
-		const shares = await this.sharesOf(found.receipt.documentNumber);
+		const settled = await this.settledBy(found.receipt, roundMoney(found.amountINR + found.tdsINR), 0);
 		const mayPost = !!principal?.permissions.includes('accounts.lock');
 		const receivedOn = istDay(new Date(found.receipt.at));
 		const result = await this.once('entered_wrongly', on, key, async (context) => {
@@ -270,7 +318,7 @@ export class ReceiptUndoService {
 				voucherId,
 			};
 			const orderIds = await this.takeBack(
-				shares,
+				settled.orders,
 				voided,
 				[],
 				{ number: found.receipt.documentNumber, receivedOn },
@@ -278,6 +326,7 @@ export class ReceiptUndoService {
 				context,
 				now,
 			);
+			await this.takeOffOpenings(found.receipt, settled, voided, null, context);
 			// Copied values: the reversing rows carry the receipt's own number and amounts, kept as issued.
 			await this.accounts.append(
 				this.accountRow(
@@ -332,7 +381,7 @@ export class ReceiptUndoService {
 		const asked = await this.bounceDay(write, receivedOn, 'businessReceipt', mayPost, today);
 		// A receipt booked late sits after its own day: its reversal is never dated before it.
 		const postOn = original && original.date > asked ? original.date : asked;
-		const shares = await this.sharesOf(found.receipt.documentNumber);
+		const settled = await this.settledBy(found.receipt, roundMoney(found.amountINR + found.tdsINR), found.tdsINR);
 		const chart = await this.books.chart();
 		const charge = write.charge;
 		if (charge) {
@@ -421,14 +470,15 @@ export class ReceiptUndoService {
 				voucherId: reversal?.id ?? null,
 			};
 			const orderIds = await this.takeBack(
-				shares,
+				settled.orders,
 				voided,
-				tdsKeptShares(shares, found.tdsINR),
+				settled.kept,
 				{ number: found.receipt.documentNumber, receivedOn },
 				actor,
 				context,
 				now,
 			);
+			await this.takeOffOpenings(found.receipt, settled, voided, reversal, context);
 			// Copied values: the rows carry the receipt's own number and the amounts of the day, kept as issued.
 			await this.accounts.append(
 				this.accountRow(

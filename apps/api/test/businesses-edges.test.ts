@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { NO_OPENINGS } from './no-openings';
 
 const write = {
 	legalName: 'Boutique Ltd',
@@ -106,6 +107,7 @@ async function setup(options: Options = {}) {
 					{ list: async () => options.expenseBills ?? [] } as never,
 					{ forSupplier: async () => options.selfInvoices ?? [] } as never,
 					{ balance: async () => balances.payable } as never,
+					NO_OPENINGS,
 				)
 			: null,
 	);

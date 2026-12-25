@@ -1,4 +1,5 @@
 import {
+	type BusinessSetOffShare,
 	CashBox,
 	CashSettings,
 	CashSheet,
@@ -48,6 +49,7 @@ import {
 	SupplierModel,
 } from '../models/index';
 import { PurchaseInvoiceModel, SupplierPaymentModel, type AggregateDoc } from '../models/purchasing.model';
+import { PartyOpeningModel } from '../models/party-openings.model';
 import { PaymentVoucherModel } from '../models/self-invoices.model';
 import { sessionFrom } from '../transaction-manager';
 
@@ -212,6 +214,7 @@ export class MongoCashRepository implements CashRepository {
 	async cashReceivedFor(orderIds: readonly string[], context?: TransactionContext): Promise<CashReceived[]> {
 		const orderId = { $in: [...orderIds] };
 		const taken = [
+			...(await this.cashOnOpeningBills(orderIds, context)),
 			...(await this.cashReceived({ orderId }, context)),
 			...(await this.cashPaidBack({ orderId }, () => true, context)),
 		];
@@ -270,6 +273,29 @@ export class MongoCashRepository implements CashRepository {
 				return [{ orderId: share.orderId, paise, buyer }];
 			}),
 		];
+	}
+
+	/** The cash that receipts put on a customer's opening bills: one of these is one transaction, as an order is. */
+	private async cashOnOpeningBills(ids: readonly string[], context?: TransactionContext): Promise<CashReceived[]> {
+		const openings = await PartyOpeningModel.find({ _id: { $in: [...ids] } })
+			.session(session(context))
+			.lean<Array<{ _id: string; businessId: string; businessSetOffs?: BusinessSetOffShare[] }>>()
+			.exec();
+		return openings.flatMap((opening) =>
+			(opening.businessSetOffs ?? [])
+				.filter((share) => !share.undone && share.cashINR)
+				.map((share) => ({
+					orderId: opening._id,
+					paise: Math.round((share.cashINR as number) * 100),
+					buyer: {
+						customerId: null,
+						businessId: opening.businessId,
+						gstin: null,
+						pan: null,
+						mobile: null,
+					},
+				})),
+		);
 	}
 
 	/** Cash a buyer paid back after a lost card dispute, kept on the dispute's own record. */

@@ -40,6 +40,7 @@ export function billSeenRefusal(row: BillKeyRow): BadRequestException {
 		pettyExpense: 'petty cash expense',
 		expenseClaim: 'expense claim',
 		supplierNote: "supplier's note",
+		partyOpening: 'opening bill',
 	};
 	const where = holder.number
 		? `${names[holder.kind]} ${holder.number}`

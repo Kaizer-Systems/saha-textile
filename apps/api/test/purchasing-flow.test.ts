@@ -74,6 +74,7 @@ import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { MAIN, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { NO_OPENINGS } from './no-openings';
 
 /**
  * Purchases and stock end to end, on a database of its own (dropped afterwards): the services
@@ -186,6 +187,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		{ list: async () => [] },
 		{ openPayables: async () => [], forSupplier: async () => [] },
 		new MongoLedgerRepository(),
+		NO_OPENINGS,
 	);
 	const suppliers = new SuppliersService(
 		repos.suppliers,
@@ -199,6 +201,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		{ list: async () => [] },
 		dues,
 		new MongoLedgerRepository(),
+		NO_OPENINGS,
 	);
 	const items = new PurchaseItemsService(
 		repos.read,

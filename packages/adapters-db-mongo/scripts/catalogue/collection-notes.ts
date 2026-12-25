@@ -163,6 +163,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	otpChallenges: 'Current hash-only, single-use OTP challenge persistence capability.',
 	pageLayoutRevisions: 'One saved revision of a page layout, with its sections.',
 	pageLayouts: 'One page layout with its draft and last live revision.',
+	partyOpenings: 'One bill or advance of a customer or supplier that was open when the books started.',
 	passwordCredentials: 'Argon2id password hashes for customers and admin users (select:false secrets).',
 	passwordResetTokens: 'Current hash-only, single-use password-reset token persistence capability.',
 	paymentAttempts: 'One attempt to collect payment for an order, with its state and next check.',

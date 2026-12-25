@@ -4,6 +4,7 @@ import { AdminBusinessSetOffController } from '../src/business-set-off/business-
 import { SetOffBills } from '../src/business-set-off/set-off-bills';
 import { SetOffOrders } from '../src/business-set-off/set-off-orders';
 import { describe, expect, it, vi } from 'vitest';
+import { NO_OPENINGS } from './no-openings';
 
 /**
  * Set-off between a business's two accounts: the refusals and fallbacks a database run seldom meets (a paper gone between
@@ -47,7 +48,9 @@ describe('the set-off routes', () => {
 const SHARE = { setOffId: 'so_1', number: 'JV/1', date: '2026-11-20', amountINR: 100 };
 const UNDONE = { on: '2026-11-21', reason: 'Wrong day', at: WHO.at, by: null, number: 'JV/2' };
 
-function bills(papers: { entry?: unknown; expense?: unknown; invoice?: unknown; paid?: unknown[] } = {}) {
+function bills(
+	papers: { entry?: unknown; expense?: unknown; invoice?: unknown; paid?: unknown[]; openings?: unknown[] } = {},
+) {
 	const stores = {
 		entries: {
 			findById: vi.fn(async () => papers.entry ?? null),
@@ -71,6 +74,7 @@ function bills(papers: { entry?: unknown; expense?: unknown; invoice?: unknown; 
 		taxDays: { follow: vi.fn(async () => undefined) },
 		filings: { list: vi.fn(async () => []) },
 		templates: { ruleSetEntries: vi.fn(async () => []) },
+		openingBills: { settle: vi.fn(async () => undefined), unsettle: vi.fn(async () => undefined) },
 	};
 	const service = new SetOffBills(
 		stores.entries as never,
@@ -80,6 +84,8 @@ function bills(papers: { entry?: unknown; expense?: unknown; invoice?: unknown; 
 		stores.taxDays as never,
 		stores.filings as never,
 		stores.templates as never,
+		{ forBusiness: async () => papers.openings ?? [] } as never,
+		stores.openingBills as never,
 	);
 	return { service, ...stores };
 }
@@ -224,6 +230,7 @@ function orders(
 		stores.invoices as never,
 		stores.payments as never,
 		stores.orders as never,
+		NO_OPENINGS,
 	);
 	return { service, ...stores };
 }

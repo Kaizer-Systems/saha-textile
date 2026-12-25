@@ -14,6 +14,7 @@ import { OrderSettingsService } from '../src/orders-setup/order-settings.service
 import { ZonePricingService } from '../src/orders-setup/zone-pricing.service';
 import { ZonesService } from '../src/orders-setup/zones.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { NO_OPENINGS } from './no-openings';
 
 const coupon = (id: string, enabled = true): Coupon =>
 	({
@@ -483,6 +484,7 @@ describe('what we owe a business (bz01, so02)', () => {
 						.filter((row) => row.side === 'payable')
 						.reduce((sum, row) => sum + (row.amountINR as number), 0),
 			} as never,
+			NO_OPENINGS,
 		),
 	);
 

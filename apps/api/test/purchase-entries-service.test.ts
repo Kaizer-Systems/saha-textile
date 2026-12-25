@@ -12,6 +12,7 @@ import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { OPEN_REGISTER } from './bill-register-memory';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { payingCash } from './cash-memory';
+import { NO_OPENINGS } from './no-openings';
 
 /** The GST financial year, April to March. */
 const gstYear = (day: string) => financialYearOfDay(day, 4);
@@ -313,6 +314,7 @@ function setupEntries(o: Options = {}) {
 		{ list: async () => (o.expenseBills ?? []) as never },
 		{ openPayables: async () => (o.selfInvoices ?? []) as never } as never,
 		{ balances: async () => new Map([['sup_back', -500]]) } as never,
+		NO_OPENINGS,
 	);
 	Object.assign(service, {
 		paymentVouchers: vouchers,

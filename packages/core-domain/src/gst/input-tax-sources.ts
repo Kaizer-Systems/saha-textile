@@ -58,7 +58,9 @@ export const INPUT_TAX_SOURCES: Readonly<Record<VoucherSourceType, InputTaxWay>>
 	giftCardLapse: 'none',
 	supplierPayment: 'none',
 	advanceSetOff: 'none',
+	advanceUse: 'none',
 	businessSetOff: 'none',
+	partyOpening: 'none',
 	prepaidUse: 'none',
 	// Reverse charge: its credit is claimed in 4(A)(2) or 4(A)(3) from a ledger of its own.
 	selfInvoice: 'none',

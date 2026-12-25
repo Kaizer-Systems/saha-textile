@@ -217,6 +217,8 @@ export const COLLECTION_NAMES = {
 	TemplateInstall: 'templateInstalls',
 	SelfInvoice: 'selfInvoices',
 	PaymentVoucher: 'paymentVouchers',
+	/** What customers and suppliers owed, or had paid ahead, when the books started, bill by bill (25 Dec 2026). */
+	PartyOpening: 'partyOpenings',
 	/** Corrections filed with, or demanded by, the government (E7, 19 Dec 2026). */
 	GovCorrection: 'govCorrections',
 	LedgerSetting: 'ledgerSettings',

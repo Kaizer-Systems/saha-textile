@@ -12,10 +12,10 @@ import {
 } from '@saha-textile/contracts';
 import {
 	billLeft,
-	advanceHeld,
 	advancePaymentPosting,
 	advanceSetOffPosting,
 	defaultStockLocation,
+	isOpeningAdvancePaid,
 	istDay,
 	prepaidUsePosting,
 	rolesOf,
@@ -42,6 +42,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { SupplierAdvances } from '../purchasing/supplier-advances';
 import { BillTaxDay } from '../self-invoices/reverse-charge-tax-day';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -71,7 +72,8 @@ export class SupplierPrepaymentsService {
 		>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: Pick<ExpenseBillRepository, 'list' | 'get' | 'save'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY)
-		private readonly vouchers: Pick<PaymentVoucherRepository, 'get' | 'insert' | 'forSupplier'>,
+		private readonly vouchers: Pick<PaymentVoucherRepository, 'get' | 'insert'>,
+		private readonly paidAhead: SupplierAdvances,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
@@ -103,12 +105,10 @@ export class SupplierPrepaymentsService {
 	/** The supplier page's figures: advances held and set off, and prepaid recharges and their use. */
 	async view(supplierId: string): Promise<SupplierPrepayments> {
 		const supplier = await this.supplier(supplierId);
-		const [vouchers, bills, chart] = await Promise.all([
-			this.vouchers.forSupplier(supplierId),
-			this.bills.list({ supplierId, status: 'posted' }),
-			this.ledger.chart(),
-		]);
-		const advances = vouchers.filter((v) => v.against.kind === 'supplierAdvance');
+		const ahead = await this.paidAhead.of(supplierId);
+		const { expenseBills: bills } = ahead;
+		const chart = await this.ledger.chart();
+		const advances = ahead.vouchers.filter((v) => v.against.kind === 'supplierAdvance');
 		const setOffs = bills.flatMap((bill) =>
 			(bill.setOffs ?? []).map((s) => ({
 				billId: bill.id,
@@ -121,7 +121,7 @@ export class SupplierPrepaymentsService {
 		const put = prepaid ? prepaidPut(bills, prepaid.id) : 0;
 		const used = (supplier.prepaidUses ?? []).reduce((sum, u) => sum + u.amountINR, 0);
 		return {
-			advanceHeldINR: advanceHeld(advances, setOffs),
+			advanceHeldINR: ahead.heldINR,
 			advances: advances.map((v) => ({
 				voucherId: v.id,
 				number: v.number,
@@ -129,10 +129,26 @@ export class SupplierPrepaymentsService {
 				amountINR: v.amountINR,
 				status: v.status,
 			})),
-			setOffs,
+			setOffs: setOffs.sort((a, b) => a.date.localeCompare(b.date)),
+			openingINR: round2(ahead.openings.filter(isOpeningAdvancePaid).reduce((sum, o) => sum + o.amountINR, 0)),
 			prepaidLedgerId: prepaid?.id ?? null,
 			prepaidINR: round2(put - used),
 			used: supplier.prepaidUses ?? [],
+			uses: [
+				...ahead.entries.map((entry) => ({ kind: 'purchaseEntry' as const, paper: entry })),
+				...ahead.openings.map((opening) => ({ kind: 'openingBill' as const, paper: opening })),
+			].flatMap(({ kind, paper }) =>
+				(paper.businessSetOffs ?? [])
+					.filter((share) => share.from === 'advance' && !share.undone)
+					.map(({ setOffId, date, amountINR }) => ({
+						useId: setOffId,
+						kind,
+						id: paper.id,
+						number: String(paper.number),
+						date,
+						amountINR,
+					})),
+			),
 		};
 	}
 

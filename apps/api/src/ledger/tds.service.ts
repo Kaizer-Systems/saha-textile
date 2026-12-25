@@ -570,6 +570,8 @@ export class TdsService {
 			purchaseEntry: ['supplierPayment', voucher.supplierPaymentId as string],
 			// Revision 10, H3: an advance carries no TDS until the CA answers D12.7; kept under the voucher like the rest.
 			supplierAdvance: ['expenseBillPayment', voucher.id],
+			// Never deducted: the bill was entered in the earlier books, and TDS falls due by then at the latest.
+			openingBill: ['expenseBillPayment', voucher.id],
 		};
 		const [type, id] = sources[voucher.against.kind];
 		return this.store.forSource(type, id);

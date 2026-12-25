@@ -4,6 +4,7 @@
 import type {
 	BusinessSetOffShare,
 	ExpenseBill,
+	PartyOpening,
 	PaymentVoucher,
 	PurchaseEntry,
 	PurchaseReturn,
@@ -12,7 +13,9 @@ import type {
 } from '@saha-textile/contracts';
 
 import { voucherSettledINR } from '../ledger/expense-bills';
+import { openingDueOn } from '../ledger/party-openings';
 import { istDay } from '../purchasing/fiscal-year';
+import { isOpeningBillOwed } from '../purchasing/supplier-account';
 
 export interface AgeingBuckets {
 	notDue: number;
@@ -125,7 +128,9 @@ export interface SupplierBooks {
 	returns: readonly PurchaseReturn[];
 	expenseBills: readonly ExpenseBill[];
 	selfInvoices: readonly SelfInvoice[];
-	/** The supplier's payment vouchers (those of expense bills and self-invoices are read here). */
+	/** The bills still unpaid when the books started. */
+	openings: readonly PartyOpening[];
+	/** The supplier's payment vouchers (those of expense bills, self-invoices and opening bills are read here). */
 	vouchers: readonly PaymentVoucher[];
 	/** The business account's payable rows up to the day (set-offs and their reversals). */
 	accountRows: readonly { at: string; amountINR: number }[];
@@ -142,6 +147,8 @@ export interface SupplierBooks {
  * - a self-invoice from its issue day until the day it was cancelled, its taxable value only (the reverse-charge tax
  *   is ours to pay), less its payment vouchers with TDS; one an expense bill from abroad made is that bill's own
  *   posting and is counted with the bill;
+ * - a bill still unpaid when the books started, from the day before they start, for what was unpaid then, less its
+ *   payment vouchers and set-offs;
  * - the business account's set-offs recorded before set-offs settled bills, and their reversals (a later one is on
  *   the bills it settled, from its day until the day it was undone).
  * Money paid before a bill (an advance) sits in Advances to suppliers until it is set against a bill, so it is not
@@ -151,7 +158,7 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 	const rows: { dueOn: string; amountPaise: number }[] = [];
 	const settled = (settlements: readonly (BooksSpan & { amountPaise: number })[]) =>
 		settlements.filter((s) => standsAsAt(s, asAt)).reduce((sum, s) => sum + s.amountPaise, 0);
-	const paidBy = (kind: 'expenseBill' | 'selfInvoice', id: string) =>
+	const paidBy = (kind: 'expenseBill' | 'selfInvoice' | 'openingBill', id: string) =>
 		books.vouchers
 			.filter((v) => v.against.kind === kind && v.against.id === id)
 			.map((v) => ({
@@ -231,6 +238,15 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 			amountPaise:
 				toPaise(invoice.taxableINR) -
 				settled([...paidBy('selfInvoice', invoice.id), ...setOffSpans(invoice.businessSetOffs)]),
+		});
+	}
+	for (const opening of books.openings) {
+		if (!isOpeningBillOwed(opening) || opening.bookedOn > asAt) continue;
+		rows.push({
+			dueOn: openingDueOn(opening),
+			amountPaise:
+				toPaise(opening.amountINR) -
+				settled([...paidBy('openingBill', opening.id), ...setOffSpans(opening.businessSetOffs)]),
 		});
 	}
 	for (const row of books.accountRows)
